@@ -281,6 +281,8 @@ macro_rules! define_tensor_execution_context {
 
 impl<D: ScalarOps> MultiplicityFreeCoefficientLane<f64> for D {
     fn lane(context: &mut TensorExecutionContext) -> Result<&mut CoefficientCtx<Self, f64>, Error> {
+        #[cfg(test)]
+        crate::typed::probe::hit(crate::typed::probe::Event::LaneLookup);
         context.multiplicity_free_lane::<Self>()
     }
 }
@@ -289,6 +291,8 @@ impl MultiplicityFreeCoefficientLane<Complex64> for Complex64 {
     fn lane(
         context: &mut TensorExecutionContext,
     ) -> Result<&mut CoefficientCtx<Self, Complex64>, Error> {
+        #[cfg(test)]
+        crate::typed::probe::hit(crate::typed::probe::Event::LaneLookup);
         Ok(context.complex_multiplicity_free_lane())
     }
 }

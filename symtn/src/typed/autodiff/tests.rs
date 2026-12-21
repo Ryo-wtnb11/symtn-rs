@@ -2009,6 +2009,61 @@ fn warm_vjp_replays_its_fresh_route() {
     check(engine, &fixture, false);
 }
 
+/// A warm multiplicity-free `contracted_space`, which replays nothing,
+/// resolves no coefficient lane: the lane is resolved only to plan past the
+/// core, and a warm call finds its route resident. The fixture's copyC
+/// route misses the core. Isolated: the cold call must start from an empty
+/// route cache.
+#[test]
+fn warm_contracted_space_resolves_no_lane() {
+    if crate::test_cache::run_isolated_or_return(
+        "SYMTN_WARM_CONTRACTED_SPACE_RESOLVES_NO_LANE",
+        "typed::autodiff::tests::warm_contracted_space_resolves_no_lane",
+    ) {
+        return;
+    }
+    use crate::sector::{U1FusionRule, U1Irrep};
+    use crate::typed::probe::{record, Event};
+    let engine = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let rule = Arc::new(U1FusionRule);
+    let open = GradedSpace::try_new(
+        Arc::clone(&rule),
+        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
+    )
+    .unwrap();
+    let bond = GradedSpace::try_new(rule, [(U1Irrep::new(0).unwrap(), 4)]).unwrap();
+    let a = TensorMap::<_, f64>::zeros(engine, &runtime, [&open, &open], [&bond]).unwrap();
+    let b = TensorMap::<_, f64>::zeros(engine, &runtime, [&bond], [&open]).unwrap();
+    let spec = ContractSpec {
+        lhs: &[2],
+        rhs: &[0],
+        codomain: &[0, 2],
+        domain: &[1],
+    };
+    let mut space = || {
+        <MultiplicityFreeAdmissionMode as TypedTensorContractDispatch<_, f64>>::contracted_space(
+            crate::typed::EXEC,
+            &mut engine.engines(),
+            a.logical_space(),
+            b.logical_space(),
+            Some(&spec),
+        )
+        .unwrap()
+    };
+    crate::cache::clear();
+    let cold = record();
+    space();
+    assert_ne!(
+        cold.get(Event::LaneLookup),
+        0,
+        "premise: a cold plan past the core"
+    );
+    let warm = record();
+    space();
+    assert_eq!(warm.get(Event::LaneLookup), 0);
+}
+
 /// A cold VJP publishes each route it plans once: the recorded destination
 /// is the staged one (no cache reset in between), so the executor does not
 /// publish it a second time, and the cache counts no duplicate build.

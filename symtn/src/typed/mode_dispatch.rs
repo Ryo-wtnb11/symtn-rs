@@ -859,39 +859,19 @@ where
         beta: D,
     ) -> Result<(), Self::FacadeError> {
         let output_axes = spec.output_axes();
-        let (lhs_source, rhs_source) = (lhs.fusion_source(), rhs.fusion_source());
-        let mut staged = symtn_tensors::StagedContract::checked_generic(
-            (lhs_source, transform_source_len(lhs.storage_body())),
-            (rhs_source, transform_source_len(rhs.storage_body())),
+        contract_staged_checked_generic::<R, D, S, _, _>(
+            engines,
+            lhs.contract_side(),
+            rhs.contract_side(),
             contract_request(spec, &output_axes, planar),
+            move |staged| {
+                staged.require_destination(destination.logical_space().space())?;
+                Ok(destination_storage_mut(destination)?)
+            },
+            |engines, replay, destination| {
+                S::contract_into(engines, EXEC, replay, lhs, rhs, destination, alpha, beta)
+            },
         )?;
-        staged.require_destination(destination.logical_space().space())?;
-        let destination = destination_storage_mut(destination)?;
-        let resolution = match staged.try_core()? {
-            symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => {
-                staged.plan_beyond_core(crate::typed::resolve_engine::<S>(engines), miss)?
-            }
-        };
-        crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
-            S::contract_into(
-                engines,
-                EXEC,
-                ContractReplay::new::<CheckedGenericTreeLane>(
-                    lease,
-                    &resolution,
-                    (staged.destination(), staged.destination_len()),
-                    (lhs_source.operand(), rhs_source.operand()),
-                ),
-                lhs,
-                rhs,
-                destination,
-                alpha,
-                beta,
-            )
-        })
-        .map_err(checked_generic_exec_error)?;
-        staged.commit(&resolution)?;
         Ok(())
     }
 
@@ -925,16 +905,13 @@ where
             ),
             request,
         )?;
-        let resolution = match staged.try_core()? {
-            symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => {
-                staged.plan_beyond_core(crate::typed::host_engine(engines), miss)?
-            }
-        };
+        // Why not `contract_staged_checked_generic`: it takes a context
+        // lease for its replay, which a space alone does not need.
+        let resolution = staged.route(crate::typed::host_engine(engines))?;
         Ok(staged.commit(&resolution)?)
     }
 
-    /// [`checked_generic_contract_owned`] on borrowed payloads. Why no
+    /// [`contract_staged_checked_generic`] on borrowed payloads. Why no
     /// resident-route probe: checked Generic routes are planned under the
     /// call's transaction and published only by its commit, so none is
     /// resident to replay.
@@ -960,37 +937,85 @@ where
                 .transpose()
         };
         let (lhs_adjoint, rhs_adjoint) = (adjoint(lhs)?, adjoint(rhs)?);
-        let mut staged = symtn_tensors::StagedContract::checked_generic(
+        let (_, data) = contract_staged_checked_generic::<R, D, Vec<D>, _, _>(
+            engines,
             super::contract_ops::payload_source(lhs, &lhs_adjoint),
             super::contract_ops::payload_source(rhs, &rhs_adjoint),
             request,
+            |staged| Ok(staged.require_destination(target.space())?),
+            |engines, replay, ()| {
+                let ContractReplay {
+                    lease,
+                    resolution,
+                    destination,
+                    ..
+                } = replay;
+                super::contract_ops::host_route_replay_owned::<CheckedGenericTreeLane, D, f64>(
+                    crate::typed::host_engine(engines),
+                    lease.context(),
+                    resolution,
+                    destination,
+                    (lhs.0.space().structure(), lhs.2),
+                    (rhs.0.space().structure(), rhs.2),
+                )
+            },
         )?;
-        staged.require_destination(target.space())?;
-        let resolution = match staged.try_core()? {
-            symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => {
-                staged.plan_beyond_core(crate::typed::host_engine(engines), miss)?
-            }
-        };
-        let data = crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
-            super::contract_ops::host_route_replay_owned::<CheckedGenericTreeLane, D, f64>(
-                crate::typed::host_engine(engines),
-                lease.context(),
-                &resolution,
-                staged.destination().structure(),
-                (lhs.0.space().structure(), lhs.2),
-                (rhs.0.space().structure(), rhs.2),
-            )
-        })
-        .map_err(checked_generic_exec_error)?;
-        staged.commit(&resolution)?;
         Ok(data)
     }
 }
 
-/// The checked Generic owned contraction or composition on any storage:
-/// the staging, the planner under the call's transaction, the storage's
-/// kernel on the engine's context, then the commit and publication.
+/// A checked Generic staged contraction.
+type CheckedGenericStaged<'a, R> =
+    symtn_tensors::StagedContract<'a, R, symtn_tensors::CheckedContractStage<'a, R>>;
+
+/// The one checked Generic contraction and composition body on any storage:
+/// stage the destination, `admit` it (an `_into` entry's destination
+/// checks), route ([`symtn_tensors::StagedContract::route`]), run the storage's `kernel` on
+/// the route's replay on the engine's context, then commit and publish what
+/// the route staged. `S` picks the engine that plans and replays. Planning
+/// and the commit run outside the lease: the checked planner reads no
+/// context.
+#[allow(clippy::type_complexity)]
+fn contract_staged_checked_generic<'a, R, D, S, X, T>(
+    engines: &mut Engines<'_>,
+    lhs: (symtn_tensors::FusionSource<'a, R>, usize),
+    rhs: (symtn_tensors::FusionSource<'a, R>, usize),
+    request: symtn_tensors::ContractRequest<'a>,
+    admit: impl FnOnce(&CheckedGenericStaged<'a, R>) -> Result<X, FacadeError<R>>,
+    kernel: impl FnOnce(
+        &mut Engines<'_>,
+        ContractReplay<'_, D, f64>,
+        X,
+    ) -> Result<T, TransformExecError>,
+) -> Result<(BoundDynamicFusionMapSpace<R>, T), FacadeError<R>>
+where
+    R: TypedSectorAdmission<
+            Error = <R as CheckedGenericFusion>::Error,
+            Mode = CheckedGenericAdmissionMode,
+        > + CheckedGenericPivotal<Scalar = f64>,
+    D: TensorScalar,
+    S: ContractExec<R, D>,
+{
+    let mut staged = symtn_tensors::StagedContract::checked_generic(lhs, rhs, request)?;
+    let admitted = admit(&staged)?;
+    let resolution = staged.route(crate::typed::resolve_engine::<S>(engines))?;
+    let value = crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
+        kernel(
+            engines,
+            ContractReplay::new::<CheckedGenericTreeLane>(
+                lease,
+                &resolution,
+                (staged.destination(), staged.destination_len()),
+                (lhs.0.operand(), rhs.0.operand()),
+            ),
+            admitted,
+        )
+    })
+    .map_err(checked_generic_exec_error)?;
+    Ok((staged.commit(&resolution)?, value))
+}
+
+/// The checked Generic owned contraction or composition of two tensors.
 fn checked_generic_contract_owned<'a, R, D, S>(
     engines: &mut Engines<'_>,
     lhs: &'a TensorMap<R, D, S>,
@@ -1005,32 +1030,12 @@ where
     D: TensorScalar,
     S: ContractExec<R, D>,
 {
-    let (lhs_source, rhs_source) = (lhs.fusion_source(), rhs.fusion_source());
-    let mut staged = symtn_tensors::StagedContract::checked_generic(
-        (lhs_source, transform_source_len(lhs.storage_body())),
-        (rhs_source, transform_source_len(rhs.storage_body())),
+    contract_staged_checked_generic::<R, D, S, _, _>(
+        engines,
+        lhs.contract_side(),
+        rhs.contract_side(),
         request,
-    )?;
-    let resolution = match staged.try_core()? {
-        symtn_tensors::CoreRoute::Hit(core) => core,
-        symtn_tensors::CoreRoute::Miss(miss) => {
-            staged.plan_beyond_core(crate::typed::resolve_engine::<S>(engines), miss)?
-        }
-    };
-    let data = crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
-        S::contract_owned(
-            engines,
-            EXEC,
-            ContractReplay::new::<CheckedGenericTreeLane>(
-                lease,
-                &resolution,
-                (staged.destination(), staged.destination_len()),
-                (lhs_source.operand(), rhs_source.operand()),
-            ),
-            lhs,
-            rhs,
-        )
-    })
-    .map_err(checked_generic_exec_error)?;
-    Ok((staged.commit(&resolution)?, data))
+        |_| Ok(()),
+        |engines, replay, ()| S::contract_owned(engines, EXEC, replay, lhs, rhs),
+    )
 }

@@ -31,8 +31,8 @@ use super::dynamic_space::{
     BoundDynamicFusionMapSpace, DynamicFusionMapSpace, FusionOperand, FusionSource,
     PreparedCheckedGenericDynamicSpace,
 };
+use super::resolution::CoreRoute;
 use super::resolution::StorageContractResolution;
-use super::resolution::{CoreMiss, CoreRoute};
 use super::structure::TensorContractAxisPlan;
 use crate::tree_transform::TreeTransformPlanning;
 
@@ -477,25 +477,23 @@ where
         staged_len(self)
     }
 
-    /// The canonical core route, resolved without any context.
-    pub fn try_core(&self) -> Result<CoreRoute<f64>, CheckedGenericPlanError<P::Error>> {
-        staged_try_core::<P, CheckedContractStage<'a, P>>(self)
-    }
-
-    /// The rest of the planner after a core miss, under the call's own
-    /// transaction (it needs no context).
-    pub fn plan_beyond_core(
+    /// The route of this request: the canonical core, resolved without any
+    /// context, else the rest of the planner under the call's own
+    /// transaction (the checked planner never reads a context's planning
+    /// state).
+    pub fn route(
         &mut self,
         engine: &mut dyn Engine,
-        miss: CoreMiss,
     ) -> Result<StorageContractResolution<f64>, CheckedGenericPlanError<P::Error>> {
-        // The checked planner never reads the context's planning state.
-        staged_plan_beyond_core::<P, CheckedContractStage<'a, P>>(
-            engine,
-            self,
-            miss,
-            &mut TreeTransformPlanning::default(),
-        )
+        match staged_try_core::<P, CheckedContractStage<'a, P>>(self)? {
+            CoreRoute::Hit(core) => Ok(core),
+            CoreRoute::Miss(miss) => staged_plan_beyond_core::<P, CheckedContractStage<'a, P>>(
+                engine,
+                self,
+                miss,
+                &mut TreeTransformPlanning::default(),
+            ),
+        }
     }
 
     /// Commits the staged destination after the replay of `resolution`, then
@@ -549,7 +547,7 @@ where
     where
         P: CheckedGenericPivotal<Scalar = f64>,
     {
-        self.tensorcontract_in::<CheckedContractStage<'_, P>, P>(
+        self.tensorcontract_staged_in(
             engine,
             lhs,
             rhs,
@@ -581,12 +579,34 @@ where
     where
         P: CheckedGenericPivotal<Scalar = f64>,
     {
-        self.tensorcontract_in::<CheckedContractStage<'_, P>, P>(
+        self.tensorcontract_staged_in(engine, lhs, rhs, ContractRequest::Compose)
+    }
+
+    #[cfg(test)]
+    /// The owned checked Generic contraction or composition on the steps of
+    /// the production body: stage, [`StagedContract::route`], the Host replay
+    /// into a fresh owned payload, then [`StagedContract::commit`].
+    fn tensorcontract_staged_in<'a, P>(
+        &mut self,
+        engine: &mut dyn Engine,
+        (lhs, lhs_data): (FusionSource<'a, P>, &[D]),
+        (rhs, rhs_data): (FusionSource<'a, P>, &[D]),
+        request: ContractRequest<'a>,
+    ) -> CheckedContractResult<P, D>
+    where
+        P: CheckedGenericPivotal<Scalar = f64>,
+    {
+        let mut staged =
+            StagedContract::checked_generic((lhs, lhs_data.len()), (rhs, rhs_data.len()), request)?;
+        let resolution = staged.route(engine)?;
+        let data = self.execute_contract_resolution_host_owned(
             engine,
-            lhs,
-            rhs,
-            ContractRequest::Compose,
-        )
+            &resolution,
+            staged.destination().structure(),
+            (lhs.storage().space().structure(), lhs_data),
+            (rhs.storage().space().structure(), rhs_data),
+        )?;
+        Ok((staged.commit(&resolution)?, data))
     }
 }
 

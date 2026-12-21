@@ -557,6 +557,28 @@ macro_rules! u1_suite {
             Error::DestinationShared,
             shared!(|d: &mut _| t.contract_into($ops, &rhs, &spec, Dest::scaled(d, 1.0, 0.5)))
         );
+        // The request is staged before the destination is read, and the
+        // destination's space is checked before its sharing.
+        rejects!(
+            |dst: &_| ($snap)(&mut *$ops, dst),
+            format!("{op} legs not dual before wrong space"),
+            wrong($ops, &contracted),
+            Error::Operation(operation)
+                if matches!(
+                    **operation,
+                    symtn::typed::OperationError::Core(
+                        symtn::typed::CoreError::ContractedLegDualityMismatch { .. }
+                    )
+                ),
+            |d: &mut _| t.contract_into($ops, &rhs, &undual_spec, Dest::scaled(d, 1.0, 0.5))
+        );
+        rejects!(
+            |dst: &_| ($snap)(&mut *$ops, dst),
+            format!("{op} wrong space before shared"),
+            wrong($ops, &contracted),
+            SpaceMismatch,
+            shared!(|d: &mut _| t.contract_into($ops, &rhs, &spec, Dest::scaled(d, 1.0, 0.5)))
+        );
 
         // axpby_into
         let op = "axpby_into";
@@ -1258,6 +1280,20 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         "checked contract_into legs not dual",
         fresh(&rt),
         _,
+        |d: &mut TensorMap<LieGroupFusionRule, f64>| t.contract_into(
+            engine,
+            &undual,
+            &spec,
+            Dest::scaled(d, 1.0, 0.5)
+        )
+    );
+    rejects!(
+        host_snap,
+        "checked contract_into legs not dual before wrong space",
+        wrong.clone(),
+        GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Core(
+            symtn::typed::CoreError::ContractedLegDualityMismatch { .. }
+        )),
         |d: &mut TensorMap<LieGroupFusionRule, f64>| t.contract_into(
             engine,
             &undual,

@@ -655,11 +655,85 @@ where
     }
 }
 
-/// The multiplicity-free owned contraction or composition on any storage,
-/// one body for every coefficient lane (TensorKit `tensorcontract!` has no
-/// symbol-type dispatch): the staged destination, the lock-free canonical
-/// core for the storage's executor, else the rest of the planner, then the
-/// storage's kernel and the commit, on the engine's context.
+/// The multiplicity-free route of `staged`: the resident route of an equal
+/// earlier request or the canonical core, resolved without any context,
+/// else the rest of the planner under the lease's coefficient lane, which
+/// publishes the route. Why the lane only on a miss: a warm call replays
+/// without resolving it.
+#[allow(private_bounds)]
+fn route_multiplicity_free<R, D>(
+    engine: &mut dyn symtn_dense::Engine,
+    lease: &mut crate::runtime::ContextLease,
+    staged: &mut symtn_tensors::StagedContract<
+        '_,
+        R,
+        symtn_tensors::MultiplicityFreeContractStage<R>,
+    >,
+) -> Result<symtn_tensors::StorageContractResolution<R::Scalar>, Error>
+where
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
+    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
+{
+    match staged.try_core()? {
+        symtn_tensors::CoreRoute::Hit(core) => Ok(core),
+        symtn_tensors::CoreRoute::Miss(miss) => Ok(D::lane(lease.context())?
+            .plan_staged_contract_beyond_core::<R>(engine, staged, miss)?),
+    }
+}
+
+/// A multiplicity-free staged contraction.
+type MultiplicityFreeStaged<'a, R> =
+    symtn_tensors::StagedContract<'a, R, symtn_tensors::MultiplicityFreeContractStage<R>>;
+
+/// The one multiplicity-free contraction and composition body, on any
+/// storage and for every coefficient lane (TensorKit `tensorcontract!` has
+/// no symbol-type dispatch): stage the destination, `admit` it (an `_into`
+/// entry's destination checks), then on the engine's context route
+/// ([`route_multiplicity_free`]), run the storage's `kernel` on the route's
+/// replay, and commit. `S` picks the engine that plans and replays.
+#[allow(private_bounds)]
+fn contract_staged_multiplicity_free<'a, R, D, S, X, T>(
+    engines: &mut Engines<'_>,
+    lhs: (symtn_tensors::FusionSource<'a, R>, usize),
+    rhs: (symtn_tensors::FusionSource<'a, R>, usize),
+    request: symtn_tensors::ContractRequest<'a>,
+    admit: impl FnOnce(&MultiplicityFreeStaged<'a, R>) -> Result<X, Error>,
+    kernel: impl FnOnce(
+        &mut Engines<'_>,
+        ContractReplay<'_, D, R::Scalar>,
+        X,
+    ) -> Result<T, TransformExecError>,
+) -> Result<(BoundDynamicFusionMapSpace<R>, T), Error>
+where
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
+    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
+    S: ContractExec<R, D>,
+{
+    let mut staged = symtn_tensors::StagedContract::multiplicity_free(lhs, rhs, request)?;
+    let admitted = admit(&staged)?;
+    crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
+        let resolution = route_multiplicity_free::<R, D>(
+            crate::typed::resolve_engine::<S>(engines),
+            lease,
+            &mut staged,
+        )?;
+        let value = kernel(
+            engines,
+            ContractReplay::new::<MultiplicityFreeTreeLane>(
+                lease,
+                &resolution,
+                (staged.destination(), staged.destination_len()),
+                (lhs.0.operand(), rhs.0.operand()),
+            ),
+            admitted,
+        )?;
+        Ok((staged.commit(&resolution)?, value))
+    })
+}
+
+/// The multiplicity-free owned contraction or composition of two tensors.
 #[allow(private_bounds)]
 fn contract_owned_multiplicity_free<'a, R, D, S>(
     engines: &mut Engines<'_>,
@@ -675,37 +749,14 @@ where
 {
     #[cfg(test)]
     super::probe::hit(super::probe::Event::ContractSeamCall);
-    let (lhs_source, rhs_source) = (lhs.fusion_source(), rhs.fusion_source());
-    let mut staged = symtn_tensors::StagedContract::multiplicity_free(
-        (lhs_source, transform_source_len(lhs.storage_body())),
-        (rhs_source, transform_source_len(rhs.storage_body())),
+    contract_staged_multiplicity_free::<R, D, S, _, _>(
+        engines,
+        lhs.contract_side(),
+        rhs.contract_side(),
         request,
-    )?;
-    let core = staged.try_core()?;
-    crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
-        let resolution = match core {
-            symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
-                .plan_staged_contract_beyond_core::<R>(
-                    crate::typed::resolve_engine::<S>(engines),
-                    &mut staged,
-                    miss,
-                )?,
-        };
-        let data = S::contract_owned(
-            engines,
-            EXEC,
-            ContractReplay::new::<MultiplicityFreeTreeLane>(
-                lease,
-                &resolution,
-                (staged.destination(), staged.destination_len()),
-                (lhs_source.operand(), rhs_source.operand()),
-            ),
-            lhs,
-            rhs,
-        )?;
-        Ok((staged.commit(&resolution)?, data))
-    })
+        |_| Ok(()),
+        |engines, replay, ()| S::contract_owned(engines, EXEC, replay, lhs, rhs),
+    )
 }
 
 #[allow(private_bounds)]
@@ -731,10 +782,9 @@ where
     )
 }
 
-/// [`contract_multiplicity_free`] written into an existing destination: the
-/// same staging, the staged space against the destination's, its length and
-/// ownership, then planning, the storage's write and the commit on the
-/// engine's context.
+/// [`contract_multiplicity_free`] written into an existing destination,
+/// admitted after the staging: the staged space against the destination's,
+/// then its ownership.
 #[allow(private_bounds)]
 #[allow(clippy::too_many_arguments)]
 fn contract_into_multiplicity_free<R, D, S>(
@@ -760,43 +810,20 @@ where
     S: ContractExec<R, D>,
 {
     let output_axes = spec.output_axes();
-    let (lhs_source, rhs_source) = (lhs.fusion_source(), rhs.fusion_source());
-    let mut staged = symtn_tensors::StagedContract::multiplicity_free(
-        (lhs_source, transform_source_len(lhs.storage_body())),
-        (rhs_source, transform_source_len(rhs.storage_body())),
+    contract_staged_multiplicity_free::<R, D, S, _, _>(
+        engines,
+        lhs.contract_side(),
+        rhs.contract_side(),
         contract_request(spec, &output_axes, planar),
-    )?;
-    staged.require_destination(destination.logical_space().space())?;
-    let destination = destination_storage_mut(destination)?;
-    let core = staged.try_core()?;
-    crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
-        let resolution = match core {
-            symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
-                .plan_staged_contract_beyond_core::<R>(
-                    crate::typed::resolve_engine::<S>(engines),
-                    &mut staged,
-                    miss,
-                )?,
-        };
-        S::contract_into(
-            engines,
-            EXEC,
-            ContractReplay::new::<MultiplicityFreeTreeLane>(
-                lease,
-                &resolution,
-                (staged.destination(), staged.destination_len()),
-                (lhs_source.operand(), rhs_source.operand()),
-            ),
-            lhs,
-            rhs,
-            destination,
-            alpha,
-            beta,
-        )?;
-        staged.commit(&resolution)?;
-        Ok(())
-    })
+        move |staged| {
+            staged.require_destination(destination.logical_space().space())?;
+            destination_storage_mut(destination)
+        },
+        |engines, replay, destination| {
+            S::contract_into(engines, EXEC, replay, lhs, rhs, destination, alpha, beta)
+        },
+    )
+    .map(drop)
 }
 
 impl<R, D> MultiplicityFreeContractExecution<R> for D
@@ -865,8 +892,9 @@ where
 
 /// The multiplicity-free [`TypedTensorContractDispatch::contract_payloads`]:
 /// the resident route of the request, probed from the three spaces, else
-/// [`contract_owned_multiplicity_free`]'s staging and planning (which
-/// publish the route); then the Host replay that body's kernel runs.
+/// the staging, its destination check and [`route_multiplicity_free`]
+/// (which publishes the route) under the probe's lease; then the Host
+/// replay into `target`.
 ///
 /// What a hit skips, and why it is safe: the staging and its operand checks
 /// (legs mutually dual, sectors, ranks, the derived destination) are a
@@ -928,15 +956,11 @@ where
                 )?;
                 staged.require_destination(target.space())?;
                 let staged_id = staged.destination().structure().content_id();
-                let resolution = match staged.try_core()? {
-                    symtn_tensors::CoreRoute::Hit(core) => core,
-                    symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
-                        .plan_staged_contract_beyond_core::<R>(
-                            crate::typed::host_engine(engines),
-                            &mut staged,
-                            miss,
-                        )?,
-                };
+                let resolution = route_multiplicity_free::<R, D>(
+                    crate::typed::host_engine(engines),
+                    lease,
+                    &mut staged,
+                )?;
                 Ok((resolution, staged_id))
             },
         )?;
@@ -956,8 +980,7 @@ where
 }
 
 /// The multiplicity-free [`TypedTensorContractDispatch::contracted_space`]:
-/// [`contract_owned_multiplicity_free`]'s staging, planning and commit,
-/// without its replay.
+/// [`contract_staged_multiplicity_free`] with no replay.
 #[cfg(feature = "autodiff")]
 #[allow(private_bounds)]
 fn contracted_space_multiplicity_free<R, D>(
@@ -973,7 +996,8 @@ where
 {
     let output_axes = spec.map(ContractSpec::output_axes);
     let request = crate::typed::contract_or_compose_request(spec, &output_axes);
-    let mut staged = symtn_tensors::StagedContract::multiplicity_free(
+    contract_staged_multiplicity_free::<R, D, Vec<D>, _, _>(
+        engines,
         (
             symtn_tensors::FusionSource::Direct(lhs),
             lhs.space().required_len(),
@@ -983,20 +1007,10 @@ where
             rhs.space().required_len(),
         ),
         request,
-    )?;
-    let core = staged.try_core()?;
-    crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
-        let resolution = match core {
-            symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
-                .plan_staged_contract_beyond_core::<R>(
-                    crate::typed::host_engine(engines),
-                    &mut staged,
-                    miss,
-                )?,
-        };
-        Ok(staged.commit(&resolution)?)
-    })
+        |_| Ok(()),
+        |_, _, ()| Ok(()),
+    )
+    .map(|(space, ())| space)
 }
 
 /// Writes TensorKit's `one!` into every coupled-sector block: `δ_ij` with

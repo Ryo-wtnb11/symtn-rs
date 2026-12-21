@@ -601,27 +601,6 @@ where
         .map(drop)
     }
 
-    #[cfg(test)]
-    /// The planner's ladder over a staged contraction: the lock-free
-    /// canonical core, then the rest under this context's planning state or
-    /// the call's transaction.
-    fn plan_staged<'a, R, St>(
-        &mut self,
-        engine: &mut dyn Engine,
-        staged: &mut StagedContract<'a, R, St>,
-    ) -> Result<StorageContractResolution<C>, ContractStageError<'a, R, St>>
-    where
-        St: ContractStageParts<'a, R>,
-        St::M: PlanningAlgebra<R, Scalar = C>,
-    {
-        match staged_try_core::<R, St>(staged)? {
-            CoreRoute::Hit(core) => Ok(core),
-            CoreRoute::Miss(miss) => {
-                staged_plan_beyond_core::<R, St>(engine, staged, miss, self.tree_context.planning())
-            }
-        }
-    }
-
     /// Replays a planned route on the Host into `dst`: `dst = alpha ·
     /// contract(lhs, rhs) + init(dst)`, the Host storage's contraction
     /// kernel. `dst` is the staged destination structure the route was
@@ -657,8 +636,9 @@ where
         )
     }
 
-    /// [`StagedContract::plan_beyond_core`] of a multiplicity-free
-    /// contraction, under this context's planning state.
+    /// The rest of the planner after a multiplicity-free
+    /// [`StagedContract::try_core`] missed, under this context's planning
+    /// state; it publishes the route it plans.
     ///
     /// This concrete cross-crate entrypoint is internal and unstable despite
     /// being public for `symtn`; downstream callers must not rely on it.
@@ -923,39 +903,6 @@ where
     E: symtn_dense::DenseExecutor,
     BC: TensorContractBackend<D, C>,
 {
-    #[cfg(test)]
-    /// The one owned Host contraction and composition of both modes, the
-    /// steps every storage runs ([`StagedContract`]): stage the destination
-    /// (multiplicity-free derives it; checked Generic admits the operands and
-    /// stages it), plan, replay into a fresh owned payload, then commit and
-    /// publish.
-    #[allow(clippy::type_complexity)]
-    pub(super) fn tensorcontract_in<'a, St, R>(
-        &mut self,
-        engine: &mut dyn Engine,
-        (lhs, lhs_data): (FusionSource<'a, R>, &[D]),
-        (rhs, rhs_data): (FusionSource<'a, R>, &[D]),
-        request: ContractRequest<'a>,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<D>), ContractStageError<'a, R, St>>
-    where
-        St: ContractStageParts<'a, R>,
-        St::M: PlanningAlgebra<R, Scalar = C>,
-        D: DenseRecouplingScalar + RecouplingCoefficientAction<C> + ZeroBytes,
-    {
-        let mut staged =
-            stage_contract::<R, St>((lhs, lhs_data.len()), (rhs, rhs_data.len()), request)?;
-        let resolution = self.plan_staged::<R, St>(engine, &mut staged)?;
-        let data = self.execute_contract_resolution_host_owned(
-            engine,
-            &resolution,
-            staged_destination(&staged).structure(),
-            (lhs.storage().space().structure(), lhs_data),
-            (rhs.storage().space().structure(), rhs_data),
-        )?;
-        let destination = staged_commit(staged, &resolution)?;
-        Ok((destination, data))
-    }
-
     /// Replays a planned route on the Host into a fresh owned payload of
     /// `dst_structure`: `contract(lhs, rhs)` (`alpha = 1`, no prior
     /// destination), the one owned contraction entry of every Host storage.
@@ -1065,10 +1012,10 @@ impl<'a, R> PlanTarget<'a, R> {
 /// not yet planned: the destination derived (multiplicity-free) or staged
 /// (checked Generic, published only by `commit` after the replay).
 ///
-/// Every storage runs the same steps on it — `try_core` (lock-free), on a
-/// miss `plan_beyond_core`, its own replay of the route into the staged
-/// destination structure, then `commit` — so the route, the destination and
-/// the publication do not depend on the storage. `St` is the mode's stage
+/// Every storage runs the same steps on it — the mode's route (the
+/// lock-free core, else the rest of the planner), its own replay of the
+/// route into the staged destination structure, then `commit` — so the
+/// route, the destination and the publication do not depend on the storage. `St` is the mode's stage
 /// ([`MultiplicityFreeContractStage`] or [`CheckedContractStage`]).
 ///
 /// Internal and unstable despite being public for `symtn`.
