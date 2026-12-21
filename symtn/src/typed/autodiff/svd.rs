@@ -886,60 +886,7 @@ where
     }
 }
 
-impl ExtensionOp for KeptSvdOp {
-    fn family_id(&self) -> &'static str {
-        KEPT_SVD_FAMILY
-    }
-
-    fn payload_hash(&self, hasher: &mut dyn Hasher) {
-        self.map.key(hasher);
-        hash_tol(hasher, self.tol);
-    }
-
-    fn payload_eq(&self, other: &dyn ExtensionOp) -> bool {
-        other
-            .as_any()
-            .downcast_ref::<Self>()
-            .is_some_and(|other| self.map.same(&*other.map) && self.tol == other.tol)
-    }
-
-    fn clone_arc(&self) -> Arc<dyn ExtensionOp> {
-        Arc::new(self.clone())
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn input_count(&self) -> usize {
-        4
-    }
-
-    fn output_count(&self) -> usize {
-        6
-    }
-
-    fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {
-        ExtensionEffectDeclaration::Declared(&[])
-    }
-
-    fn semantic_aliases(&self) -> ExtensionAliasDeclaration<'_> {
-        ExtensionAliasDeclaration::AllFresh
-    }
-
-    fn infer_output_meta(
-        &self,
-        ctx: &mut ExtensionShapeContext<'_>,
-    ) -> tenferro_tensor::Result<Vec<(DType, Vec<SymDim>)>> {
-        let dtype = ctx.input_dtype(0)?;
-        Ok(self
-            .map
-            .output_lens()
-            .into_iter()
-            .map(|len| (dtype, vec![SymDim::from(len)]))
-            .collect())
-    }
-}
+map_extension_op!(KeptSvdOp, KEPT_SVD_FAMILY, 4, |_op| 6);
 
 /// The executor of [`KeptSvdOp`]: the untracked restriction of the compact
 /// factors and fresh copies of them, which may lease its context from the

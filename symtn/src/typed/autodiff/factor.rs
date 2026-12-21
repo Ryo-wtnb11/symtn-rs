@@ -795,60 +795,7 @@ pub(super) fn hash_tol(hasher: &mut dyn Hasher, tol: FactorizationAdTol) {
     }
 }
 
-impl ExtensionOp for FactorOp {
-    fn family_id(&self) -> &'static str {
-        FACTOR_FAMILY
-    }
-
-    fn payload_hash(&self, hasher: &mut dyn Hasher) {
-        self.map.key(hasher);
-        hash_tol(hasher, self.tol);
-    }
-
-    fn payload_eq(&self, other: &dyn ExtensionOp) -> bool {
-        other
-            .as_any()
-            .downcast_ref::<Self>()
-            .is_some_and(|other| self.map.same(&*other.map) && self.tol == other.tol)
-    }
-
-    fn clone_arc(&self) -> Arc<dyn ExtensionOp> {
-        Arc::new(self.clone())
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn input_count(&self) -> usize {
-        1
-    }
-
-    fn output_count(&self) -> usize {
-        self.map.output_lens().len()
-    }
-
-    fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {
-        ExtensionEffectDeclaration::Declared(&[])
-    }
-
-    fn semantic_aliases(&self) -> ExtensionAliasDeclaration<'_> {
-        ExtensionAliasDeclaration::AllFresh
-    }
-
-    fn infer_output_meta(
-        &self,
-        ctx: &mut ExtensionShapeContext<'_>,
-    ) -> tenferro_tensor::Result<Vec<(DType, Vec<SymDim>)>> {
-        let dtype = ctx.input_dtype(0)?;
-        Ok(self
-            .map
-            .output_lens()
-            .into_iter()
-            .map(|len| (dtype, vec![SymDim::from(len)]))
-            .collect())
-    }
-}
+map_extension_op!(FactorOp, FACTOR_FAMILY, 1, |op| op.map.output_lens().len());
 
 /// The executor of [`FactorOp`]: the untracked factorization, which leases
 /// its context from the engine's store.

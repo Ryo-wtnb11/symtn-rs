@@ -1847,6 +1847,70 @@ macro_rules! extension_op {
     )*};
 }
 
+/// [`ExtensionOp`] for an op that runs a rule-typed `map` (`key`, `same`,
+/// `output_lens`) under the tolerances `tol`, in family `$family` with
+/// `$inputs` inputs and the output count `$outputs` of `$this`; every output
+/// is a flat payload of the first input's dtype.
+macro_rules! map_extension_op {
+    ($op:ty, $family:expr, $inputs:expr, |$this:ident| $outputs:expr) => {
+        impl ExtensionOp for $op {
+            fn family_id(&self) -> &'static str {
+                $family
+            }
+
+            fn payload_hash(&self, hasher: &mut dyn Hasher) {
+                self.map.key(hasher);
+                hash_tol(hasher, self.tol);
+            }
+
+            fn payload_eq(&self, other: &dyn ExtensionOp) -> bool {
+                other
+                    .as_any()
+                    .downcast_ref::<Self>()
+                    .is_some_and(|other| self.map.same(&*other.map) && self.tol == other.tol)
+            }
+
+            fn clone_arc(&self) -> Arc<dyn ExtensionOp> {
+                Arc::new(self.clone())
+            }
+
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+
+            fn input_count(&self) -> usize {
+                $inputs
+            }
+
+            fn output_count(&self) -> usize {
+                let $this = self;
+                $outputs
+            }
+
+            fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {
+                ExtensionEffectDeclaration::Declared(&[])
+            }
+
+            fn semantic_aliases(&self) -> ExtensionAliasDeclaration<'_> {
+                ExtensionAliasDeclaration::AllFresh
+            }
+
+            fn infer_output_meta(
+                &self,
+                ctx: &mut ExtensionShapeContext<'_>,
+            ) -> tenferro_tensor::Result<Vec<(DType, Vec<SymDim>)>> {
+                let dtype = ctx.input_dtype(0)?;
+                Ok(self
+                    .map
+                    .output_lens()
+                    .into_iter()
+                    .map(|len| (dtype, vec![SymDim::from(len)]))
+                    .collect())
+            }
+        }
+    };
+}
+
 /// `alpha·x`, or `alpha·x + beta·y`, on flat payloads.
 #[derive(Clone, Debug)]
 struct CombineOp {
