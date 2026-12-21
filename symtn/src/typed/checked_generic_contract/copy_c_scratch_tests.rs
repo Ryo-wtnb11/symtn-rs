@@ -180,3 +180,33 @@ fn reordered_compact_contract_into_scales_without_densifying() {
         expected.dense_data().unwrap()
     );
 }
+
+/// A warm multiplicity-free contraction replays its resident route without
+/// resolving a coefficient lane, owned and into alike: the lane is looked up
+/// only to plan past the core. Isolated: the cold call must start from an
+/// empty route cache.
+#[test]
+fn warm_contract_takes_no_lane() {
+    if crate::test_cache::run_isolated_or_return(
+        "SYMTN_WARM_CONTRACT_TAKES_NO_LANE",
+        "typed::checked_generic_contract::copy_c_scratch_tests::warm_contract_takes_no_lane",
+    ) {
+        return;
+    }
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let runtime = Runtime::new();
+    let (a, b) = partial_copy_c_fixture(engine, &runtime);
+    crate::cache::clear();
+    let cold = probe::record();
+    let mut c = a.contract(engine, &b, &MOVED).unwrap();
+    assert_ne!(
+        cold.get(Event::ContractLaneLookup),
+        0,
+        "premise: a cold copyC plan"
+    );
+    let warm = probe::record();
+    a.contract(engine, &b, &MOVED).unwrap();
+    a.contract_into(engine, &b, &MOVED, Dest::overwrite(&mut c))
+        .unwrap();
+    assert_eq!(warm.get(Event::ContractLaneLookup), 0);
+}

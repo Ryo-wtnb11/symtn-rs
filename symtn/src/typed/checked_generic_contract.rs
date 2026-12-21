@@ -685,12 +685,15 @@ where
     crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         let resolution = match core {
             symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
-                .plan_staged_contract_beyond_core::<R>(
+            symtn_tensors::CoreRoute::Miss(miss) => {
+                #[cfg(test)]
+                super::probe::hit(super::probe::Event::ContractLaneLookup);
+                D::lane(lease.context())?.plan_staged_contract_beyond_core::<R>(
                     crate::typed::resolve_engine::<S>(engines),
                     &mut staged,
                     miss,
-                )?,
+                )?
+            }
         };
         let data = S::contract_owned(
             engines,
@@ -772,12 +775,15 @@ where
     crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         let resolution = match core {
             symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
-                .plan_staged_contract_beyond_core::<R>(
+            symtn_tensors::CoreRoute::Miss(miss) => {
+                #[cfg(test)]
+                super::probe::hit(super::probe::Event::ContractLaneLookup);
+                D::lane(lease.context())?.plan_staged_contract_beyond_core::<R>(
                     crate::typed::resolve_engine::<S>(engines),
                     &mut staged,
                     miss,
-                )?,
+                )?
+            }
         };
         S::contract_into(
             engines,
@@ -930,12 +936,15 @@ where
                 let staged_id = staged.destination().structure().content_id();
                 let resolution = match staged.try_core()? {
                     symtn_tensors::CoreRoute::Hit(core) => core,
-                    symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
-                        .plan_staged_contract_beyond_core::<R>(
+                    symtn_tensors::CoreRoute::Miss(miss) => {
+                        #[cfg(test)]
+                        super::probe::hit(super::probe::Event::ContractLaneLookup);
+                        D::lane(lease.context())?.plan_staged_contract_beyond_core::<R>(
                             crate::typed::host_engine(engines),
                             &mut staged,
                             miss,
-                        )?,
+                        )?
+                    }
                 };
                 Ok((resolution, staged_id))
             },
@@ -988,12 +997,15 @@ where
     crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
         let resolution = match core {
             symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
-                .plan_staged_contract_beyond_core::<R>(
+            symtn_tensors::CoreRoute::Miss(miss) => {
+                #[cfg(test)]
+                super::probe::hit(super::probe::Event::ContractLaneLookup);
+                D::lane(lease.context())?.plan_staged_contract_beyond_core::<R>(
                     crate::typed::host_engine(engines),
                     &mut staged,
                     miss,
-                )?,
+                )?
+            }
         };
         Ok(staged.commit(&resolution)?)
     })
