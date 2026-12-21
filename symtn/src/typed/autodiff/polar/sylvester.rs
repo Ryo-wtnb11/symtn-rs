@@ -41,7 +41,8 @@ use symtn_matrixalgebra::seam::ExecutorLease;
 
 use super::super::contract::ContractOp;
 use super::super::factor::{
-    checked_log, hash_tol, judge, product, product_configs, regions, ByCoupled, Finding,
+    checked_log, hash_tol, judge, product, product_configs, read_spectrum, regions, ByCoupled,
+    Finding,
 };
 use super::super::spectral::Check;
 use super::super::*;
@@ -343,8 +344,7 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
                 p,
             } in op.blocks.iter()
             {
-                sigma.clear();
-                sigma.extend((0..n).map(|i| s[p + i * (n + 1)].widen_complex().re));
+                read_spectrum(s, p, n, &mut sigma);
                 let (vh, x) = (&vh[p..p + n * n], &x[start..start + rows * n]);
                 let range = start..start + rows * n;
                 let (first, out) = (&mut first[range.clone()], &mut out[range.clone()]);

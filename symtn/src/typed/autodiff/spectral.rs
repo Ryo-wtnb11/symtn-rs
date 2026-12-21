@@ -31,7 +31,8 @@ use num_complex::Complex64;
 
 use super::contract::ContractOp;
 use super::factor::{
-    anti_hermitian, checked_log, hash_tol, inverse_gap, judge, regions, ByCoupled, Finding,
+    anti_hermitian, checked_log, hash_tol, inverse_gap, judge, read_spectrum, regions, ByCoupled,
+    Finding,
 };
 use super::*;
 
@@ -915,9 +916,9 @@ pub(super) fn execute_spectral_scale(
         } in op.x.blocks.iter()
         {
             let blocks: Vec<&[D]> = xs.iter().map(|x| &x[start..start + rows * cols]).collect();
-            values.clear();
-            if let Some(d) = d {
-                values.extend((0..k).map(|i| d[bond + i * (k + 1)].widen_complex().re));
+            match d {
+                Some(d) => read_spectrum(d, bond, k, &mut values),
+                None => values.clear(),
             }
             let mut finding = Finding::new();
             let past: Vec<bool> = values.iter().map(|&v| v < op.tol.rank_atol).collect();
@@ -1023,9 +1024,9 @@ fn single_entries(
         } in op.x.blocks.iter()
         {
             let block = &x[start..start + rows * cols];
-            values.clear();
-            if let Some(d) = d {
-                values.extend((0..k).map(|i| d[bond + i * (k + 1)].widen_complex().re));
+            match d {
+                Some(d) => read_spectrum(d, bond, k, &mut values),
+                None => values.clear(),
             }
             let mut finding = match spec.check {
                 Check::Tangent => Finding::of_tangent(),
@@ -1143,9 +1144,9 @@ fn scale_lines(
             k,
         } in op.x.blocks.iter()
         {
-            values.clear();
-            if let Some(d) = d {
-                values.extend((0..k).map(|i| d[bond + i * (k + 1)].widen_complex().re));
+            match d {
+                Some(d) => read_spectrum(d, bond, k, &mut values),
+                None => values.clear(),
             }
             let silent = match spec.kernel {
                 Kernel::RankCol => rows == k,

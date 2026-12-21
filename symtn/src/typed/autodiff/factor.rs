@@ -619,6 +619,18 @@ pub(super) fn anti_hermitian<D: TensorScalar>(x: &[D], k: usize, i: usize, j: us
     (x[i + j * k].widen_complex() - x[j + i * k].widen_complex().conj()) * 0.5
 }
 
+/// The real diagonal of the column-major `k × k` block of `d` at `start`,
+/// a sector's spectrum, into `values`.
+pub(super) fn read_spectrum<D: TensorScalar>(
+    d: &[D],
+    start: usize,
+    k: usize,
+    values: &mut Vec<f64>,
+) {
+    values.clear();
+    values.extend((0..k).map(|i| d[start + i * (k + 1)].widen_complex().re));
+}
+
 /// `|x| < tol ? 0 : 1/x`, MatrixAlgebraKit `inv_safe`
 /// (`src/common/safemethods.jl:20`).
 fn inv_safe(x: f64, tol: f64) -> f64 {
