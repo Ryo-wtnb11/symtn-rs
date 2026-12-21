@@ -5,7 +5,6 @@
 //! pushforward and pullback as tracked ops, so their derivatives
 //! differentiate again.
 
-use num_complex::Complex64;
 use symtn_dense::{DenseView, DenseViewMut};
 use symtn_operations::DenseBlockScalar;
 
@@ -613,40 +612,21 @@ pub(super) fn product<D: TensorScalar + DenseBlockScalar>(
     executor.dot_general_into(engine, dst, lhs, rhs, config)
 }
 
-/// `(x_ij − conj(x_ji))/2`, the anti-Hermitian part of the column-major
-/// `k × k` block `x` at `(i, j)`.
-pub(super) fn anti_hermitian<D: TensorScalar>(x: &[D], k: usize, i: usize, j: usize) -> Complex64 {
-    (x[i + j * k].widen_complex() - x[j + i * k].widen_complex().conj()) * 0.5
-}
-
-/// `|x| < tol ? 0 : 1/x`, MatrixAlgebraKit `inv_safe`
-/// (`src/common/safemethods.jl:20`).
-fn inv_safe(x: f64, tol: f64) -> f64 {
-    if x.abs() < tol {
-        0.0
-    } else {
-        x.recip()
-    }
+/// The real diagonal of the column-major `k × k` block of `d` at `start`,
+/// a sector's spectrum, into `values`.
+pub(super) fn read_spectrum<D: TensorScalar>(
+    d: &[D],
+    start: usize,
+    k: usize,
+    values: &mut Vec<f64>,
+) {
+    values.clear();
+    values.extend((0..k).map(|i| d[start + i * (k + 1)].widen_complex().re));
 }
 
 /// The relative change `ε/(x² + ε)` of a broadened factor above which a
 /// [`Caution`] is recorded: one part in a million.
 const MATERIAL_BROADENING: f64 = 1e-6;
-
-/// The inverse gap `1/gap` of a term of magnitude `term` under `tol`'s
-/// policy, and whether broadening changed it materially (see [`Caution`]).
-pub(super) fn inverse_gap(gap: f64, term: f64, tol: FactorizationAdTol) -> (f64, bool) {
-    match tol.policy {
-        DegeneracyPolicy::Strict => (inv_safe(gap, tol.degeneracy_atol), false),
-        DegeneracyPolicy::Broadened { epsilon } => {
-            let square = gap * gap;
-            let material = gap.abs() >= tol.degeneracy_atol
-                && term > tol.gauge_atol
-                && epsilon / (square + epsilon) > MATERIAL_BROADENING;
-            (gap / (square + epsilon), material)
-        }
-    }
-}
 
 /// One coupled sector's findings of a pullback.
 pub(super) struct Finding {
@@ -683,33 +663,40 @@ impl Finding {
         }
     }
 
-    /// `1/(λ_j − λ_i)` under `tol`'s policy for the pair `(i, j)` of
-    /// `values` whose anti-Hermitian cotangent component is `a`, recording
-    /// the pair's gap, its gauge residual when degenerate, and a material
-    /// broadening.
-    pub(super) fn inverse_gap(
+    /// Records the pair `(i, j)` of `values` under `tol`'s policy, its
+    /// gauge-dependent component of modulus `norm()`: the pair's gap, its
+    /// gauge residual when degenerate, and whether broadening changed its
+    /// factor `1/(λ_j − λ_i)` materially.
+    pub(super) fn pair(
         &mut self,
         values: &[f64],
         (i, j): (usize, usize),
-        a: Complex64,
+        norm: impl FnOnce() -> f64,
         tol: FactorizationAdTol,
-    ) -> f64 {
+    ) {
         let gap = values[j] - values[i];
         if i != j {
             self.smallest_gap = self.smallest_gap.min(gap.abs());
         }
-        if gap.abs() < tol.degeneracy_atol && (self.phase || i != j) {
-            self.gauge_residual = self.gauge_residual.max(a.norm());
-        }
+        let degenerate = gap.abs() < tol.degeneracy_atol && (self.phase || i != j);
         // Why the modulus only where it is read: `|a|` is a `hypot` per
         // entry, which `Strict` never reads off a degenerate pair.
-        let term = match tol.policy {
-            DegeneracyPolicy::Strict => 0.0,
-            DegeneracyPolicy::Broadened { .. } => a.norm(),
-        };
-        let (factor, material) = inverse_gap(gap, term, tol);
-        self.broadened_materially |= material;
-        factor
+        match tol.policy {
+            DegeneracyPolicy::Strict => {
+                if degenerate {
+                    self.gauge_residual = self.gauge_residual.max(norm());
+                }
+            }
+            DegeneracyPolicy::Broadened { epsilon } => {
+                let a = norm();
+                if degenerate {
+                    self.gauge_residual = self.gauge_residual.max(a);
+                }
+                self.broadened_materially |= gap.abs() >= tol.degeneracy_atol
+                    && a > tol.gauge_atol
+                    && epsilon / (gap * gap + epsilon) > MATERIAL_BROADENING;
+            }
+        }
     }
 
     /// Applies `tol`'s policy to `sector`'s findings: `Strict` refuses a

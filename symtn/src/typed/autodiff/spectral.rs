@@ -28,11 +28,10 @@
 //! derived blockwise in the metric `Re tr(A† B)`.
 
 use num_complex::Complex64;
+use smallvec::SmallVec;
 
 use super::contract::ContractOp;
-use super::factor::{
-    anti_hermitian, checked_log, hash_tol, inverse_gap, judge, regions, ByCoupled, Finding,
-};
+use super::factor::{checked_log, hash_tol, judge, read_spectrum, regions, ByCoupled, Finding};
 use super::*;
 
 pub(super) const SPECTRAL_SCALE_FAMILY: &str = "symtn.spectral_scale.v1";
@@ -140,14 +139,20 @@ pub(super) enum Part {
 }
 
 impl Part {
-    /// `S(x)` at `(i, j)` of the column-major block `x` with `rows` rows
-    /// (square unless the part is all of it).
-    fn of<D: TensorScalar>(self, x: &[D], rows: usize, (i, j): (usize, usize)) -> Complex64 {
-        let at = |i: usize, j: usize| x[i + j * rows].widen_complex();
+    /// Column `j` of `S(x)` into `line`, `x` column-major with `line.len()`
+    /// rows (square unless the part is all of it).
+    fn gather<D: TensorScalar>(self, x: &[D], j: usize, line: &mut [D]) {
+        let rows = line.len();
+        let column = &x[j * rows..][..rows];
         match self {
-            Self::All => at(i, j),
-            Self::Hermitian => (at(i, j) + at(j, i).conj()) * 0.5,
-            Self::AntiHermitian => anti_hermitian(x, rows, i, j),
+            Self::All => line.copy_from_slice(column),
+            Self::Hermitian | Self::AntiHermitian => {
+                let sign = if self == Self::Hermitian { 0.5 } else { -0.5 };
+                for (i, (slot, &value)) in line.iter_mut().zip(column).enumerate() {
+                    *slot = value.scale_by_coefficient(0.5)
+                        + FactorScalar::adjoint(x[j + i * rows]).scale_by_coefficient(sign);
+                }
+            }
         }
     }
 
@@ -311,80 +316,106 @@ impl Spectral {
         }
     }
 
-    /// `G_ij` for the spectrum `values`.
-    fn factor(self, values: &[f64], (i, j): (usize, usize), tol: FactorizationAdTol) -> f64 {
-        let rank_cut = FactorizationAdTol {
-            degeneracy_atol: tol.rank_atol,
-            ..NO_CUT
-        };
-        let inside = |i: usize| values[i] >= tol.rank_atol;
-        if self.ranked && !(inside(i) && inside(j)) {
+    /// Whether `G_ij` is a function of the pair, `g(σ_j ∓ σ_i)`, rather than
+    /// a product `r_i c_j` of a row's and a column's factor.
+    fn pairs(self) -> bool {
+        matches!(self.kernel, Kernel::Diff | Kernel::Sum)
+    }
+
+    /// The factor `r_l` of row `l` (`Along::Rows`) or `c_l` of column `l`
+    /// (`Along::Cols`) of `G_ij = r_i c_j` for the spectrum `values`, the
+    /// rank mask included. A pair kernel's `r` and `c` are its mask alone,
+    /// its `g` is [`Self::fill_pairs`]'.
+    fn line(self, values: &[f64], along: Along, l: usize, tol: FactorizationAdTol) -> f64 {
+        let inside = |l: usize| !past_rank(values[l], tol);
+        let rank = |l: usize| inverse_derivative(values[l], self.order, None, tol.rank_atol);
+        let mask = |inside: bool| f64::from(u8::from(inside));
+        if self.ranked && !inside(l) {
             return 0.0;
         }
-        match self.kernel {
-            Kernel::DiagRe => f64::from(u8::from(i == j)),
-            Kernel::Diff if i == j => 0.0,
-            Kernel::Diff => {
-                let epsilon = match tol.policy {
-                    DegeneracyPolicy::Strict => None,
-                    DegeneracyPolicy::Broadened { epsilon } => Some(epsilon),
-                };
-                inverse_derivative(values[j] - values[i], self.order, epsilon, tol)
-            }
-            Kernel::Sum => inverse_derivative(values[i] + values[j], self.order, None, tol),
-            Kernel::Col => inverse_derivative(values[j], self.order, None, NO_CUT),
-            Kernel::ColValue => match self.order {
-                0 => values[j],
+        let row = along == Along::Rows;
+        match (self.kernel, row) {
+            (Kernel::Diff | Kernel::Sum | Kernel::DiagRe, _)
+            | (Kernel::Col | Kernel::ColValue | Kernel::RankCol | Kernel::InvCol, true)
+            | (Kernel::RankRow | Kernel::InvRow, false) => 1.0,
+            (Kernel::Col, false) => inverse_derivative(values[l], self.order, None, 0.0),
+            (Kernel::ColValue, false) => match self.order {
+                0 => values[l],
                 1 => 1.0,
                 _ => 0.0,
             },
-            Kernel::RankCol | Kernel::InvCol => {
-                inverse_derivative(values[j], self.order, None, rank_cut)
+            (Kernel::RankCol | Kernel::InvCol, false)
+            | (Kernel::RankRow | Kernel::InvRow, true) => rank(l),
+            (Kernel::BelowRank | Kernel::RankDiagRe, _) => mask(inside(l)),
+            (Kernel::FromRank, true) | (Kernel::ToRank, false) => {
+                if inside(l) {
+                    rank(l)
+                } else {
+                    0.0
+                }
             }
-            Kernel::RankRow | Kernel::InvRow => {
-                inverse_derivative(values[i], self.order, None, rank_cut)
+            (Kernel::FromRank, false) | (Kernel::ToRank, true) => mask(!inside(l)),
+        }
+    }
+
+    /// `g⁽ᵏ⁾(σ_j − σ_i)` (`Diff`, zero at `i = j`) or `g⁽ᵏ⁾(σ_i + σ_j)`
+    /// (`Sum`) for every row `i` of column `j`, into `line`. Why one loop per
+    /// order and policy: with them constant the loop is a division and a
+    /// select, which vectorizes.
+    fn fill_pairs(self, values: &[f64], j: usize, tol: FactorizationAdTol, line: &mut [f64]) {
+        fn fill(line: &mut [f64], values: &[f64], sigma: f64, sign: f64, g: impl Fn(f64) -> f64) {
+            for (slot, &value) in line.iter_mut().zip(values) {
+                *slot = g(sigma + sign * value);
             }
-            Kernel::BelowRank => f64::from(u8::from(inside(i) && inside(j))),
-            Kernel::RankDiagRe => f64::from(u8::from(i == j && inside(i))),
-            Kernel::FromRank if inside(i) && !inside(j) => {
-                inverse_derivative(values[i], self.order, None, rank_cut)
+        }
+        let (sign, epsilon) = match (self.kernel, tol.policy) {
+            (Kernel::Diff, DegeneracyPolicy::Broadened { epsilon }) => (-1.0, Some(epsilon)),
+            (Kernel::Diff, DegeneracyPolicy::Strict) => (-1.0, None),
+            _ => (1.0, None),
+        };
+        let (sigma, atol, order) = (values[j], tol.degeneracy_atol, self.order);
+        match (order, epsilon) {
+            (0, None) => fill(line, values, sigma, sign, |x| {
+                inverse_derivative(x, 0, None, atol)
+            }),
+            (0, Some(e)) => fill(line, values, sigma, sign, |x| {
+                inverse_derivative(x, 0, Some(e), atol)
+            }),
+            _ => fill(line, values, sigma, sign, |x| {
+                inverse_derivative(x, order, epsilon, atol)
+            }),
+        }
+        if self.kernel == Kernel::Diff {
+            if let Some(slot) = line.get_mut(j) {
+                *slot = 0.0;
             }
-            Kernel::ToRank if !inside(i) && inside(j) => {
-                inverse_derivative(values[j], self.order, None, rank_cut)
-            }
-            Kernel::FromRank | Kernel::ToRank => 0.0,
         }
     }
 }
 
-/// The tolerances of the column factor: no cut but at zero.
-const NO_CUT: FactorizationAdTol = FactorizationAdTol {
-    degeneracy_atol: 0.0,
-    rank_atol: 0.0,
-    gauge_atol: 0.0,
-    policy: DegeneracyPolicy::Strict,
-};
+/// Whether `value` of a spectrum is past the rank.
+fn past_rank(value: f64, tol: FactorizationAdTol) -> bool {
+    value < tol.rank_atol
+}
 
-/// `g⁽ᵏ⁾(x)` for `g = inv_safe(·, degeneracy_atol)` (`epsilon` absent) or
-/// `g(x) = x/(x² + ε)`: `(−1)ᵏ k!/xᵏ⁺¹` above the cut and zero below it
-/// (and at `x = 0` when the cut is zero), or `Re[(−1)ᵏ k!/(x + i√ε)ᵏ⁺¹]`,
-/// since `x/(x² + ε) = Re 1/(x + i√ε)` and differentiation in real `x`
-/// commutes with `Re`. Order zero is the first-order pullback's own factor.
-fn inverse_derivative(x: f64, order: u8, epsilon: Option<f64>, tol: FactorizationAdTol) -> f64 {
-    let cut = x.abs() < tol.degeneracy_atol || x == 0.0;
-    if order == 0 {
-        return match epsilon {
-            None if cut => 0.0,
-            None => x.recip(),
-            Some(_) => inverse_gap(x, 0.0, tol).0,
-        };
-    }
+/// `g⁽ᵏ⁾(x)` for `g = inv_safe(·, atol)` (`epsilon` absent; MatrixAlgebraKit
+/// `src/common/safemethods.jl:20`) or `g(x) = x/(x² + ε)`: `(−1)ᵏ k!/xᵏ⁺¹`
+/// above the cut and zero below it (and at `x = 0` when the cut is zero),
+/// or `Re[(−1)ᵏ k!/(x + i√ε)ᵏ⁺¹]`, since `x/(x² + ε) = Re 1/(x + i√ε)` and
+/// differentiation in real `x` commutes with `Re`. Order zero is the
+/// first-order pullback's own factor.
+#[inline]
+fn inverse_derivative(x: f64, order: u8, epsilon: Option<f64>, atol: f64) -> f64 {
     let k = i32::from(order);
-    let signed_factorial = (1..=k).fold(1.0, |product, n| -product * f64::from(n));
-    match epsilon {
-        None if cut => 0.0,
-        None => signed_factorial / x.powi(k + 1),
-        Some(epsilon) => signed_factorial * Complex64::new(x, epsilon.sqrt()).powi(-(k + 1)).re,
+    let signed_factorial = || (1..=k).fold(1.0, |product, n| -product * f64::from(n));
+    match (order, epsilon) {
+        (_, None) if x.abs() < atol || x == 0.0 => 0.0,
+        (0, None) => x.recip(),
+        (0, Some(epsilon)) => x / (x * x + epsilon),
+        (_, None) => signed_factorial() / x.powi(k + 1),
+        (_, Some(epsilon)) => {
+            signed_factorial() * Complex64::new(x, epsilon.sqrt()).powi(-(k + 1)).re
+        }
     }
 }
 
@@ -618,8 +649,9 @@ impl SpectralScaleOp {
                      its own blocks",
                 ));
             }
-            // What the sum's pass does not do: the complement factors' silence,
-            // a check other than the gap factor's cotangent one.
+            // What no sum is built with: a complement factor, whose silence on
+            // a block of the bond's extent is `scale_lines`' alone, and a check
+            // other than the gap factor's cotangent one.
             let checked = match term.spec.check {
                 Check::None => true,
                 Check::Cotangent => term.spec.kernel == Kernel::Diff,
@@ -869,7 +901,6 @@ pub(super) fn execute_spectral_scale(
         ));
     }
     let (xs, d) = inputs.split_at(op.inputs);
-    let d = d.first();
     let check = op
         .terms
         .iter()
@@ -877,332 +908,296 @@ pub(super) fn execute_spectral_scale(
         .find(|&check| check != Check::None)
         .unwrap_or(Check::None);
     let log = checked_log(SPECTRAL_SCALE_FAMILY, check)?;
-    if let Some(spec) = op
+    let lines = op
         .single()
-        .filter(|spec| spec.part == Part::All && !spec.ranked && spec.along() != Along::Both)
-    {
-        return scale_lines(op, spec, &xs[0], d, log.as_ref());
-    }
-    if let Some(spec) = op
-        .single()
-        .filter(|spec| matches!(spec.kernel, Kernel::DiagRe | Kernel::RankDiagRe) && !spec.ranked)
-    {
-        return diagonal_re(op, spec, &xs[0], d, log.as_ref());
-    }
-    if let Some(spec) = op.single() {
-        return single_entries(op, spec, &xs[0], d, log.as_ref());
-    }
-    // A sum of terms over several blocks: term by term over each sector's
-    // block, accumulated.
+        .filter(|spec| spec.part == Part::All && !spec.ranked && spec.along() != Along::Both);
     with_dtype!(xs[0].dtype(), SPECTRAL_SCALE_FAMILY, |D| {
         let xs = xs
             .iter()
             .map(|x| x.as_slice::<D>())
             .collect::<tenferro_tensor::Result<Vec<_>>>()?;
-        let d = d.map(|d| d.as_slice::<D>()).transpose()?;
-        let mut out = vec![<D as FactorScalar>::from_complex64(Complex64::ZERO); xs[0].len()];
-        // One spectrum buffer for every sector: `Finding` reads it by index.
-        let mut values = Vec::new();
-        let mut lines: Vec<Vec<f64>> = vec![Vec::new(); op.terms.len()];
-        let mut total = Vec::new();
-        for &Block {
-            coupled,
-            start,
-            rows,
-            cols,
-            bond,
-            k,
-        } in op.x.blocks.iter()
-        {
-            let blocks: Vec<&[D]> = xs.iter().map(|x| &x[start..start + rows * cols]).collect();
-            values.clear();
-            if let Some(d) = d {
-                values.extend((0..k).map(|i| d[bond + i * (k + 1)].widen_complex().re));
+        let d = d.first().map(|d| d.as_slice::<D>()).transpose()?;
+        let out = match lines {
+            Some(spec) => scale_lines(op, spec, xs[0], d, check, log.as_ref())?,
+            None => columns(op, &xs, d, check, log.as_ref())?,
+        };
+        payload_output(out)
+    })
+}
+
+/// Runs `pass` on every sector's block of `op`'s `X` with the sector's
+/// spectrum (empty when `D` is not an input) and a fresh finding, then
+/// judges the finding as `check` asks.
+fn each_sector<D: TensorScalar>(
+    op: &SpectralScaleOp,
+    d: Option<&[D]>,
+    check: Check,
+    log: Option<&LogHandle>,
+    mut pass: impl FnMut(&Block, &[f64], &mut Finding) -> tenferro_tensor::Result<()>,
+) -> tenferro_tensor::Result<()> {
+    // One spectrum buffer for every sector: `Finding` reads it by index.
+    let mut values = Vec::new();
+    for block in op.x.blocks.iter() {
+        match d {
+            Some(d) => read_spectrum(d, block.bond, block.k, &mut values),
+            None => values.clear(),
+        }
+        let mut finding = match check {
+            Check::Tangent => Finding::of_tangent(),
+            _ => Finding::new(),
+        };
+        pass(block, &values, &mut finding)?;
+        if let Some(log) = log {
+            judge(
+                SPECTRAL_SCALE_FAMILY,
+                log,
+                check,
+                &finding,
+                op.operation,
+                block.coupled,
+                op.tol,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Every term over every sector, column by column: each part of a block
+/// the terms read off the diagonal gathered once per column, each term's
+/// factor `G_·j` filled once per column (`g(σ_j ∓ σ_i)` of the pair
+/// kernels, `r_i c_j` of the others) and its weighted parts, scaled by it,
+/// accumulated into the output in the payload's scalar. The diagonal
+/// kernels read the diagonal alone.
+///
+/// An entry the rank mask drops is multiplied by a zero factor rather than
+/// skipped: one loop for every kernel, at the cost that a non-finite entry
+/// there gives NaN instead of zero. A finite input never reaches that.
+fn columns<D: TensorScalar>(
+    op: &SpectralScaleOp,
+    xs: &[&[D]],
+    d: Option<&[D]>,
+    check: Check,
+    log: Option<&LogHandle>,
+) -> tenferro_tensor::Result<Vec<D>> {
+    // The diagonal kernels read the diagonal alone; the others run column by
+    // column.
+    let (diagonal, terms): (SmallVec<[&Term; 8]>, SmallVec<[&Term; 8]>) = op
+        .terms
+        .iter()
+        .partition(|term| matches!(term.spec.kernel, Kernel::DiagRe | Kernel::RankDiagRe));
+    // The distinct `(part, block)` lines, and the column terms' operands in
+    // term order as `(line, c)`; the SVD tangent's check also reads its
+    // block's Hermitian part.
+    let mut parts: SmallVec<[(Part, usize); 8]> = SmallVec::new();
+    let mut line_of = |part: Part, input: usize| {
+        parts
+            .iter()
+            .position(|&read| read == (part, input))
+            .unwrap_or_else(|| {
+                parts.push((part, input));
+                parts.len() - 1
+            })
+    };
+    let reads: SmallVec<[(usize, f64); 8]> = terms
+        .iter()
+        .flat_map(|term| {
+            term.operands
+                .iter()
+                .map(move |&(input, c)| (term.spec.part, input, c))
+        })
+        .map(|(part, input, c)| (line_of(part, input), c))
+        .collect();
+    let hermitian = terms
+        .iter()
+        .find(|term| (term.spec.kernel, term.spec.check) == (Kernel::BelowRank, Check::Tangent))
+        .map(|term| line_of(Part::Hermitian, term.operands[0].0));
+    let zero = D::from_real(0.0);
+    let mut out = vec![zero; xs[0].len()];
+    // Scratch, one buffer per scalar: the column terms' row and column
+    // factors and one column's pair factor; the gathered lines and one
+    // term's weighted parts.
+    let (mut factors, mut lines) = (Vec::new(), Vec::new());
+    each_sector(op, d, check, log, |block, values, finding| {
+        let &Block {
+            start, rows, cols, ..
+        } = block;
+        let tol = op.tol;
+        let past = |i: usize| past_rank(values[i], tol);
+        factors.clear();
+        for term in &terms {
+            factors.extend((0..rows).map(|i| term.spec.line(values, Along::Rows, i, tol)));
+        }
+        for term in &terms {
+            factors.extend((0..cols).map(|j| term.spec.line(values, Along::Cols, j, tol)));
+        }
+        factors.resize(terms.len() * (rows + cols) + rows, 0.0);
+        let (r, rest) = factors.split_at_mut(terms.len() * rows);
+        let (c, g) = rest.split_at_mut(terms.len() * cols);
+        lines.resize((parts.len() + 1) * rows, zero);
+        let (gathered, z) = lines.split_at_mut(parts.len() * rows);
+        for j in 0..cols {
+            for (&(part, input), line) in parts.iter().zip(gathered.chunks_exact_mut(rows.max(1))) {
+                part.gather(&xs[input][start..start + rows * cols], j, line);
             }
-            let mut finding = Finding::new();
-            let past: Vec<bool> = values.iter().map(|&v| v < op.tol.rank_atol).collect();
-            // The factor of a column (row) kernel depends on the column (row)
-            // alone: once per line, not once per entry.
-            for (line, term) in lines.iter_mut().zip(op.terms.iter()) {
-                let spec = Spectral {
-                    ranked: false,
-                    ..term.spec
-                };
-                line.clear();
-                match spec.along() {
-                    Along::Cols => {
-                        line.extend((0..cols).map(|j| spec.factor(&values, (0, j), op.tol)));
-                    }
-                    Along::Rows => {
-                        line.extend((0..rows).map(|i| spec.factor(&values, (i, 0), op.tol)));
-                    }
-                    Along::Both => {}
-                }
-            }
-            total.clear();
-            total.resize(rows * cols, Complex64::ZERO);
-            // Term by term, each term's kernel decided once per block.
-            for (term, line) in op.terms.iter().zip(&lines) {
+            let line = |at: usize| &gathered[at * rows..][..rows];
+            let column = &mut out[start + j * rows..][..rows];
+            let mut next = 0;
+            for (t, term) in terms.iter().enumerate() {
                 let spec = term.spec;
-                let part = spec.part;
-                // One or two weighted blocks ([`SpectralScaleOp::sum`]).
-                let (first, c) = term.operands[0];
-                let second = term.operands.get(1).copied();
-                let weighted = |i: usize, j: usize| -> Complex64 {
-                    let z = part.of(blocks[first], rows, (i, j)) * c;
-                    match second {
-                        Some((input, e)) => z + part.of(blocks[input], rows, (i, j)) * e,
-                        None => z,
-                    }
-                };
-                if spec.kernel == Kernel::RankDiagRe {
-                    for i in (0..rows.min(cols)).filter(|&i| !past[i]) {
-                        total[i + i * rows] += Complex64::new(weighted(i, i).re, 0.0);
-                    }
-                    continue;
-                }
-                // The one check a sum keeps: its gap factor's pairs.
-                let gap = spec.kernel == Kernel::Diff && spec.check == Check::Cotangent;
-                for j in 0..cols {
-                    if spec.ranked && past[j] {
-                        continue;
-                    }
-                    for i in 0..rows {
-                        if spec.ranked && past[i] {
-                            continue;
+                let reads = &reads[next..next + term.operands.len()];
+                next += reads.len();
+                match reads[..] {
+                    [(a, ca)] => {
+                        for (z, &x) in z.iter_mut().zip(line(a)) {
+                            *z = x.scale_by_coefficient(ca);
                         }
-                        let index = i + j * rows;
-                        let z = weighted(i, j);
-                        let g = if gap {
-                            finding.inverse_gap(&values, (i, j), z, op.tol)
-                        } else {
-                            match spec.along() {
-                                Along::Cols => line[j],
-                                Along::Rows => line[i],
-                                Along::Both => spec.factor(&values, (i, j), op.tol),
+                    }
+                    [(a, ca), (b, cb)] => {
+                        for ((z, &x), &y) in z.iter_mut().zip(line(a)).zip(line(b)) {
+                            *z = x.scale_by_coefficient(ca) + y.scale_by_coefficient(cb);
+                        }
+                    }
+                    _ => {
+                        return Err(tenferro_tensor::Error::invalid_argument(
+                            SPECTRAL_SCALE_FAMILY,
+                            "terms",
+                            "a term weights one or two blocks",
+                        ))
+                    }
+                }
+                let (r, cj) = (&r[t * rows..][..rows], c[t * cols + j]);
+                let rows_z = column.iter_mut().zip(r).zip(&*z);
+                if spec.pairs() {
+                    spec.fill_pairs(values, j, tol, g);
+                    for (((slot, &r), &z), &g) in rows_z.zip(&*g) {
+                        *slot = *slot + z.scale_by_coefficient(g * (r * cj));
+                    }
+                } else {
+                    for ((slot, &r), &z) in rows_z {
+                        *slot = *slot + z.scale_by_coefficient(r * cj);
+                    }
+                }
+                match (spec.kernel, spec.check, hermitian) {
+                    (Kernel::Diff, Check::Cotangent | Check::Tangent, _) => {
+                        for (i, z) in z.iter().enumerate() {
+                            if !(spec.ranked && (past(i) || past(j))) {
+                                finding.pair(values, (i, j), || z.abs_value(), tol);
                             }
-                        };
-                        total[index] += z * g;
-                    }
-                }
-            }
-            for (slot, value) in out[start..start + rows * cols].iter_mut().zip(&total) {
-                *slot = <D as FactorScalar>::from_complex64(*value);
-            }
-            if let (Some(log), Check::Cotangent) = (&log, check) {
-                finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
-            }
-        }
-        payload_output(out)
-    })
-}
-
-/// One unweighted term of one block, entry by entry: what a rule's
-/// derivative instances and the bond-sized factors run.
-fn single_entries(
-    op: &SpectralScaleOp,
-    spec: Spectral,
-    x: &TensorRead<'_>,
-    d: Option<&TensorRead<'_>>,
-    log: Option<&LogHandle>,
-) -> tenferro_tensor::Result<Vec<Tensor>> {
-    let svd_tangent = (spec.kernel, spec.check) == (Kernel::BelowRank, Check::Tangent);
-    with_dtype!(x.dtype(), SPECTRAL_SCALE_FAMILY, |D| {
-        let x = x.as_slice::<D>()?;
-        let d = d.map(|d| d.as_slice::<D>()).transpose()?;
-        let mut out = vec![<D as FactorScalar>::from_complex64(Complex64::ZERO); x.len()];
-        // One spectrum buffer for every sector: `Finding` reads it by index.
-        let mut values = Vec::new();
-        for &Block {
-            coupled,
-            start,
-            rows,
-            cols,
-            bond,
-            k,
-        } in op.x.blocks.iter()
-        {
-            let block = &x[start..start + rows * cols];
-            values.clear();
-            if let Some(d) = d {
-                values.extend((0..k).map(|i| d[bond + i * (k + 1)].widen_complex().re));
-            }
-            let mut finding = match spec.check {
-                Check::Tangent => Finding::of_tangent(),
-                _ => Finding::new(),
-            };
-            let past = |i: usize| values[i] < op.tol.rank_atol;
-            for j in 0..cols {
-                for i in 0..rows {
-                    if spec.ranked && (past(i) || past(j)) {
-                        continue;
-                    }
-                    let z = spec.part.of(block, rows, (i, j));
-                    let value = match (spec.kernel, spec.check) {
-                        (Kernel::Diff, Check::Cotangent | Check::Tangent) => {
-                            z * finding.inverse_gap(&values, (i, j), z, op.tol)
-                        }
-                        _ => z * spec.factor(&values, (i, j), op.tol),
-                    };
-                    if svd_tangent {
-                        if spec.factor(&values, (i, j), op.tol) == 0.0 {
-                            finding.gauge_residual = finding.gauge_residual.max(z.norm());
-                        } else {
-                            let h = Part::Hermitian.of(block, rows, (i, j));
-                            finding.inverse_gap(&values, (i, j), h, op.tol);
                         }
                     }
-                    out[start + i + j * rows] = <D as FactorScalar>::from_complex64(value);
+                    // Past the rank on either side, `K` is a gauge; inside
+                    // it, its Hermitian part is divided by the gap.
+                    (Kernel::BelowRank, Check::Tangent, Some(h)) => {
+                        let h = line(h);
+                        for (i, (z, h)) in z.iter().zip(h).enumerate() {
+                            if past(i) || past(j) {
+                                finding.gauge_residual = finding.gauge_residual.max(z.abs_value());
+                            } else {
+                                finding.pair(values, (i, j), || h.abs_value(), tol);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
-            if let Some(log) = log {
-                judge(
-                    SPECTRAL_SCALE_FAMILY,
-                    log,
-                    spec.check,
-                    &finding,
-                    op.operation,
-                    coupled,
-                    op.tol,
-                )?;
-            }
         }
-        payload_output(out)
-    })
-}
-
-/// `diag(Re X)`, inside the rank for [`Kernel::RankDiagRe`], read from the
-/// diagonal alone; the diagonal past the rank by its modulus for the check.
-fn diagonal_re(
-    op: &SpectralScaleOp,
-    spec: Spectral,
-    x: &TensorRead<'_>,
-    d: Option<&TensorRead<'_>>,
-    log: Option<&LogHandle>,
-) -> tenferro_tensor::Result<Vec<Tensor>> {
-    with_dtype!(x.dtype(), SPECTRAL_SCALE_FAMILY, |D| {
-        let x = x.as_slice::<D>()?;
-        let d = d.map(|d| d.as_slice::<D>()).transpose()?;
-        let mut out = vec![<D as FactorScalar>::from_complex64(Complex64::ZERO); x.len()];
-        for &Block {
-            coupled,
-            start,
-            rows,
-            cols,
-            bond,
-            k,
-        } in op.x.blocks.iter()
-        {
-            let mut finding = Finding::new();
+        for term in &diagonal {
             for i in 0..rows.min(cols) {
-                let z = x[start + i + i * rows].widen_complex();
-                let past = spec.kernel == Kernel::RankDiagRe
-                    && d.is_some_and(|d| {
-                        d[bond + i * (k + 1)].widen_complex().re < op.tol.rank_atol
-                    });
-                if past {
-                    finding.gauge_residual = finding.gauge_residual.max(z.norm());
+                let at = start + i + i * rows;
+                let z = term
+                    .operands
+                    .iter()
+                    .map(|&(input, c)| xs[input][at].scale_by_coefficient(c))
+                    .reduce(|z, w| z + w)
+                    .unwrap_or(zero);
+                if term.spec.line(values, Along::Rows, i, tol) == 0.0 {
+                    if term.spec.check == Check::Cotangent {
+                        finding.gauge_residual = finding.gauge_residual.max(z.abs_value());
+                    }
                     continue;
                 }
-                out[start + i + i * rows] =
-                    <D as FactorScalar>::from_complex64(Complex64::new(z.re, 0.0));
-            }
-            if let (Some(log), Check::Cotangent) = (log, spec.check) {
-                finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
+                out[at] = out[at] + D::from_real(z.widen_complex().re);
             }
         }
-        payload_output(out)
-    })
+        Ok(())
+    })?;
+    Ok(out)
 }
 
 /// A column (row) kernel on all of one block: each column (row) scaled by
 /// its factor in the payload's own scalar, the entries the kernel drops past
-/// the rank read once for the check. Why apart from the general pass: the
-/// block is `U`- or `Vᴴ`-sized, as large as the source, and the general pass
-/// widens every entry to complex and walks the terms per entry.
-fn scale_lines(
+/// the rank read once for the check. Why apart from [`columns`]: the block
+/// is `U`- or `Vᴴ`-sized, as large as the source, and needs no gathered
+/// part and no factor line per column.
+fn scale_lines<D: TensorScalar>(
     op: &SpectralScaleOp,
     spec: Spectral,
-    x: &TensorRead<'_>,
-    d: Option<&TensorRead<'_>>,
+    x: &[D],
+    d: Option<&[D]>,
+    check: Check,
     log: Option<&LogHandle>,
-) -> tenferro_tensor::Result<Vec<Tensor>> {
-    with_dtype!(x.dtype(), SPECTRAL_SCALE_FAMILY, |D| {
-        let x = x.as_slice::<D>()?;
-        let d = d.map(|d| d.as_slice::<D>()).transpose()?;
-        let zero = <D as FactorScalar>::from_complex64(Complex64::ZERO);
-        let mut out = vec![zero; x.len()];
-        let mut values = Vec::new();
-        let mut line = Vec::new();
-        for &Block {
-            coupled,
+) -> tenferro_tensor::Result<Vec<D>> {
+    let mut out = vec![D::from_real(0.0); x.len()];
+    let mut line = Vec::new();
+    let along = spec.along();
+    let checked = check == Check::Cotangent;
+    each_sector(op, d, check, log, |block, values, finding| {
+        let &Block {
             start,
             rows,
             cols,
-            bond,
             k,
-        } in op.x.blocks.iter()
-        {
-            values.clear();
-            if let Some(d) = d {
-                values.extend((0..k).map(|i| d[bond + i * (k + 1)].widen_complex().re));
-            }
-            let silent = match spec.kernel {
-                Kernel::RankCol => rows == k,
-                Kernel::RankRow => cols == k,
-                _ => false,
-            };
-            let along_cols = spec.along() == Along::Cols;
-            line.clear();
-            line.extend((0..if along_cols { cols } else { rows }).map(|l| {
-                let at = if along_cols { (0, l) } else { (l, 0) };
-                let g = if silent {
+            ..
+        } = block;
+        let silent = match spec.kernel {
+            Kernel::RankCol => rows == k,
+            Kernel::RankRow => cols == k,
+            _ => false,
+        };
+        let past = |l: usize| past_rank(values[l], op.tol);
+        line.clear();
+        line.extend(
+            (0..if along == Along::Cols { cols } else { rows }).map(|l| {
+                D::from_real(if silent {
                     0.0
                 } else {
-                    spec.factor(&values, at, op.tol)
-                };
-                <D as FactorScalar>::from_complex64(Complex64::new(g, 0.0))
-            }));
-            let checked = spec.check == Check::Cotangent;
-            let mut finding = Finding::new();
-            let block = &x[start..start + rows * cols];
-            let target = &mut out[start..start + rows * cols];
-            for (j, (column, written)) in block
-                .chunks(rows.max(1))
-                .zip(target.chunks_mut(rows.max(1)))
-                .enumerate()
-            {
-                if along_cols {
-                    let g = line[j];
-                    for (slot, value) in written.iter_mut().zip(column) {
-                        *slot = *value * g;
+                    spec.line(values, along, l, op.tol)
+                })
+            }),
+        );
+        let block = &x[start..start + rows * cols];
+        let target = &mut out[start..start + rows * cols];
+        for (j, (column, written)) in block
+            .chunks(rows.max(1))
+            .zip(target.chunks_mut(rows.max(1)))
+            .enumerate()
+        {
+            if along == Along::Cols {
+                let g = line[j];
+                for (slot, value) in written.iter_mut().zip(column) {
+                    *slot = *value * g;
+                }
+                if checked && past(j) {
+                    for value in column {
+                        finding.gauge_residual = finding.gauge_residual.max(value.abs_value());
                     }
-                    if checked && values[j] < op.tol.rank_atol {
-                        for value in column {
-                            finding.gauge_residual =
-                                finding.gauge_residual.max(value.widen_complex().norm());
-                        }
-                    }
-                } else {
-                    for ((slot, value), &g) in written.iter_mut().zip(column).zip(&line) {
-                        *slot = *value * g;
-                    }
-                    if checked {
-                        for (i, value) in column.iter().enumerate() {
-                            if values[i] < op.tol.rank_atol {
-                                finding.gauge_residual =
-                                    finding.gauge_residual.max(value.widen_complex().norm());
-                            }
+                }
+            } else {
+                for ((slot, value), &g) in written.iter_mut().zip(column).zip(&line) {
+                    *slot = *value * g;
+                }
+                if checked {
+                    for (i, value) in column.iter().enumerate() {
+                        if past(i) {
+                            finding.gauge_residual = finding.gauge_residual.max(value.abs_value());
                         }
                     }
                 }
             }
-            if let (Some(log), true) = (log, checked) {
-                finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
-            }
         }
-        payload_output(out)
-    })
+        Ok(())
+    })?;
+    Ok(out)
 }
 
 /// The rules of [`SpectralScaleOp`], each emitting only this family,
