@@ -376,7 +376,20 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
         rhs: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
     ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
+
+    #[cfg(feature = "autodiff")]
+    fn contract_payloads(
+        engines: &mut Engines<'_>,
+        operands: [PayloadOperand<'_, R, Self>; 2],
+        target: &BoundDynamicFusionMapSpace<R>,
+        spec: Option<&ContractSpec<'_>>,
+    ) -> Result<Vec<Self>, Error>;
 }
+
+/// One stored payload a recorded contraction reads: its space, whether it
+/// is read as its (lazy) adjoint, and its elements.
+#[cfg(feature = "autodiff")]
+pub(super) type PayloadOperand<'a, R, D> = (&'a BoundDynamicFusionMapSpace<R>, bool, &'a [D]);
 
 /// A twist or Z-isomorphism coefficient (θ, χ) acting on payload `D`: the
 /// provider's own categorical scalar, so a complex-symbol rule's θ is never
@@ -547,6 +560,21 @@ where
         rhs: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
     ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+
+    /// The Host payload [`Self::contract`] (with `spec`) or [`Self::compose`]
+    /// (without) writes for two stored payloads on `target`, the space
+    /// [`Self::contracted_space`] published for the request: a resident
+    /// route is replayed on the borrowed payloads without staging; on a
+    /// miss the request is staged, checked against `target` and planned as
+    /// those entries do it.
+    #[cfg(feature = "autodiff")]
+    fn contract_payloads(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        operands: [PayloadOperand<'_, R, D>; 2],
+        target: &BoundDynamicFusionMapSpace<R>,
+        spec: Option<&ContractSpec<'_>>,
+    ) -> Result<Vec<D>, Self::FacadeError>;
 }
 
 /// Partial categorical trace execution selected by provider-owned mode.

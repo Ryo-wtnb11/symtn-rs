@@ -851,6 +851,106 @@ where
     ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         contracted_space_multiplicity_free::<R, Self>(engines, lhs, rhs, spec)
     }
+
+    #[cfg(feature = "autodiff")]
+    fn contract_payloads(
+        engines: &mut Engines<'_>,
+        operands: [PayloadOperand<'_, R, Self>; 2],
+        target: &BoundDynamicFusionMapSpace<R>,
+        spec: Option<&ContractSpec<'_>>,
+    ) -> Result<Vec<Self>, Error> {
+        contract_payloads_multiplicity_free(engines, operands, target, spec)
+    }
+}
+
+/// The multiplicity-free [`TypedTensorContractDispatch::contract_payloads`]:
+/// the resident route of the request, probed from the three spaces, else
+/// [`contract_owned_multiplicity_free`]'s staging and planning (which
+/// publish the route); then the Host replay that body's kernel runs.
+///
+/// What a hit skips, and why it is safe: the staging and its operand checks
+/// (legs mutually dual, sectors, ranks, the derived destination) are a
+/// function of what the route key fixes (see
+/// [`symtn_tensors::resident_contract_route_or`]), and the key's destination
+/// is `target` itself, so the published route was planned into `target`'s
+/// structure. The rule check runs on every probe. The braiding admission
+/// ran when the operation was recorded, for the same rule. Payload lengths
+/// are checked here, and the output is a fresh buffer that aliases neither
+/// operand.
+#[cfg(feature = "autodiff")]
+#[allow(private_bounds)]
+fn contract_payloads_multiplicity_free<R, D>(
+    engines: &mut Engines<'_>,
+    [lhs, rhs]: [PayloadOperand<'_, R, D>; 2],
+    target: &BoundDynamicFusionMapSpace<R>,
+    spec: Option<&ContractSpec<'_>>,
+) -> Result<Vec<D>, Error>
+where
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
+    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
+{
+    #[cfg(test)]
+    super::probe::hit(super::probe::Event::ContractSeamCall);
+    if [lhs, rhs]
+        .iter()
+        .any(|(space, _, data)| data.len() != space.space().required_len())
+    {
+        return Err(Error::Internal(
+            "a contraction operand has its space's length",
+        ));
+    }
+    let output_axes = spec.map(ContractSpec::output_axes);
+    let request = crate::typed::contract_or_compose_request(spec, &output_axes);
+    crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
+        let resolution = symtn_tensors::resident_contract_route_or(
+            target,
+            super::contract_ops::payload_operand(lhs),
+            super::contract_ops::payload_operand(rhs),
+            request,
+            || -> Result<_, Error> {
+                #[cfg(test)]
+                super::probe::hit(super::probe::Event::ContractRoutePlanned);
+                let adjoint = |(space, adjoint, _): PayloadOperand<'_, R, D>| {
+                    adjoint
+                        .then(|| {
+                            symtn_tensors::LazyAdjointSpace::new::<MultiplicityFreeAdmissionMode>(
+                                space.clone(),
+                            )
+                        })
+                        .transpose()
+                };
+                let (lhs_adjoint, rhs_adjoint) = (adjoint(lhs)?, adjoint(rhs)?);
+                let mut staged = symtn_tensors::StagedContract::multiplicity_free(
+                    super::contract_ops::payload_source(lhs, &lhs_adjoint),
+                    super::contract_ops::payload_source(rhs, &rhs_adjoint),
+                    request,
+                )?;
+                staged.require_destination(target.space())?;
+                Ok(match staged.try_core()? {
+                    symtn_tensors::CoreRoute::Hit(core) => core,
+                    symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
+                        .plan_staged_contract_beyond_core::<R>(
+                            crate::typed::host_engine(engines),
+                            &mut staged,
+                            miss,
+                        )?,
+                })
+            },
+        )?;
+        Ok(super::contract_ops::host_route_replay_owned::<
+            MultiplicityFreeTreeLane,
+            D,
+            R::Scalar,
+        >(
+            crate::typed::host_engine(engines),
+            lease.context(),
+            &resolution,
+            target.space().structure(),
+            (lhs.0.space().structure(), lhs.2),
+            (rhs.0.space().structure(), rhs.2),
+        )?)
+    })
 }
 
 /// The multiplicity-free [`TypedTensorContractDispatch::contracted_space`]:

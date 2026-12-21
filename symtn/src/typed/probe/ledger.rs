@@ -6,6 +6,10 @@ pub(crate) enum Event {
     /// A multiplicity-free contraction or composition entered the tensor
     /// contract seam.
     ContractSeamCall,
+    /// A recorded contraction found no resident route and staged and
+    /// planned one.
+    #[cfg(feature = "autodiff")]
+    ContractRoutePlanned,
     /// A multiplicity-free tree transform entered its seam.
     TreeTransformSeamCall,
     /// A checked tensor product published its destination.

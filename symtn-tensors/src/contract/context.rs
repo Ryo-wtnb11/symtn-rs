@@ -1450,6 +1450,48 @@ where
     )))
 }
 
+/// The resident route of a multiplicity-free `request` from `lhs` and `rhs`
+/// into the existing space `dst`, read without staging; on a miss, the
+/// route `plan` stages and plans, published under this key too. A planar
+/// request always plans.
+///
+/// Why no staging on a hit: the key fixes every structure, `nout`/`nin`
+/// split, orientation, axis and the request kind the staging reads, so the
+/// staging that published the route derived exactly `dst`'s structure, and
+/// its operand checks (legs mutually dual, sectors, ranks) passed on the
+/// same structures. The rule check still runs, as for every probe. `plan`
+/// must check its staged destination against `dst`.
+///
+/// Why publish under `dst` and not only under the staged destination's own
+/// key: a `dst` built before a cache reset keeps its content id while the
+/// staging interns a fresh one for equal content, so the staged key alone
+/// would never answer this caller again.
+///
+/// Internal and unstable despite being public for `symtn`.
+#[doc(hidden)]
+pub fn resident_contract_route_or<R, E>(
+    dst: &BoundDynamicFusionMapSpace<R>,
+    lhs: FusionOperand<'_>,
+    rhs: FusionOperand<'_>,
+    request: ContractRequest<'_>,
+    plan: impl FnOnce() -> Result<StorageContractResolution<R::Scalar>, E>,
+) -> Result<StorageContractResolution<R::Scalar>, E>
+where
+    R: MultiplicityFreeRigidSymbols,
+    R::Scalar: DenseBlockScalar,
+    E: From<OperationError>,
+{
+    let probe = request_route_probe(PlanTarget::bound(dst), lhs, rhs, request)?;
+    if let Some(resolution) = probe.as_ref().and_then(ContractRouteProbe::lookup) {
+        return Ok(resolution);
+    }
+    let resolution = plan()?;
+    if let Some(probe) = probe {
+        probe.publish(&resolution);
+    }
+    Ok(resolution)
+}
+
 /// The request check that both halves of the contraction route run: the
 /// provider against the three spaces.
 fn validate_raw_contract_request<M, R>(

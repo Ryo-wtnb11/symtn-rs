@@ -70,7 +70,8 @@ pub(crate) use backend::TensorContractWorkspace;
 pub use context::tensorcontract_fusion_dyn_prelowered_direct_on_storage;
 pub use context::StagedContract;
 pub use context::{
-    plan_compose, try_compile_storage_contract_core_route, TensorContractFusionExecutionContext,
+    plan_compose, resident_contract_route_or, try_compile_storage_contract_core_route,
+    TensorContractFusionExecutionContext,
 };
 #[cfg(test)]
 pub(crate) use dynamic_space::{

@@ -813,6 +813,17 @@ where
     ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         D::contracted_space(engines, lhs, rhs, spec)
     }
+
+    #[cfg(feature = "autodiff")]
+    fn contract_payloads(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        operands: [PayloadOperand<'_, R, D>; 2],
+        target: &BoundDynamicFusionMapSpace<R>,
+        spec: Option<&ContractSpec<'_>>,
+    ) -> Result<Vec<D>, Error> {
+        D::contract_payloads(engines, operands, target, spec)
+    }
 }
 
 impl<R, D> TypedTensorContractDispatch<R, D> for CheckedGenericAdmissionMode
@@ -921,6 +932,59 @@ where
             }
         };
         Ok(staged.commit(&resolution)?)
+    }
+
+    /// [`checked_generic_contract_owned`] on borrowed payloads. Why no
+    /// resident-route probe: checked Generic routes are planned under the
+    /// call's transaction and published only by its commit, so none is
+    /// resident to replay.
+    #[cfg(feature = "autodiff")]
+    fn contract_payloads(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        [lhs, rhs]: [PayloadOperand<'_, R, D>; 2],
+        target: &BoundDynamicFusionMapSpace<R>,
+        spec: Option<&ContractSpec<'_>>,
+    ) -> Result<Vec<D>, Self::FacadeError> {
+        if [lhs, rhs]
+            .iter()
+            .any(|(space, _, data)| data.len() != space.space().required_len())
+        {
+            return Err(Error::Internal("a contraction operand has its space's length").into());
+        }
+        let output_axes = spec.map(ContractSpec::output_axes);
+        let request = crate::typed::contract_or_compose_request(spec, &output_axes);
+        let adjoint = |(space, adjoint, _): PayloadOperand<'_, R, D>| {
+            adjoint
+                .then(|| <Self as TypedAdjointSpace<R>>::lazy_adjoint(EXEC, space))
+                .transpose()
+        };
+        let (lhs_adjoint, rhs_adjoint) = (adjoint(lhs)?, adjoint(rhs)?);
+        let mut staged = symtn_tensors::StagedContract::checked_generic(
+            super::contract_ops::payload_source(lhs, &lhs_adjoint),
+            super::contract_ops::payload_source(rhs, &rhs_adjoint),
+            request,
+        )?;
+        staged.require_destination(target.space())?;
+        let resolution = match staged.try_core()? {
+            symtn_tensors::CoreRoute::Hit(core) => core,
+            symtn_tensors::CoreRoute::Miss(miss) => {
+                staged.plan_beyond_core(crate::typed::host_engine(engines), miss)?
+            }
+        };
+        let data = crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
+            super::contract_ops::host_route_replay_owned::<CheckedGenericTreeLane, D, f64>(
+                crate::typed::host_engine(engines),
+                lease.context(),
+                &resolution,
+                staged.destination().structure(),
+                (lhs.0.space().structure(), lhs.2),
+                (rhs.0.space().structure(), rhs.2),
+            )
+        })
+        .map_err(checked_generic_exec_error)?;
+        staged.commit(&resolution)?;
+        Ok(data)
     }
 }
 

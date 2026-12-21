@@ -423,23 +423,24 @@ where
         }
     }
 
-    /// The payload on `operand`'s space as the executor contracts it: the
-    /// twist, then the (lazy) adjoint.
-    fn prepare(
+    /// `operand`'s stored payload `input` twisted, TensorKit's `twist(t,
+    /// legs)` into one fresh buffer, or `None` without a twist: the
+    /// contraction then reads `input` in place, the adjoint lazily.
+    fn twisted(
         &self,
         engines: &mut Engines<'_>,
         operand: &ContractOperand<R>,
-        input: &TensorRead<'_>,
-    ) -> Result<TensorMap<R, D>, FacadeError<R>> {
-        let data = input.as_slice::<D>().map_err(ad_error)?.to_vec();
-        let mut t = host(&self.runtime, &operand.space, data);
-        if !operand.twist.is_empty() {
-            t = t.twist(&mut *engines, &operand.twist, Direction::Forward)?;
+        input: &[D],
+    ) -> Result<Option<Vec<D>>, FacadeError<R>> {
+        if operand.twist.is_empty() {
+            return Ok(None);
         }
-        if operand.adjoint {
-            t = t.adjoint(&mut *engines)?;
-        }
-        Ok(t)
+        let t = host(&self.runtime, &operand.space, input.to_vec()).twist(
+            &mut *engines,
+            &operand.twist,
+            Direction::Forward,
+        )?;
+        Ok(Some(into_dense_payload(t)?))
     }
 
     fn contract(
@@ -447,13 +448,24 @@ where
         engines: &mut Engines<'_>,
         lhs: &TensorRead<'_>,
         rhs: &TensorRead<'_>,
-    ) -> Result<TensorMap<R, D>, FacadeError<R>> {
-        let lhs = self.prepare(engines, &self.operands[0], lhs)?;
-        let rhs = self.prepare(engines, &self.operands[1], rhs)?;
-        match self.kind.spec() {
-            Some(spec) => lhs.contract(&mut *engines, &rhs, &spec),
-            None => lhs.compose(&mut *engines, &rhs),
-        }
+    ) -> Result<Vec<D>, FacadeError<R>> {
+        let [lhs, rhs] = [lhs, rhs].map(|input| input.as_slice::<D>().map_err(ad_error));
+        let (lhs, rhs) = (lhs?, rhs?);
+        let [a, b] = &self.operands;
+        let (lhs_twisted, rhs_twisted) = (
+            self.twisted(engines, a, lhs)?,
+            self.twisted(engines, b, rhs)?,
+        );
+        <R::Mode as TypedTensorContractDispatch<R, D>>::contract_payloads(
+            EXEC,
+            engines,
+            [
+                (&a.space, a.adjoint, lhs_twisted.as_deref().unwrap_or(lhs)),
+                (&b.space, b.adjoint, rhs_twisted.as_deref().unwrap_or(rhs)),
+            ],
+            &self.target,
+            self.kind.spec().as_ref(),
+        )
     }
 }
 
@@ -496,7 +508,7 @@ where
         rhs: &TensorRead<'_>,
     ) -> tenferro_tensor::Result<Vec<Tensor>> {
         let output = self.contract(&mut Engines::single(engine), lhs, rhs);
-        finish(CONTRACT_FAMILY, output, &self.target)
+        payload_output(output.map_err(failed(CONTRACT_FAMILY))?)
     }
 
     /// A contraction of plain operands transposes through one contraction,
