@@ -927,7 +927,8 @@ where
                     request,
                 )?;
                 staged.require_destination(target.space())?;
-                Ok(match staged.try_core()? {
+                let staged_id = staged.destination().structure().content_id();
+                let resolution = match staged.try_core()? {
                     symtn_tensors::CoreRoute::Hit(core) => core,
                     symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
                         .plan_staged_contract_beyond_core::<R>(
@@ -935,7 +936,8 @@ where
                             &mut staged,
                             miss,
                         )?,
-                })
+                };
+                Ok((resolution, staged_id))
             },
         )?;
         Ok(super::contract_ops::host_route_replay_owned::<

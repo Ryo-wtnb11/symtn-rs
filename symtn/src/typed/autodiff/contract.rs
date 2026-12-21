@@ -1,6 +1,7 @@
-//! Tracked `contract` and `compose`: one extension op whose executor runs
-//! the untracked contraction, and TensorKit's pullback, which contracts the
-//! output cotangent against the twisted adjoint of the other operand.
+//! Tracked `contract` and `compose`: one extension op whose executor replays
+//! the untracked contraction's resident route (staging and planning it on a
+//! miss), and TensorKit's pullback, which contracts the output cotangent
+//! against the twisted adjoint of the other operand.
 
 use super::*;
 
@@ -69,7 +70,7 @@ where
 
 /// Records `kind` of `lhs` and `rhs` as [`ContractOp`]: the result space is
 /// the one the untracked contraction publishes, staged and planned through
-/// the same caches, and the executor runs the untracked contraction.
+/// the same caches, and the executor replays that contraction's route.
 fn record_contraction<R, D>(
     engines: &mut Engines<'_>,
     lhs: &TensorMap<R, D, Tracked>,
@@ -696,9 +697,10 @@ impl SymtnOp for ContractOp {
 
 extension_op!(ContractOp);
 
-/// The executor of [`ContractOp`]: the untracked contraction, which leases
-/// its context from the engine's store, so the store tenferro lent the
-/// executor goes back into the engine for it.
+/// The executor of [`ContractOp`]: the replay of the untracked
+/// contraction's resident route (staged and planned on a miss), which
+/// leases its context from the engine's store, so the store tenferro lent
+/// the executor goes back into the engine for it.
 pub(super) fn execute_contract(
     op: &ContractOp,
     engine: &mut dyn tenferro_tensor::Engine,

@@ -1452,8 +1452,8 @@ where
 
 /// The resident route of a multiplicity-free `request` from `lhs` and `rhs`
 /// into the existing space `dst`, read without staging; on a miss, the
-/// route `plan` stages and plans, published under this key too. A planar
-/// request always plans.
+/// route `plan` stages and plans, with the content id of the destination it
+/// staged. A planar request always plans.
 ///
 /// Why no staging on a hit: the key fixes every structure, `nout`/`nin`
 /// split, orientation, axis and the request kind the staging reads, so the
@@ -1462,10 +1462,11 @@ where
 /// same structures. The rule check still runs, as for every probe. `plan`
 /// must check its staged destination against `dst`.
 ///
-/// Why publish under `dst` and not only under the staged destination's own
-/// key: a `dst` built before a cache reset keeps its content id while the
-/// staging interns a fresh one for equal content, so the staged key alone
-/// would never answer this caller again.
+/// The staging publishes the route under the staged destination's key; it
+/// is published again under `dst`'s only when the two content ids differ: a
+/// `dst` built before a cache reset keeps its id while the staging interns
+/// a fresh one for equal content, so the staged key alone would never
+/// answer this caller again.
 ///
 /// Internal and unstable despite being public for `symtn`.
 #[doc(hidden)]
@@ -1474,7 +1475,7 @@ pub fn resident_contract_route_or<R, E>(
     lhs: FusionOperand<'_>,
     rhs: FusionOperand<'_>,
     request: ContractRequest<'_>,
-    plan: impl FnOnce() -> Result<StorageContractResolution<R::Scalar>, E>,
+    plan: impl FnOnce() -> Result<(StorageContractResolution<R::Scalar>, usize), E>,
 ) -> Result<StorageContractResolution<R::Scalar>, E>
 where
     R: MultiplicityFreeRigidSymbols,
@@ -1485,8 +1486,8 @@ where
     if let Some(resolution) = probe.as_ref().and_then(ContractRouteProbe::lookup) {
         return Ok(resolution);
     }
-    let resolution = plan()?;
-    if let Some(probe) = probe {
+    let (resolution, staged) = plan()?;
+    if let Some(probe) = probe.filter(|_| staged != dst.space().structure().content_id()) {
         probe.publish(&resolution);
     }
     Ok(resolution)

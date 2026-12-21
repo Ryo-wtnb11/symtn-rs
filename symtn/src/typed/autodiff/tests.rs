@@ -2011,6 +2011,33 @@ fn warm_vjp_replays_its_fresh_route() {
     check(engine, &fixture, false);
 }
 
+/// A cold VJP publishes each route it plans once: the recorded destination
+/// is the staged one (no cache reset in between), so the executor does not
+/// publish it a second time, and the cache counts no duplicate build.
+/// Isolated: the cache counters are process-global.
+#[test]
+fn cold_vjp_publishes_each_route_once() {
+    if crate::test_cache::run_isolated_or_return(
+        "SYMTN_COLD_VJP_PUBLISHES_EACH_ROUTE_ONCE",
+        "typed::autodiff::tests::cold_vjp_publishes_each_route_once",
+    ) {
+        return;
+    }
+    let duplicates = || {
+        symtn_core::structure_cache_info(symtn_core::StructureCacheKind::CompletedTreeTransformer)
+            .duplicate_builds()
+    };
+    let engine = &mut CpuEngine::serial();
+    let u1 = contract_fixture(engine, &u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let fermion = contract_fixture(engine, &fz2_u1_legs().0, REAL_ALPHA, vec![1.0], |_| 1.0);
+    let before = duplicates();
+    let [(_, planned), _] = vjp_twice(engine, &u1, true);
+    assert_ne!(planned, 0, "compose: cold");
+    let [(_, planned), _] = vjp_twice(engine, &fermion, false);
+    assert_ne!(planned, 0, "fermionic contract: cold");
+    assert_eq!(duplicates(), before);
+}
+
 /// A `trace_pairs` fixture: the source spaces, the pairs, and TensorKit's
 /// pullback derived by hand from
 /// `ext/TensorKitChainRulesCoreExt/tensoroperations.jl:152-199` — the legs
