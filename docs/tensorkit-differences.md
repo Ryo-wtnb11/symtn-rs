@@ -57,6 +57,19 @@ this page records intentional differences.
   operation error before factorization on supported storage.
   `normalize` of a zero-norm tensor is `InvalidArgument`; TensorKit scales by
   `inv(0)` and returns NaN entries.
+- **Tracked diagonal power.** `diagonal_pow(p)` on a tracked diagonal factor
+  is TensorKit's elementwise `sqrt`/`inv` of a `DiagonalTensorMap`, generalized
+  to a real `p`, with four differences. A tracked payload is dense, so the
+  diagonal is a checked precondition (an off-diagonal entry is
+  `InvalidArgument`), not a type. A negative power of a value with
+  `|x| < rank_atol` is zero, the elementwise rule of TensorKit's `pinv` with
+  the absolute tolerance `rank_atol` alone (`pinv(d; atol)` itself cuts at
+  `max(atol, √eps · n · max|d|)`), where `inv(d)` is infinite; a derivative through such a cut is judged like a factorization's
+  gauge-dependent part (`GaugeDependentCotangent` under `Strict`, a
+  `Caution` otherwise), where TensorKit's `rrule` returns an infinite
+  derivative. Only a real diagonal is accepted; TensorKit applies `sqrt.` to
+  complex data. A negative value with a non-integer `p` is `InvalidArgument`,
+  as Julia's `DomainError`. The untracked counterpart stays `map_diagonal`.
 - **Distinct `flip` legs.** Repeated legs are `InvalidArgument` before provider
   queries. `twist` applies one factor per occurrence.
 - **Compiled traces are cached.** A fusion-aware trace over canonical

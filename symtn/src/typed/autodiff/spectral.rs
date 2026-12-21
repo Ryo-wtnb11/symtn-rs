@@ -13,6 +13,10 @@
 //! and pullback (`src/pullbacks/svd.jl:93, 172-179`), their derivatives,
 //! and the real diagonal `diag(Re X)` (`src/pushforwards/eigh.jl:10`).
 //!
+//! It is also the tracked power `s^p` of a diagonal factor
+//! ([`TensorMap::diagonal_pow`]), the one term with no block: `G(D)` itself,
+//! `X = 1` ([`Kernel::DiagPow`]).
+//!
 //! `X` is a block on the bond itself, or, for the column and row factors, a
 //! block whose columns (rows) are the bond's: the SVD's `U` (`Vᴴ`). One op
 //! may also sum several such factors over several blocks of the bond
@@ -31,7 +35,10 @@ use num_complex::Complex64;
 use smallvec::SmallVec;
 
 use super::contract::ContractOp;
-use super::factor::{checked_log, hash_tol, judge, read_spectrum, regions, ByCoupled, Finding};
+use super::factor::{
+    check_payload, checked_log, hash_tol, judge, read_spectrum, regions, session_tol, ByCoupled,
+    Finding,
+};
 use super::*;
 
 pub(super) const SPECTRAL_SCALE_FAMILY: &str = "symtn.spectral_scale.v1";
@@ -117,6 +124,32 @@ pub(super) enum Kernel {
     /// (`src/pullbacks/svd.jl:93`). Piecewise constant in `D`, as
     /// [`Self::BelowRank`]. All of `X`.
     RankDiagRe,
+    /// `δ_ij g⁽ᵏ⁾(λ_i)`, the real part taken, `g(x) = x^p`:
+    /// `p(p−1)…(p−k+1) x^(p−k)`, zero where that falling factorial is,
+    /// and zero where `p − k < 0` and `|x| < rank_atol` (the power of
+    /// `inv_safe(x, rank_atol)`): the elementwise rule of TensorKit's `pinv`,
+    /// `abs(x) < tol ? zero(x) : pinv(x)` (`src/tensors/diagonal.jl:375`),
+    /// with the absolute `tol = rank_atol` alone, where `pinv(d; atol)`
+    /// itself takes `tol = max(atol, √eps · n · max|d|)` (`:366-378`). At
+    /// order 0 with no block it is `x^p` itself, TensorKit's elementwise
+    /// `sqrt(d)` and `inv(d)` of a `DiagonalTensorMap` (`diagonal.jl:357,
+    /// 384-390`). All of `X`.
+    DiagPow(Power),
+}
+
+/// An exponent by its bits, so that [`Kernel`] stays `Eq` and `Hash`;
+/// `−0.0` is stored as `0.0`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct Power(u64);
+
+impl Power {
+    fn new(p: f64) -> Self {
+        Self((p + 0.0).to_bits())
+    }
+
+    fn get(self) -> f64 {
+        f64::from_bits(self.0)
+    }
 }
 
 /// Which indices of `X`'s block the bond runs along.
@@ -170,15 +203,17 @@ impl Part {
 /// that emits the op.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Check {
-    /// Nothing: every instance a rule of this family emits. Its pairs are
-    /// those of the first-order instance in the same program, which judged
-    /// them.
+    /// Nothing: every instance a rule of this family emits, but the
+    /// first-order [`Kernel::DiagPow`] of the primal power's rules. Its
+    /// pairs are those of the first-order instance in the same program,
+    /// which judged them.
     None,
     /// `X` is a cotangent's gauge-dependent part: [`Finding::judge`], so
     /// `Strict` refuses and `Broadened` cautions. On the gap factor, `S(X)`'s
     /// degenerate pairs; on [`Kernel::InvCol`] ([`Kernel::InvRow`]), the
     /// entries in a column (row) past the rank; on [`Kernel::RankDiagRe`],
-    /// the complex modulus of the diagonal past it.
+    /// the complex modulus of the diagonal past it; on
+    /// [`Kernel::DiagPow`], `|Re X_ii|` where the power is cut.
     Cotangent,
     /// `X` is a tangent: [`Finding::caution`] under either policy, never a
     /// refusal, with the diagonal left out of the gauge residual
@@ -191,7 +226,8 @@ pub(super) enum Check {
     /// rank-deficient sector are a gauge, so those entries depend on the
     /// basis the decomposition chose there: the pushforward reads the
     /// mixed blocks through the complement and gauge terms and drops only
-    /// the block past the rank on both sides, `K₂₂`.
+    /// the block past the rank on both sides, `K₂₂`. On [`Kernel::DiagPow`],
+    /// `|Re X_ii|` where the power is cut.
     Tangent,
 }
 
@@ -312,6 +348,8 @@ impl Spectral {
                 [one, None]
             }
             Kernel::RankRow | Kernel::InvRow | Kernel::FromRank => [None, one],
+            // `(X δΛ)_ii = X_ii δλ_i`.
+            Kernel::DiagPow(_) => [one, None],
             Kernel::DiagRe | Kernel::BelowRank | Kernel::RankDiagRe => [None, None],
         }
     }
@@ -355,6 +393,19 @@ impl Spectral {
                 }
             }
             (Kernel::FromRank, false) | (Kernel::ToRank, true) => mask(!inside(l)),
+            // Read entry by entry ([`Self::diagonal`]), never as a line.
+            (Kernel::DiagPow(_), _) => 0.0,
+        }
+    }
+
+    /// The factor of diagonal entry `i` of a diagonal kernel for the
+    /// spectrum `values`, `None` where the kernel drops the entry: past the
+    /// rank ([`Kernel::RankDiagRe`]) or a cut power ([`Kernel::DiagPow`]).
+    fn diagonal(self, values: &[f64], i: usize, tol: FactorizationAdTol) -> Option<f64> {
+        match self.kernel {
+            Kernel::RankDiagRe => (!past_rank(values[i], tol)).then_some(1.0),
+            Kernel::DiagPow(p) => power_derivative(values[i], p.get(), self.order, tol.rank_atol),
+            _ => Some(1.0),
         }
     }
 
@@ -416,6 +467,23 @@ fn inverse_derivative(x: f64, order: u8, epsilon: Option<f64>, atol: f64) -> f64
         (_, Some(epsilon)) => {
             signed_factorial() * Complex64::new(x, epsilon.sqrt()).powi(-(k + 1)).re
         }
+    }
+}
+
+/// `g⁽ᵏ⁾(x)` for `g(x) = x^p`: `p(p−1)…(p−k+1) x^(p−k)`, zero when the
+/// falling factorial is (tested first, so never `0 · ∞`), and `None`, cut,
+/// for `p − k < 0` and `|x| < rank_atol`: `|x|` because an integer `p`
+/// admits a negative value.
+#[inline]
+fn power_derivative(x: f64, p: f64, order: u8, rank_atol: f64) -> Option<f64> {
+    let falling = (0..order).fold(1.0, |product, n| product * (p - f64::from(n)));
+    let exponent = p - f64::from(order);
+    if falling == 0.0 {
+        Some(0.0)
+    } else if exponent < 0.0 && x.abs() < rank_atol {
+        None
+    } else {
+        Some(falling * x.powf(exponent))
     }
 }
 
@@ -690,6 +758,33 @@ impl SpectralScaleOp {
         })
     }
 
+    /// `s^p` of the spectrum on the endomorphism `bond`: the
+    /// [`Kernel::DiagPow`] term with no block, `X = 1`.
+    fn power<R, D>(
+        runtime: &Runtime,
+        bond: &BoundDynamicFusionMapSpace<R>,
+        p: f64,
+        tol: FactorizationAdTol,
+    ) -> Result<Self, Error>
+    where
+        R: TypedSectorAdmission + Send + Sync,
+        R::Mode: TypedTensorContractDispatch<R, D>,
+        D: TensorScalar,
+    {
+        let side = Side::new::<R, D>(runtime, bond, bond, Along::Both)?;
+        Ok(Self {
+            x: side.clone(),
+            bond: side,
+            terms: Arc::new([Term {
+                spec: Spectral::plain(Kernel::DiagPow(Power::new(p))),
+                operands: Vec::new(),
+            }]),
+            inputs: 0,
+            operation: "diagonal_pow",
+            tol,
+        })
+    }
+
     /// The one term's spec when the op is `S(X) ∘ G` of one block.
     fn single(&self) -> Option<Spectral> {
         match &self.terms[..] {
@@ -911,7 +1006,8 @@ pub(super) fn execute_spectral_scale(
     let lines = op
         .single()
         .filter(|spec| spec.part == Part::All && !spec.ranked && spec.along() != Along::Both);
-    with_dtype!(xs[0].dtype(), SPECTRAL_SCALE_FAMILY, |D| {
+    // `D` is the first input when no block is (the power).
+    with_dtype!(inputs[0].dtype(), SPECTRAL_SCALE_FAMILY, |D| {
         let xs = xs
             .iter()
             .map(|x| x.as_slice::<D>())
@@ -967,7 +1063,8 @@ fn each_sector<D: TensorScalar>(
 /// factor `G_·j` filled once per column (`g(σ_j ∓ σ_i)` of the pair
 /// kernels, `r_i c_j` of the others) and its weighted parts, scaled by it,
 /// accumulated into the output in the payload's scalar. The diagonal
-/// kernels read the diagonal alone.
+/// kernels read the diagonal alone, the power with no block writing its
+/// factor itself.
 ///
 /// An entry the rank mask drops is multiplied by a zero factor rather than
 /// skipped: one loop for every kernel, at the cost that a non-finite entry
@@ -981,10 +1078,13 @@ fn columns<D: TensorScalar>(
 ) -> tenferro_tensor::Result<Vec<D>> {
     // The diagonal kernels read the diagonal alone; the others run column by
     // column.
-    let (diagonal, terms): (SmallVec<[&Term; 8]>, SmallVec<[&Term; 8]>) = op
-        .terms
-        .iter()
-        .partition(|term| matches!(term.spec.kernel, Kernel::DiagRe | Kernel::RankDiagRe));
+    let (diagonal, terms): (SmallVec<[&Term; 8]>, SmallVec<[&Term; 8]>) =
+        op.terms.iter().partition(|term| {
+            matches!(
+                term.spec.kernel,
+                Kernel::DiagRe | Kernel::RankDiagRe | Kernel::DiagPow(_)
+            )
+        });
     // The distinct `(part, block)` lines, and the column terms' operands in
     // term order as `(line, c)`; the SVD tangent's check also reads its
     // block's Hermitian part.
@@ -1012,7 +1112,8 @@ fn columns<D: TensorScalar>(
         .find(|term| (term.spec.kernel, term.spec.check) == (Kernel::BelowRank, Check::Tangent))
         .map(|term| line_of(Part::Hermitian, term.operands[0].0));
     let zero = D::from_real(0.0);
-    let mut out = vec![zero; xs[0].len()];
+    // `X`'s space is `D`'s when no block is an input.
+    let mut out = vec![zero; xs.first().copied().or(d).map_or(0, <[D]>::len)];
     // Scratch, one buffer per scalar: the column terms' row and column
     // factors and one column's pair factor; the gathered lines and one
     // term's weighted parts.
@@ -1104,19 +1205,24 @@ fn columns<D: TensorScalar>(
         for term in &diagonal {
             for i in 0..rows.min(cols) {
                 let at = start + i + i * rows;
+                // A term with no block is the power itself, `X = 1`.
                 let z = term
                     .operands
                     .iter()
                     .map(|&(input, c)| xs[input][at].scale_by_coefficient(c))
                     .reduce(|z, w| z + w)
-                    .unwrap_or(zero);
-                if term.spec.line(values, Along::Rows, i, tol) == 0.0 {
-                    if term.spec.check == Check::Cotangent {
-                        finding.gauge_residual = finding.gauge_residual.max(z.abs_value());
+                    .unwrap_or(D::from_real(1.0));
+                let Some(factor) = term.spec.diagonal(values, i, tol) else {
+                    let dropped = match term.spec.kernel {
+                        Kernel::DiagPow(_) => z.widen_complex().re.abs(),
+                        _ => z.abs_value(),
+                    };
+                    if term.spec.check != Check::None {
+                        finding.gauge_residual = finding.gauge_residual.max(dropped);
                     }
                     continue;
-                }
-                out[at] = out[at] + D::from_real(z.widen_complex().re);
+                };
+                out[at] = out[at] + D::from_real(z.widen_complex().re * factor);
             }
         }
         Ok(())
@@ -1215,7 +1321,12 @@ fn scale_lines<D: TensorScalar>(
 ///   Y X†))` on the bond: MatrixAlgebraKit has no second-order rule to
 ///   follow, so this is the transpose of the tangent above, read backwards.
 ///
-/// `diag(Re ·)` is linear and self-adjoint, its own transpose.
+/// `diag(Re ·)` is linear and self-adjoint, its own transpose. The power
+/// with no block, `G(D)` alone, has tangent `P₁(δD)` and transpose `P₁(Δ)`
+/// toward `D` (`P_k` its order-`k` op), each checked where the power is
+/// cut: TensorKit's `rrule` of `sqrt(::DiagonalTensorMap)`, the scalar
+/// derivative on the projected diagonal (`ext/TensorKitChainRulesCoreExt/
+/// linalg.jl:167-185`).
 #[derive(Debug)]
 pub(super) struct SpectralScaleRule;
 
@@ -1324,6 +1435,17 @@ impl SemanticLinearizeRule for SpectralScaleRule {
             let mut lambda = None;
             for term in op.terms.iter().filter(|term| term.spec.varies()) {
                 let single = op.with(term.spec);
+                // The power, `X = 1`: `P₁(δD)`, which reads `δD`'s real
+                // diagonal itself, its cut judged.
+                if term.operands.is_empty() {
+                    let next = term.spec.next(SemanticAdRuleRole::Linearize)?;
+                    let checked = Spectral {
+                        check: Check::Tangent,
+                        ..next
+                    };
+                    terms.push(emit(builder, op.with(checked), &[dd, d])?);
+                    continue;
+                }
                 let lambda = match lambda {
                     Some(lambda) => lambda,
                     None => *lambda.insert(emit(builder, op.diag_re_on_bond(), &[dd])?),
@@ -1382,15 +1504,21 @@ impl SemanticLinearTransposeRule for SpectralScaleRule {
             let mut terms = Vec::new();
             for term in op.terms.iter().filter(|term| term.spec.varies()) {
                 let single = op.with(term.spec);
-                let y = emit(
-                    builder,
-                    single.with(
-                        term.spec
-                            .next(SemanticAdRuleRole::LinearTranspose)?
-                            .transposed(),
-                    ),
-                    &[delta, d],
-                )?;
+                let next = term
+                    .spec
+                    .next(SemanticAdRuleRole::LinearTranspose)?
+                    .transposed();
+                // The power, `X = 1`: `Re⟨Δ, P₁(δD)⟩ = Re⟨P₁(Δ), δD⟩`, `P₁(Δ)`
+                // real and diagonal on the bond, its cut judged.
+                if term.operands.is_empty() {
+                    let checked = Spectral {
+                        check: Check::Cotangent,
+                        ..next
+                    };
+                    terms.push(emit(builder, op.with(checked), &[delta, d])?);
+                    continue;
+                }
+                let y = emit(builder, single.with(next), &[delta, d])?;
                 for &(input, c) in &term.operands {
                     let x = request.primal_input_value(input)?;
                     let c_term = Self::commutator(&single, builder, [x, y], true)?;
@@ -1401,5 +1529,90 @@ impl SemanticLinearTransposeRule for SpectralScaleRule {
             result[op.inputs] = sum(builder, terms)?;
         }
         Ok(result.into_boxed_slice())
+    }
+}
+
+impl<R, D> TensorMap<R, D, Tracked>
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorContractDispatch<R, D>,
+    D: TensorScalar,
+{
+    /// `x^p` of every value of a real diagonal factor, tracked: `u ∘ √s`
+    /// is `u.compose(cx, &s.diagonal_pow(cx, 0.5)?)`.
+    ///
+    /// The receiver is a rank-(1,1) `V ← V` map whose payload is a real
+    /// diagonal: `s` of [`TensorMap::svd_compact`] or [`TensorMap::svd_trunc`],
+    /// `d` of [`TensorMap::eigh_full`], another power, or a variable or constant
+    /// built from such data. The result is a real diagonal on the same
+    /// space. The untracked counterpart is [`TensorMap::map_diagonal`]
+    /// with `|x| x.powf(p)` on a compact diagonal.
+    ///
+    /// A negative power of a value with `|x| < rank_atol` (the session's
+    /// [`FactorizationAdTol::rank_atol`]) is zero: the elementwise rule of
+    /// TensorKit's `pinv` with the absolute tolerance `rank_atol` alone
+    /// (TensorKit's `pinv(d; atol)` takes `max(atol, √eps · n · max|d|)`
+    /// for `n` stored values), where TensorKit's `inv(d)` is infinite;
+    /// elsewhere the value
+    /// is TensorKit's elementwise `sqrt`/`inv` of a `DiagonalTensorMap`.
+    /// Every derivative `p(p−1)…(p−k+1) x^(p−k)` is cut the same way. A
+    /// first-order tangent through a cut value records a [`Caution`]
+    /// (never refused); a cotangent on one is refused with
+    /// [`Error::GaugeDependentCotangent`] under
+    /// [`DegeneracyPolicy::Strict`] and cautioned under
+    /// [`DegeneracyPolicy::Broadened`]. A cut that first appears at a
+    /// higher order (`1 < p < 2`, not an integer, at second order) is not
+    /// judged and differentiates to zero there.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidArgument`] when `p` is not finite, `cx` is not an
+    /// [`AdSession`], [`AdSession::set_factorization_tol`] was not called,
+    /// the receiver is not a `V ← V` map, it has a nonzero entry off the
+    /// diagonal or a nonzero imaginary part on it, or a negative value with
+    /// `p` not an integer.
+    ///
+    /// # Complexity
+    ///
+    /// `Σ_c k_c` powers and one dense `Σ_c k_c²` output, the size of the
+    /// tracked receiver; one validation read of the receiver.
+    pub fn diagonal_pow(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        p: f64,
+    ) -> Result<Self, Error> {
+        if !p.is_finite() {
+            return Err(Error::InvalidArgument(
+                "diagonal_pow requires a finite power".into(),
+            ));
+        }
+        let engines = &mut cx.engines();
+        let tol = session_tol(engines)?;
+        let space = self.logical_space();
+        if !is_diagonal_bond_space(space.space()) {
+            return Err(Error::InvalidArgument(
+                "diagonal_pow requires a rank-(1,1) V <- V map".into(),
+            ));
+        }
+        let refused = |reason: &str| Err(Error::InvalidArgument(format!("diagonal_pow {reason}")));
+        check_payload(self, |data| {
+            for region in regions(space)?.iter() {
+                let k = region.rows();
+                for (at, value) in data[region.range()].iter().enumerate() {
+                    let value = value.widen_complex();
+                    let diagonal = at % (k + 1) == 0;
+                    if (!diagonal && value != Complex64::ZERO) || value.im != 0.0 {
+                        return refused("requires a real diagonal");
+                    }
+                    if value.re < 0.0 && p.fract() != 0.0 {
+                        return refused("of a negative value requires an integer power");
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        let op = SpectralScaleOp::power::<R, D>(&self.runtime, space, p, tol)?;
+        let value = record(engines, Arc::new(op), &[payload(self)?])?;
+        Ok(self.published(space.clone(), Tracked { value }))
     }
 }

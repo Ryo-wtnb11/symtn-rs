@@ -193,7 +193,9 @@
 //!   powers are compositions of [`TensorMap::adjoint`], [`TensorMap::solve`],
 //!   [`TensorMap::inv`] and [`TensorMap::compose`] (the zeroth power is
 //!   [`TensorMap::isomorphism`] of the domain onto itself), and elementwise
-//!   maps of a compact spectrum go through [`TensorMap::map_diagonal`].
+//!   maps of a compact spectrum go through [`TensorMap::map_diagonal`]; its
+//!   tracked counterpart is the power `TensorMap::diagonal_pow` (feature
+//!   `autodiff`).
 //!   General endomorphism `sqrt` additionally needs a Schur seam that does not
 //!   exist below this facade.
 //! - Operator overloads (`impl Add`, `impl Mul`): they cannot return `Result`,

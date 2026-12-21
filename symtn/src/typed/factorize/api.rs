@@ -859,7 +859,10 @@ where
     /// Vidal gauge, `s.map_diagonal(|x| 1.0 / x)` inverts them. A spectral map
     /// never mixes sectors or changes a bond dimension, so the result keeps the
     /// receiver's space. `f` sees the values directly; for a real payload it
-    /// decides what a negative entry means (`f64::sqrt` yields `NaN`).
+    /// decides what a negative entry means (`f64::sqrt` yields `NaN`). On
+    /// `Tracked` storage (feature `autodiff`), whose diagonal is dense, the
+    /// differentiable power is `TensorMap::diagonal_pow`; a closure cannot
+    /// be tracked.
     ///
     /// # Domain
     ///

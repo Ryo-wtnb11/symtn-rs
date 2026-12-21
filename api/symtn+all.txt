@@ -1067,6 +1067,8 @@ pub fn symtn::typed::TensorMap<R, D, S>::place<E>(&self, &mut E) -> core::result
 impl<R, D: symtn::typed::CudaPayload> symtn::typed::TensorMap<R, D, symtn::typed::Mixed<D>>
 pub fn symtn::typed::TensorMap<R, D, symtn::typed::Mixed<D>>::residency(&self) -> &symtn::typed::Residency
 impl<R, D: symtn::typed::CudaPayload> symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>
+impl<R, D> symtn::typed::TensorMap<R, D, symtn::typed::Tracked> where R: symtn_sectors::algebra::TypedSectorAdmission + core::marker::Send + core::marker::Sync, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorContractDispatch<R, D>, D: symtn::typed::TensorScalar
+pub fn symtn::typed::TensorMap<R, D, symtn::typed::Tracked>::diagonal_pow(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, f64) -> core::result::Result<Self, symtn::typed::Error>
 impl<R, D> symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::FusionMode<R> + symtn::typed::cuda_storage::CudaAdmission<R>, D: symtn::typed::CudaFactorizationPayload
 impl<R, D> symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::FusionMode<R> + symtn::typed::cuda_storage::CudaAdmission<R>, D: symtn::typed::CudaFactorizationPayload
 impl<R, D> symtn::typed::TensorMap<R, D> where D: symtn::typed::TensorScalar + symtn_matrixalgebra::factorize::scalar::FactorScalar

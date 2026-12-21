@@ -121,12 +121,13 @@ pub enum Error {
     /// A factorization pullback under
     /// [`crate::typed::DegeneracyPolicy::Strict`] received a cotangent with a
     /// gauge-dependent part above `gauge_atol` (feature `autodiff`): the loss
-    /// depends on the arbitrary basis of a degenerate subspace, or on a
-    /// factor's columns past its numerical rank, so it has no gradient.
-    /// MatrixAlgebraKit only warns here.
+    /// depends on the arbitrary basis of a degenerate subspace, on a
+    /// factor's columns past its numerical rank, or on `x^p` (`p < 1`) of a
+    /// value of `diagonal_pow` below `rank_atol`, where it has no
+    /// derivative, so it has no gradient. MatrixAlgebraKit only warns here.
     #[cfg(feature = "autodiff")]
     GaugeDependentCotangent {
-        /// The factorization, e.g. `"eigh_full"`.
+        /// The factorization, e.g. `"eigh_full"`, or `"diagonal_pow"`.
         operation: &'static str,
         /// The first coupled sector, in sector order, whose part exceeds the
         /// tolerance.
