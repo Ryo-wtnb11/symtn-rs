@@ -567,49 +567,44 @@ pub(super) fn judge(
     }
 }
 
-/// The four flag combinations of [`product`], by `2 a_adjoint + b_adjoint`.
-pub(super) fn product_configs() -> [symtn_dense::DenseDotConfig; 4] {
-    [(false, false), (false, true), (true, false), (true, true)].map(|(a, b)| {
-        symtn_dense::DenseDotConfig::new(
-            vec![usize::from(!a)],
-            vec![usize::from(b)],
-            Vec::new(),
-            Vec::new(),
-        )
-        .with_conjugation(a, b)
-    })
-}
-
-/// `op(a) · op(b)` into `dst` for column-major blocks `a` (`[rows, cols]`)
-/// and `b` (`[rows, cols]` with leading dimension `ld`, so a sub-block of a
-/// larger one), `op` the adjoint where flagged, one `dot_general` with every
-/// operand view over its own block; `dst` (zero on entry) is left as it is
-/// when the product is empty.
-pub(super) fn product<D: TensorScalar + DenseBlockScalar>(
+/// One stage of per-sector products in one batched GEMM: per job,
+/// `ops[0](lhs block) · ops[1](rhs block)` overwrites its block of `dst`,
+/// every block a dense column-major one of the flat buffers at its job's
+/// offset. A job with an empty extent is dropped and its block left as it
+/// is (zero, for the callers' zeroed buffers); with none left no dense
+/// call is made.
+pub(super) fn products<D: TensorScalar + DenseBlockScalar>(
     engine: &mut dyn tenferro_tensor::Engine,
     executor: &mut (dyn symtn_dense::DenseExecutor + Send),
-    configs: &[symtn_dense::DenseDotConfig; 4],
-    (a, [a_rows, a_cols], a_adjoint): (&[D], [usize; 2], bool),
-    (b, [b_rows, b_cols], b_ld, b_adjoint): (&[D], [usize; 2], usize, bool),
+    (lhs, rhs): (&[D], &[D]),
+    ops: [symtn_dense::MatrixOp; 2],
+    mut jobs: Vec<symtn_dense::DenseGemmBatchJob>,
     dst: &mut [D],
 ) -> Result<(), symtn_dense::DenseError> {
-    let (rows, inner) = if a_adjoint {
-        (a_cols, a_rows)
-    } else {
-        (a_rows, a_cols)
-    };
-    let cols = if b_adjoint { b_rows } else { b_cols };
-    if rows == 0 || cols == 0 || inner == 0 {
+    jobs.retain(|job| job.rows != 0 && job.contracted != 0 && job.cols != 0);
+    if jobs.is_empty() {
         return Ok(());
     }
-    let config = &configs[2 * usize::from(a_adjoint) + usize::from(b_adjoint)];
-    let (a_shape, a_strides) = ([a_rows, a_cols], [1, a_rows]);
-    let (b_shape, b_strides) = ([b_rows, b_cols], [1, b_ld]);
-    let (dst_shape, dst_strides) = ([rows, cols], [1, rows]);
-    let lhs = D::dense_read(DenseView::new(a, &a_shape, &a_strides, 0)?);
-    let rhs = D::dense_read(DenseView::new(b, &b_shape, &b_strides, 0)?);
-    let dst = D::dense_write(DenseViewMut::new(dst, &dst_shape, &dst_strides, 0)?);
-    executor.dot_general_into(engine, dst, lhs, rhs, config)
+    let runs = symtn_dense::strided_batch_runs(&jobs);
+    let (lhs_len, rhs_len, dst_len) = ([lhs.len()], [rhs.len()], [dst.len()]);
+    let lhs = D::dense_read(DenseView::new(lhs, &lhs_len, &[1], 0)?);
+    let rhs = D::dense_read(DenseView::new(rhs, &rhs_len, &[1], 0)?);
+    let dst = D::dense_write(DenseViewMut::new(dst, &dst_len, &[1], 0)?);
+    let (one, zero) = (
+        <D as FactorScalar>::from_real(1.0),
+        <D as FactorScalar>::from_real(0.0),
+    );
+    executor.matmul_batch_axpby_into(
+        engine,
+        dst,
+        lhs,
+        rhs,
+        &jobs,
+        &runs,
+        ops,
+        one.dense_scalar(),
+        zero.dense_scalar(),
+    )
 }
 
 /// The real diagonal of the column-major `k × k` block of `d` at `start`,

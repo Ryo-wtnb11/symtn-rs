@@ -41,8 +41,7 @@ use symtn_matrixalgebra::seam::ExecutorLease;
 
 use super::super::contract::ContractOp;
 use super::super::factor::{
-    checked_log, hash_tol, judge, product, product_configs, read_spectrum, regions, ByCoupled,
-    Finding,
+    checked_log, hash_tol, judge, products, read_spectrum, regions, ByCoupled, Finding,
 };
 use super::super::spectral::Check;
 use super::super::*;
@@ -294,23 +293,42 @@ impl SymtnOp for SylvesterOp {
 
 extension_op!(SylvesterOp);
 
-/// The executor of [`SylvesterOp`]: per sector `Vᴴ·X`, `·V`, one elementwise
-/// pass, `V·N` and `·Vᴴ` (`Inverse`, `Kernel`: `X·V`, a column scale and
-/// `·Vᴴ`), `V` read as `Vᴴ`'s adjoint by the product's conjugation flag, on
-/// one dense lease. `P` is not read. A checked op measures the component
-/// its solve drops past the rank (on entries it reads) and judges it per
-/// sector: a cotangent's refused under `Strict` and cautioned under
-/// `Broadened`, a tangent's cautioned.
+/// The executor of [`SylvesterOp`]: `Vᴴ·X`, `·V`, one elementwise pass,
+/// `V·N` and `·Vᴴ` (`Inverse`, `Kernel`: `X·V`, a column scale and `·Vᴴ`),
+/// each product one batch over the sectors, `V` read as `Vᴴ`'s adjoint by
+/// the batch's matrix op, on one dense lease. `P` is not read. A checked op
+/// measures the component its solve drops past the rank (on entries it
+/// reads) and judges it per sector: a cotangent's refused under `Strict`
+/// and cautioned under `Broadened`, a tangent's cautioned.
 pub(in crate::typed::autodiff) fn execute_sylvester(
     op: &SylvesterOp,
     engine: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
 ) -> tenferro_tensor::Result<Vec<Tensor>> {
+    use symtn_dense::MatrixOp::{Adjoint, Identity};
     let fail = failure(SYLVESTER_FAMILY);
     let [x, _, vh, s] = exact(SYLVESTER_FAMILY, inputs)?;
     let log = checked_log(SYLVESTER_FAMILY, op.check)?;
-    let configs = product_configs();
+    // Per sector, `X`'s block times `Vᴴ`'s, or `Vᴴ`'s times `X`'s (`vh_left`),
+    // each sector's product at its block of `X`.
+    let job = |block: &Block, vh_left: bool| {
+        let (lhs_offset, rhs_offset, rows) = if vh_left {
+            (block.p, block.x, block.cols)
+        } else {
+            (block.x, block.p, block.rows)
+        };
+        symtn_dense::DenseGemmBatchJob {
+            dst_offset: block.x,
+            lhs_offset,
+            rhs_offset,
+            rows,
+            contracted: block.cols,
+            cols: block.cols,
+        }
+    };
+    let atol = op.tol.rank_atol;
+    let checked = log.is_some();
     super::super::super::factorize::RuntimeDense(&op.runtime).run(|executor| {
         with_dtype!(x.dtype(), SYLVESTER_FAMILY, |D| {
             let (x, vh, s) = (x.as_slice::<D>()?, vh.as_slice::<D>()?, s.as_slice::<D>()?);
@@ -323,41 +341,39 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
             let mut second = vec![zero; if square { op.len } else { 0 }];
             let mut sigma = Vec::new();
             macro_rules! gemm {
-                ($a:expr, ($b:expr, [$rows:expr, $cols:expr], $adjoint:expr), $dst:expr) => {
-                    product(
+                (($lhs:expr, $lhs_op:expr), ($rhs:expr, $rhs_op:expr), $jobs:expr, $dst:expr) => {
+                    products(
                         engine,
                         &mut *executor,
-                        &configs,
-                        $a,
-                        ($b, [$rows, $cols], $rows, $adjoint),
+                        ($lhs, $rhs),
+                        [$lhs_op, $rhs_op],
+                        $jobs,
                         $dst,
                     )
                     .map_err(|error| fail(&error))?
                 };
             }
-            let atol = op.tol.rank_atol;
-            for &Block {
-                coupled,
-                x: start,
-                rows,
-                cols: n,
-                p,
-            } in op.blocks.iter()
-            {
-                read_spectrum(s, p, n, &mut sigma);
-                let (vh, x) = (&vh[p..p + n * n], &x[start..start + rows * n]);
-                let range = start..start + rows * n;
-                let (first, out) = (&mut first[range.clone()], &mut out[range.clone()]);
-                let mut residual = 0.0_f64;
-                let checked = log.is_some();
-                if !square {
-                    let kernel = op.solve == Solve::Kernel;
-                    // `X Π` is exactly zero on a full-rank sector; `S` carries
-                    // no derivative, so skipping its products changes no rule.
-                    if kernel && sigma.iter().all(|&value| value >= atol) {
-                        continue;
+            // `X Π` is exactly zero on a full-rank sector; `S` carries no
+            // derivative, so skipping its products changes no rule.
+            let blocks: Vec<&Block> = op
+                .blocks
+                .iter()
+                .filter(|block| {
+                    op.solve != Solve::Kernel || {
+                        read_spectrum(s, block.p, block.cols, &mut sigma);
+                        sigma.iter().any(|&value| value < atol)
                     }
-                    gemm!((x, [rows, n], false), (vh, [n, n], true), first);
+                })
+                .collect();
+            let jobs = |vh_left| blocks.iter().map(|block| job(block, vh_left)).collect();
+            let mut residuals = vec![0.0_f64; blocks.len()];
+            if !square {
+                let kernel = op.solve == Solve::Kernel;
+                gemm!((x, Identity), (vh, Adjoint), jobs(false), &mut first);
+                for (block, residual) in blocks.iter().zip(&mut residuals) {
+                    let (rows, n) = (block.rows, block.cols);
+                    read_spectrum(s, block.p, n, &mut sigma);
+                    let first = &mut first[block.x..block.x + rows * n];
                     for (j, column) in first.chunks_mut(rows.max(1)).enumerate().take(n) {
                         let inside = sigma[j] >= atol;
                         if inside && !kernel {
@@ -370,16 +386,21 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
                         }
                         if checked && !kernel {
                             for value in column.iter() {
-                                residual = residual.max(value.widen_complex().norm());
+                                *residual = residual.max(value.widen_complex().norm());
                             }
                         }
                         column.iter_mut().for_each(|value| *value = zero);
                     }
-                    gemm!((first, [rows, n], false), (vh, [n, n], false), out);
-                } else {
-                    let second = &mut second[range];
-                    gemm!((vh, [n, n], false), (x, [n, n], false), first);
-                    gemm!((first, [n, n], false), (vh, [n, n], true), second);
+                }
+                gemm!((&first, Identity), (vh, Identity), jobs(false), &mut out);
+            } else {
+                gemm!((vh, Identity), (x, Identity), jobs(true), &mut first);
+                gemm!((&first, Identity), (vh, Adjoint), jobs(false), &mut second);
+                for (block, residual) in blocks.iter().zip(&mut residuals) {
+                    let n = block.cols;
+                    read_spectrum(s, block.p, n, &mut sigma);
+                    let range = block.x..block.x + n * n;
+                    let (first, second) = (&mut first[range.clone()], &second[range]);
                     for j in 0..n {
                         for i in 0..n {
                             let at = i + j * n;
@@ -391,7 +412,7 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
                                         Solve::GramT => (value + mirror).widen_complex() * 0.5,
                                         _ => value.widen_complex(),
                                     };
-                                    residual = residual.max(dropped.norm());
+                                    *residual = residual.max(dropped.norm());
                                 }
                                 first[at] = zero;
                                 continue;
@@ -406,10 +427,12 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
                             };
                         }
                     }
-                    gemm!((vh, [n, n], true), (first, [n, n], false), second);
-                    gemm!((second, [n, n], false), (vh, [n, n], false), out);
                 }
-                if let Some(log) = &log {
+                gemm!((vh, Adjoint), (&first, Identity), jobs(true), &mut second);
+                gemm!((&second, Identity), (vh, Identity), jobs(false), &mut out);
+            }
+            if let Some(log) = &log {
+                for (block, &residual) in blocks.iter().zip(&residuals) {
                     let mut finding = Finding::new();
                     finding.gauge_residual = residual;
                     judge(
@@ -418,7 +441,7 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
                         op.check,
                         &finding,
                         op.operation,
-                        coupled,
+                        block.coupled,
                         op.tol,
                     )?;
                 }

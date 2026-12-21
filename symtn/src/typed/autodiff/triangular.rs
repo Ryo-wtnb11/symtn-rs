@@ -20,9 +20,7 @@ use symtn_matrixalgebra::seam::ExecutorLease;
 use symtn_operations::DenseBlockScalar;
 
 use super::contract::ContractOp;
-use super::factor::{
-    checked_log, hash_tol, judge, product, product_configs, regions, ByCoupled, Finding,
-};
+use super::factor::{checked_log, hash_tol, judge, products, regions, ByCoupled, Finding};
 use super::spectral::Check;
 use super::*;
 
@@ -340,15 +338,12 @@ struct Wide {
 
 /// `lhs · R₁₂` (plain) or `lhs · R₁₂ᴴ` (adjoint) of every sector in `wide`,
 /// each sector's product (`rows × (n − p)` or `rows × p`) after the
-/// previous one's, one `dot_general` per sector with every operand view
-/// over its own block alone.
+/// previous one's, in one batched GEMM.
 ///
-/// Why not one `matmul_batch_axpby_into` with `α = −1, β = 1` into the
-/// destination: its operands are flat views over whole buffers, and on
-/// wide U(1) blocks (`n = 32`, `Complex64`) that batch took 6.5 ms of a
-/// 25 ms gradient where these products take well under one (measured on
-/// the Mac, `autodiff_overhead`); a view into the full payload per sector
-/// cost the same.
+/// A batch job's blocks are dense, and `R₁₂` is a dense block of `R` only
+/// when the rank is `R`'s row count `k`. When some sector's rank is below
+/// it, `R₁₂` of every sector is gathered into one buffer first. Why not
+/// always gather: at full rank that copies `R₁₂` for nothing.
 fn wide_products<D: TensorScalar + DenseBlockScalar>(
     engine: &mut dyn tenferro_tensor::Engine,
     runtime: &Runtime,
@@ -358,39 +353,57 @@ fn wide_products<D: TensorScalar + DenseBlockScalar>(
 ) -> Result<Vec<D>, symtn_dense::DenseError> {
     let zero = <D as FactorScalar>::from_complex64(Complex64::ZERO);
     let cols = |item: &Wide| if adjoint { item.p } else { item.rest };
-    let mut products = vec![zero; wide.iter().map(|item| item.rows * cols(item)).sum()];
+    let mut out = vec![zero; wide.iter().map(|item| item.rows * cols(item)).sum()];
     if wide.is_empty() {
-        return Ok(products);
+        return Ok(out);
     }
-    let configs = product_configs();
-    super::super::factorize::RuntimeDense(runtime).run(|executor| {
-        let mut start = 0;
-        for item in wide {
-            let contracted = if adjoint { item.rest } else { item.p };
-            let len = item.rows * cols(item);
-            let r_start = item.r.at(0, item.p);
-            let r_end = item.r.at(item.p - 1, item.p + item.rest - 1) + 1;
-            product(
-                engine,
-                &mut *executor,
-                &configs,
-                (
-                    &lhs[item.lhs..item.lhs + item.rows * contracted],
-                    [item.rows, contracted],
-                    false,
-                ),
-                (
-                    &r[r_start..r_end],
-                    [item.p, item.rest],
-                    item.r.rows,
-                    adjoint,
-                ),
-                &mut products[start..start + len],
-            )?;
-            start += len;
-        }
-        Ok(products)
-    })
+    let gathered: Option<Vec<D>> = wide.iter().any(|item| item.p < item.r.rows).then(|| {
+        wide.iter()
+            .flat_map(|item| {
+                (item.p..item.p + item.rest)
+                    .flat_map(move |j| &r[item.r.at(0, j)..item.r.at(0, j) + item.p])
+            })
+            .copied()
+            .collect()
+    });
+    let (mut start, mut gathered_at) = (0, 0);
+    let jobs = wide
+        .iter()
+        .map(|item| {
+            let (contracted, cols) = if adjoint {
+                (item.rest, item.p)
+            } else {
+                (item.p, item.rest)
+            };
+            let rhs_offset = match gathered {
+                Some(_) => gathered_at,
+                None => item.r.at(0, item.p),
+            };
+            let job = symtn_dense::DenseGemmBatchJob {
+                dst_offset: start,
+                lhs_offset: item.lhs,
+                rhs_offset,
+                rows: item.rows,
+                contracted,
+                cols,
+            };
+            start += item.rows * cols;
+            gathered_at += item.p * item.rest;
+            job
+        })
+        .collect();
+    let ops = [
+        MatrixOp::Identity,
+        if adjoint {
+            MatrixOp::Adjoint
+        } else {
+            MatrixOp::Identity
+        },
+    ];
+    let r = gathered.as_deref().unwrap_or(r);
+    super::super::factorize::RuntimeDense(runtime)
+        .run(|executor| products(engine, executor, (lhs, r), ops, jobs, &mut out))?;
+    Ok(out)
 }
 
 /// The sectors with a product with `R₁₂` (positive rank, rows, and columns
@@ -414,9 +427,9 @@ fn wide_of(
         .collect()
 }
 
-/// The executor of [`TriangularSolveOp`]: one product with `R₁₂` per sector
-/// with columns past its rank ([`wide_products`]), subtracted from the
-/// right-hand side (adjoint) or from `X₂` (plain), and one batch of
+/// The executor of [`TriangularSolveOp`]: one batch of products with `R₁₂`,
+/// one per sector with columns past its rank ([`wide_products`]),
+/// subtracted from the right-hand side (adjoint) or from `X₂` (plain), and one batch of
 /// triangular solves with `R₁₁`. The adjoint solve gathers its right-hand
 /// side `B₁` per sector into its own buffer: the solve seam reads `b` and
 /// writes `x` through distinct slices, and `Y` starts as `X`.
