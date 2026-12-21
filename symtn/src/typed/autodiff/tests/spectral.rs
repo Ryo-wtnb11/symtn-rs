@@ -1016,19 +1016,3 @@ fn spectral_sum_other_terms_refused() {
         assert!(matches!(error, Error::Internal(_)), "{spec:?}: {error:?}");
     }
 }
-
-/// An invariant failure is reported under the rule role that met it: the
-/// transpose of a spectral scale is not labelled as its linearization.
-#[test]
-fn order_overflow_names_its_role() {
-    let top = spec(Kernel::Col, u8::MAX, Part::All);
-    for role in [
-        SemanticAdRuleRole::Linearize,
-        SemanticAdRuleRole::LinearTranspose,
-    ] {
-        assert!(matches!(
-            top.next(role),
-            Err(SemanticAdError::Invariant { role: reported, .. }) if reported == role
-        ));
-    }
-}

@@ -276,7 +276,7 @@ impl Spectral {
     /// (`C(Y†) = −C(Y)†`), and keeps each under `+` (`C(Y†) = C(Y)†`), so
     /// `C(S(X)) = S̃(C(X))` with `S̃` exchanged for `Diff` only. For the
     /// column and row kernels, `C(Y) = YΛ` or `ΛY` and `S` is all of `X`.
-    pub(super) fn next(self, role: SemanticAdRuleRole) -> Result<Self, SemanticAdError> {
+    fn next(self, role: SemanticAdRuleRole) -> Result<Self, SemanticAdError> {
         Ok(Self {
             order: self.order.checked_add(1).ok_or_else(|| {
                 invariant(
