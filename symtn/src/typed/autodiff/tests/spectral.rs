@@ -729,7 +729,8 @@ fn spectral_scale_tangent_nondegenerate_quiet() {
 /// sector whose largest entry past the rank, or Hermitian part on a
 /// degenerate pair inside it, exceeds `gauge_atol` (written out here from
 /// the blocks), with the smallest gap inside the rank and the policy's `ε`,
-/// and the values are the plain mask's.
+/// and the values are the plain mask's. The largest entry past the rank is
+/// in a mixed block, `K_02`, inside the rank on one side only.
 #[test]
 fn spectral_scale_rank_tangent_cautioned() {
     let engine = &mut CpuEngine::serial();
@@ -743,7 +744,11 @@ fn spectral_scale_rank_tangent_cautioned() {
         }
         values
     };
-    let f = fixture::<_, Complex64>(engine, &u1_leg_2_3_2(), 1, &values, |_| 1.0);
+    let mut f = fixture::<_, Complex64>(engine, &u1_leg_2_3_2(), 1, &values, |_| 1.0);
+    let mut mixed = f.x.dense_data().unwrap().to_vec();
+    let &(_, start, k, _) = blocks(&f.x).iter().find(|b| b.2 == 3).unwrap();
+    mixed[start + 2 * k] = Complex64::new(10.0, 0.0);
+    f.x = f.x.with_data(mixed);
     let terms = f.x.dense_data().unwrap().len();
     let (xs, ds) = (f.x.dense_data().unwrap(), f.d.dense_data().unwrap());
     let mut want = Vec::new();
