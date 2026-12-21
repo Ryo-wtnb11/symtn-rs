@@ -3094,6 +3094,19 @@ fn emit(
     Ok(builder.add_extension(Arc::new(op), inputs)?[0])
 }
 
+/// `a − b`, either possibly absent; absent when both are.
+fn difference(
+    builder: &mut SemanticProgramBuilder,
+    a: Option<ProgramValue>,
+    b: Option<ProgramValue>,
+) -> Result<Option<ProgramValue>, SemanticAdError> {
+    Ok(match (a, b) {
+        (Some(a), Some(b)) => Some(emit(builder, combine(1.0, Some(-1.0)), &[a, b])?),
+        (None, Some(b)) => Some(emit(builder, combine(-1.0, None), &[b])?),
+        (a, None) => a,
+    })
+}
+
 /// `Σ terms`, absent for no term.
 fn sum(
     builder: &mut SemanticProgramBuilder,

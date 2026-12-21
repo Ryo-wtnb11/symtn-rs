@@ -307,18 +307,13 @@ where
             )?),
             None => None,
         };
-        let difference = match (w, n) {
-            (Some(w), Some(n)) => emit(builder, combine(1.0, Some(-1.0)), &[w, n])?,
-            (Some(w), None) => w,
-            (None, Some(n)) => emit(builder, combine(-1.0, None), &[n])?,
-            (None, None) => {
-                return Err(invariant(
-                    FACTOR_FAMILY,
-                    SemanticAdRuleRole::PrimalVjp,
-                    "qr_compact pulls back from a present cotangent",
-                ))
-            }
-        };
+        let difference = difference(builder, w, n)?.ok_or_else(|| {
+            invariant(
+                FACTOR_FAMILY,
+                SemanticAdRuleRole::PrimalVjp,
+                "qr_compact pulls back from a present cotangent",
+            )
+        })?;
         let herm = ops.mask(Space::Bond, Space::R, Mask::Herm, Check::None)?;
         let z = match p {
             Some(p) => emit(builder, herm.with_wide(), &[difference, r, p])?,

@@ -234,18 +234,13 @@ where
             )?),
             None => None,
         };
-        let e = match (value(ops.p_slot()), w_r) {
-            (Some(delta_p), Some(w_r)) => emit(builder, combine(1.0, Some(-1.0)), &[delta_p, w_r])?,
-            (Some(delta_p), None) => delta_p,
-            (None, Some(w_r)) => emit(builder, combine(-1.0, None), &[w_r])?,
-            (None, None) => {
-                return Err(invariant(
-                    FACTOR_FAMILY,
-                    role,
-                    "a polar pulls back from a present cotangent",
-                ))
-            }
-        };
+        let e = difference(builder, value(ops.p_slot()), w_r)?.ok_or_else(|| {
+            invariant(
+                FACTOR_FAMILY,
+                role,
+                "a polar pulls back from a present cotangent",
+            )
+        })?;
         let g = ops.solve(builder, Space::P, Solve::GramT, Check::Cotangent, e)?;
         let w_g = emit(
             builder,

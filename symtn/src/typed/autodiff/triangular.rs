@@ -641,19 +641,10 @@ impl SemanticLinearizeRule for TriangularSolveRule {
             }
             None => None,
         };
-        let subtract = |builder: &mut SemanticProgramBuilder, lhs: Option<ProgramValue>| match (
-            lhs, correction,
-        ) {
-            (Some(lhs), Some(correction)) => {
-                emit(builder, combine(1.0, Some(-1.0)), &[lhs, correction]).map(Some)
-            }
-            (None, Some(correction)) => emit(builder, combine(-1.0, None), &[correction]).map(Some),
-            (lhs, None) => Ok(lhs),
-        };
         let (x, c) = if op.adjoint {
-            (value(0), subtract(builder, value(2))?)
+            (value(0), difference(builder, value(2), correction)?)
         } else {
-            (subtract(builder, value(0))?, None)
+            (difference(builder, value(0), correction)?, None)
         };
         let x = match (x, c) {
             (Some(x), _) => x,
