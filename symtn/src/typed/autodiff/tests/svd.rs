@@ -8,6 +8,7 @@
 
 use super::factor::*;
 use super::*;
+use crate::fixtures::{codomain_axes, domain_axes};
 
 type Fixture<R, D> = FactorFixture<R, D, SvdOp>;
 
@@ -877,7 +878,7 @@ where
     D: FactorizationScalar + SpectrumMagnitude,
 {
     let cut = Truncation::absolute_cutoff(2.0).unwrap();
-    let (rows, cols) = roles(a);
+    let (rows, cols) = (codomain_axes(a), domain_axes(a));
     let (_, found) = a.svd_trunc(cx, &rows, &cols, &cut).unwrap();
     let rank = found.selection.subspace().dim().unwrap().round() as usize;
     [
@@ -901,7 +902,7 @@ impl<const K: usize> Factorization for TruncOp<K> {
     {
         let value = s.value(a)?;
         let truncation = &truncations(s, &value)[K];
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         Ok(a.svd_trunc(s, &rows, &cols, truncation)?.0)
     }
 
@@ -914,7 +915,7 @@ impl<const K: usize> Factorization for TruncOp<K> {
         D: FactorizationScalar + SpectrumMagnitude,
     {
         let truncation = &truncations(engine, a)[K];
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         Ok(a.svd_trunc(engine, &rows, &cols, truncation)?.0)
     }
 
@@ -1010,9 +1011,6 @@ where
     y.restrict_leg(&mut *cx, &[(0, &first)]).unwrap()
 }
 
-/// A loss of the tracked `A` itself.
-type LossOfA<'a, R, D> = &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar;
-
 /// Two emissions of one rule agree to rounding: the gradient through
 /// `svd_trunc`, whose pullback runs on the kept positions, equals the
 /// gradient through `svd_compact` and three `restrict_leg`, whose pullback is
@@ -1025,7 +1023,7 @@ where
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let truncation = Truncation::absolute_cutoff(2.0).unwrap();
-    let (rows, cols) = roles(&fixture.a);
+    let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));
     let kept_loss = |s: &mut AdSession<'_>, cut: &Svd<TensorMap<R, D, Tracked>>| {
         let y = rebuilt(s, cut);
         let y = first_rows(s, &y);
@@ -1399,7 +1397,7 @@ where
     R: TensorRule<D> + Send + Sync,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    let (rows, cols) = roles(&fixture.a);
+    let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));
     AdRuntime::new()
         .unwrap()
         .session(engine, |s| {
@@ -1459,7 +1457,7 @@ fn pullback_contractions() {
         R: TensorRule<D> + Send + Sync,
         D: FactorizationScalar + SpectrumMagnitude + Numeric,
     {
-        let (rows, cols) = roles(&fixture.a);
+        let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));
         let (_, found) = fixture.a.svd_trunc(engine, &rows, &cols, cut).unwrap();
         assert!(!found.selection.is_full());
         for reads in [[true; 3], [false, true, false], [true, false, false]] {

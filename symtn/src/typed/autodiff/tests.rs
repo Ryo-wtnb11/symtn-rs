@@ -560,13 +560,11 @@ fn su3_leg(sectors: &[([i64; 2], usize)]) -> GradedSpace<Su3Rule> {
     GradedSpace::try_new(rule, sectors).unwrap()
 }
 
-/// The Weyl dimension `dim(p, q) = (p + 1)(q + 1)(p + q + 2) / 2`.
 #[cfg(feature = "cgc-gen")]
-fn su3_dim(sector: &crate::sector::LieIrrep) -> f64 {
-    let mut dynkin = sector.dynkin();
-    let (p, q) = (dynkin.next().unwrap() as f64, dynkin.next().unwrap() as f64);
-    (p + 1.0) * (q + 1.0) * (p + q + 2.0) / 2.0
-}
+use crate::su3::su3_dim;
+
+/// A scalar loss of a tracked input.
+type LossOfA<'a, R, D> = &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar;
 
 // Fibonacci's F-symbols are complex, so its payloads are complex only.
 const REAL_ALPHA: f64 = 1.7;

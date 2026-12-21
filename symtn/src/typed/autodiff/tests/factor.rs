@@ -11,6 +11,7 @@
 use std::marker::PhantomData;
 
 use super::*;
+use crate::fixtures::{codomain_axes, domain_axes};
 
 /// The tolerances of every nondegenerate check: a degenerate pair would
 /// have a gap below `1e-10`, a zero singular value or pivot would be below
@@ -111,7 +112,7 @@ impl Factorization for EighOp {
         R: TensorRule<D> + Send + Sync,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         a.eigh_full(s, &rows, &cols, HermitianTol::DEFAULT)
     }
 
@@ -123,7 +124,7 @@ impl Factorization for EighOp {
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         let Eigh { d, v } = a.eigh_full(engine, &rows, &cols, HermitianTol::DEFAULT)?;
         Ok(Eigh {
             d: d.materialize(engine)?,
@@ -178,7 +179,7 @@ impl Factorization for SvdOp {
         R: TensorRule<D> + Send + Sync,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         a.svd_compact(s, &rows, &cols)
     }
 
@@ -190,7 +191,7 @@ impl Factorization for SvdOp {
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         let Svd { u, s, vh } = a.svd_compact(engine, &rows, &cols)?;
         Ok(Svd {
             u,
@@ -216,7 +217,7 @@ impl<const LQ: bool> Factorization for QrOp<LQ> {
         R: TensorRule<D> + Send + Sync,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         Ok(if LQ {
             let Lq { l, q } = a.lq_compact(s, &rows, &cols)?;
             [l, q]
@@ -234,7 +235,7 @@ impl<const LQ: bool> Factorization for QrOp<LQ> {
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         Ok(if LQ {
             let Lq { l, q } = a.lq_compact(engine, &rows, &cols)?;
             [l, q]
@@ -265,7 +266,7 @@ impl<const RIGHT: bool> Factorization for PolarOp<RIGHT> {
         R: TensorRule<D> + Send + Sync,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         Ok(if RIGHT {
             let RightPolar { p, wh } = a.right_polar(s, &rows, &cols)?;
             [p, wh]
@@ -283,7 +284,7 @@ impl<const RIGHT: bool> Factorization for PolarOp<RIGHT> {
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         Ok(if RIGHT {
             let RightPolar { p, wh } = a.right_polar(engine, &rows, &cols)?;
             [p, wh]
@@ -472,11 +473,6 @@ where
         .unwrap()
 }
 
-pub(super) fn roles<R, D, S: TensorStorage<D>>(a: &TensorMap<R, D, S>) -> (Vec<usize>, Vec<usize>) {
-    let nout = a.codomain_rank();
-    ((0..nout).collect(), (nout..a.rank()).collect())
-}
-
 /// `values(n)` written on the diagonal of each sector of a dense
 /// `bond <- bond` tensor, zero elsewhere.
 pub(super) fn with_diagonal<R, D>(
@@ -509,9 +505,14 @@ pub(super) fn descending(k: usize) -> Vec<f64> {
 /// [`descending`] with the smallest value of every sector of order at least
 /// 2 set to zero: the sector is rank-deficient.
 pub(super) fn deficient(k: usize) -> Vec<f64> {
+    descending_with_last(k, 0.0)
+}
+
+/// [`descending`] with its last value, of more than one, set to `last`.
+pub(super) fn descending_with_last(k: usize, last: f64) -> Vec<f64> {
     let mut values = descending(k);
     if k > 1 {
-        values[k - 1] = 0.0;
+        values[k - 1] = last;
     }
     values
 }

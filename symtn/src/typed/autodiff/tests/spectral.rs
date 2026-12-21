@@ -7,7 +7,9 @@
 //! diagonal would fail.
 
 use super::super::spectral::{spectral_scale, spectral_sum, Check, Kernel, Part, Spectral, Term};
-use super::factor::{blocks, broadened, descending, with_diagonal, Operator, STRICT};
+use super::factor::{
+    blocks, broadened, descending, descending_with_last, with_diagonal, Operator, STRICT,
+};
 use super::*;
 
 /// The `Broadened` tolerances of the value and derivative checks: `ε`
@@ -380,11 +382,7 @@ const RANKED: FactorizationAdTol = FactorizationAdTol {
 /// [`descending`] with the smallest value of every sector of order at least
 /// 2 set to `0.1`, below [`RANKED`]'s `rank_atol`: past the rank.
 fn ranked_spectrum(k: usize) -> Vec<f64> {
-    let mut values = descending(k);
-    if k > 1 {
-        values[k - 1] = 0.1;
-    }
-    values
+    descending_with_last(k, 0.1)
 }
 
 /// `spec` masked to the rank.
