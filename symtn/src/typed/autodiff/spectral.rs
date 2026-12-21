@@ -28,6 +28,7 @@
 //! derived blockwise in the metric `Re tr(A† B)`.
 
 use num_complex::Complex64;
+use smallvec::SmallVec;
 
 use super::contract::ContractOp;
 use super::factor::{checked_log, hash_tol, judge, read_spectrum, regions, ByCoupled, Finding};
@@ -967,6 +968,10 @@ fn each_sector<D: TensorScalar>(
 /// kernels, `r_i c_j` of the others) and its weighted parts, scaled by it,
 /// accumulated into the output in the payload's scalar. The diagonal
 /// kernels read the diagonal alone.
+///
+/// An entry the rank mask drops is multiplied by a zero factor rather than
+/// skipped: one loop for every kernel, at the cost that a non-finite entry
+/// there gives NaN instead of zero. A finite input never reaches that.
 fn columns<D: TensorScalar>(
     op: &SpectralScaleOp,
     xs: &[&[D]],
@@ -974,13 +979,16 @@ fn columns<D: TensorScalar>(
     check: Check,
     log: Option<&LogHandle>,
 ) -> tenferro_tensor::Result<Vec<D>> {
-    let diagonal = |spec: Spectral| matches!(spec.kernel, Kernel::DiagRe | Kernel::RankDiagRe);
-    let svd_tangent =
-        |spec: Spectral| (spec.kernel, spec.check) == (Kernel::BelowRank, Check::Tangent);
-    // The distinct `(part, block)` lines, and every term's operands in term
-    // order, an off-diagonal term's as `(line, c)`; the SVD tangent's check
-    // also reads its block's Hermitian part.
-    let mut parts: Vec<(Part, usize)> = Vec::new();
+    // The diagonal kernels read the diagonal alone; the others run column by
+    // column.
+    let (diagonal, terms): (SmallVec<[&Term; 8]>, SmallVec<[&Term; 8]>) = op
+        .terms
+        .iter()
+        .partition(|term| matches!(term.spec.kernel, Kernel::DiagRe | Kernel::RankDiagRe));
+    // The distinct `(part, block)` lines, and the column terms' operands in
+    // term order as `(line, c)`; the SVD tangent's check also reads its
+    // block's Hermitian part.
+    let mut parts: SmallVec<[(Part, usize); 8]> = SmallVec::new();
     let mut line_of = |part: Part, input: usize| {
         parts
             .iter()
@@ -990,25 +998,24 @@ fn columns<D: TensorScalar>(
                 parts.len() - 1
             })
     };
-    let mut reads = Vec::new();
-    for term in op.terms.iter() {
-        for &(input, c) in &term.operands {
-            reads.push(match term.spec {
-                spec if diagonal(spec) => (input, c),
-                spec => (line_of(spec.part, input), c),
-            });
-        }
-    }
-    let hermitian = op
-        .terms
+    let reads: SmallVec<[(usize, f64); 8]> = terms
         .iter()
-        .find(|term| svd_tangent(term.spec))
+        .flat_map(|term| {
+            term.operands
+                .iter()
+                .map(move |&(input, c)| (term.spec.part, input, c))
+        })
+        .map(|(part, input, c)| (line_of(part, input), c))
+        .collect();
+    let hermitian = terms
+        .iter()
+        .find(|term| (term.spec.kernel, term.spec.check) == (Kernel::BelowRank, Check::Tangent))
         .map(|term| line_of(Part::Hermitian, term.operands[0].0));
     let zero = D::from_real(0.0);
-    let terms = op.terms.len();
     let mut out = vec![zero; xs[0].len()];
-    // Scratch: the row and column factors of every term and one column's
-    // pair factor; the gathered lines and one term's weighted parts.
+    // Scratch, one buffer per scalar: the column terms' row and column
+    // factors and one column's pair factor; the gathered lines and one
+    // term's weighted parts.
     let (mut factors, mut lines) = (Vec::new(), Vec::new());
     each_sector(op, d, check, log, |block, values, finding| {
         let &Block {
@@ -1017,15 +1024,15 @@ fn columns<D: TensorScalar>(
         let tol = op.tol;
         let past = |i: usize| past_rank(values[i], tol);
         factors.clear();
-        for term in op.terms.iter() {
+        for term in &terms {
             factors.extend((0..rows).map(|i| term.spec.line(values, Along::Rows, i, tol)));
         }
-        for term in op.terms.iter() {
+        for term in &terms {
             factors.extend((0..cols).map(|j| term.spec.line(values, Along::Cols, j, tol)));
         }
-        factors.resize(terms * (rows + cols) + rows, 0.0);
-        let (r, rest) = factors.split_at_mut(terms * rows);
-        let (c, g) = rest.split_at_mut(terms * cols);
+        factors.resize(terms.len() * (rows + cols) + rows, 0.0);
+        let (r, rest) = factors.split_at_mut(terms.len() * rows);
+        let (c, g) = rest.split_at_mut(terms.len() * cols);
         lines.resize((parts.len() + 1) * rows, zero);
         let (gathered, z) = lines.split_at_mut(parts.len() * rows);
         for j in 0..cols {
@@ -1035,13 +1042,10 @@ fn columns<D: TensorScalar>(
             let line = |at: usize| &gathered[at * rows..][..rows];
             let column = &mut out[start + j * rows..][..rows];
             let mut next = 0;
-            for (t, term) in op.terms.iter().enumerate() {
+            for (t, term) in terms.iter().enumerate() {
                 let spec = term.spec;
                 let reads = &reads[next..next + term.operands.len()];
                 next += reads.len();
-                if diagonal(spec) {
-                    continue;
-                }
                 match reads[..] {
                     [(a, ca)] => {
                         for (z, &x) in z.iter_mut().zip(line(a)) {
@@ -1097,7 +1101,7 @@ fn columns<D: TensorScalar>(
                 }
             }
         }
-        for term in op.terms.iter().filter(|term| diagonal(term.spec)) {
+        for term in &diagonal {
             for i in 0..rows.min(cols) {
                 let at = start + i + i * rows;
                 let z = term
@@ -1106,7 +1110,7 @@ fn columns<D: TensorScalar>(
                     .map(|&(input, c)| xs[input][at].scale_by_coefficient(c))
                     .reduce(|z, w| z + w)
                     .unwrap_or(zero);
-                if term.spec.kernel == Kernel::RankDiagRe && past(i) {
+                if term.spec.line(values, Along::Rows, i, tol) == 0.0 {
                     if term.spec.check == Check::Cotangent {
                         finding.gauge_residual = finding.gauge_residual.max(z.abs_value());
                     }
