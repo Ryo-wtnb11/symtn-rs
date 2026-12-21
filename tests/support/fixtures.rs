@@ -54,6 +54,20 @@ macro_rules! assert_tensors_close {
 #[allow(unused_imports)]
 pub(crate) use assert_tensors_close;
 
+/// Orders process-global cache clears against warm/cold count windows
+/// across every file of one test binary: a test that clears holds
+/// [`cache_exclusive`] for its whole body, a test that counts holds
+/// [`cache_shared`]. Cooperative and poison-tolerant.
+static CACHE_TEST_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+pub fn cache_shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    CACHE_TEST_LOCK.read().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn cache_exclusive() -> std::sync::RwLockWriteGuard<'static, ()> {
+    CACHE_TEST_LOCK.write().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(feature = "cuda")]
 #[allow(unused_imports)]
 pub use cuda::*;

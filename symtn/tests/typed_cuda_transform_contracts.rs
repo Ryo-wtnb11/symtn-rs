@@ -48,15 +48,9 @@ use symtn::sector::U1FusionRule;
 use symtn::typed::{Error, PayloadRepresentation};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
+use crate::fixtures::cache_exclusive;
 use crate::legs::u1_leg_2_1_2;
 use symtn::sector::ZNIrrep;
-
-/// Orders the local process-global cache probes; Runtime-local probes run concurrently.
-static CACHE_TEST_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
-fn cache_exclusive() -> std::sync::RwLockWriteGuard<'static, ()> {
-    CACHE_TEST_LOCK.write().unwrap_or_else(|e| e.into_inner())
-}
 
 fn fixture(
     engine: &mut dyn symtn::typed::Engine,
