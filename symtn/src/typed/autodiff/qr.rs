@@ -18,7 +18,7 @@ use super::factor::{
     FactorOperation, FACTOR_FAMILY,
 };
 use super::spectral::Check;
-use super::triangular::{combine, Mask, RankMaskOp, TriangularSolveOp};
+use super::triangular::{Mask, RankMaskOp, TriangularSolveOp};
 use super::*;
 
 /// Records `qr_compact` (or, with `lq`, `lq_compact`) of `t`'s current

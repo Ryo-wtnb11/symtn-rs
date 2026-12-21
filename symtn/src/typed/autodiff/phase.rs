@@ -119,10 +119,7 @@ where
         &[entries, largest],
     )?;
     let real = emit(builder, spectral(Spectral::diag_re())?, &[ratio])?;
-    let difference = CombineOp {
-        alpha: Complex64::ONE,
-        beta: Some(-Complex64::ONE),
-    };
+    let difference = combine(1.0, Some(-1.0));
     emit(builder, difference, &[ratio, real])
 }
 

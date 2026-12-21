@@ -34,7 +34,6 @@ use super::factor::{
 use super::leg::{leg_op, LegOp};
 use super::phase::infinitesimal_phases;
 use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp, Term};
-use super::triangular::combine;
 use super::*;
 
 pub(super) const KEPT_SVD_FAMILY: &str = "symtn.kept_svd.v1";

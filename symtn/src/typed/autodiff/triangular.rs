@@ -90,14 +90,6 @@ fn sectors_of<R, const N: usize>(
     Ok(sectors.into())
 }
 
-/// `alpha·x`, or `alpha·x + beta·y`, with real coefficients.
-pub(super) fn combine(alpha: f64, beta: Option<f64>) -> CombineOp {
-    CombineOp {
-        alpha: Complex64::new(alpha, 0.0),
-        beta: beta.map(|beta| Complex64::new(beta, 0.0)),
-    }
-}
-
 /// The ops a [`TriangularSolveOp`]'s rules emit, with `W` the wide space
 /// (the solve's, `R`'s `n` columns), `N` the narrow one (`R`'s `k` rows as
 /// columns) and `R` the factor's: `Y·U` (`N × R → W`), `Y·Uᴴ` (`W × Rᴴ → N`)

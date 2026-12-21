@@ -44,7 +44,6 @@ use super::super::factor::{
     checked_log, hash_tol, judge, product, product_configs, regions, ByCoupled, Finding,
 };
 use super::super::spectral::Check;
-use super::super::triangular::combine;
 use super::super::*;
 
 pub(in crate::typed::autodiff) const SYLVESTER_FAMILY: &str = "symtn.sylvester.v1";

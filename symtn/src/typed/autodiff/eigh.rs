@@ -3,8 +3,6 @@
 //! tracked ops (`compose`, `combine` and the spectral and phase-entry
 //! scales), so a derivative through it differentiates again.
 
-use num_complex::Complex64;
-
 use super::contract::ContractOp;
 use super::factor::{
     check_payload, current_split, record_factor, session_tol, FactorKind, FactorMap,
@@ -328,10 +326,7 @@ where
             self.compose([Space::V, Space::D], false),
             &[v, phases],
         )?;
-        let difference = CombineOp {
-            alpha: Complex64::ONE,
-            beta: Some(-Complex64::ONE),
-        };
+        let difference = combine(1.0, Some(-1.0));
         emit(builder, difference, &[delta_v, rotation])
     }
 }

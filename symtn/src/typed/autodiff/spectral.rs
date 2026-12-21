@@ -1288,11 +1288,7 @@ fn scaled(
     if c == 1.0 {
         return Ok(value);
     }
-    let scale = CombineOp {
-        alpha: Complex64::new(c, 0.0),
-        beta: None,
-    };
-    emit(builder, scale, &[value])
+    emit(builder, combine(c, None), &[value])
 }
 
 impl SemanticLinearizeRule for SpectralScaleRule {

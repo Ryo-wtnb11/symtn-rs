@@ -1858,6 +1858,14 @@ struct CombineOp {
     beta: Option<num_complex::Complex64>,
 }
 
+/// `alpha·x`, or `alpha·x + beta·y`, with real coefficients.
+fn combine(alpha: f64, beta: Option<f64>) -> CombineOp {
+    CombineOp {
+        alpha: num_complex::Complex64::new(alpha, 0.0),
+        beta: beta.map(|beta| num_complex::Complex64::new(beta, 0.0)),
+    }
+}
+
 /// `Σ_c dim(c) · Σ conj(a_c) b_c` of two flat payloads on one structure.
 #[derive(Clone, Debug)]
 struct InnerOp(Weighted);

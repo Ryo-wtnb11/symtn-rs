@@ -23,7 +23,6 @@ use super::factor::{
     FACTOR_FAMILY,
 };
 use super::spectral::Check;
-use super::triangular::combine;
 use super::*;
 
 mod sylvester;
