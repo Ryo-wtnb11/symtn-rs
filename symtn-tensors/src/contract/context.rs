@@ -636,8 +636,9 @@ where
         )
     }
 
-    /// [`StagedContract::plan_beyond_core`] of a multiplicity-free
-    /// contraction, under this context's planning state.
+    /// The rest of the planner after a multiplicity-free
+    /// [`StagedContract::try_core`] missed, under this context's planning
+    /// state; it publishes the route it plans.
     ///
     /// This concrete cross-crate entrypoint is internal and unstable despite
     /// being public for `symtn`; downstream callers must not rely on it.
@@ -1011,10 +1012,10 @@ impl<'a, R> PlanTarget<'a, R> {
 /// not yet planned: the destination derived (multiplicity-free) or staged
 /// (checked Generic, published only by `commit` after the replay).
 ///
-/// Every storage runs the same steps on it — `try_core` (lock-free), on a
-/// miss `plan_beyond_core`, its own replay of the route into the staged
-/// destination structure, then `commit` — so the route, the destination and
-/// the publication do not depend on the storage. `St` is the mode's stage
+/// Every storage runs the same steps on it — the mode's route (the
+/// lock-free core, else the rest of the planner), its own replay of the
+/// route into the staged destination structure, then `commit` — so the
+/// route, the destination and the publication do not depend on the storage. `St` is the mode's stage
 /// ([`MultiplicityFreeContractStage`] or [`CheckedContractStage`]).
 ///
 /// Internal and unstable despite being public for `symtn`.

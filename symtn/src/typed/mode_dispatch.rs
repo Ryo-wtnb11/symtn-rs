@@ -913,7 +913,7 @@ where
         )?;
         // Why not `contract_staged_checked_generic`: it takes a context
         // lease for its replay, which a space alone does not need.
-        let resolution = route_checked_generic(crate::typed::host_engine(engines), &mut staged)?;
+        let resolution = staged.route(crate::typed::host_engine(engines))?;
         Ok(staged.commit(&resolution)?)
     }
 
@@ -970,32 +970,13 @@ where
     }
 }
 
-/// The checked Generic route of `staged`: the canonical core, resolved
-/// without any context, else the rest of the planner under the call's own
-/// transaction.
-fn route_checked_generic<'a, R>(
-    engine: &mut dyn symtn_dense::Engine,
-    staged: &mut CheckedGenericStaged<'a, R>,
-) -> Result<symtn_tensors::StorageContractResolution<f64>, FacadeError<R>>
-where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericPivotal<Scalar = f64>,
-{
-    Ok(match staged.try_core()? {
-        symtn_tensors::CoreRoute::Hit(core) => core,
-        symtn_tensors::CoreRoute::Miss(miss) => staged.plan_beyond_core(engine, miss)?,
-    })
-}
-
 /// A checked Generic staged contraction.
 type CheckedGenericStaged<'a, R> =
     symtn_tensors::StagedContract<'a, R, symtn_tensors::CheckedContractStage<'a, R>>;
 
 /// The one checked Generic contraction and composition body on any storage:
 /// stage the destination, `admit` it (an `_into` entry's destination
-/// checks), route ([`route_checked_generic`]), run the storage's `kernel` on
+/// checks), route ([`symtn_tensors::StagedContract::route`]), run the storage's `kernel` on
 /// the route's replay on the engine's context, then commit and publish what
 /// the route staged. `S` picks the engine that plans and replays. Planning
 /// and the commit run outside the lease: the checked planner reads no
@@ -1023,8 +1004,7 @@ where
 {
     let mut staged = symtn_tensors::StagedContract::checked_generic(lhs, rhs, request)?;
     let admitted = admit(&staged)?;
-    let resolution =
-        route_checked_generic(crate::typed::resolve_engine::<S>(engines), &mut staged)?;
+    let resolution = staged.route(crate::typed::resolve_engine::<S>(engines))?;
     let value = crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         kernel(
             engines,
