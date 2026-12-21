@@ -527,6 +527,26 @@ where
         self.contract_into_impl(engines, other, spec, destination, alpha, beta)
     }
 
+    /// The checks every two-operand `_into` contraction runs on its
+    /// destination before staging: one rule for all three tensors (the held
+    /// admitted identities, provider-free and the provider's own), then the
+    /// destination's kind and that it aliases neither operand.
+    fn admit_destination(
+        &self,
+        other: &TensorMap<R, D, S>,
+        destination: &Self,
+    ) -> Result<(), Error> {
+        let identity = self.logical_space().space().rule_identity();
+        if identity != other.logical_space().space().rule_identity()
+            || identity != destination.logical_space().space().rule_identity()
+        {
+            return Err(Error::RuleMismatch);
+        }
+        // Why the storage bodies: a lazy-adjoint operand aliases its parent.
+        destination_precheck(destination, &self.storage_body().data)?;
+        destination_precheck(destination, &other.storage_body().data)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn contract_into_impl(
         &self,
@@ -543,17 +563,7 @@ where
             return Err(Error::RuntimeMismatch.into());
         }
         self.admit_braiding(BraidingOp::Contraction)?;
-        // The held admitted identities: provider-free, and the provider's
-        // own.
-        let identity = self.logical_space().space().rule_identity();
-        if identity != other.logical_space().space().rule_identity()
-            || identity != destination.logical_space().space().rule_identity()
-        {
-            return Err(Error::RuleMismatch.into());
-        }
-        // Why the storage bodies: a lazy-adjoint operand aliases its parent.
-        destination_precheck(destination, &self.storage_body().data)?;
-        destination_precheck(destination, &other.storage_body().data)?;
+        self.admit_destination(other, destination)?;
         if let (Some(lhs), Some(rhs), Some(dst)) = (
             S::as_host(EXEC, self),
             S::as_host(EXEC, other),
@@ -815,14 +825,7 @@ where
         if let Some(refused) = S::record_contract(engines, EXEC, self, other, Contraction::Planar) {
             return refused.map(drop);
         }
-        let identity = self.logical_space().space().rule_identity();
-        if identity != other.logical_space().space().rule_identity()
-            || identity != destination.logical_space().space().rule_identity()
-        {
-            return Err(Error::RuleMismatch.into());
-        }
-        destination_precheck(destination, &self.storage_body().data)?;
-        destination_precheck(destination, &other.storage_body().data)?;
+        self.admit_destination(other, destination)?;
         let orders = self.planar_orders(other, spec)?;
         if self.is_bosonic() {
             return self.contract_into_impl(engines, other, spec, destination, alpha, beta);
