@@ -20,7 +20,9 @@ use symtn_matrixalgebra::seam::ExecutorLease;
 use symtn_operations::DenseBlockScalar;
 
 use super::contract::ContractOp;
-use super::factor::{hash_tol, regions, ByCoupled, Finding};
+use super::factor::{
+    checked_log, hash_tol, judge, product, product_configs, regions, ByCoupled, Finding,
+};
 use super::spectral::Check;
 use super::*;
 
@@ -86,48 +88,6 @@ fn sectors_of<R, const N: usize>(
         }
     }
     Ok(sectors.into())
-}
-
-/// The log a checked op of `family` judges into: the running derivative
-/// call's, without which a refusal or caution would be lost, so the op does
-/// not run.
-fn checked_log(family: &'static str, check: Check) -> tenferro_tensor::Result<Option<LogHandle>> {
-    match check {
-        Check::None => Ok(None),
-        Check::Cotangent | Check::Tangent => active_log().map(Some).ok_or_else(|| {
-            failure(family)(&"a checked op runs only inside AdSession::grad, vjp or jvp")
-        }),
-    }
-}
-
-/// Judges `finding` of `sector` into `log` as `check` asks: a cotangent's
-/// refused under `Strict` and cautioned under `Broadened`, a tangent's
-/// cautioned under either.
-fn judge(
-    family: &'static str,
-    log: &LogHandle,
-    check: Check,
-    finding: &Finding,
-    operation: &'static str,
-    sector: crate::sector::SectorId,
-    tol: FactorizationAdTol,
-) -> tenferro_tensor::Result<()> {
-    match check {
-        Check::Cotangent => finding.judge(family, operation, sector, tol, log),
-        Check::Tangent => {
-            finding.caution(operation, sector, tol, log);
-            Ok(())
-        }
-        Check::None => Ok(()),
-    }
-}
-
-/// `alpha·x`, or `alpha·x + beta·y`, with real coefficients.
-pub(super) fn combine(alpha: f64, beta: Option<f64>) -> CombineOp {
-    CombineOp {
-        alpha: Complex64::new(alpha, 0.0),
-        beta: beta.map(|beta| Complex64::new(beta, 0.0)),
-    }
 }
 
 /// The ops a [`TriangularSolveOp`]'s rules emit, with `W` the wide space
@@ -399,43 +359,38 @@ fn wide_products<D: TensorScalar + DenseBlockScalar>(
     let zero = <D as FactorScalar>::from_complex64(Complex64::ZERO);
     let cols = |item: &Wide| if adjoint { item.p } else { item.rest };
     let mut products = vec![zero; wide.iter().map(|item| item.rows * cols(item)).sum()];
-    let config = if adjoint {
-        symtn_dense::DenseDotConfig::new(vec![1], vec![1], Vec::new(), Vec::new())
-            .with_conjugation(false, true)
-    } else {
-        symtn_dense::DenseDotConfig::matmul()
-    };
-    let mut start = 0;
-    for item in wide {
-        let (contracted, out_cols) = if adjoint {
-            (item.rest, item.p)
-        } else {
-            (item.p, item.rest)
-        };
-        let (lhs_shape, lhs_strides) = ([item.rows, contracted], [1, item.rows]);
-        let (r_shape, r_strides) = ([item.p, item.rest], [1, item.r.rows]);
-        let (dst_shape, dst_strides) = ([item.rows, out_cols], [1, item.rows]);
-        let r_start = item.r.at(0, item.p);
-        let r_end = item.r.at(item.p - 1, item.p + item.rest - 1) + 1;
-        let lhs = D::dense_read(DenseView::new(
-            &lhs[item.lhs..item.lhs + item.rows * contracted],
-            &lhs_shape,
-            &lhs_strides,
-            0,
-        )?);
-        let rhs = D::dense_read(DenseView::new(&r[r_start..r_end], &r_shape, &r_strides, 0)?);
-        let len = item.rows * out_cols;
-        let dst = D::dense_write(DenseViewMut::new(
-            &mut products[start..start + len],
-            &dst_shape,
-            &dst_strides,
-            0,
-        )?);
-        super::super::factorize::RuntimeDense(runtime)
-            .run(|executor| executor.dot_general_into(engine, dst, lhs, rhs, &config))?;
-        start += len;
+    if wide.is_empty() {
+        return Ok(products);
     }
-    Ok(products)
+    let configs = product_configs();
+    super::super::factorize::RuntimeDense(runtime).run(|executor| {
+        let mut start = 0;
+        for item in wide {
+            let contracted = if adjoint { item.rest } else { item.p };
+            let len = item.rows * cols(item);
+            let r_start = item.r.at(0, item.p);
+            let r_end = item.r.at(item.p - 1, item.p + item.rest - 1) + 1;
+            product(
+                engine,
+                &mut *executor,
+                &configs,
+                (
+                    &lhs[item.lhs..item.lhs + item.rows * contracted],
+                    [item.rows, contracted],
+                    false,
+                ),
+                (
+                    &r[r_start..r_end],
+                    [item.p, item.rest],
+                    item.r.rows,
+                    adjoint,
+                ),
+                &mut products[start..start + len],
+            )?;
+            start += len;
+        }
+        Ok(products)
+    })
 }
 
 /// The sectors with a product with `R₁₂` (positive rank, rows, and columns
@@ -689,19 +644,10 @@ impl SemanticLinearizeRule for TriangularSolveRule {
             }
             None => None,
         };
-        let subtract = |builder: &mut SemanticProgramBuilder, lhs: Option<ProgramValue>| match (
-            lhs, correction,
-        ) {
-            (Some(lhs), Some(correction)) => {
-                emit(builder, combine(1.0, Some(-1.0)), &[lhs, correction]).map(Some)
-            }
-            (None, Some(correction)) => emit(builder, combine(-1.0, None), &[correction]).map(Some),
-            (lhs, None) => Ok(lhs),
-        };
         let (x, c) = if op.adjoint {
-            (value(0), subtract(builder, value(2))?)
+            (value(0), difference(builder, value(2), correction)?)
         } else {
-            (subtract(builder, value(0))?, None)
+            (difference(builder, value(0), correction)?, None)
         };
         let x = match (x, c) {
             (Some(x), _) => x,
@@ -907,12 +853,8 @@ impl RankMaskOp {
             ));
         }
         let (y_blocks, q_blocks) = (regions(y)?, regions(q)?);
-        let find = |blocks: &[symtn_core::CoupledSectorRegion], coupled| {
-            blocks
-                .iter()
-                .find(|b| b.coupled() == coupled)
-                .map(Block::of)
-        };
+        let (y_blocks, q_blocks) = (ByCoupled::new(&y_blocks), ByCoupled::new(&q_blocks));
+        let find = |blocks: &ByCoupled<'_>, coupled| blocks.get(coupled).map(Block::of);
         let blocks = self
             .sectors
             .iter()

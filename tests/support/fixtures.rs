@@ -26,6 +26,36 @@ pub fn domain_axes<R, D, S>(t: &TensorMap<R, D, S>) -> Vec<usize> {
     (t.codomain_rank()..t.rank()).collect()
 }
 
+/// TensorKit's argument-free `transpose(t)` as leg roles: the full planar
+/// rotation, which carries every codomain leg across the boundary and every
+/// domain leg back.
+pub fn full_rotation<R, D, S>(t: &TensorMap<R, D, S>) -> (Vec<usize>, Vec<usize>) {
+    let codomain_rank = t.codomain_rank();
+    (
+        (codomain_rank..t.rank()).rev().collect(),
+        (0..codomain_rank).rev().collect(),
+    )
+}
+
+/// `got` equals the oracle `want`, both on the Host: spaces exactly and
+/// the payload to its dtype's tolerance over `terms` terms, against an
+/// oracle that is not all zero.
+#[track_caller]
+pub fn assert_same<R, D>(what: &str, got: &TensorMap<R, D>, want: &TensorMap<R, D>, terms: usize)
+where
+    R: symtn::sector::TypedSectorAdmission,
+    D: crate::numerics::Numeric,
+{
+    assert_eq!(got.codomain(), want.codomain(), "{what}: codomain");
+    assert_eq!(got.domain(), want.domain(), "{what}: domain");
+    let want = want.dense_data().unwrap();
+    assert!(
+        want.iter().any(|value| value.wide().norm() > 1e-3),
+        "{what}: nonzero oracle"
+    );
+    crate::numerics::assert_slices_close(what, got.dense_data().unwrap(), want, terms);
+}
+
 /// Bytes of each block, in block order, from the block shapes.
 pub fn block_bytes(tensor: &TensorMap<U1FusionRule, f64>) -> Vec<u64> {
     tensor
@@ -53,6 +83,22 @@ macro_rules! assert_tensors_close {
 }
 #[allow(unused_imports)]
 pub(crate) use assert_tensors_close;
+
+/// Orders process-global cache clears against provider-query and
+/// cache-count windows across every file of one test binary: a test that
+/// clears holds [`cache_exclusive`] for its whole body, a test that counts
+/// holds [`cache_shared`], so a sibling's clear cannot land between a
+/// warm-up and a measured call. Cooperative, and poison-tolerant so one
+/// failing test does not cascade.
+static CACHE_TEST_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+pub fn cache_shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    CACHE_TEST_LOCK.read().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn cache_exclusive() -> std::sync::RwLockWriteGuard<'static, ()> {
+    CACHE_TEST_LOCK.write().unwrap_or_else(|e| e.into_inner())
+}
 
 #[cfg(feature = "cuda")]
 #[allow(unused_imports)]
@@ -109,6 +155,14 @@ mod cuda {
         let before = cuda_transfer_stats();
         let value = body();
         (value, delta(cuda_transfer_stats(), before))
+    }
+
+    /// `body`'s value, asserting it downloads nothing: the device op did
+    /// not round-trip through the Host.
+    pub fn on_device<T>(what: &str, body: impl FnOnce() -> T) -> T {
+        let (value, stats) = counted_with(body);
+        assert_eq!(stats.d2h_calls, 0, "{what}: no download");
+        value
     }
 
     /// `(H2D, D2H)` bytes moved while `run` runs.

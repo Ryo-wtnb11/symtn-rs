@@ -180,7 +180,7 @@ fn rank_deficient_qr_lq() {
 
 /// The Gram matrix of the triangular factor, `RᴴR = AᴴA` (`L Lᴴ = A Aᴴ`
 /// for LQ): a function of `A` alone, read from that factor.
-fn gram<R, D, S, const LQ: bool>(
+fn triangular_gram<R, D, S, const LQ: bool>(
     cx: &mut impl ExecContext,
     [left, right]: &[TensorMap<R, D, S>; 2],
 ) -> TensorMap<R, D, S>
@@ -190,14 +190,9 @@ where
     S: ContractExec<R, D> + TransformExec<R, D>,
 {
     if LQ {
-        let adjoint = left.adjoint(&mut *cx).unwrap();
-        left.compose(&mut *cx, &adjoint).unwrap()
+        gram(cx, left, false)
     } else {
-        right
-            .adjoint(&mut *cx)
-            .unwrap()
-            .compose(&mut *cx, right)
-            .unwrap()
+        gram(cx, right, true)
     }
 }
 
@@ -213,14 +208,9 @@ where
     S: ContractExec<R, D> + TransformExec<R, D>,
 {
     if LQ {
-        right
-            .adjoint(&mut *cx)
-            .unwrap()
-            .compose(&mut *cx, right)
-            .unwrap()
+        gram(cx, right, true)
     } else {
-        let adjoint = left.adjoint(&mut *cx).unwrap();
-        left.compose(&mut *cx, &adjoint).unwrap()
+        gram(cx, left, false)
     }
 }
 
@@ -260,11 +250,11 @@ where
         engine,
         STRICT,
         &|s, f| {
-            let y = gram::<_, _, _, LQ>(s, f);
+            let y = triangular_gram::<_, _, _, LQ>(s, f);
             against_c(s, &y)
         },
         &|e, f| {
-            let y = gram::<_, _, _, LQ>(e, f);
+            let y = triangular_gram::<_, _, _, LQ>(e, f);
             c_on(&y).inner(e, &y).unwrap().widen_complex()
         },
     );
@@ -286,8 +276,8 @@ where
 {
     let (mut b, mut delta) = (fixture.a.clone(), fixture.delta.clone());
     if LQ {
-        b = b.adjoint(engine).unwrap().materialize(engine).unwrap();
-        delta = delta.adjoint(engine).unwrap().materialize(engine).unwrap();
+        b = adjoint(engine, &b);
+        delta = adjoint(engine, &delta);
     }
     let (b_adjoint, delta_adjoint) = (b.adjoint(engine).unwrap(), delta.adjoint(engine).unwrap());
     let g = b_adjoint.compose(engine, &b).unwrap();
@@ -308,7 +298,7 @@ where
     let delta_square = delta_adjoint.compose(engine, &delta).unwrap();
     let want = 2.0 * trace(engine, &g_prime, &g_prime) + 4.0 * trace(engine, &g, &delta_square);
     let quartic: TrackedLoss<'_, R, D, QrOp<LQ>> = &|s, f| {
-        let g = gram::<_, _, _, LQ>(s, f);
+        let g = triangular_gram::<_, _, _, LQ>(s, f);
         g.compose(s, &g).unwrap().tr(s).unwrap()
     };
     fixture.check_second(engine, STRICT, quartic, want, Reverse::Full);
@@ -574,10 +564,8 @@ fn rank_deficient_forward_cautioned() {
 /// Each sector's block of `R` and its rank `p` under [`STRICT`]: one past
 /// the last diagonal entry of modulus at least `rank_atol`.
 fn ranks<R, D: TensorScalar>(r: &TensorMap<R, D>) -> Vec<(symtn_core::CoupledSectorRegion, usize)> {
-    let space = r.logical_space().space();
     let data = r.dense_data().unwrap();
-    crate::typed::numeric::sector_regions(space.structure(), space.nout())
-        .unwrap()
+    regions(r)
         .iter()
         .map(|block| {
             let p = (0..block.rows().min(block.cols()))
@@ -658,14 +646,13 @@ where
         )
     }
 
-    /// The inputs moved by `t` along the directions.
-    fn at(&self, engine: &mut CpuEngine, t: f64) -> Vec<TensorMap<R, D>> {
-        let one = D::from_real(1.0);
-        self.inputs
-            .iter()
-            .zip(&self.dirs)
-            .map(|(base, dir)| base.axpby(engine, one, dir, D::from_real(t)).unwrap())
-            .collect()
+    fn operator(&self) -> Operator<'_, R, D> {
+        Operator {
+            inputs: self.inputs.iter().collect(),
+            dirs: vec![self.dirs.iter().collect()],
+            c: &self.c,
+            dim: self.dim,
+        }
     }
 
     /// The tracked solve's value at `inputs`.
@@ -683,159 +670,102 @@ where
             .unwrap()
     }
 
-    /// `L = Re inner(C, Y) + ½ inner(Y, Y)` of the value at `t`.
-    fn loss(&self, engine: &mut CpuEngine, t: f64) -> Complex64 {
-        let inputs = self.at(engine, t);
-        let y = self.value(engine, &inputs);
-        tk_inner(&self.c, &y, &self.dim) + tk_inner(&y, &y, &self.dim) * 0.5
-    }
-
-    /// The defining equation at each sector's rank `p`, written out per
-    /// sector from the blocks: `Y R̂ = X` for the plain solve, column `j` of
-    /// `Y R̂` being `Σ_{l<p} Y_l R_lj`, plus `Y_j` for `j ≥ p`; and `Y R̂ᴴ =
-    /// X + [C₁ 0]` for the adjoint one, column `j < p` of `Y R̂ᴴ` being `Σ_l
-    /// Y_l conj(R_jl)` and column `j ≥ p` being `Y_j`.
-    fn check_values(&self, engine: &mut CpuEngine) {
-        let y = self.value(engine, &self.inputs);
-        let regions = |t: &TensorMap<R, D>| {
-            let space = t.logical_space().space();
-            crate::typed::numeric::sector_regions(space.structure(), space.nout()).unwrap()
+    /// The solve written out per sector from the blocks at each sector's
+    /// rank `p`, reading only the upper triangle of `R`'s first `p` rows as
+    /// the op does: for the plain solve `Y₁ R₁₁ = X₁` by forward
+    /// substitution over the columns and `Y₂ = X₂ − Y₁ R₁₂`; for the adjoint
+    /// one `Y₂ = X₂` and `Y₁ R₁₁ᴴ = X₁ + C₁ − X₂ R₁₂ᴴ` by back substitution.
+    fn oracle(&self, inputs: &[TensorMap<R, D>]) -> TensorMap<R, D> {
+        let (x, r) = (&inputs[0], &inputs[1]);
+        let (x_data, r_data) = (x.dense_data().unwrap(), r.dense_data().unwrap());
+        let c_data = inputs.get(2).map(|c| c.dense_data().unwrap());
+        let (ranked, q_regions) = (ranks(r), regions(&self.q));
+        let at = |data: &[D], b: &symtn_core::CoupledSectorRegion, i: usize, j: usize| {
+            data[b.range().start + i + j * b.rows()].widen_complex()
         };
-        let (x, r) = (&self.inputs[0], &self.inputs[1]);
-        let (y_data, x_data, r_data) = (
-            y.dense_data().unwrap(),
-            x.dense_data().unwrap(),
-            r.dense_data().unwrap(),
-        );
-        let (y_regions, q_regions) = (regions(&y), regions(&self.q));
-        let ranked = ranks(r);
-        let c_data = self.inputs.get(2).map(|c| c.dense_data().unwrap());
-        let terms = x_data.len();
-        for block in y_regions.iter() {
-            let find = |regions: &[symtn_core::CoupledSectorRegion]| {
-                regions
-                    .iter()
-                    .find(|b| b.coupled() == block.coupled())
-                    .unwrap()
-                    .clone()
-            };
+        let mut y = vec![D::from_real(0.0); x_data.len()];
+        for block in regions(x).iter() {
             let (rb, p) = ranked
                 .iter()
                 .find(|(b, _)| b.coupled() == block.coupled())
                 .cloned()
                 .unwrap();
-            let qb = find(&q_regions);
             let (m, n) = (block.rows(), block.cols());
-            let at = |data: &[D], b: &symtn_core::CoupledSectorRegion, i: usize, j: usize| {
-                data[b.range().start + i + j * b.rows()].widen_complex()
-            };
-            for j in 0..n {
-                for i in 0..m {
-                    let mut got = if j >= p {
-                        at(y_data, block, i, j)
-                    } else {
-                        Complex64::ZERO
-                    };
-                    let mut want = at(x_data, block, i, j);
-                    if self.adjoint {
-                        if j < p {
-                            got = (0..n)
-                                .map(|l| at(y_data, block, i, l) * at(r_data, &rb, j, l).conj())
-                                .sum();
-                            want += at(c_data.unwrap(), &qb, i, j);
-                        }
-                    } else {
-                        got += (0..p)
-                            .map(|l| at(y_data, block, i, l) * at(r_data, &rb, l, j))
-                            .sum::<Complex64>();
+            let r_at = |i: usize, j: usize| at(r_data, &rb, i, j);
+            for i in 0..m {
+                let mut row = vec![Complex64::ZERO; n];
+                if self.adjoint {
+                    let qb = q_regions
+                        .iter()
+                        .find(|b| b.coupled() == block.coupled())
+                        .unwrap();
+                    for (j, entry) in row.iter_mut().enumerate().skip(p) {
+                        *entry = at(x_data, block, i, j);
                     }
-                    assert_close_scaled("re", got.re, want.re, terms, 8.0);
-                    assert_close_scaled("im", got.im, want.im, terms, 8.0);
+                    for j in (0..p).rev() {
+                        let rhs = at(x_data, block, i, j) + at(c_data.unwrap(), qb, i, j)
+                            - (j + 1..n)
+                                .map(|l| row[l] * r_at(j, l).conj())
+                                .sum::<Complex64>();
+                        row[j] = rhs / r_at(j, j).conj();
+                    }
+                } else {
+                    for j in 0..n {
+                        let rhs = at(x_data, block, i, j)
+                            - (0..j.min(p))
+                                .map(|l| row[l] * r_at(l, j))
+                                .sum::<Complex64>();
+                        row[j] = if j < p { rhs / r_at(j, j) } else { rhs };
+                    }
+                }
+                for (j, entry) in row.into_iter().enumerate() {
+                    y[block.range().start + i + j * m] = <D as FactorScalar>::from_complex64(entry);
                 }
             }
         }
+        x.with_data(y)
     }
 
-    /// `L` along `t`: `jvp` and `grad`, and `jvp ∘ jvp`, `jvp ∘ grad` and
-    /// `grad ∘ grad`, against central differences of the values.
+    /// The tracked solve's value equals [`Solve::oracle`]'s.
+    fn check_values(&self, engine: &mut CpuEngine) {
+        let got = self.value(engine, &self.inputs);
+        let want = self.oracle(&self.inputs);
+        assert_slices_close_scaled(
+            if self.adjoint { "adjoint" } else { "plain" },
+            got.dense_data().unwrap(),
+            want.dense_data().unwrap(),
+            self.inputs[0].dense_data().unwrap().len(),
+            8.0,
+        );
+    }
+
+    /// [`Operator::check_derivatives`] against [`Solve::oracle`].
     fn check_derivatives(&self, engine: &mut CpuEngine) {
-        let (zero, one) = (D::from_real(0.0), D::from_real(1.0));
-        let (first, second) = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let t = s.scalar_variable(zero)?;
-                let mut moved = Vec::new();
-                for (input, dir) in self.inputs.iter().zip(&self.dirs) {
-                    let step = s.constant(dir)?.scale(s, &t).unwrap();
-                    let input = s.constant(input)?;
-                    moved.push(input.axpby(s, one, &step, one).unwrap());
-                }
-                let y = self.tracked(s, &moved)?;
-                let c = s.constant(&self.c)?;
-                let half = y.inner(s, &y).unwrap().mul(s, 0.5)?;
-                let l = c.inner(s, &y).unwrap().add(s, &half)?;
-                let forward = s.jvp(&l, &t, &one)?;
-                let reverse = s.grad(&l, &t)?;
-                let second = [
-                    s.jvp(&forward, &t, &one)?,
-                    s.jvp(&reverse, &t, &one)?,
-                    s.grad(&reverse, &t)?,
-                ];
-                let read = |s: &AdSession<'_>, v: &AdScalar| s.value(v).unwrap().re;
-                Ok::<_, Error>((
-                    [read(s, &forward), read(s, &reverse)],
-                    second.map(|v| read(s, &v)),
-                ))
-            })
-            .unwrap();
-        let terms = self.inputs[0].dense_data().unwrap().len();
-        let magnitude = self.loss(engine, 0.0).norm().max(1.0);
-        let want = richardson(|h| self.loss(engine, h)).re;
-        for got in first {
-            assert_close_scaled("first", got, want, terms, magnitude * 2.0 / STEP);
-        }
-        let want = richardson(|h| richardson(|k| self.loss(engine, h + k))).re;
-        for got in second {
-            assert_close_scaled("second", got, want, terms, 4.0 * magnitude / (STEP * STEP));
-        }
+        self.operator().check_derivatives(
+            engine,
+            if self.adjoint { "adjoint" } else { "plain" },
+            &|s, x| self.tracked(s, x),
+            &|x| self.oracle(x),
+        );
     }
 
-    /// The dot-product test toward each input: `Re inner(C, J δ) = Re
-    /// inner(Jᵀ C, δ)` for `jvp` and `vjp`.
+    /// [`Operator::check_transpose`] toward each input.
     fn check_transpose(&self, engine: &mut CpuEngine) {
-        let pairs = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let inputs = self
-                    .inputs
-                    .iter()
-                    .map(|t| s.variable(t))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let y = self.tracked(s, &inputs)?;
-                let mut pairs = Vec::new();
-                for (index, wrt) in inputs.iter().enumerate() {
-                    let along = s.jvp(&y, wrt, &self.dirs[index])?;
-                    let back = s.vjp(&y, wrt, &self.c)?;
-                    pairs.push((index, s.value(&along)?, s.value(&back)?));
-                }
-                Ok::<_, Error>(pairs)
-            })
-            .unwrap();
-        let terms = self.inputs[0].dense_data().unwrap().len();
-        for (index, along, back) in pairs {
-            let lhs = tk_inner(&self.c, &along, &self.dim).re;
-            let rhs = tk_inner(&back, &self.dirs[index], &self.dim).re;
-            assert_close_scaled(&format!("input {index}"), lhs, rhs, terms, 4.0);
-        }
+        self.operator().check_transpose(
+            engine,
+            if self.adjoint { "adjoint" } else { "plain" },
+            self.inputs.len(),
+            &|s, x| self.tracked(s, x),
+        );
     }
 }
 
 /// `TriangularSolveOp`, plain and adjoint with an addend, on tall blocks
 /// (`R` square) and wide ones (`R` has a right block `R₁₂`), U(1) and SU(2),
 /// real and complex, and on rank-deficient ones ([`deficient`], `p < k`):
-/// its defining equation written out from the blocks, its derivatives of
+/// its value against the solve written out per sector, its derivatives of
 /// the first and second order toward every input against central
-/// differences of its values, and the dot-product test.
+/// differences of the oracle, and the dot-product test.
 #[test]
 fn triangular_solve_op() {
     let engine = &mut CpuEngine::serial();

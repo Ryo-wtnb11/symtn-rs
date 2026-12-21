@@ -23,12 +23,13 @@
 
 #![cfg(feature = "cuda")]
 
+use crate::fixtures::assert_same;
+use crate::fixtures::on_device;
 use std::sync::Arc;
 
 use crate::numerics::{self, Numeric};
 use fusion_symbols::category::{BraidingStyle, FusionCategory, FusionStyle};
 use num_complex::Complex64;
-use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{
     BraidingStyleKind, CategoryRule, CheckedGenericAdmissionMode, EnumeratedCodec, TableCategory,
     TableError, TableObject,
@@ -180,31 +181,6 @@ fn leg(rule: &Arc<Fib>, unit: usize, tau: usize) -> GradedSpace<Fib> {
     .into_iter()
     .filter(|&(_, degeneracy)| degeneracy > 0);
     GradedSpace::try_new(Arc::clone(rule), sectors).unwrap()
-}
-
-#[track_caller]
-fn assert_same<D: Payload>(what: &str, got: &Host<D>, want: &Host<D>, terms: usize) {
-    assert_eq!(got.codomain(), want.codomain(), "{what}: codomain");
-    assert_eq!(got.domain(), want.domain(), "{what}: domain");
-    let want = want.dense_data().unwrap();
-    assert!(
-        want.iter().any(|value| value.wide().norm() > 1e-3),
-        "{what}: nonzero oracle"
-    );
-    numerics::assert_slices_close(what, got.dense_data().unwrap(), want, terms);
-}
-
-/// Asserts that `body` downloads nothing: the device op did not round-trip
-/// through the Host.
-fn on_device<T>(what: &str, body: impl FnOnce() -> T) -> T {
-    let before = cuda_transfer_stats();
-    let value = body();
-    assert_eq!(
-        cuda_transfer_stats().d2h_calls,
-        before.d2h_calls,
-        "{what}: no download"
-    );
-    value
 }
 
 fn planar_operations<D: Payload>(

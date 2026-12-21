@@ -17,26 +17,6 @@
 use crate::common::completed_transformers;
 use crate::fixtures::counted_with;
 
-/// TensorKit's argument-free `transpose(t)`: the full planar rotation, which
-/// carries every codomain leg across the boundary and every domain leg back.
-macro_rules! full_rotation {
-    ($tensor:expr) => {{
-        let tensor = &$tensor;
-        let codomain_rank = tensor.codomain_rank();
-        let codomain_axes: Vec<usize> = (codomain_rank..tensor.rank()).rev().collect();
-        let domain_axes: Vec<usize> = (0..codomain_rank).rev().collect();
-        (codomain_axes, domain_axes)
-    }};
-}
-
-macro_rules! full_transpose {
-    ($engine:ident, $tensor:expr) => {{
-        let tensor = &$tensor;
-        let (codomain_axes, domain_axes) = full_rotation!(tensor);
-        tensor.transpose($engine, &codomain_axes, &domain_axes)
-    }};
-}
-
 use crate::report;
 use report::Report;
 use std::sync::Arc;
@@ -48,15 +28,9 @@ use symtn::sector::U1FusionRule;
 use symtn::typed::{Error, PayloadRepresentation};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
+use crate::fixtures::cache_exclusive;
 use crate::legs::u1_leg_2_1_2;
 use symtn::sector::ZNIrrep;
-
-/// Orders the local process-global cache probes; Runtime-local probes run concurrently.
-static CACHE_TEST_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
-fn cache_exclusive() -> std::sync::RwLockWriteGuard<'static, ()> {
-    CACHE_TEST_LOCK.write().unwrap_or_else(|e| e.into_inner())
-}
 
 fn fixture(
     engine: &mut dyn symtn::typed::Engine,

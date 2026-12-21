@@ -18,6 +18,7 @@
 
 #![cfg(feature = "cuda")]
 
+use crate::common::folded_bits;
 use crate::common::{DevicePayload, DeviceRule};
 use crate::contract_cases::fermion_u1;
 use crate::legs::{su2_leg_2_2_1, u1_leg};
@@ -25,24 +26,6 @@ use crate::numerics;
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
 use symtn::typed::{CpuEngine, Dest, Engine, GradedSpace, Runtime, TensorMap};
-
-/// Bit patterns, every NaN folded to one (generated NaN bits differ between
-/// the Host and the device).
-fn bits<D: DevicePayload>(data: &[D]) -> Vec<[u64; 2]> {
-    let fold = |x: f64| {
-        if x.is_nan() {
-            f64::NAN.to_bits()
-        } else {
-            x.to_bits()
-        }
-    };
-    data.iter()
-        .map(|value| {
-            let (re, im) = value.parts();
-            [fold(re), fold(im)]
-        })
-        .collect()
-}
 
 struct Case<'a, R> {
     what: &'a str,
@@ -79,7 +62,11 @@ fn check<R: DeviceRule, D: DevicePayload>(
         .unwrap();
     let (got, want_data) = (got.dense_data().unwrap(), want.dense_data().unwrap());
     if case.exact {
-        assert_eq!(bits(got), bits(want_data), "{what}: overwrite bits");
+        assert_eq!(
+            folded_bits(got),
+            folded_bits(want_data),
+            "{what}: overwrite bits"
+        );
     } else {
         numerics::assert_slices_close(&format!("{what}: overwrite"), got, want_data, terms);
     }
@@ -240,8 +227,8 @@ fn in_kernel_recoupling_is_deterministic_and_keeps_the_hosts_non_finite_elements
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     assert_eq!(
-        bits(first.dense_data().unwrap()),
-        bits(second.dense_data().unwrap()),
+        folded_bits(first.dense_data().unwrap()),
+        folded_bits(second.dense_data().unwrap()),
         "two replays of one structure"
     );
     let want = host.permute(cpu, axes.0, axes.1).unwrap();

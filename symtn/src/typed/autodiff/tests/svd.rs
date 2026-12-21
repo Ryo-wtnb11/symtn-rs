@@ -8,11 +8,12 @@
 
 use super::factor::*;
 use super::*;
+use crate::fixtures::{codomain_axes, domain_axes};
 
 type Fixture<R, D> = FactorFixture<R, D, SvdOp>;
 
 /// `U S² Vᴴ`: gauge-invariant, with cotangents on every factor.
-fn rebuilt_square<R, D, S>(
+fn rebuilt_with_squares<R, D, S>(
     cx: &mut impl ExecContext,
     f: &Svd<TensorMap<R, D, S>>,
 ) -> TensorMap<R, D, S>
@@ -39,19 +40,6 @@ where
     f.u.compose(&mut *cx, &f.s)
         .unwrap()
         .compose(&mut *cx, &f.vh)
-        .unwrap()
-}
-
-/// `S³`, whose trace is `Σ_c dim(c) Σ σ³`.
-fn cube<R, D, S>(cx: &mut impl ExecContext, f: &Svd<TensorMap<R, D, S>>) -> TensorMap<R, D, S>
-where
-    R: TensorRule<D>,
-    D: TensorScalar,
-    S: ContractExec<R, D>,
-{
-    f.s.compose(&mut *cx, &f.s)
-        .unwrap()
-        .compose(&mut *cx, &f.s)
         .unwrap()
 }
 
@@ -107,20 +95,23 @@ where
     R: TensorRule<D> + Send + Sync,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    fixture.check_loss(engine, tol, &|s, f| cube(s, f).tr(s).unwrap(), &|e, f| {
-        cube(e, f).tr(e).unwrap().widen_complex()
-    });
+    fixture.check_loss(
+        engine,
+        tol,
+        &|s, f| cube(s, &f.s).tr(s).unwrap(),
+        &|e, f| cube(e, &f.s).tr(e).unwrap().widen_complex(),
+    );
     fixture.check_projector(engine, tol, 1);
     fixture.check_loss(
         engine,
         tol,
         &|s, f| {
             let c = s.constant(&fixture.c).unwrap();
-            let y = rebuilt_square(s, f);
+            let y = rebuilt_with_squares(s, f);
             c.inner(s, &y).unwrap()
         },
         &|e, f| {
-            let y = rebuilt_square(e, f);
+            let y = rebuilt_with_squares(e, f);
             fixture.c.inner(e, &y).unwrap().widen_complex()
         },
     );
@@ -136,25 +127,6 @@ where
             c_on(&y).inner(e, &y).unwrap().widen_complex()
         },
     );
-}
-
-/// `U S² Uᴴ = A Aᴴ`: gauge-invariant, with tangents on `U` and `S`.
-fn left_square<R, D, S>(
-    cx: &mut impl ExecContext,
-    f: &Svd<TensorMap<R, D, S>>,
-) -> TensorMap<R, D, S>
-where
-    R: TensorRule<D>,
-    D: TensorScalar,
-    S: ContractExec<R, D> + TransformExec<R, D>,
-{
-    let u_adjoint = f.u.adjoint(&mut *cx).unwrap();
-    f.u.compose(&mut *cx, &f.s)
-        .unwrap()
-        .compose(&mut *cx, &f.s)
-        .unwrap()
-        .compose(&mut *cx, &u_adjoint)
-        .unwrap()
 }
 
 /// `V₀ V₀ᴴ` for the first row of `Vᴴ` in every sector: invariant under its
@@ -188,9 +160,12 @@ pub(super) fn check_forward<R, D>(
     R: TensorRule<D> + Send + Sync,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    fixture.check_jvp(engine, tol, &|s, f| cube(s, f).tr(s).unwrap(), &|e, f| {
-        cube(e, f).tr(e).unwrap().widen_complex()
-    });
+    fixture.check_jvp(
+        engine,
+        tol,
+        &|s, f| cube(s, &f.s).tr(s).unwrap(),
+        &|e, f| cube(e, &f.s).tr(e).unwrap().widen_complex(),
+    );
     fixture.check_jvp(
         engine,
         tol,
@@ -209,11 +184,11 @@ pub(super) fn check_forward<R, D>(
         tol,
         &|s, f| {
             let c = s.constant(&fixture.c).unwrap();
-            let y = rebuilt_square(s, f);
+            let y = rebuilt_with_squares(s, f);
             c.inner(s, &y).unwrap()
         },
         &|e, f| {
-            let y = rebuilt_square(e, f);
+            let y = rebuilt_with_squares(e, f);
             fixture.c.inner(e, &y).unwrap().widen_complex()
         },
     );
@@ -222,11 +197,11 @@ pub(super) fn check_forward<R, D>(
         tol,
         &|s, f| {
             let p = s.constant(&fixture.p).unwrap();
-            let y = left_square(s, f);
+            let y = sandwich_square(s, &f.u, &f.s);
             p.inner(s, &y).unwrap()
         },
         &|e, f| {
-            let y = left_square(e, f);
+            let y = sandwich_square(e, &f.u, &f.s);
             fixture.p.inner(e, &y).unwrap().widen_complex()
         },
     );
@@ -304,7 +279,7 @@ where
     let want = 2.0 * fixture.p.inner(engine, &outer).unwrap().widen_complex().re;
     let left: TrackedLoss<'_, R, D, SvdOp> = &|s, f| {
         let p = s.constant(&fixture.p).unwrap();
-        let y = left_square(s, f);
+        let y = sandwich_square(s, &f.u, &f.s);
         p.inner(s, &y).unwrap()
     };
     fixture.check_second(engine, STRICT, left, want, Reverse::Full);
@@ -365,10 +340,6 @@ fn check_second_trace<R, D>(
     let y = ua
         .axpby(engine, D::from_real(1.0), &kv, D::from_real(-1.0))
         .unwrap();
-    let regions = |t: &TensorMap<R, D>| {
-        let space = t.logical_space().space();
-        crate::typed::numeric::sector_regions(space.structure(), space.nout()).unwrap()
-    };
     let g = |gap: f64| match tol.policy {
         DegeneracyPolicy::Strict => 1.0 / gap,
         DegeneracyPolicy::Broadened { epsilon } => gap / (gap * gap + epsilon),
@@ -806,10 +777,6 @@ fn past_rank_vector_cotangent_refused() {
         Some(&deficient),
     );
     let f = SvdOp::untracked(engine, &fixture.a).unwrap();
-    let regions = |t: &TensorMap<_, f64>| {
-        let space = t.logical_space().space();
-        crate::typed::numeric::sector_regions(space.structure(), space.nout()).unwrap()
-    };
     let bond = regions(&f.s);
     let s_data = f.s.dense_data().unwrap();
     let rank = |sector| {
@@ -911,7 +878,7 @@ where
     D: FactorizationScalar + SpectrumMagnitude,
 {
     let cut = Truncation::absolute_cutoff(2.0).unwrap();
-    let (rows, cols) = roles(a);
+    let (rows, cols) = (codomain_axes(a), domain_axes(a));
     let (_, found) = a.svd_trunc(cx, &rows, &cols, &cut).unwrap();
     let rank = found.selection.subspace().dim().unwrap().round() as usize;
     [
@@ -935,7 +902,7 @@ impl<const K: usize> Factorization for TruncOp<K> {
     {
         let value = s.value(a)?;
         let truncation = &truncations(s, &value)[K];
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         Ok(a.svd_trunc(s, &rows, &cols, truncation)?.0)
     }
 
@@ -948,7 +915,7 @@ impl<const K: usize> Factorization for TruncOp<K> {
         D: FactorizationScalar + SpectrumMagnitude,
     {
         let truncation = &truncations(engine, a)[K];
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         Ok(a.svd_trunc(engine, &rows, &cols, truncation)?.0)
     }
 
@@ -1044,9 +1011,6 @@ where
     y.restrict_leg(&mut *cx, &[(0, &first)]).unwrap()
 }
 
-/// A loss of the tracked `A` itself.
-type LossOfA<'a, R, D> = &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar;
-
 /// Two emissions of one rule agree to rounding: the gradient through
 /// `svd_trunc`, whose pullback runs on the kept positions, equals the
 /// gradient through `svd_compact` and three `restrict_leg`, whose pullback is
@@ -1059,7 +1023,7 @@ where
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let truncation = Truncation::absolute_cutoff(2.0).unwrap();
-    let (rows, cols) = roles(&fixture.a);
+    let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));
     let kept_loss = |s: &mut AdSession<'_>, cut: &Svd<TensorMap<R, D, Tracked>>| {
         let y = rebuilt(s, cut);
         let y = first_rows(s, &y);
@@ -1222,7 +1186,7 @@ fn check_tangent_frame<R, D>(
             .unwrap(),
         f.vh.compose(engine, &delta_v).unwrap(),
     ] {
-        let adjoint = x.adjoint(engine).unwrap().materialize(engine).unwrap();
+        let adjoint = super::factor::adjoint(engine, &x);
         let hermitian = x
             .axpby(engine, D::from_real(1.0), &adjoint, D::from_real(1.0))
             .unwrap();
@@ -1341,7 +1305,7 @@ fn svd_third_order() {
         |_| 1.0,
         Some(&descending),
     );
-    check_third(engine, &real);
+    check_third(engine, &real, |f| &f.s);
     let complex = factor_fixture::<SvdOp, _, Complex64>(
         engine,
         &su2_leg_2_2_1(),
@@ -1349,52 +1313,7 @@ fn svd_third_order() {
         su2_dim,
         Some(&descending),
     );
-    check_third(engine, &complex);
-}
-
-fn check_third<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>)
-where
-    R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + SpectrumMagnitude + Numeric,
-{
-    let (a, delta) = (&fixture.a, &fixture.delta);
-    let (a_adjoint, delta_adjoint) = (a.adjoint(engine).unwrap(), delta.adjoint(engine).unwrap());
-    let a_delta = a_adjoint.compose(engine, delta).unwrap();
-    let b_prime = delta_adjoint
-        .compose(engine, a)
-        .unwrap()
-        .axpby(engine, D::from_real(1.0), &a_delta, D::from_real(1.0))
-        .unwrap();
-    let square = delta_adjoint.compose(engine, delta).unwrap();
-    let want = 12.0
-        * b_prime
-            .compose(engine, &square)
-            .unwrap()
-            .tr(engine)
-            .unwrap()
-            .widen_complex()
-            .re;
-    let [forward, reverse] = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let x = s.variable(a)?;
-            let f = SvdOp::tracked(s, &x).unwrap();
-            let square = f.s.compose(s, &f.s).unwrap();
-            let loss = square.compose(s, &square).unwrap().tr(s).unwrap();
-            let first = s.jvp(&loss, &x, delta)?;
-            let second = s.jvp(&first, &x, delta)?;
-            let third = s.jvp(&second, &x, delta)?;
-            let hessian = s.grad(&second, &x)?;
-            Ok::<_, Error>([
-                s.value(&third)?.re,
-                tk_inner(delta, &s.value(&hessian)?, &fixture.dim).re,
-            ])
-        })
-        .unwrap();
-    let terms = a.dense_data().unwrap().len();
-    assert_close_scaled("jvp(jvp(jvp))", forward, want, terms, 64.0);
-    assert_close_scaled("grad(jvp(jvp))", reverse, want, terms, 64.0);
+    check_third(engine, &complex, |f| &f.s);
 }
 
 /// `A` on `a ← b` with U(1) legs `a` (charges 0, 1 of degeneracy 3, 2) and
@@ -1409,25 +1328,7 @@ where
         crate::legs::u1_leg(&[(0, 3), (1, 2)]),
         crate::legs::u1_leg(&[(0, 2), (1, 3)]),
     );
-    let runtime = Runtime::new();
-    let mut rand = |codomain: &GradedSpace<_>, domain: &GradedSpace<_>, seed| {
-        TensorMap::<_, D>::rand_with_seed(engine, &runtime, [codomain], [domain], seed).unwrap()
-    };
-    let (x, c, delta, p) = (
-        rand(&a, &b, 1),
-        rand(&a, &b, 2),
-        rand(&a, &b, 3),
-        rand(&a, &a, 4),
-    );
-    let delta = delta.scale(engine, D::from_real(SvdOp::DELTA)).unwrap();
-    FactorFixture {
-        a: SvdOp::with_spectrum(engine, &x, &descending),
-        delta,
-        c,
-        p,
-        dim: |_| 1.0,
-        op: std::marker::PhantomData,
-    }
+    factor_fixture_on(engine, (&[&a], &[&b]), |_| 1.0, Some(&descending))
 }
 
 /// Contraction-seam calls of a `jvp` of a loss that reads `u`, `s` and `vh`
@@ -1496,7 +1397,7 @@ where
     R: TensorRule<D> + Send + Sync,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    let (rows, cols) = roles(&fixture.a);
+    let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));
     AdRuntime::new()
         .unwrap()
         .session(engine, |s| {
@@ -1556,7 +1457,7 @@ fn pullback_contractions() {
         R: TensorRule<D> + Send + Sync,
         D: FactorizationScalar + SpectrumMagnitude + Numeric,
     {
-        let (rows, cols) = roles(&fixture.a);
+        let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));
         let (_, found) = fixture.a.svd_trunc(engine, &rows, &cols, cut).unwrap();
         assert!(!found.selection.is_full());
         for reads in [[true; 3], [false, true, false], [true, false, false]] {

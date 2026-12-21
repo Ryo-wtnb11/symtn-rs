@@ -19,28 +19,13 @@
 use std::sync::Arc;
 use symtn::typed::HermitianTol;
 
-use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
+use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{Eigh, GradedSpace, Runtime, Svd, TensorMap};
 
 use crate::fixtures;
 
 use fixtures::{codomain_axes, domain_axes};
-
-fn delta(before: CudaTransferStats) -> CudaTransferStats {
-    let after = cuda_transfer_stats();
-    CudaTransferStats {
-        h2d_calls: after.h2d_calls - before.h2d_calls,
-        h2d_bytes: after.h2d_bytes - before.h2d_bytes,
-        d2h_calls: after.d2h_calls - before.d2h_calls,
-        d2h_bytes: after.d2h_bytes - before.d2h_bytes,
-        gauge_ops: after.gauge_ops - before.gauge_ops,
-        move_launches: after.move_launches - before.move_launches,
-        grouped_gemm_launches: after.grouped_gemm_launches - before.grouped_gemm_launches,
-        small_factor_launches: after.small_factor_launches - before.small_factor_launches,
-        ..CudaTransferStats::default()
-    }
-}
 
 #[test]
 #[ignore = "requires a real CUDA device"]
@@ -71,7 +56,7 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
         let Svd { s, .. } = device
             .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
             .unwrap();
-        let svd = delta(before);
+        let svd = fixtures::delta(cuda_transfer_stats(), before);
         let s = s.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         // Only the finite-input scan's one real scalar comes back.
         assert_eq!(
@@ -111,7 +96,7 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
                 HermitianTol::DEFAULT,
             )
             .unwrap();
-        let eigh = delta(before);
+        let eigh = fixtures::delta(cuda_transfer_stats(), before);
         let d = d.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         let eigenvalues = 3 * charges;
         // The eigenvalues must reach the host; the rest of the download is

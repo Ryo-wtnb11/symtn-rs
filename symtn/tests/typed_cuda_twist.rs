@@ -59,22 +59,7 @@ impl Payload for Complex64 {
 /// result that differs in a single bit differs semantically.
 macro_rules! device_matches_host {
     ($engine:ident, $cuda:ident, $what:expr, $host:expr, |$e:ident, $t:ident| $body:expr) => {{
-        let host_source = &$host;
-        let device_source = host_source.place($cuda).unwrap();
-        let expected = {
-            let $e: &mut dyn symtn::typed::Engine = &mut *$engine;
-            let $t = host_source;
-            $body
-        }
-        .unwrap();
-        let actual = {
-            let $e: &mut dyn symtn::typed::Engine = &mut *$cuda;
-            let $t = &device_source;
-            $body
-        }
-        .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+        let (actual, expected) = device_and_host!($engine, $cuda, $host, |$e, $t| $body);
         let what: &str = $what;
         assert_eq!(
             actual.dense_data().unwrap(),

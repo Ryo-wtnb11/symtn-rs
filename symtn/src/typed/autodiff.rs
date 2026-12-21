@@ -948,10 +948,7 @@ impl sealed::Sealed for Tracked {
         let TypedData::Dense(parent) = lazy.parent.data.as_ref() else {
             return Err(Error::Internal("a tracked tensor is dense"));
         };
-        let op = AdjointOp {
-            parent: lazy.adjoint.parent().space().clone(),
-            adjoint: lazy.adjoint.logical().space().clone(),
-        };
+        let op = AdjointOp::of(&lazy.adjoint);
         let value = record(engines, Arc::new(op), &[&parent.value])?;
         Ok(TensorMap {
             runtime: view.runtime.clone(),
@@ -1850,12 +1847,83 @@ macro_rules! extension_op {
     )*};
 }
 
+/// [`ExtensionOp`] for an op that runs a rule-typed `map` (`key`, `same`,
+/// `output_lens`) under the tolerances `tol`, in family `$family` with
+/// `$inputs` inputs; one output per map output, each a flat payload of the
+/// first input's dtype.
+macro_rules! map_extension_op {
+    ($op:ty, $family:expr, $inputs:expr) => {
+        impl ExtensionOp for $op {
+            fn family_id(&self) -> &'static str {
+                $family
+            }
+
+            fn payload_hash(&self, hasher: &mut dyn Hasher) {
+                self.map.key(hasher);
+                hash_tol(hasher, self.tol);
+            }
+
+            fn payload_eq(&self, other: &dyn ExtensionOp) -> bool {
+                other
+                    .as_any()
+                    .downcast_ref::<Self>()
+                    .is_some_and(|other| self.map.same(&*other.map) && self.tol == other.tol)
+            }
+
+            fn clone_arc(&self) -> Arc<dyn ExtensionOp> {
+                Arc::new(self.clone())
+            }
+
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+
+            fn input_count(&self) -> usize {
+                $inputs
+            }
+
+            fn output_count(&self) -> usize {
+                self.map.output_lens().len()
+            }
+
+            fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {
+                ExtensionEffectDeclaration::Declared(&[])
+            }
+
+            fn semantic_aliases(&self) -> ExtensionAliasDeclaration<'_> {
+                ExtensionAliasDeclaration::AllFresh
+            }
+
+            fn infer_output_meta(
+                &self,
+                ctx: &mut ExtensionShapeContext<'_>,
+            ) -> tenferro_tensor::Result<Vec<(DType, Vec<SymDim>)>> {
+                let dtype = ctx.input_dtype(0)?;
+                Ok(self
+                    .map
+                    .output_lens()
+                    .into_iter()
+                    .map(|len| (dtype, vec![SymDim::from(len)]))
+                    .collect())
+            }
+        }
+    };
+}
+
 /// `alpha·x`, or `alpha·x + beta·y`, on flat payloads.
 #[derive(Clone, Debug)]
 struct CombineOp {
     /// The coefficients widened exactly from the payload dtype.
     alpha: num_complex::Complex64,
     beta: Option<num_complex::Complex64>,
+}
+
+/// `alpha·x`, or `alpha·x + beta·y`, with real coefficients.
+fn combine(alpha: f64, beta: Option<f64>) -> CombineOp {
+    CombineOp {
+        alpha: num_complex::Complex64::new(alpha, 0.0),
+        beta: beta.map(|beta| num_complex::Complex64::new(beta, 0.0)),
+    }
 }
 
 /// `Σ_c dim(c) · Σ conj(a_c) b_c` of two flat payloads on one structure.
@@ -1874,6 +1942,16 @@ struct ScaleByOp(Weighted);
 struct AdjointOp {
     parent: DynamicFusionMapSpace,
     adjoint: DynamicFusionMapSpace,
+}
+
+impl AdjointOp {
+    /// The materialized adjoint of a lazy adjoint's parent onto its space.
+    fn of<R>(lazy: &symtn_tensors::LazyAdjointSpace<R>) -> Self {
+        Self {
+            parent: lazy.parent().space().clone(),
+            adjoint: lazy.logical().space().clone(),
+        }
+    }
 }
 
 /// `norm(x, 2)`, an `f64` like the untracked norm for every payload dtype.
@@ -3047,14 +3125,32 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
     Ok(())
 }
 
+/// A typed failure while `family_id`'s rule `role` builds its ops.
+fn invariant(family_id: &'static str, role: SemanticAdRuleRole, message: &str) -> SemanticAdError {
+    SemanticAdError::Invariant {
+        family_id,
+        role,
+        message: message.into(),
+    }
+}
+
 fn rule_payload<T: SymtnOp>(
     op: &dyn ExtensionOp,
     role: SemanticAdRuleRole,
 ) -> Result<&T, SemanticAdError> {
+    payload_of(op, T::FAMILY, role)
+}
+
+/// `op` as the payload `T` of `family_id`'s rule `role`.
+fn payload_of<'a, T: 'static>(
+    op: &'a dyn ExtensionOp,
+    family_id: &'static str,
+    role: SemanticAdRuleRole,
+) -> Result<&'a T, SemanticAdError> {
     op.as_any()
         .downcast_ref::<T>()
         .ok_or_else(|| SemanticAdError::Unsupported {
-            family_id: T::FAMILY,
+            family_id,
             role,
             message: "symtn rule received another family's payload".into(),
         })
@@ -3066,6 +3162,19 @@ fn emit(
     inputs: &[ProgramValue],
 ) -> Result<ProgramValue, SemanticAdError> {
     Ok(builder.add_extension(Arc::new(op), inputs)?[0])
+}
+
+/// `a − b`, either possibly absent; absent when both are.
+fn difference(
+    builder: &mut SemanticProgramBuilder,
+    a: Option<ProgramValue>,
+    b: Option<ProgramValue>,
+) -> Result<Option<ProgramValue>, SemanticAdError> {
+    Ok(match (a, b) {
+        (Some(a), Some(b)) => Some(emit(builder, combine(1.0, Some(-1.0)), &[a, b])?),
+        (None, Some(b)) => Some(emit(builder, combine(-1.0, None), &[b])?),
+        (a, None) => a,
+    })
 }
 
 /// `Σ terms`, absent for no term.
@@ -3368,11 +3477,11 @@ impl SemanticLinearizeRule for CombineRule {
                 &[x, y],
             )?),
             _ => {
-                return Err(SemanticAdError::Invariant {
-                    family_id: COMBINE_FAMILY,
-                    role: SemanticAdRuleRole::Linearize,
-                    message: "a combination has at most two payloads".into(),
-                })
+                return Err(invariant(
+                    COMBINE_FAMILY,
+                    SemanticAdRuleRole::Linearize,
+                    "a combination has at most two payloads",
+                ))
             }
         };
         Ok(SemanticLinearizeResult::new([tangent], []))

@@ -655,21 +655,7 @@ fn observe<T>(run: impl FnOnce() -> T) -> (T, Observation) {
         (value, before, cuda_transfer_stats())
     });
     let (host_calls, host_bytes) = (host.calls as usize, host.bytes as usize);
-    let cuda = CudaTransferStats {
-        h2d_calls: after.h2d_calls - before.h2d_calls,
-        h2d_bytes: after.h2d_bytes - before.h2d_bytes,
-        d2h_calls: after.d2h_calls - before.d2h_calls,
-        d2h_bytes: after.d2h_bytes - before.d2h_bytes,
-        device_allocs: after.device_allocs - before.device_allocs,
-        gemm_calls: after.gemm_calls - before.gemm_calls,
-        solver_calls: after.solver_calls - before.solver_calls,
-        copy_calls: after.copy_calls - before.copy_calls,
-        elementwise_calls: after.elementwise_calls - before.elementwise_calls,
-        gauge_ops: after.gauge_ops - before.gauge_ops,
-        move_launches: after.move_launches - before.move_launches,
-        grouped_gemm_launches: after.grouped_gemm_launches - before.grouped_gemm_launches,
-        small_factor_launches: after.small_factor_launches - before.small_factor_launches,
-    };
+    let cuda = crate::fixtures::delta(after, before);
     (
         value,
         Observation {

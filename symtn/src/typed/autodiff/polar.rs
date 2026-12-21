@@ -19,10 +19,10 @@
 
 use super::contract::ContractOp;
 use super::factor::{
-    check_payload, invariant, record_factor, session_tol, FactorKind, FactorMap, FactorOperation,
+    check_payload, record_factor, session_tol, FactorKind, FactorMap, FactorOperation,
+    FACTOR_FAMILY,
 };
 use super::spectral::Check;
-use super::triangular::combine;
 use super::*;
 
 mod sylvester;
@@ -204,13 +204,13 @@ where
         let role = SemanticAdRuleRole::PrimalVjp;
         let ops = Ops::new(self, map, tol, outputs, role)?;
         if cotangents.len() != 4 {
-            return Err(invariant(role, "a polar has four outputs"));
+            return Err(invariant(FACTOR_FAMILY, role, "a polar has four outputs"));
         }
         if cotangents[2..]
             .iter()
             .any(|c| matches!(c, AdValue::Value(_)))
         {
-            return Err(eigenbasis_derivative(super::factor::FACTOR_FAMILY, role));
+            return Err(eigenbasis_derivative(FACTOR_FAMILY, role));
         }
         let value = |slot: usize| match cotangents[slot] {
             AdValue::Value(value) => Some(value),
@@ -234,17 +234,13 @@ where
             )?),
             None => None,
         };
-        let e = match (value(ops.p_slot()), w_r) {
-            (Some(delta_p), Some(w_r)) => emit(builder, combine(1.0, Some(-1.0)), &[delta_p, w_r])?,
-            (Some(delta_p), None) => delta_p,
-            (None, Some(w_r)) => emit(builder, combine(-1.0, None), &[w_r])?,
-            (None, None) => {
-                return Err(invariant(
-                    role,
-                    "a polar pulls back from a present cotangent",
-                ))
-            }
-        };
+        let e = difference(builder, value(ops.p_slot()), w_r)?.ok_or_else(|| {
+            invariant(
+                FACTOR_FAMILY,
+                role,
+                "a polar pulls back from a present cotangent",
+            )
+        })?;
         let g = ops.solve(builder, Space::P, Solve::GramT, Check::Cotangent, e)?;
         let w_g = emit(
             builder,
@@ -299,11 +295,11 @@ where
         role: SemanticAdRuleRole,
     ) -> Result<Self, SemanticAdError> {
         let (&[first, second, vh, s], 4) = (outputs, map.outputs.len()) else {
-            return Err(invariant(role, "a polar has four outputs"));
+            return Err(invariant(FACTOR_FAMILY, role, "a polar has four outputs"));
         };
         let a = if kind.right {
             let adjoint = <R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(EXEC, &map.source)
-                .map_err(|error| invariant(role, &error.to_string()))?;
+                .map_err(|error| invariant(FACTOR_FAMILY, role, &error.to_string()))?;
             adjoint.logical().clone()
         } else {
             map.source.clone()
@@ -436,7 +432,7 @@ where
             operation.name(),
             self.tol,
         )
-        .map_err(|error| invariant(self.role, &error.to_string()))?;
+        .map_err(|error| invariant(FACTOR_FAMILY, self.role, &error.to_string()))?;
         emit(builder, op, &[x, self.p, self.vh, self.s])
     }
 }

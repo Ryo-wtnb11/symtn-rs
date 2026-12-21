@@ -15,38 +15,6 @@ pub(super) fn separated(n: usize) -> Vec<f64> {
     (0..n).map(|i| 0.75 * i as f64 + 0.1).collect()
 }
 
-/// `D³`, whose trace is `Σ_c dim(c) Σ λ³`: the cotangent reaches `D` alone.
-fn cube<R, D, S>(cx: &mut impl ExecContext, f: &Eigh<TensorMap<R, D, S>>) -> TensorMap<R, D, S>
-where
-    R: TensorRule<D>,
-    D: TensorScalar,
-    S: ContractExec<R, D>,
-{
-    f.d.compose(&mut *cx, &f.d)
-        .unwrap()
-        .compose(&mut *cx, &f.d)
-        .unwrap()
-}
-
-/// `V D² V†`: gauge-invariant, with cotangents on both factors.
-fn rebuilt_square<R, D, S>(
-    cx: &mut impl ExecContext,
-    f: &Eigh<TensorMap<R, D, S>>,
-) -> TensorMap<R, D, S>
-where
-    R: TensorRule<D>,
-    D: TensorScalar,
-    S: ContractExec<R, D> + TransformExec<R, D>,
-{
-    let v_adjoint = f.v.adjoint(&mut *cx).unwrap();
-    f.v.compose(&mut *cx, &f.d)
-        .unwrap()
-        .compose(&mut *cx, &f.d)
-        .unwrap()
-        .compose(&mut *cx, &v_adjoint)
-        .unwrap()
-}
-
 /// The three losses `Re tr(D³)`, `Re inner(C, V D² V†)` and `Re inner(P,
 /// V₀ V₀†)` against central differences under `tol`, with no caution.
 pub(super) fn check<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>, tol: FactorizationAdTol)
@@ -54,19 +22,22 @@ where
     R: TensorRule<D> + Send + Sync,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    fixture.check_loss(engine, tol, &|s, f| cube(s, f).tr(s).unwrap(), &|e, f| {
-        cube(e, f).tr(e).unwrap().widen_complex()
-    });
+    fixture.check_loss(
+        engine,
+        tol,
+        &|s, f| cube(s, &f.d).tr(s).unwrap(),
+        &|e, f| cube(e, &f.d).tr(e).unwrap().widen_complex(),
+    );
     fixture.check_loss(
         engine,
         tol,
         &|s, f| {
             let c = s.constant(&fixture.c).unwrap();
-            let y = rebuilt_square(s, f);
+            let y = sandwich_square(s, &f.v, &f.d);
             c.inner(s, &y).unwrap()
         },
         &|e, f| {
-            let y = rebuilt_square(e, f);
+            let y = sandwich_square(e, &f.v, &f.d);
             fixture.c.inner(e, &y).unwrap().widen_complex()
         },
     );
@@ -86,19 +57,22 @@ pub(super) fn check_forward<R, D>(
     R: TensorRule<D> + Send + Sync,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    fixture.check_jvp(engine, tol, &|s, f| cube(s, f).tr(s).unwrap(), &|e, f| {
-        cube(e, f).tr(e).unwrap().widen_complex()
-    });
+    fixture.check_jvp(
+        engine,
+        tol,
+        &|s, f| cube(s, &f.d).tr(s).unwrap(),
+        &|e, f| cube(e, &f.d).tr(e).unwrap().widen_complex(),
+    );
     fixture.check_jvp(
         engine,
         tol,
         &|s, f| {
             let c = s.constant(&fixture.c).unwrap();
-            let y = rebuilt_square(s, f);
+            let y = sandwich_square(s, &f.v, &f.d);
             c.inner(s, &y).unwrap()
         },
         &|e, f| {
-            let y = rebuilt_square(e, f);
+            let y = sandwich_square(e, &f.v, &f.d);
             fixture.c.inner(e, &y).unwrap().widen_complex()
         },
     );
@@ -150,14 +124,14 @@ where
     fixture.check_second(
         engine,
         STRICT,
-        &|s, f| cube(s, f).tr(s).unwrap(),
+        &|s, f| cube(s, &f.d).tr(s).unwrap(),
         want,
         Reverse::Full,
     );
     let want = 2.0 * fixture.c.inner(engine, &square).unwrap().widen_complex().re;
     let rebuilt: TrackedLoss<'_, R, D, EighOp> = &|s, f| {
         let c = s.constant(&fixture.c).unwrap();
-        let y = rebuilt_square(s, f);
+        let y = sandwich_square(s, &f.v, &f.d);
         c.inner(s, &y).unwrap()
     };
     fixture.check_second(engine, STRICT, rebuilt, want, Reverse::Full);
@@ -216,7 +190,7 @@ where
         }
     }
     let want = f.d.with_data(terms).tr(engine).unwrap().widen_complex().re;
-    let cubic: TrackedLoss<'_, R, D, EighOp> = &|s, f| cube(s, f).tr(s).unwrap();
+    let cubic: TrackedLoss<'_, R, D, EighOp> = &|s, f| cube(s, &f.d).tr(s).unwrap();
     fixture.check_second(engine, broadened(epsilon), cubic, want, Reverse::Full);
 }
 
@@ -302,7 +276,9 @@ fn degenerate_gauge_invariant() {
         Some(&|n| (0..n).map(|i| if i < 2 { 1.0 } else { 2.0 }).collect()),
     );
     let (grad, cautions) = fixture
-        .grad(engine, STRICT, &|s, f| rebuilt_square(s, f).tr(s).unwrap())
+        .grad(engine, STRICT, &|s, f| {
+            sandwich_square(s, &f.v, &f.d).tr(s).unwrap()
+        })
         .unwrap();
     assert!(cautions.is_empty());
     let expected = fixture.a.scale(engine, Complex64::new(2.0, 0.0)).unwrap();
@@ -612,10 +588,6 @@ fn phase_entry_gathers_and_scatters() {
         c_on(&f.v),
         c_on(&f.d).scale(engine, Complex64::new(0.3, -1.1)).unwrap(),
     );
-    let regions = |t: &TensorMap<_, Complex64>| {
-        let space = t.logical_space().space();
-        crate::typed::numeric::sector_regions(space.structure(), space.nout()).unwrap()
-    };
     let (v_data, x_data, c_data) = (
         f.v.dense_data().unwrap(),
         x.dense_data().unwrap(),

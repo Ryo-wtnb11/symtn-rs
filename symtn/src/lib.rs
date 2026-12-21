@@ -108,8 +108,18 @@ mod tables;
 #[cfg(test)]
 extern crate self as symtn;
 #[cfg(test)]
+#[path = "../../tests/support/fixtures.rs"]
+mod fixtures;
+// `fixtures` names the tolerance rule as `crate::numerics`, as the
+// integration tests that also include it do.
+#[cfg(test)]
+use test_numerics::numerics;
+#[cfg(test)]
 #[path = "../../tests/support/legs.rs"]
 mod legs;
+#[cfg(all(test, feature = "autodiff", feature = "cgc-gen"))]
+#[path = "../../tests/support/su3.rs"]
+mod su3;
 // Compiles the repository README quickstart as a doctest (never part of the
 // shipped API; the README sits outside the package directory).
 #[cfg(doctest)]

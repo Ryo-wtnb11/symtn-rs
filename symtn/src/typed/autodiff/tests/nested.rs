@@ -10,9 +10,6 @@
 use super::factor::{descending, SvdOp};
 use super::*;
 
-/// A loss of one tracked tensor.
-type TrackedLoss<'a, R, D> = &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar;
-
 /// `d² Re L(x + tδ) / dt²` at `t = 0`, from untracked operations.
 type Oracle<'a, R, D> = &'a dyn Fn(&mut CpuEngine, &Case<R, D>) -> f64;
 
@@ -36,7 +33,7 @@ where
     fn check_second(
         &self,
         engine: &mut CpuEngine,
-        loss: TrackedLoss<'_, R, D>,
+        loss: LossOfA<'_, R, D>,
         oracle: Oracle<'_, R, D>,
     ) {
         let ad = AdRuntime::new().unwrap();

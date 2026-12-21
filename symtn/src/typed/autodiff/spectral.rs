@@ -30,7 +30,9 @@
 use num_complex::Complex64;
 
 use super::contract::ContractOp;
-use super::factor::{anti_hermitian, hash_tol, inverse_gap, regions, ByCoupled, Finding};
+use super::factor::{
+    anti_hermitian, checked_log, hash_tol, inverse_gap, judge, regions, ByCoupled, Finding,
+};
 use super::*;
 
 pub(super) const SPECTRAL_SCALE_FAMILY: &str = "symtn.spectral_scale.v1";
@@ -274,12 +276,15 @@ impl Spectral {
     /// (`C(Y†) = −C(Y)†`), and keeps each under `+` (`C(Y†) = C(Y)†`), so
     /// `C(S(X)) = S̃(C(X))` with `S̃` exchanged for `Diff` only. For the
     /// column and row kernels, `C(Y) = YΛ` or `ΛY` and `S` is all of `X`.
-    fn next(self) -> Result<Self, SemanticAdError> {
+    fn next(self, role: SemanticAdRuleRole) -> Result<Self, SemanticAdError> {
         Ok(Self {
-            order: self
-                .order
-                .checked_add(1)
-                .ok_or_else(|| rule_error("the derivative order exceeds 255"))?,
+            order: self.order.checked_add(1).ok_or_else(|| {
+                invariant(
+                    SPECTRAL_SCALE_FAMILY,
+                    role,
+                    "the derivative order exceeds 255",
+                )
+            })?,
             part: if self.kernel == Kernel::Diff {
                 self.part.swapped()
             } else {
@@ -856,7 +861,6 @@ pub(super) fn execute_spectral_scale(
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
 ) -> tenferro_tensor::Result<Vec<Tensor>> {
-    let fail = failure(SPECTRAL_SCALE_FAMILY);
     if inputs.len() != op.arity() {
         return Err(tenferro_tensor::Error::invalid_argument(
             SPECTRAL_SCALE_FAMILY,
@@ -872,14 +876,7 @@ pub(super) fn execute_spectral_scale(
         .map(|term| term.spec.check)
         .find(|&check| check != Check::None)
         .unwrap_or(Check::None);
-    // A refusal or caution belongs to the session whose derivative call
-    // runs; outside one it would be lost, so a checked op does not run.
-    let log = match check {
-        Check::None => None,
-        Check::Cotangent | Check::Tangent => Some(active_log().ok_or_else(|| {
-            fail(&"a checked spectral scale runs only inside AdSession::grad, vjp or jvp")
-        })?),
-    };
+    let log = checked_log(SPECTRAL_SCALE_FAMILY, check)?;
     if let Some(spec) = op
         .single()
         .filter(|spec| spec.part == Part::All && !spec.ranked && spec.along() != Along::Both)
@@ -1058,14 +1055,16 @@ fn single_entries(
                     out[start + i + j * rows] = <D as FactorScalar>::from_complex64(value);
                 }
             }
-            match (log, spec.check) {
-                (Some(log), Check::Cotangent) => {
-                    finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
-                }
-                (Some(log), Check::Tangent) => {
-                    finding.caution(op.operation, coupled, op.tol, log);
-                }
-                _ => {}
+            if let Some(log) = log {
+                judge(
+                    SPECTRAL_SCALE_FAMILY,
+                    log,
+                    spec.check,
+                    &finding,
+                    op.operation,
+                    coupled,
+                    op.tol,
+                )?;
             }
         }
         payload_output(out)
@@ -1206,15 +1205,6 @@ fn scale_lines(
     })
 }
 
-/// A typed failure while this family's rules build their ops.
-fn rule_error(message: &str) -> SemanticAdError {
-    SemanticAdError::Invariant {
-        family_id: SPECTRAL_SCALE_FAMILY,
-        role: SemanticAdRuleRole::Linearize,
-        message: message.into(),
-    }
-}
-
 /// The rules of [`SpectralScaleOp`], each emitting only this family,
 /// `compose` and `combine`. With `Z = S(X)`, `G' = g⁽ᵏ⁺¹⁾(φ)`, `φ_ij = λ_j ∓
 /// λ_i` (`λ_j` for the column kernels, `λ_i` for the row kernel, whose
@@ -1244,6 +1234,14 @@ impl SpectralScaleRule {
         [a, b]: [ProgramValue; 2],
         transpose: bool,
     ) -> Result<ProgramValue, SemanticAdError> {
+        let rule_error = |message| {
+            let role = if transpose {
+                SemanticAdRuleRole::LinearTranspose
+            } else {
+                SemanticAdRuleRole::Linearize
+            };
+            invariant(SPECTRAL_SCALE_FAMILY, role, message)
+        };
         let mut terms = Vec::new();
         for (slot, (coefficient, product)) in op
             .single()
@@ -1290,11 +1288,7 @@ fn scaled(
     if c == 1.0 {
         return Ok(value);
     }
-    let scale = CombineOp {
-        alpha: Complex64::new(c, 0.0),
-        beta: None,
-    };
-    emit(builder, scale, &[value])
+    emit(builder, combine(c, None), &[value])
 }
 
 impl SemanticLinearizeRule for SpectralScaleRule {
@@ -1341,7 +1335,11 @@ impl SemanticLinearizeRule for SpectralScaleRule {
                 };
                 for &(input, c) in &term.operands {
                     let x = Self::commutator(&single, builder, [primal[input], lambda], false)?;
-                    let next = emit(builder, single.with(term.spec.next()?), &[x, d])?;
+                    let next = emit(
+                        builder,
+                        single.with(term.spec.next(SemanticAdRuleRole::Linearize)?),
+                        &[x, d],
+                    )?;
                     terms.push(scaled(builder, c, next)?);
                 }
             }
@@ -1391,7 +1389,11 @@ impl SemanticLinearTransposeRule for SpectralScaleRule {
                 let single = op.with(term.spec);
                 let y = emit(
                     builder,
-                    single.with(term.spec.next()?.transposed()),
+                    single.with(
+                        term.spec
+                            .next(SemanticAdRuleRole::LinearTranspose)?
+                            .transposed(),
+                    ),
                     &[delta, d],
                 )?;
                 for &(input, c) in &term.operands {

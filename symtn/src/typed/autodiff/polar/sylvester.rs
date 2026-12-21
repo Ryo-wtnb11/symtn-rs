@@ -37,14 +37,13 @@
 //! blockwise in the metric `Re tr(A† B)`.
 
 use num_complex::Complex64;
-use symtn_dense::{DenseView, DenseViewMut};
 use symtn_matrixalgebra::seam::ExecutorLease;
-use symtn_operations::DenseBlockScalar;
 
 use super::super::contract::ContractOp;
-use super::super::factor::{hash_tol, regions, Finding};
+use super::super::factor::{
+    checked_log, hash_tol, judge, product, product_configs, regions, ByCoupled, Finding,
+};
 use super::super::spectral::Check;
-use super::super::triangular::combine;
 use super::super::*;
 
 pub(in crate::typed::autodiff) const SYLVESTER_FAMILY: &str = "symtn.sylvester.v1";
@@ -130,11 +129,19 @@ impl Products {
             }
     }
 
-    /// The square products, which every solve but `Inverse` has.
-    fn square(&self) -> Result<&([ContractOp; 4], AdjointOp), SemanticAdError> {
-        self.square
-            .as_ref()
-            .ok_or_else(|| rule_error("a square Sylvester solve has the square products"))
+    /// The square products, which every solve but `Inverse` has, as rule
+    /// `role` reads them.
+    fn square(
+        &self,
+        role: SemanticAdRuleRole,
+    ) -> Result<&([ContractOp; 4], AdjointOp), SemanticAdError> {
+        self.square.as_ref().ok_or_else(|| {
+            invariant(
+                SYLVESTER_FAMILY,
+                role,
+                "a square Sylvester solve has the square products",
+            )
+        })
     }
 }
 
@@ -181,9 +188,10 @@ impl SylvesterOp {
             ));
         }
         let p_regions = regions(p)?;
+        let p_regions = ByCoupled::new(&p_regions);
         let mut blocks = Vec::new();
         for region in regions(x)?.iter() {
-            let Some(partner) = p_regions.iter().find(|b| b.coupled() == region.coupled()) else {
+            let Some(partner) = p_regions.get(region.coupled()) else {
                 if region.range().is_empty() {
                     continue;
                 }
@@ -211,10 +219,7 @@ impl SylvesterOp {
             if adjoint.logical().space() != x.space() {
                 return Err(Error::Internal("P's space is its own adjoint"));
             }
-            let adjoint = AdjointOp {
-                parent: adjoint.parent().space().clone(),
-                adjoint: adjoint.logical().space().clone(),
-            };
+            let adjoint = AdjointOp::of(&adjoint);
             Some((
                 [
                     compose([(p, false), (x, false)], x),
@@ -288,50 +293,6 @@ impl SymtnOp for SylvesterOp {
 
 extension_op!(SylvesterOp);
 
-/// The four flag combinations of [`product`], by `2 a_adjoint + b_adjoint`.
-fn product_configs() -> [symtn_dense::DenseDotConfig; 4] {
-    [(false, false), (false, true), (true, false), (true, true)].map(|(a, b)| {
-        symtn_dense::DenseDotConfig::new(
-            vec![usize::from(!a)],
-            vec![usize::from(b)],
-            Vec::new(),
-            Vec::new(),
-        )
-        .with_conjugation(a, b)
-    })
-}
-
-/// `op(a) · op(b)` into `dst` for column-major blocks `a` (`[rows, cols]`)
-/// and `b`, `op` the adjoint where flagged, one `dot_general` with every
-/// operand view over its own block; `dst` (zero on entry) is left as it is
-/// when the product is empty.
-fn product<D: TensorScalar + DenseBlockScalar>(
-    engine: &mut dyn tenferro_tensor::Engine,
-    executor: &mut (dyn symtn_dense::DenseExecutor + Send),
-    configs: &[symtn_dense::DenseDotConfig; 4],
-    (a, [a_rows, a_cols], a_adjoint): (&[D], [usize; 2], bool),
-    (b, [b_rows, b_cols], b_adjoint): (&[D], [usize; 2], bool),
-    dst: &mut [D],
-) -> Result<(), symtn_dense::DenseError> {
-    let (rows, inner) = if a_adjoint {
-        (a_cols, a_rows)
-    } else {
-        (a_rows, a_cols)
-    };
-    let cols = if b_adjoint { b_rows } else { b_cols };
-    if rows == 0 || cols == 0 || inner == 0 {
-        return Ok(());
-    }
-    let config = &configs[2 * usize::from(a_adjoint) + usize::from(b_adjoint)];
-    let (a_shape, a_strides) = ([a_rows, a_cols], [1, a_rows]);
-    let (b_shape, b_strides) = ([b_rows, b_cols], [1, b_rows]);
-    let (dst_shape, dst_strides) = ([rows, cols], [1, rows]);
-    let lhs = D::dense_read(DenseView::new(a, &a_shape, &a_strides, 0)?);
-    let rhs = D::dense_read(DenseView::new(b, &b_shape, &b_strides, 0)?);
-    let dst = D::dense_write(DenseViewMut::new(dst, &dst_shape, &dst_strides, 0)?);
-    executor.dot_general_into(engine, dst, lhs, rhs, config)
-}
-
 /// The executor of [`SylvesterOp`]: per sector `Vᴴ·X`, `·V`, one elementwise
 /// pass, `V·N` and `·Vᴴ` (`Inverse`, `Kernel`: `X·V`, a column scale and
 /// `·Vᴴ`), `V` read as `Vᴴ`'s adjoint by the product's conjugation flag, on
@@ -347,14 +308,7 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
 ) -> tenferro_tensor::Result<Vec<Tensor>> {
     let fail = failure(SYLVESTER_FAMILY);
     let [x, _, vh, s] = exact(SYLVESTER_FAMILY, inputs)?;
-    // A refusal or caution belongs to the session whose derivative call
-    // runs; outside one it would be lost, so a checked op does not run.
-    let log = match op.check {
-        Check::None => None,
-        Check::Cotangent | Check::Tangent => Some(active_log().ok_or_else(|| {
-            fail(&"a checked Sylvester solve runs only inside AdSession::grad, vjp or jvp")
-        })?),
-    };
+    let log = checked_log(SYLVESTER_FAMILY, op.check)?;
     let configs = product_configs();
     super::super::super::factorize::RuntimeDense(&op.runtime).run(|executor| {
         with_dtype!(x.dtype(), SYLVESTER_FAMILY, |D| {
@@ -368,9 +322,16 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
             let mut second = vec![zero; if square { op.len } else { 0 }];
             let mut sigma = Vec::new();
             macro_rules! gemm {
-                ($a:expr, $b:expr, $dst:expr) => {
-                    product(engine, &mut *executor, &configs, $a, $b, $dst)
-                        .map_err(|error| fail(&error))?
+                ($a:expr, ($b:expr, [$rows:expr, $cols:expr], $adjoint:expr), $dst:expr) => {
+                    product(
+                        engine,
+                        &mut *executor,
+                        &configs,
+                        $a,
+                        ($b, [$rows, $cols], $rows, $adjoint),
+                        $dst,
+                    )
+                    .map_err(|error| fail(&error))?
                 };
             }
             let atol = op.tol.rank_atol;
@@ -451,13 +412,15 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
                 if let Some(log) = &log {
                     let mut finding = Finding::new();
                     finding.gauge_residual = residual;
-                    match op.check {
-                        Check::Cotangent => {
-                            finding.judge(SYLVESTER_FAMILY, op.operation, coupled, op.tol, log)?
-                        }
-                        Check::Tangent => finding.caution(op.operation, coupled, op.tol, log),
-                        Check::None => {}
-                    }
+                    judge(
+                        SYLVESTER_FAMILY,
+                        log,
+                        op.check,
+                        &finding,
+                        op.operation,
+                        coupled,
+                        op.tol,
+                    )?;
                 }
             }
             payload_output(out)
@@ -476,11 +439,7 @@ pub(super) fn eigenbasis_derivative(
     if let Some(log) = active_log() {
         log.fail(Error::Internal(MESSAGE));
     }
-    SemanticAdError::Invariant {
-        family_id,
-        role,
-        message: MESSAGE.into(),
-    }
+    invariant(family_id, role, MESSAGE)
 }
 
 /// Records `solve` of `x` with `P` = `p` and its eigendecomposition `(vh,
@@ -509,15 +468,6 @@ where
     let inputs = [payload(x)?, payload(p)?, payload(vh)?, payload(s)?];
     let value = record(engines, Arc::new(op), &inputs)?;
     Ok(x.published(x.logical_space().clone(), Tracked { value }))
-}
-
-/// A typed failure while this family's rules build their ops.
-fn rule_error(message: &str) -> SemanticAdError {
-    SemanticAdError::Invariant {
-        family_id: SYLVESTER_FAMILY,
-        role: SemanticAdRuleRole::Linearize,
-        message: message.into(),
-    }
 }
 
 /// The rules of [`SylvesterOp`], with `S` the op, `Y` its output, `δP` a
@@ -555,6 +505,7 @@ pub(in crate::typed::autodiff) struct SylvesterRule;
 struct Emit<'a> {
     op: &'a SylvesterOp,
     eigen: [ProgramValue; 3],
+    role: SemanticAdRuleRole,
 }
 
 impl Emit<'_> {
@@ -578,7 +529,7 @@ impl Emit<'_> {
         let (mut total, rest) = match terms {
             [(c, x)] => return emit(builder, combine(*c, None), &[*x]),
             [(a, x), (b, y), rest @ ..] => (emit(builder, combine(*a, Some(*b)), &[*x, *y])?, rest),
-            [] => return Err(rule_error("a sum has a term")),
+            [] => return Err(invariant(SYLVESTER_FAMILY, self.role, "a sum has a term")),
         };
         for &(c, x) in rest {
             total = emit(builder, combine(1.0, Some(c)), &[total, x])?;
@@ -600,7 +551,7 @@ impl Emit<'_> {
         builder: &mut SemanticProgramBuilder,
         x: ProgramValue,
     ) -> Result<ProgramValue, SemanticAdError> {
-        let (_, adjoint) = self.op.products.square()?;
+        let (_, adjoint) = self.op.products.square(self.role)?;
         emit(builder, adjoint.clone(), &[x])
     }
 
@@ -673,7 +624,7 @@ impl Emit<'_> {
                 self.sum(builder, &[(-1.0, first), (-1.0, second)])
             }
             solve => {
-                let ([p_x, xh_p, ..], _) = products.square()?;
+                let ([p_x, xh_p, ..], _) = products.square(self.role)?;
                 let terms = match solve {
                     Solve::Plain => {
                         let left = self.product(builder, p_x, [dp, y])?;
@@ -747,7 +698,7 @@ impl Emit<'_> {
                 self.sum(builder, &[(-1.0, first), (-1.0, second)])
             }
             solve => {
-                let ([_, _, x_xh, x_x], _) = products.square()?;
+                let ([_, _, x_xh, x_x], _) = products.square(self.role)?;
                 let z = self.solve(builder, Solve::Plain, lambda)?;
                 let mut terms = match solve {
                     Solve::Gram => {
@@ -817,6 +768,7 @@ impl SemanticLinearizeRule for SylvesterRule {
         let rules = Emit {
             op,
             eigen: [primal[1], primal[2], primal[3]],
+            role: SemanticAdRuleRole::Linearize,
         };
         let mut terms = Vec::new();
         if let AdValue::Value(dx) = tangents[0] {
@@ -854,6 +806,7 @@ impl SemanticLinearTransposeRule for SylvesterRule {
         let rules = Emit {
             op,
             eigen: [p?, vh?, s?],
+            role: SemanticAdRuleRole::LinearTranspose,
         };
         if active[0] {
             result[0] = AdValue::Value(rules.solve(builder, op.solve.transposed(), lambda)?);

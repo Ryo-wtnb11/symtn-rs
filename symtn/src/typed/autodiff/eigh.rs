@@ -3,12 +3,10 @@
 //! tracked ops (`compose`, `combine` and the spectral and phase-entry
 //! scales), so a derivative through it differentiates again.
 
-use num_complex::Complex64;
-
 use super::contract::ContractOp;
 use super::factor::{
-    check_payload, current_split, invariant, record_factor, session_tol, FactorKind, FactorMap,
-    FactorOperation,
+    check_payload, current_split, record_factor, session_tol, FactorKind, FactorMap,
+    FactorOperation, FACTOR_FAMILY,
 };
 use super::phase::infinitesimal_phases;
 use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp};
@@ -181,6 +179,7 @@ where
     ) -> Result<ProgramValue, SemanticAdError> {
         let ([d, v], [delta_d, delta_v]) = (outputs, cotangents) else {
             return Err(invariant(
+                FACTOR_FAMILY,
                 SemanticAdRuleRole::PrimalVjp,
                 "eigh_full pulls back from d, v and their cotangents",
             ));
@@ -205,6 +204,7 @@ where
         }
         let AdValue::Value(middle) = sum(builder, terms)? else {
             return Err(invariant(
+                FACTOR_FAMILY,
                 SemanticAdRuleRole::PrimalVjp,
                 "eigh_full pulls back from a present cotangent",
             ));
@@ -252,7 +252,11 @@ where
         role: SemanticAdRuleRole,
     ) -> Result<Self, SemanticAdError> {
         if map.outputs.len() != 2 {
-            return Err(invariant(role, "eigh_full has the outputs d and v"));
+            return Err(invariant(
+                FACTOR_FAMILY,
+                role,
+                "eigh_full has the outputs d and v",
+            ));
         }
         Ok(Self { map, tol, role })
     }
@@ -292,7 +296,7 @@ where
             FactorOperation::EighFull.name(),
             self.tol,
         )
-        .map_err(|error| invariant(self.role, &error.to_string()))
+        .map_err(|error| invariant(FACTOR_FAMILY, self.role, &error.to_string()))
     }
 
     fn diag_re(&self) -> Result<SpectralScaleOp, SemanticAdError> {
@@ -322,10 +326,7 @@ where
             self.compose([Space::V, Space::D], false),
             &[v, phases],
         )?;
-        let difference = CombineOp {
-            alpha: Complex64::ONE,
-            beta: Some(-Complex64::ONE),
-        };
+        let difference = combine(1.0, Some(-1.0));
         emit(builder, difference, &[delta_v, rotation])
     }
 }

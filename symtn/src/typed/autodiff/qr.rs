@@ -14,11 +14,11 @@ use std::marker::PhantomData;
 
 use super::contract::ContractOp;
 use super::factor::{
-    check_payload, current_split, invariant, record_factor, session_tol, FactorKind, FactorMap,
-    FactorOperation,
+    check_payload, current_split, record_factor, session_tol, FactorKind, FactorMap,
+    FactorOperation, FACTOR_FAMILY,
 };
 use super::spectral::Check;
-use super::triangular::{combine, Mask, RankMaskOp, TriangularSolveOp};
+use super::triangular::{Mask, RankMaskOp, TriangularSolveOp};
 use super::*;
 
 /// Records `qr_compact` (or, with `lq`, `lq_compact`) of `t`'s current
@@ -181,7 +181,13 @@ where
         let completion = ops
             .mask(Space::R, Space::Bond, Mask::HermT, Check::Tangent)?
             .observing(ops.space(Space::A), ops.factor())
-            .map_err(|error| invariant(SemanticAdRuleRole::Linearize, &error.to_string()))?;
+            .map_err(|error| {
+                invariant(
+                    FACTOR_FAMILY,
+                    SemanticAdRuleRole::Linearize,
+                    &error.to_string(),
+                )
+            })?;
         let m = emit(builder, completion, &[v, r, y, q])?;
         let mut problem = [AdValue::Absent; 2];
         if q_active {
@@ -258,6 +264,7 @@ where
     ) -> Result<ProgramValue, SemanticAdError> {
         let ([left, right], [delta_left, delta_right]) = (outputs, cotangents) else {
             return Err(invariant(
+                FACTOR_FAMILY,
                 SemanticAdRuleRole::PrimalVjp,
                 "qr_compact pulls back from both factors and their cotangents",
             ));
@@ -300,17 +307,13 @@ where
             )?),
             None => None,
         };
-        let difference = match (w, n) {
-            (Some(w), Some(n)) => emit(builder, combine(1.0, Some(-1.0)), &[w, n])?,
-            (Some(w), None) => w,
-            (None, Some(n)) => emit(builder, combine(-1.0, None), &[n])?,
-            (None, None) => {
-                return Err(invariant(
-                    SemanticAdRuleRole::PrimalVjp,
-                    "qr_compact pulls back from a present cotangent",
-                ))
-            }
-        };
+        let difference = difference(builder, w, n)?.ok_or_else(|| {
+            invariant(
+                FACTOR_FAMILY,
+                SemanticAdRuleRole::PrimalVjp,
+                "qr_compact pulls back from a present cotangent",
+            )
+        })?;
         let herm = ops.mask(Space::Bond, Space::R, Mask::Herm, Check::None)?;
         let z = match p {
             Some(p) => emit(builder, herm.with_wide(), &[difference, r, p])?,
@@ -373,7 +376,7 @@ where
         role: SemanticAdRuleRole,
     ) -> Result<Self, SemanticAdError> {
         let [left, right] = &map.outputs[..] else {
-            return Err(invariant(role, "qr_compact has two factors"));
+            return Err(invariant(FACTOR_FAMILY, role, "qr_compact has two factors"));
         };
         let spaces = if kind.lq {
             let adjoint = |space| Self::adjoint_space(space, role);
@@ -406,7 +409,7 @@ where
         role: SemanticAdRuleRole,
     ) -> Result<BoundDynamicFusionMapSpace<R>, SemanticAdError> {
         let adjoint = <R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(EXEC, space)
-            .map_err(|error| invariant(role, &error.to_string()))?;
+            .map_err(|error| invariant(FACTOR_FAMILY, role, &error.to_string()))?;
         Ok(adjoint.logical().clone())
     }
 
@@ -535,7 +538,7 @@ where
             self.operation(),
             self.tol,
         )
-        .map_err(|error| invariant(self.role, &error.to_string()))
+        .map_err(|error| invariant(FACTOR_FAMILY, self.role, &error.to_string()))
     }
 
     /// `mask` of a payload on `from` onto `to`.
@@ -555,7 +558,7 @@ where
             self.operation(),
             self.tol,
         )
-        .map_err(|error| invariant(self.role, &error.to_string()))
+        .map_err(|error| invariant(FACTOR_FAMILY, self.role, &error.to_string()))
     }
 
     fn operation(&self) -> &'static str {

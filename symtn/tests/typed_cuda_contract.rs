@@ -22,7 +22,7 @@ use crate::numerics;
 use crate::report;
 use report::Report;
 
-use crate::fixtures::counted_with;
+use crate::fixtures::{cache_shared, counted_with};
 use common::{DevicePayload, DeviceRule};
 use contract_cases::{
     blas_contract_oracle, candidate_core_probes, copy_c_probes, fermion_su2, fermion_u1,
@@ -267,15 +267,6 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
             t.twist(engine, legs, Direction::Forward).unwrap()
         })
     });
-}
-
-/// Orders process-global cache clears against warm/cold count windows.
-/// Cooperative: every new clearing test must take the write lock
-/// and every new count-dependent test `cache_shared`.
-static CACHE_TEST_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
-fn cache_shared() -> std::sync::RwLockReadGuard<'static, ()> {
-    CACHE_TEST_LOCK.read().unwrap_or_else(|e| e.into_inner())
 }
 
 fn device_contract<R: DeviceRule, D: DevicePayload>(

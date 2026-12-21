@@ -28,13 +28,12 @@ use num_complex::Complex64;
 
 use super::contract::ContractOp;
 use super::factor::{
-    check_payload, current_split, hash_tol, invariant, record_factor, regions, session_tol,
-    FactorKind, FactorMap, FactorOperation,
+    check_payload, current_split, hash_tol, record_factor, regions, session_tol, FactorKind,
+    FactorMap, FactorOperation, FACTOR_FAMILY,
 };
 use super::leg::{leg_op, LegOp};
 use super::phase::infinitesimal_phases;
 use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp, Term};
-use super::triangular::combine;
 use super::*;
 
 pub(super) const KEPT_SVD_FAMILY: &str = "symtn.kept_svd.v1";
@@ -213,6 +212,7 @@ where
             )?,
             (None, None) => {
                 return Err(invariant(
+                    FACTOR_FAMILY,
                     SemanticAdRuleRole::Linearize,
                     "svd_compact's pushforward forms δA V or Uᴴ δA",
                 ))
@@ -349,6 +349,7 @@ where
             (outputs, cotangents, &map.outputs[..])
         else {
             return Err(invariant(
+                FACTOR_FAMILY,
                 SemanticAdRuleRole::PrimalVjp,
                 "svd_compact pulls back from u, s, vh and their cotangents",
             ));
@@ -398,6 +399,7 @@ where
     ) -> Result<Self, SemanticAdError> {
         if map.outputs.len() != 3 {
             return Err(invariant(
+                FACTOR_FAMILY,
                 SemanticAdRuleRole::Linearize,
                 "svd_compact has the outputs u, s and vh",
             ));
@@ -432,8 +434,13 @@ where
     /// Whether some block of `U` (`Vᴴ`) has more rows (columns) than the
     /// bond: a part of `δA V` (`Uᴴ δA`) outside `U` (`V`).
     fn outside(&self, space: Space) -> Result<bool, SemanticAdError> {
-        let blocks = regions(self.space(space))
-            .map_err(|error| invariant(SemanticAdRuleRole::Linearize, &error.to_string()))?;
+        let blocks = regions(self.space(space)).map_err(|error| {
+            invariant(
+                FACTOR_FAMILY,
+                SemanticAdRuleRole::Linearize,
+                &error.to_string(),
+            )
+        })?;
         Ok(blocks.iter().any(|block| match space {
             Space::Vh => block.cols() > block.rows(),
             _ => block.rows() > block.cols(),
@@ -443,17 +450,14 @@ where
     /// The adjoint of a payload on the bond, on the bond: the compact bond
     /// is the nondual coupled-sector leg, its own adjoint.
     fn adjoint_on_bond(&self) -> Result<AdjointOp, SemanticAdError> {
-        let fail = |message: &str| invariant(SemanticAdRuleRole::Linearize, message);
+        let fail = |message: &str| invariant(FACTOR_FAMILY, SemanticAdRuleRole::Linearize, message);
         let bond = self.space(Space::S);
         let adjoint = <R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(EXEC, bond)
             .map_err(|error| fail(&error.to_string()))?;
         if adjoint.logical().space() != bond.space() {
             return Err(fail("the svd_compact bond is its own adjoint"));
         }
-        Ok(AdjointOp {
-            parent: adjoint.parent().space().clone(),
-            adjoint: adjoint.logical().space().clone(),
-        })
+        Ok(AdjointOp::of(&adjoint))
     }
 
     /// `X·Vᴴ`, or `Xᴴ·Vᴴ` when `adjoint`, for `X` on the bond.
@@ -471,7 +475,13 @@ where
             FactorOperation::SvdCompact.name(),
             self.tol,
         )
-        .map_err(|error| invariant(SemanticAdRuleRole::Linearize, &error.to_string()))
+        .map_err(|error| {
+            invariant(
+                FACTOR_FAMILY,
+                SemanticAdRuleRole::Linearize,
+                &error.to_string(),
+            )
+        })
     }
 }
 
@@ -689,7 +699,13 @@ where
             embed,
         )
         .map(|(op, _)| op)
-        .map_err(|error| invariant_of(SemanticAdRuleRole::PrimalVjp, &error.to_string()))
+        .map_err(|error| {
+            invariant(
+                KEPT_SVD_FAMILY,
+                SemanticAdRuleRole::PrimalVjp,
+                &error.to_string(),
+            )
+        })
     }
 }
 
@@ -782,7 +798,8 @@ where
     ) -> Result<Vec<AdValue>, SemanticAdError> {
         let mut tangents = vec![AdValue::Absent; 6];
         let (&[_, _, _, u, s, vh], &[k0, k1, k2, c0, c1, c2]) = (outputs, active) else {
-            return Err(invariant_of(
+            return Err(invariant(
+                KEPT_SVD_FAMILY,
                 SemanticAdRuleRole::Linearize,
                 "the truncated SVD has six outputs",
             ));
@@ -827,7 +844,8 @@ where
         let [u_w, s_w, vh_w, u, s, vh] = outputs;
         let [ku, ks, kvh, cu, cs, cvh] = cotangents;
         let [u_space, s_space, vh_space] = &self.compact.outputs[..] else {
-            return Err(invariant_of(
+            return Err(invariant(
+                KEPT_SVD_FAMILY,
                 SemanticAdRuleRole::PrimalVjp,
                 "svd_compact has the outputs u, s and vh",
             ));
@@ -868,60 +886,7 @@ where
     }
 }
 
-impl ExtensionOp for KeptSvdOp {
-    fn family_id(&self) -> &'static str {
-        KEPT_SVD_FAMILY
-    }
-
-    fn payload_hash(&self, hasher: &mut dyn Hasher) {
-        self.map.key(hasher);
-        hash_tol(hasher, self.tol);
-    }
-
-    fn payload_eq(&self, other: &dyn ExtensionOp) -> bool {
-        other
-            .as_any()
-            .downcast_ref::<Self>()
-            .is_some_and(|other| self.map.same(&*other.map) && self.tol == other.tol)
-    }
-
-    fn clone_arc(&self) -> Arc<dyn ExtensionOp> {
-        Arc::new(self.clone())
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn input_count(&self) -> usize {
-        4
-    }
-
-    fn output_count(&self) -> usize {
-        6
-    }
-
-    fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {
-        ExtensionEffectDeclaration::Declared(&[])
-    }
-
-    fn semantic_aliases(&self) -> ExtensionAliasDeclaration<'_> {
-        ExtensionAliasDeclaration::AllFresh
-    }
-
-    fn infer_output_meta(
-        &self,
-        ctx: &mut ExtensionShapeContext<'_>,
-    ) -> tenferro_tensor::Result<Vec<(DType, Vec<SymDim>)>> {
-        let dtype = ctx.input_dtype(0)?;
-        Ok(self
-            .map
-            .output_lens()
-            .into_iter()
-            .map(|len| (dtype, vec![SymDim::from(len)]))
-            .collect())
-    }
-}
+map_extension_op!(KeptSvdOp, KEPT_SVD_FAMILY, 4);
 
 /// The executor of [`KeptSvdOp`]: the untracked restriction of the compact
 /// factors and fresh copies of them, which may lease its context from the
@@ -938,33 +903,12 @@ pub(super) fn execute_kept_svd(
     })
 }
 
-/// A typed failure while [`KeptSvdRule`] builds its ops.
-fn invariant_of(role: SemanticAdRuleRole, message: &str) -> SemanticAdError {
-    SemanticAdError::Invariant {
-        family_id: KEPT_SVD_FAMILY,
-        role,
-        message: message.into(),
-    }
-}
-
 /// The rules of [`KeptSvdOp`]: `svd_compact`'s pushforward and pullback of
 /// `A`, the kept factors' tangents restricted from the compact ones and
 /// their cotangents embedded into them, with the pullback run on the kept
 /// positions alone when nothing else carries a cotangent.
 #[derive(Debug)]
 pub(super) struct KeptSvdRule;
-
-impl KeptSvdRule {
-    fn op(op: &dyn ExtensionOp, role: SemanticAdRuleRole) -> Result<&KeptSvdOp, SemanticAdError> {
-        op.as_any()
-            .downcast_ref::<KeptSvdOp>()
-            .ok_or_else(|| SemanticAdError::Unsupported {
-                family_id: KEPT_SVD_FAMILY,
-                role,
-                message: "symtn rule received another family's payload".into(),
-            })
-    }
-}
 
 impl SemanticLinearizeRule for KeptSvdRule {
     fn family_id(&self) -> &'static str {
@@ -976,7 +920,8 @@ impl SemanticLinearizeRule for KeptSvdRule {
         request: SemanticLinearizeRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<SemanticLinearizeResult, SemanticAdError> {
-        let op = Self::op(request.op(), SemanticAdRuleRole::Linearize)?;
+        let op =
+            payload_of::<KeptSvdOp>(request.op(), KEPT_SVD_FAMILY, SemanticAdRuleRole::Linearize)?;
         let tangents = op.map.linearize(
             builder,
             request.primal_outputs(),
@@ -1002,10 +947,12 @@ impl SemanticPrimalVjpRule for KeptSvdRule {
         request: SemanticPrimalVjpRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<Box<[AdValue]>, SemanticAdError> {
-        let op = Self::op(request.op(), SemanticAdRuleRole::PrimalVjp)?;
+        let op =
+            payload_of::<KeptSvdOp>(request.op(), KEPT_SVD_FAMILY, SemanticAdRuleRole::PrimalVjp)?;
         let mut result = vec![AdValue::Absent; 4];
         let cotangents: [AdValue; 6] = request.cotangent_outputs().try_into().map_err(|_| {
-            invariant_of(
+            invariant(
+                KEPT_SVD_FAMILY,
                 SemanticAdRuleRole::PrimalVjp,
                 "the truncated SVD has six outputs",
             )
@@ -1045,7 +992,7 @@ where
     D: FactorizationScalar,
 {
     fn fail(message: &str) -> SemanticAdError {
-        invariant(SemanticAdRuleRole::PrimalVjp, message)
+        invariant(FACTOR_FAMILY, SemanticAdRuleRole::PrimalVjp, message)
     }
 
     /// `compose` of payloads on `operands` (each taken as its adjoint where

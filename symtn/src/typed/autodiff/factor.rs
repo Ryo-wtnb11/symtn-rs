@@ -6,7 +6,10 @@
 //! differentiate again.
 
 use num_complex::Complex64;
+use symtn_dense::{DenseView, DenseViewMut};
+use symtn_operations::DenseBlockScalar;
 
+use super::spectral::Check;
 use super::*;
 
 pub(super) const FACTOR_FAMILY: &str = "symtn.factorization.v1";
@@ -528,6 +531,88 @@ impl<'a> ByCoupled<'a> {
     }
 }
 
+/// The log a checked op of `family` judges into: the running derivative
+/// call's, without which a refusal or caution would be lost, so the op does
+/// not run.
+pub(super) fn checked_log(
+    family: &'static str,
+    check: Check,
+) -> tenferro_tensor::Result<Option<LogHandle>> {
+    match check {
+        Check::None => Ok(None),
+        Check::Cotangent | Check::Tangent => active_log().map(Some).ok_or_else(|| {
+            failure(family)(&"a checked op runs only inside AdSession::grad, vjp or jvp")
+        }),
+    }
+}
+
+/// Judges `finding` of `sector` into `log` as `check` asks: a cotangent's
+/// refused under `Strict` and cautioned under `Broadened`, a tangent's
+/// cautioned under either.
+pub(super) fn judge(
+    family: &'static str,
+    log: &LogHandle,
+    check: Check,
+    finding: &Finding,
+    operation: &'static str,
+    sector: crate::sector::SectorId,
+    tol: FactorizationAdTol,
+) -> tenferro_tensor::Result<()> {
+    match check {
+        Check::Cotangent => finding.judge(family, operation, sector, tol, log),
+        Check::Tangent => {
+            finding.caution(operation, sector, tol, log);
+            Ok(())
+        }
+        Check::None => Ok(()),
+    }
+}
+
+/// The four flag combinations of [`product`], by `2 a_adjoint + b_adjoint`.
+pub(super) fn product_configs() -> [symtn_dense::DenseDotConfig; 4] {
+    [(false, false), (false, true), (true, false), (true, true)].map(|(a, b)| {
+        symtn_dense::DenseDotConfig::new(
+            vec![usize::from(!a)],
+            vec![usize::from(b)],
+            Vec::new(),
+            Vec::new(),
+        )
+        .with_conjugation(a, b)
+    })
+}
+
+/// `op(a) · op(b)` into `dst` for column-major blocks `a` (`[rows, cols]`)
+/// and `b` (`[rows, cols]` with leading dimension `ld`, so a sub-block of a
+/// larger one), `op` the adjoint where flagged, one `dot_general` with every
+/// operand view over its own block; `dst` (zero on entry) is left as it is
+/// when the product is empty.
+pub(super) fn product<D: TensorScalar + DenseBlockScalar>(
+    engine: &mut dyn tenferro_tensor::Engine,
+    executor: &mut (dyn symtn_dense::DenseExecutor + Send),
+    configs: &[symtn_dense::DenseDotConfig; 4],
+    (a, [a_rows, a_cols], a_adjoint): (&[D], [usize; 2], bool),
+    (b, [b_rows, b_cols], b_ld, b_adjoint): (&[D], [usize; 2], usize, bool),
+    dst: &mut [D],
+) -> Result<(), symtn_dense::DenseError> {
+    let (rows, inner) = if a_adjoint {
+        (a_cols, a_rows)
+    } else {
+        (a_rows, a_cols)
+    };
+    let cols = if b_adjoint { b_rows } else { b_cols };
+    if rows == 0 || cols == 0 || inner == 0 {
+        return Ok(());
+    }
+    let config = &configs[2 * usize::from(a_adjoint) + usize::from(b_adjoint)];
+    let (a_shape, a_strides) = ([a_rows, a_cols], [1, a_rows]);
+    let (b_shape, b_strides) = ([b_rows, b_cols], [1, b_ld]);
+    let (dst_shape, dst_strides) = ([rows, cols], [1, rows]);
+    let lhs = D::dense_read(DenseView::new(a, &a_shape, &a_strides, 0)?);
+    let rhs = D::dense_read(DenseView::new(b, &b_shape, &b_strides, 0)?);
+    let dst = D::dense_write(DenseViewMut::new(dst, &dst_shape, &dst_strides, 0)?);
+    executor.dot_general_into(engine, dst, lhs, rhs, config)
+}
+
 /// `(x_ij − conj(x_ji))/2`, the anti-Hermitian part of the column-major
 /// `k × k` block `x` at `(i, j)`.
 pub(super) fn anti_hermitian<D: TensorScalar>(x: &[D], k: usize, i: usize, j: usize) -> Complex64 {
@@ -710,60 +795,7 @@ pub(super) fn hash_tol(hasher: &mut dyn Hasher, tol: FactorizationAdTol) {
     }
 }
 
-impl ExtensionOp for FactorOp {
-    fn family_id(&self) -> &'static str {
-        FACTOR_FAMILY
-    }
-
-    fn payload_hash(&self, hasher: &mut dyn Hasher) {
-        self.map.key(hasher);
-        hash_tol(hasher, self.tol);
-    }
-
-    fn payload_eq(&self, other: &dyn ExtensionOp) -> bool {
-        other
-            .as_any()
-            .downcast_ref::<Self>()
-            .is_some_and(|other| self.map.same(&*other.map) && self.tol == other.tol)
-    }
-
-    fn clone_arc(&self) -> Arc<dyn ExtensionOp> {
-        Arc::new(self.clone())
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn input_count(&self) -> usize {
-        1
-    }
-
-    fn output_count(&self) -> usize {
-        self.map.output_lens().len()
-    }
-
-    fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {
-        ExtensionEffectDeclaration::Declared(&[])
-    }
-
-    fn semantic_aliases(&self) -> ExtensionAliasDeclaration<'_> {
-        ExtensionAliasDeclaration::AllFresh
-    }
-
-    fn infer_output_meta(
-        &self,
-        ctx: &mut ExtensionShapeContext<'_>,
-    ) -> tenferro_tensor::Result<Vec<(DType, Vec<SymDim>)>> {
-        let dtype = ctx.input_dtype(0)?;
-        Ok(self
-            .map
-            .output_lens()
-            .into_iter()
-            .map(|len| (dtype, vec![SymDim::from(len)]))
-            .collect())
-    }
-}
+map_extension_op!(FactorOp, FACTOR_FAMILY, 1);
 
 /// The executor of [`FactorOp`]: the untracked factorization, which leases
 /// its context from the engine's store.
@@ -796,13 +828,8 @@ impl SemanticLinearizeRule for FactorRule {
         request: SemanticLinearizeRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<SemanticLinearizeResult, SemanticAdError> {
-        let Some(op) = request.op().as_any().downcast_ref::<FactorOp>() else {
-            return Err(refuse(
-                FACTOR_FAMILY,
-                SemanticAdRuleRole::Linearize,
-                "a factorization in forward mode",
-            ));
-        };
+        let op =
+            payload_of::<FactorOp>(request.op(), FACTOR_FAMILY, SemanticAdRuleRole::Linearize)?;
         let tangents = op.map.linearize(
             builder,
             request.primal_outputs(),
@@ -811,32 +838,6 @@ impl SemanticLinearizeRule for FactorRule {
             op.tol,
         )?;
         Ok(SemanticLinearizeResult::new(tangents, []))
-    }
-}
-
-/// A typed failure while a factorization's rule `role` builds its ops.
-pub(super) fn invariant(role: SemanticAdRuleRole, message: &str) -> SemanticAdError {
-    SemanticAdError::Invariant {
-        family_id: FACTOR_FAMILY,
-        role,
-        message: message.into(),
-    }
-}
-
-/// [`Error::UnsupportedAutodiff`] for `operation`, recorded on the running
-/// session's log so the derivative call returns it typed.
-fn refuse(
-    family_id: &'static str,
-    role: SemanticAdRuleRole,
-    operation: &'static str,
-) -> SemanticAdError {
-    if let Some(log) = active_log() {
-        log.fail(unsupported(operation));
-    }
-    SemanticAdError::Unsupported {
-        family_id,
-        role,
-        message: operation.into(),
     }
 }
 
@@ -854,15 +855,8 @@ impl SemanticPrimalVjpRule for FactorRule {
         request: SemanticPrimalVjpRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<Box<[AdValue]>, SemanticAdError> {
-        let op = request
-            .op()
-            .as_any()
-            .downcast_ref::<FactorOp>()
-            .ok_or_else(|| SemanticAdError::Unsupported {
-                family_id: FACTOR_FAMILY,
-                role: SemanticAdRuleRole::LinearTranspose,
-                message: "symtn rule received another family's payload".into(),
-            })?;
+        let op =
+            payload_of::<FactorOp>(request.op(), FACTOR_FAMILY, SemanticAdRuleRole::PrimalVjp)?;
         let cotangents = request.cotangent_outputs();
         if !request.active_inputs()[0]
             || cotangents

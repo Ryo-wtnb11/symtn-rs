@@ -2368,18 +2368,12 @@ fn a_warm_replay_is_transfer_free_for_every_caller_scale() {
     // key, and every route a scale selects reads a context operand that
     // persists on the context once created. So after one replay of each route
     // a replay stays transfer-free and allocation-free for every scale
-    // including 0, and the prepared-structure count does not grow.
+    // including 0, and the prepared-structure count does not grow. Each dtype
+    // owns its own context operand slot (a complex payload's coefficient
+    // vector and move table are different buffers), so each needs its own
+    // sweep.
     warm_scale_sweep::<f32>();
     warm_scale_sweep::<f64>();
-}
-
-#[test]
-#[ignore = "requires a real CUDA device"]
-fn a_warm_complex_replay_is_transfer_free_for_every_caller_scale() {
-    // The same contract for the complex payloads, whose coefficient vector
-    // and move table are a different dtype's buffers — the real-only
-    // twin above would not notice a complex one uploaded per call. Each dtype
-    // owns its own context operand slot, so each needs its own sweep.
     warm_scale_sweep::<Complex32>();
     warm_scale_sweep::<Complex64>();
 }

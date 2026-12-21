@@ -11,6 +11,7 @@
 use std::marker::PhantomData;
 
 use super::*;
+use crate::fixtures::{codomain_axes, domain_axes};
 
 /// The tolerances of every nondegenerate check: a degenerate pair would
 /// have a gap below `1e-10`, a zero singular value or pivot would be below
@@ -111,7 +112,7 @@ impl Factorization for EighOp {
         R: TensorRule<D> + Send + Sync,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         a.eigh_full(s, &rows, &cols, HermitianTol::DEFAULT)
     }
 
@@ -123,7 +124,7 @@ impl Factorization for EighOp {
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         let Eigh { d, v } = a.eigh_full(engine, &rows, &cols, HermitianTol::DEFAULT)?;
         Ok(Eigh {
             d: d.materialize(engine)?,
@@ -178,7 +179,7 @@ impl Factorization for SvdOp {
         R: TensorRule<D> + Send + Sync,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         a.svd_compact(s, &rows, &cols)
     }
 
@@ -190,7 +191,7 @@ impl Factorization for SvdOp {
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         let Svd { u, s, vh } = a.svd_compact(engine, &rows, &cols)?;
         Ok(Svd {
             u,
@@ -216,7 +217,7 @@ impl<const LQ: bool> Factorization for QrOp<LQ> {
         R: TensorRule<D> + Send + Sync,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         Ok(if LQ {
             let Lq { l, q } = a.lq_compact(s, &rows, &cols)?;
             [l, q]
@@ -234,7 +235,7 @@ impl<const LQ: bool> Factorization for QrOp<LQ> {
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         Ok(if LQ {
             let Lq { l, q } = a.lq_compact(engine, &rows, &cols)?;
             [l, q]
@@ -265,7 +266,7 @@ impl<const RIGHT: bool> Factorization for PolarOp<RIGHT> {
         R: TensorRule<D> + Send + Sync,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         Ok(if RIGHT {
             let RightPolar { p, wh } = a.right_polar(s, &rows, &cols)?;
             [p, wh]
@@ -283,7 +284,7 @@ impl<const RIGHT: bool> Factorization for PolarOp<RIGHT> {
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
     {
-        let (rows, cols) = roles(a);
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
         Ok(if RIGHT {
             let RightPolar { p, wh } = a.right_polar(engine, &rows, &cols)?;
             [p, wh]
@@ -370,19 +371,106 @@ where
     c.inner(s, g).unwrap()
 }
 
+/// Each coupled sector of a dense payload on `t`'s space, with its
+/// contiguous column-major region.
+pub(super) fn regions<R, D, S>(t: &TensorMap<R, D, S>) -> Arc<[symtn_core::CoupledSectorRegion]> {
+    let space = t.logical_space().space();
+    crate::typed::numeric::sector_regions(space.structure(), space.nout()).unwrap()
+}
+
+/// Each coupled sector's `(sector, start, rows, cols)` of a dense payload.
+pub(super) fn blocks<R, D>(
+    t: &TensorMap<R, D>,
+) -> Vec<(crate::sector::SectorId, usize, usize, usize)>
+where
+    R: TypedSectorAdmission,
+{
+    regions(t)
+        .iter()
+        .map(|region| {
+            (
+                region.coupled(),
+                region.range().start,
+                region.rows(),
+                region.cols(),
+            )
+        })
+        .collect()
+}
+
+/// `t`'s adjoint, materialized.
+pub(super) fn adjoint<R, D>(engine: &mut CpuEngine, t: &TensorMap<R, D>) -> TensorMap<R, D>
+where
+    R: TensorRule<D>,
+    D: TensorScalar,
+{
+    t.adjoint(engine).unwrap().materialize(engine).unwrap()
+}
+
+/// `X³` of a diagonal factor `X` (`D` of `eigh`, `S` of the SVD), whose
+/// trace is `Σ_c dim(c) Σ x³`: a cotangent reaches `X` alone.
+pub(super) fn cube<R, D, S>(cx: &mut impl ExecContext, x: &TensorMap<R, D, S>) -> TensorMap<R, D, S>
+where
+    R: TensorRule<D>,
+    D: TensorScalar,
+    S: ContractExec<R, D>,
+{
+    x.compose(&mut *cx, x)
+        .unwrap()
+        .compose(&mut *cx, x)
+        .unwrap()
+}
+
+/// `B X² Bᴴ` of a basis `B` and a diagonal factor `X` (`V D² V†`, `U S²
+/// Uᴴ = A Aᴴ`): gauge-invariant, with derivatives on both factors.
+pub(super) fn sandwich_square<R, D, S>(
+    cx: &mut impl ExecContext,
+    basis: &TensorMap<R, D, S>,
+    x: &TensorMap<R, D, S>,
+) -> TensorMap<R, D, S>
+where
+    R: TensorRule<D>,
+    D: TensorScalar,
+    S: ContractExec<R, D> + TransformExec<R, D>,
+{
+    let adjoint = basis.adjoint(&mut *cx).unwrap();
+    basis
+        .compose(&mut *cx, x)
+        .unwrap()
+        .compose(&mut *cx, x)
+        .unwrap()
+        .compose(&mut *cx, &adjoint)
+        .unwrap()
+}
+
+/// `X Xᴴ`, or `Xᴴ X` when `adjoint_first`: the projector onto an
+/// isometry's range (domain), or a factor's Gram matrix.
+pub(super) fn gram<R, D, S>(
+    cx: &mut impl ExecContext,
+    x: &TensorMap<R, D, S>,
+    adjoint_first: bool,
+) -> TensorMap<R, D, S>
+where
+    R: TensorRule<D>,
+    D: TensorScalar,
+    S: ContractExec<R, D> + TransformExec<R, D>,
+{
+    let adjoint = x.adjoint(&mut *cx).unwrap();
+    if adjoint_first {
+        adjoint.compose(&mut *cx, x).unwrap()
+    } else {
+        x.compose(&mut *cx, &adjoint).unwrap()
+    }
+}
+
 pub(super) fn hermitian<R, D>(engine: &mut CpuEngine, x: &TensorMap<R, D>) -> TensorMap<R, D>
 where
     R: TensorRule<D>,
     D: TensorScalar,
 {
-    let adjoint = x.adjoint(engine).unwrap().materialize(engine).unwrap();
+    let adjoint = adjoint(engine, x);
     x.axpby(engine, D::from_real(0.5), &adjoint, D::from_real(0.5))
         .unwrap()
-}
-
-pub(super) fn roles<R, D, S: TensorStorage<D>>(a: &TensorMap<R, D, S>) -> (Vec<usize>, Vec<usize>) {
-    let nout = a.codomain_rank();
-    ((0..nout).collect(), (nout..a.rank()).collect())
 }
 
 /// `values(n)` written on the diagonal of each sector of a dense
@@ -417,9 +505,14 @@ pub(super) fn descending(k: usize) -> Vec<f64> {
 /// [`descending`] with the smallest value of every sector of order at least
 /// 2 set to zero: the sector is rank-deficient.
 pub(super) fn deficient(k: usize) -> Vec<f64> {
+    descending_with_last(k, 0.0)
+}
+
+/// [`descending`] with its last value, of more than one, set to `last`.
+pub(super) fn descending_with_last(k: usize, last: f64) -> Vec<f64> {
     let mut values = descending(k);
     if k > 1 {
-        values[k - 1] = 0.0;
+        values[k - 1] = last;
     }
     values
 }
@@ -571,28 +664,48 @@ where
     R: TensorRule<D>,
     D: FactorizationScalar + SpectrumMagnitude,
 {
+    factor_fixture_on(
+        engine,
+        (&vec![leg; codomain], &vec![leg; domain]),
+        dim,
+        values,
+    )
+}
+
+/// [`factor_fixture`] on the legs `codomain ← domain`.
+pub(super) fn factor_fixture_on<F, R, D>(
+    engine: &mut CpuEngine,
+    (codomain, domain): (&[&GradedSpace<R>], &[&GradedSpace<R>]),
+    dim: fn(&R::Sector) -> f64,
+    values: Option<&dyn Fn(usize) -> Vec<f64>>,
+) -> FactorFixture<R, D, F>
+where
+    F: Factorization,
+    R: TensorRule<D>,
+    D: FactorizationScalar + SpectrumMagnitude,
+{
     let runtime = Runtime::new();
-    let rand = |engine: &mut CpuEngine, seed, codomain, domain| {
+    let rand = |engine: &mut CpuEngine, seed| {
         let t = TensorMap::<R, D>::rand_with_seed(
             engine,
             &runtime,
-            vec![leg; codomain],
-            vec![leg; domain],
+            codomain.to_vec(),
+            domain.to_vec(),
             seed,
         )
         .unwrap();
         F::admissible(engine, t)
     };
-    let x = rand(engine, 1, codomain, domain);
-    let c = rand(engine, 2, codomain, domain);
-    let delta = rand(engine, 3, codomain, domain)
+    let x = rand(engine, 1);
+    let c = rand(engine, 2);
+    let delta = rand(engine, 3)
         .scale(engine, D::from_real(F::DELTA))
         .unwrap();
     let p = TensorMap::<R, D>::rand_with_seed(
         engine,
         &runtime,
-        vec![leg; codomain],
-        vec![leg; codomain],
+        codomain.to_vec(),
+        codomain.to_vec(),
         4,
     )
     .unwrap();
@@ -900,6 +1013,236 @@ where
     }
 }
 
+/// `jvp ∘ jvp ∘ jvp` and `grad` of `jvp ∘ jvp` of `Re tr X⁴` for the
+/// factor `X` that `positive` reads (`S` of the SVD, `P` of a polar), whose
+/// fourth power has the trace of `(AᴴA)²`: against `12 tr(B₁ B₂)`, `B₁ =
+/// Aᴴδ + δᴴA`, `B₂ = δᴴδ`.
+pub(super) fn check_third<F, R, D>(
+    engine: &mut CpuEngine,
+    fixture: &FactorFixture<R, D, F>,
+    positive: impl Fn(&TrackedFactors<F, R, D>) -> &TensorMap<R, D, Tracked>,
+) where
+    F: Factorization,
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
+{
+    let (a, delta) = (&fixture.a, &fixture.delta);
+    let (a_adjoint, delta_adjoint) = (a.adjoint(engine).unwrap(), delta.adjoint(engine).unwrap());
+    let a_delta = a_adjoint.compose(engine, delta).unwrap();
+    let b_one = delta_adjoint
+        .compose(engine, a)
+        .unwrap()
+        .axpby(engine, D::from_real(1.0), &a_delta, D::from_real(1.0))
+        .unwrap();
+    let b_two = delta_adjoint.compose(engine, delta).unwrap();
+    let want = 12.0
+        * b_one
+            .compose(engine, &b_two)
+            .unwrap()
+            .tr(engine)
+            .unwrap()
+            .widen_complex()
+            .re;
+    let [forward, reverse] = AdRuntime::new()
+        .unwrap()
+        .session(engine, |s| {
+            s.set_factorization_tol(STRICT)?;
+            let x = s.variable(a)?;
+            let f = F::tracked(s, &x).unwrap();
+            let p = positive(&f);
+            let square = p.compose(s, p).unwrap();
+            let loss = square.compose(s, &square).unwrap().tr(s).unwrap();
+            let first = s.jvp(&loss, &x, delta)?;
+            let second = s.jvp(&first, &x, delta)?;
+            let third = s.jvp(&second, &x, delta)?;
+            let hessian = s.grad(&second, &x)?;
+            Ok::<_, Error>([
+                s.value(&third)?.re,
+                tk_inner(delta, &s.value(&hessian)?, &fixture.dim).re,
+            ])
+        })
+        .unwrap();
+    let terms = a.dense_data().unwrap().len();
+    assert_close_scaled("jvp(jvp(jvp))", forward, want, terms, 64.0);
+    assert_close_scaled("grad(jvp(jvp))", reverse, want, terms, 64.0);
+}
+
+/// A tracked op of several inputs, read through `L = Re inner(C, Y) + ½
+/// inner(Y, Y)` of its output `Y`: the inputs, per parameter `t_k` a
+/// direction for every input, the constant `C` on `Y`'s space, and
+/// TensorKit's `dim(c)`.
+pub(super) struct Operator<'a, R: TypedSectorAdmission, D> {
+    pub(super) inputs: Vec<&'a TensorMap<R, D>>,
+    pub(super) dirs: Vec<Vec<&'a TensorMap<R, D>>>,
+    pub(super) c: &'a TensorMap<R, D>,
+    pub(super) dim: fn(&R::Sector) -> f64,
+}
+
+/// The tracked op of an [`Operator`], on its tracked inputs.
+pub(super) type TrackedOp<'a, R, D> = &'a dyn Fn(
+    &mut AdSession<'_>,
+    &[TensorMap<R, D, Tracked>],
+) -> Result<TensorMap<R, D, Tracked>, Error>;
+
+/// The independent oracle of an [`Operator`]'s op, on untracked inputs.
+pub(super) type OracleOp<'a, R, D> = &'a dyn Fn(&[TensorMap<R, D>]) -> TensorMap<R, D>;
+
+impl<R, D> Operator<'_, R, D>
+where
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar + Numeric,
+{
+    /// The inputs moved by `t` along the directions.
+    fn at(&self, engine: &mut CpuEngine, t: &[f64]) -> Vec<TensorMap<R, D>> {
+        let one = D::from_real(1.0);
+        (0..self.inputs.len())
+            .map(|input| {
+                self.dirs
+                    .iter()
+                    .zip(t)
+                    .fold(self.inputs[input].clone(), |moved, (dirs, &t)| {
+                        moved
+                            .axpby(engine, one, dirs[input], D::from_real(t))
+                            .unwrap()
+                    })
+            })
+            .collect()
+    }
+
+    /// `L` of the oracle at `t`.
+    fn loss(&self, engine: &mut CpuEngine, oracle: OracleOp<'_, R, D>, t: &[f64]) -> Complex64 {
+        let y = oracle(&self.at(engine, t));
+        tk_inner(self.c, &y, &self.dim) + tk_inner(&y, &y, &self.dim) * 0.5
+    }
+
+    /// `L` along `t₁`: its first derivative (`jvp`, `grad`) and its second
+    /// (`jvp ∘ jvp`, `jvp ∘ grad`, `grad ∘ grad`) against central
+    /// differences of the oracle, and with a second parameter the mixed
+    /// `∂²L/∂t₁∂t₂` both ways against them and against each other: the
+    /// Hessian is symmetric.
+    pub(super) fn check_derivatives(
+        &self,
+        engine: &mut CpuEngine,
+        what: &str,
+        tracked: TrackedOp<'_, R, D>,
+        oracle: OracleOp<'_, R, D>,
+    ) where
+        D: AdTangent<AdScalar>,
+    {
+        let (zero, one) = (D::from_real(0.0), D::from_real(1.0));
+        let params = self.dirs.len();
+        let (first, second, mixed) = AdRuntime::new()
+            .unwrap()
+            .session(engine, |s| {
+                let t = (0..params)
+                    .map(|_| s.scalar_variable(zero))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let mut moved = self
+                    .inputs
+                    .iter()
+                    .map(|input| s.constant(input))
+                    .collect::<Result<Vec<_>, _>>()?;
+                for (param, dirs) in t.iter().zip(&self.dirs) {
+                    for (input, dir) in moved.iter_mut().zip(dirs) {
+                        let step = s.constant(dir)?.scale(s, param).unwrap();
+                        *input = input.axpby(s, one, &step, one).unwrap();
+                    }
+                }
+                let y = tracked(s, &moved)?;
+                let c = s.constant(self.c)?;
+                let half = y.inner(s, &y).unwrap().mul(s, 0.5)?;
+                let l = c.inner(s, &y).unwrap().add(s, &half)?;
+                let forward = s.jvp(&l, &t[0], &one)?;
+                let reverse = t
+                    .iter()
+                    .map(|param| s.grad(&l, param))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let second = [
+                    s.jvp(&forward, &t[0], &one)?,
+                    s.jvp(&reverse[0], &t[0], &one)?,
+                    s.grad(&reverse[0], &t[0])?,
+                ];
+                let mixed = if params > 1 {
+                    vec![
+                        s.jvp(&reverse[0], &t[1], &one)?,
+                        s.jvp(&reverse[1], &t[0], &one)?,
+                    ]
+                } else {
+                    Vec::new()
+                };
+                let read = |s: &AdSession<'_>, v: &AdScalar| s.value(v).unwrap().re;
+                Ok::<_, Error>((
+                    [read(s, &forward), read(s, &reverse[0])],
+                    second.map(|v| read(s, &v)),
+                    mixed.iter().map(|v| read(s, v)).collect::<Vec<_>>(),
+                ))
+            })
+            .unwrap();
+        let point = |first: f64, second: f64| {
+            let mut t = vec![0.0; params];
+            t[0] = first;
+            if params > 1 {
+                t[1] = second;
+            }
+            t
+        };
+        let terms = self.inputs[0].dense_data().unwrap().len();
+        let magnitude = self.loss(engine, oracle, &point(0.0, 0.0)).norm().max(1.0);
+        let want = richardson(|h| self.loss(engine, oracle, &point(h, 0.0))).re;
+        for got in first {
+            assert_close_scaled(what, got, want, terms, magnitude * 2.0 / STEP);
+        }
+        let nested = 4.0 * magnitude / (STEP * STEP);
+        let want = richardson(|h| richardson(|k| self.loss(engine, oracle, &point(h + k, 0.0)))).re;
+        for got in second {
+            assert_close_scaled(what, got, want, terms, nested);
+        }
+        if let [one_way, other_way] = mixed[..] {
+            let want = richardson(|h| richardson(|k| self.loss(engine, oracle, &point(k, h)))).re;
+            for got in [one_way, other_way] {
+                assert_close_scaled(what, got, want, terms, nested);
+            }
+            assert_close_scaled(what, one_way, other_way, terms, nested);
+        }
+    }
+
+    /// The dot-product test toward each of the first `inputs` inputs: `Re
+    /// inner(C, J δ) = Re inner(Jᵀ C, δ)` for `jvp` and `vjp`, `δ` the
+    /// input's direction of `t₁`.
+    pub(super) fn check_transpose(
+        &self,
+        engine: &mut CpuEngine,
+        what: &str,
+        inputs: usize,
+        tracked: TrackedOp<'_, R, D>,
+    ) {
+        let pairs = AdRuntime::new()
+            .unwrap()
+            .session(engine, |s| {
+                let variables = self
+                    .inputs
+                    .iter()
+                    .map(|input| s.variable(input))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let y = tracked(s, &variables)?;
+                let mut pairs = Vec::new();
+                for (input, wrt) in variables.iter().enumerate().take(inputs) {
+                    let along = s.jvp(&y, wrt, self.dirs[0][input])?;
+                    let back = s.vjp(&y, wrt, self.c)?;
+                    pairs.push((input, s.value(&along)?, s.value(&back)?));
+                }
+                Ok::<_, Error>(pairs)
+            })
+            .unwrap();
+        let terms = self.inputs[0].dense_data().unwrap().len();
+        for (input, along, back) in pairs {
+            let lhs = tk_inner(self.c, &along, &self.dim).re;
+            let rhs = tk_inner(&back, self.dirs[0][input], &self.dim).re;
+            assert_close_scaled(&format!("{what} input {input}"), lhs, rhs, terms, 4.0);
+        }
+    }
+}
+
 /// The tracked factors are the untracked ones bit for bit.
 pub(super) fn check_values<F, R, D>(engine: &mut CpuEngine, fixture: &FactorFixture<R, D, F>)
 where
@@ -940,6 +1283,10 @@ fn factor_values_match_untracked() {
     check_values(engine, &qr);
     let lq = factor_fixture::<QrOp<true>, _, Complex64>(engine, &leg, (1, 2), su2_dim, None);
     check_values(engine, &lq);
+    let left = factor_fixture::<PolarOp<false>, _, Complex64>(engine, &leg, (2, 1), su2_dim, None);
+    check_values(engine, &left);
+    let right = factor_fixture::<PolarOp<true>, _, Complex64>(engine, &leg, (1, 2), su2_dim, None);
+    check_values(engine, &right);
 }
 
 /// `bad`, an input outside `F`'s domain, is refused by the tracked
@@ -967,8 +1314,9 @@ where
     assert_eq!(tracked, untracked);
 }
 
-/// A non-Hermitian input to `eigh_full` and a nonfinite one to
-/// `svd_compact`.
+/// A non-Hermitian input to `eigh_full`, a nonfinite one to `svd_compact`
+/// and `left_polar`, a wide one to `left_polar` and a tall one to
+/// `right_polar`.
 #[test]
 fn factor_bad_input_refused() {
     let engine = &mut CpuEngine::serial();
@@ -983,6 +1331,13 @@ fn factor_bad_input_refused() {
     let mut data = svd.a.dense_data().unwrap().to_vec();
     data[0] = Complex64::new(f64::NAN, 0.0);
     check_bad_input::<SvdOp, _, _>(engine, &svd.a.with_data(data));
+    let wide = factor_fixture::<PolarOp<true>, _, Complex64>(engine, &leg, (1, 2), su2_dim, None);
+    check_bad_input::<PolarOp<false>, _, _>(engine, &wide.a);
+    let tall = factor_fixture::<PolarOp<false>, _, Complex64>(engine, &leg, (2, 1), su2_dim, None);
+    check_bad_input::<PolarOp<true>, _, _>(engine, &tall.a);
+    let mut data = tall.a.dense_data().unwrap().to_vec();
+    data[0] = Complex64::new(f64::NAN, 0.0);
+    check_bad_input::<PolarOp<false>, _, _>(engine, &tall.a.with_data(data));
 }
 
 /// A tracked factorization needs the session's tolerances.

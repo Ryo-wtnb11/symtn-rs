@@ -15,7 +15,7 @@
 
 use num_complex::Complex64;
 
-use super::factor::{invariant, regions};
+use super::factor::{regions, ByCoupled, FACTOR_FAMILY};
 use super::spectral::{Kernel, Spectral, SpectralScaleOp};
 use super::*;
 
@@ -49,12 +49,12 @@ impl PhaseEntryOp {
         bond: &BoundDynamicFusionMapSpace<R>,
     ) -> Result<Self, Error> {
         let bond_regions = regions(bond)?;
+        let bond_regions = ByCoupled::new(&bond_regions);
         let sectors = regions(factor)?
             .iter()
             .map(|region| {
                 let partner = bond_regions
-                    .iter()
-                    .find(|b| b.coupled() == region.coupled())
+                    .get(region.coupled())
                     .filter(|b| b.rows() == region.cols() && b.cols() == region.cols())
                     .ok_or(Error::Internal(
                         "every factor sector has a square bond sector of its column count",
@@ -106,7 +106,7 @@ where
     R::Mode: TypedTensorContractDispatch<R, D>,
     D: TensorScalar,
 {
-    let invariant = |error: Error| invariant(role, &error.to_string());
+    let invariant = |error: Error| invariant(FACTOR_FAMILY, role, &error.to_string());
     let gather = PhaseEntryOp::gather(factor, bond).map_err(invariant)?;
     let entries = emit(builder, gather.clone(), &[v, delta_v])?;
     let largest = emit(builder, gather, &[v, v])?;
@@ -119,10 +119,7 @@ where
         &[entries, largest],
     )?;
     let real = emit(builder, spectral(Spectral::diag_re())?, &[ratio])?;
-    let difference = CombineOp {
-        alpha: Complex64::ONE,
-        beta: Some(-Complex64::ONE),
-    };
+    let difference = combine(1.0, Some(-1.0));
     emit(builder, difference, &[ratio, real])
 }
 

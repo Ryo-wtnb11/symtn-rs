@@ -264,6 +264,44 @@ pub fn permute_dense<D: Copy>(shape: &[usize], data: &[D], perm: &[usize]) -> (V
 // Device payload harness (`cuda` only)
 // ---------------------------------------------------------------------------
 
+/// `$body` on the Host tensor `$host` (receiver `$t`, engine `$e` =
+/// `$engine`) and on its copy placed on `$cuda`: `(device result read back
+/// to the Host, Host result)`. The body is written once and expanded
+/// against both receiver types, so the two calls cannot drift.
+#[allow(unused_macros)]
+macro_rules! device_and_host {
+    ($engine:ident, $cuda:ident, $host:expr, |$e:ident, $t:ident| $body:expr) => {{
+        let host_source = &$host;
+        let device_source = host_source.place($cuda).unwrap();
+        let expected = {
+            let $e: &mut dyn symtn::typed::Engine = &mut *$engine;
+            let $t = host_source;
+            $body
+        }
+        .unwrap();
+        let actual = {
+            let $e: &mut dyn symtn::typed::Engine = &mut *$cuda;
+            let $t = &device_source;
+            $body
+        }
+        .unwrap()
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+        (actual, expected)
+    }};
+}
+
+/// TensorKit's argument-free `transpose(t)` of `$tensor` on `$engine`
+/// ([`crate::fixtures::full_rotation`]).
+#[allow(unused_macros)]
+macro_rules! full_transpose {
+    ($engine:ident, $tensor:expr) => {{
+        let tensor = &$tensor;
+        let (codomain_axes, domain_axes) = crate::fixtures::full_rotation(tensor);
+        tensor.transpose($engine, &codomain_axes, &domain_axes)
+    }};
+}
+
 /// Every admitted device payload dtype, with the comparisons the payload
 /// suites need.
 ///
@@ -548,6 +586,32 @@ pub mod subblock_fill {
 pub fn fill(state: &mut u64) -> f64 {
     *state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
     ((*state >> 33) as f64) / (u32::MAX as f64) - 0.5
+}
+
+/// Non-vacuity, weak form: the operation moved the payload, so a device
+/// replay that wrote nothing at all could not pass.
+pub fn assert_moved<D: Payload>(source: &[D], transformed: &[D], what: &str) {
+    assert_eq!(source.len(), transformed.len(), "{what}: length");
+    assert!(
+        source.iter().zip(transformed).any(|(a, b)| a != b),
+        "{what} [{}]: the operation left the payload identical",
+        D::NAME
+    );
+}
+
+/// Each entry's `(re, im)` bit patterns, every NaN folded to one: generated
+/// NaN bits differ between the Host and the device.
+pub fn folded_bits<D: Payload>(values: &[D]) -> Vec<[u64; 2]> {
+    values
+        .iter()
+        .map(|&value| {
+            let (re, im) = value.parts();
+            [
+                crate::numerics::nan_folded_bits(re),
+                crate::numerics::nan_folded_bits(im),
+            ]
+        })
+        .collect()
 }
 
 /// The bit patterns of `data`.
