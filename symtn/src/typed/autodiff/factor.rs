@@ -834,13 +834,8 @@ impl SemanticLinearizeRule for FactorRule {
         request: SemanticLinearizeRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<SemanticLinearizeResult, SemanticAdError> {
-        let Some(op) = request.op().as_any().downcast_ref::<FactorOp>() else {
-            return Err(refuse(
-                FACTOR_FAMILY,
-                SemanticAdRuleRole::Linearize,
-                "a factorization in forward mode",
-            ));
-        };
+        let op =
+            payload_of::<FactorOp>(request.op(), FACTOR_FAMILY, SemanticAdRuleRole::Linearize)?;
         let tangents = op.map.linearize(
             builder,
             request.primal_outputs(),
@@ -861,23 +856,6 @@ pub(super) fn invariant(role: SemanticAdRuleRole, message: &str) -> SemanticAdEr
     }
 }
 
-/// [`Error::UnsupportedAutodiff`] for `operation`, recorded on the running
-/// session's log so the derivative call returns it typed.
-fn refuse(
-    family_id: &'static str,
-    role: SemanticAdRuleRole,
-    operation: &'static str,
-) -> SemanticAdError {
-    if let Some(log) = active_log() {
-        log.fail(unsupported(operation));
-    }
-    SemanticAdError::Unsupported {
-        family_id,
-        role,
-        message: operation.into(),
-    }
-}
-
 impl SemanticPrimalVjpRule for FactorRule {
     fn family_id(&self) -> &'static str {
         FACTOR_FAMILY
@@ -892,15 +870,8 @@ impl SemanticPrimalVjpRule for FactorRule {
         request: SemanticPrimalVjpRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<Box<[AdValue]>, SemanticAdError> {
-        let op = request
-            .op()
-            .as_any()
-            .downcast_ref::<FactorOp>()
-            .ok_or_else(|| SemanticAdError::Unsupported {
-                family_id: FACTOR_FAMILY,
-                role: SemanticAdRuleRole::LinearTranspose,
-                message: "symtn rule received another family's payload".into(),
-            })?;
+        let op =
+            payload_of::<FactorOp>(request.op(), FACTOR_FAMILY, SemanticAdRuleRole::PrimalVjp)?;
         let cotangents = request.cotangent_outputs();
         if !request.active_inputs()[0]
             || cotangents

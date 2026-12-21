@@ -954,18 +954,6 @@ fn invariant_of(role: SemanticAdRuleRole, message: &str) -> SemanticAdError {
 #[derive(Debug)]
 pub(super) struct KeptSvdRule;
 
-impl KeptSvdRule {
-    fn op(op: &dyn ExtensionOp, role: SemanticAdRuleRole) -> Result<&KeptSvdOp, SemanticAdError> {
-        op.as_any()
-            .downcast_ref::<KeptSvdOp>()
-            .ok_or_else(|| SemanticAdError::Unsupported {
-                family_id: KEPT_SVD_FAMILY,
-                role,
-                message: "symtn rule received another family's payload".into(),
-            })
-    }
-}
-
 impl SemanticLinearizeRule for KeptSvdRule {
     fn family_id(&self) -> &'static str {
         KEPT_SVD_FAMILY
@@ -976,7 +964,8 @@ impl SemanticLinearizeRule for KeptSvdRule {
         request: SemanticLinearizeRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<SemanticLinearizeResult, SemanticAdError> {
-        let op = Self::op(request.op(), SemanticAdRuleRole::Linearize)?;
+        let op =
+            payload_of::<KeptSvdOp>(request.op(), KEPT_SVD_FAMILY, SemanticAdRuleRole::Linearize)?;
         let tangents = op.map.linearize(
             builder,
             request.primal_outputs(),
@@ -1002,7 +991,8 @@ impl SemanticPrimalVjpRule for KeptSvdRule {
         request: SemanticPrimalVjpRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<Box<[AdValue]>, SemanticAdError> {
-        let op = Self::op(request.op(), SemanticAdRuleRole::PrimalVjp)?;
+        let op =
+            payload_of::<KeptSvdOp>(request.op(), KEPT_SVD_FAMILY, SemanticAdRuleRole::PrimalVjp)?;
         let mut result = vec![AdValue::Absent; 4];
         let cotangents: [AdValue; 6] = request.cotangent_outputs().try_into().map_err(|_| {
             invariant_of(

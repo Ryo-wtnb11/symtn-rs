@@ -3051,10 +3051,19 @@ fn rule_payload<T: SymtnOp>(
     op: &dyn ExtensionOp,
     role: SemanticAdRuleRole,
 ) -> Result<&T, SemanticAdError> {
+    payload_of(op, T::FAMILY, role)
+}
+
+/// `op` as the payload `T` of `family_id`'s rule `role`.
+fn payload_of<'a, T: 'static>(
+    op: &'a dyn ExtensionOp,
+    family_id: &'static str,
+    role: SemanticAdRuleRole,
+) -> Result<&'a T, SemanticAdError> {
     op.as_any()
         .downcast_ref::<T>()
         .ok_or_else(|| SemanticAdError::Unsupported {
-            family_id: T::FAMILY,
+            family_id,
             role,
             message: "symtn rule received another family's payload".into(),
         })
