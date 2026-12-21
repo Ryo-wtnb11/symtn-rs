@@ -1379,13 +1379,15 @@ fn diag<R: TypedSectorAdmission, D: TensorScalar>(
 /// `(2^p, 0)` (`√` exact below `rank_atol` too); a tangent `δλ = (1, 1)`
 /// is `(p 2^(p−1), 0)` and cautions once with the dropped `1`, `δλ = (1,
 /// 0)` does not; a cotangent `c_ii = (1, 1)` is refused under `Strict` and
-/// cautioned under `Broadened`, `c_ii = (1, 0)` is neither. A non-negative
+/// cautioned under `Broadened`, `c_ii = (1, 0)` is neither. The silent
+/// rows carry an imaginary `i` on the cut entry, which the power never
+/// reads, so it is not a residual either (`|Re X_ii|`). A non-negative
 /// integer power is never cut: `p = 2` at `λ = 0` has value and first
 /// derivative zero, second derivative `2 δλ²`, and no caution.
 #[test]
 fn diagonal_pow_zero_value() {
     let engine = &mut CpuEngine::serial();
-    let t = two_by_two::<f64>(engine, &Runtime::new(), 31);
+    let t = two_by_two::<Complex64>(engine, &Runtime::new(), 31);
     let d = diag(&t, [2.0, 0.0]);
     let sector = blocks(&d)[0].0;
     let caution = |epsilon| Caution {
@@ -1395,7 +1397,10 @@ fn diagonal_pow_zero_value() {
         epsilon,
         gauge_residual: 1.0,
     };
-    let (both, first) = (diag(&t, [1.0, 1.0]), diag(&t, [1.0, 0.0]));
+    let both = diag(&t, [1.0, 1.0]);
+    let mut first = diag(&t, [1.0, 0.0]).dense_data().unwrap().to_vec();
+    first[3] = Complex64::i();
+    let first = t.with_data(first);
     for p in POWERS {
         let ((value, tangents), cautions) = in_session(engine, Some(STRICT), |s| {
             let v = s.variable(&d)?;
@@ -1406,7 +1411,8 @@ fn diagonal_pow_zero_value() {
             Ok((value, along))
         })
         .unwrap();
-        let close = |what: &str, got: &TensorMap<_, f64>, want: [f64; 4]| {
+        let close = |what: &str, got: &TensorMap<_, Complex64>, want: [f64; 4]| {
+            let want = want.map(|x| Complex64::new(x, 0.0));
             assert_slices_close_scaled(what, got.dense_data().unwrap(), &want, 4, 1.0);
         };
         close("value", &value, [derivs(p, 2.0)[0], 0.0, 0.0, 0.0]);
@@ -1420,7 +1426,7 @@ fn diagonal_pow_zero_value() {
         .unwrap();
         assert!(cautions.is_empty(), "p = {p}: {cautions:?}");
 
-        let grad = |engine: &mut CpuEngine, c: &TensorMap<_, f64>, tol| {
+        let grad = |engine: &mut CpuEngine, c: &TensorMap<_, Complex64>, tol| {
             in_session(engine, Some(tol), |s| {
                 let v = s.variable(&d)?;
                 let loss = power_loss(c, p)(s, &v);
@@ -1449,7 +1455,7 @@ fn diagonal_pow_zero_value() {
         s.value(&y)
     })
     .unwrap();
-    let want = [2.0_f64.sqrt(), 0.0, 0.0, 1e-6];
+    let want = [2.0_f64.sqrt(), 0.0, 0.0, 1e-6].map(|x| Complex64::new(x, 0.0));
     assert_slices_close_scaled("√ below the cut", root.dense_data().unwrap(), &want, 4, 1.0);
 
     let only_zero = diag(&t, [0.0, 1.0]);

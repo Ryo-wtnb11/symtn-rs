@@ -332,7 +332,9 @@ pub struct FactorizationAdTol {
     /// term, exactly as MatrixAlgebraKit's `inv_safe` cut does (`svd.jl:85`).
     /// [`TensorMap::diagonal_pow`] takes a negative power, and every
     /// derivative factor `x^(p−k)` with `p − k < 0`, of a value with `|x| <
-    /// rank_atol` as zero, TensorKit's `pinv(d; atol)`.
+    /// rank_atol` as zero: TensorKit's elementwise `pinv` rule with this
+    /// absolute tolerance alone, not `pinv(d; atol)`'s `max(atol, √eps · n ·
+    /// max|d|)`.
     pub rank_atol: f64,
     /// The largest gauge-dependent cotangent component accepted; finite and
     /// non-negative.
@@ -448,7 +450,7 @@ impl FactorizationAdTol {
 /// an integer, at second order) is not judged.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Caution {
-    /// The factorization, e.g. `"eigh_full"`.
+    /// The factorization, e.g. `"eigh_full"`, or `"diagonal_pow"`.
     pub operation: &'static str,
     /// The coupled sector.
     pub sector: crate::sector::SectorId,

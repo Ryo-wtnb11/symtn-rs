@@ -62,8 +62,9 @@ this page records intentional differences.
   to a real `p`, with four differences. A tracked payload is dense, so the
   diagonal is a checked precondition (an off-diagonal entry is
   `InvalidArgument`), not a type. A negative power of a value with
-  `|x| < rank_atol` is zero, TensorKit's `pinv(d; atol)`, where `inv(d)` is
-  infinite; a derivative through such a cut is judged like a factorization's
+  `|x| < rank_atol` is zero, the elementwise rule of TensorKit's `pinv` with
+  the absolute tolerance `rank_atol` alone (`pinv(d; atol)` itself cuts at
+  `max(atol, √eps · n · max|d|)`), where `inv(d)` is infinite; a derivative through such a cut is judged like a factorization's
   gauge-dependent part (`GaugeDependentCotangent` under `Strict`, a
   `Caution` otherwise), where TensorKit's `rrule` returns an infinite
   derivative. Only a real diagonal is accepted; TensorKit applies `sqrt.` to

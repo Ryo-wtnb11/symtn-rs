@@ -127,10 +127,13 @@ pub(super) enum Kernel {
     /// `δ_ij g⁽ᵏ⁾(λ_i)`, the real part taken, `g(x) = x^p`:
     /// `p(p−1)…(p−k+1) x^(p−k)`, zero where that falling factorial is,
     /// and zero where `p − k < 0` and `|x| < rank_atol` (the power of
-    /// `inv_safe(x, rank_atol)`, as TensorKit's `pinv(d; atol)` cuts,
-    /// `src/tensors/diagonal.jl:366-378`). At order 0 with no block it is
-    /// `x^p` itself, TensorKit's elementwise `sqrt(d)` and `inv(d)` of a
-    /// `DiagonalTensorMap` (`diagonal.jl:357, 384-390`). All of `X`.
+    /// `inv_safe(x, rank_atol)`): the elementwise rule of TensorKit's `pinv`,
+    /// `abs(x) < tol ? zero(x) : pinv(x)` (`src/tensors/diagonal.jl:375`),
+    /// with the absolute `tol = rank_atol` alone, where `pinv(d; atol)`
+    /// itself takes `tol = max(atol, √eps · n · max|d|)` (`:366-378`). At
+    /// order 0 with no block it is `x^p` itself, TensorKit's elementwise
+    /// `sqrt(d)` and `inv(d)` of a `DiagonalTensorMap` (`diagonal.jl:357,
+    /// 384-390`). All of `X`.
     DiagPow(Power),
 }
 
@@ -390,22 +393,19 @@ impl Spectral {
                 }
             }
             (Kernel::FromRank, false) | (Kernel::ToRank, true) => mask(!inside(l)),
-            (Kernel::DiagPow(p), _) => {
-                power_derivative(values[l], p.get(), self.order, tol.rank_atol).unwrap_or(0.0)
-            }
+            // Read entry by entry ([`Self::diagonal`]), never as a line.
+            (Kernel::DiagPow(_), _) => 0.0,
         }
     }
 
-    /// Whether a diagonal kernel drops entry `i` of the spectrum `values`:
-    /// past the rank ([`Kernel::RankDiagRe`]) or a cut power
-    /// ([`Kernel::DiagPow`]).
-    fn cuts(self, values: &[f64], i: usize, tol: FactorizationAdTol) -> bool {
+    /// The factor of diagonal entry `i` of a diagonal kernel for the
+    /// spectrum `values`, `None` where the kernel drops the entry: past the
+    /// rank ([`Kernel::RankDiagRe`]) or a cut power ([`Kernel::DiagPow`]).
+    fn diagonal(self, values: &[f64], i: usize, tol: FactorizationAdTol) -> Option<f64> {
         match self.kernel {
-            Kernel::RankDiagRe => past_rank(values[i], tol),
-            Kernel::DiagPow(p) => {
-                power_derivative(values[i], p.get(), self.order, tol.rank_atol).is_none()
-            }
-            _ => false,
+            Kernel::RankDiagRe => (!past_rank(values[i], tol)).then_some(1.0),
+            Kernel::DiagPow(p) => power_derivative(values[i], p.get(), self.order, tol.rank_atol),
+            _ => Some(1.0),
         }
     }
 
@@ -1212,7 +1212,7 @@ fn columns<D: TensorScalar>(
                     .map(|&(input, c)| xs[input][at].scale_by_coefficient(c))
                     .reduce(|z, w| z + w)
                     .unwrap_or(D::from_real(1.0));
-                if term.spec.cuts(values, i, tol) {
+                let Some(factor) = term.spec.diagonal(values, i, tol) else {
                     let dropped = match term.spec.kernel {
                         Kernel::DiagPow(_) => z.widen_complex().re.abs(),
                         _ => z.abs_value(),
@@ -1221,9 +1221,8 @@ fn columns<D: TensorScalar>(
                         finding.gauge_residual = finding.gauge_residual.max(dropped);
                     }
                     continue;
-                }
-                let line = term.spec.line(values, Along::Rows, i, tol);
-                out[at] = out[at] + D::from_real(z.widen_complex().re * line);
+                };
+                out[at] = out[at] + D::from_real(z.widen_complex().re * factor);
             }
         }
         Ok(())
@@ -1444,7 +1443,7 @@ impl SemanticLinearizeRule for SpectralScaleRule {
                         check: Check::Tangent,
                         ..next
                     };
-                    terms.push(emit(builder, single.with(checked), &[dd, d])?);
+                    terms.push(emit(builder, op.with(checked), &[dd, d])?);
                     continue;
                 }
                 let lambda = match lambda {
@@ -1516,7 +1515,7 @@ impl SemanticLinearTransposeRule for SpectralScaleRule {
                         check: Check::Cotangent,
                         ..next
                     };
-                    terms.push(emit(builder, single.with(checked), &[delta, d])?);
+                    terms.push(emit(builder, op.with(checked), &[delta, d])?);
                     continue;
                 }
                 let y = emit(builder, single.with(next), &[delta, d])?;
@@ -1550,8 +1549,11 @@ where
     /// with `|x| x.powf(p)` on a compact diagonal.
     ///
     /// A negative power of a value with `|x| < rank_atol` (the session's
-    /// [`FactorizationAdTol::rank_atol`]) is zero, TensorKit's `pinv(d;
-    /// atol)`, where TensorKit's `inv(d)` is infinite; elsewhere the value
+    /// [`FactorizationAdTol::rank_atol`]) is zero: the elementwise rule of
+    /// TensorKit's `pinv` with the absolute tolerance `rank_atol` alone
+    /// (TensorKit's `pinv(d; atol)` takes `max(atol, √eps · n · max|d|)`
+    /// for `n` stored values), where TensorKit's `inv(d)` is infinite;
+    /// elsewhere the value
     /// is TensorKit's elementwise `sqrt`/`inv` of a `DiagonalTensorMap`.
     /// Every derivative `p(p−1)…(p−k+1) x^(p−k)` is cut the same way. A
     /// first-order tangent through a cut value records a [`Caution`]
