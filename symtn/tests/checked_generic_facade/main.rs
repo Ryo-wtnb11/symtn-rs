@@ -40,22 +40,7 @@ use symtn_dense::{
     MatrixOp,
 };
 
-/// Orders process-global cache clears against provider-query and cache-count
-/// windows: a test that clears holds the write side for its whole
-/// body, a test that counts holds the read side, so a sibling's clear cannot
-/// land between a warm-up and a measured call. Cooperative: every new
-/// count-dependent test must take `cache_shared` and every new clearing test
-/// `cache_exclusive`. Poison-tolerant so one failing
-/// test does not cascade.
-static CACHE_TEST_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
-fn cache_shared() -> std::sync::RwLockReadGuard<'static, ()> {
-    CACHE_TEST_LOCK.read().unwrap_or_else(|e| e.into_inner())
-}
-
-fn cache_exclusive() -> std::sync::RwLockWriteGuard<'static, ()> {
-    CACHE_TEST_LOCK.write().unwrap_or_else(|e| e.into_inner())
-}
+use crate::fixtures::{cache_exclusive, cache_shared};
 
 use crate::isolation::run_isolated_or_return;
 

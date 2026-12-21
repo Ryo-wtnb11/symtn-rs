@@ -65,10 +65,12 @@ macro_rules! assert_tensors_close {
 #[allow(unused_imports)]
 pub(crate) use assert_tensors_close;
 
-/// Orders process-global cache clears against warm/cold count windows
-/// across every file of one test binary: a test that clears holds
-/// [`cache_exclusive`] for its whole body, a test that counts holds
-/// [`cache_shared`]. Cooperative and poison-tolerant.
+/// Orders process-global cache clears against provider-query and
+/// cache-count windows across every file of one test binary: a test that
+/// clears holds [`cache_exclusive`] for its whole body, a test that counts
+/// holds [`cache_shared`], so a sibling's clear cannot land between a
+/// warm-up and a measured call. Cooperative, and poison-tolerant so one
+/// failing test does not cascade.
 static CACHE_TEST_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 pub fn cache_shared() -> std::sync::RwLockReadGuard<'static, ()> {
