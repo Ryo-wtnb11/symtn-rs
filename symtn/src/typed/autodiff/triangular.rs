@@ -20,7 +20,7 @@ use symtn_matrixalgebra::seam::ExecutorLease;
 use symtn_operations::DenseBlockScalar;
 
 use super::contract::ContractOp;
-use super::factor::{hash_tol, regions, Finding};
+use super::factor::{hash_tol, regions, ByCoupled, Finding};
 use super::spectral::Check;
 use super::*;
 
@@ -70,17 +70,13 @@ fn sectors_of<R, const N: usize>(
         .iter()
         .map(|space| regions(space))
         .collect::<Result<Vec<_>, _>>()?;
+    let lookup: Vec<_> = all.iter().map(|regions| ByCoupled::new(regions)).collect();
     let mut sectors = Vec::new();
     for region in all[N - 1].iter() {
         let coupled = region.coupled();
-        let blocks: Option<Vec<Block>> = all
+        let blocks: Option<Vec<Block>> = lookup
             .iter()
-            .map(|regions| {
-                regions
-                    .iter()
-                    .find(|b| b.coupled() == coupled)
-                    .map(Block::of)
-            })
+            .map(|regions| regions.get(coupled).map(Block::of))
             .collect();
         if let Some(blocks) = blocks {
             let blocks: [Block; N] = blocks

@@ -30,7 +30,7 @@
 use num_complex::Complex64;
 
 use super::contract::ContractOp;
-use super::factor::{anti_hermitian, hash_tol, inverse_gap, regions, Finding};
+use super::factor::{anti_hermitian, hash_tol, inverse_gap, regions, ByCoupled, Finding};
 use super::*;
 
 pub(super) const SPECTRAL_SCALE_FAMILY: &str = "symtn.spectral_scale.v1";
@@ -422,12 +422,12 @@ impl Side {
             ));
         }
         let bond_regions = regions(bond)?;
+        let bond_regions = ByCoupled::new(&bond_regions);
         let blocks = regions(space)?
             .iter()
             .map(|region| {
                 let partner = bond_regions
-                    .iter()
-                    .find(|b| b.coupled() == region.coupled())
+                    .get(region.coupled())
                     .filter(|b| match along {
                         Along::Cols => b.rows() == region.cols(),
                         _ => b.rows() == region.rows(),

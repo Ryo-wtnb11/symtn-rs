@@ -497,6 +497,37 @@ pub(super) fn regions<R>(
     super::super::numeric::sector_regions(space.space().structure(), space.space().nout())
 }
 
+/// `regions` looked up by coupled sector: one sort, then a binary search per
+/// lookup, so joining two region lists is `O(S log S)` rather than a scan
+/// per sector.
+pub(super) struct ByCoupled<'a> {
+    regions: &'a [symtn_core::CoupledSectorRegion],
+    order: Vec<(crate::sector::SectorId, usize)>,
+}
+
+impl<'a> ByCoupled<'a> {
+    pub(super) fn new(regions: &'a [symtn_core::CoupledSectorRegion]) -> Self {
+        let mut order: Vec<_> = regions
+            .iter()
+            .enumerate()
+            .map(|(index, region)| (region.coupled(), index))
+            .collect();
+        order.sort_unstable();
+        Self { regions, order }
+    }
+
+    pub(super) fn get(
+        &self,
+        coupled: crate::sector::SectorId,
+    ) -> Option<&'a symtn_core::CoupledSectorRegion> {
+        let at = self
+            .order
+            .binary_search_by_key(&coupled, |&(sector, _)| sector)
+            .ok()?;
+        Some(&self.regions[self.order[at].1])
+    }
+}
+
 /// `(x_ij − conj(x_ji))/2`, the anti-Hermitian part of the column-major
 /// `k × k` block `x` at `(i, j)`.
 pub(super) fn anti_hermitian<D: TensorScalar>(x: &[D], k: usize, i: usize, j: usize) -> Complex64 {
