@@ -612,10 +612,6 @@ fn phase_entry_gathers_and_scatters() {
         c_on(&f.v),
         c_on(&f.d).scale(engine, Complex64::new(0.3, -1.1)).unwrap(),
     );
-    let regions = |t: &TensorMap<_, Complex64>| {
-        let space = t.logical_space().space();
-        crate::typed::numeric::sector_regions(space.structure(), space.nout()).unwrap()
-    };
     let (v_data, x_data, c_data) = (
         f.v.dense_data().unwrap(),
         x.dense_data().unwrap(),

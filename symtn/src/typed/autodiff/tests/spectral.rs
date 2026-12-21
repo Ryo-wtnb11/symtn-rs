@@ -7,7 +7,7 @@
 //! diagonal would fail.
 
 use super::super::spectral::{spectral_scale, spectral_sum, Check, Kernel, Part, Spectral, Term};
-use super::factor::{broadened, descending, with_diagonal, STRICT};
+use super::factor::{blocks, broadened, descending, with_diagonal, Operator, STRICT};
 use super::*;
 
 /// The `Broadened` tolerances of the value and derivative checks: `ε`
@@ -61,26 +61,6 @@ fn part_of(part: Part, at: &dyn Fn(usize, usize) -> Complex64, i: usize, j: usiz
     }
 }
 
-/// Each coupled sector's `(sector, start, rows, cols)` of a dense payload.
-fn sectors<R, D>(t: &TensorMap<R, D>) -> Vec<(crate::sector::SectorId, usize, usize, usize)>
-where
-    R: TypedSectorAdmission,
-{
-    let space = t.logical_space().space();
-    crate::typed::numeric::sector_regions(space.structure(), space.nout())
-        .unwrap()
-        .iter()
-        .map(|region| {
-            (
-                region.coupled(),
-                region.range().start,
-                region.rows(),
-                region.cols(),
-            )
-        })
-        .collect()
-}
-
 /// `S(x) ∘ G(d)` per coupled sector of `x`, `G` from the real diagonal of
 /// `d`'s block of that sector.
 fn oracle<R, D>(
@@ -98,9 +78,9 @@ where
         DegeneracyPolicy::Strict => None,
         DegeneracyPolicy::Broadened { epsilon } => Some(epsilon),
     };
-    let bond = sectors(d);
+    let bond = blocks(d);
     let mut out = xs.to_vec();
-    for (sector, start, rows, cols) in sectors(x) {
+    for (sector, start, rows, cols) in blocks(x) {
         let &(_, d_start, k, _) = bond.iter().find(|b| b.0 == sector).unwrap();
         let at = |i: usize, j: usize| xs[start + i + j * rows].widen_complex();
         let lambda = |i: usize| ds[d_start + i * (k + 1)].widen_complex().re;
@@ -250,31 +230,13 @@ where
     R: TensorRule<D> + Send + Sync,
     D: FactorizationScalar + Numeric,
 {
-    /// `(x, d)` moved by `t₁` and `t₂` along their directions.
-    fn at(&self, engine: &mut CpuEngine, t: [f64; 2]) -> [TensorMap<R, D>; 2] {
-        let one = D::from_real(1.0);
-        [0, 1].map(|input| {
-            let base = if input == 0 { &self.x } else { &self.d };
-            let moved = base
-                .axpby(engine, one, &self.dirs[0][input], D::from_real(t[0]))
-                .unwrap();
-            moved
-                .axpby(engine, one, &self.dirs[1][input], D::from_real(t[1]))
-                .unwrap()
-        })
-    }
-
-    /// `L = Re inner(C, f) + ½ inner(f, f)` of the oracle at `t`.
-    fn loss(
-        &self,
-        engine: &mut CpuEngine,
-        spec: Spectral,
-        tol: FactorizationAdTol,
-        t: [f64; 2],
-    ) -> Complex64 {
-        let [x, d] = self.at(engine, t);
-        let f = oracle(&x, &d, spec, tol);
-        tk_inner(&self.c, &f, &self.dim) + tk_inner(&f, &f, &self.dim) * 0.5
+    fn operator(&self) -> Operator<'_, R, D> {
+        Operator {
+            inputs: vec![&self.x, &self.d],
+            dirs: self.dirs.iter().map(|dirs| dirs.iter().collect()).collect(),
+            c: &self.c,
+            dim: self.dim,
+        }
     }
 
     /// The tracked value equals the oracle's.
@@ -298,99 +260,32 @@ where
         );
     }
 
-    /// `L` along `t₁`: its first derivative (`jvp`, `grad`) and its second
-    /// (`jvp ∘ jvp`, `jvp ∘ grad`, `grad ∘ grad`) against central
-    /// differences of the oracle, and the mixed `∂²L/∂t₁∂t₂` both ways
-    /// against them and against each other: the Hessian is symmetric.
+    /// [`Operator::check_derivatives`] against the oracle.
     fn check_derivatives(&self, engine: &mut CpuEngine, spec: Spectral, tol: FactorizationAdTol)
     where
         D: AdTangent<AdScalar>,
     {
-        let zero = D::from_real(0.0);
-        let one = D::from_real(1.0);
-        let (first, second, mixed) = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let t = [s.scalar_variable(zero)?, s.scalar_variable(zero)?];
-                let mut moved = [s.constant(&self.x)?, s.constant(&self.d)?];
-                for (param, dirs) in t.iter().zip(&self.dirs) {
-                    for (input, dir) in moved.iter_mut().zip(dirs) {
-                        let step = s.constant(dir)?.scale(s, param).unwrap();
-                        *input = input.axpby(s, one, &step, one).unwrap();
-                    }
-                }
-                let [x, d] = &moved;
-                let f = tracked(s, x, d, spec, tol)?;
-                let c = s.constant(&self.c)?;
-                let half = f.inner(s, &f).unwrap().mul(s, 0.5)?;
-                let l = c.inner(s, &f).unwrap().add(s, &half)?;
-                let forward = s.jvp(&l, &t[0], &one)?;
-                let reverse = [s.grad(&l, &t[0])?, s.grad(&l, &t[1])?];
-                let second = [
-                    s.jvp(&forward, &t[0], &one)?,
-                    s.jvp(&reverse[0], &t[0], &one)?,
-                    s.grad(&reverse[0], &t[0])?,
-                ];
-                let mixed = [
-                    s.jvp(&reverse[0], &t[1], &one)?,
-                    s.jvp(&reverse[1], &t[0], &one)?,
-                ];
-                let read = |s: &AdSession<'_>, v: &AdScalar| s.value(v).unwrap().re;
-                Ok::<_, Error>((
-                    [read(s, &forward), read(s, &reverse[0])],
-                    second.map(|v| read(s, &v)),
-                    mixed.map(|v| read(s, &v)),
-                ))
-            })
-            .unwrap();
-        let what = format!("{spec:?} {tol:?}");
-        let terms = self.x.dense_data().unwrap().len();
-        let magnitude = self.loss(engine, spec, tol, [0.0, 0.0]).norm().max(1.0);
-        let want = richardson(|h| self.loss(engine, spec, tol, [h, 0.0])).re;
-        for got in first {
-            assert_close_scaled(&what, got, want, terms, magnitude * 2.0 / STEP);
-        }
-        let nested = 4.0 * magnitude / (STEP * STEP);
-        let want = richardson(|h| richardson(|k| self.loss(engine, spec, tol, [h + k, 0.0]))).re;
-        for got in second {
-            assert_close_scaled(&what, got, want, terms, nested);
-        }
-        let want = richardson(|h| richardson(|k| self.loss(engine, spec, tol, [k, h]))).re;
-        for got in mixed {
-            assert_close_scaled(&what, got, want, terms, nested);
-        }
-        assert_close_scaled(&what, mixed[0], mixed[1], terms, nested);
+        self.operator().check_derivatives(
+            engine,
+            &format!("{spec:?} {tol:?}"),
+            &|s, x| tracked(s, &x[0], &x[1], spec, tol),
+            &|x| oracle(&x[0], &x[1], spec, tol),
+        );
     }
 
-    /// The dot-product test toward each input: `Re inner(C, J δ) = Re
-    /// inner(Jᵀ C, δ)` for `jvp` and `vjp` toward `X` and, unless `G` is
-    /// constant in it, toward `D`.
+    /// [`Operator::check_transpose`] toward `X` and, unless `G` is constant
+    /// in it, toward `D`.
     fn check_transpose(&self, engine: &mut CpuEngine, spec: Spectral, tol: FactorizationAdTol) {
         let constant = matches!(
             spec.kernel,
             Kernel::DiagRe | Kernel::BelowRank | Kernel::RankDiagRe
         );
-        let inputs = if constant { 1 } else { 2 };
-        let pairs = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let (x, d) = (s.variable(&self.x)?, s.variable(&self.d)?);
-                let f = tracked(s, &x, &d, spec, tol)?;
-                let mut pairs = Vec::new();
-                for (input, wrt) in [&x, &d].into_iter().enumerate().take(inputs) {
-                    let along = s.jvp(&f, wrt, &self.dirs[0][input])?;
-                    let back = s.vjp(&f, wrt, &self.c)?;
-                    pairs.push((input, s.value(&along)?, s.value(&back)?));
-                }
-                Ok::<_, Error>(pairs)
-            })
-            .unwrap();
-        let terms = self.x.dense_data().unwrap().len();
-        for (input, along, back) in pairs {
-            let lhs = tk_inner(&self.c, &along, &self.dim).re;
-            let rhs = tk_inner(&back, &self.dirs[0][input], &self.dim).re;
-            assert_close_scaled(&format!("{spec:?} input {input}"), lhs, rhs, terms, 4.0);
-        }
+        self.operator().check_transpose(
+            engine,
+            &format!("{spec:?}"),
+            if constant { 1 } else { 2 },
+            &|s, x| tracked(s, &x[0], &x[1], spec, tol),
+        );
     }
 }
 
@@ -671,7 +566,7 @@ where
 {
     let (xs, ds) = (x.dense_data().unwrap(), d.dense_data().unwrap());
     let mut over = Vec::new();
-    for (sector, start, k, _) in sectors(x) {
+    for (sector, start, k, _) in blocks(x) {
         let at = |i: usize, j: usize| xs[start + i + j * k].widen_complex();
         let lambda = |i: usize| ds[start + i * (k + 1)].widen_complex().re;
         let mut residual: f64 = 0.0;
@@ -854,7 +749,7 @@ fn spectral_scale_rank_tangent_cautioned() {
     let terms = f.x.dense_data().unwrap().len();
     let (xs, ds) = (f.x.dense_data().unwrap(), f.d.dense_data().unwrap());
     let mut want = Vec::new();
-    for (sector, start, k, _) in sectors(&f.x) {
+    for (sector, start, k, _) in blocks(&f.x) {
         let at = |i: usize, j: usize| xs[start + i + j * k].widen_complex();
         let lambda = |i: usize| ds[start + i * (k + 1)].widen_complex().re;
         let inside = |i: usize| lambda(i) >= RANKED.rank_atol;
@@ -922,9 +817,9 @@ fn spectral_scale_rank_cotangent_checked() {
         let f = fixture_on::<_, Complex64>(engine, &leg, 1, shape, &ranked_spectrum, su2_dim);
         let terms = f.x.dense_data().unwrap().len();
         let (xs, ds) = (f.x.dense_data().unwrap(), f.d.dense_data().unwrap());
-        let bond = sectors(&f.d);
+        let bond = blocks(&f.d);
         let mut want = Vec::new();
-        for (sector, start, rows, cols) in sectors(&f.x) {
+        for (sector, start, rows, cols) in blocks(&f.x) {
             let &(_, d_start, k, _) = bond.iter().find(|b| b.0 == sector).unwrap();
             let past = |i: usize| ds[d_start + i * (k + 1)].re < RANKED.rank_atol;
             let mut residual = 0.0_f64;

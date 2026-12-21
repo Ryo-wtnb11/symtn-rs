@@ -190,35 +190,6 @@ where
     s.with_data(terms).tr(engine).unwrap().widen_complex().re
 }
 
-/// Each coupled sector's `(sector, start, rows, cols)` of a dense payload.
-fn blocks<R, D>(t: &TensorMap<R, D>) -> Vec<(crate::sector::SectorId, usize, usize, usize)>
-where
-    R: TypedSectorAdmission,
-{
-    let space = t.logical_space().space();
-    crate::typed::numeric::sector_regions(space.structure(), space.nout())
-        .unwrap()
-        .iter()
-        .map(|region| {
-            (
-                region.coupled(),
-                region.range().start,
-                region.rows(),
-                region.cols(),
-            )
-        })
-        .collect()
-}
-
-/// `t`'s adjoint, materialized.
-fn adjoint<R, D>(engine: &mut CpuEngine, t: &TensorMap<R, D>) -> TensorMap<R, D>
-where
-    R: TensorRule<D>,
-    D: TensorScalar,
-{
-    t.adjoint(engine).unwrap().materialize(engine).unwrap()
-}
-
 /// The second derivatives along `δ`, every composition of `jvp` and `grad`
 /// and the Hessian's symmetry ([`FactorFixture::check_second`]): `Re tr P`
 /// against the nuclear norm's closed form ([`nuclear_second`], on the
@@ -333,76 +304,7 @@ where
         crate::legs::u1_leg(&[(0, 2), (1, 2)]),
     );
     let (codomain, domain) = if RIGHT { (&b, &a) } else { (&a, &b) };
-    let runtime = Runtime::new();
-    let mut rand = |codomain: &GradedSpace<_>, domain: &GradedSpace<_>, seed| {
-        TensorMap::<_, D>::rand_with_seed(engine, &runtime, [codomain], [domain], seed).unwrap()
-    };
-    let (x, c, delta, p) = (
-        rand(codomain, domain, 1),
-        rand(codomain, domain, 2),
-        rand(codomain, domain, 3),
-        rand(codomain, codomain, 4),
-    );
-    let delta = delta
-        .scale(engine, D::from_real(PolarOp::<RIGHT>::DELTA))
-        .unwrap();
-    FactorFixture {
-        a: PolarOp::<RIGHT>::with_spectrum(engine, &x, &descending),
-        delta,
-        c,
-        p,
-        dim: |_| 1.0,
-        op: std::marker::PhantomData,
-    }
-}
-
-/// `jvp ∘ jvp ∘ jvp` and `grad` of `jvp ∘ jvp` of `Re tr P⁴ = tr((AᴴA)²)`
-/// against `12 tr(B₁ B₂)`, `B₁ = Aᴴδ + δᴴA`, `B₂ = δᴴδ`: the third
-/// derivative runs the rules of every derived Sylvester solve toward `P`.
-fn check_third<R, D, const RIGHT: bool>(engine: &mut CpuEngine, fixture: &Fixture<R, D, RIGHT>)
-where
-    R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + SpectrumMagnitude + Numeric,
-{
-    let (a, delta) = (&fixture.a, &fixture.delta);
-    let (a_adjoint, delta_adjoint) = (a.adjoint(engine).unwrap(), delta.adjoint(engine).unwrap());
-    let a_delta = a_adjoint.compose(engine, delta).unwrap();
-    let b_one = delta_adjoint
-        .compose(engine, a)
-        .unwrap()
-        .axpby(engine, D::from_real(1.0), &a_delta, D::from_real(1.0))
-        .unwrap();
-    let b_two = delta_adjoint.compose(engine, delta).unwrap();
-    let want = 12.0
-        * b_one
-            .compose(engine, &b_two)
-            .unwrap()
-            .tr(engine)
-            .unwrap()
-            .widen_complex()
-            .re;
-    let [forward, reverse] = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let x = s.variable(a)?;
-            let f = PolarOp::<RIGHT>::tracked(s, &x).unwrap();
-            let p = positive::<_, RIGHT>(&f);
-            let square = p.compose(s, p).unwrap();
-            let loss = square.compose(s, &square).unwrap().tr(s).unwrap();
-            let first = s.jvp(&loss, &x, delta)?;
-            let second = s.jvp(&first, &x, delta)?;
-            let third = s.jvp(&second, &x, delta)?;
-            let hessian = s.grad(&second, &x)?;
-            Ok::<_, Error>([
-                s.value(&third)?.re,
-                tk_inner(delta, &s.value(&hessian)?, &fixture.dim).re,
-            ])
-        })
-        .unwrap();
-    let terms = a.dense_data().unwrap().len();
-    assert_close_scaled("jvp(jvp(jvp))", forward, want, terms, 64.0);
-    assert_close_scaled("grad(jvp(jvp))", reverse, want, terms, 64.0);
+    factor_fixture_on(engine, (&[codomain], &[domain]), |_| 1.0, Some(&descending))
 }
 
 #[test]
@@ -415,7 +317,7 @@ fn polar_third_order() {
         |_| 1.0,
         Some(&descending),
     );
-    check_third(engine, &f);
+    check_third(engine, &f, positive::<_, false>);
     let f = factor_fixture::<PolarOp<true>, _, Complex64>(
         engine,
         &su2_leg_2_2_1(),
@@ -423,34 +325,7 @@ fn polar_third_order() {
         su2_dim,
         Some(&descending),
     );
-    check_third(engine, &f);
-}
-
-/// The tracked factors are the untracked kernel's bit for bit (one kernel
-/// computes both, with `P`'s eigenbasis for the tracked one).
-#[test]
-fn polar_values_match_untracked() {
-    let engine = &mut CpuEngine::serial();
-    let leg = su2_leg_2_2_1();
-    let f = factor_fixture::<PolarOp<false>, _, Complex64>(engine, &leg, (2, 1), su2_dim, None);
-    check_values(engine, &f);
-    let f = factor_fixture::<PolarOp<true>, _, Complex64>(engine, &leg, (1, 2), su2_dim, None);
-    check_values(engine, &f);
-}
-
-/// A wide input to `left_polar`, a tall one to `right_polar` and a
-/// nonfinite one are refused with the untracked kernel's errors.
-#[test]
-fn polar_bad_input_refused() {
-    let engine = &mut CpuEngine::serial();
-    let leg = su2_leg_2_2_1();
-    let wide = factor_fixture::<PolarOp<true>, _, Complex64>(engine, &leg, (1, 2), su2_dim, None);
-    check_bad_input::<PolarOp<false>, _, _>(engine, &wide.a);
-    let tall = factor_fixture::<PolarOp<false>, _, Complex64>(engine, &leg, (2, 1), su2_dim, None);
-    check_bad_input::<PolarOp<true>, _, _>(engine, &tall.a);
-    let mut data = tall.a.dense_data().unwrap().to_vec();
-    data[0] = Complex64::new(f64::NAN, 0.0);
-    check_bad_input::<PolarOp<false>, _, _>(engine, &tall.a.with_data(data));
+    check_third(engine, &f, positive::<_, true>);
 }
 
 /// Per sector of `t`'s payload (`rows × cols` blocks), the largest modulus
@@ -490,7 +365,7 @@ where
     if RIGHT {
         u
     } else {
-        vh.adjoint(engine).unwrap().materialize(engine).unwrap()
+        adjoint(engine, &vh)
     }
 }
 
@@ -1183,23 +1058,13 @@ where
         sylvester(&mut s.engines(), [x, p, &vh, &values], self.solve, STRICT)
     }
 
-    /// `(x, p)` moved by `t₁` and `t₂` along their directions.
-    fn at(&self, engine: &mut CpuEngine, t: [f64; 2]) -> [TensorMap<R, D>; 2] {
-        let one = D::from_real(1.0);
-        [0, 1].map(|input| {
-            let base = if input == 0 { &self.x } else { &self.p };
-            base.axpby(engine, one, &self.dirs[0][input], D::from_real(t[0]))
-                .unwrap()
-                .axpby(engine, one, &self.dirs[1][input], D::from_real(t[1]))
-                .unwrap()
-        })
-    }
-
-    /// `L = Re inner(C, Y) + ½ inner(Y, Y)` of the oracle at `t`.
-    fn loss(&self, engine: &mut CpuEngine, t: [f64; 2]) -> Complex64 {
-        let [x, p] = self.at(engine, t);
-        let y = sylvester_oracle(self.solve, &x, &p);
-        tk_inner(&self.c, &y, &self.dim) + tk_inner(&y, &y, &self.dim) * 0.5
+    fn operator(&self) -> Operator<'_, R, D> {
+        Operator {
+            inputs: vec![&self.x, &self.p],
+            dirs: self.dirs.iter().map(|dirs| dirs.iter().collect()).collect(),
+            c: &self.c,
+            dim: self.dim,
+        }
     }
 
     /// The tracked value equals the oracle's.
@@ -1222,96 +1087,26 @@ where
         );
     }
 
-    /// `L` along `t₁`: its first derivative (`jvp`, `grad`) and second
-    /// (`jvp ∘ jvp`, `jvp ∘ grad`, `grad ∘ grad`), and the mixed `∂²L/∂t₁∂t₂`
-    /// both ways, against central differences of the oracle: the tangents
+    /// [`Operator::check_derivatives`] against the dense solve: the tangents
     /// and transposes toward `X` and `P` at orders 1 and 2.
     fn check_derivatives(&self, engine: &mut CpuEngine)
     where
         D: AdTangent<AdScalar>,
     {
-        let (zero, one) = (D::from_real(0.0), D::from_real(1.0));
-        let (first, second, mixed) = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let t = [s.scalar_variable(zero)?, s.scalar_variable(zero)?];
-                let mut moved = [s.constant(&self.x)?, s.constant(&self.p)?];
-                for (param, dirs) in t.iter().zip(&self.dirs) {
-                    for (input, dir) in moved.iter_mut().zip(dirs) {
-                        let step = s.constant(dir)?.scale(s, param).unwrap();
-                        *input = input.axpby(s, one, &step, one).unwrap();
-                    }
-                }
-                let y = self.tracked(s, &moved[0], &moved[1])?;
-                let c = s.constant(&self.c)?;
-                let half = y.inner(s, &y).unwrap().mul(s, 0.5)?;
-                let l = c.inner(s, &y).unwrap().add(s, &half)?;
-                let forward = s.jvp(&l, &t[0], &one)?;
-                let reverse = [s.grad(&l, &t[0])?, s.grad(&l, &t[1])?];
-                let second = [
-                    s.jvp(&forward, &t[0], &one)?,
-                    s.jvp(&reverse[0], &t[0], &one)?,
-                    s.grad(&reverse[0], &t[0])?,
-                ];
-                let mixed = [
-                    s.jvp(&reverse[0], &t[1], &one)?,
-                    s.jvp(&reverse[1], &t[0], &one)?,
-                ];
-                let read = |s: &AdSession<'_>, v: &AdScalar| s.value(v).unwrap().re;
-                Ok::<_, Error>((
-                    [read(s, &forward), read(s, &reverse[0])],
-                    second.map(|v| read(s, &v)),
-                    mixed.map(|v| read(s, &v)),
-                ))
-            })
-            .unwrap();
-        let what = format!("{:?}", self.solve);
-        let terms = self.x.dense_data().unwrap().len();
-        let magnitude = self.loss(engine, [0.0, 0.0]).norm().max(1.0);
-        let want = richardson(|h| self.loss(engine, [h, 0.0])).re;
-        for got in first {
-            assert_close_scaled(&what, got, want, terms, magnitude * 2.0 / STEP);
-        }
-        let nested = 4.0 * magnitude / (STEP * STEP);
-        let want = richardson(|h| richardson(|k| self.loss(engine, [h + k, 0.0]))).re;
-        for got in second {
-            assert_close_scaled(&what, got, want, terms, nested);
-        }
-        let want = richardson(|h| richardson(|k| self.loss(engine, [k, h]))).re;
-        for got in mixed {
-            assert_close_scaled(&what, got, want, terms, nested);
-        }
+        self.operator().check_derivatives(
+            engine,
+            &format!("{:?}", self.solve),
+            &|s, x| self.tracked(s, &x[0], &x[1]),
+            &|x| sylvester_oracle(self.solve, &x[0], &x[1]),
+        );
     }
 
-    /// The dot-product test toward `X` and `P`: `Re inner(C, J δ) = Re
-    /// inner(Jᵀ C, δ)` for `jvp` and `vjp`.
+    /// [`Operator::check_transpose`] toward `X` and `P`.
     fn check_transpose(&self, engine: &mut CpuEngine) {
-        let pairs = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let (x, p) = (s.variable(&self.x)?, s.variable(&self.p)?);
-                let y = self.tracked(s, &x, &p)?;
-                let mut pairs = Vec::new();
-                for (input, wrt) in [&x, &p].into_iter().enumerate() {
-                    let along = s.jvp(&y, wrt, &self.dirs[0][input])?;
-                    let back = s.vjp(&y, wrt, &self.c)?;
-                    pairs.push((input, s.value(&along)?, s.value(&back)?));
-                }
-                Ok::<_, Error>(pairs)
-            })
-            .unwrap();
-        let terms = self.x.dense_data().unwrap().len();
-        for (input, along, back) in pairs {
-            let lhs = tk_inner(&self.c, &along, &self.dim).re;
-            let rhs = tk_inner(&back, &self.dirs[0][input], &self.dim).re;
-            assert_close_scaled(
-                &format!("{:?} input {input}", self.solve),
-                lhs,
-                rhs,
-                terms,
-                4.0,
-            );
-        }
+        self.operator()
+            .check_transpose(engine, &format!("{:?}", self.solve), 2, &|s, x| {
+                self.tracked(s, &x[0], &x[1])
+            });
     }
 
     /// The op's value at `x` and `p`, with `p`'s own eigenbasis from the

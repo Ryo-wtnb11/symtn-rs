@@ -365,10 +365,6 @@ fn check_second_trace<R, D>(
     let y = ua
         .axpby(engine, D::from_real(1.0), &kv, D::from_real(-1.0))
         .unwrap();
-    let regions = |t: &TensorMap<R, D>| {
-        let space = t.logical_space().space();
-        crate::typed::numeric::sector_regions(space.structure(), space.nout()).unwrap()
-    };
     let g = |gap: f64| match tol.policy {
         DegeneracyPolicy::Strict => 1.0 / gap,
         DegeneracyPolicy::Broadened { epsilon } => gap / (gap * gap + epsilon),
@@ -806,10 +802,6 @@ fn past_rank_vector_cotangent_refused() {
         Some(&deficient),
     );
     let f = SvdOp::untracked(engine, &fixture.a).unwrap();
-    let regions = |t: &TensorMap<_, f64>| {
-        let space = t.logical_space().space();
-        crate::typed::numeric::sector_regions(space.structure(), space.nout()).unwrap()
-    };
     let bond = regions(&f.s);
     let s_data = f.s.dense_data().unwrap();
     let rank = |sector| {
@@ -1222,7 +1214,7 @@ fn check_tangent_frame<R, D>(
             .unwrap(),
         f.vh.compose(engine, &delta_v).unwrap(),
     ] {
-        let adjoint = x.adjoint(engine).unwrap().materialize(engine).unwrap();
+        let adjoint = super::factor::adjoint(engine, &x);
         let hermitian = x
             .axpby(engine, D::from_real(1.0), &adjoint, D::from_real(1.0))
             .unwrap();
@@ -1341,7 +1333,7 @@ fn svd_third_order() {
         |_| 1.0,
         Some(&descending),
     );
-    check_third(engine, &real);
+    check_third(engine, &real, |f| &f.s);
     let complex = factor_fixture::<SvdOp, _, Complex64>(
         engine,
         &su2_leg_2_2_1(),
@@ -1349,52 +1341,7 @@ fn svd_third_order() {
         su2_dim,
         Some(&descending),
     );
-    check_third(engine, &complex);
-}
-
-fn check_third<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>)
-where
-    R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + SpectrumMagnitude + Numeric,
-{
-    let (a, delta) = (&fixture.a, &fixture.delta);
-    let (a_adjoint, delta_adjoint) = (a.adjoint(engine).unwrap(), delta.adjoint(engine).unwrap());
-    let a_delta = a_adjoint.compose(engine, delta).unwrap();
-    let b_prime = delta_adjoint
-        .compose(engine, a)
-        .unwrap()
-        .axpby(engine, D::from_real(1.0), &a_delta, D::from_real(1.0))
-        .unwrap();
-    let square = delta_adjoint.compose(engine, delta).unwrap();
-    let want = 12.0
-        * b_prime
-            .compose(engine, &square)
-            .unwrap()
-            .tr(engine)
-            .unwrap()
-            .widen_complex()
-            .re;
-    let [forward, reverse] = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let x = s.variable(a)?;
-            let f = SvdOp::tracked(s, &x).unwrap();
-            let square = f.s.compose(s, &f.s).unwrap();
-            let loss = square.compose(s, &square).unwrap().tr(s).unwrap();
-            let first = s.jvp(&loss, &x, delta)?;
-            let second = s.jvp(&first, &x, delta)?;
-            let third = s.jvp(&second, &x, delta)?;
-            let hessian = s.grad(&second, &x)?;
-            Ok::<_, Error>([
-                s.value(&third)?.re,
-                tk_inner(delta, &s.value(&hessian)?, &fixture.dim).re,
-            ])
-        })
-        .unwrap();
-    let terms = a.dense_data().unwrap().len();
-    assert_close_scaled("jvp(jvp(jvp))", forward, want, terms, 64.0);
-    assert_close_scaled("grad(jvp(jvp))", reverse, want, terms, 64.0);
+    check_third(engine, &complex, |f| &f.s);
 }
 
 /// `A` on `a ← b` with U(1) legs `a` (charges 0, 1 of degeneracy 3, 2) and
@@ -1409,25 +1356,7 @@ where
         crate::legs::u1_leg(&[(0, 3), (1, 2)]),
         crate::legs::u1_leg(&[(0, 2), (1, 3)]),
     );
-    let runtime = Runtime::new();
-    let mut rand = |codomain: &GradedSpace<_>, domain: &GradedSpace<_>, seed| {
-        TensorMap::<_, D>::rand_with_seed(engine, &runtime, [codomain], [domain], seed).unwrap()
-    };
-    let (x, c, delta, p) = (
-        rand(&a, &b, 1),
-        rand(&a, &b, 2),
-        rand(&a, &b, 3),
-        rand(&a, &a, 4),
-    );
-    let delta = delta.scale(engine, D::from_real(SvdOp::DELTA)).unwrap();
-    FactorFixture {
-        a: SvdOp::with_spectrum(engine, &x, &descending),
-        delta,
-        c,
-        p,
-        dim: |_| 1.0,
-        op: std::marker::PhantomData,
-    }
+    factor_fixture_on(engine, (&[&a], &[&b]), |_| 1.0, Some(&descending))
 }
 
 /// Contraction-seam calls of a `jvp` of a loss that reads `u`, `s` and `vh`

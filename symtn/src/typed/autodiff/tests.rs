@@ -708,7 +708,7 @@ fn values_match_untracked() {
     );
     let x = &fixture.x;
     let scaled = x.scale(engine, COMPLEX_ALPHA).unwrap();
-    let adjoint = x.adjoint(engine).unwrap().materialize(engine).unwrap();
+    let adjoint = factor::adjoint(engine, x);
     let norm = x.norm(engine, 2.0).unwrap();
     let ad = AdRuntime::new().unwrap();
     let (values, tracked_norm) = ad
