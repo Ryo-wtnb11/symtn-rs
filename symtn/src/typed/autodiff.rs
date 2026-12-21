@@ -3047,6 +3047,15 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
     Ok(())
 }
 
+/// A typed failure while `family_id`'s rule `role` builds its ops.
+fn invariant(family_id: &'static str, role: SemanticAdRuleRole, message: &str) -> SemanticAdError {
+    SemanticAdError::Invariant {
+        family_id,
+        role,
+        message: message.into(),
+    }
+}
+
 fn rule_payload<T: SymtnOp>(
     op: &dyn ExtensionOp,
     role: SemanticAdRuleRole,
@@ -3377,11 +3386,11 @@ impl SemanticLinearizeRule for CombineRule {
                 &[x, y],
             )?),
             _ => {
-                return Err(SemanticAdError::Invariant {
-                    family_id: COMBINE_FAMILY,
-                    role: SemanticAdRuleRole::Linearize,
-                    message: "a combination has at most two payloads".into(),
-                })
+                return Err(invariant(
+                    COMBINE_FAMILY,
+                    SemanticAdRuleRole::Linearize,
+                    "a combination has at most two payloads",
+                ))
             }
         };
         Ok(SemanticLinearizeResult::new([tangent], []))

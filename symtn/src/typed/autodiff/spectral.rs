@@ -276,12 +276,15 @@ impl Spectral {
     /// (`C(Y†) = −C(Y)†`), and keeps each under `+` (`C(Y†) = C(Y)†`), so
     /// `C(S(X)) = S̃(C(X))` with `S̃` exchanged for `Diff` only. For the
     /// column and row kernels, `C(Y) = YΛ` or `ΛY` and `S` is all of `X`.
-    fn next(self) -> Result<Self, SemanticAdError> {
+    pub(super) fn next(self, role: SemanticAdRuleRole) -> Result<Self, SemanticAdError> {
         Ok(Self {
-            order: self
-                .order
-                .checked_add(1)
-                .ok_or_else(|| rule_error("the derivative order exceeds 255"))?,
+            order: self.order.checked_add(1).ok_or_else(|| {
+                invariant(
+                    SPECTRAL_SCALE_FAMILY,
+                    role,
+                    "the derivative order exceeds 255",
+                )
+            })?,
             part: if self.kernel == Kernel::Diff {
                 self.part.swapped()
             } else {
@@ -1202,15 +1205,6 @@ fn scale_lines(
     })
 }
 
-/// A typed failure while this family's rules build their ops.
-fn rule_error(message: &str) -> SemanticAdError {
-    SemanticAdError::Invariant {
-        family_id: SPECTRAL_SCALE_FAMILY,
-        role: SemanticAdRuleRole::Linearize,
-        message: message.into(),
-    }
-}
-
 /// The rules of [`SpectralScaleOp`], each emitting only this family,
 /// `compose` and `combine`. With `Z = S(X)`, `G' = g⁽ᵏ⁺¹⁾(φ)`, `φ_ij = λ_j ∓
 /// λ_i` (`λ_j` for the column kernels, `λ_i` for the row kernel, whose
@@ -1240,6 +1234,14 @@ impl SpectralScaleRule {
         [a, b]: [ProgramValue; 2],
         transpose: bool,
     ) -> Result<ProgramValue, SemanticAdError> {
+        let rule_error = |message| {
+            let role = if transpose {
+                SemanticAdRuleRole::LinearTranspose
+            } else {
+                SemanticAdRuleRole::Linearize
+            };
+            invariant(SPECTRAL_SCALE_FAMILY, role, message)
+        };
         let mut terms = Vec::new();
         for (slot, (coefficient, product)) in op
             .single()
@@ -1337,7 +1339,11 @@ impl SemanticLinearizeRule for SpectralScaleRule {
                 };
                 for &(input, c) in &term.operands {
                     let x = Self::commutator(&single, builder, [primal[input], lambda], false)?;
-                    let next = emit(builder, single.with(term.spec.next()?), &[x, d])?;
+                    let next = emit(
+                        builder,
+                        single.with(term.spec.next(SemanticAdRuleRole::Linearize)?),
+                        &[x, d],
+                    )?;
                     terms.push(scaled(builder, c, next)?);
                 }
             }
@@ -1387,7 +1393,11 @@ impl SemanticLinearTransposeRule for SpectralScaleRule {
                 let single = op.with(term.spec);
                 let y = emit(
                     builder,
-                    single.with(term.spec.next()?.transposed()),
+                    single.with(
+                        term.spec
+                            .next(SemanticAdRuleRole::LinearTranspose)?
+                            .transposed(),
+                    ),
                     &[delta, d],
                 )?;
                 for &(input, c) in &term.operands {

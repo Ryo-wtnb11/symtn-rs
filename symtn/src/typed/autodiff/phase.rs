@@ -15,7 +15,7 @@
 
 use num_complex::Complex64;
 
-use super::factor::{invariant, regions, ByCoupled};
+use super::factor::{regions, ByCoupled, FACTOR_FAMILY};
 use super::spectral::{Kernel, Spectral, SpectralScaleOp};
 use super::*;
 
@@ -106,7 +106,7 @@ where
     R::Mode: TypedTensorContractDispatch<R, D>,
     D: TensorScalar,
 {
-    let invariant = |error: Error| invariant(role, &error.to_string());
+    let invariant = |error: Error| invariant(FACTOR_FAMILY, role, &error.to_string());
     let gather = PhaseEntryOp::gather(factor, bond).map_err(invariant)?;
     let entries = emit(builder, gather.clone(), &[v, delta_v])?;
     let largest = emit(builder, gather, &[v, v])?;

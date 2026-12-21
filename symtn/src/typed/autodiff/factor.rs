@@ -847,15 +847,6 @@ impl SemanticLinearizeRule for FactorRule {
     }
 }
 
-/// A typed failure while a factorization's rule `role` builds its ops.
-pub(super) fn invariant(role: SemanticAdRuleRole, message: &str) -> SemanticAdError {
-    SemanticAdError::Invariant {
-        family_id: FACTOR_FAMILY,
-        role,
-        message: message.into(),
-    }
-}
-
 impl SemanticPrimalVjpRule for FactorRule {
     fn family_id(&self) -> &'static str {
         FACTOR_FAMILY

@@ -130,11 +130,19 @@ impl Products {
             }
     }
 
-    /// The square products, which every solve but `Inverse` has.
-    fn square(&self) -> Result<&([ContractOp; 4], AdjointOp), SemanticAdError> {
-        self.square
-            .as_ref()
-            .ok_or_else(|| rule_error("a square Sylvester solve has the square products"))
+    /// The square products, which every solve but `Inverse` has, as rule
+    /// `role` reads them.
+    fn square(
+        &self,
+        role: SemanticAdRuleRole,
+    ) -> Result<&([ContractOp; 4], AdjointOp), SemanticAdError> {
+        self.square.as_ref().ok_or_else(|| {
+            invariant(
+                SYLVESTER_FAMILY,
+                role,
+                "a square Sylvester solve has the square products",
+            )
+        })
     }
 }
 
@@ -472,11 +480,7 @@ pub(super) fn eigenbasis_derivative(
     if let Some(log) = active_log() {
         log.fail(Error::Internal(MESSAGE));
     }
-    SemanticAdError::Invariant {
-        family_id,
-        role,
-        message: MESSAGE.into(),
-    }
+    invariant(family_id, role, MESSAGE)
 }
 
 /// Records `solve` of `x` with `P` = `p` and its eigendecomposition `(vh,
@@ -505,15 +509,6 @@ where
     let inputs = [payload(x)?, payload(p)?, payload(vh)?, payload(s)?];
     let value = record(engines, Arc::new(op), &inputs)?;
     Ok(x.published(x.logical_space().clone(), Tracked { value }))
-}
-
-/// A typed failure while this family's rules build their ops.
-fn rule_error(message: &str) -> SemanticAdError {
-    SemanticAdError::Invariant {
-        family_id: SYLVESTER_FAMILY,
-        role: SemanticAdRuleRole::Linearize,
-        message: message.into(),
-    }
 }
 
 /// The rules of [`SylvesterOp`], with `S` the op, `Y` its output, `δP` a
@@ -551,6 +546,7 @@ pub(in crate::typed::autodiff) struct SylvesterRule;
 struct Emit<'a> {
     op: &'a SylvesterOp,
     eigen: [ProgramValue; 3],
+    role: SemanticAdRuleRole,
 }
 
 impl Emit<'_> {
@@ -574,7 +570,7 @@ impl Emit<'_> {
         let (mut total, rest) = match terms {
             [(c, x)] => return emit(builder, combine(*c, None), &[*x]),
             [(a, x), (b, y), rest @ ..] => (emit(builder, combine(*a, Some(*b)), &[*x, *y])?, rest),
-            [] => return Err(rule_error("a sum has a term")),
+            [] => return Err(invariant(SYLVESTER_FAMILY, self.role, "a sum has a term")),
         };
         for &(c, x) in rest {
             total = emit(builder, combine(1.0, Some(c)), &[total, x])?;
@@ -596,7 +592,7 @@ impl Emit<'_> {
         builder: &mut SemanticProgramBuilder,
         x: ProgramValue,
     ) -> Result<ProgramValue, SemanticAdError> {
-        let (_, adjoint) = self.op.products.square()?;
+        let (_, adjoint) = self.op.products.square(self.role)?;
         emit(builder, adjoint.clone(), &[x])
     }
 
@@ -669,7 +665,7 @@ impl Emit<'_> {
                 self.sum(builder, &[(-1.0, first), (-1.0, second)])
             }
             solve => {
-                let ([p_x, xh_p, ..], _) = products.square()?;
+                let ([p_x, xh_p, ..], _) = products.square(self.role)?;
                 let terms = match solve {
                     Solve::Plain => {
                         let left = self.product(builder, p_x, [dp, y])?;
@@ -743,7 +739,7 @@ impl Emit<'_> {
                 self.sum(builder, &[(-1.0, first), (-1.0, second)])
             }
             solve => {
-                let ([_, _, x_xh, x_x], _) = products.square()?;
+                let ([_, _, x_xh, x_x], _) = products.square(self.role)?;
                 let z = self.solve(builder, Solve::Plain, lambda)?;
                 let mut terms = match solve {
                     Solve::Gram => {
@@ -813,6 +809,7 @@ impl SemanticLinearizeRule for SylvesterRule {
         let rules = Emit {
             op,
             eigen: [primal[1], primal[2], primal[3]],
+            role: SemanticAdRuleRole::Linearize,
         };
         let mut terms = Vec::new();
         if let AdValue::Value(dx) = tangents[0] {
@@ -850,6 +847,7 @@ impl SemanticLinearTransposeRule for SylvesterRule {
         let rules = Emit {
             op,
             eigen: [p?, vh?, s?],
+            role: SemanticAdRuleRole::LinearTranspose,
         };
         if active[0] {
             result[0] = AdValue::Value(rules.solve(builder, op.solve.transposed(), lambda)?);
