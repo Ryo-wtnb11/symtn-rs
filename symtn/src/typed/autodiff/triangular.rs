@@ -907,12 +907,8 @@ impl RankMaskOp {
             ));
         }
         let (y_blocks, q_blocks) = (regions(y)?, regions(q)?);
-        let find = |blocks: &[symtn_core::CoupledSectorRegion], coupled| {
-            blocks
-                .iter()
-                .find(|b| b.coupled() == coupled)
-                .map(Block::of)
-        };
+        let (y_blocks, q_blocks) = (ByCoupled::new(&y_blocks), ByCoupled::new(&q_blocks));
+        let find = |blocks: &ByCoupled<'_>, coupled| blocks.get(coupled).map(Block::of);
         let blocks = self
             .sectors
             .iter()

@@ -42,7 +42,7 @@ use symtn_matrixalgebra::seam::ExecutorLease;
 use symtn_operations::DenseBlockScalar;
 
 use super::super::contract::ContractOp;
-use super::super::factor::{hash_tol, regions, Finding};
+use super::super::factor::{hash_tol, regions, ByCoupled, Finding};
 use super::super::spectral::Check;
 use super::super::triangular::combine;
 use super::super::*;
@@ -181,9 +181,10 @@ impl SylvesterOp {
             ));
         }
         let p_regions = regions(p)?;
+        let p_regions = ByCoupled::new(&p_regions);
         let mut blocks = Vec::new();
         for region in regions(x)?.iter() {
-            let Some(partner) = p_regions.iter().find(|b| b.coupled() == region.coupled()) else {
+            let Some(partner) = p_regions.get(region.coupled()) else {
                 if region.range().is_empty() {
                     continue;
                 }

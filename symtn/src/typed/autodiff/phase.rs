@@ -15,7 +15,7 @@
 
 use num_complex::Complex64;
 
-use super::factor::{invariant, regions};
+use super::factor::{invariant, regions, ByCoupled};
 use super::spectral::{Kernel, Spectral, SpectralScaleOp};
 use super::*;
 
@@ -49,12 +49,12 @@ impl PhaseEntryOp {
         bond: &BoundDynamicFusionMapSpace<R>,
     ) -> Result<Self, Error> {
         let bond_regions = regions(bond)?;
+        let bond_regions = ByCoupled::new(&bond_regions);
         let sectors = regions(factor)?
             .iter()
             .map(|region| {
                 let partner = bond_regions
-                    .iter()
-                    .find(|b| b.coupled() == region.coupled())
+                    .get(region.coupled())
                     .filter(|b| b.rows() == region.cols() && b.cols() == region.cols())
                     .ok_or(Error::Internal(
                         "every factor sector has a square bond sector of its column count",
