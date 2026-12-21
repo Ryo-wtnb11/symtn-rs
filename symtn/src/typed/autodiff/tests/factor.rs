@@ -406,6 +406,62 @@ where
     t.adjoint(engine).unwrap().materialize(engine).unwrap()
 }
 
+/// `X³` of a diagonal factor `X` (`D` of `eigh`, `S` of the SVD), whose
+/// trace is `Σ_c dim(c) Σ x³`: a cotangent reaches `X` alone.
+pub(super) fn cube<R, D, S>(cx: &mut impl ExecContext, x: &TensorMap<R, D, S>) -> TensorMap<R, D, S>
+where
+    R: TensorRule<D>,
+    D: TensorScalar,
+    S: ContractExec<R, D>,
+{
+    x.compose(&mut *cx, x)
+        .unwrap()
+        .compose(&mut *cx, x)
+        .unwrap()
+}
+
+/// `B X² Bᴴ` of a basis `B` and a diagonal factor `X` (`V D² V†`, `U S²
+/// Uᴴ = A Aᴴ`): gauge-invariant, with derivatives on both factors.
+pub(super) fn sandwich_square<R, D, S>(
+    cx: &mut impl ExecContext,
+    basis: &TensorMap<R, D, S>,
+    x: &TensorMap<R, D, S>,
+) -> TensorMap<R, D, S>
+where
+    R: TensorRule<D>,
+    D: TensorScalar,
+    S: ContractExec<R, D> + TransformExec<R, D>,
+{
+    let adjoint = basis.adjoint(&mut *cx).unwrap();
+    basis
+        .compose(&mut *cx, x)
+        .unwrap()
+        .compose(&mut *cx, x)
+        .unwrap()
+        .compose(&mut *cx, &adjoint)
+        .unwrap()
+}
+
+/// `X Xᴴ`, or `Xᴴ X` when `adjoint_first`: the projector onto an
+/// isometry's range (domain), or a factor's Gram matrix.
+pub(super) fn gram<R, D, S>(
+    cx: &mut impl ExecContext,
+    x: &TensorMap<R, D, S>,
+    adjoint_first: bool,
+) -> TensorMap<R, D, S>
+where
+    R: TensorRule<D>,
+    D: TensorScalar,
+    S: ContractExec<R, D> + TransformExec<R, D>,
+{
+    let adjoint = x.adjoint(&mut *cx).unwrap();
+    if adjoint_first {
+        adjoint.compose(&mut *cx, x).unwrap()
+    } else {
+        x.compose(&mut *cx, &adjoint).unwrap()
+    }
+}
+
 pub(super) fn hermitian<R, D>(engine: &mut CpuEngine, x: &TensorMap<R, D>) -> TensorMap<R, D>
 where
     R: TensorRule<D>,

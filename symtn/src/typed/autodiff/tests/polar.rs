@@ -34,26 +34,6 @@ where
     f[0].compose(&mut *cx, &f[1]).unwrap()
 }
 
-/// `W Wᴴ` (`Wᴴᴴ Wᴴ` for right polar): the projector onto `W`'s range,
-/// the identity on a square block.
-fn projector<R, D, S, const RIGHT: bool>(
-    cx: &mut impl ExecContext,
-    f: &[TensorMap<R, D, S>; 2],
-) -> TensorMap<R, D, S>
-where
-    R: TensorRule<D>,
-    D: TensorScalar,
-    S: ContractExec<R, D> + TransformExec<R, D>,
-{
-    let w = isometry::<_, RIGHT>(f);
-    let adjoint = w.adjoint(&mut *cx).unwrap();
-    if RIGHT {
-        adjoint.compose(&mut *cx, w).unwrap()
-    } else {
-        w.compose(&mut *cx, &adjoint).unwrap()
-    }
-}
-
 /// `Re inner(C, W)`, `Re inner(C, P)` and `Re inner(C, W Wᴴ)` against
 /// central differences, by `grad` and by `jvp`, with no caution.
 fn check_first<R, D, const RIGHT: bool>(engine: &mut CpuEngine, f: &Fixture<R, D, RIGHT>)
@@ -72,11 +52,11 @@ where
         c_on(p).inner(e, p).unwrap().widen_complex()
     };
     let projected: TrackedLoss<'_, R, D, PolarOp<RIGHT>> = &|s, f| {
-        let y = projector::<_, _, _, RIGHT>(s, f);
+        let y = gram(s, isometry::<_, RIGHT>(f), RIGHT);
         against_c(s, &y)
     };
     let projected_loss: Loss<'_, R, D, PolarOp<RIGHT>> = &|e, f| {
-        let y = projector::<_, _, _, RIGHT>(e, f);
+        let y = gram(e, isometry::<_, RIGHT>(f), RIGHT);
         c_on(&y).inner(e, &y).unwrap().widen_complex()
     };
     for (tracked, loss) in [(w, w_loss), (p, p_loss), (projected, projected_loss)] {

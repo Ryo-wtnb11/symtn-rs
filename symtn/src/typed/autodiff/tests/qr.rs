@@ -180,7 +180,7 @@ fn rank_deficient_qr_lq() {
 
 /// The Gram matrix of the triangular factor, `RᴴR = AᴴA` (`L Lᴴ = A Aᴴ`
 /// for LQ): a function of `A` alone, read from that factor.
-fn gram<R, D, S, const LQ: bool>(
+fn triangular_gram<R, D, S, const LQ: bool>(
     cx: &mut impl ExecContext,
     [left, right]: &[TensorMap<R, D, S>; 2],
 ) -> TensorMap<R, D, S>
@@ -190,14 +190,9 @@ where
     S: ContractExec<R, D> + TransformExec<R, D>,
 {
     if LQ {
-        let adjoint = left.adjoint(&mut *cx).unwrap();
-        left.compose(&mut *cx, &adjoint).unwrap()
+        gram(cx, left, false)
     } else {
-        right
-            .adjoint(&mut *cx)
-            .unwrap()
-            .compose(&mut *cx, right)
-            .unwrap()
+        gram(cx, right, true)
     }
 }
 
@@ -213,14 +208,9 @@ where
     S: ContractExec<R, D> + TransformExec<R, D>,
 {
     if LQ {
-        right
-            .adjoint(&mut *cx)
-            .unwrap()
-            .compose(&mut *cx, right)
-            .unwrap()
+        gram(cx, right, true)
     } else {
-        let adjoint = left.adjoint(&mut *cx).unwrap();
-        left.compose(&mut *cx, &adjoint).unwrap()
+        gram(cx, left, false)
     }
 }
 
@@ -260,11 +250,11 @@ where
         engine,
         STRICT,
         &|s, f| {
-            let y = gram::<_, _, _, LQ>(s, f);
+            let y = triangular_gram::<_, _, _, LQ>(s, f);
             against_c(s, &y)
         },
         &|e, f| {
-            let y = gram::<_, _, _, LQ>(e, f);
+            let y = triangular_gram::<_, _, _, LQ>(e, f);
             c_on(&y).inner(e, &y).unwrap().widen_complex()
         },
     );
@@ -308,7 +298,7 @@ where
     let delta_square = delta_adjoint.compose(engine, &delta).unwrap();
     let want = 2.0 * trace(engine, &g_prime, &g_prime) + 4.0 * trace(engine, &g, &delta_square);
     let quartic: TrackedLoss<'_, R, D, QrOp<LQ>> = &|s, f| {
-        let g = gram::<_, _, _, LQ>(s, f);
+        let g = triangular_gram::<_, _, _, LQ>(s, f);
         g.compose(s, &g).unwrap().tr(s).unwrap()
     };
     fixture.check_second(engine, STRICT, quartic, want, Reverse::Full);

@@ -12,7 +12,7 @@ use super::*;
 type Fixture<R, D> = FactorFixture<R, D, SvdOp>;
 
 /// `U S² Vᴴ`: gauge-invariant, with cotangents on every factor.
-fn rebuilt_square<R, D, S>(
+fn rebuilt_with_squares<R, D, S>(
     cx: &mut impl ExecContext,
     f: &Svd<TensorMap<R, D, S>>,
 ) -> TensorMap<R, D, S>
@@ -39,19 +39,6 @@ where
     f.u.compose(&mut *cx, &f.s)
         .unwrap()
         .compose(&mut *cx, &f.vh)
-        .unwrap()
-}
-
-/// `S³`, whose trace is `Σ_c dim(c) Σ σ³`.
-fn cube<R, D, S>(cx: &mut impl ExecContext, f: &Svd<TensorMap<R, D, S>>) -> TensorMap<R, D, S>
-where
-    R: TensorRule<D>,
-    D: TensorScalar,
-    S: ContractExec<R, D>,
-{
-    f.s.compose(&mut *cx, &f.s)
-        .unwrap()
-        .compose(&mut *cx, &f.s)
         .unwrap()
 }
 
@@ -107,20 +94,23 @@ where
     R: TensorRule<D> + Send + Sync,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    fixture.check_loss(engine, tol, &|s, f| cube(s, f).tr(s).unwrap(), &|e, f| {
-        cube(e, f).tr(e).unwrap().widen_complex()
-    });
+    fixture.check_loss(
+        engine,
+        tol,
+        &|s, f| cube(s, &f.s).tr(s).unwrap(),
+        &|e, f| cube(e, &f.s).tr(e).unwrap().widen_complex(),
+    );
     fixture.check_projector(engine, tol, 1);
     fixture.check_loss(
         engine,
         tol,
         &|s, f| {
             let c = s.constant(&fixture.c).unwrap();
-            let y = rebuilt_square(s, f);
+            let y = rebuilt_with_squares(s, f);
             c.inner(s, &y).unwrap()
         },
         &|e, f| {
-            let y = rebuilt_square(e, f);
+            let y = rebuilt_with_squares(e, f);
             fixture.c.inner(e, &y).unwrap().widen_complex()
         },
     );
@@ -136,25 +126,6 @@ where
             c_on(&y).inner(e, &y).unwrap().widen_complex()
         },
     );
-}
-
-/// `U S² Uᴴ = A Aᴴ`: gauge-invariant, with tangents on `U` and `S`.
-fn left_square<R, D, S>(
-    cx: &mut impl ExecContext,
-    f: &Svd<TensorMap<R, D, S>>,
-) -> TensorMap<R, D, S>
-where
-    R: TensorRule<D>,
-    D: TensorScalar,
-    S: ContractExec<R, D> + TransformExec<R, D>,
-{
-    let u_adjoint = f.u.adjoint(&mut *cx).unwrap();
-    f.u.compose(&mut *cx, &f.s)
-        .unwrap()
-        .compose(&mut *cx, &f.s)
-        .unwrap()
-        .compose(&mut *cx, &u_adjoint)
-        .unwrap()
 }
 
 /// `V₀ V₀ᴴ` for the first row of `Vᴴ` in every sector: invariant under its
@@ -188,9 +159,12 @@ pub(super) fn check_forward<R, D>(
     R: TensorRule<D> + Send + Sync,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    fixture.check_jvp(engine, tol, &|s, f| cube(s, f).tr(s).unwrap(), &|e, f| {
-        cube(e, f).tr(e).unwrap().widen_complex()
-    });
+    fixture.check_jvp(
+        engine,
+        tol,
+        &|s, f| cube(s, &f.s).tr(s).unwrap(),
+        &|e, f| cube(e, &f.s).tr(e).unwrap().widen_complex(),
+    );
     fixture.check_jvp(
         engine,
         tol,
@@ -209,11 +183,11 @@ pub(super) fn check_forward<R, D>(
         tol,
         &|s, f| {
             let c = s.constant(&fixture.c).unwrap();
-            let y = rebuilt_square(s, f);
+            let y = rebuilt_with_squares(s, f);
             c.inner(s, &y).unwrap()
         },
         &|e, f| {
-            let y = rebuilt_square(e, f);
+            let y = rebuilt_with_squares(e, f);
             fixture.c.inner(e, &y).unwrap().widen_complex()
         },
     );
@@ -222,11 +196,11 @@ pub(super) fn check_forward<R, D>(
         tol,
         &|s, f| {
             let p = s.constant(&fixture.p).unwrap();
-            let y = left_square(s, f);
+            let y = sandwich_square(s, &f.u, &f.s);
             p.inner(s, &y).unwrap()
         },
         &|e, f| {
-            let y = left_square(e, f);
+            let y = sandwich_square(e, &f.u, &f.s);
             fixture.p.inner(e, &y).unwrap().widen_complex()
         },
     );
@@ -304,7 +278,7 @@ where
     let want = 2.0 * fixture.p.inner(engine, &outer).unwrap().widen_complex().re;
     let left: TrackedLoss<'_, R, D, SvdOp> = &|s, f| {
         let p = s.constant(&fixture.p).unwrap();
-        let y = left_square(s, f);
+        let y = sandwich_square(s, &f.u, &f.s);
         p.inner(s, &y).unwrap()
     };
     fixture.check_second(engine, STRICT, left, want, Reverse::Full);
