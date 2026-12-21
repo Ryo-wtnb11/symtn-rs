@@ -570,22 +570,20 @@ pub(super) fn judge(
 /// One stage of per-sector products in one batched GEMM: per job,
 /// `ops[0](lhs block) · ops[1](rhs block)` overwrites its block of `dst`,
 /// every block a dense column-major one of the flat buffers at its job's
-/// offset. A job with an empty extent is dropped and its block left as it
-/// is (zero, for the callers' zeroed buffers); with none left no dense
-/// call is made.
+/// offset. Callers leave out jobs with an empty extent (their blocks stay
+/// as the callers' buffers hold them); with no job no dense call is made.
 pub(super) fn products<D: TensorScalar + DenseBlockScalar>(
     engine: &mut dyn tenferro_tensor::Engine,
     executor: &mut (dyn symtn_dense::DenseExecutor + Send),
     (lhs, rhs): (&[D], &[D]),
     ops: [symtn_dense::MatrixOp; 2],
-    mut jobs: Vec<symtn_dense::DenseGemmBatchJob>,
+    jobs: &[symtn_dense::DenseGemmBatchJob],
     dst: &mut [D],
 ) -> Result<(), symtn_dense::DenseError> {
-    jobs.retain(|job| job.rows != 0 && job.contracted != 0 && job.cols != 0);
     if jobs.is_empty() {
         return Ok(());
     }
-    let runs = symtn_dense::strided_batch_runs(&jobs);
+    let runs = symtn_dense::strided_batch_runs(jobs);
     let (lhs_len, rhs_len, dst_len) = ([lhs.len()], [rhs.len()], [dst.len()]);
     let lhs = D::dense_read(DenseView::new(lhs, &lhs_len, &[1], 0)?);
     let rhs = D::dense_read(DenseView::new(rhs, &rhs_len, &[1], 0)?);
@@ -599,7 +597,7 @@ pub(super) fn products<D: TensorScalar + DenseBlockScalar>(
         dst,
         lhs,
         rhs,
-        &jobs,
+        jobs,
         &runs,
         ops,
         one.dense_scalar(),

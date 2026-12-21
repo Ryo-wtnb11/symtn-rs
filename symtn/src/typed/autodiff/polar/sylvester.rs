@@ -365,11 +365,20 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
                     }
                 })
                 .collect();
-            let jobs = |vh_left| blocks.iter().map(|block| job(block, vh_left)).collect();
+            // Empty blocks have no product: their output stays zero.
+            let jobs = |vh_left| -> Vec<_> {
+                blocks
+                    .iter()
+                    .filter(|block| block.rows != 0 && block.cols != 0)
+                    .map(|block| job(block, vh_left))
+                    .collect()
+            };
+            let x_left = jobs(false);
+            let vh_left = if square { jobs(true) } else { Vec::new() };
             let mut residuals = vec![0.0_f64; blocks.len()];
             if !square {
                 let kernel = op.solve == Solve::Kernel;
-                gemm!((x, Identity), (vh, Adjoint), jobs(false), &mut first);
+                gemm!((x, Identity), (vh, Adjoint), &x_left, &mut first);
                 for (block, residual) in blocks.iter().zip(&mut residuals) {
                     let (rows, n) = (block.rows, block.cols);
                     read_spectrum(s, block.p, n, &mut sigma);
@@ -392,10 +401,10 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
                         column.iter_mut().for_each(|value| *value = zero);
                     }
                 }
-                gemm!((&first, Identity), (vh, Identity), jobs(false), &mut out);
+                gemm!((&first, Identity), (vh, Identity), &x_left, &mut out);
             } else {
-                gemm!((vh, Identity), (x, Identity), jobs(true), &mut first);
-                gemm!((&first, Identity), (vh, Adjoint), jobs(false), &mut second);
+                gemm!((vh, Identity), (x, Identity), &vh_left, &mut first);
+                gemm!((&first, Identity), (vh, Adjoint), &x_left, &mut second);
                 for (block, residual) in blocks.iter().zip(&mut residuals) {
                     let n = block.cols;
                     read_spectrum(s, block.p, n, &mut sigma);
@@ -428,8 +437,8 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
                         }
                     }
                 }
-                gemm!((vh, Adjoint), (&first, Identity), jobs(true), &mut second);
-                gemm!((&second, Identity), (vh, Identity), jobs(false), &mut out);
+                gemm!((vh, Adjoint), (&first, Identity), &vh_left, &mut second);
+                gemm!((&second, Identity), (vh, Identity), &x_left, &mut out);
             }
             if let Some(log) = &log {
                 for (block, &residual) in blocks.iter().zip(&residuals) {

@@ -346,17 +346,11 @@ struct Wide {
 /// always gather: at full rank that copies `R₁₂` for nothing.
 fn wide_products<D: TensorScalar + DenseBlockScalar>(
     engine: &mut dyn tenferro_tensor::Engine,
-    runtime: &Runtime,
+    executor: &mut (dyn symtn_dense::DenseExecutor + Send),
     (lhs, r): (&[D], &[D]),
     wide: &[Wide],
     adjoint: bool,
 ) -> Result<Vec<D>, symtn_dense::DenseError> {
-    let zero = <D as FactorScalar>::from_complex64(Complex64::ZERO);
-    let cols = |item: &Wide| if adjoint { item.p } else { item.rest };
-    let mut out = vec![zero; wide.iter().map(|item| item.rows * cols(item)).sum()];
-    if wide.is_empty() {
-        return Ok(out);
-    }
     let gathered: Option<Vec<D>> = wide.iter().any(|item| item.p < item.r.rows).then(|| {
         wide.iter()
             .flat_map(|item| {
@@ -366,8 +360,8 @@ fn wide_products<D: TensorScalar + DenseBlockScalar>(
             .copied()
             .collect()
     });
-    let (mut start, mut gathered_at) = (0, 0);
-    let jobs = wide
+    let (mut len, mut gathered_at) = (0, 0);
+    let jobs: Vec<_> = wide
         .iter()
         .map(|item| {
             let (contracted, cols) = if adjoint {
@@ -380,14 +374,14 @@ fn wide_products<D: TensorScalar + DenseBlockScalar>(
                 None => item.r.at(0, item.p),
             };
             let job = symtn_dense::DenseGemmBatchJob {
-                dst_offset: start,
+                dst_offset: len,
                 lhs_offset: item.lhs,
                 rhs_offset,
                 rows: item.rows,
                 contracted,
                 cols,
             };
-            start += item.rows * cols;
+            len += item.rows * cols;
             gathered_at += item.p * item.rest;
             job
         })
@@ -400,9 +394,9 @@ fn wide_products<D: TensorScalar + DenseBlockScalar>(
             MatrixOp::Identity
         },
     ];
+    let mut out = vec![<D as FactorScalar>::from_complex64(Complex64::ZERO); len];
     let r = gathered.as_deref().unwrap_or(r);
-    super::super::factorize::RuntimeDense(runtime)
-        .run(|executor| products(engine, executor, (lhs, r), ops, jobs, &mut out))?;
+    products(engine, executor, (lhs, r), ops, &jobs, &mut out)?;
     Ok(out)
 }
 
@@ -429,10 +423,11 @@ fn wide_of(
 
 /// The executor of [`TriangularSolveOp`]: one batch of products with `R₁₂`,
 /// one per sector with columns past its rank ([`wide_products`]),
-/// subtracted from the right-hand side (adjoint) or from `X₂` (plain), and one batch of
-/// triangular solves with `R₁₁`. The adjoint solve gathers its right-hand
-/// side `B₁` per sector into its own buffer: the solve seam reads `b` and
-/// writes `x` through distinct slices, and `Y` starts as `X`.
+/// subtracted from the right-hand side (adjoint) or from `X₂` (plain), and
+/// one batch of triangular solves with `R₁₁`, on one dense lease. The
+/// adjoint solve gathers its right-hand side `B₁` per sector into its own
+/// buffer: the solve seam reads `b` and writes `x` through distinct slices,
+/// and `Y` starts as `X`.
 pub(super) fn execute_triangular_solve(
     op: &TriangularSolveOp,
     engine: &mut dyn tenferro_tensor::Engine,
@@ -448,157 +443,156 @@ pub(super) fn execute_triangular_solve(
         ));
     }
     let log = checked_log(TRIANGULAR_SOLVE_FAMILY, op.check)?;
-    with_dtype!(inputs[0].dtype(), TRIANGULAR_SOLVE_FAMILY, |D| {
-        let (x, r) = (inputs[0].as_slice::<D>()?, inputs[1].as_slice::<D>()?);
-        let c = inputs.get(2).map(|c| c.as_slice::<D>()).transpose()?;
-        let zero = <D as FactorScalar>::from_complex64(Complex64::ZERO);
-        // `Y` starts as `X`: past the rank the adjoint solve's `Y₂ = B₂ =
-        // X₂`, and the plain solve's `Y₂ = X₂ − Y₁ R₁₂` is formed in place.
-        // The first `p` columns are solved over: from `X₁` (plain) or from
-        // `B₁ = X₁ + C₁ − X₂ R₁₂ᴴ` (adjoint), gathered per sector into
-        // `first`.
-        let mut out = x.to_vec();
-        let mut ranks = Vec::with_capacity(op.sectors.len());
-        let mut first = Vec::new();
-        let dense = || super::super::factorize::RuntimeDense(&op.runtime);
-        for &(coupled, [narrow, wide, r_block]) in op.sectors.iter() {
-            let p = r_block.rank(r, op.tol.rank_atol);
-            ranks.push(p);
-            if !op.adjoint {
-                continue;
-            }
-            let columns = wide.start..wide.start + wide.rows * p;
-            first.extend_from_slice(&x[columns]);
-            let Some(c) = c else {
-                continue;
-            };
-            let start = first.len() - wide.rows * p;
-            for j in 0..p {
-                for i in 0..wide.rows {
-                    let at = start + i + j * wide.rows;
-                    first[at] += c[narrow.at(i, j)];
+    super::super::factorize::RuntimeDense(&op.runtime).run(|executor| {
+        with_dtype!(inputs[0].dtype(), TRIANGULAR_SOLVE_FAMILY, |D| {
+            let (x, r) = (inputs[0].as_slice::<D>()?, inputs[1].as_slice::<D>()?);
+            let c = inputs.get(2).map(|c| c.as_slice::<D>()).transpose()?;
+            let zero = <D as FactorScalar>::from_complex64(Complex64::ZERO);
+            // `Y` starts as `X`: past the rank the adjoint solve's `Y₂ = B₂ =
+            // X₂`, and the plain solve's `Y₂ = X₂ − Y₁ R₁₂` is formed in place.
+            // The first `p` columns are solved over: from `X₁` (plain) or from
+            // `B₁ = X₁ + C₁ − X₂ R₁₂ᴴ` (adjoint), gathered per sector into
+            // `first`.
+            let mut out = x.to_vec();
+            let mut ranks = Vec::with_capacity(op.sectors.len());
+            let mut first = Vec::new();
+            for &(coupled, [narrow, wide, r_block]) in op.sectors.iter() {
+                let p = r_block.rank(r, op.tol.rank_atol);
+                ranks.push(p);
+                if !op.adjoint {
+                    continue;
                 }
-            }
-            if let Some(log) = &log {
-                let mut finding = Finding::new();
-                for j in p..narrow.cols {
-                    for i in 0..narrow.rows {
-                        let value = c[narrow.at(i, j)].widen_complex().norm();
-                        finding.gauge_residual = finding.gauge_residual.max(value);
+                let columns = wide.start..wide.start + wide.rows * p;
+                first.extend_from_slice(&x[columns]);
+                let Some(c) = c else {
+                    continue;
+                };
+                let start = first.len() - wide.rows * p;
+                for j in 0..p {
+                    for i in 0..wide.rows {
+                        let at = start + i + j * wide.rows;
+                        first[at] += c[narrow.at(i, j)];
                     }
                 }
-                judge(
-                    TRIANGULAR_SOLVE_FAMILY,
-                    log,
-                    op.check,
-                    &finding,
-                    op.operation,
-                    coupled,
-                    op.tol,
-                )?;
+                if let Some(log) = &log {
+                    let mut finding = Finding::new();
+                    for j in p..narrow.cols {
+                        for i in 0..narrow.rows {
+                            let value = c[narrow.at(i, j)].widen_complex().norm();
+                            finding.gauge_residual = finding.gauge_residual.max(value);
+                        }
+                    }
+                    judge(
+                        TRIANGULAR_SOLVE_FAMILY,
+                        log,
+                        op.check,
+                        &finding,
+                        op.operation,
+                        coupled,
+                        op.tol,
+                    )?;
+                }
             }
-        }
-        // Each sector's offset in `first`.
-        let offsets: Vec<usize> = op
-            .sectors
-            .iter()
-            .zip(&ranks)
-            .scan(0, |offset, (&(_, [_, wide, _]), &p)| {
-                let at = *offset;
-                *offset += wide.rows * p;
-                Some(at)
-            })
-            .collect();
-        if op.adjoint {
-            // `B₁ −= X₂ R₁₂ᴴ`.
-            let wide = wide_of(&op.sectors, &ranks, |wide, p| wide.at(0, p));
-            let products = wide_products(engine, &op.runtime, (x, r), &wide, true)
-                .map_err(|error| fail(&error))?;
-            let mut products = products.into_iter();
-            for (&(_, [_, block, _]), (&p, &offset)) in
-                op.sectors.iter().zip(ranks.iter().zip(&offsets))
+            // Each sector's offset in `first`.
+            let offsets: Vec<usize> = op
+                .sectors
+                .iter()
+                .zip(&ranks)
+                .scan(0, |offset, (&(_, [_, wide, _]), &p)| {
+                    let at = *offset;
+                    *offset += wide.rows * p;
+                    Some(at)
+                })
+                .collect();
+            if op.adjoint {
+                // `B₁ −= X₂ R₁₂ᴴ`.
+                let wide = wide_of(&op.sectors, &ranks, |wide, p| wide.at(0, p));
+                let products = wide_products(engine, &mut *executor, (x, r), &wide, true)
+                    .map_err(|error| fail(&error))?;
+                let mut products = products.into_iter();
+                for (&(_, [_, block, _]), (&p, &offset)) in
+                    op.sectors.iter().zip(ranks.iter().zip(&offsets))
+                {
+                    if p > 0 && block.rows > 0 && block.cols > p {
+                        for slot in &mut first[offset..offset + block.rows * p] {
+                            *slot -= products.next().unwrap_or(zero);
+                        }
+                    }
+                }
+            }
+            let systems: Vec<System> = op
+                .sectors
+                .iter()
+                .zip(ranks.iter().zip(&offsets))
+                .filter(|((_, [_, wide, _]), (p, _))| **p > 0 && wide.rows > 0)
+                .map(|(&(_, [_, wide, r_block]), (&p, &offset))| System {
+                    r: r_block.start,
+                    rhs: if op.adjoint { offset } else { wide.start },
+                    block: wide.start,
+                    square: [p, p],
+                    square_strides: [1, r_block.rows],
+                    shape: [wide.rows, p],
+                    strides: [1, wide.rows],
+                })
+                .collect();
             {
-                if p > 0 && block.rows > 0 && block.cols > p {
-                    for slot in &mut first[offset..offset + block.rows * p] {
+                let source: &[D] = if op.adjoint { &first } else { x };
+                let mut ordered: Vec<&System> = systems.iter().collect();
+                ordered.sort_by_key(|system| system.block);
+                let (mut a, mut rhs, mut dst) = (Vec::new(), Vec::new(), Vec::new());
+                let (mut rest, mut consumed) = (&mut out[..], 0);
+                for system in ordered {
+                    let len = system.shape[0] * system.shape[1];
+                    let (_, tail) = std::mem::take(&mut rest).split_at_mut(system.block - consumed);
+                    let (block, tail) = tail.split_at_mut(len);
+                    (rest, consumed) = (tail, system.block + len);
+                    // Each view over its block alone, not the whole payload.
+                    let p = system.square[0];
+                    let square = &r[system.r..system.r + (p - 1) * system.square_strides[1] + p];
+                    a.push(D::dense_read(
+                        DenseView::new(square, &system.square, &system.square_strides, 0)
+                            .map_err(|error| fail(&error))?,
+                    ));
+                    rhs.push(D::dense_read(
+                        DenseView::new(
+                            &source[system.rhs..system.rhs + len],
+                            &system.shape,
+                            &system.strides,
+                            0,
+                        )
+                        .map_err(|error| fail(&error))?,
+                    ));
+                    dst.push(D::dense_write(
+                        DenseViewMut::new(block, &system.shape, &system.strides, 0)
+                            .map_err(|error| fail(&error))?,
+                    ));
+                }
+                if !a.is_empty() {
+                    let solve = if op.adjoint {
+                        MatrixOp::Adjoint
+                    } else {
+                        MatrixOp::Identity
+                    };
+                    executor
+                        .triangular_solve_batch_into(engine, solve, &a, &rhs, &mut dst)
+                        .map_err(|error| fail(&error))?;
+                }
+            }
+            if !op.adjoint {
+                // `Y₂ = X₂ − Y₁ R₁₂`, `out` holding `X₂` there.
+                let wide = wide_of(&op.sectors, &ranks, |wide, _| wide.start);
+                let products = wide_products(engine, &mut *executor, (&out, r), &wide, false)
+                    .map_err(|error| fail(&error))?;
+                let mut products = products.into_iter();
+                for item in &wide {
+                    let start = item.lhs + item.rows * item.p;
+                    for slot in &mut out[start..start + item.rows * item.rest] {
                         *slot -= products.next().unwrap_or(zero);
                     }
                 }
             }
-        }
-        let systems: Vec<System> = op
-            .sectors
-            .iter()
-            .zip(ranks.iter().zip(&offsets))
-            .filter(|((_, [_, wide, _]), (p, _))| **p > 0 && wide.rows > 0)
-            .map(|(&(_, [_, wide, r_block]), (&p, &offset))| System {
-                r: r_block.start,
-                rhs: if op.adjoint { offset } else { wide.start },
-                block: wide.start,
-                square: [p, p],
-                square_strides: [1, r_block.rows],
-                shape: [wide.rows, p],
-                strides: [1, wide.rows],
-            })
-            .collect();
-        {
-            let source: &[D] = if op.adjoint { &first } else { x };
-            let mut ordered: Vec<&System> = systems.iter().collect();
-            ordered.sort_by_key(|system| system.block);
-            let (mut a, mut rhs, mut dst) = (Vec::new(), Vec::new(), Vec::new());
-            let (mut rest, mut consumed) = (&mut out[..], 0);
-            for system in ordered {
-                let len = system.shape[0] * system.shape[1];
-                let (_, tail) = std::mem::take(&mut rest).split_at_mut(system.block - consumed);
-                let (block, tail) = tail.split_at_mut(len);
-                (rest, consumed) = (tail, system.block + len);
-                // Each view over its block alone, not the whole payload.
-                let p = system.square[0];
-                let square = &r[system.r..system.r + (p - 1) * system.square_strides[1] + p];
-                a.push(D::dense_read(
-                    DenseView::new(square, &system.square, &system.square_strides, 0)
-                        .map_err(|error| fail(&error))?,
-                ));
-                rhs.push(D::dense_read(
-                    DenseView::new(
-                        &source[system.rhs..system.rhs + len],
-                        &system.shape,
-                        &system.strides,
-                        0,
-                    )
-                    .map_err(|error| fail(&error))?,
-                ));
-                dst.push(D::dense_write(
-                    DenseViewMut::new(block, &system.shape, &system.strides, 0)
-                        .map_err(|error| fail(&error))?,
-                ));
-            }
-            if !a.is_empty() {
-                let solve = if op.adjoint {
-                    MatrixOp::Adjoint
-                } else {
-                    MatrixOp::Identity
-                };
-                dense()
-                    .run(|executor| {
-                        executor.triangular_solve_batch_into(engine, solve, &a, &rhs, &mut dst)
-                    })
-                    .map_err(|error| fail(&error))?;
-            }
-        }
-        if !op.adjoint {
-            // `Y₂ = X₂ − Y₁ R₁₂`, `out` holding `X₂` there.
-            let wide = wide_of(&op.sectors, &ranks, |wide, _| wide.start);
-            let products = wide_products(engine, &op.runtime, (&out, r), &wide, false)
-                .map_err(|error| fail(&error))?;
-            let mut products = products.into_iter();
-            for item in &wide {
-                let start = item.lhs + item.rows * item.p;
-                for slot in &mut out[start..start + item.rows * item.rest] {
-                    *slot -= products.next().unwrap_or(zero);
-                }
-            }
-        }
-        payload_output(out)
+            payload_output(out)
+        })
     })
 }
 
