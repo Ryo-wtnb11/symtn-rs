@@ -751,14 +751,8 @@ where
     super::probe::hit(super::probe::Event::ContractSeamCall);
     contract_staged_multiplicity_free::<R, D, S, _, _>(
         engines,
-        (
-            lhs.fusion_source(),
-            transform_source_len(lhs.storage_body()),
-        ),
-        (
-            rhs.fusion_source(),
-            transform_source_len(rhs.storage_body()),
-        ),
+        lhs.contract_side(),
+        rhs.contract_side(),
         request,
         |_| Ok(()),
         |engines, replay, ()| S::contract_owned(engines, EXEC, replay, lhs, rhs),
@@ -818,14 +812,8 @@ where
     let output_axes = spec.output_axes();
     contract_staged_multiplicity_free::<R, D, S, _, _>(
         engines,
-        (
-            lhs.fusion_source(),
-            transform_source_len(lhs.storage_body()),
-        ),
-        (
-            rhs.fusion_source(),
-            transform_source_len(rhs.storage_body()),
-        ),
+        lhs.contract_side(),
+        rhs.contract_side(),
         contract_request(spec, &output_axes, planar),
         move |staged| {
             staged.require_destination(destination.logical_space().space())?;

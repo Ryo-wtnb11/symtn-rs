@@ -9,6 +9,18 @@ impl<R, D, S> TensorMap<R, D, S> {
             TypedTensorRepr::Adjoint(view) => symtn_tensors::FusionSource::Adjoint(&view.adjoint),
         }
     }
+
+    /// A contraction operand as the staging reads it: its
+    /// [`Self::fusion_source`] and its stored element count.
+    pub(super) fn contract_side(&self) -> (symtn_tensors::FusionSource<'_, R>, usize)
+    where
+        S: TensorStorage<D>,
+    {
+        (
+            self.fusion_source(),
+            transform_source_len(self.storage_body()),
+        )
+    }
 }
 
 impl<R, D> TensorMap<R, D>
