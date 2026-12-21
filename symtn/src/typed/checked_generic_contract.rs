@@ -677,12 +677,8 @@ where
 {
     match staged.try_core()? {
         symtn_tensors::CoreRoute::Hit(core) => Ok(core),
-        symtn_tensors::CoreRoute::Miss(miss) => {
-            #[cfg(test)]
-            super::probe::hit(super::probe::Event::ContractLaneLookup);
-            Ok(D::lane(lease.context())?
-                .plan_staged_contract_beyond_core::<R>(engine, staged, miss)?)
-        }
+        symtn_tensors::CoreRoute::Miss(miss) => Ok(D::lane(lease.context())?
+            .plan_staged_contract_beyond_core::<R>(engine, staged, miss)?),
     }
 }
 

@@ -10,9 +10,9 @@ pub(crate) enum Event {
     /// planned one.
     #[cfg(feature = "autodiff")]
     ContractRoutePlanned,
-    /// A multiplicity-free contraction resolved its coefficient lane to plan
-    /// past the core.
-    ContractLaneLookup,
+    /// A multiplicity-free coefficient lane was resolved from an execution
+    /// context.
+    LaneLookup,
     /// A multiplicity-free tree transform entered its seam.
     TreeTransformSeamCall,
     /// A checked tensor product published its destination.
