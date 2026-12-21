@@ -359,6 +359,9 @@ fn wide_products<D: TensorScalar + DenseBlockScalar>(
     let zero = <D as FactorScalar>::from_complex64(Complex64::ZERO);
     let cols = |item: &Wide| if adjoint { item.p } else { item.rest };
     let mut products = vec![zero; wide.iter().map(|item| item.rows * cols(item)).sum()];
+    if wide.is_empty() {
+        return Ok(products);
+    }
     let configs = product_configs();
     super::super::factorize::RuntimeDense(runtime).run(|executor| {
         let mut start = 0;
