@@ -20,7 +20,9 @@ use symtn_matrixalgebra::seam::ExecutorLease;
 use symtn_operations::DenseBlockScalar;
 
 use super::contract::ContractOp;
-use super::factor::{checked_log, hash_tol, judge, regions, ByCoupled, Finding};
+use super::factor::{
+    checked_log, hash_tol, judge, product, product_configs, regions, ByCoupled, Finding,
+};
 use super::spectral::Check;
 use super::*;
 
@@ -365,43 +367,35 @@ fn wide_products<D: TensorScalar + DenseBlockScalar>(
     let zero = <D as FactorScalar>::from_complex64(Complex64::ZERO);
     let cols = |item: &Wide| if adjoint { item.p } else { item.rest };
     let mut products = vec![zero; wide.iter().map(|item| item.rows * cols(item)).sum()];
-    let config = if adjoint {
-        symtn_dense::DenseDotConfig::new(vec![1], vec![1], Vec::new(), Vec::new())
-            .with_conjugation(false, true)
-    } else {
-        symtn_dense::DenseDotConfig::matmul()
-    };
-    let mut start = 0;
-    for item in wide {
-        let (contracted, out_cols) = if adjoint {
-            (item.rest, item.p)
-        } else {
-            (item.p, item.rest)
-        };
-        let (lhs_shape, lhs_strides) = ([item.rows, contracted], [1, item.rows]);
-        let (r_shape, r_strides) = ([item.p, item.rest], [1, item.r.rows]);
-        let (dst_shape, dst_strides) = ([item.rows, out_cols], [1, item.rows]);
-        let r_start = item.r.at(0, item.p);
-        let r_end = item.r.at(item.p - 1, item.p + item.rest - 1) + 1;
-        let lhs = D::dense_read(DenseView::new(
-            &lhs[item.lhs..item.lhs + item.rows * contracted],
-            &lhs_shape,
-            &lhs_strides,
-            0,
-        )?);
-        let rhs = D::dense_read(DenseView::new(&r[r_start..r_end], &r_shape, &r_strides, 0)?);
-        let len = item.rows * out_cols;
-        let dst = D::dense_write(DenseViewMut::new(
-            &mut products[start..start + len],
-            &dst_shape,
-            &dst_strides,
-            0,
-        )?);
-        super::super::factorize::RuntimeDense(runtime)
-            .run(|executor| executor.dot_general_into(engine, dst, lhs, rhs, &config))?;
-        start += len;
-    }
-    Ok(products)
+    let configs = product_configs();
+    super::super::factorize::RuntimeDense(runtime).run(|executor| {
+        let mut start = 0;
+        for item in wide {
+            let contracted = if adjoint { item.rest } else { item.p };
+            let len = item.rows * cols(item);
+            let r_start = item.r.at(0, item.p);
+            let r_end = item.r.at(item.p - 1, item.p + item.rest - 1) + 1;
+            product(
+                engine,
+                &mut *executor,
+                &configs,
+                (
+                    &lhs[item.lhs..item.lhs + item.rows * contracted],
+                    [item.rows, contracted],
+                    false,
+                ),
+                (
+                    &r[r_start..r_end],
+                    [item.p, item.rest],
+                    item.r.rows,
+                    adjoint,
+                ),
+                &mut products[start..start + len],
+            )?;
+            start += len;
+        }
+        Ok(products)
+    })
 }
 
 /// The sectors with a product with `R₁₂` (positive rank, rows, and columns

@@ -6,6 +6,8 @@
 //! differentiate again.
 
 use num_complex::Complex64;
+use symtn_dense::{DenseView, DenseViewMut};
+use symtn_operations::DenseBlockScalar;
 
 use super::spectral::Check;
 use super::*;
@@ -564,6 +566,51 @@ pub(super) fn judge(
         }
         Check::None => Ok(()),
     }
+}
+
+/// The four flag combinations of [`product`], by `2 a_adjoint + b_adjoint`.
+pub(super) fn product_configs() -> [symtn_dense::DenseDotConfig; 4] {
+    [(false, false), (false, true), (true, false), (true, true)].map(|(a, b)| {
+        symtn_dense::DenseDotConfig::new(
+            vec![usize::from(!a)],
+            vec![usize::from(b)],
+            Vec::new(),
+            Vec::new(),
+        )
+        .with_conjugation(a, b)
+    })
+}
+
+/// `op(a) · op(b)` into `dst` for column-major blocks `a` (`[rows, cols]`)
+/// and `b` (`[rows, cols]` with leading dimension `ld`, so a sub-block of a
+/// larger one), `op` the adjoint where flagged, one `dot_general` with every
+/// operand view over its own block; `dst` (zero on entry) is left as it is
+/// when the product is empty.
+pub(super) fn product<D: TensorScalar + DenseBlockScalar>(
+    engine: &mut dyn tenferro_tensor::Engine,
+    executor: &mut (dyn symtn_dense::DenseExecutor + Send),
+    configs: &[symtn_dense::DenseDotConfig; 4],
+    (a, [a_rows, a_cols], a_adjoint): (&[D], [usize; 2], bool),
+    (b, [b_rows, b_cols], b_ld, b_adjoint): (&[D], [usize; 2], usize, bool),
+    dst: &mut [D],
+) -> Result<(), symtn_dense::DenseError> {
+    let (rows, inner) = if a_adjoint {
+        (a_cols, a_rows)
+    } else {
+        (a_rows, a_cols)
+    };
+    let cols = if b_adjoint { b_rows } else { b_cols };
+    if rows == 0 || cols == 0 || inner == 0 {
+        return Ok(());
+    }
+    let config = &configs[2 * usize::from(a_adjoint) + usize::from(b_adjoint)];
+    let (a_shape, a_strides) = ([a_rows, a_cols], [1, a_rows]);
+    let (b_shape, b_strides) = ([b_rows, b_cols], [1, b_ld]);
+    let (dst_shape, dst_strides) = ([rows, cols], [1, rows]);
+    let lhs = D::dense_read(DenseView::new(a, &a_shape, &a_strides, 0)?);
+    let rhs = D::dense_read(DenseView::new(b, &b_shape, &b_strides, 0)?);
+    let dst = D::dense_write(DenseViewMut::new(dst, &dst_shape, &dst_strides, 0)?);
+    executor.dot_general_into(engine, dst, lhs, rhs, config)
 }
 
 /// `(x_ij − conj(x_ji))/2`, the anti-Hermitian part of the column-major

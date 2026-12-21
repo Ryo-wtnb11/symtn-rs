@@ -37,12 +37,12 @@
 //! blockwise in the metric `Re tr(A† B)`.
 
 use num_complex::Complex64;
-use symtn_dense::{DenseView, DenseViewMut};
 use symtn_matrixalgebra::seam::ExecutorLease;
-use symtn_operations::DenseBlockScalar;
 
 use super::super::contract::ContractOp;
-use super::super::factor::{checked_log, hash_tol, judge, regions, ByCoupled, Finding};
+use super::super::factor::{
+    checked_log, hash_tol, judge, product, product_configs, regions, ByCoupled, Finding,
+};
 use super::super::spectral::Check;
 use super::super::triangular::combine;
 use super::super::*;
@@ -297,50 +297,6 @@ impl SymtnOp for SylvesterOp {
 
 extension_op!(SylvesterOp);
 
-/// The four flag combinations of [`product`], by `2 a_adjoint + b_adjoint`.
-fn product_configs() -> [symtn_dense::DenseDotConfig; 4] {
-    [(false, false), (false, true), (true, false), (true, true)].map(|(a, b)| {
-        symtn_dense::DenseDotConfig::new(
-            vec![usize::from(!a)],
-            vec![usize::from(b)],
-            Vec::new(),
-            Vec::new(),
-        )
-        .with_conjugation(a, b)
-    })
-}
-
-/// `op(a) · op(b)` into `dst` for column-major blocks `a` (`[rows, cols]`)
-/// and `b`, `op` the adjoint where flagged, one `dot_general` with every
-/// operand view over its own block; `dst` (zero on entry) is left as it is
-/// when the product is empty.
-fn product<D: TensorScalar + DenseBlockScalar>(
-    engine: &mut dyn tenferro_tensor::Engine,
-    executor: &mut (dyn symtn_dense::DenseExecutor + Send),
-    configs: &[symtn_dense::DenseDotConfig; 4],
-    (a, [a_rows, a_cols], a_adjoint): (&[D], [usize; 2], bool),
-    (b, [b_rows, b_cols], b_adjoint): (&[D], [usize; 2], bool),
-    dst: &mut [D],
-) -> Result<(), symtn_dense::DenseError> {
-    let (rows, inner) = if a_adjoint {
-        (a_cols, a_rows)
-    } else {
-        (a_rows, a_cols)
-    };
-    let cols = if b_adjoint { b_rows } else { b_cols };
-    if rows == 0 || cols == 0 || inner == 0 {
-        return Ok(());
-    }
-    let config = &configs[2 * usize::from(a_adjoint) + usize::from(b_adjoint)];
-    let (a_shape, a_strides) = ([a_rows, a_cols], [1, a_rows]);
-    let (b_shape, b_strides) = ([b_rows, b_cols], [1, b_rows]);
-    let (dst_shape, dst_strides) = ([rows, cols], [1, rows]);
-    let lhs = D::dense_read(DenseView::new(a, &a_shape, &a_strides, 0)?);
-    let rhs = D::dense_read(DenseView::new(b, &b_shape, &b_strides, 0)?);
-    let dst = D::dense_write(DenseViewMut::new(dst, &dst_shape, &dst_strides, 0)?);
-    executor.dot_general_into(engine, dst, lhs, rhs, config)
-}
-
 /// The executor of [`SylvesterOp`]: per sector `Vᴴ·X`, `·V`, one elementwise
 /// pass, `V·N` and `·Vᴴ` (`Inverse`, `Kernel`: `X·V`, a column scale and
 /// `·Vᴴ`), `V` read as `Vᴴ`'s adjoint by the product's conjugation flag, on
@@ -370,9 +326,16 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
             let mut second = vec![zero; if square { op.len } else { 0 }];
             let mut sigma = Vec::new();
             macro_rules! gemm {
-                ($a:expr, $b:expr, $dst:expr) => {
-                    product(engine, &mut *executor, &configs, $a, $b, $dst)
-                        .map_err(|error| fail(&error))?
+                ($a:expr, ($b:expr, [$rows:expr, $cols:expr], $adjoint:expr), $dst:expr) => {
+                    product(
+                        engine,
+                        &mut *executor,
+                        &configs,
+                        $a,
+                        ($b, [$rows, $cols], $rows, $adjoint),
+                        $dst,
+                    )
+                    .map_err(|error| fail(&error))?
                 };
             }
             let atol = op.tol.rank_atol;
