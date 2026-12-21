@@ -563,11 +563,13 @@ macro_rules! u1_suite {
             |dst: &_| ($snap)(&mut *$ops, dst),
             format!("{op} legs not dual before wrong space"),
             wrong($ops, &contracted),
-            error if !matches!(
-                error,
-                Error::Operation(operation)
-                    if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. })
-            ),
+            Error::Operation(operation)
+                if matches!(
+                    **operation,
+                    symtn::typed::OperationError::Core(
+                        symtn::typed::CoreError::ContractedLegDualityMismatch { .. }
+                    )
+                ),
             |d: &mut _| t.contract_into($ops, &rhs, &undual_spec, Dest::scaled(d, 1.0, 0.5))
         );
         rejects!(
@@ -1289,11 +1291,9 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked contract_into legs not dual before wrong space",
         wrong.clone(),
-        error if !matches!(
-            error,
-            GenericTensorError::Facade(Error::Operation(operation))
-                if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. })
-        ),
+        GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Core(
+            symtn::typed::CoreError::ContractedLegDualityMismatch { .. }
+        )),
         |d: &mut TensorMap<LieGroupFusionRule, f64>| t.contract_into(
             engine,
             &undual,
