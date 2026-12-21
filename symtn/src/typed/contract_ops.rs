@@ -167,6 +167,33 @@ pub(super) fn contract_or_compose_request<'a>(
     }
 }
 
+/// A recorded contraction's stored payload as the planner reads it: its
+/// space, storage-conjugate when read as its adjoint.
+#[cfg(feature = "autodiff")]
+pub(super) fn payload_operand<'a, R, D>(
+    (space, adjoint, _): PayloadOperand<'a, R, D>,
+) -> symtn_tensors::FusionOperand<'a> {
+    if adjoint {
+        symtn_tensors::FusionOperand::adjoint(space.space())
+    } else {
+        symtn_tensors::FusionOperand::direct(space.space())
+    }
+}
+
+/// A recorded contraction's stored payload staged as a source: its space,
+/// or `adjoint`, its lazy adjoint derived for this staging.
+#[cfg(feature = "autodiff")]
+pub(super) fn payload_source<'a, R, D>(
+    (space, _, data): PayloadOperand<'a, R, D>,
+    adjoint: &'a Option<symtn_tensors::LazyAdjointSpace<R>>,
+) -> (symtn_tensors::FusionSource<'a, R>, usize) {
+    let source = adjoint.as_ref().map_or(
+        symtn_tensors::FusionSource::Direct(space),
+        symtn_tensors::FusionSource::Adjoint,
+    );
+    (source, data.len())
+}
+
 impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
@@ -1084,7 +1111,7 @@ pub(super) type OwnedRouteReplay<D, C> = fn(
     (&Arc<BlockStructure>, &[D]),
 ) -> Result<Vec<D>, TransformExecError>;
 
-fn host_route_replay_owned<L, D, C>(
+pub(super) fn host_route_replay_owned<L, D, C>(
     engine: &mut dyn Engine,
     context: &mut crate::runtime::TensorExecutionContext,
     resolution: &symtn_tensors::StorageContractResolution<C>,

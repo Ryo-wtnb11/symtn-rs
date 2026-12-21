@@ -1901,6 +1901,143 @@ fn contract_one_seam_call() {
     .unwrap();
 }
 
+/// The VJP toward `A` of `A·M` (`compose`, whose pullback `Δ·M†` reads a
+/// lazy adjoint) or of `contract(A, B)` over [`SPEC_TWO`] (whose pullback
+/// reads `B` twisted, then as its adjoint), run twice in one session: each
+/// run's result and the contraction routes it planned.
+fn vjp_twice<R, D>(
+    engine: &mut CpuEngine,
+    fixture: &ContractFixture<R, D>,
+    compose: bool,
+) -> [(Vec<D>, usize); 2]
+where
+    R: TensorRule<D> + Send + Sync,
+    D: TensorScalar,
+{
+    let other = if compose { &fixture.m.x } else { &fixture.b.x };
+    AdRuntime::new()
+        .unwrap()
+        .session(engine, |s| {
+            let (a, b) = (s.variable(&fixture.a.x)?, s.constant(other)?);
+            let (c, cotangent) = if compose {
+                let cotangent = fixture.a.cotangent.compose(&mut *s.engine, other).unwrap();
+                (a.compose(s, &b).unwrap(), cotangent)
+            } else {
+                let cotangent = fixture
+                    .a
+                    .cotangent
+                    .contract(&mut *s.engine, other, &SPEC_TWO)
+                    .unwrap();
+                (a.contract(s, &b, &SPEC_TWO).unwrap(), cotangent)
+            };
+            let mut run = || {
+                let calls = crate::typed::probe::record();
+                let vjp = s.vjp(&c, &a, &cotangent)?;
+                let data = s.value(&vjp)?.dense_data()?.to_vec();
+                Ok::<_, Error>((
+                    data,
+                    calls.get(crate::typed::probe::Event::ContractRoutePlanned),
+                ))
+            };
+            Ok::<_, Error>([run()?, run()?])
+        })
+        .unwrap()
+}
+
+/// A recorded contraction replays the route its first execution planned:
+/// a warm VJP plans none, through a lazy-adjoint composition and a twisted
+/// fermionic contraction alike, on spaces built before the cache reset that
+/// empties the route cache for the cold run (isolated: the reset is
+/// process-global).
+#[test]
+fn warm_vjp_plans_no_route() {
+    if crate::test_cache::run_isolated_or_return(
+        "SYMTN_WARM_VJP_PLANS_NO_ROUTE",
+        "typed::autodiff::tests::warm_vjp_plans_no_route",
+    ) {
+        return;
+    }
+    let engine = &mut CpuEngine::serial();
+    let u1 = contract_fixture(engine, &u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let fermion = contract_fixture(engine, &fz2_u1_legs().0, REAL_ALPHA, vec![1.0], |_| 1.0);
+    crate::cache::clear();
+    for (planned, case) in [
+        (vjp_twice(engine, &u1, true).map(|run| run.1), "compose"),
+        (
+            vjp_twice(engine, &fermion, false).map(|run| run.1),
+            "fermionic contract",
+        ),
+    ] {
+        assert_ne!(planned[0], 0, "{case}: cold");
+        assert_eq!(planned[1], 0, "{case}: warm");
+    }
+}
+
+/// A replayed resident route writes exactly what the build that planned it
+/// wrote: bit for bit (the `Debug` form shows every bit but a NaN payload),
+/// for a lazy-adjoint composition and a twisted fermionic contraction, real
+/// and complex. Isolated: each cold run must start from an empty route cache.
+#[test]
+fn warm_vjp_replays_its_fresh_route() {
+    if crate::test_cache::run_isolated_or_return(
+        "SYMTN_WARM_VJP_REPLAYS_ITS_FRESH_ROUTE",
+        "typed::autodiff::tests::warm_vjp_replays_its_fresh_route",
+    ) {
+        return;
+    }
+    fn check<R, D>(engine: &mut CpuEngine, fixture: &ContractFixture<R, D>, compose: bool)
+    where
+        R: TensorRule<D> + Send + Sync,
+        D: TensorScalar + std::fmt::Debug,
+    {
+        crate::cache::clear();
+        let [(cold, built), (warm, rebuilt)] = vjp_twice(engine, fixture, compose);
+        assert_eq!(
+            (built != 0, rebuilt),
+            (true, 0),
+            "a fresh build, then a hit"
+        );
+        assert_eq!(format!("{warm:?}"), format!("{cold:?}"));
+    }
+    let engine = &mut CpuEngine::serial();
+    let (u1, fermion) = (u1_leg_2_3_2(), fz2_u1_legs().0);
+    let fixture = contract_fixture(engine, &u1, REAL_ALPHA, vec![1.0], |_| 1.0);
+    check(engine, &fixture, true);
+    let fixture = contract_fixture(engine, &u1, COMPLEX_ALPHA, complex_phases(), |_| 1.0);
+    check(engine, &fixture, true);
+    let fixture = contract_fixture(engine, &fermion, REAL_ALPHA, vec![1.0], |_| 1.0);
+    check(engine, &fixture, false);
+    let fixture = contract_fixture(engine, &fermion, COMPLEX_ALPHA, complex_phases(), |_| 1.0);
+    check(engine, &fixture, false);
+}
+
+/// A cold VJP publishes each route it plans once: the recorded destination
+/// is the staged one (no cache reset in between), so the executor does not
+/// publish it a second time, and the cache counts no duplicate build.
+/// Isolated: the cache counters are process-global.
+#[test]
+fn cold_vjp_publishes_each_route_once() {
+    if crate::test_cache::run_isolated_or_return(
+        "SYMTN_COLD_VJP_PUBLISHES_EACH_ROUTE_ONCE",
+        "typed::autodiff::tests::cold_vjp_publishes_each_route_once",
+    ) {
+        return;
+    }
+    let duplicates = || {
+        symtn_core::structure_cache_info(symtn_core::StructureCacheKind::CompletedTreeTransformer)
+            .duplicate_builds()
+    };
+    let engine = &mut CpuEngine::serial();
+    let u1 = contract_fixture(engine, &u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let fermion = contract_fixture(engine, &fz2_u1_legs().0, REAL_ALPHA, vec![1.0], |_| 1.0);
+    let before = duplicates();
+    let [(_, planned), _] = vjp_twice(engine, &u1, true);
+    assert_ne!(planned, 0, "compose: cold");
+    let [(_, planned), _] = vjp_twice(engine, &fermion, false);
+    assert_ne!(planned, 0, "fermionic contract: cold");
+    assert_eq!(duplicates(), before);
+}
+
 /// A `trace_pairs` fixture: the source spaces, the pairs, and TensorKit's
 /// pullback derived by hand from
 /// `ext/TensorKitChainRulesCoreExt/tensoroperations.jl:152-199` — the legs

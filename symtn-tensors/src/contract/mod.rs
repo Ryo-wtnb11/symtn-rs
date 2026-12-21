@@ -47,7 +47,7 @@ pub(crate) use fusion_block::{
 mod planar;
 pub use planar::PlanarContractOrders;
 mod resolution;
-pub(crate) use resolution::{compile_derived_core_plan, contract_axes_require_twist};
+pub(crate) use resolution::{compile_derived_core_plan, contract_axes_require_twist, ContractKind};
 #[cfg(feature = "cuda")]
 mod route_cuda;
 mod route_host;
@@ -70,7 +70,8 @@ pub(crate) use backend::TensorContractWorkspace;
 pub use context::tensorcontract_fusion_dyn_prelowered_direct_on_storage;
 pub use context::StagedContract;
 pub use context::{
-    plan_compose, try_compile_storage_contract_core_route, TensorContractFusionExecutionContext,
+    plan_compose, resident_contract_route_or, try_compile_storage_contract_core_route,
+    TensorContractFusionExecutionContext,
 };
 #[cfg(test)]
 pub(crate) use dynamic_space::{

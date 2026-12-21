@@ -412,6 +412,8 @@ use symtn_matrixalgebra::seam::{compact_factor_routes, CompactFactorPlan, Compac
 mod generic_error;
 pub use generic_error::GenericTensorError;
 mod dispatch;
+#[cfg(feature = "autodiff")]
+use dispatch::PayloadOperand;
 pub use dispatch::{
     BondOutput, BondTransform, FacadeError, TensorRule, TypedAdjointSpace, TypedSpaceModeDispatch,
     TypedTensorConstructionDispatch, TypedTensorContractDispatch, TypedTensorFlipDispatch,

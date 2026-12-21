@@ -1365,14 +1365,8 @@ where
         Ok(route)
     }
 
-    /// The route-cache key of an ordinary contraction request, after the
-    /// request check every planned route runs (so a hit refuses what a
-    /// build would). `None` for a composition or a planar request, which
-    /// are planned per call.
+    /// The route-cache key of this request ([`request_route_probe`]).
     pub(crate) fn route_probe(&self) -> Result<Option<ContractRouteProbe<'_>>, OperationError> {
-        let ContractRequest::Contract { axes, .. } = self.request else {
-            return Ok(None);
-        };
         let parts = self.stage.parts();
         let (rule, space) =
             <MultiplicityFreeAdmissionMode as ContractStaging<R>>::contract_destination(
@@ -1380,7 +1374,7 @@ where
                 self.lhs,
             );
         let (lhs, rhs) = self.operands;
-        validate_raw_contract_request::<MultiplicityFreeAdmissionMode, R>(
+        request_route_probe(
             PlanTarget {
                 rule,
                 space,
@@ -1388,35 +1382,8 @@ where
             },
             lhs,
             rhs,
-        )?;
-        let side = |space: &DynamicFusionMapSpace, adjoint: bool| {
-            [
-                space.structure().content_id(),
-                space.nout(),
-                space.nin(),
-                usize::from(adjoint),
-            ]
-        };
-        let (lhs_space, rhs_space) = (lhs.storage_space(), rhs.storage_space());
-        let publishable = publishable([
-            lhs_space.structure().as_ref(),
-            rhs_space.structure().as_ref(),
-            space.structure().as_ref(),
-        ]);
-        Ok(Some(ContractRouteProbe::new(
-            space.rule_identity(),
-            [
-                side(lhs_space, lhs.storage_conjugate()),
-                side(rhs_space, rhs.storage_conjugate()),
-                side(space, false),
-            ],
-            (
-                axes.lhs_contracting_axes(),
-                axes.rhs_contracting_axes(),
-                spec_output_axes(axes, space.rank()),
-            ),
-            publishable,
-        )))
+            self.request,
+        )
     }
 
     /// The derived destination, after the replay of `resolution`.
@@ -1426,6 +1393,104 @@ where
     ) -> Result<BoundDynamicFusionMapSpace<R>, OperationError> {
         staged_commit(self, resolution)
     }
+}
+
+/// The route-cache key of a multiplicity-free contraction or composition
+/// into `target`, after the request check every planned route runs (so a
+/// hit refuses what a build would). `None` for a planar request, which is
+/// planned per call.
+fn request_route_probe<'a, R>(
+    target: PlanTarget<'a, R>,
+    lhs: FusionOperand<'a>,
+    rhs: FusionOperand<'a>,
+    request: ContractRequest<'a>,
+) -> Result<Option<ContractRouteProbe<'a>>, OperationError>
+where
+    R: MultiplicityFreeRigidSymbols,
+    R::Scalar: DenseBlockScalar,
+{
+    let (kind, axes) = match request {
+        ContractRequest::Contract { axes, .. } => (
+            ContractKind::Contract,
+            (
+                axes.lhs_contracting_axes(),
+                axes.rhs_contracting_axes(),
+                spec_output_axes(axes, target.space.rank()),
+            ),
+        ),
+        // The sides fix `mul!`'s axes (see the route cache's key).
+        ContractRequest::Compose => (ContractKind::Compose, Default::default()),
+        ContractRequest::Planar { .. } => return Ok(None),
+    };
+    validate_raw_contract_request::<MultiplicityFreeAdmissionMode, R>(target, lhs, rhs)?;
+    let side = |space: &DynamicFusionMapSpace, adjoint: bool| {
+        [
+            space.structure().content_id(),
+            space.nout(),
+            space.nin(),
+            usize::from(adjoint),
+        ]
+    };
+    let (lhs_space, rhs_space, space) = (lhs.storage_space(), rhs.storage_space(), target.space);
+    let publishable = publishable([
+        lhs_space.structure().as_ref(),
+        rhs_space.structure().as_ref(),
+        space.structure().as_ref(),
+    ]);
+    Ok(Some(ContractRouteProbe::new(
+        space.rule_identity(),
+        kind,
+        [
+            side(lhs_space, lhs.storage_conjugate()),
+            side(rhs_space, rhs.storage_conjugate()),
+            side(space, false),
+        ],
+        axes,
+        publishable,
+    )))
+}
+
+/// The resident route of a multiplicity-free `request` from `lhs` and `rhs`
+/// into the existing space `dst`, read without staging; on a miss, the
+/// route `plan` stages and plans, with the content id of the destination it
+/// staged. A planar request always plans.
+///
+/// Why no staging on a hit: the key fixes every structure, `nout`/`nin`
+/// split, orientation, axis and the request kind the staging reads, so the
+/// staging that published the route derived exactly `dst`'s structure, and
+/// its operand checks (legs mutually dual, sectors, ranks) passed on the
+/// same structures. The rule check still runs, as for every probe. `plan`
+/// must check its staged destination against `dst`.
+///
+/// The staging publishes the route under the staged destination's key; it
+/// is published again under `dst`'s only when the two content ids differ: a
+/// `dst` built before a cache reset keeps its id while the staging interns
+/// a fresh one for equal content, so the staged key alone would never
+/// answer this caller again.
+///
+/// Internal and unstable despite being public for `symtn`.
+#[doc(hidden)]
+pub fn resident_contract_route_or<R, E>(
+    dst: &BoundDynamicFusionMapSpace<R>,
+    lhs: FusionOperand<'_>,
+    rhs: FusionOperand<'_>,
+    request: ContractRequest<'_>,
+    plan: impl FnOnce() -> Result<(StorageContractResolution<R::Scalar>, usize), E>,
+) -> Result<StorageContractResolution<R::Scalar>, E>
+where
+    R: MultiplicityFreeRigidSymbols,
+    R::Scalar: DenseBlockScalar,
+    E: From<OperationError>,
+{
+    let probe = request_route_probe(PlanTarget::bound(dst), lhs, rhs, request)?;
+    if let Some(resolution) = probe.as_ref().and_then(ContractRouteProbe::lookup) {
+        return Ok(resolution);
+    }
+    let (resolution, staged) = plan()?;
+    if let Some(probe) = probe.filter(|_| staged != dst.space().structure().content_id()) {
+        probe.publish(&resolution);
+    }
+    Ok(resolution)
 }
 
 /// The request check that both halves of the contraction route run: the

@@ -3056,6 +3056,57 @@ fn a_warm_staged_contraction_compiles_no_route() {
     }
 }
 
+/// The route-cache hits and core preflights of one staged composition of
+/// `lhs`, read as stored, and the lazy adjoint `rhs`.
+fn compose_route<R>(
+    lhs: &BoundDynamicFusionMapSpace<R>,
+    rhs: &crate::LazyAdjointSpace<R>,
+) -> (usize, usize)
+where
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::CheckedFusionAlgebra,
+{
+    let staged = crate::StagedContract::multiplicity_free(
+        (crate::FusionSource::Direct(lhs), lhs.space().required_len()),
+        (
+            crate::FusionSource::Adjoint(rhs),
+            rhs.parent().space().required_len(),
+        ),
+        crate::ContractRequest::Compose,
+    )
+    .unwrap();
+    let rec = crate::probe::record();
+    assert!(matches!(
+        staged.try_core().unwrap(),
+        crate::CoreRoute::Hit(_)
+    ));
+    (
+        rec.get(crate::probe::Event::ContractRouteHit),
+        rec.get(crate::probe::Event::CoreContractPreflight),
+    )
+}
+
+/// What: a warm composition compiles no route. The second composition of
+/// the same operand structures and orientations, a lazy adjoint among them,
+/// is answered by the route its first call planned, with no core preflight.
+#[test]
+fn a_warm_composition_compiles_no_route() {
+    let _guard = crate::test_support::CACHE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    symtn_core::clear_structure_caches();
+    let u1 = Arc::new(U1FusionRule);
+    let (lhs, rhs) = (
+        space(&u1, vec![u1_leg(false)], vec![u1_leg(false), u1_leg(true)]),
+        space(&u1, vec![u1_leg(false)], vec![u1_leg(false), u1_leg(true)]),
+    );
+    let rhs =
+        crate::LazyAdjointSpace::new::<symtn_core::MultiplicityFreeAdmissionMode>(rhs).unwrap();
+    let (cold_hits, cold_preflights) = compose_route(&lhs, &rhs);
+    assert_eq!(cold_hits, 0);
+    assert_ne!(cold_preflights, 0);
+    assert_eq!(compose_route(&lhs, &rhs), (1, 0));
+}
+
 /// What: a kept route is charged at least for what it pins: the operand
 /// and destination structures with their materialized region memos, the
 /// CopyC temporary, and each transformer's core, every one in full.
