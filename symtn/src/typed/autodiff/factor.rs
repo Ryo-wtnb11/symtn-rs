@@ -177,7 +177,8 @@ pub(super) fn session_tol(engines: &mut Engines<'_>) -> Result<FactorizationAdTo
     let state = engines.ad_state().ok_or_else(outside_session)?;
     state.factorization_tol.ok_or_else(|| {
         Error::InvalidArgument(
-            "a tracked factorization needs AdSession::set_factorization_tol first".into(),
+            "a tracked factorization or diagonal_pow needs AdSession::set_factorization_tol first"
+                .into(),
         )
     })
 }

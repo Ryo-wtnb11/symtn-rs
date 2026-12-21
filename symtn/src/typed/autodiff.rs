@@ -330,6 +330,9 @@ pub struct FactorizationAdTol {
     /// only inside it. When it is below `degeneracy_atol`, a pair inside the rank with
     /// `σ_i + σ_j < degeneracy_atol` silently loses its `1/(σ_i + σ_j)`
     /// term, exactly as MatrixAlgebraKit's `inv_safe` cut does (`svd.jl:85`).
+    /// [`TensorMap::diagonal_pow`] takes a negative power, and every
+    /// derivative factor `x^(p−k)` with `p − k < 0`, of a value with `|x| <
+    /// rank_atol` as zero, TensorKit's `pinv(d; atol)`.
     pub rank_atol: f64,
     /// The largest gauge-dependent cotangent component accepted; finite and
     /// non-negative.
@@ -436,7 +439,13 @@ impl FactorizationAdTol {
 /// `gauge_residual`. A tangent of `p` alone on a block with more rows than
 /// columns (left polar) does not see the part of `δA` outside `W`'s range
 /// that also raises the rank, and records nothing for it, as a tangent of
-/// `svd_compact`'s `s` alone records nothing.
+/// `svd_compact`'s `s` alone records nothing. A tangent or cotangent
+/// through [`TensorMap::diagonal_pow`] is judged on the values where its
+/// first derivative `p x^(p−1)` is cut (`p < 1`, `|x| < rank_atol`): the
+/// largest `|Re δ_ii|` there is the `gauge_residual`, `smallest_gap` is
+/// infinite, and a tangent is cautioned while a cotangent is judged as
+/// above. A cut that first appears at a higher derivative (`1 < p < 2`, not
+/// an integer, at second order) is not judged.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Caution {
     /// The factorization, e.g. `"eigh_full"`.
@@ -524,7 +533,12 @@ impl ExecContext for AdSession<'_> {
 /// (no Schur decomposition, no inverse), under the same tolerances; a
 /// rank-deficient sector's cotangent on `W`'s columns or on `P`'s block
 /// past the rank is gauge-dependent, and a forward-mode tangent through
-/// such a sector records a [`Caution`] and is never refused. Every other
+/// such a sector records a [`Caution`] and is never refused.
+/// [`TensorMap::diagonal_pow`] raises a real diagonal factor (`s`, `d`) to
+/// a real power elementwise, its own tracked operation (the Host
+/// counterpart is [`TensorMap::map_diagonal`] of a compact diagonal); a
+/// negative power of a value below `rank_atol` is zero, and a derivative
+/// through it is judged like a factorization's. Every other
 /// operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
 /// [`TensorMap::norm`] with `p != 2`, [`TensorMap::planar_contract`] (no
@@ -539,7 +553,7 @@ impl ExecContext for AdSession<'_> {
 /// of [`AdSession::grad`] is a Hessian-vector product, and `grad` of a
 /// gradient's scalar or `jvp` of a `jvp` reach any order, through every
 /// operation above, `eigh_full`, `svd_compact`, `svd_trunc`, `qr_compact`,
-/// `lq_compact`, `left_polar` and `right_polar` included.
+/// `lq_compact`, `left_polar`, `right_polar` and `diagonal_pow` included.
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,

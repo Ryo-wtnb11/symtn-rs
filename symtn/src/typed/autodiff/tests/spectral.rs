@@ -8,9 +8,11 @@
 
 use super::super::spectral::{spectral_scale, spectral_sum, Check, Kernel, Part, Spectral, Term};
 use super::factor::{
-    blocks, broadened, descending, descending_with_last, with_diagonal, Operator, STRICT,
+    against_c, blocks, broadened, descending, descending_with_last, with_diagonal, Operator, STRICT,
 };
 use super::*;
+use crate::fixtures::{codomain_axes, domain_axes};
+use crate::test_errors::ErrorKind;
 
 /// The `Broadened` tolerances of the value and derivative checks: `ε`
 /// comparable to the squared gaps, so broadening changes every factor.
@@ -124,6 +126,7 @@ where
                     Kernel::BelowRank | Kernel::FromRank | Kernel::ToRank | Kernel::RankDiagRe => {
                         Complex64::ZERO
                     }
+                    Kernel::DiagPow(_) => unreachable!("the power has its closed forms below"),
                 };
                 out[start + i + j * rows] = <D as FactorScalar>::from_complex64(value);
             }
@@ -1017,5 +1020,533 @@ fn spectral_sum_other_terms_refused() {
             })
             .unwrap();
         assert!(matches!(error, Error::Internal(_)), "{spec:?}: {error:?}");
+    }
+}
+
+/// `x^p` and its first three derivatives above the cut, typed in.
+fn derivs(p: f64, x: f64) -> [f64; 4] {
+    let r = x.sqrt();
+    if p == 0.5 {
+        [r, 0.5 / r, -0.25 / (x * r), 0.375 / (x * x * r)]
+    } else if p == -1.0 {
+        [
+            1.0 / x,
+            -1.0 / (x * x),
+            2.0 / (x * x * x),
+            -6.0 / (x * x * x * x),
+        ]
+    } else if p == -0.5 {
+        [
+            1.0 / r,
+            -0.5 / (x * r),
+            0.75 / (x * x * r),
+            -1.875 / (x * x * x * r),
+        ]
+    } else {
+        unreachable!("the oracle covers p = 0.5, -1 and -0.5")
+    }
+}
+
+/// The powers the oracle covers.
+const POWERS: [f64; 3] = [0.5, -1.0, -0.5];
+
+/// A loss of one tracked tensor.
+type PowLoss<'a, R, D> = &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar;
+
+/// `dⁿ Re L(x + tδ)/dtⁿ` at `t = 0` under [`STRICT`], `n = 1, 2, 3`, by every
+/// composition: `jvp`, `Re⟨grad, δ⟩`; `jvp(jvp)`, `Re⟨jvp(grad), δ⟩`,
+/// `Re⟨grad(Re⟨δ, grad⟩), δ⟩`; `jvp(jvp(jvp))`, `Re⟨grad(Re⟨δ,
+/// grad(Re⟨δ, grad⟩)⟩), δ⟩`. And the session's cautions.
+fn compositions<R, D>(
+    engine: &mut CpuEngine,
+    x: &TensorMap<R, D>,
+    delta: &TensorMap<R, D>,
+    dim: fn(&R::Sector) -> f64,
+    loss: PowLoss<'_, R, D>,
+) -> ([f64; 7], Vec<Caution>)
+where
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar,
+{
+    let (first, second, third, tensors, cautions) = AdRuntime::new()
+        .unwrap()
+        .session(engine, |s| {
+            s.set_factorization_tol(STRICT)?;
+            let v = s.variable(x)?;
+            let l = loss(s, &v);
+            let d1 = s.jvp(&l, &v, delta)?;
+            let d2 = s.jvp(&d1, &v, delta)?;
+            let d3 = s.jvp(&d2, &v, delta)?;
+            let g = s.grad(&l, &v)?;
+            let hd = s.jvp(&g, &v, delta)?;
+            let along = s.constant(delta)?;
+            let projected = along.inner(s, &g).unwrap();
+            let g2 = s.grad(&projected, &v)?;
+            let projected = along.inner(s, &g2).unwrap();
+            let g3 = s.grad(&projected, &v)?;
+            Ok::<_, Error>((
+                s.value(&d1)?.re,
+                s.value(&d2)?.re,
+                s.value(&d3)?.re,
+                [s.value(&g)?, s.value(&hd)?, s.value(&g2)?, s.value(&g3)?],
+                s.cautions(),
+            ))
+        })
+        .unwrap();
+    let [g, hd, g2, g3] = tensors.map(|t| tk_inner(&t, delta, &dim).re);
+    ([first, g, second, hd, g2, third, g3], cautions)
+}
+
+/// The derivative orders of [`compositions`]' entries.
+const ORDERS: [usize; 7] = [1, 1, 2, 2, 2, 3, 3];
+
+/// `Re⟨c, y⟩` for `y = d^p` of the tracked `d`.
+fn power_loss<'a, R, D>(
+    c: &'a TensorMap<R, D>,
+    p: f64,
+) -> impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar + 'a
+where
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar,
+{
+    move |s, d| {
+        let c = s.constant(c).unwrap();
+        let y = d.diagonal_pow(s, p).unwrap();
+        c.inner(s, &y).unwrap()
+    }
+}
+
+/// `f(λ, at)` on every diagonal entry of `d`, `λ` its real value there and
+/// `at` its payload index, zero elsewhere: a closed form as a tensor on
+/// `d`'s space.
+fn on_diagonal<R, D>(d: &TensorMap<R, D>, f: &dyn Fn(f64, usize) -> f64) -> TensorMap<R, D>
+where
+    R: TypedSectorAdmission,
+    D: TensorScalar,
+{
+    let ds = d.dense_data().unwrap();
+    let mut data = vec![D::zero(); ds.len()];
+    for (_, start, k, _) in blocks(d) {
+        for i in 0..k {
+            let at = start + i * (k + 1);
+            data[at] = D::from_real(f(ds[at].widen_complex().re, at));
+        }
+    }
+    d.with_data(data)
+}
+
+/// A diagonal `d` with [`descending`] values on `leg ← leg`, a dense
+/// constant `c` and a dense direction `δ` there.
+fn power_fixture<R, D>(engine: &mut CpuEngine, leg: &GradedSpace<R>) -> [TensorMap<R, D>; 3]
+where
+    R: TensorRule<D>,
+    D: FactorizationScalar,
+{
+    let runtime = Runtime::new();
+    let [d, c, delta] = [11, 12, 13].map(|seed| {
+        TensorMap::<R, D>::rand_with_seed(engine, &runtime, vec![leg], vec![leg], seed).unwrap()
+    });
+    [with_diagonal(&d, &descending), c, delta]
+}
+
+/// `d^p` is `x^p` on every sector's diagonal, zero elsewhere, on `d`'s
+/// space; for `p = 0.5` it is bitwise the untracked `map_diagonal(|x|
+/// x.powf(0.5))` of the same values. On U(1) with sectors of different
+/// sizes in `f64`, and on SU(2) in `Complex64`.
+#[test]
+fn diagonal_pow_value() {
+    fn check<R, D>(engine: &mut CpuEngine, leg: &GradedSpace<R>)
+    where
+        R: TensorRule<D> + Send + Sync,
+        D: FactorizationScalar + Numeric,
+    {
+        let [d, c, _] = power_fixture::<R, D>(engine, leg);
+        for p in POWERS {
+            let got = AdRuntime::new()
+                .unwrap()
+                .session(engine, |s| {
+                    s.set_factorization_tol(STRICT)?;
+                    let v = s.constant(&d)?;
+                    let y = v.diagonal_pow(s, p)?;
+                    s.value(&y)
+                })
+                .unwrap();
+            assert!(got.logical_space().space() == d.logical_space().space());
+            let want = on_diagonal(&d, &|x, _| derivs(p, x)[0]);
+            let terms = c.dense_data().unwrap().len();
+            assert_slices_close_scaled(
+                &format!("p = {p}"),
+                got.dense_data().unwrap(),
+                want.dense_data().unwrap(),
+                terms,
+                1.0,
+            );
+        }
+    }
+    let engine = &mut CpuEngine::serial();
+    check::<_, f64>(engine, &u1_leg_2_3_2());
+    check::<_, Complex64>(engine, &su2_leg_2_2_1());
+
+    let leg = u1_leg_2_3_2();
+    let [d, _, _] = power_fixture::<_, f64>(engine, &leg);
+    let spectra = d.diagview(engine).unwrap();
+    let compact = TensorMap::diagonal(engine, &Runtime::new(), &leg, spectra)
+        .unwrap()
+        .map_diagonal(engine, |x| x.powf(0.5))
+        .unwrap();
+    let got = AdRuntime::new()
+        .unwrap()
+        .session(engine, |s| {
+            s.set_factorization_tol(STRICT)?;
+            let v = s.constant(&d)?;
+            let y = v.diagonal_pow(s, 0.5)?;
+            s.value(&y)
+        })
+        .unwrap();
+    let values = |spectra: Vec<SectorSpectrum<_, f64>>| -> Vec<f64> {
+        spectra.into_iter().flat_map(|s| s.values).collect()
+    };
+    assert_eq!(
+        values(got.diagview(engine).unwrap()),
+        values(compact.diagview(engine).unwrap())
+    );
+}
+
+/// First, second and third derivatives of `Re⟨c, d^p⟩` along a dense `δ`
+/// by every composition against `Σ_c dim(c) Σ_i Re(c_ii) g⁽ⁿ⁾(λ_i) δλ_iⁿ`,
+/// `δλ_i = Re δ_ii`; `c` and `δ` dense (complex on SU(2)), so a rule
+/// reading more than `δ`'s real diagonal fails.
+#[test]
+fn diagonal_pow_derivatives() {
+    fn check<R, D>(engine: &mut CpuEngine, leg: &GradedSpace<R>, dim: fn(&R::Sector) -> f64)
+    where
+        R: TensorRule<D> + Send + Sync,
+        D: FactorizationScalar + Numeric,
+    {
+        let [d, c, delta] = power_fixture::<R, D>(engine, leg);
+        let terms = d.dense_data().unwrap().len();
+        let deltas = delta.dense_data().unwrap();
+        for p in POWERS {
+            let (got, _) = compositions(engine, &d, &delta, dim, &power_loss(&c, p));
+            for (what, (got, n)) in got.into_iter().zip(ORDERS).enumerate() {
+                let want = on_diagonal(&d, &|x, at| {
+                    derivs(p, x)[n] * deltas[at].widen_complex().re.powi(n as i32)
+                });
+                let want = tk_inner(&c, &want, &dim).re;
+                assert_close_scaled(&format!("p = {p}, entry {what}"), got, want, terms, 64.0);
+            }
+        }
+    }
+    let engine = &mut CpuEngine::serial();
+    check::<_, f64>(engine, &u1_leg_2_3_2(), |_| 1.0);
+    check::<_, Complex64>(engine, &su2_leg_2_2_1(), su2_dim);
+}
+
+/// The symmetric split of a truncated SVD, `u ∘ √s` and `√s ∘ vh`, rebuilds
+/// `u ∘ s ∘ vh` (`√s ∘ √s = s`), so every derivative of `Re⟨c, (u ∘ √s) ∘
+/// (√s ∘ vh)⟩` up to the third, by every composition, equals that of `Re⟨c,
+/// u ∘ s ∘ vh⟩`; likewise the split pseudo-inverse `(vh† ∘ s^{-1/2}) ∘
+/// (s^{-1/2} ∘ u†)` and `vh† ∘ s⁻¹ ∘ u†`; and `s⁻¹ ∘ s` is the identity on
+/// the bond, with zero derivatives. On `V ⊗ V ← V ⊗ V`, U(1), `f64`, a rank
+/// truncation keeping 20 of 49 values.
+#[test]
+fn diagonal_pow_through_svd() {
+    type T = TensorMap<crate::sector::U1FusionRule, f64, Tracked>;
+    let engine = &mut CpuEngine::serial();
+    let (leg, runtime) = (u1_leg_2_3_2(), Runtime::new());
+    let [x, c, delta] = [21, 22, 23].map(|seed| {
+        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, vec![&leg; 2], vec![&leg; 2], seed)
+            .unwrap()
+    });
+    let (rows, cols) = (codomain_axes(&x), domain_axes(&x));
+    let cut = Truncation::rank(20);
+    let factors = |s: &mut AdSession<'_>, a: &T| a.svd_trunc(s, &rows, &cols, &cut).unwrap().0;
+    let against = |s: &mut AdSession<'_>, y: &T| {
+        let c = s.constant(&c).unwrap();
+        c.inner(s, y).unwrap()
+    };
+    let power = |s: &mut AdSession<'_>, d: &T, p| d.diagonal_pow(s, p).unwrap();
+    let compose = |s: &mut AdSession<'_>, a: &T, b: &T| a.compose(s, b).unwrap();
+    let adjoint = |s: &mut AdSession<'_>, a: &T| a.adjoint(s).unwrap();
+    let split: PowLoss<'_, _, f64> = &|s, a| {
+        let f = factors(s, a);
+        let root = power(s, &f.s, 0.5);
+        let (left, right) = (compose(s, &f.u, &root), compose(s, &root, &f.vh));
+        let y = compose(s, &left, &right);
+        against(s, &y)
+    };
+    let whole: PowLoss<'_, _, f64> = &|s, a| {
+        let f = factors(s, a);
+        let us = compose(s, &f.u, &f.s);
+        let y = compose(s, &us, &f.vh);
+        against(s, &y)
+    };
+    let split_inverse: PowLoss<'_, _, f64> = &|s, a| {
+        let f = factors(s, a);
+        let root = power(s, &f.s, -0.5);
+        let (v, uh) = (adjoint(s, &f.vh), adjoint(s, &f.u));
+        let (left, right) = (compose(s, &v, &root), compose(s, &root, &uh));
+        let y = compose(s, &left, &right);
+        against(s, &y)
+    };
+    let whole_inverse: PowLoss<'_, _, f64> = &|s, a| {
+        let f = factors(s, a);
+        let inverse = power(s, &f.s, -1.0);
+        let (v, uh) = (adjoint(s, &f.vh), adjoint(s, &f.u));
+        let vs = compose(s, &v, &inverse);
+        let y = compose(s, &vs, &uh);
+        against(s, &y)
+    };
+    let terms = x.dense_data().unwrap().len();
+    for (what, lhs, rhs) in [
+        ("split", split, whole),
+        ("split inverse", split_inverse, whole_inverse),
+    ] {
+        let (got, _) = compositions(engine, &x, &delta, |_| 1.0, lhs);
+        let (want, _) = compositions(engine, &x, &delta, |_| 1.0, rhs);
+        for (entry, (got, want)) in got.into_iter().zip(want).enumerate() {
+            assert_close_scaled(&format!("{what}, entry {entry}"), got, want, terms, 64.0);
+        }
+    }
+
+    let unit = |s: &mut AdSession<'_>, a: &T| {
+        let f = factors(s, a);
+        let inverse = power(s, &f.s, -1.0);
+        compose(s, &inverse, &f.s)
+    };
+    let (value, identity) = AdRuntime::new()
+        .unwrap()
+        .session(engine, |s| {
+            s.set_factorization_tol(STRICT)?;
+            let a = s.constant(&x)?;
+            let y = unit(s, &a);
+            let value = s.value(&y)?;
+            Ok::<_, Error>((value.clone(), on_diagonal(&value, &|_, _| 1.0)))
+        })
+        .unwrap();
+    let bond = value.dense_data().unwrap().len();
+    assert_slices_close_scaled(
+        "s⁻¹ ∘ s",
+        value.dense_data().unwrap(),
+        identity.dense_data().unwrap(),
+        bond,
+        1.0,
+    );
+    let (got, _) = compositions(engine, &x, &delta, |_| 1.0, &|s, a| {
+        let y = unit(s, a);
+        against_c(s, &y)
+    });
+    for (entry, got) in got.into_iter().enumerate() {
+        assert_close_scaled(&format!("s⁻¹ ∘ s, entry {entry}"), got, 0.0, terms, 64.0);
+    }
+}
+
+/// `f` in a new session under `tol` (none when absent): its result and the
+/// session's cautions.
+fn in_session<T>(
+    engine: &mut CpuEngine,
+    tol: Option<FactorizationAdTol>,
+    f: impl FnOnce(&mut AdSession<'_>) -> Result<T, Error>,
+) -> Result<(T, Vec<Caution>), Error> {
+    AdRuntime::new().unwrap().session(engine, |s| {
+        if let Some(tol) = tol {
+            s.set_factorization_tol(tol)?;
+        }
+        let t = f(s)?;
+        Ok((t, s.cautions()))
+    })
+}
+
+/// A dense `V ← V` on `runtime`, `V` one sector of dimension 2.
+fn two_by_two<D: FactorizationScalar>(
+    engine: &mut CpuEngine,
+    runtime: &Runtime,
+    seed: u64,
+) -> TensorMap<crate::sector::U1FusionRule, D> {
+    let leg = crate::legs::u1_leg(&[(0, 2)]);
+    TensorMap::rand_with_seed(engine, runtime, vec![&leg], vec![&leg], seed).unwrap()
+}
+
+/// `values` on the diagonal of `t`'s one sector, zero elsewhere.
+fn diag<R: TypedSectorAdmission, D: TensorScalar>(
+    t: &TensorMap<R, D>,
+    values: [f64; 2],
+) -> TensorMap<R, D> {
+    with_diagonal(t, &move |_| values.to_vec())
+}
+
+/// The `σ = 0` boundary at `λ = (2, 0)` under [`STRICT`]: the value is
+/// `(2^p, 0)` (`√` exact below `rank_atol` too); a tangent `δλ = (1, 1)`
+/// is `(p 2^(p−1), 0)` and cautions once with the dropped `1`, `δλ = (1,
+/// 0)` does not; a cotangent `c_ii = (1, 1)` is refused under `Strict` and
+/// cautioned under `Broadened`, `c_ii = (1, 0)` is neither. A non-negative
+/// integer power is never cut: `p = 2` at `λ = 0` has value and first
+/// derivative zero, second derivative `2 δλ²`, and no caution.
+#[test]
+fn diagonal_pow_zero_value() {
+    let engine = &mut CpuEngine::serial();
+    let t = two_by_two::<f64>(engine, &Runtime::new(), 31);
+    let d = diag(&t, [2.0, 0.0]);
+    let sector = blocks(&d)[0].0;
+    let caution = |epsilon| Caution {
+        operation: "diagonal_pow",
+        sector,
+        smallest_gap: f64::INFINITY,
+        epsilon,
+        gauge_residual: 1.0,
+    };
+    let (both, first) = (diag(&t, [1.0, 1.0]), diag(&t, [1.0, 0.0]));
+    for p in POWERS {
+        let ((value, tangents), cautions) = in_session(engine, Some(STRICT), |s| {
+            let v = s.variable(&d)?;
+            let y = v.diagonal_pow(s, p)?;
+            let value = s.value(&y)?;
+            let along = s.jvp(&y, &v, &both)?;
+            let along = s.value(&along)?;
+            Ok((value, along))
+        })
+        .unwrap();
+        let close = |what: &str, got: &TensorMap<_, f64>, want: [f64; 4]| {
+            assert_slices_close_scaled(what, got.dense_data().unwrap(), &want, 4, 1.0);
+        };
+        close("value", &value, [derivs(p, 2.0)[0], 0.0, 0.0, 0.0]);
+        close("tangent", &tangents, [derivs(p, 2.0)[1], 0.0, 0.0, 0.0]);
+        assert_eq!(cautions, [caution(0.0)], "p = {p}");
+        let (_, cautions) = in_session(engine, Some(STRICT), |s| {
+            let v = s.variable(&d)?;
+            let y = v.diagonal_pow(s, p)?;
+            s.jvp(&y, &v, &first).map(drop)
+        })
+        .unwrap();
+        assert!(cautions.is_empty(), "p = {p}: {cautions:?}");
+
+        let grad = |engine: &mut CpuEngine, c: &TensorMap<_, f64>, tol| {
+            in_session(engine, Some(tol), |s| {
+                let v = s.variable(&d)?;
+                let loss = power_loss(c, p)(s, &v);
+                s.grad(&loss, &v).map(drop)
+            })
+        };
+        let refused = grad(engine, &both, STRICT).unwrap_err();
+        assert!(
+            matches!(
+                refused,
+                Error::GaugeDependentCotangent { operation: "diagonal_pow", sector: at, magnitude }
+                    if at == sector && magnitude == 1.0
+            ),
+            "p = {p}: {refused:?}"
+        );
+        let (_, cautions) = grad(engine, &both, broadened(1e-6)).unwrap();
+        assert_eq!(cautions, [caution(1e-6)], "p = {p}");
+        let (_, cautions) = grad(engine, &first, STRICT).unwrap();
+        assert!(cautions.is_empty(), "p = {p}: {cautions:?}");
+    }
+
+    let tiny = diag(&t, [2.0, 1e-12]);
+    let (root, _) = in_session(engine, Some(STRICT), |s| {
+        let v = s.constant(&tiny)?;
+        let y = v.diagonal_pow(s, 0.5)?;
+        s.value(&y)
+    })
+    .unwrap();
+    let want = [2.0_f64.sqrt(), 0.0, 0.0, 1e-6];
+    assert_slices_close_scaled("√ below the cut", root.dense_data().unwrap(), &want, 4, 1.0);
+
+    let only_zero = diag(&t, [0.0, 1.0]);
+    let (got, cautions) = compositions(engine, &d, &both, |_| 1.0, &power_loss(&only_zero, 2.0));
+    for (entry, (got, n)) in got.into_iter().zip(ORDERS).enumerate() {
+        let want = if n == 2 { 2.0 } else { 0.0 };
+        assert_close_scaled(&format!("p = 2, entry {entry}"), got, want, 4, 1.0);
+    }
+    assert!(cautions.is_empty(), "{cautions:?}");
+}
+
+/// Each refusal of `diagonal_pow`, by its reason: a power that is not
+/// finite, no session tolerances, a receiver that is not `V ← V`, an entry
+/// off the diagonal, an imaginary diagonal, a negative value with a
+/// non-integer power. A negative value with an integer power is computed.
+#[test]
+fn diagonal_pow_input_refused() {
+    let engine = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let leg = crate::legs::u1_leg(&[(0, 2)]);
+    let dense = two_by_two::<f64>(engine, &runtime, 32);
+    let (d, negative) = (diag(&dense, [1.0, 2.0]), diag(&dense, [1.0, -1.0]));
+    let wide = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, vec![&leg; 2], vec![&leg], 33)
+        .unwrap();
+    let mut complex = diag(&two_by_two::<Complex64>(engine, &runtime, 34), [1.0, 2.0]);
+    let mut data = complex.dense_data().unwrap().to_vec();
+    data[3] = Complex64::new(2.0, 0.5);
+    complex = complex.with_data(data);
+
+    let pow = |engine: &mut CpuEngine, t: &TensorMap<_, f64>, p, tol| {
+        in_session(engine, tol, |s| {
+            let v = s.constant(t)?;
+            let y = v.diagonal_pow(s, p)?;
+            s.value(&y)
+        })
+        .map(|(value, _)| value)
+    };
+    let tol = Some(STRICT);
+    for (what, result, reason) in [
+        ("NaN", pow(engine, &d, f64::NAN, tol), "finite"),
+        ("∞", pow(engine, &d, f64::INFINITY, tol), "finite"),
+        (
+            "no tolerances",
+            pow(engine, &d, 0.5, None),
+            "set_factorization_tol",
+        ),
+        ("rank (2, 1)", pow(engine, &wide, 0.5, tol), "V <- V"),
+        (
+            "off-diagonal",
+            pow(engine, &dense, 0.5, tol),
+            "real diagonal",
+        ),
+        (
+            "negative",
+            pow(engine, &negative, 0.5, tol),
+            "integer power",
+        ),
+    ] {
+        assert!(result.is_invalid_argument(reason), "{what}: {result:?}");
+    }
+    let imaginary = in_session(engine, tol, |s| {
+        let v = s.constant(&complex)?;
+        v.diagonal_pow(s, 0.5).map(drop)
+    });
+    assert!(
+        imaginary.is_invalid_argument("real diagonal"),
+        "{imaginary:?}"
+    );
+
+    let inverse = pow(engine, &negative, -1.0, tol).unwrap();
+    assert_eq!(inverse.dense_data().unwrap(), [1.0, 0.0, 0.0, -1.0]);
+}
+
+/// The op key carries `p`: in one session of one runtime, the gradients of
+/// `Re⟨c, d^0.5⟩` and then `Re⟨c, d⁻¹⟩` each match their own closed form,
+/// where a key without `p` would replay the first program.
+#[test]
+fn diagonal_pow_distinct_powers() {
+    let engine = &mut CpuEngine::serial();
+    let [d, c, delta] = power_fixture::<_, f64>(engine, &u1_leg_2_3_2());
+    let powers = [0.5, -1.0];
+    let (grads, _) = in_session(engine, Some(STRICT), |s| {
+        let v = s.variable(&d)?;
+        let mut grads = Vec::new();
+        for p in powers {
+            let loss = power_loss(&c, p)(s, &v);
+            let grad = s.grad(&loss, &v)?;
+            grads.push(s.value(&grad)?);
+        }
+        Ok(grads)
+    })
+    .unwrap();
+    let deltas = delta.dense_data().unwrap();
+    for (p, grad) in powers.into_iter().zip(grads) {
+        let want = on_diagonal(&d, &|x, at| derivs(p, x)[1] * deltas[at]);
+        let want = tk_inner(&c, &want, &|_| 1.0).re;
+        let got = tk_inner(&grad, &delta, &|_| 1.0).re;
+        assert_close_scaled(&format!("p = {p}"), got, want, deltas.len(), 64.0);
     }
 }
