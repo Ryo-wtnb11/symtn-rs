@@ -110,6 +110,10 @@ extern crate self as symtn;
 #[cfg(test)]
 #[path = "../../tests/support/fixtures.rs"]
 mod fixtures;
+// `fixtures` names the tolerance rule as `crate::numerics`, as the
+// integration tests that also include it do.
+#[cfg(test)]
+use test_numerics::numerics;
 #[cfg(test)]
 #[path = "../../tests/support/legs.rs"]
 mod legs;

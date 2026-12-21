@@ -264,6 +264,33 @@ pub fn permute_dense<D: Copy>(shape: &[usize], data: &[D], perm: &[usize]) -> (V
 // Device payload harness (`cuda` only)
 // ---------------------------------------------------------------------------
 
+/// `$body` on the Host tensor `$host` (receiver `$t`, engine `$e` =
+/// `$engine`) and on its copy placed on `$cuda`: `(device result read back
+/// to the Host, Host result)`. The body is written once and expanded
+/// against both receiver types, so the two calls cannot drift.
+#[allow(unused_macros)]
+macro_rules! device_and_host {
+    ($engine:ident, $cuda:ident, $host:expr, |$e:ident, $t:ident| $body:expr) => {{
+        let host_source = &$host;
+        let device_source = host_source.place($cuda).unwrap();
+        let expected = {
+            let $e: &mut dyn symtn::typed::Engine = &mut *$engine;
+            let $t = host_source;
+            $body
+        }
+        .unwrap();
+        let actual = {
+            let $e: &mut dyn symtn::typed::Engine = &mut *$cuda;
+            let $t = &device_source;
+            $body
+        }
+        .unwrap()
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+        (actual, expected)
+    }};
+}
+
 /// TensorKit's argument-free `transpose(t)` of `$tensor` on `$engine`
 /// ([`crate::fixtures::full_rotation`]).
 #[allow(unused_macros)]

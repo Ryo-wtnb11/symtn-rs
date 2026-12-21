@@ -32,6 +32,7 @@
 #![cfg(feature = "cuda")]
 
 use crate::common::assert_moved;
+use crate::legs::su2_leg;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 use symtn::typed::Dest;
@@ -129,10 +130,6 @@ fn fill<D: DevicePayload, S>(seed: f64) -> impl FnMut(&BlockFusionTrees<S>, &[us
     }
 }
 
-fn su2_leg() -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2), (su2_irrep(2), 1)]).unwrap()
-}
-
 type FermionSu2 = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
 
 /// `fZ2 ⊠ SU(2)`: fermionic signs *and* non-Abelian recoupling in one provider.
@@ -216,7 +213,7 @@ fn device_transfer_round_trips_bit_exactly_at_every_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
-    let su2 = su2_leg();
+    let su2 = su2_leg(&[(0, 2), (2, 1)]);
     let fz2su2 = fz2_su2_leg();
 
     fn run<R: DeviceRule, D: DevicePayload>(
@@ -410,7 +407,7 @@ fn device_arithmetic_matches_the_host_at_every_payload() {
     let cuda = &mut crate::common::cuda_engine();
     let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
-    let su2 = su2_leg();
+    let su2 = su2_leg(&[(0, 2), (2, 1)]);
 
     assert_arithmetic_matches_host::<_, f64>(engine, cuda, &runtime, &u1);
     assert_arithmetic_matches_host::<_, Complex64>(engine, cuda, &runtime, &u1);
@@ -497,7 +494,7 @@ fn device_reductions_match_the_host() {
     let cuda = &mut crate::common::cuda_engine();
     let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
-    let su2 = su2_leg();
+    let su2 = su2_leg(&[(0, 2), (2, 1)]);
 
     assert_reductions_match_host::<_, f64>(engine, cuda, &runtime, &u1);
     assert_reductions_match_host::<_, Complex64>(engine, cuda, &runtime, &u1);
@@ -654,7 +651,7 @@ fn device_norm_matches_the_host_where_a_payload_sum_would_overflow_or_underflow(
     let cuda = &mut crate::common::cuda_engine();
     let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
-    let su2 = su2_leg();
+    let su2 = su2_leg(&[(0, 2), (2, 1)]);
     let fz2_u1 = fz2_u1_leg();
 
     // Hand weights `W = sum_c dim(c) * d_c^2` from the leg definitions:
@@ -1116,7 +1113,7 @@ fn device_contract_and_compose_match_the_host_at_every_payload() {
     let cuda = &mut crate::common::cuda_engine();
     let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
-    let su2 = su2_leg();
+    let su2 = su2_leg(&[(0, 2), (2, 1)]);
     let fz2su2 = fz2_su2_leg();
 
     assert_contract_and_compose_match_host::<_, f64>(engine, cuda, &runtime, &u1);
@@ -1465,7 +1462,7 @@ fn device_transforms_match_the_host_at_every_payload() {
     let cuda = &mut crate::common::cuda_engine();
     let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
-    let su2 = su2_leg();
+    let su2 = su2_leg(&[(0, 2), (2, 1)]);
     let fz2su2 = fz2_su2_leg();
 
     assert_transforms_match_host::<_, f64>(engine, cuda, &runtime, &u1);

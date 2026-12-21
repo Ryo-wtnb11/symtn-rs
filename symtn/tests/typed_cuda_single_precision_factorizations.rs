@@ -36,6 +36,7 @@
 
 #![cfg(feature = "cuda")]
 
+use crate::legs::u1_leg;
 use crate::report;
 use report::Report;
 
@@ -237,18 +238,6 @@ where
     largest / smallest
 }
 
-fn u1_leg(degeneracies: [usize; 3]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), degeneracies[0]),
-            (U1Irrep::new(0).unwrap(), degeneracies[1]),
-            (U1Irrep::new(1).unwrap(), degeneracies[2]),
-        ],
-    )
-    .unwrap()
-}
-
 // ---------------------------------------------------------------------------
 // Compact SVD
 // ---------------------------------------------------------------------------
@@ -414,8 +403,8 @@ fn device_svd_compact_matches_the_host_at_every_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let runtime = host_runtime();
-    let square = u1_leg([2, 3, 2]);
-    let tall = u1_leg([3, 4, 3]);
+    let square = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
+    let tall = u1_leg(&[(-1, 3), (0, 4), (1, 3)]);
     let su2 = su2_leg_2_2();
     let fermion = fermion_su2_leg_with([2, 2, 1]);
 
@@ -531,8 +520,8 @@ fn device_qr_compact_matches_the_host_at_every_payload() {
     }
 
     let runtime = host_runtime();
-    let square = u1_leg([2, 3, 2]);
-    let tall = u1_leg([3, 4, 3]);
+    let square = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
+    let tall = u1_leg(&[(-1, 3), (0, 4), (1, 3)]);
     let su2 = su2_leg_2_2();
     let fermion = fermion_su2_leg_with([2, 2, 1]);
 
@@ -622,7 +611,7 @@ fn device_qr_compact_obeys_its_laws_on_rank_deficient_and_dual_multileg_blocks()
         engine: &mut dyn symtn::typed::Engine,
         runtime: &Runtime,
     ) {
-        let leg = u1_leg([2, 3, 2]);
+        let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
         // `a_ij = u_i v_j`, the product formed in `D` itself, so every coupled
         // block has rank one at every payload: a real `D` drops the imaginary
         // part of `u` and `v` before the product, not of the product.
@@ -641,7 +630,7 @@ fn device_qr_compact_obeys_its_laws_on_rank_deficient_and_dual_multileg_blocks()
         .unwrap();
         assert_device_qr_laws(engine, cuda, &rank_one, "rank-one qr");
 
-        let small = u1_leg([1, 2, 1]);
+        let small = u1_leg(&[(-1, 1), (0, 2), (1, 1)]);
         let dual = small.dual().unwrap();
         let multileg = TensorMap::<U1FusionRule, D>::from_subblock_fn(
             engine,
@@ -717,7 +706,7 @@ fn device_qr_returns_the_positive_diagonal_gauge_at_every_payload() {
     }
 
     let runtime = host_runtime();
-    let leg = u1_leg([2, 3, 2]);
+    let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     assert_gauge::<f64>(engine, cuda, &runtime, &leg);
     assert_gauge::<Complex64>(engine, cuda, &runtime, &leg);
     assert_gauge::<f32>(engine, cuda, &runtime, &leg);
@@ -893,7 +882,7 @@ fn device_eigh_full_matches_the_host_at_every_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let runtime = host_runtime();
-    let u1 = u1_leg([2, 3, 2]);
+    let u1 = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     let su2 = su2_leg_2_2();
     let fermion = fermion_su2_leg_with([2, 2, 1]);
 
@@ -948,7 +937,7 @@ fn device_eigh_admits_a_nearly_hermitian_single_precision_block() {
     }
 
     let runtime = host_runtime();
-    let leg = u1_leg([2, 3, 2]);
+    let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     // 2^-20 against a fixture of Frobenius norm >= 8: a relative residual near
     // 6e-8, inside eps(f32)^(3/4) = 6.4e-6 and far outside
     // eps(f64)^(3/4) = 1.8e-12.
@@ -1073,7 +1062,7 @@ fn device_factorization_rejections_do_not_depend_on_the_payload() {
     }
 
     let runtime = host_runtime();
-    let leg = u1_leg([2, 3, 2]);
+    let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     assert_rejections::<f64>(cuda, engine, &runtime, &leg);
     assert_rejections::<Complex64>(cuda, engine, &runtime, &leg);
     assert_rejections::<f32>(cuda, engine, &runtime, &leg);
@@ -1267,7 +1256,7 @@ fn the_device_truncation_composition_matches_the_host_composition_at_every_paylo
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let runtime = host_runtime();
-    let leg = u1_leg([2, 3, 2]);
+    let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     let su2 = su2_leg_2_2();
 
     // Every budget lands in a gap of the fixture's spectrum, so no `rank`
@@ -1381,8 +1370,8 @@ fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
     }
 
     let runtime = host_runtime();
-    let degeneracies = [2, 3, 2];
-    let leg = u1_leg(degeneracies);
+    let degeneracies = [(-1, 2), (0, 3), (1, 2)];
+    let leg = u1_leg(&degeneracies);
     // One admission job and one tile per coupled sector (each block below
     // the tile size): a `5 + 3J`-word table and six `f64` per tile.
     let sectors = degeneracies.len() as u64;
@@ -1470,7 +1459,7 @@ fn complex_device_qr_costs_the_real_calls_on_each_route() {
     }
 
     let runtime = host_runtime();
-    let leg = u1_leg([2, 3, 2]);
+    let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     for route in [
         CudaSmallFactorCosts::ALL_KERNEL,
         CudaSmallFactorCosts::ALL_PER_BLOCK,

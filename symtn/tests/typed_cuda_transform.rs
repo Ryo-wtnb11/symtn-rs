@@ -55,21 +55,12 @@ use symtn::typed::TensorScalar;
 use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::common::{assert_moved, Payload};
-use crate::legs::su2_leg_2_2_1;
+use crate::legs::{fz2_leg, su2_leg_2_2_1, u1_leg};
+use crate::numerics;
 
 // ---------------------------------------------------------------------------
 // Payload comparison
 // ---------------------------------------------------------------------------
-
-fn assert_payload_close<D: Payload>(actual: &[D], expected: &[D], what: &str) {
-    assert_eq!(actual.len(), expected.len(), "{what}: payload length");
-    for (index, (&left, &right)) in actual.iter().zip(expected).enumerate() {
-        assert!(
-            left.distance(right) <= 1e-12 * (1.0 + right.magnitude()),
-            "{what}: element {index} is {left:?}, expected {right:?}"
-        );
-    }
-}
 
 /// Sorted payload, used only to compare two payloads as multisets.
 fn sorted_values<D: Payload>(data: &[D]) -> Vec<(f64, f64)> {
@@ -129,27 +120,12 @@ where
 /// receiver types, so the two calls cannot drift.
 macro_rules! device_matches_host {
     ($engine:ident, $cuda:ident, $what:expr, $host:expr, |$e:ident, $t:ident| $body:expr) => {{
-        let host_source = &$host;
-        let device_source = host_source.place($cuda).unwrap();
-        let expected = {
-            let $e: &mut dyn symtn::typed::Engine = &mut *$engine;
-            let $t = host_source;
-            $body
-        }
-        .unwrap();
-        let actual = {
-            let $e: &mut dyn symtn::typed::Engine = &mut *$cuda;
-            let $t = &device_source;
-            $body
-        }
-        .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+        let (actual, expected) = device_and_host!($engine, $cuda, $host, |$e, $t| $body);
         let what: &str = $what;
-        assert_payload_close(
+        numerics::assert_entries_close(
+            what,
             actual.dense_data().unwrap(),
             expected.dense_data().unwrap(),
-            what,
         );
         assert_eq!(layout(&actual), layout(&expected), "{what}: layout");
         actual
@@ -159,29 +135,6 @@ macro_rules! device_matches_host {
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
-
-fn u1_leg(charges: &[(i32, usize)], dual: bool) -> GradedSpace<U1FusionRule> {
-    let space = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        charges
-            .iter()
-            .map(|&(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
-    )
-    .unwrap();
-    if dual {
-        space.dual().unwrap()
-    } else {
-        space
-    }
-}
-
-fn fz2_leg() -> GradedSpace<FermionParityFusionRule> {
-    GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
-        [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
-    )
-    .unwrap()
-}
 
 // ---------------------------------------------------------------------------
 // Device gates
@@ -193,8 +146,8 @@ fn device_permute_braid_and_planar_match_the_host_for_u1_and_su2() {
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = runtime();
-    let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)], false);
-    let u1_dual = u1_leg(&[(-1, 1), (0, 2), (1, 1)], true);
+    let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
+    let u1_dual = u1_leg(&[(-1, 1), (0, 2), (1, 1)]).dual().unwrap();
     let su2 = su2_leg_2_2_1();
 
     // U(1) with a dual leg and several coupled sectors, both dtypes.
@@ -329,8 +282,10 @@ fn device_u1_permute_after_a_degeneracy_change_matches_the_host() {
     let cuda = &mut crate::common::cuda_engine();
     let runtime = runtime();
     let fixture = |engine: &mut dyn symtn::typed::Engine, outer: usize, inner: usize| {
-        let u1 = u1_leg(&[(-1, outer), (0, inner), (1, outer)], false);
-        let u1_dual = u1_leg(&[(-1, inner), (0, outer), (1, inner)], true);
+        let u1 = u1_leg(&[(-1, outer), (0, inner), (1, outer)]);
+        let u1_dual = u1_leg(&[(-1, inner), (0, outer), (1, inner)])
+            .dual()
+            .unwrap();
         TensorMap::<_, f64>::from_subblock_fn(
             engine,
             &runtime,
@@ -357,10 +312,10 @@ fn device_u1_permute_after_a_degeneracy_change_matches_the_host() {
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
         let expected = changed.permute(engine, &[2, 0], &[1, 3]).unwrap();
-        assert_payload_close(
+        numerics::assert_entries_close(
+            what,
             permuted.dense_data().unwrap(),
             expected.dense_data().unwrap(),
-            what,
         );
         assert_eq!(layout(&permuted), layout(&expected), "{what}: layout");
         assert_moved(
@@ -378,7 +333,7 @@ fn device_repartition_matches_the_host_at_every_split() {
     let cuda = &mut crate::common::cuda_engine();
     // The remaining case: codomain/domain repartition, i.e. bends, on device.
     let runtime = runtime();
-    let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)], false);
+    let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
     let host: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&u1, &u1], [&u1, &u1], real_fill).unwrap();
     let device = host.place(cuda).unwrap();
@@ -387,10 +342,10 @@ fn device_repartition_matches_the_host_at_every_split() {
         let moved = device.repartition(cuda, num_codomain).unwrap();
         let expected = host.repartition(engine, num_codomain).unwrap();
         let actual = moved.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
-        assert_payload_close(
+        numerics::assert_entries_close(
+            &what,
             actual.dense_data().unwrap(),
             expected.dense_data().unwrap(),
-            &what,
         );
         assert_eq!(layout(&actual), layout(&expected), "{what}: layout");
     }
@@ -533,7 +488,7 @@ fn device_rank_five_transforms_match_the_host() {
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = runtime();
-    let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 1)], false);
+    let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 1)]);
     let host: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&u1, &u1, &u1], [&u1, &u1], real_fill)
             .unwrap();
@@ -589,10 +544,10 @@ fn device_lazy_adjoint_transforms_lower_onto_the_parent_like_the_host() {
     // parent's: the adjoint alone already rearranges the parent, so comparing
     // with the parent would pass even if the transform did nothing.
     let runtime = runtime();
-    let a = u1_leg(&[(-1, 2), (0, 1), (1, 3)], false);
-    let b = u1_leg(&[(0, 2), (1, 1)], true);
-    let c = u1_leg(&[(-1, 1), (1, 2)], false);
-    let d = u1_leg(&[(-2, 2), (-1, 3), (0, 1), (1, 2), (2, 1)], false);
+    let a = u1_leg(&[(-1, 2), (0, 1), (1, 3)]);
+    let b = u1_leg(&[(0, 2), (1, 1)]).dual().unwrap();
+    let c = u1_leg(&[(-1, 1), (1, 2)]);
+    let d = u1_leg(&[(-2, 2), (-1, 3), (0, 1), (1, 2), (2, 1)]);
     let u1_parent: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&a, &b, &c], [&d], complex_fill).unwrap();
     assert!(u1_parent.subblock_count() >= 4, "multi-block lazy fixture");
@@ -606,7 +561,7 @@ fn device_lazy_adjoint_transforms_lower_onto_the_parent_like_the_host() {
     assert_lazy_adjoint_transforms_match_host(engine, cuda, &su2_parent, "SU(2) c64 lazy", true);
 
     // fZ2: fermionic signs under a lazy adjoint, real payload.
-    let fz2 = fz2_leg();
+    let fz2 = fz2_leg(&[(false, 1), (true, 1)]);
     let fz2_parent: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&fz2, &fz2], [&fz2], real_fill).unwrap();
     assert_lazy_adjoint_transforms_match_host(engine, cuda, &fz2_parent, "fZ2 f64 lazy", true);
@@ -706,10 +661,10 @@ fn assert_lazy_adjoint_transforms_match_host<R, D>(
         let actual = actual
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
-        assert_payload_close(
+        numerics::assert_entries_close(
+            &label,
             actual.materialize(engine).unwrap().dense_data().unwrap(),
             expected.materialize(engine).unwrap().dense_data().unwrap(),
-            &label,
         );
         assert_eq!(layout(&actual), layout(&expected), "{label}: layout");
         if adjoint_payload
@@ -862,8 +817,8 @@ fn device_into_matches_the_host_for_every_alpha_and_method() {
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = runtime();
-    let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)], false);
-    let u1_dual = u1_leg(&[(-1, 1), (0, 2), (1, 1)], true);
+    let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
+    let u1_dual = u1_leg(&[(-1, 1), (0, 2), (1, 1)]).dual().unwrap();
     let real: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&u1, &u1_dual], [&u1, &u1], real_fill)
             .unwrap();
@@ -1241,7 +1196,7 @@ fn device_into_matches_the_hosts_nan_pattern_for_every_alpha() {
     // multiplies, so a NaN or infinite source poisons the destination
     // exactly where the Host's does.
     let runtime = runtime();
-    let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)], false);
+    let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
     let poisoned_source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&u1, &u1], [&u1, &u1], |trees, idx| {
             if idx.iter().sum::<usize>() % 3 == 0 {
@@ -1329,7 +1284,7 @@ fn device_into_has_no_identity_short_circuit() {
     // writes `alpha * self` into the caller's destination. A device clone
     // short circuit would silently leave the destination poisoned.
     let runtime = runtime();
-    let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)], false);
+    let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
     let host: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&u1, &u1], [&u1, &u1], real_fill).unwrap();
     let written = device_overwrite_matches_host!(
@@ -1340,10 +1295,10 @@ fn device_into_has_no_identity_short_circuit() {
         host,
         |e, t, d| t.permute_into(e, &[0, 1], &[2, 3], Dest::scaled(d, -2.5, 0.0))
     );
-    assert_payload_close(
+    numerics::assert_entries_close(
+        "identity permute_into writes alpha * self",
         written.dense_data().unwrap(),
         host.scale(engine, -2.5).unwrap().dense_data().unwrap(),
-        "identity permute_into writes alpha * self",
     );
 
     // Same split for `repartition`, and a rank-0 `transpose`: the returning
@@ -1356,10 +1311,10 @@ fn device_into_has_no_identity_short_circuit() {
         host,
         |e, t, d| t.repartition_into(e, Dest::scaled(d, 2.0, 0.0))
     );
-    assert_payload_close(
+    numerics::assert_entries_close(
+        "same-split repartition_into writes alpha * self",
         written.dense_data().unwrap(),
         host.scale(engine, 2.0).unwrap().dense_data().unwrap(),
-        "same-split repartition_into writes alpha * self",
     );
 
     let square: TensorMap<_, f64> =
@@ -1374,10 +1329,10 @@ fn device_into_has_no_identity_short_circuit() {
         scalar,
         |e, t, d| full_transpose_into!(e, t, d, -0.5)
     );
-    assert_payload_close(
+    numerics::assert_entries_close(
+        "rank-0 transpose_into writes alpha * self",
         written.dense_data().unwrap(),
         scalar.scale(engine, -0.5).unwrap().dense_data().unwrap(),
-        "rank-0 transpose_into writes alpha * self",
     );
 }
 
@@ -1392,16 +1347,16 @@ fn device_into_reads_a_lazy_source_through_its_parent_like_the_host() {
     // Host `*_into` of the same lazy source and against the reference steps
     // `alpha * eager(materialize(source)) + beta * dst0`.
     let runtime = runtime();
-    let a = u1_leg(&[(-1, 2), (0, 1), (1, 3)], false);
-    let b = u1_leg(&[(0, 2), (1, 1)], true);
-    let c = u1_leg(&[(-1, 1), (1, 2)], false);
-    let d = u1_leg(&[(-2, 2), (-1, 3), (0, 1), (1, 2), (2, 1)], false);
+    let a = u1_leg(&[(-1, 2), (0, 1), (1, 3)]);
+    let b = u1_leg(&[(0, 2), (1, 1)]).dual().unwrap();
+    let c = u1_leg(&[(-1, 1), (1, 2)]);
+    let d = u1_leg(&[(-2, 2), (-1, 3), (0, 1), (1, 2), (2, 1)]);
     let u1: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&a, &b, &c], [&d], complex_fill).unwrap();
     let su2 = su2_leg_2_2_1();
     let su2_parent: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&su2, &su2], [&su2], complex_fill).unwrap();
-    let fz2 = fz2_leg();
+    let fz2 = fz2_leg(&[(false, 1), (true, 1)]);
     let fz2_parent: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&fz2, &fz2], [&fz2], real_fill).unwrap();
     for (alpha, beta) in [
@@ -1510,7 +1465,7 @@ fn assert_lazy_into_matches_host<R, D>(
                     }
                 })
                 .collect();
-            assert_payload_close(actual.dense_data().unwrap(), &expected, &label);
+            numerics::assert_entries_close(&label, actual.dense_data().unwrap(), &expected);
         }};
     }
 

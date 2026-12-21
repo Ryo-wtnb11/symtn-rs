@@ -1,6 +1,7 @@
 #![cfg(feature = "cuda")]
 
-use crate::su2::{su2_irrep, su2_rule, Su2Rule};
+use crate::legs::{su2_leg, u1_leg};
+use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 
 use symtn::sector::{
@@ -624,7 +625,8 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
         )
         .unwrap();
     assert_eq!(executed.placement(), device[0].placement());
-    assert_close_c64(
+    numerics::assert_entries_close(
+        "device network",
         executed
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
@@ -663,7 +665,8 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
             },
         )
         .unwrap();
-    assert_close_c64(
+    numerics::assert_entries_close(
+        "device network",
         chain
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
@@ -678,7 +681,8 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     )
     .contract(cuda, &[&(device[0]), &(device[1]), &(device[2])])
     .unwrap();
-    assert_close_c64(
+    numerics::assert_entries_close(
+        "device network",
         chain_warm
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
@@ -708,7 +712,8 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
             },
         )
         .unwrap();
-    assert_close_c64(
+    numerics::assert_entries_close(
+        "device network",
         conj.place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
@@ -718,7 +723,8 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
 
     let trace = device[0].trace_pairs(cuda, &[(0, 1)]).unwrap();
     let trace_oracle = host[0].trace_pairs(engine, &[(0, 1)]).unwrap();
-    assert_close_c64(
+    numerics::assert_entries_close(
+        "device network",
         trace
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
@@ -733,7 +739,8 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     let reversed_oracle = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["k"], &["i"])
         .contract(engine, &[&(host[0]), &(host[1])])
         .unwrap();
-    assert_close_c64(
+    numerics::assert_entries_close(
+        "device network",
         reversed
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
@@ -741,16 +748,6 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
             .unwrap(),
         reversed_oracle.dense_data().unwrap(),
     );
-}
-
-fn assert_close_c64(actual: &[Complex64], expected: &[Complex64]) {
-    assert_eq!(actual.len(), expected.len());
-    for (&actual, &expected) in actual.iter().zip(expected) {
-        assert!(
-            (actual - expected).norm() <= 1e-12 * (1.0 + expected.norm()),
-            "actual {actual:?}, expected {expected:?}"
-        );
-    }
 }
 
 fn u1_pair(
@@ -1201,7 +1198,8 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
     )
     .contract(cuda, &[&(on_cuda[0]), &(on_cuda[1]), &(on_cuda[2])])
     .unwrap();
-    assert_close_c64(
+    numerics::assert_entries_close(
+        "device network",
         warm.place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
@@ -2162,26 +2160,6 @@ fn assert_dense_oracle<R>(
     }
 }
 
-fn u1_space(sectors: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        sectors
-            .iter()
-            .map(|&(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
-    )
-    .unwrap()
-}
-
-fn su2_space(sectors: &[(usize, usize)]) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
-        sectors
-            .iter()
-            .map(|&(twice, degeneracy)| (su2_irrep(twice), degeneracy)),
-    )
-    .unwrap()
-}
-
 /// General `Network::contract` networks on device equal the Host run of
 /// the same expression, cold and warm, for U(1), SU(2), U(1)×SU(2),
 /// fZ2×U(1) and fZ2⊠SU(2) at `f64` and `Complex64` (U(1) also at the single
@@ -2195,9 +2173,9 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     let runtime = Runtime::new();
 
     let (v, w, p) = (
-        u1_space(&[(-1, 2), (0, 1), (1, 2)]),
-        u1_space(&[(0, 2), (1, 1)]),
-        u1_space(&[(-1, 1), (0, 2), (1, 1)]),
+        u1_leg(&[(-1, 2), (0, 1), (1, 2)]),
+        u1_leg(&[(0, 2), (1, 1)]),
+        u1_leg(&[(-1, 1), (0, 2), (1, 1)]),
     );
     assert_general_networks_match_host::<_, f64>(
         engine,
@@ -2238,9 +2216,9 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_dense_oracle(engine, cuda, &runtime, [&v, &w, &p], 790_400, "U(1)");
 
     let (v, w, p) = (
-        su2_space(&[(0, 2), (1, 1)]),
-        su2_space(&[(1, 2), (2, 1)]),
-        su2_space(&[(0, 1), (1, 2)]),
+        su2_leg(&[(0, 2), (1, 1)]),
+        su2_leg(&[(1, 2), (2, 1)]),
+        su2_leg(&[(0, 1), (1, 2)]),
     );
     assert_general_networks_match_host::<_, f64>(
         engine,
@@ -2528,9 +2506,9 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
 
     let runtime = Runtime::new();
     let (v, w, p) = (
-        u1_space(&[(-1, 2), (0, 1), (1, 2)]),
-        u1_space(&[(0, 2), (1, 1)]),
-        u1_space(&[(-1, 1), (0, 2), (1, 1)]),
+        u1_leg(&[(-1, 2), (0, 1), (1, 2)]),
+        u1_leg(&[(0, 2), (1, 1)]),
+        u1_leg(&[(-1, 1), (0, 2), (1, 1)]),
     );
     warm::<_, f64>(engine, cuda, &runtime, [&v, &w, &p], 795_000, "U(1) f64");
     warm::<_, Complex64>(engine, cuda, &runtime, [&v, &w, &p], 795_100, "U(1) c64");
@@ -2588,8 +2566,8 @@ fn rejected_cuda_networks_leave_every_device_state_unchanged() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
-    let space = u1_space(&[(0, 2), (1, 1)]);
-    let wrong = u1_space(&[(0, 3)]);
+    let space = u1_leg(&[(0, 2), (1, 1)]);
+    let wrong = u1_leg(&[(0, 3)]);
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 796_000)
         .unwrap()
         .place(cuda)
@@ -2764,7 +2742,7 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
 mod checked_generic {
     use super::cuda_engine;
     use crate::lie_groups::{self, LieLeg};
-    use crate::numerics::{self, Numeric};
+    use crate::numerics::Numeric;
     use symtn::expert::cuda_transfer_stats;
     use symtn::sector::LieGroupFusionRule;
     use symtn::typed::{
@@ -2822,18 +2800,6 @@ mod checked_generic {
         .unwrap()
     }
 
-    /// `terms`: the dimension of the two contracted legs.
-    fn assert_matches<D: Payload>(what: &str, got: &Host<D>, want: &Host<D>, terms: usize) {
-        assert_eq!(got.codomain(), want.codomain(), "{what}: codomain");
-        assert_eq!(got.domain(), want.domain(), "{what}: domain");
-        let want_data = want.dense_data().unwrap();
-        assert!(
-            want_data.iter().any(|value| value.wide().norm() > 1e-3),
-            "{what}: nonzero oracle"
-        );
-        numerics::assert_slices_close(what, got.dense_data().unwrap(), want_data, terms);
-    }
-
     fn checked_network<D: Payload>(
         cpu: &mut dyn Engine,
         cuda: &mut symtn::typed::CudaEngine,
@@ -2866,7 +2832,7 @@ mod checked_generic {
             let expected = chain(cpu, &a, &b, if conj { &c_adjoint } else { &c });
             let network = network(conj);
             let host = network.contract(cpu, &[&a, &b, &c]).unwrap();
-            assert_matches(&format!("{what}: Host network"), &host, &expected, terms);
+            crate::fixtures::assert_same(&format!("{what}: Host network"), &host, &expected, terms);
 
             let refs = [&da, &db, &dc];
             let planned = network.plan(&refs, &GreedyDenseOptimizer).unwrap();
@@ -2881,7 +2847,7 @@ mod checked_generic {
                     "{what}: execute {call} downloads nothing"
                 );
                 assert_eq!(got.placement(), da.placement(), "{what}: placement");
-                assert_matches(
+                crate::fixtures::assert_same(
                     &format!("{what}: execute {call}"),
                     &got.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
                     &expected,
@@ -2895,7 +2861,7 @@ mod checked_generic {
                 before.d2h_calls,
                 "{what}: Network::contract downloads nothing"
             );
-            assert_matches(
+            crate::fixtures::assert_same(
                 &format!("{what}: Network::contract"),
                 &cached
                     .place(&mut symtn::typed::CpuEngine::serial())

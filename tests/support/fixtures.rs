@@ -37,6 +37,25 @@ pub fn full_rotation<R, D, S>(t: &TensorMap<R, D, S>) -> (Vec<usize>, Vec<usize>
     )
 }
 
+/// `got` equals the oracle `want`, both on the Host: spaces exactly and
+/// the payload to its dtype's tolerance over `terms` terms, against an
+/// oracle that is not all zero.
+#[track_caller]
+pub fn assert_same<R, D>(what: &str, got: &TensorMap<R, D>, want: &TensorMap<R, D>, terms: usize)
+where
+    R: symtn::sector::TypedSectorAdmission,
+    D: crate::numerics::Numeric,
+{
+    assert_eq!(got.codomain(), want.codomain(), "{what}: codomain");
+    assert_eq!(got.domain(), want.domain(), "{what}: domain");
+    let want = want.dense_data().unwrap();
+    assert!(
+        want.iter().any(|value| value.wide().norm() > 1e-3),
+        "{what}: nonzero oracle"
+    );
+    crate::numerics::assert_slices_close(what, got.dense_data().unwrap(), want, terms);
+}
+
 /// Bytes of each block, in block order, from the block shapes.
 pub fn block_bytes(tensor: &TensorMap<U1FusionRule, f64>) -> Vec<u64> {
     tensor

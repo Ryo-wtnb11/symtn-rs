@@ -26,6 +26,7 @@
 
 #![cfg(all(feature = "cuda", feature = "cgc-gen"))]
 
+use crate::fixtures::assert_same;
 use crate::fixtures::on_device;
 use std::sync::Arc;
 
@@ -94,17 +95,6 @@ fn assert_multiplicity<D: Payload>(g: &LieLeg, t: &Host<D>, what: &str) {
 /// The quantum dimension of `sector` in the group of `space`.
 fn dim(space: &GradedSpace<Lie>, sector: &LieIrrep) -> f64 {
     space.provider().category().dim(sector)
-}
-
-fn assert_same<D: Payload>(what: &str, device: &Host<D>, host: &Host<D>, terms: usize) {
-    assert_eq!(device.codomain(), host.codomain(), "{what}: codomain");
-    assert_eq!(device.domain(), host.domain(), "{what}: domain");
-    let (got, want) = (device.dense_data().unwrap(), host.dense_data().unwrap());
-    assert!(
-        want.iter().any(|value| value.wide().norm() > 1e-3),
-        "{what}: nonzero oracle"
-    );
-    numerics::assert_slices_close(what, got, want, terms);
 }
 
 fn download<D: Payload>(t: &Device<D>) -> Host<D> {

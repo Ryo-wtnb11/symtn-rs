@@ -93,6 +93,20 @@ pub fn assert_close_scaled<T: Numeric>(
     );
 }
 
+/// Asserts equal lengths and every entry within `1e-12 (1 + |want_i|)` of
+/// its own oracle entry: for `f64`/`Complex64` replays expected to agree
+/// to rounding entry by entry.
+#[track_caller]
+pub fn assert_entries_close<T: Numeric>(what: &str, got: &[T], want: &[T]) {
+    assert_eq!(got.len(), want.len(), "{what}: payload lengths differ");
+    for (index, (&g, &w)) in got.iter().zip(want).enumerate() {
+        assert!(
+            (g.wide() - w.wide()).norm() <= 1e-12 * (1.0 + w.wide().norm()),
+            "{what}: entry {index} is {g:?}, expected {w:?}"
+        );
+    }
+}
+
 /// Asserts equal lengths and every entry within `tolerance(terms, max|want|)`.
 #[track_caller]
 pub fn assert_slices_close<T: Numeric>(what: &str, got: &[T], want: &[T], terms: usize) {

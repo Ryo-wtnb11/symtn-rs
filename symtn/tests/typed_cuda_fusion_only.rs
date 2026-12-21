@@ -23,6 +23,7 @@
 
 #![cfg(feature = "cuda")]
 
+use crate::fixtures::assert_same;
 use crate::fixtures::on_device;
 use std::sync::Arc;
 
@@ -180,18 +181,6 @@ fn leg(rule: &Arc<Fib>, unit: usize, tau: usize) -> GradedSpace<Fib> {
     .into_iter()
     .filter(|&(_, degeneracy)| degeneracy > 0);
     GradedSpace::try_new(Arc::clone(rule), sectors).unwrap()
-}
-
-#[track_caller]
-fn assert_same<D: Payload>(what: &str, got: &Host<D>, want: &Host<D>, terms: usize) {
-    assert_eq!(got.codomain(), want.codomain(), "{what}: codomain");
-    assert_eq!(got.domain(), want.domain(), "{what}: domain");
-    let want = want.dense_data().unwrap();
-    assert!(
-        want.iter().any(|value| value.wide().norm() > 1e-3),
-        "{what}: nonzero oracle"
-    );
-    numerics::assert_slices_close(what, got.dense_data().unwrap(), want, terms);
 }
 
 fn planar_operations<D: Payload>(
