@@ -867,12 +867,8 @@ where
         )?;
         staged.require_destination(destination.logical_space().space())?;
         let destination = destination_storage_mut(destination)?;
-        let resolution = match staged.try_core()? {
-            symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => {
-                staged.plan_beyond_core(crate::typed::resolve_engine::<S>(engines), miss)?
-            }
-        };
+        let resolution =
+            route_checked_generic(crate::typed::resolve_engine::<S>(engines), &mut staged)?;
         crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
             S::contract_into(
                 engines,
@@ -925,12 +921,7 @@ where
             ),
             request,
         )?;
-        let resolution = match staged.try_core()? {
-            symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => {
-                staged.plan_beyond_core(crate::typed::host_engine(engines), miss)?
-            }
-        };
+        let resolution = route_checked_generic(crate::typed::host_engine(engines), &mut staged)?;
         Ok(staged.commit(&resolution)?)
     }
 
@@ -966,12 +957,7 @@ where
             request,
         )?;
         staged.require_destination(target.space())?;
-        let resolution = match staged.try_core()? {
-            symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => {
-                staged.plan_beyond_core(crate::typed::host_engine(engines), miss)?
-            }
-        };
+        let resolution = route_checked_generic(crate::typed::host_engine(engines), &mut staged)?;
         let data = crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
             super::contract_ops::host_route_replay_owned::<CheckedGenericTreeLane, D, f64>(
                 crate::typed::host_engine(engines),
@@ -986,6 +972,25 @@ where
         staged.commit(&resolution)?;
         Ok(data)
     }
+}
+
+/// The checked Generic route of `staged`: the canonical core, resolved
+/// without any context, else the rest of the planner under the call's own
+/// transaction.
+fn route_checked_generic<'a, R>(
+    engine: &mut dyn symtn_dense::Engine,
+    staged: &mut symtn_tensors::StagedContract<'a, R, symtn_tensors::CheckedContractStage<'a, R>>,
+) -> Result<symtn_tensors::StorageContractResolution<f64>, FacadeError<R>>
+where
+    R: TypedSectorAdmission<
+            Error = <R as CheckedGenericFusion>::Error,
+            Mode = CheckedGenericAdmissionMode,
+        > + CheckedGenericPivotal<Scalar = f64>,
+{
+    Ok(match staged.try_core()? {
+        symtn_tensors::CoreRoute::Hit(core) => core,
+        symtn_tensors::CoreRoute::Miss(miss) => staged.plan_beyond_core(engine, miss)?,
+    })
 }
 
 /// The checked Generic owned contraction or composition on any storage:
@@ -1011,12 +1016,8 @@ where
         (rhs_source, transform_source_len(rhs.storage_body())),
         request,
     )?;
-    let resolution = match staged.try_core()? {
-        symtn_tensors::CoreRoute::Hit(core) => core,
-        symtn_tensors::CoreRoute::Miss(miss) => {
-            staged.plan_beyond_core(crate::typed::resolve_engine::<S>(engines), miss)?
-        }
-    };
+    let resolution =
+        route_checked_generic(crate::typed::resolve_engine::<S>(engines), &mut staged)?;
     let data = crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         S::contract_owned(
             engines,

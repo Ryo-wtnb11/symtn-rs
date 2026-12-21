@@ -66,13 +66,14 @@ mod structure;
 pub use backend::TensorContractBackend;
 #[cfg(test)]
 pub(crate) use backend::TensorContractWorkspace;
+pub use checked_generic::CheckedContractStage;
 #[cfg(test)]
 pub use context::tensorcontract_fusion_dyn_prelowered_direct_on_storage;
-pub use context::StagedContract;
 pub use context::{
     plan_compose, resident_contract_route_or, try_compile_storage_contract_core_route,
     TensorContractFusionExecutionContext,
 };
+pub use context::{MultiplicityFreeContractStage, StagedContract};
 #[cfg(test)]
 pub(crate) use dynamic_space::{
     checked_layout_primer, checked_metadata_dispatcher, dispatch_prepare, MetadataOutput,

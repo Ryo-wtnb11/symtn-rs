@@ -655,6 +655,37 @@ where
     }
 }
 
+/// The multiplicity-free route of `staged`: the resident route of an equal
+/// earlier request or the canonical core, resolved without any context,
+/// else the rest of the planner under the lease's coefficient lane, which
+/// publishes the route. Why the lane only on a miss: a warm call replays
+/// without resolving it.
+#[allow(private_bounds)]
+fn route_multiplicity_free<R, D>(
+    engine: &mut dyn symtn_dense::Engine,
+    lease: &mut crate::runtime::ContextLease,
+    staged: &mut symtn_tensors::StagedContract<
+        '_,
+        R,
+        symtn_tensors::MultiplicityFreeContractStage<R>,
+    >,
+) -> Result<symtn_tensors::StorageContractResolution<R::Scalar>, Error>
+where
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
+    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
+{
+    match staged.try_core()? {
+        symtn_tensors::CoreRoute::Hit(core) => Ok(core),
+        symtn_tensors::CoreRoute::Miss(miss) => {
+            #[cfg(test)]
+            super::probe::hit(super::probe::Event::ContractLaneLookup);
+            Ok(D::lane(lease.context())?
+                .plan_staged_contract_beyond_core::<R>(engine, staged, miss)?)
+        }
+    }
+}
+
 /// The multiplicity-free owned contraction or composition on any storage,
 /// one body for every coefficient lane (TensorKit `tensorcontract!` has no
 /// symbol-type dispatch): the staged destination, the lock-free canonical
@@ -681,20 +712,12 @@ where
         (rhs_source, transform_source_len(rhs.storage_body())),
         request,
     )?;
-    let core = staged.try_core()?;
     crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
-        let resolution = match core {
-            symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => {
-                #[cfg(test)]
-                super::probe::hit(super::probe::Event::ContractLaneLookup);
-                D::lane(lease.context())?.plan_staged_contract_beyond_core::<R>(
-                    crate::typed::resolve_engine::<S>(engines),
-                    &mut staged,
-                    miss,
-                )?
-            }
-        };
+        let resolution = route_multiplicity_free::<R, D>(
+            crate::typed::resolve_engine::<S>(engines),
+            lease,
+            &mut staged,
+        )?;
         let data = S::contract_owned(
             engines,
             EXEC,
@@ -771,20 +794,12 @@ where
     )?;
     staged.require_destination(destination.logical_space().space())?;
     let destination = destination_storage_mut(destination)?;
-    let core = staged.try_core()?;
     crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
-        let resolution = match core {
-            symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => {
-                #[cfg(test)]
-                super::probe::hit(super::probe::Event::ContractLaneLookup);
-                D::lane(lease.context())?.plan_staged_contract_beyond_core::<R>(
-                    crate::typed::resolve_engine::<S>(engines),
-                    &mut staged,
-                    miss,
-                )?
-            }
-        };
+        let resolution = route_multiplicity_free::<R, D>(
+            crate::typed::resolve_engine::<S>(engines),
+            lease,
+            &mut staged,
+        )?;
         S::contract_into(
             engines,
             EXEC,
@@ -934,18 +949,11 @@ where
                 )?;
                 staged.require_destination(target.space())?;
                 let staged_id = staged.destination().structure().content_id();
-                let resolution = match staged.try_core()? {
-                    symtn_tensors::CoreRoute::Hit(core) => core,
-                    symtn_tensors::CoreRoute::Miss(miss) => {
-                        #[cfg(test)]
-                        super::probe::hit(super::probe::Event::ContractLaneLookup);
-                        D::lane(lease.context())?.plan_staged_contract_beyond_core::<R>(
-                            crate::typed::host_engine(engines),
-                            &mut staged,
-                            miss,
-                        )?
-                    }
-                };
+                let resolution = route_multiplicity_free::<R, D>(
+                    crate::typed::host_engine(engines),
+                    lease,
+                    &mut staged,
+                )?;
                 Ok((resolution, staged_id))
             },
         )?;
@@ -993,20 +1001,12 @@ where
         ),
         request,
     )?;
-    let core = staged.try_core()?;
     crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
-        let resolution = match core {
-            symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => {
-                #[cfg(test)]
-                super::probe::hit(super::probe::Event::ContractLaneLookup);
-                D::lane(lease.context())?.plan_staged_contract_beyond_core::<R>(
-                    crate::typed::host_engine(engines),
-                    &mut staged,
-                    miss,
-                )?
-            }
-        };
+        let resolution = route_multiplicity_free::<R, D>(
+            crate::typed::host_engine(engines),
+            lease,
+            &mut staged,
+        )?;
         Ok(staged.commit(&resolution)?)
     })
 }
