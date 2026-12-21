@@ -532,6 +532,19 @@ fn fib_leg() -> GradedSpace<crate::tables::TableCategoryRule> {
     .unwrap()
 }
 
+/// Z2 as `even ⊕ odd`, the spin-flip grading of the Ising models.
+fn z2_leg(even: usize, odd: usize) -> GradedSpace<crate::sector::ZNFusionRule> {
+    use crate::sector::{ZNFusionRule, ZNIrrep};
+    GradedSpace::try_new(
+        Arc::new(ZNFusionRule::new(2).unwrap()),
+        [
+            (ZNIrrep::new(0, 2).unwrap(), even),
+            (ZNIrrep::new(1, 2).unwrap(), odd),
+        ],
+    )
+    .unwrap()
+}
+
 /// `dim(τ)` is the golden ratio.
 fn fib_dim(sector: &TableObject) -> f64 {
     if *sector == fib_object(2) {
@@ -2291,3 +2304,4 @@ mod polar;
 mod qr;
 mod spectral;
 mod svd;
+mod trg;

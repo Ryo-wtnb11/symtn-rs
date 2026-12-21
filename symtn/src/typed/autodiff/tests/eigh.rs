@@ -471,16 +471,11 @@ fn ising_cylinder_specific_heat() {
 }
 
 fn ising_cylinder<const L: usize>(engine: &mut CpuEngine) {
-    use crate::sector::{ZNFusionRule, ZNIrrep};
     let j = 1.0_f64;
     let runtime = Runtime::new();
-    let even = ZNIrrep::new(0, 2).unwrap();
+    let even = crate::sector::ZNIrrep::new(0, 2).unwrap();
     let half = 1 << (L - 1);
-    let leg = GradedSpace::try_new(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
-        [(even, half), (ZNIrrep::new(1, 2).unwrap(), half)],
-    )
-    .unwrap();
+    let leg = z2_leg(half, half);
     // Representative `r` of a flip orbit: `s_0 = +1`, `s_i` from bit `i − 1`.
     let spins = |r: usize, flip: bool| -> [i32; L] {
         let sign = if flip { -1 } else { 1 };

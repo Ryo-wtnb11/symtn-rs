@@ -383,16 +383,11 @@ fn inactive_factorization_nests() {
 /// `dT/dβ = 2J sinh βJ, 2J cosh βJ`.
 #[test]
 fn ising_specific_heat() {
-    use crate::sector::{ZNFusionRule, ZNIrrep};
     let (j, beta_value) = (0.8_f64, 0.6_f64);
     let engine = &mut CpuEngine::serial();
     let runtime = Runtime::new();
-    let even = ZNIrrep::new(0, 2).unwrap();
-    let leg = GradedSpace::try_new(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
-        [(even, 1), (ZNIrrep::new(1, 2).unwrap(), 1)],
-    )
-    .unwrap();
+    let even = crate::sector::ZNIrrep::new(0, 2).unwrap();
+    let leg = z2_leg(1, 1);
     let mut diagonal = |even_value: f64, odd_value: f64| {
         TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, _| {
             if *trees.coupled() == even {
