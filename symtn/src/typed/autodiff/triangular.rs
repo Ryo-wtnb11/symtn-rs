@@ -20,7 +20,7 @@ use symtn_matrixalgebra::seam::ExecutorLease;
 use symtn_operations::DenseBlockScalar;
 
 use super::contract::ContractOp;
-use super::factor::{hash_tol, regions, ByCoupled, Finding};
+use super::factor::{checked_log, hash_tol, judge, regions, ByCoupled, Finding};
 use super::spectral::Check;
 use super::*;
 
@@ -86,40 +86,6 @@ fn sectors_of<R, const N: usize>(
         }
     }
     Ok(sectors.into())
-}
-
-/// The log a checked op of `family` judges into: the running derivative
-/// call's, without which a refusal or caution would be lost, so the op does
-/// not run.
-fn checked_log(family: &'static str, check: Check) -> tenferro_tensor::Result<Option<LogHandle>> {
-    match check {
-        Check::None => Ok(None),
-        Check::Cotangent | Check::Tangent => active_log().map(Some).ok_or_else(|| {
-            failure(family)(&"a checked op runs only inside AdSession::grad, vjp or jvp")
-        }),
-    }
-}
-
-/// Judges `finding` of `sector` into `log` as `check` asks: a cotangent's
-/// refused under `Strict` and cautioned under `Broadened`, a tangent's
-/// cautioned under either.
-fn judge(
-    family: &'static str,
-    log: &LogHandle,
-    check: Check,
-    finding: &Finding,
-    operation: &'static str,
-    sector: crate::sector::SectorId,
-    tol: FactorizationAdTol,
-) -> tenferro_tensor::Result<()> {
-    match check {
-        Check::Cotangent => finding.judge(family, operation, sector, tol, log),
-        Check::Tangent => {
-            finding.caution(operation, sector, tol, log);
-            Ok(())
-        }
-        Check::None => Ok(()),
-    }
 }
 
 /// `alpha·x`, or `alpha·x + beta·y`, with real coefficients.

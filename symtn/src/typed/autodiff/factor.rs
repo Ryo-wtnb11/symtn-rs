@@ -7,6 +7,7 @@
 
 use num_complex::Complex64;
 
+use super::spectral::Check;
 use super::*;
 
 pub(super) const FACTOR_FAMILY: &str = "symtn.factorization.v1";
@@ -525,6 +526,43 @@ impl<'a> ByCoupled<'a> {
             .binary_search_by_key(&coupled, |&(sector, _)| sector)
             .ok()?;
         Some(&self.regions[self.order[at].1])
+    }
+}
+
+/// The log a checked op of `family` judges into: the running derivative
+/// call's, without which a refusal or caution would be lost, so the op does
+/// not run.
+pub(super) fn checked_log(
+    family: &'static str,
+    check: Check,
+) -> tenferro_tensor::Result<Option<LogHandle>> {
+    match check {
+        Check::None => Ok(None),
+        Check::Cotangent | Check::Tangent => active_log().map(Some).ok_or_else(|| {
+            failure(family)(&"a checked op runs only inside AdSession::grad, vjp or jvp")
+        }),
+    }
+}
+
+/// Judges `finding` of `sector` into `log` as `check` asks: a cotangent's
+/// refused under `Strict` and cautioned under `Broadened`, a tangent's
+/// cautioned under either.
+pub(super) fn judge(
+    family: &'static str,
+    log: &LogHandle,
+    check: Check,
+    finding: &Finding,
+    operation: &'static str,
+    sector: crate::sector::SectorId,
+    tol: FactorizationAdTol,
+) -> tenferro_tensor::Result<()> {
+    match check {
+        Check::Cotangent => finding.judge(family, operation, sector, tol, log),
+        Check::Tangent => {
+            finding.caution(operation, sector, tol, log);
+            Ok(())
+        }
+        Check::None => Ok(()),
     }
 }
 

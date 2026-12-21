@@ -30,7 +30,9 @@
 use num_complex::Complex64;
 
 use super::contract::ContractOp;
-use super::factor::{anti_hermitian, hash_tol, inverse_gap, regions, ByCoupled, Finding};
+use super::factor::{
+    anti_hermitian, checked_log, hash_tol, inverse_gap, judge, regions, ByCoupled, Finding,
+};
 use super::*;
 
 pub(super) const SPECTRAL_SCALE_FAMILY: &str = "symtn.spectral_scale.v1";
@@ -856,7 +858,6 @@ pub(super) fn execute_spectral_scale(
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
 ) -> tenferro_tensor::Result<Vec<Tensor>> {
-    let fail = failure(SPECTRAL_SCALE_FAMILY);
     if inputs.len() != op.arity() {
         return Err(tenferro_tensor::Error::invalid_argument(
             SPECTRAL_SCALE_FAMILY,
@@ -872,14 +873,7 @@ pub(super) fn execute_spectral_scale(
         .map(|term| term.spec.check)
         .find(|&check| check != Check::None)
         .unwrap_or(Check::None);
-    // A refusal or caution belongs to the session whose derivative call
-    // runs; outside one it would be lost, so a checked op does not run.
-    let log = match check {
-        Check::None => None,
-        Check::Cotangent | Check::Tangent => Some(active_log().ok_or_else(|| {
-            fail(&"a checked spectral scale runs only inside AdSession::grad, vjp or jvp")
-        })?),
-    };
+    let log = checked_log(SPECTRAL_SCALE_FAMILY, check)?;
     if let Some(spec) = op
         .single()
         .filter(|spec| spec.part == Part::All && !spec.ranked && spec.along() != Along::Both)
@@ -1058,14 +1052,16 @@ fn single_entries(
                     out[start + i + j * rows] = <D as FactorScalar>::from_complex64(value);
                 }
             }
-            match (log, spec.check) {
-                (Some(log), Check::Cotangent) => {
-                    finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
-                }
-                (Some(log), Check::Tangent) => {
-                    finding.caution(op.operation, coupled, op.tol, log);
-                }
-                _ => {}
+            if let Some(log) = log {
+                judge(
+                    SPECTRAL_SCALE_FAMILY,
+                    log,
+                    spec.check,
+                    &finding,
+                    op.operation,
+                    coupled,
+                    op.tol,
+                )?;
             }
         }
         payload_output(out)

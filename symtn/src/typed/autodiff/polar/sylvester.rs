@@ -42,7 +42,7 @@ use symtn_matrixalgebra::seam::ExecutorLease;
 use symtn_operations::DenseBlockScalar;
 
 use super::super::contract::ContractOp;
-use super::super::factor::{hash_tol, regions, ByCoupled, Finding};
+use super::super::factor::{checked_log, hash_tol, judge, regions, ByCoupled, Finding};
 use super::super::spectral::Check;
 use super::super::triangular::combine;
 use super::super::*;
@@ -348,14 +348,7 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
 ) -> tenferro_tensor::Result<Vec<Tensor>> {
     let fail = failure(SYLVESTER_FAMILY);
     let [x, _, vh, s] = exact(SYLVESTER_FAMILY, inputs)?;
-    // A refusal or caution belongs to the session whose derivative call
-    // runs; outside one it would be lost, so a checked op does not run.
-    let log = match op.check {
-        Check::None => None,
-        Check::Cotangent | Check::Tangent => Some(active_log().ok_or_else(|| {
-            fail(&"a checked Sylvester solve runs only inside AdSession::grad, vjp or jvp")
-        })?),
-    };
+    let log = checked_log(SYLVESTER_FAMILY, op.check)?;
     let configs = product_configs();
     super::super::super::factorize::RuntimeDense(&op.runtime).run(|executor| {
         with_dtype!(x.dtype(), SYLVESTER_FAMILY, |D| {
@@ -452,13 +445,15 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
                 if let Some(log) = &log {
                     let mut finding = Finding::new();
                     finding.gauge_residual = residual;
-                    match op.check {
-                        Check::Cotangent => {
-                            finding.judge(SYLVESTER_FAMILY, op.operation, coupled, op.tol, log)?
-                        }
-                        Check::Tangent => finding.caution(op.operation, coupled, op.tol, log),
-                        Check::None => {}
-                    }
+                    judge(
+                        SYLVESTER_FAMILY,
+                        log,
+                        op.check,
+                        &finding,
+                        op.operation,
+                        coupled,
+                        op.tol,
+                    )?;
                 }
             }
             payload_output(out)
