@@ -977,9 +977,9 @@ fn columns<D: TensorScalar>(
     let diagonal = |spec: Spectral| matches!(spec.kernel, Kernel::DiagRe | Kernel::RankDiagRe);
     let svd_tangent =
         |spec: Spectral| (spec.kernel, spec.check) == (Kernel::BelowRank, Check::Tangent);
-    // The distinct `(part, block)` lines, and each off-diagonal term's
-    // operands `(line, c)`; the SVD tangent's check also reads its block's
-    // Hermitian part.
+    // The distinct `(part, block)` lines, and every term's operands in term
+    // order, an off-diagonal term's as `(line, c)`; the SVD tangent's check
+    // also reads its block's Hermitian part.
     let mut parts: Vec<(Part, usize)> = Vec::new();
     let mut line_of = |part: Part, input: usize| {
         parts
@@ -990,50 +990,55 @@ fn columns<D: TensorScalar>(
                 parts.len() - 1
             })
     };
-    let reads: Vec<Vec<(usize, f64)>> = op
-        .terms
-        .iter()
-        .map(|term| match term.spec {
-            spec if diagonal(spec) => Vec::new(),
-            spec => term
-                .operands
-                .iter()
-                .map(|&(input, c)| (line_of(spec.part, input), c))
-                .collect(),
-        })
-        .collect();
+    let mut reads = Vec::new();
+    for term in op.terms.iter() {
+        for &(input, c) in &term.operands {
+            reads.push(match term.spec {
+                spec if diagonal(spec) => (input, c),
+                spec => (line_of(spec.part, input), c),
+            });
+        }
+    }
     let hermitian = op
         .terms
         .iter()
         .find(|term| svd_tangent(term.spec))
         .map(|term| line_of(Part::Hermitian, term.operands[0].0));
     let zero = D::from_real(0.0);
+    let terms = op.terms.len();
     let mut out = vec![zero; xs[0].len()];
-    let (mut r, mut c, mut g) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut gathered, mut z) = (Vec::new(), Vec::new());
+    // Scratch: the row and column factors of every term and one column's
+    // pair factor; the gathered lines and one term's weighted parts.
+    let (mut factors, mut lines) = (Vec::new(), Vec::new());
     each_sector(op, d, check, log, |block, values, finding| {
         let &Block {
             start, rows, cols, ..
         } = block;
         let tol = op.tol;
         let past = |i: usize| past_rank(values[i], tol);
-        r.clear();
-        c.clear();
+        factors.clear();
         for term in op.terms.iter() {
-            r.extend((0..rows).map(|i| term.spec.line(values, Along::Rows, i, tol)));
-            c.extend((0..cols).map(|j| term.spec.line(values, Along::Cols, j, tol)));
+            factors.extend((0..rows).map(|i| term.spec.line(values, Along::Rows, i, tol)));
         }
-        gathered.resize(parts.len() * rows, zero);
-        z.resize(rows, zero);
-        g.resize(rows, 0.0);
+        for term in op.terms.iter() {
+            factors.extend((0..cols).map(|j| term.spec.line(values, Along::Cols, j, tol)));
+        }
+        factors.resize(terms * (rows + cols) + rows, 0.0);
+        let (r, rest) = factors.split_at_mut(terms * rows);
+        let (c, g) = rest.split_at_mut(terms * cols);
+        lines.resize((parts.len() + 1) * rows, zero);
+        let (gathered, z) = lines.split_at_mut(parts.len() * rows);
         for j in 0..cols {
             for (&(part, input), line) in parts.iter().zip(gathered.chunks_exact_mut(rows.max(1))) {
                 part.gather(&xs[input][start..start + rows * cols], j, line);
             }
             let line = |at: usize| &gathered[at * rows..][..rows];
             let column = &mut out[start + j * rows..][..rows];
-            for (t, (term, reads)) in op.terms.iter().zip(&reads).enumerate() {
+            let mut next = 0;
+            for (t, term) in op.terms.iter().enumerate() {
                 let spec = term.spec;
+                let reads = &reads[next..next + term.operands.len()];
+                next += reads.len();
                 if diagonal(spec) {
                     continue;
                 }
@@ -1057,10 +1062,10 @@ fn columns<D: TensorScalar>(
                     }
                 }
                 let (r, cj) = (&r[t * rows..][..rows], c[t * cols + j]);
-                let rows_z = column.iter_mut().zip(r).zip(&z);
+                let rows_z = column.iter_mut().zip(r).zip(&*z);
                 if spec.pairs() {
-                    spec.fill_pairs(values, j, tol, &mut g);
-                    for (((slot, &r), &z), &g) in rows_z.zip(&g) {
+                    spec.fill_pairs(values, j, tol, g);
+                    for (((slot, &r), &z), &g) in rows_z.zip(&*g) {
                         *slot = *slot + z.scale_by_coefficient(g * (r * cj));
                     }
                 } else {
