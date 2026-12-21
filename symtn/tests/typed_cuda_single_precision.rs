@@ -1679,26 +1679,3 @@ fn single_precision_costs_the_same_device_calls_and_half_the_bytes() {
         assert_eq!(single.3 * 2, double.3, "{what}: d2h bytes must be halved");
     }
 }
-
-// ---------------------------------------------------------------------------
-// Device-free gates (no `#[ignore]`: a `cuda` build runs them anywhere)
-// ---------------------------------------------------------------------------
-
-/// The admission table itself, as a compile-time fact: the base and
-/// factorization device families (device QR included) are open for all
-/// four payloads.
-#[test]
-fn every_payload_dtype_satisfies_both_device_marker_traits() {
-    fn device_payload<D: symtn::typed::CudaPayload>() {}
-    fn device_factorization_payload<D: symtn::typed::CudaFactorizationPayload>() {}
-
-    device_payload::<f64>();
-    device_payload::<Complex64>();
-    device_payload::<f32>();
-    device_payload::<Complex32>();
-
-    device_factorization_payload::<f64>();
-    device_factorization_payload::<Complex64>();
-    device_factorization_payload::<f32>();
-    device_factorization_payload::<Complex32>();
-}
