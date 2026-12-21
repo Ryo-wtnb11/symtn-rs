@@ -561,7 +561,6 @@ pub fn fill(state: &mut u64) -> f64 {
     ((*state >> 33) as f64) / (u32::MAX as f64) - 0.5
 }
 
-/// The bit patterns of `data`.
 /// Non-vacuity, weak form: the operation moved the payload, so a device
 /// replay that wrote nothing at all could not pass.
 pub fn assert_moved<D: Payload>(source: &[D], transformed: &[D], what: &str) {
@@ -588,6 +587,7 @@ pub fn folded_bits<D: Payload>(values: &[D]) -> Vec<[u64; 2]> {
         .collect()
 }
 
+/// The bit patterns of `data`.
 pub fn bits(data: &[f64]) -> Vec<u64> {
     data.iter().map(|value| value.to_bits()).collect()
 }
