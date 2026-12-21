@@ -264,6 +264,17 @@ pub fn permute_dense<D: Copy>(shape: &[usize], data: &[D], perm: &[usize]) -> (V
 // Device payload harness (`cuda` only)
 // ---------------------------------------------------------------------------
 
+/// TensorKit's argument-free `transpose(t)` of `$tensor` on `$engine`
+/// ([`crate::fixtures::full_rotation`]).
+#[allow(unused_macros)]
+macro_rules! full_transpose {
+    ($engine:ident, $tensor:expr) => {{
+        let tensor = &$tensor;
+        let (codomain_axes, domain_axes) = crate::fixtures::full_rotation(tensor);
+        tensor.transpose($engine, &codomain_axes, &domain_axes)
+    }};
+}
+
 /// Every admitted device payload dtype, with the comparisons the payload
 /// suites need.
 ///
@@ -551,6 +562,32 @@ pub fn fill(state: &mut u64) -> f64 {
 }
 
 /// The bit patterns of `data`.
+/// Non-vacuity, weak form: the operation moved the payload, so a device
+/// replay that wrote nothing at all could not pass.
+pub fn assert_moved<D: Payload>(source: &[D], transformed: &[D], what: &str) {
+    assert_eq!(source.len(), transformed.len(), "{what}: length");
+    assert!(
+        source.iter().zip(transformed).any(|(a, b)| a != b),
+        "{what} [{}]: the operation left the payload identical",
+        D::NAME
+    );
+}
+
+/// Each entry's `(re, im)` bit patterns, every NaN folded to one: generated
+/// NaN bits differ between the Host and the device.
+pub fn folded_bits<D: Payload>(values: &[D]) -> Vec<[u64; 2]> {
+    values
+        .iter()
+        .map(|&value| {
+            let (re, im) = value.parts();
+            [
+                crate::numerics::nan_folded_bits(re),
+                crate::numerics::nan_folded_bits(im),
+            ]
+        })
+        .collect()
+}
+
 pub fn bits(data: &[f64]) -> Vec<u64> {
     data.iter().map(|value| value.to_bits()).collect()
 }

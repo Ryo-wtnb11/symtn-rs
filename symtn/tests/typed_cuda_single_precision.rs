@@ -31,6 +31,7 @@
 
 #![cfg(feature = "cuda")]
 
+use crate::common::assert_moved;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 use symtn::typed::Dest;
@@ -103,16 +104,6 @@ fn assert_bit_exact<D: DevicePayload>(actual: &[D], expected: &[D], what: &str) 
     for (index, (left, right)) in actual.iter().zip(expected).enumerate() {
         assert_eq!(left, right, "{what} [{}]: element {index}", D::NAME);
     }
-}
-
-/// Non-vacuity: the payload actually moved, so a device replay that wrote
-/// nothing could not pass.
-fn assert_moved<D: DevicePayload>(source: &[D], transformed: &[D], what: &str) {
-    assert!(
-        source.iter().zip(transformed).any(|(a, b)| a != b),
-        "{what} [{}]: the operation left the payload identical",
-        D::NAME
-    );
 }
 
 // ---------------------------------------------------------------------------

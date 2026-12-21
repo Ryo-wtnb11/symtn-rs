@@ -29,31 +29,11 @@ use crate::common::subblock_fill::complex_fill;
 use crate::common::subblock_fill::real_fill;
 use crate::fixtures::host_runtime as runtime;
 use crate::su2::{su2_irrep, su2_rule};
-/// TensorKit's argument-free `transpose(t)`: the full planar rotation, which
-/// carries every codomain leg across the boundary and every domain leg back.
 use symtn::typed::Dest;
-macro_rules! full_rotation {
-    ($tensor:expr) => {{
-        let tensor = &$tensor;
-        let codomain_rank = tensor.codomain_rank();
-        let codomain_axes: Vec<usize> = (codomain_rank..tensor.rank()).rev().collect();
-        let domain_axes: Vec<usize> = (0..codomain_rank).rev().collect();
-        (codomain_axes, domain_axes)
-    }};
-}
-
-macro_rules! full_transpose {
-    ($engine:ident, $tensor:expr) => {{
-        let tensor = &$tensor;
-        let (codomain_axes, domain_axes) = full_rotation!(tensor);
-        tensor.transpose($engine, &codomain_axes, &domain_axes)
-    }};
-}
-
 macro_rules! full_transpose_into {
     ($engine:ident, $tensor:expr, $destination:expr, $alpha:expr) => {{
         let tensor = &$tensor;
-        let (codomain_axes, domain_axes) = full_rotation!(tensor);
+        let (codomain_axes, domain_axes) = crate::fixtures::full_rotation(tensor);
         tensor.transpose_into(
             $engine,
             &codomain_axes,
@@ -74,45 +54,12 @@ use symtn::sector::{MultiplicityFreeRigidSymbols, SectorCodec};
 use symtn::typed::TensorScalar;
 use symtn::typed::{GradedSpace, TensorMap};
 
+use crate::common::{assert_moved, Payload};
 use crate::legs::su2_leg_2_2_1;
 
 // ---------------------------------------------------------------------------
 // Payload comparison
 // ---------------------------------------------------------------------------
-
-/// The two device payload dtypes, with the comparisons the gates need.
-trait Payload: TensorScalar + Copy + PartialEq + std::fmt::Debug {
-    fn parts(self) -> (f64, f64);
-    /// The NaN of this dtype, used to poison an overwrite destination.
-    fn nan() -> Self;
-    fn distance(self, other: Self) -> f64 {
-        let (ar, ai) = self.parts();
-        let (br, bi) = other.parts();
-        ((ar - br).powi(2) + (ai - bi).powi(2)).sqrt()
-    }
-    fn magnitude(self) -> f64 {
-        let (re, im) = self.parts();
-        (re * re + im * im).sqrt()
-    }
-}
-
-impl Payload for f64 {
-    fn parts(self) -> (f64, f64) {
-        (self, 0.0)
-    }
-    fn nan() -> Self {
-        f64::NAN
-    }
-}
-
-impl Payload for Complex64 {
-    fn parts(self) -> (f64, f64) {
-        (self.re, self.im)
-    }
-    fn nan() -> Self {
-        Complex64::new(f64::NAN, f64::NAN)
-    }
-}
 
 fn assert_payload_close<D: Payload>(actual: &[D], expected: &[D], what: &str) {
     assert_eq!(actual.len(), expected.len(), "{what}: payload length");
@@ -129,16 +76,6 @@ fn sorted_values<D: Payload>(data: &[D]) -> Vec<(f64, f64)> {
     let mut values: Vec<(f64, f64)> = data.iter().map(|value| value.parts()).collect();
     values.sort_by(|left, right| left.partial_cmp(right).expect("finite fixture payload"));
     values
-}
-
-/// Non-vacuity, weak form: the transform actually moved the payload, so a
-/// device replay that wrote nothing at all could not pass.
-fn assert_moved<D: Payload>(source: &[D], transformed: &[D], what: &str) {
-    assert_eq!(source.len(), transformed.len(), "{what}: length");
-    assert!(
-        source.iter().zip(transformed).any(|(a, b)| a != b),
-        "{what}: the transform left the payload identical, so it proves nothing"
-    );
 }
 
 /// Non-vacuity, strong form: the transform is not a bare reordering of the
@@ -821,7 +758,7 @@ where
         + SectorCodec,
     D: Payload,
 {
-    let poisoned = model.scale(engine, D::nan()).unwrap();
+    let poisoned = model.scale(engine, D::entry(f64::NAN, f64::NAN)).unwrap();
     assert!(
         poisoned
             .dense_data()
@@ -1516,7 +1453,7 @@ fn assert_lazy_into_matches_host<R, D>(
     axes.swap(0, 1);
     let (codomain_axes, domain_axes) = axes.split_at(split);
     let levels: Vec<usize> = (0..rank).map(|axis| (axis * 7) % rank + 1).collect();
-    let (full_codomain, full_domain) = full_rotation!(host_lazy);
+    let (full_codomain, full_domain) = crate::fixtures::full_rotation(&host_lazy);
     let new_split = if split > 1 { split - 1 } else { split + 1 };
 
     macro_rules! case {

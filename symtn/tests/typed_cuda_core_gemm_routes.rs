@@ -13,6 +13,7 @@
 #![cfg(feature = "cuda")]
 
 use crate::common;
+use crate::common::folded_bits;
 use crate::contract_cases;
 use crate::numerics;
 
@@ -79,17 +80,8 @@ fn routed_engine(costs: Option<CudaGroupedGemmCosts>) -> symtn::typed::CudaEngin
 
 /// `(grouped launches, individual GEMMs)` of a call.
 fn core_submissions<T>(body: impl FnOnce() -> T) -> (T, (u64, u64, u64)) {
-    let before = cuda_transfer_stats();
-    let value = body();
-    let after = cuda_transfer_stats();
-    (
-        value,
-        (
-            after.grouped_gemm_launches - before.grouped_gemm_launches,
-            after.gemm_calls - before.gemm_calls,
-            after.h2d_calls - before.h2d_calls,
-        ),
-    )
+    let (value, d) = crate::fixtures::counted_with(body);
+    (value, (d.grouped_gemm_launches, d.gemm_calls, d.h2d_calls))
 }
 
 /// The submission shape a route promises for one core step whose plan has
@@ -104,16 +96,6 @@ fn assert_route(what: &str, route: &str, (grouped, gemms): (u64, u64)) {
             "{what}: {grouped} {gemms}"
         ),
     }
-}
-
-fn bits<D: DevicePayload>(values: &[D]) -> Vec<[u64; 2]> {
-    values
-        .iter()
-        .map(|&v| {
-            let (re, im) = v.parts();
-            [numerics::nan_folded_bits(re), numerics::nan_folded_bits(im)]
-        })
-        .collect()
 }
 
 fn eager<R: DeviceRule, D: DevicePayload>(
@@ -146,8 +128,8 @@ fn eager<R: DeviceRule, D: DevicePayload>(
             case.terms(),
         );
         assert_eq!(
-            bits(first.dense_data().unwrap()),
-            bits(second.dense_data().unwrap()),
+            folded_bits(first.dense_data().unwrap()),
+            folded_bits(second.dense_data().unwrap()),
             "{what}: a replay is bit-identical"
         );
         // `contract_into` at beta = 0 over a NaN destination (the core must

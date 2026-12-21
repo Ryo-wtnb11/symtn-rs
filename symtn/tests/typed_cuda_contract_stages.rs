@@ -32,7 +32,6 @@ use contract_cases::{
     poisoned_destination, u1_inactive_cases, u1_non_self_dual, u1_reordered, Case, FermionU1,
 };
 use num_complex::Complex64;
-use symtn::expert::cuda_transfer_stats;
 use symtn::typed::GradedSpace;
 use symtn::typed::{ContractPlan, Runtime, StackedTensorMap, TensorMap};
 
@@ -42,21 +41,18 @@ use symtn::typed::{ContractPlan, Runtime, StackedTensorMap, TensorMap};
 type Counters = [u64; 8];
 
 fn delta<T>(body: impl FnOnce() -> T) -> (T, Counters) {
-    let before = cuda_transfer_stats();
-    let value = body();
-    let after = cuda_transfer_stats();
+    let (value, d) = crate::fixtures::counted_with(body);
     (
         value,
         [
-            after.h2d_calls - before.h2d_calls,
-            after.h2d_bytes - before.h2d_bytes,
-            after.d2h_calls - before.d2h_calls,
-            after.device_allocs - before.device_allocs,
-            (after.gemm_calls + after.grouped_gemm_launches)
-                - (before.gemm_calls + before.grouped_gemm_launches),
-            after.copy_calls - before.copy_calls,
-            after.elementwise_calls - before.elementwise_calls,
-            after.move_launches - before.move_launches,
+            d.h2d_calls,
+            d.h2d_bytes,
+            d.d2h_calls,
+            d.device_allocs,
+            d.gemm_calls + d.grouped_gemm_launches,
+            d.copy_calls,
+            d.elementwise_calls,
+            d.move_launches,
         ],
     )
 }

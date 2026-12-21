@@ -26,6 +26,7 @@
 
 #![cfg(all(feature = "cuda", feature = "cgc-gen"))]
 
+use crate::fixtures::on_device;
 use std::sync::Arc;
 
 use crate::lie_groups::{self, LieLeg};
@@ -52,13 +53,6 @@ type Device<D> = TensorMap<Lie, D, CudaStorage<D>>;
 
 trait Payload: TensorScalar + CudaPayload + Numeric + crate::common::Payload {}
 impl<D: TensorScalar + CudaPayload + Numeric + crate::common::Payload> Payload for D {}
-
-fn su_irrep(labels: &[i64]) -> LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(3).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
-}
 
 /// `t : V ⊗ V ⊗ V' ← V`, `V' = V.dual()`.
 fn rank4<D: Payload>(
@@ -115,16 +109,6 @@ fn assert_same<D: Payload>(what: &str, device: &Host<D>, host: &Host<D>, terms: 
 
 fn download<D: Payload>(t: &Device<D>) -> Host<D> {
     t.place(&mut symtn::typed::CpuEngine::serial()).unwrap()
-}
-
-/// Asserts that `body` downloads nothing: the device op did not round-trip
-/// through the Host.
-fn on_device<T>(what: &str, body: impl FnOnce() -> T) -> T {
-    let before = cuda_transfer_stats();
-    let value = body();
-    let after = cuda_transfer_stats();
-    assert_eq!(after.d2h_calls, before.d2h_calls, "{what}: no download");
-    value
 }
 
 fn transforms<D: Payload>(
@@ -435,19 +419,19 @@ fn fermion_leg() -> GradedSpace<FermionSu3> {
         Arc::new(ProductFusionRule::try_new(su3, FermionParityFusionRule::new()).unwrap()),
         [
             (
-                ProductSector::new(su_irrep(&[0, 0]), FermionParityIrrep::EVEN),
+                ProductSector::new(crate::common::su_irrep(&[0, 0]), FermionParityIrrep::EVEN),
                 1,
             ),
             (
-                ProductSector::new(su_irrep(&[1, 1]), FermionParityIrrep::ODD),
+                ProductSector::new(crate::common::su_irrep(&[1, 1]), FermionParityIrrep::ODD),
                 2,
             ),
             (
-                ProductSector::new(su_irrep(&[1, 1]), FermionParityIrrep::EVEN),
+                ProductSector::new(crate::common::su_irrep(&[1, 1]), FermionParityIrrep::EVEN),
                 1,
             ),
             (
-                ProductSector::new(su_irrep(&[1, 0]), FermionParityIrrep::ODD),
+                ProductSector::new(crate::common::su_irrep(&[1, 0]), FermionParityIrrep::ODD),
                 1,
             ),
         ],

@@ -23,12 +23,12 @@
 
 #![cfg(feature = "cuda")]
 
+use crate::fixtures::on_device;
 use std::sync::Arc;
 
 use crate::numerics::{self, Numeric};
 use fusion_symbols::category::{BraidingStyle, FusionCategory, FusionStyle};
 use num_complex::Complex64;
-use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{
     BraidingStyleKind, CategoryRule, CheckedGenericAdmissionMode, EnumeratedCodec, TableCategory,
     TableError, TableObject,
@@ -192,19 +192,6 @@ fn assert_same<D: Payload>(what: &str, got: &Host<D>, want: &Host<D>, terms: usi
         "{what}: nonzero oracle"
     );
     numerics::assert_slices_close(what, got.dense_data().unwrap(), want, terms);
-}
-
-/// Asserts that `body` downloads nothing: the device op did not round-trip
-/// through the Host.
-fn on_device<T>(what: &str, body: impl FnOnce() -> T) -> T {
-    let before = cuda_transfer_stats();
-    let value = body();
-    assert_eq!(
-        cuda_transfer_stats().d2h_calls,
-        before.d2h_calls,
-        "{what}: no download"
-    );
-    value
 }
 
 fn planar_operations<D: Payload>(

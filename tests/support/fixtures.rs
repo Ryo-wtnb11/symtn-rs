@@ -26,6 +26,17 @@ pub fn domain_axes<R, D, S>(t: &TensorMap<R, D, S>) -> Vec<usize> {
     (t.codomain_rank()..t.rank()).collect()
 }
 
+/// TensorKit's argument-free `transpose(t)` as leg roles: the full planar
+/// rotation, which carries every codomain leg across the boundary and every
+/// domain leg back.
+pub fn full_rotation<R, D, S>(t: &TensorMap<R, D, S>) -> (Vec<usize>, Vec<usize>) {
+    let codomain_rank = t.codomain_rank();
+    (
+        (codomain_rank..t.rank()).rev().collect(),
+        (0..codomain_rank).rev().collect(),
+    )
+}
+
 /// Bytes of each block, in block order, from the block shapes.
 pub fn block_bytes(tensor: &TensorMap<U1FusionRule, f64>) -> Vec<u64> {
     tensor
@@ -123,6 +134,14 @@ mod cuda {
         let before = cuda_transfer_stats();
         let value = body();
         (value, delta(cuda_transfer_stats(), before))
+    }
+
+    /// `body`'s value, asserting it downloads nothing: the device op did
+    /// not round-trip through the Host.
+    pub fn on_device<T>(what: &str, body: impl FnOnce() -> T) -> T {
+        let (value, stats) = counted_with(body);
+        assert_eq!(stats.d2h_calls, 0, "{what}: no download");
+        value
     }
 
     /// `(H2D, D2H)` bytes moved while `run` runs.
