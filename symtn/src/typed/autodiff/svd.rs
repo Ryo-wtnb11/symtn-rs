@@ -886,7 +886,7 @@ where
     }
 }
 
-map_extension_op!(KeptSvdOp, KEPT_SVD_FAMILY, 4, |_op| 6);
+map_extension_op!(KeptSvdOp, KEPT_SVD_FAMILY, 4);
 
 /// The executor of [`KeptSvdOp`]: the untracked restriction of the compact
 /// factors and fresh copies of them, which may lease its context from the

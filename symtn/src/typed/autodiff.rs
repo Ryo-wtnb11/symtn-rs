@@ -1849,10 +1849,10 @@ macro_rules! extension_op {
 
 /// [`ExtensionOp`] for an op that runs a rule-typed `map` (`key`, `same`,
 /// `output_lens`) under the tolerances `tol`, in family `$family` with
-/// `$inputs` inputs and the output count `$outputs` of `$this`; every output
-/// is a flat payload of the first input's dtype.
+/// `$inputs` inputs; one output per map output, each a flat payload of the
+/// first input's dtype.
 macro_rules! map_extension_op {
-    ($op:ty, $family:expr, $inputs:expr, |$this:ident| $outputs:expr) => {
+    ($op:ty, $family:expr, $inputs:expr) => {
         impl ExtensionOp for $op {
             fn family_id(&self) -> &'static str {
                 $family
@@ -1883,8 +1883,7 @@ macro_rules! map_extension_op {
             }
 
             fn output_count(&self) -> usize {
-                let $this = self;
-                $outputs
+                self.map.output_lens().len()
             }
 
             fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {

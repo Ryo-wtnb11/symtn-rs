@@ -795,7 +795,7 @@ pub(super) fn hash_tol(hasher: &mut dyn Hasher, tol: FactorizationAdTol) {
     }
 }
 
-map_extension_op!(FactorOp, FACTOR_FAMILY, 1, |op| op.map.output_lens().len());
+map_extension_op!(FactorOp, FACTOR_FAMILY, 1);
 
 /// The executor of [`FactorOp`]: the untracked factorization, which leases
 /// its context from the engine's store.
