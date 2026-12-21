@@ -736,66 +736,17 @@ where
         x.with_data(y)
     }
 
-    /// The defining equation at each sector's rank `p`, written out per
-    /// sector from the blocks: `Y R̂ = X` for the plain solve, column `j` of
-    /// `Y R̂` being `Σ_{l<p} Y_l R_lj`, plus `Y_j` for `j ≥ p`; and `Y R̂ᴴ =
-    /// X + [C₁ 0]` for the adjoint one, column `j < p` of `Y R̂ᴴ` being `Σ_l
-    /// Y_l conj(R_jl)` and column `j ≥ p` being `Y_j`.
+    /// The tracked solve's value equals [`Solve::oracle`]'s.
     fn check_values(&self, engine: &mut CpuEngine) {
-        let y = self.value(engine, &self.inputs);
-        let (x, r) = (&self.inputs[0], &self.inputs[1]);
-        let (y_data, x_data, r_data) = (
-            y.dense_data().unwrap(),
-            x.dense_data().unwrap(),
-            r.dense_data().unwrap(),
+        let got = self.value(engine, &self.inputs);
+        let want = self.oracle(&self.inputs);
+        assert_slices_close_scaled(
+            if self.adjoint { "adjoint" } else { "plain" },
+            got.dense_data().unwrap(),
+            want.dense_data().unwrap(),
+            self.inputs[0].dense_data().unwrap().len(),
+            8.0,
         );
-        let (y_regions, q_regions) = (regions(&y), regions(&self.q));
-        let ranked = ranks(r);
-        let c_data = self.inputs.get(2).map(|c| c.dense_data().unwrap());
-        let terms = x_data.len();
-        for block in y_regions.iter() {
-            let find = |regions: &[symtn_core::CoupledSectorRegion]| {
-                regions
-                    .iter()
-                    .find(|b| b.coupled() == block.coupled())
-                    .unwrap()
-                    .clone()
-            };
-            let (rb, p) = ranked
-                .iter()
-                .find(|(b, _)| b.coupled() == block.coupled())
-                .cloned()
-                .unwrap();
-            let qb = find(&q_regions);
-            let (m, n) = (block.rows(), block.cols());
-            let at = |data: &[D], b: &symtn_core::CoupledSectorRegion, i: usize, j: usize| {
-                data[b.range().start + i + j * b.rows()].widen_complex()
-            };
-            for j in 0..n {
-                for i in 0..m {
-                    let mut got = if j >= p {
-                        at(y_data, block, i, j)
-                    } else {
-                        Complex64::ZERO
-                    };
-                    let mut want = at(x_data, block, i, j);
-                    if self.adjoint {
-                        if j < p {
-                            got = (0..n)
-                                .map(|l| at(y_data, block, i, l) * at(r_data, &rb, j, l).conj())
-                                .sum();
-                            want += at(c_data.unwrap(), &qb, i, j);
-                        }
-                    } else {
-                        got += (0..p)
-                            .map(|l| at(y_data, block, i, l) * at(r_data, &rb, l, j))
-                            .sum::<Complex64>();
-                    }
-                    assert_close_scaled("re", got.re, want.re, terms, 8.0);
-                    assert_close_scaled("im", got.im, want.im, terms, 8.0);
-                }
-            }
-        }
     }
 
     /// [`Operator::check_derivatives`] against [`Solve::oracle`].
@@ -822,9 +773,9 @@ where
 /// `TriangularSolveOp`, plain and adjoint with an addend, on tall blocks
 /// (`R` square) and wide ones (`R` has a right block `R₁₂`), U(1) and SU(2),
 /// real and complex, and on rank-deficient ones ([`deficient`], `p < k`):
-/// its defining equation written out from the blocks, its derivatives of
+/// its value against the solve written out per sector, its derivatives of
 /// the first and second order toward every input against central
-/// differences of its values, and the dot-product test.
+/// differences of the oracle, and the dot-product test.
 #[test]
 fn triangular_solve_op() {
     let engine = &mut CpuEngine::serial();
