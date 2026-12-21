@@ -1,4 +1,4 @@
-use super::calibrate::{bandwidth_ladder, dispatch_ladder, fit_row, movement_calibration_settled};
+use super::calibrate::{bandwidth_ladder, dispatch_ladder, fit_row};
 use super::*;
 use std::cell::Cell;
 use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
@@ -855,67 +855,76 @@ fn ladder_reservation_is_charged_before_allocation() {
     );
 }
 
-/// Purpose: a failed calibration is retried at each later region until
-/// one succeeds, and a calibrated entry is not measured again.
+/// Purpose: an entry whose calibrations keep failing is not settled: after
+/// its immediate attempts it runs serially on a doubling back-off, retries
+/// at the scheduled region, and calibrates for good once a retry succeeds.
+/// Each state is observable through the status. The fresh entry after a
+/// trim calibrates again.
 #[test]
-fn a_failed_calibration_is_retried_until_it_succeeds() {
+fn a_failing_calibration_backs_off_and_retries_until_it_succeeds() {
     let mut engine =
         tenferro_cpu::CpuEngine::new(tenferro_cpu::Pool::builder().threads(2).build().unwrap());
+    assert_eq!(
+        movement_calibration_status(&mut engine),
+        Some(MovementCalibration::Pending)
+    );
     let calls = Cell::new(0);
-    for expected in [false, true, true] {
+    // Calibrations 1-3 run at regions 1-3, then 4 after 2 serial regions
+    // (region 6) and 5 after 4 more (region 11); the fifth succeeds.
+    let measured_at = [1, 2, 3, 6, 11];
+    for region in 1..=14 {
+        let before = calls.get();
         region_with(
             &mut engine,
             |_, _| {
                 calls.set(calls.get() + 1);
-                calls.get() == 2
+                calls.get() == measured_at.len()
             },
-            |entry| {
-                entry.enter(true, |_, constants| {
-                    assert_eq!(constants.unwrap().calibrated, expected);
-                    Ok(())
-                })
-            },
+            |entry| entry.enter(true, |_, _| Ok(())),
         )
         .unwrap();
+        assert_eq!(
+            calls.get() > before,
+            measured_at.contains(&region),
+            "region {region}"
+        );
+        let expected = if region >= 11 {
+            MovementCalibration::Calibrated
+        } else {
+            MovementCalibration::Failed {
+                attempts: calls.get(),
+            }
+        };
+        assert_eq!(
+            movement_calibration_status(&mut engine),
+            Some(expected),
+            "region {region}"
+        );
     }
-    assert_eq!(calls.get(), 2);
-    assert!(movement_calibration_settled(&mut engine));
+    symtn_dense::engine_slot::clear(&mut engine);
+    assert_eq!(
+        movement_calibration_status(&mut engine),
+        Some(MovementCalibration::Pending)
+    );
+    region_with(
+        &mut engine,
+        |_, _| {
+            calls.set(calls.get() + 1);
+            true
+        },
+        |entry| entry.enter(true, |_, _| Ok(())),
+    )
+    .unwrap();
+    assert_eq!(calls.get(), measured_at.len() + 1);
 }
 
-/// Purpose: an entry stops calibrating after its attempts and stays
-/// uncalibrated until trimmed; the fresh entry after a trim calibrates
-/// again.
+/// Purpose: the status is `None` where the model prices no region.
 #[test]
-fn calibration_attempts_are_bounded_until_trim() {
-    let mut engine =
-        tenferro_cpu::CpuEngine::new(tenferro_cpu::Pool::builder().threads(2).build().unwrap());
-    let calls = Cell::new(0);
-    let failing_region = |engine: &mut tenferro_cpu::CpuEngine| {
-        region_with(
-            engine,
-            |_, _| {
-                calls.set(calls.get() + 1);
-                false
-            },
-            |entry| {
-                entry.enter(true, |_, constants| {
-                    assert!(!constants.unwrap().calibrated);
-                    Ok(())
-                })
-            },
-        )
-        .unwrap();
-    };
-    for _ in 0..CALIBRATION_ATTEMPTS {
-        assert!(!movement_calibration_settled(&mut engine));
-        failing_region(&mut engine);
-    }
-    assert!(movement_calibration_settled(&mut engine));
-    failing_region(&mut engine);
-    assert_eq!(calls.get(), CALIBRATION_ATTEMPTS);
-    symtn_dense::engine_slot::clear(&mut engine);
-    failing_region(&mut engine);
-    assert_eq!(calls.get(), CALIBRATION_ATTEMPTS + 1);
+fn a_serial_engine_has_no_calibration_status() {
+    assert_eq!(
+        movement_calibration_status(&mut tenferro_cpu::CpuEngine::serial()),
+        None
+    );
 }
 
 /// Purpose: every bandwidth width has its D_item measured (the ladder is

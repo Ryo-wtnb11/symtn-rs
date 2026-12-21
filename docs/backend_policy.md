@@ -638,8 +638,8 @@ below the engine's copy of the row; a phase that would then fork stays
 serial, with the same result. A pool with a multi-node term prices its
 tokens above that copy, so the engine takes a decision its token built for
 the same key as its own: the token's row is the one its leaves price with.
-Until the movement constants have settled (calibrated, or out of attempts),
-the region mints and calibrates on its token first.
+While a calibration is due (no constants yet, or a failed entry's scheduled
+retry, below), the region mints and calibrates on its token first.
 
 Tree-transform movement prices the two forks it executes: the replay's lane
 fork and a member batch's member ranges. Every role contributes its setup,
@@ -833,14 +833,22 @@ one slot without a token (the guarded entry's serial context).
 A member scatter whose `beta` is not zero or one keeps the whole token at
 width one under `Auto`, since its combine kernels may fork.
 Forced policies keep their widths and whole tokens.
-A failed calibration is retried at a later movement region, at most three
-calibrations per retained entry (each costs one calibration's time, below,
-inside that region); after the third failure the entry stays uncalibrated
-until eviction, `scratch::trim` or the engine's drop. Each attempt gives the
-constants a fresh generation, so retained decisions rebuild. A calibrating
-region allocates its fixtures and ladders as well, so on an Auto team engine
-a repeated call is allocation-free only once the entry has calibrated or
-used its three attempts: at most two regions after the first carry that cost.
+A failed calibration is retried at a later movement region (each attempt
+costs one calibration's time, below, inside that region). The first three
+attempts run at consecutive regions; after failure n >= 3 the entry runs the
+next 2^(n-2) regions serially (2, 4, 8, ...) before it calibrates again, so
+over R regions a host whose calibration never succeeds calibrates at most
+3 + log2(R) times. A success is final until eviction, `scratch::trim` or the
+engine's drop. Each attempt gives the constants a fresh generation, so
+retained decisions rebuild. A calibrating region allocates its fixtures and
+ladders as well, so on an Auto team engine a repeated call is
+allocation-free once the entry has calibrated, and between the retries of a
+failing one. `expert::movement_calibration_status` reports whether an
+engine's calibration is pending, calibrated or failed (its modeled phases
+then run serially while it retries); it measures nothing. A matching
+machine-profile entry is the remedy for a host whose start-up timing is too
+noisy to calibrate or calibrates inflated constants, since a successful
+online calibration is not measured again.
 An online
 element row must be physical (a >= 0, r >= 0, e > 0). A negative fitted setup
 or per-run term means that term is below the measurement's resolution, not

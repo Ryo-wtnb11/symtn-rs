@@ -155,8 +155,11 @@ pub(super) struct MovementConstants {
     /// serially.
     calibrated: bool,
     reserved_entries: usize,
-    /// Calibrations this entry has run, at most [`CALIBRATION_ATTEMPTS`].
+    /// Calibrations this entry has run.
     attempts: usize,
+    /// Regions an uncalibrated entry still runs serially before it
+    /// calibrates again (see [`CALIBRATION_ATTEMPTS`]).
+    retry_in: u64,
 }
 
 pub(super) type Constants = MovementConstants;
@@ -177,6 +180,7 @@ impl MovementConstants {
             calibrated: false,
             reserved_entries: 0,
             attempts: 0,
+            retry_in: 0,
         }
     }
 
@@ -424,22 +428,83 @@ pub(super) fn dispatch_key<'a>(
     (2..=budget).map(|q| pricing.dispatch(NonZeroUsize::new(q).unwrap()))
 }
 
-/// Calibrations one retained entry runs before it stays uncalibrated.
+/// Calibrations one retained entry runs at consecutive regions before it
+/// backs off.
 ///
 /// Why retry: a calibration fails on one unusable point, and on a host with
 /// noisy timing (preemption, a parked worker's wake-up quantum) that is a
 /// property of the moment, not of the host, so a later region measures
-/// again. Why bounded: each attempt costs one calibration inside a user
-/// operation, so after this many failures the entry keeps every modeled
-/// phase serial until it is evicted or trimmed, or the engine is dropped.
+/// again. Why back off rather than stop: an entry that stopped would keep
+/// every modeled phase serial for the engine's lifetime because of one bad
+/// moment. After failure `n >= CALIBRATION_ATTEMPTS` the entry runs the next
+/// `2^(n - 2)` regions serially before it calibrates again, so over `R`
+/// regions a host that never succeeds calibrates `O(log R)` times: the
+/// calibration cost and the decision rebuilds it causes stay a vanishing
+/// share of the work. A success is final.
 const CALIBRATION_ATTEMPTS: usize = 3;
+
+/// The serial regions after failed attempt number `attempts`.
+fn retry_delay(attempts: usize) -> u64 {
+    if attempts < CALIBRATION_ATTEMPTS {
+        0
+    } else {
+        1 << (attempts + 1 - CALIBRATION_ATTEMPTS).min(63)
+    }
+}
+
+/// The state of an engine's movement calibration, from
+/// [`movement_calibration_status`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MovementCalibration {
+    /// No constants are held: no modeled region has run since the engine
+    /// was built or trimmed, or the entry was evicted. The next modeled
+    /// region calibrates. When the extension store's limits refuse the
+    /// entry's check-in, the slot stays empty: regions then hold no
+    /// constants, calibrate nothing and run every modeled phase serially,
+    /// and the status stays `Pending`.
+    Pending,
+    /// The constants are measured, online or from a matching machine-profile
+    /// entry, and are not measured again.
+    Calibrated,
+    /// The last of `attempts` calibrations failed (a point was unusable,
+    /// typically timing noise). Every modeled phase runs serially until a
+    /// later region's calibration succeeds; retries back off (see
+    /// `docs/backend_policy.md`).
+    Failed { attempts: usize },
+}
+
+/// The state of `engine`'s movement calibration, or `None` when the movement
+/// model does not price its regions (not a CPU engine, one thread, a forced
+/// batch policy, or a broken engine). Measures nothing.
+///
+/// `&mut` only because the engine's store is reachable solely by moving it
+/// out and back.
+pub fn movement_calibration_status(engine: &mut dyn Engine) -> Option<MovementCalibration> {
+    tenferro_cpu::with_cpu_engine(engine, |cpu| machine_profile::movement_modeled(cpu))
+        .filter(|modeled| *modeled)?;
+    let Some(constants) = symtn_dense::engine_slot::checkout::<Constants>(engine) else {
+        return Some(MovementCalibration::Pending);
+    };
+    let status = if constants.calibrated {
+        MovementCalibration::Calibrated
+    } else if constants.attempts == 0 {
+        MovementCalibration::Pending
+    } else {
+        MovementCalibration::Failed {
+            attempts: constants.attempts,
+        }
+    };
+    symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes, |_, _| {});
+    Some(status)
+}
 
 /// A movement region before its token: `op` decides from [`Entry::view`]
 /// whether it forks, then runs through [`Entry::enter`], which mints the
 /// engine's token only for a region that forks or must calibrate.
 ///
-/// The retained value itself records its attempts, failed ones included (see
-/// [`CALIBRATION_ATTEMPTS`]).
+/// The retained value itself records its attempts, failed ones included, and
+/// its retry schedule (see [`CALIBRATION_ATTEMPTS`]).
 pub(super) fn region<R>(
     engine: &mut dyn Engine,
     op: impl FnOnce(Entry<'_>) -> Result<R, OperationError>,
@@ -480,9 +545,15 @@ fn region_with<R>(
         retained = symtn_dense::engine_slot::checkout::<Constants>(engine);
     }
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let pending = retained.as_ref().is_none_or(|constants| {
-            !constants.calibrated && constants.attempts < CALIBRATION_ATTEMPTS
-        });
+        let pending = match retained.as_mut() {
+            None => true,
+            Some(constants) if constants.calibrated => false,
+            Some(constants) if constants.retry_in > 0 => {
+                constants.retry_in -= 1;
+                false
+            }
+            Some(_) => true,
+        };
         op(Entry {
             engine: &mut *engine,
             model: Some(Model {
@@ -559,6 +630,9 @@ impl Entry<'_> {
                 constants.bandwidth = vec![f64::INFINITY; constants.reserved_entries];
                 constants.item_dispatch = vec![f64::NAN; constants.reserved_entries];
                 constants.calibrated = measure(&mut exec, constants);
+                if !constants.calibrated {
+                    constants.retry_in = retry_delay(constants.attempts);
+                }
                 constants.memory_knees =
                     core::array::from_fn(|c| constants.rows[c].e.memory_knee());
                 validate_bandwidth(

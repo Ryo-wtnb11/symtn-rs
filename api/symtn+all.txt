@@ -19,6 +19,7 @@ pub use symtn::expert::Device
 pub use symtn::expert::HostReadableStorage
 pub use symtn::expert::MachineProfileStatus
 pub use symtn::expert::MachineProfileTable
+pub use symtn::expert::MovementCalibration
 pub use symtn::expert::Placement
 pub use symtn::expert::SectorLeg
 pub use symtn::expert::SectorLegConstructionError
@@ -28,6 +29,7 @@ pub use symtn::expert::TreeTransformOperation
 pub use symtn::expert::TreeTransformOperationKind
 pub use symtn::expert::cuda_transfer_stats
 pub use symtn::expert::machine_profile_status
+pub use symtn::expert::movement_calibration_status
 pub use symtn::expert::reset_cuda_transfer_stats
 pub fn symtn::expert::diagonal_spectrum<R, D>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::TensorMap<R, D>) -> core::result::Result<core::option::Option<alloc::vec::Vec<symtn::typed::SectorSpectrum<<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector, D>>>, symtn::typed::FacadeError<R>> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R>, D: symtn::typed::TensorScalar
 pub fn symtn::expert::is_diagonal<R, D>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::TensorMap<R, D>, f64) -> core::result::Result<bool, symtn::typed::Error> where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::typed::TensorScalar

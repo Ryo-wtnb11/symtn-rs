@@ -10,7 +10,9 @@
 //!   position in the process, and a fresh process is the only reset of it.
 //! - **Prime**, once per process before the row: [`prime`] settles a
 //!   fixed U(1) permute on the CPU engine. Its first movement region
-//!   calibrates the engine's movement constants, so no measured call does.
+//!   calibrates the engine's movement constants, so no measured call does;
+//!   a row whose engine is still uncalibrated after it is refused, as a
+//!   failed calibration retries on a back-off inside the timed rounds.
 //! - **Cold phase**, per cell in rule order: clear the caches
 //!   ([`Hooks::clear`]), settle the cell's call, clear again, time one call
 //!   (`cold_us`).
@@ -57,7 +59,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use symtn::expert::{machine_profile_status, MachineProfileStatus, MachineProfileTable};
+use symtn::expert::{
+    machine_profile_status, movement_calibration_status, MachineProfileStatus, MachineProfileTable,
+    MovementCalibration,
+};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
 
@@ -186,8 +191,10 @@ fn settle<C>(ctx: &mut C, call: &mut Call<'_, C>, out: &mut Vec<f64>) {
 /// Process start: settles the fixed primer, a nonidentity permute of a
 /// three-block U(1) tensor on `cpu`. On a team engine under the `Auto`
 /// policy its transform replay opens a movement region, which calibrates
-/// the engine's pending movement constants (up to three attempts, one per
-/// region, so the at least three settle calls exhaust them).
+/// the engine's pending movement constants. A failed calibration is retried
+/// on a back-off (regions 2, 3, 6, 11, 20, ...), so a retry can land inside
+/// a timed round: [`movement`] reports such an engine as `failed` and
+/// [`run_row`] refuses its row.
 pub fn prime(cpu: &mut CpuEngine) {
     let rule = Arc::new(U1FusionRule);
     let v = GradedSpace::try_new(
@@ -209,8 +216,20 @@ pub fn prime(cpu: &mut CpuEngine) {
 }
 
 /// Where `cpu`'s movement constants come from: `online`, `profile`, or
-/// `none` on an engine the movement model does not price.
+/// `none` on an engine the movement model does not price; `failed` or
+/// `pending` when the engine holds no calibrated constants after [`prime`],
+/// so its measured calls would run serial transforms or calibrate, and
+/// [`run_row`] then refuses the row.
 pub fn movement(cpu: &mut CpuEngine) -> &'static str {
+    let uncalibrated = match movement_calibration_status(cpu) {
+        Some(MovementCalibration::Failed { .. }) => Some("failed"),
+        Some(MovementCalibration::Pending) => Some("pending"),
+        _ => None,
+    };
+    if let Some(state) = uncalibrated {
+        MOVEMENT_UNCALIBRATED.store(true, Ordering::Relaxed);
+        return state;
+    }
     machine_profile_status(cpu)
         .into_iter()
         .find(|(table, _)| *table == MachineProfileTable::Movement)
@@ -219,6 +238,8 @@ pub fn movement(cpu: &mut CpuEngine) -> &'static str {
             _ => "online",
         })
 }
+
+static MOVEMENT_UNCALIBRATED: AtomicBool = AtomicBool::new(false);
 
 /// The CPUs the process may run on; a bench refuses more threads, whose
 /// members would wait with a throttled spin budget.
@@ -257,6 +278,10 @@ pub fn run_row<C>(
     assert!(
         !ROW_RAN.swap(true, Ordering::Relaxed),
         "{PROTOCOL} measures one row per process"
+    );
+    assert!(
+        !MOVEMENT_UNCALIBRATED.load(Ordering::Relaxed),
+        "{PROTOCOL} refuses a row whose engine's movement calibration did not succeed in prime"
     );
     let n = cells.len();
     let sequence: Vec<usize> = match order {

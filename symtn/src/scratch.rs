@@ -17,8 +17,10 @@
 //! warm engine therefore allocates none of that scratch.
 //!
 //! Movement width selection keeps its calibration result, including a failed
-//! attempt, in a separate typed slot. [`trim`] releases both scratch and
-//! calibration, so the next eligible movement phase calibrates again.
+//! attempt and its retry schedule, in a separate typed slot
+//! ([`crate::expert::movement_calibration_status`] reports it). [`trim`]
+//! releases both scratch and calibration, so the next eligible movement phase
+//! calibrates again.
 //!
 //! A CUDA engine keeps the device state of its eager operations in two slots:
 //!
