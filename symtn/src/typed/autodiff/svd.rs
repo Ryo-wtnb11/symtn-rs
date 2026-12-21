@@ -457,10 +457,7 @@ where
         if adjoint.logical().space() != bond.space() {
             return Err(fail("the svd_compact bond is its own adjoint"));
         }
-        Ok(AdjointOp {
-            parent: adjoint.parent().space().clone(),
-            adjoint: adjoint.logical().space().clone(),
-        })
+        Ok(AdjointOp::of(&adjoint))
     }
 
     /// `X·Vᴴ`, or `Xᴴ·Vᴴ` when `adjoint`, for `X` on the bond.

@@ -219,10 +219,7 @@ impl SylvesterOp {
             if adjoint.logical().space() != x.space() {
                 return Err(Error::Internal("P's space is its own adjoint"));
             }
-            let adjoint = AdjointOp {
-                parent: adjoint.parent().space().clone(),
-                adjoint: adjoint.logical().space().clone(),
-            };
+            let adjoint = AdjointOp::of(&adjoint);
             Some((
                 [
                     compose([(p, false), (x, false)], x),

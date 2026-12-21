@@ -948,10 +948,7 @@ impl sealed::Sealed for Tracked {
         let TypedData::Dense(parent) = lazy.parent.data.as_ref() else {
             return Err(Error::Internal("a tracked tensor is dense"));
         };
-        let op = AdjointOp {
-            parent: lazy.adjoint.parent().space().clone(),
-            adjoint: lazy.adjoint.logical().space().clone(),
-        };
+        let op = AdjointOp::of(&lazy.adjoint);
         let value = record(engines, Arc::new(op), &[&parent.value])?;
         Ok(TensorMap {
             runtime: view.runtime.clone(),
@@ -1882,6 +1879,16 @@ struct ScaleByOp(Weighted);
 struct AdjointOp {
     parent: DynamicFusionMapSpace,
     adjoint: DynamicFusionMapSpace,
+}
+
+impl AdjointOp {
+    /// The materialized adjoint of a lazy adjoint's parent onto its space.
+    fn of<R>(lazy: &symtn_tensors::LazyAdjointSpace<R>) -> Self {
+        Self {
+            parent: lazy.parent().space().clone(),
+            adjoint: lazy.logical().space().clone(),
+        }
+    }
 }
 
 /// `norm(x, 2)`, an `f64` like the untracked norm for every payload dtype.

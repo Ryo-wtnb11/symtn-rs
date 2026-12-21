@@ -612,10 +612,7 @@ where
             Ok(Prepared {
                 space,
                 twist,
-                adjoint: adjoint.map(|adjoint| AdjointOp {
-                    parent: adjoint.parent().space().clone(),
-                    adjoint: adjoint.logical().space().clone(),
-                }),
+                adjoint: adjoint.as_ref().map(AdjointOp::of),
             })
         };
         Ok([prepare(&self.operands[0])?, prepare(&self.operands[1])?])
