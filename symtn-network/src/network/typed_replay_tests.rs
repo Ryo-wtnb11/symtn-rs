@@ -13,7 +13,7 @@ use symtn::typed::{GradedSpace, TensorMap, TensorScalar};
 
 use super::*;
 use crate::optimizer::ContractionStep;
-use crate::{plan_cache_stats, GreedyDenseOptimizer, Optimizer};
+use crate::{plan_cache_stats, GreedyDenseOptimizer, Optimizer, Sliced};
 
 /// The sliced path of [`PlannedNetwork::execute`] with its measured stats.
 fn execute_sliced<R, D>(
@@ -45,9 +45,15 @@ where
     D: TensorScalar,
 {
     let mut planned = network.plan_with(tensors, plan.clone()).unwrap();
+    // Execution reads only the symmetric slices; these have no dense decision.
+    let slice = SlicePlan::from_text(
+        "symtn-slice-plan-v2\nnslices 1\nsliced_width 0\nunsliced_width 0\nper_slice_flops 0\n",
+    )
+    .unwrap();
     planned.sliced = Some(Box::new(SlicedExecution {
         network: network.copy_topology(),
         plan: SymmetricSlicedPlan::new(plan, slices),
+        slice,
     }));
     planned
 }
@@ -332,19 +338,10 @@ fn symmetric_slice_binding_checks_adjoint_orientation_leg_and_rule() {
         Some(1),
     )
     .unwrap();
-    let ir = NetworkIR::from_labels(vec![effective.clone()], effective.clone()).unwrap();
-    let order = ContractionPlan::from_steps(&ir, Vec::new()).unwrap();
-    let cost = DenseCostModel::from_network(&ir, &[DenseTensorInfo::new(vec![2, 1])]).unwrap();
-    let dense = SlicedPlan::new(
-        order,
-        crate::slice_plan_for(
-            &ir,
-            &ContractionPlan::from_steps(&ir, Vec::new()).unwrap(),
-            &cost,
-            &[label("x")],
-        ),
-    );
-    let valid = network.plan(&[&tensor], &dense).unwrap();
+    let ir = NetworkIR::from_labels(vec![effective.clone()], effective).unwrap();
+    let valid = network
+        .plan(&[&tensor], &Sliced::labels(GreedyDenseOptimizer, ["x"]))
+        .unwrap();
     network
         .bind_symmetric_sliced_plan(&[&tensor], valid.sliced_execution().plan.clone())
         .unwrap();
@@ -424,34 +421,15 @@ fn internal_symmetric_slices_match_unsliced_multisector_and_meter_cold_warm() {
         vec![label("y"), label("c")],
     ];
     let output = vec![label("a"), label("c")];
-    let network = Network::new(
-        inputs.clone(),
-        vec![false; 3],
-        vec![1; 3],
-        output.clone(),
-        Some(1),
-    )
-    .unwrap();
+    let network = Network::new(inputs, vec![false; 3], vec![1; 3], output, Some(1)).unwrap();
     let tensors = [&a, &b, &c];
     let planned = network.plan(&tensors, &GreedyDenseOptimizer).unwrap();
     let expected = planned
         .execute(engine, &tensors, &mut Default::default())
         .unwrap();
-    let ir = NetworkIR::from_labels(inputs, output).unwrap();
-    let cost = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![4, 4]),
-            DenseTensorInfo::new(vec![4, 4]),
-            DenseTensorInfo::new(vec![4, 4]),
-        ],
-    )
-    .unwrap();
-    let dense = SlicedPlan::new(
-        planned.plan().clone(),
-        crate::slice_plan_for(&ir, planned.plan(), &cost, &[label("x"), label("y")]),
-    );
-    let sliced = network.plan(&tensors, &dense).unwrap();
+    let sliced = network
+        .plan(&tensors, &Sliced::labels(planned.plan(), ["x", "y"]))
+        .unwrap();
     assert_eq!(sliced.slices().unwrap().nslices(), 16);
 
     let ((cold, cold_stats), snapshot_calls) = intermediate_payload_snapshot_calls(|| {
@@ -521,35 +499,17 @@ fn output_and_mixed_slices_scatter_by_output_position() {
     // Canonical slice-label order is a,c,x, while final logical output
     // order is c,a. A positional zip would scatter into the wrong axes.
     let output = vec![label("c"), label("a")];
-    let network = Network::new(
-        inputs.clone(),
-        vec![false; 2],
-        vec![1; 2],
-        output.clone(),
-        Some(1),
-    )
-    .unwrap();
+    let network = Network::new(inputs, vec![false; 2], vec![1; 2], output, Some(1)).unwrap();
     let tensors = [&lhs, &rhs];
     let planned = network.plan(&tensors, &GreedyDenseOptimizer).unwrap();
     let expected = planned
         .execute(engine, &tensors, &mut Default::default())
         .unwrap();
-    let ir = NetworkIR::from_labels(inputs, output).unwrap();
-    let cost = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![3, 3]),
-            DenseTensorInfo::new(vec![3, 3]),
-        ],
-    )
-    .unwrap();
 
-    for sliced_labels in [vec![label("a")], vec![label("a"), label("c"), label("x")]] {
-        let dense = SlicedPlan::new(
-            planned.plan().clone(),
-            crate::slice_plan_for(&ir, planned.plan(), &cost, &sliced_labels),
-        );
-        let sliced = network.plan(&tensors, &dense).unwrap();
+    for sliced_labels in [vec!["a"], vec!["a", "c", "x"]] {
+        let sliced = network
+            .plan(&tensors, &Sliced::labels(planned.plan(), sliced_labels))
+            .unwrap();
         let (actual, stats) = execute_sliced(engine, &sliced, &tensors, usize::MAX).unwrap();
         assert_eq!(actual.codomain(), expected.codomain());
         assert_eq!(actual.domain(), expected.domain());
@@ -591,33 +551,15 @@ fn mixed_output_slice_keeps_structural_zero_jobs() {
     .unwrap();
     let inputs = vec![vec![label("a"), label("x")], vec![label("x"), label("c")]];
     let output = vec![label("a"), label("c")];
-    let network = Network::new(
-        inputs.clone(),
-        vec![false; 2],
-        vec![1; 2],
-        output.clone(),
-        Some(1),
-    )
-    .unwrap();
+    let network = Network::new(inputs, vec![false; 2], vec![1; 2], output, Some(1)).unwrap();
     let tensors = [&lhs, &rhs];
     let planned = network.plan(&tensors, &GreedyDenseOptimizer).unwrap();
     let expected = planned
         .execute(engine, &tensors, &mut Default::default())
         .unwrap();
-    let ir = NetworkIR::from_labels(inputs, output).unwrap();
-    let cost = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![2, 2]),
-            DenseTensorInfo::new(vec![2, 2]),
-        ],
-    )
-    .unwrap();
-    let dense = SlicedPlan::new(
-        planned.plan().clone(),
-        crate::slice_plan_for(&ir, planned.plan(), &cost, &[label("a"), label("x")]),
-    );
-    let sliced = network.plan(&tensors, &dense).unwrap();
+    let sliced = network
+        .plan(&tensors, &Sliced::labels(planned.plan(), ["a", "x"]))
+        .unwrap();
     // Two of the four Cartesian (a,x) sector jobs have no lhs block.
     assert_eq!(sliced.slices().unwrap().nslices(), 4);
     let (actual, _) = execute_sliced(engine, &sliced, &tensors, usize::MAX).unwrap();
@@ -648,41 +590,21 @@ fn greedy_output_slice_plan_executes_end_to_end() {
         vec![label("c"), label("d")],
     ];
     let output = vec![label("a"), label("d")];
-    let network = Network::new(
-        inputs.clone(),
-        vec![false; 3],
-        vec![1; 3],
-        output.clone(),
-        Some(1),
-    )
-    .unwrap();
+    let network = Network::new(inputs, vec![false; 3], vec![1; 3], output, Some(1)).unwrap();
     let tensors = [&lhs, &middle, &rhs];
     let planned = network.plan(&tensors, &GreedyDenseOptimizer).unwrap();
     let expected = planned
         .execute(engine, &tensors, &mut Default::default())
         .unwrap();
-    let ir = NetworkIR::from_labels(inputs, output).unwrap();
-    let cost = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![6, 1]),
-            DenseTensorInfo::new(vec![1, 1]),
-            DenseTensorInfo::new(vec![1, 6]),
-        ],
-    )
-    .unwrap();
-    let decision = crate::greedy_slice(
-        &ir,
-        planned.plan(),
-        &cost,
-        6,
-        crate::SliceLabels::IncludeOutput,
-    );
+    let sliced = network
+        .plan(
+            &tensors,
+            &Sliced::to_width(planned.plan(), 6, crate::SliceLabels::IncludeOutput),
+        )
+        .unwrap();
+    let decision = sliced.slice_plan().unwrap();
     assert!(decision.has_output_slices());
     assert!(decision.sliced_width() <= 6);
-    let sliced = network
-        .plan(&tensors, &SlicedPlan::new(planned.plan().clone(), decision))
-        .unwrap();
     let (actual, _) = execute_sliced(engine, &sliced, &tensors, usize::MAX).unwrap();
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
     assert_eq!(actual.codomain(), expected.codomain());
@@ -758,21 +680,9 @@ fn mixed_slice_accumulator_uses_final_contraction_authority() {
         .unwrap();
     assert!(std::ptr::eq(expected.provider(), providers[1].as_ref()));
 
-    let ir = NetworkIR::from_labels(inputs, output).unwrap();
-    let cost = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![2, 2]),
-            DenseTensorInfo::new(vec![2, 2]),
-            DenseTensorInfo::new(vec![2, 2]),
-        ],
-    )
-    .unwrap();
-    let dense = SlicedPlan::new(
-        planned.plan().clone(),
-        crate::slice_plan_for(&ir, planned.plan(), &cost, &[label("c"), label("x")]),
-    );
-    let sliced = network.plan(&refs, &dense).unwrap();
+    let sliced = network
+        .plan(&refs, &Sliced::labels(planned.plan(), ["c", "x"]))
+        .unwrap();
     let (actual, _) = execute_sliced(engine, &sliced, &refs, usize::MAX).unwrap();
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
     assert!(std::ptr::eq(actual.provider(), providers[1].as_ref()));
@@ -861,33 +771,15 @@ fn internal_slice_maps_nonselfdual_partner_from_authority_leg() {
     .unwrap();
     let inputs = vec![vec![label("a"), label("x")], vec![label("x"), label("c")]];
     let output = vec![label("a"), label("c")];
-    let network = Network::new(
-        inputs.clone(),
-        vec![false; 2],
-        vec![1; 2],
-        output.clone(),
-        Some(1),
-    )
-    .unwrap();
+    let network = Network::new(inputs, vec![false; 2], vec![1; 2], output, Some(1)).unwrap();
     let tensors = [&a, &b];
     let planned = network.plan(&tensors, &GreedyDenseOptimizer).unwrap();
     let expected = planned
         .execute(engine, &tensors, &mut Default::default())
         .unwrap();
-    let ir = NetworkIR::from_labels(inputs, output).unwrap();
-    let cost = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![2, 2]),
-            DenseTensorInfo::new(vec![2, 2]),
-        ],
-    )
-    .unwrap();
-    let dense = SlicedPlan::new(
-        planned.plan().clone(),
-        crate::slice_plan_for(&ir, planned.plan(), &cost, &[label("x")]),
-    );
-    let sliced = network.plan(&tensors, &dense).unwrap();
+    let sliced = network
+        .plan(&tensors, &Sliced::labels(planned.plan(), ["x"]))
+        .unwrap();
     let authority = &sliced.slices().unwrap().indices()[0];
     assert_eq!(
         authority.authority_leg().sectors(),
@@ -908,25 +800,15 @@ fn output_slice_scatter_uses_domain_side_nonselfdual_logical_leg() {
     })
     .unwrap();
     let labels = vec![label("a"), label("b")];
-    let network = Network::new(
-        vec![labels.clone()],
-        vec![false],
-        vec![1],
-        labels.clone(),
-        Some(1),
-    )
-    .unwrap();
+    let network =
+        Network::new(vec![labels.clone()], vec![false], vec![1], labels, Some(1)).unwrap();
     let planned = network.plan(&[&tensor], &GreedyDenseOptimizer).unwrap();
     let expected = planned
         .execute(engine, &[&tensor], &mut Default::default())
         .unwrap();
-    let ir = NetworkIR::from_labels(vec![labels.clone()], labels).unwrap();
-    let cost = DenseCostModel::from_network(&ir, &[DenseTensorInfo::new(vec![3, 3])]).unwrap();
-    let dense = SlicedPlan::new(
-        planned.plan().clone(),
-        crate::slice_plan_for(&ir, planned.plan(), &cost, &[label("b")]),
-    );
-    let sliced = network.plan(&[&tensor], &dense).unwrap();
+    let sliced = network
+        .plan(&[&tensor], &Sliced::labels(planned.plan(), ["b"]))
+        .unwrap();
     let index = &sliced.slices().unwrap().indices()[0];
     assert_eq!(index.output_position(), Some(1));
     assert_eq!(
@@ -953,26 +835,15 @@ fn zero_step_conjugated_output_slice_scatter_reads_lazy_adjoint() {
     .unwrap();
     let written = vec![label("p"), label("q")];
     let effective = vec![label("q"), label("p")];
-    let network = Network::new(
-        vec![written],
-        vec![true],
-        vec![1],
-        effective.clone(),
-        Some(1),
-    )
-    .unwrap();
+    let network = Network::new(vec![written], vec![true], vec![1], effective, Some(1)).unwrap();
     let tensors = [&tensor];
     let planned = network.plan(&tensors, &GreedyDenseOptimizer).unwrap();
     assert!(planned.plan().steps().is_empty());
     assert!(planned.schedule.final_permutation.is_none());
 
-    let ir = NetworkIR::from_labels(vec![effective.clone()], effective).unwrap();
-    let cost = DenseCostModel::from_network(&ir, &[DenseTensorInfo::new(vec![3, 2])]).unwrap();
-    let dense = SlicedPlan::new(
-        planned.plan().clone(),
-        crate::slice_plan_for(&ir, planned.plan(), &cost, &[label("q")]),
-    );
-    let sliced = network.plan(&tensors, &dense).unwrap();
+    let sliced = network
+        .plan(&tensors, &Sliced::labels(planned.plan(), ["q"]))
+        .unwrap();
     assert_eq!(
         sliced.slices().unwrap().indices()[0].output_position(),
         Some(0)
@@ -1070,33 +941,15 @@ where
     .unwrap();
     let inputs = vec![vec![label("a"), label("x")], vec![label("x"), label("c")]];
     let output = vec![label("a"), label("c")];
-    let network = Network::new(
-        inputs.clone(),
-        vec![false; 2],
-        vec![1; 2],
-        output.clone(),
-        Some(1),
-    )
-    .unwrap();
+    let network = Network::new(inputs, vec![false; 2], vec![1; 2], output, Some(1)).unwrap();
     let tensors = [&a, &b];
     let planned = network.plan(&tensors, &GreedyDenseOptimizer).unwrap();
     let expected = planned
         .execute(engine, &tensors, &mut Default::default())
         .unwrap();
-    let ir = NetworkIR::from_labels(inputs, output).unwrap();
-    let cost = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![2, 2]),
-            DenseTensorInfo::new(vec![2, 2]),
-        ],
-    )
-    .unwrap();
-    let dense = SlicedPlan::new(
-        planned.plan().clone(),
-        crate::slice_plan_for(&ir, planned.plan(), &cost, &[label("a"), label("x")]),
-    );
-    let sliced = network.plan(&tensors, &dense).unwrap();
+    let sliced = network
+        .plan(&tensors, &Sliced::labels(planned.plan(), ["a", "x"]))
+        .unwrap();
     let (actual, _) = execute_sliced(engine, &sliced, &tensors, usize::MAX).unwrap();
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
 }
@@ -1134,13 +987,12 @@ fn fermionic_complex_conjugated_operand_mixed_slice_matches_unsliced() {
     // contracted x are sliced. Nonzero imaginary parts make a missed
     // conjugation observable.
     let written_inputs = vec![vec![label("x"), label("a")], vec![label("x"), label("c")]];
-    let effective_inputs = vec![vec![label("a"), label("x")], vec![label("x"), label("c")]];
     let output = vec![label("a"), label("c")];
     let network = Network::new(
         written_inputs,
         vec![true, false],
         vec![1; 2],
-        output.clone(),
+        output,
         Some(1),
     )
     .unwrap();
@@ -1149,20 +1001,9 @@ fn fermionic_complex_conjugated_operand_mixed_slice_matches_unsliced() {
     let expected = planned
         .execute(engine, &tensors, &mut Default::default())
         .unwrap();
-    let ir = NetworkIR::from_labels(effective_inputs, output).unwrap();
-    let cost = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![2, 2]),
-            DenseTensorInfo::new(vec![2, 2]),
-        ],
-    )
-    .unwrap();
-    let dense = SlicedPlan::new(
-        planned.plan().clone(),
-        crate::slice_plan_for(&ir, planned.plan(), &cost, &[label("a"), label("x")]),
-    );
-    let sliced = network.plan(&tensors, &dense).unwrap();
+    let sliced = network
+        .plan(&tensors, &Sliced::labels(planned.plan(), ["a", "x"]))
+        .unwrap();
     let (actual, _) = execute_sliced(engine, &sliced, &tensors, usize::MAX).unwrap();
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
     assert!(actual
@@ -2352,28 +2193,10 @@ fn a_network_workspace_follows_the_engine_of_each_call() {
     planned
         .execute(first, &[&on_a[0], &on_a[1], &on_a[2]], &mut workspace)
         .unwrap();
-    let ir = NetworkIR::from_labels(
-        vec![
-            labels(&["a", "b"]),
-            labels(&["b", "c"]),
-            labels(&["c", "d"]),
-        ],
-        labels(&["a", "d"]),
-    )
-    .unwrap();
-    let cost =
-        DenseCostModel::from_network(&ir, &vec![DenseTensorInfo::new(vec![5, 5]); 3]).unwrap();
-    let slice = crate::greedy_slice(
-        &ir,
-        planned.plan(),
-        &cost,
-        5,
-        crate::SliceLabels::IncludeOutput,
-    );
     let sliced = network
         .plan(
             &[&host[0], &host[1], &host[2]],
-            &SlicedPlan::new(planned.plan().clone(), slice),
+            &Sliced::to_width(planned.plan(), 5, crate::SliceLabels::IncludeOutput),
         )
         .unwrap();
     assert!(matches!(
@@ -2421,19 +2244,9 @@ fn checked_generic_sliced_late_provider_failure_is_typed_and_recovers() {
     let network = Network::new(inputs, vec![false; 2], vec![1; 2], output, Some(1)).unwrap();
     let tensors = [&lhs, &rhs];
     let planned = network.plan(&tensors, &GreedyDenseOptimizer).unwrap();
-    let cost = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![2, 2]),
-            DenseTensorInfo::new(vec![2, 2]),
-        ],
-    )
-    .unwrap();
-    let dense = SlicedPlan::new(
-        planned.plan().clone(),
-        crate::slice_plan_for(&ir, planned.plan(), &cost, &[label("a")]),
-    );
-    let multi = network.plan(&tensors, &dense).unwrap();
+    let multi = network
+        .plan(&tensors, &Sliced::labels(planned.plan(), ["a"]))
+        .unwrap();
     let slices = multi.slices().unwrap();
     let index = &slices.indices()[0];
     assert_eq!(index.output_position(), Some(0));
@@ -2489,86 +2302,6 @@ fn checked_generic_sliced_late_provider_failure_is_typed_and_recovers() {
         recovered.dense_data().unwrap(),
         expected.dense_data().unwrap()
     );
-}
-
-#[test]
-fn a_reported_sliced_plan_is_the_planned_order() {
-    struct Split {
-        sliced: SlicedPlan,
-    }
-    impl DenseContractionOptimizer for Split {
-        fn optimize(
-            &self,
-            _: &NetworkIR,
-            _: &DenseCostModel,
-        ) -> crate::Result<Vec<ContractionStep>> {
-            panic!("optimize ran although sliced_plan reported an order");
-        }
-        fn sliced_plan(&self) -> Option<&SlicedPlan> {
-            Some(&self.sliced)
-        }
-    }
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let provider = Arc::new(U1FusionRule);
-    let space = |d| GradedSpace::new(Arc::clone(&provider), [(charge(0), d)]).unwrap();
-    let (a, b, c, d) = (space(2), space(3), space(4), space(5));
-    let x =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &runtime, [&a], [&b], 41).unwrap();
-    let y = TensorMap::rand_with_seed(engine, &runtime, [&b], [&c], 42).unwrap();
-    let z = TensorMap::rand_with_seed(engine, &runtime, [&c], [&d], 43).unwrap();
-    let inputs = vec![
-        vec![label("a"), label("b")],
-        vec![label("b"), label("c")],
-        vec![label("c"), label("d")],
-    ];
-    let output = vec![label("a"), label("d")];
-    let network = Network::new(
-        inputs.clone(),
-        vec![false; 3],
-        vec![1; 3],
-        output.clone(),
-        Some(1),
-    )
-    .unwrap();
-    let ir = NetworkIR::from_labels(inputs, output).unwrap();
-    let cost = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![2, 3]),
-            DenseTensorInfo::new(vec![3, 4]),
-            DenseTensorInfo::new(vec![4, 5]),
-        ],
-    )
-    .unwrap();
-    // (y z) first: not the greedy (x y) order, so the two authorities differ.
-    let pairs = [crate::ActivePair::new(1, 2), crate::ActivePair::new(0, 1)];
-    let steps = crate::plan::dense_steps_from_active_pair_path(
-        &ir,
-        &pairs,
-        &cost,
-        crate::plan::PairOrientation::AsGiven,
-    )
-    .unwrap();
-    let order = ContractionPlan::from_steps(&ir, steps).unwrap();
-    let slice = crate::greedy_slice(
-        &ir,
-        &order,
-        &cost,
-        usize::MAX,
-        crate::SliceLabels::IncludeOutput,
-    );
-    let tensors = [&x, &y, &z];
-    let planned = network
-        .plan(
-            &tensors,
-            &Split {
-                sliced: SlicedPlan::new(order.clone(), slice),
-            },
-        )
-        .unwrap();
-    assert_eq!(planned.plan(), &order);
-    assert_eq!(planned.plan().active_pair_path().unwrap(), pairs);
 }
 
 /// A kept step destination survives only operands on the residencies it was
@@ -2750,37 +2483,9 @@ mod mixed_host {
         let mixed = host.each_ref().map(|tensor| on_host(&mut hx, tensor));
         let network = chain();
         let refs = [&mixed[0], &mixed[1], &mixed[2]];
-        let order = network
-            .plan(&refs, &GreedyDenseOptimizer)
-            .unwrap()
-            .plan()
-            .clone();
-        let ir = NetworkIR::from_labels(
-            vec![
-                vec![label("k"), label("a")],
-                vec![label("k"), label("b")],
-                vec![label("b"), label("c")],
-            ],
-            vec![label("a"), label("c")],
-        )
-        .unwrap();
-        let cost = DenseCostModel::from_network(
-            &ir,
-            &[
-                DenseTensorInfo::new(vec![6, 7]),
-                DenseTensorInfo::new(vec![6, 9]),
-                DenseTensorInfo::new(vec![9, 6]),
-            ],
-        )
-        .unwrap();
-        let slice = crate::greedy_slice(
-            &ir,
-            &order,
-            &cost,
-            usize::MAX,
-            crate::SliceLabels::IncludeOutput,
-        );
-        let sliced = network.plan(&refs, &SlicedPlan::new(order, slice)).unwrap();
+        let sliced = network
+            .plan(&refs, &crate::Sliced::labels(GreedyDenseOptimizer, ["b"]))
+            .unwrap();
         assert!(matches!(
             sliced.execute(&mut hx, &refs, &mut NetworkExecutionWorkspace::default()),
             Err(Error::UnsupportedOnDevice(_))

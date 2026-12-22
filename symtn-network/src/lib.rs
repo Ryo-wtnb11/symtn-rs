@@ -39,10 +39,11 @@
 //!   `OmecoOptimizer` (exact search and TreeSA). An order found elsewhere,
 //!   e.g. by cotengra in the application, enters through
 //!   [`ContractionPlan::from_active_pair_path`].
-//! - **Sliced execution**: the slicing *decision* types ([`SlicePlan`],
-//!   [`greedy_slice`]) choose the sliced labels; [`Network::plan`] given a
-//!   [`SlicedPlan`] lowers them, and [`PlannedNetwork::execute`] runs the
-//!   slices under the workspace's payload ceiling
+//! - **Sliced execution**: [`Sliced`] wraps any order search and chooses the
+//!   sliced labels on the order it returns (given labels, or greedily under a
+//!   width target); [`Network::plan`] lowers them against the tensors, and
+//!   [`PlannedNetwork::execute`] runs the slices under the workspace's payload
+//!   ceiling
 //!   ([`NetworkExecutionWorkspace::with_payload_ceiling`]).
 
 #[cfg(all(test, feature = "cuda"))]
@@ -104,8 +105,8 @@ pub use plancache::{
     DEFAULT_PLAN_CACHE_CAPACITY, DEFAULT_REPLAN_DRIFT_FACTOR, DEFAULT_WORKSPACE_BUDGET_BYTES,
 };
 pub use slice::{
-    greedy_slice, slice_plan_for, DegeneracyRange, SectorSlice, SliceKind, SliceLabels, SlicePlan,
-    SlicedPlan, SymmetricIndexSlice, SymmetricSlicePlan,
+    DegeneracyRange, SectorSlice, SliceKind, SliceLabels, SlicePlan, Sliced, SlicedPlan,
+    SymmetricIndexSlice, SymmetricSlicePlan,
 };
 pub use tree::ContractionTree;
 
@@ -183,7 +184,7 @@ pub use symtn_macros::contract;
 /// site (in a `static`). It returns `(&'static Network, [&T; N])`, the
 /// operands borrowed in written order, and runs nothing: pass both to
 /// [`Network::contract`], or plan them with [`Network::plan`] (an optimizer
-/// or a [`SlicedPlan`]) and run [`PlannedNetwork::execute`] repeatedly.
+/// or [`Sliced`]) and run [`PlannedNetwork::execute`] repeatedly.
 /// `contract!(engine, …)` is `network!(…)` followed by
 /// `network.contract(engine, &operands)`. Without a left-hand side the
 /// network's output is rank 0, as for `[] :=`; read the scalar with

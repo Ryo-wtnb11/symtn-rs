@@ -13,10 +13,9 @@ use symtn::typed::{
 };
 use symtn::typed::{Complex64, ContractSpec, Runtime, TensorScalar};
 use symtn_network::{
-    configure_plan_cache, plan_cache_config, plan_cache_stats, slice_plan_for, DenseCostModel,
-    DenseTensorInfo, GreedyDenseOptimizer, LabelOrderDenseOptimizer, Network,
-    NetworkExecutionWorkspace, NetworkIR, PlanCacheConfig, PlannedNetwork, SlicedPlan,
-    TemporaryLabel, TensorId,
+    configure_plan_cache, plan_cache_config, plan_cache_stats, GreedyDenseOptimizer,
+    LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlanCacheConfig, PlannedNetwork,
+    Sliced, TemporaryLabel, TensorId,
 };
 
 use crate::injected_generic::{InjectedError, InjectedGeneric};
@@ -367,38 +366,15 @@ fn sun_checked_generic_mixed_slice_preserves_outer_multiplicity_keys() {
         ["x", "d"].map(TemporaryLabel::from).to_vec(),
     ];
     let output = ["a", "b", "d"].map(TemporaryLabel::from).to_vec();
-    let network = Network::new(
-        inputs.clone(),
-        vec![false; 2],
-        vec![2, 1],
-        output.clone(),
-        Some(2),
-    )
-    .unwrap();
+    let network = Network::new(inputs, vec![false; 2], vec![2, 1], output, Some(2)).unwrap();
     let tensors = [&lhs, &rhs];
     let planned = network.plan(&tensors, &GreedyDenseOptimizer).unwrap();
     let expected = planned
         .execute(engine, &tensors, &mut Default::default())
         .unwrap();
-    let ir = NetworkIR::from_labels(inputs, output).unwrap();
-    let cost = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![2, 2, 2]),
-            DenseTensorInfo::new(vec![2, 2]),
-        ],
-    )
-    .unwrap();
-    let dense = SlicedPlan::new(
-        planned.plan().clone(),
-        slice_plan_for(
-            &ir,
-            planned.plan(),
-            &cost,
-            &["a", "x"].map(TemporaryLabel::from),
-        ),
-    );
-    let sliced = network.plan(&tensors, &dense).unwrap();
+    let sliced = network
+        .plan(&tensors, &Sliced::labels(planned.plan(), ["a", "x"]))
+        .unwrap();
     let mut workspace = NetworkExecutionWorkspace::default();
     let actual = sliced.execute(engine, &tensors, &mut workspace).unwrap();
     assert!(workspace.last_slice_stats().unwrap().peak_total_bytes() > 0);

@@ -3,7 +3,7 @@ use symtn::typed::ExecContext;
 
 /// A [`Network`] with a resolved contraction order for concrete operand
 /// shapes. Inspect the order via [`Self::plan`] and its slicing via
-/// [`Self::slices`], run it via [`Self::execute`].
+/// [`Self::slices`] and [`Self::slice_plan`], run it via [`Self::execute`].
 pub struct PlannedNetwork {
     pub(super) owner_token: u64,
     pub(super) plan: ContractionPlan,
@@ -28,6 +28,7 @@ impl std::fmt::Debug for PlannedNetwork {
 pub(super) struct SlicedExecution {
     pub(super) network: Network,
     pub(super) plan: SymmetricSlicedPlan,
+    pub(super) slice: SlicePlan,
 }
 
 pub(super) struct CompiledSchedule {
@@ -527,6 +528,14 @@ impl PlannedNetwork {
     /// unsliced plan.
     pub fn slices(&self) -> Option<&SymmetricSlicePlan> {
         self.sliced.as_ref().map(|sliced| sliced.plan.slices())
+    }
+
+    /// The dense slicing decision behind [`Self::slices`] (labels, widths
+    /// and per-slice cost in the dense cost model), or `None` for an
+    /// unsliced plan. Save it with [`crate::SlicedPlan::new`] and
+    /// [`crate::SlicedPlan::to_text`].
+    pub fn slice_plan(&self) -> Option<&SlicePlan> {
+        self.sliced.as_ref().map(|sliced| &sliced.slice)
     }
 }
 

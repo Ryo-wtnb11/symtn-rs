@@ -28,6 +28,9 @@ pub symtn_network::ContractError::RankMismatch
 pub symtn_network::ContractError::RankMismatch::actual: usize
 pub symtn_network::ContractError::RankMismatch::expected: usize
 pub symtn_network::ContractError::RankMismatch::tensor: usize
+pub symtn_network::ContractError::SliceWidthUnreachable
+pub symtn_network::ContractError::SliceWidthUnreachable::reached: usize
+pub symtn_network::ContractError::SliceWidthUnreachable::target: usize
 pub symtn_network::ContractError::TensorCountMismatch
 pub symtn_network::ContractError::TensorCountMismatch::actual: usize
 pub symtn_network::ContractError::TensorCountMismatch::expected: usize
@@ -184,7 +187,7 @@ pub fn symtn_network::ContractionPlan::fmt(&self, &mut core::fmt::Formatter<'_>)
 impl core::marker::StructuralPartialEq for symtn_network::ContractionPlan
 impl symtn_network::DenseContractionOptimizer for symtn_network::ContractionPlan
 pub fn symtn_network::ContractionPlan::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
-pub fn symtn_network::ContractionPlan::sliced_plan(&self) -> core::option::Option<&symtn_network::SlicedPlan>
+pub fn symtn_network::ContractionPlan::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
 pub struct symtn_network::ContractionStep
 impl symtn_network::ContractionStep
 pub fn symtn_network::ContractionStep::cost(&self) -> usize
@@ -267,7 +270,7 @@ impl core::marker::Copy for symtn_network::GreedyDenseOptimizer
 impl core::marker::StructuralPartialEq for symtn_network::GreedyDenseOptimizer
 impl symtn_network::DenseContractionOptimizer for symtn_network::GreedyDenseOptimizer
 pub fn symtn_network::GreedyDenseOptimizer::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
-pub fn symtn_network::GreedyDenseOptimizer::sliced_plan(&self) -> core::option::Option<&symtn_network::SlicedPlan>
+pub fn symtn_network::GreedyDenseOptimizer::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
 pub struct symtn_network::HyperEdge
 impl symtn_network::HyperEdge
 pub fn symtn_network::HyperEdge::is_output(&self) -> bool
@@ -299,7 +302,7 @@ pub fn symtn_network::LabelOrderDenseOptimizer::fmt(&self, &mut core::fmt::Forma
 impl core::marker::StructuralPartialEq for symtn_network::LabelOrderDenseOptimizer
 impl symtn_network::DenseContractionOptimizer for symtn_network::LabelOrderDenseOptimizer
 pub fn symtn_network::LabelOrderDenseOptimizer::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
-pub fn symtn_network::LabelOrderDenseOptimizer::sliced_plan(&self) -> core::option::Option<&symtn_network::SlicedPlan>
+pub fn symtn_network::LabelOrderDenseOptimizer::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
 pub struct symtn_network::Network
 impl symtn_network::Network
 pub fn symtn_network::Network::contract<T: symtn_network::NetworkOperand>(&self, &mut impl symtn::typed::exec_context::ExecContext + ?core::marker::Sized, &[&T]) -> core::result::Result<T, <T as symtn_network::NetworkOperand>::Error>
@@ -380,6 +383,7 @@ impl symtn_network::PlannedNetwork
 pub fn symtn_network::PlannedNetwork::execute<R, D, S>(&self, &mut impl symtn::typed::exec_context::ExecContext + ?core::marker::Sized, &[&symtn::typed::tensor_repr::TensorMap<R, D, S>], &mut symtn_network::NetworkExecutionWorkspace<R, D, S>) -> core::result::Result<symtn::typed::tensor_repr::TensorMap<R, D, S>, symtn::typed::dispatch::FacadeError<R>> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn_network::network::dispatch::NetworkModeDispatch<R, D>, D: symtn::typed::scalar::TensorScalar, S: symtn_network::network::eager::NetworkOperandStorage<R, D>
 impl symtn_network::PlannedNetwork
 pub fn symtn_network::PlannedNetwork::plan(&self) -> &symtn_network::ContractionPlan
+pub fn symtn_network::PlannedNetwork::slice_plan(&self) -> core::option::Option<&symtn_network::SlicePlan>
 pub fn symtn_network::PlannedNetwork::slices(&self) -> core::option::Option<&symtn_network::SymmetricSlicePlan>
 impl core::fmt::Debug for symtn_network::PlannedNetwork
 pub fn symtn_network::PlannedNetwork::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -421,6 +425,17 @@ pub fn symtn_network::SlicePlan::eq(&self, &symtn_network::SlicePlan) -> bool
 impl core::fmt::Debug for symtn_network::SlicePlan
 pub fn symtn_network::SlicePlan::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_network::SlicePlan
+pub struct symtn_network::Sliced<O>
+impl<O> symtn_network::Sliced<O>
+pub fn symtn_network::Sliced<O>::labels<L: core::convert::Into<symtn_network::TemporaryLabel>>(O, impl core::iter::traits::collect::IntoIterator<Item = L>) -> Self
+pub fn symtn_network::Sliced<O>::to_width(O, usize, symtn_network::SliceLabels) -> Self
+impl<O: core::clone::Clone> core::clone::Clone for symtn_network::Sliced<O>
+pub fn symtn_network::Sliced<O>::clone(&self) -> symtn_network::Sliced<O>
+impl<O: core::fmt::Debug> core::fmt::Debug for symtn_network::Sliced<O>
+pub fn symtn_network::Sliced<O>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<O: symtn_network::DenseContractionOptimizer> symtn_network::DenseContractionOptimizer for symtn_network::Sliced<O>
+pub fn symtn_network::Sliced<O>::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
+pub fn symtn_network::Sliced<O>::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
 pub struct symtn_network::SlicedPlan
 impl symtn_network::SlicedPlan
 pub fn symtn_network::SlicedPlan::from_text(&str) -> symtn_network::Result<Self>
@@ -437,7 +452,7 @@ pub fn symtn_network::SlicedPlan::fmt(&self, &mut core::fmt::Formatter<'_>) -> c
 impl core::marker::StructuralPartialEq for symtn_network::SlicedPlan
 impl symtn_network::DenseContractionOptimizer for symtn_network::SlicedPlan
 pub fn symtn_network::SlicedPlan::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
-pub fn symtn_network::SlicedPlan::sliced_plan(&self) -> core::option::Option<&symtn_network::SlicedPlan>
+pub fn symtn_network::SlicedPlan::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
 pub struct symtn_network::SymmetricIndexSlice
 impl symtn_network::SymmetricIndexSlice
 pub fn symtn_network::SymmetricIndexSlice::authority(&self) -> symtn_network::TensorAxis
@@ -576,19 +591,25 @@ pub const symtn_network::DEFAULT_REPLAN_DRIFT_FACTOR: f64
 pub const symtn_network::DEFAULT_WORKSPACE_BUDGET_BYTES: usize
 pub trait symtn_network::DenseContractionOptimizer
 pub fn symtn_network::DenseContractionOptimizer::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
-pub fn symtn_network::DenseContractionOptimizer::sliced_plan(&self) -> core::option::Option<&symtn_network::SlicedPlan>
+pub fn symtn_network::DenseContractionOptimizer::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
 impl symtn_network::DenseContractionOptimizer for symtn_network::ContractionPlan
 pub fn symtn_network::ContractionPlan::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
-pub fn symtn_network::ContractionPlan::sliced_plan(&self) -> core::option::Option<&symtn_network::SlicedPlan>
+pub fn symtn_network::ContractionPlan::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
 impl symtn_network::DenseContractionOptimizer for symtn_network::GreedyDenseOptimizer
 pub fn symtn_network::GreedyDenseOptimizer::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
-pub fn symtn_network::GreedyDenseOptimizer::sliced_plan(&self) -> core::option::Option<&symtn_network::SlicedPlan>
+pub fn symtn_network::GreedyDenseOptimizer::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
 impl symtn_network::DenseContractionOptimizer for symtn_network::LabelOrderDenseOptimizer
 pub fn symtn_network::LabelOrderDenseOptimizer::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
-pub fn symtn_network::LabelOrderDenseOptimizer::sliced_plan(&self) -> core::option::Option<&symtn_network::SlicedPlan>
+pub fn symtn_network::LabelOrderDenseOptimizer::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
 impl symtn_network::DenseContractionOptimizer for symtn_network::SlicedPlan
 pub fn symtn_network::SlicedPlan::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
-pub fn symtn_network::SlicedPlan::sliced_plan(&self) -> core::option::Option<&symtn_network::SlicedPlan>
+pub fn symtn_network::SlicedPlan::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
+impl<O: symtn_network::DenseContractionOptimizer> symtn_network::DenseContractionOptimizer for symtn_network::Sliced<O>
+pub fn symtn_network::Sliced<O>::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
+pub fn symtn_network::Sliced<O>::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
+impl<T: symtn_network::DenseContractionOptimizer + ?core::marker::Sized> symtn_network::DenseContractionOptimizer for &T
+pub fn &T::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
+pub fn &T::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
 pub trait symtn_network::NetworkOperand: symtn_network::network::eager::network_operand_sealed::Sealed + core::marker::Sized
 pub type symtn_network::NetworkOperand::Error
 pub fn symtn_network::NetworkOperand::__contract_operand(&self) -> &Self
@@ -599,10 +620,8 @@ pub fn symtn::typed::tensor_repr::TensorMap<R, D, S>::__contract_operand(&self) 
 pub fn symtn::typed::tensor_repr::TensorMap<R, D, S>::contract_network(&mut symtn::typed::exec_context::Engines<'_>, &symtn_network::Network, &[&Self]) -> core::result::Result<Self, Self::Error>
 pub fn symtn_network::clear_plan_cache(&symtn::runtime::Runtime)
 pub fn symtn_network::configure_plan_cache(&symtn::runtime::Runtime, symtn_network::PlanCacheConfig)
-pub fn symtn_network::greedy_slice(&symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel, usize, symtn_network::SliceLabels) -> symtn_network::SlicePlan
 pub fn symtn_network::load_plan_cache(&symtn::runtime::Runtime, &str) -> usize
 pub fn symtn_network::plan_cache_config(&symtn::runtime::Runtime) -> symtn_network::PlanCacheConfig
 pub fn symtn_network::plan_cache_stats(&symtn::runtime::Runtime) -> symtn_network::PlanCacheStats
 pub fn symtn_network::save_plan_cache(&symtn::runtime::Runtime) -> alloc::string::String
-pub fn symtn_network::slice_plan_for(&symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel, &[symtn_network::TemporaryLabel]) -> symtn_network::SlicePlan
 pub type symtn_network::Result<T> = core::result::Result<T, symtn_network::ContractError>

@@ -4,7 +4,8 @@ use crate::cost::DenseCostModel;
 use crate::error::{ContractError, Result};
 use crate::ir::NetworkIR;
 use crate::labels::{TemporaryLabel, TensorId};
-use crate::plan::{input_active_tensors, push_active_step, PairOrientation};
+use crate::plan::{input_active_tensors, push_active_step, ContractionPlan, PairOrientation};
+use crate::slice::SlicePlan;
 use crate::stepflow::{consumers, pair_result_labels, planned_label_orders};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,18 +115,44 @@ pub trait DenseContractionOptimizer {
     fn optimize(&self, ir: &NetworkIR, cost_model: &DenseCostModel)
         -> Result<Vec<ContractionStep>>;
 
-    /// The slicing [`crate::Network::plan`] lowers into the planned network,
-    /// or `None` for an unsliced order (the default). When `Some`, its order
-    /// is the planned order: [`crate::Network::plan`] does not call
-    /// [`optimize`](Self::optimize).
-    fn sliced_plan(&self) -> Option<&crate::SlicedPlan> {
-        None
+    /// The slicing of `plan`, the order [`optimize`](Self::optimize) returned
+    /// for this `ir`, or `None` for an unsliced plan (the default).
+    /// [`crate::Network::plan`] calls it after `optimize`, with the same cost
+    /// model, and lowers the labels into the planned network's slices.
+    /// [`crate::Sliced`] adds slicing to any optimizer.
+    fn slice(
+        &self,
+        ir: &NetworkIR,
+        plan: &ContractionPlan,
+        cost_model: &DenseCostModel,
+    ) -> Result<Option<SlicePlan>> {
+        let _ = (ir, plan, cost_model);
+        Ok(None)
+    }
+}
+
+impl<T: DenseContractionOptimizer + ?Sized> DenseContractionOptimizer for &T {
+    fn optimize(
+        &self,
+        ir: &NetworkIR,
+        cost_model: &DenseCostModel,
+    ) -> Result<Vec<ContractionStep>> {
+        (**self).optimize(ir, cost_model)
+    }
+
+    fn slice(
+        &self,
+        ir: &NetworkIR,
+        plan: &ContractionPlan,
+        cost_model: &DenseCostModel,
+    ) -> Result<Option<SlicePlan>> {
+        (**self).slice(ir, plan, cost_model)
     }
 }
 
 /// An already chosen order with its slicing decision: the order is checked
-/// like a [`crate::ContractionPlan`], and the slicing is lowered by
-/// [`crate::Network::plan`].
+/// like a [`crate::ContractionPlan`], and [`crate::Network::plan`] lowers the
+/// slicing.
 impl DenseContractionOptimizer for crate::SlicedPlan {
     fn optimize(
         &self,
@@ -135,8 +162,13 @@ impl DenseContractionOptimizer for crate::SlicedPlan {
         DenseContractionOptimizer::optimize(self.plan(), ir, cost_model)
     }
 
-    fn sliced_plan(&self) -> Option<&crate::SlicedPlan> {
-        Some(self)
+    fn slice(
+        &self,
+        _: &NetworkIR,
+        _: &ContractionPlan,
+        _: &DenseCostModel,
+    ) -> Result<Option<SlicePlan>> {
+        Ok(Some(self.slice().clone()))
     }
 }
 

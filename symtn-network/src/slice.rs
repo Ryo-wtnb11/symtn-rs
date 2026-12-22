@@ -1,16 +1,17 @@
-//! Clean-room greedy contraction *slicing* (Gray & Kourtis 2021, §4.7).
+//! Contraction *slicing*: [`Sliced`] wraps an order search and decides, on
+//! the order it returns, which labels [`crate::Network::plan`] slices.
 //!
-//! Given a fixed [`ContractionPlan`], greedily fix ("slice") index labels — each
-//! sliced index of dimension `d` splits the contraction into `d` independent
-//! sub-contractions — until the largest intermediate tensor (peak memory) fits
-//! under a target size, choosing at each step the index that increases total
-//! time complexity the least (ties broken toward the larger memory reduction).
+//! Each sliced index of dimension `d` splits the contraction into `d`
+//! independent sub-contractions. [`Sliced::to_width`] slices greedily
+//! (Gray & Kourtis 2021, §4.7) until the largest intermediate fits under a
+//! target size, choosing at each step the index that increases total time
+//! complexity the least (ties broken toward the larger memory reduction).
 //!
 //! This is a clean-room implementation from the published algorithm; it does
-//! **not** derive from cotengrust (AGPL). It operates on a [`ContractionPlan`]
-//! and [`DenseCostModel`], so it composes with any path optimizer. The slice
-//! decision uses dense (scalar) index dimensions; for symmetric tensors pass the
-//! effective (total) bond dimension — a safe peak-memory upper bound.
+//! **not** derive from cotengrust (AGPL). The decision uses the dense cost
+//! model `plan` builds from the operands' leg dimensions (the total dimension
+//! of each symmetric leg), an upper bound on the stored elements of a
+//! symmetric intermediate.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -22,13 +23,104 @@ use crate::cost::DenseCostModel;
 use crate::error::{ContractError, Result, SliceError, SliceResult};
 use crate::ir::NetworkIR;
 use crate::labels::{TemporaryLabel, TensorAxis};
+use crate::optimizer::{ContractionStep, DenseContractionOptimizer};
 use crate::plan::{parse_labels, push_label, ContractionPlan};
 
 /// v2 writes each label as a quoted, escaped string (v1 wrote it bare), so no
 /// label can split a slice line or forge a [`SlicedPlan`] section marker.
 const SLICE_PLAN_HEADER: &str = "symtn-slice-plan-v2";
 
-/// Which labels greedy slicing may choose.
+/// An order search with a slicing decision made on the order it returns.
+///
+/// Pass it to [`crate::Network::plan`] like any optimizer: the inner
+/// optimizer searches the order, then this wrapper chooses the sliced labels
+/// on that order. Any [`DenseContractionOptimizer`] fits, including a
+/// [`ContractionPlan`] (a chosen order) or a reference to one. The inner
+/// optimizer's own [`slice`](DenseContractionOptimizer::slice) is not
+/// consulted.
+///
+/// ```
+/// # use symtn_network::{GreedyDenseOptimizer, SliceLabels, Sliced};
+/// let by_label = Sliced::labels(GreedyDenseOptimizer, ["a", "x"]);
+/// let by_width = Sliced::to_width(GreedyDenseOptimizer, 1 << 24, SliceLabels::InternalOnly);
+/// # let _ = (by_label, by_width);
+/// ```
+#[derive(Debug, Clone)]
+pub struct Sliced<O> {
+    optimizer: O,
+    choice: SliceChoice,
+}
+
+#[derive(Debug, Clone)]
+enum SliceChoice {
+    Labels(Vec<TemporaryLabel>),
+    ToWidth {
+        elements: usize,
+        labels: SliceLabels,
+    },
+}
+
+impl<O> Sliced<O> {
+    /// Slice exactly these labels. A repeated label counts once; a label the
+    /// network does not have is an error from [`crate::Network::plan`]. No
+    /// labels plan an unsliced network.
+    pub fn labels<L: Into<TemporaryLabel>>(
+        optimizer: O,
+        labels: impl IntoIterator<Item = L>,
+    ) -> Self {
+        Self {
+            optimizer,
+            choice: SliceChoice::Labels(labels.into_iter().map(Into::into).collect()),
+        }
+    }
+
+    /// Slice greedily, among the labels `labels` allows, until the largest
+    /// intermediate has at most `elements` elements: the product of its leg
+    /// dimensions in the dense cost model, an upper bound on the stored
+    /// elements of a symmetric intermediate (not a byte count). An order that
+    /// already fits plans unsliced; a target the allowed labels cannot reach
+    /// is [`ContractError::SliceWidthUnreachable`].
+    pub fn to_width(optimizer: O, elements: usize, labels: SliceLabels) -> Self {
+        Self {
+            optimizer,
+            choice: SliceChoice::ToWidth { elements, labels },
+        }
+    }
+}
+
+impl<O: DenseContractionOptimizer> DenseContractionOptimizer for Sliced<O> {
+    fn optimize(
+        &self,
+        ir: &NetworkIR,
+        cost_model: &DenseCostModel,
+    ) -> Result<Vec<ContractionStep>> {
+        self.optimizer.optimize(ir, cost_model)
+    }
+
+    fn slice(
+        &self,
+        ir: &NetworkIR,
+        plan: &ContractionPlan,
+        cost_model: &DenseCostModel,
+    ) -> Result<Option<SlicePlan>> {
+        let slice = match &self.choice {
+            SliceChoice::Labels(labels) => slice_plan_for(ir, plan, cost_model, labels),
+            &SliceChoice::ToWidth { elements, labels } => {
+                let slice = greedy_slice(ir, plan, cost_model, elements, labels);
+                if slice.sliced_width() > elements {
+                    return Err(ContractError::SliceWidthUnreachable {
+                        target: elements,
+                        reached: slice.sliced_width(),
+                    });
+                }
+                slice
+            }
+        };
+        Ok((!slice.is_empty()).then_some(slice))
+    }
+}
+
+/// Which labels [`Sliced::to_width`] may choose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SliceLabels {
     /// Only internal (contracted) labels.
@@ -212,7 +304,7 @@ impl SymmetricIndexSlice {
 /// process-local here and must not be serialized as a semantic sector label.
 /// The plan-wide [`RuleIdentity`] seals which rule gives those numeric ids
 /// meaning without retaining a fusion provider or any of its coefficients.
-/// [`crate::Network::plan`] lowers it from a [`SlicedPlan`]'s labels against
+/// [`crate::Network::plan`] lowers it from the sliced labels against
 /// the planning tensors' authority legs, and every
 /// [`crate::PlannedNetwork::execute`] binds it again against its own tensors.
 /// Read it through [`crate::PlannedNetwork::slices`].
@@ -334,16 +426,16 @@ impl SymmetricSlicePlan {
     }
 }
 
-/// Lowers `sliced`, whose order the caller has already checked against `ir`
-/// ([`crate::Network::plan`] does so while planning the same lowering).
+/// Lowers `dense_slices` of `plan`, an order the caller has already checked
+/// against `ir` ([`crate::Network::plan`] does so while planning the same
+/// lowering).
 pub(crate) fn lower_symmetric_sliced_plan<E>(
     ir: &NetworkIR,
     rule_identity: RuleIdentity,
     effective_legs: &[Vec<SectorLeg>],
-    sliced: SlicedPlan,
+    plan: ContractionPlan,
+    dense_slices: &SlicePlan,
 ) -> std::result::Result<SymmetricSlicedPlan, crate::error::SymmetricSliceLowerError<E>> {
-    let (plan, dense_slices) = sliced.into_parts();
-
     let mut specs = Vec::with_capacity(dense_slices.sliced_indices().len());
     for (label, kind) in dense_slices.sliced_with_kinds() {
         let edge = ir.edge(label).ok_or_else(|| {
@@ -472,8 +564,8 @@ fn validate_partition(
 /// The set of indices to slice plus summary cost metrics.
 ///
 /// Each sliced label carries a [`SliceKind`] marking whether it is internal
-/// (summed) or output (stacked). [`greedy_slice`] marks output labels only
-/// when output slicing is enabled.
+/// (summed) or output (stacked). Read the decision a plan made through
+/// [`crate::PlannedNetwork::slice_plan`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SlicePlan {
     sliced: Vec<TemporaryLabel>,
@@ -739,7 +831,7 @@ fn nslices_of_labels(cost: &DenseCostModel, sliced: &[TemporaryLabel]) -> u128 {
 /// labels may be sliced and later scattered into the output; internal slices
 /// are summed. Candidates must reduce peak width, with ties decided by total
 /// time complexity and then greater width reduction.
-pub fn greedy_slice(
+pub(crate) fn greedy_slice(
     ir: &NetworkIR,
     plan: &ContractionPlan,
     cost: &DenseCostModel,
@@ -824,8 +916,8 @@ pub fn greedy_slice(
 }
 
 /// Build a [`SlicePlan`] describing the cost metrics of slicing exactly
-/// `sliced_labels` of this plan (used to package a dynamic-slicing decision).
-pub fn slice_plan_for(
+/// `sliced_labels` of this plan.
+pub(crate) fn slice_plan_for(
     ir: &NetworkIR,
     plan: &ContractionPlan,
     cost: &DenseCostModel,
@@ -865,10 +957,12 @@ const END_SLICE: &str = "END_SLICE_PLAN";
 /// ([`SlicePlan`]) so the two can be cached and executed together.
 ///
 /// This is a pure-structure type (order + slicing decision + serialization): it
-/// holds no tensor data and is produced by the path/slice search (the built-in
-/// [`greedy_slice`], or an order and labels chosen outside symtn). Pass it to
-/// [`crate::Network::plan`] as the optimizer: the planned network lowers the
-/// slicing against the tensors and [`crate::PlannedNetwork::execute`] runs it.
+/// holds no tensor data. Build it from a plan's
+/// [`crate::PlannedNetwork::plan`] and [`crate::PlannedNetwork::slice_plan`]
+/// to save a decision, or read one with [`from_text`](Self::from_text). Pass
+/// it to [`crate::Network::plan`] as the optimizer: the planned network lowers
+/// the slicing against the tensors and [`crate::PlannedNetwork::execute`] runs
+/// it. To make a new decision, plan with [`Sliced`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SlicedPlan {
     plan: ContractionPlan,
@@ -889,10 +983,6 @@ impl SlicedPlan {
     /// The slicing decision.
     pub fn slice(&self) -> &SlicePlan {
         &self.slice
-    }
-
-    pub(crate) fn into_parts(self) -> (ContractionPlan, SlicePlan) {
-        (self.plan, self.slice)
     }
 
     /// Serialize the contraction order and slicing decision together.

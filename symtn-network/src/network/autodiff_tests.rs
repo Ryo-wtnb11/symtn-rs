@@ -15,8 +15,7 @@ use symtn::sector::{
 use symtn::typed::{AdRuntime, AdSession, Complex64, CpuEngine, GradedSpace, TensorRule, Tracked};
 
 use super::*;
-use crate::cost::DenseTensorInfo;
-use crate::{contract, plan_cache_config, plan_cache_stats, slice_plan_for, GreedyDenseOptimizer};
+use crate::{contract, plan_cache_config, plan_cache_stats, GreedyDenseOptimizer};
 
 /// The finite-difference step; every loss here is at most quadratic in the
 /// step, so the central difference is exact up to rounding.
@@ -602,23 +601,8 @@ fn tracked_sliced_execution_refused() {
         .session(engine, |s| {
             let operands = [&f.x, &f.y, &f.z, &f.w].map(|t| s.variable(t).unwrap());
             let refs: Vec<_> = operands.iter().collect();
-            let planned = net.plan(&refs, &GreedyDenseOptimizer).unwrap();
-            let infos: Vec<_> = refs
-                .iter()
-                .map(|t| DenseTensorInfo::new(t.leg_dims().unwrap()))
-                .collect();
-            let ir = NetworkIR::from_labels(
-                net.inputs
-                    .iter()
-                    .map(|labels| labels.iter().map(|l| l.as_str().into()).collect())
-                    .collect(),
-                vec!["i".into(), "j".into()],
-            )
-            .unwrap();
-            let cost = DenseCostModel::from_network(&ir, &infos).unwrap();
-            let slicing = slice_plan_for(&ir, planned.plan(), &cost, &["k".into()]);
             let sliced = net
-                .plan(&refs, &SlicedPlan::new(planned.plan().clone(), slicing))
+                .plan(&refs, &crate::Sliced::labels(GreedyDenseOptimizer, ["k"]))
                 .unwrap();
             assert!(sliced.slices().is_some());
             let error = sliced

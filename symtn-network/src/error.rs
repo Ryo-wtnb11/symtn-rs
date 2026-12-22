@@ -132,6 +132,13 @@ pub enum ContractError {
         expected: SliceKind,
         actual: SliceKind,
     },
+    /// [`crate::Sliced::to_width`] cannot bring the largest intermediate
+    /// down to `target` elements with the labels it may slice; `reached` is
+    /// the smallest width the greedy search found.
+    SliceWidthUnreachable {
+        target: usize,
+        reached: usize,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, ContractError>;
@@ -224,6 +231,10 @@ impl Display for ContractError {
             } => write!(
                 f,
                 "planner sliced index `{label}` kind mismatch: expected {expected:?}, got {actual:?}"
+            ),
+            ContractError::SliceWidthUnreachable { target, reached } => write!(
+                f,
+                "slicing cannot reach a width of {target} elements; the smallest is {reached}"
             ),
         }
     }
