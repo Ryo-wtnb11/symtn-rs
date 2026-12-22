@@ -39,10 +39,10 @@ use crate::{
 ///   [`LieGroupFusionRuleError::IncompatibleFusionStyle`].
 ///
 /// ```
-/// use symtn_sectors::{FusionRule, GroupId, LieGroupFusionRule, SectorCodec};
+/// use symtn_sectors::{spin, FusionRule, GroupId, LieGroupFusionRule, SectorCodec};
 ///
 /// let su2 = LieGroupFusionRule::multiplicity_free(GroupId::su(2)?)?;
-/// let half = su2.encode_sector(&su2.category().irrep(&[1])?)?;
+/// let half = su2.encode_sector(&su2.category().irrep_spin(spin(1) / 2)?)?;
 /// assert_eq!(su2.nsymbol(half, half, su2.vacuum()), 1);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

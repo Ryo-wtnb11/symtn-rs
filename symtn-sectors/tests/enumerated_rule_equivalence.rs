@@ -10,9 +10,9 @@
 //! as well.
 
 use symtn_sectors::{
-    CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-    FusionRule, HalfInt, MultiplicityFreeRigidSymbols, SectorCodec, SectorId, ZNFusionRule,
-    ZNIrrep,
+    spin, CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule,
+    FermionParityIrrep, FusionRule, HalfInt, MultiplicityFreeRigidSymbols, SectorCodec, SectorId,
+    ZNFusionRule, ZNIrrep,
 };
 
 /// FNV-1a 64 over a stream of words.
@@ -179,9 +179,9 @@ fn fusion_symbols_labels_encode_to_the_recorded_ids() {
     assert_eq!(fz2.encode_sector(&FermionParityIrrep::ODD), Ok(s(1)));
     let cu1 = CU1FusionRule;
     for (label, id) in [
-        (CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(), 0),
-        (CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(), 1),
-        (CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(), 2),
+        (CU1Irrep::new(spin(0), 0).unwrap(), 0),
+        (CU1Irrep::new(spin(0), 1).unwrap(), 1),
+        (CU1Irrep::new(spin(1) / 2, 2).unwrap(), 2),
         (
             CU1Irrep::new(HalfInt::from_doubled(u32::MAX - 1), 2).unwrap(),
             u32::MAX as usize,

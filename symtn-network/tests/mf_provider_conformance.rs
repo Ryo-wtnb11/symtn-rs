@@ -10,7 +10,7 @@ use symtn::typed::ContractSpec;
 use symtn::typed::Engine;
 
 use symtn::sector::{
-    CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, HalfInt, ProductSector,
+    spin, CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, ProductSector,
     U1FusionRule, U1Irrep, ZNFusionRule,
 };
 use symtn::sector::{
@@ -167,9 +167,9 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
     let cu1 = GradedSpace::new(
         CU1FusionRule,
         [
-            (CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(), 1),
-            (CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(), 2),
-            (CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(), 1),
+            (CU1Irrep::new(spin(0), 0).unwrap(), 1),
+            (CU1Irrep::new(spin(0), 1).unwrap(), 2),
+            (CU1Irrep::new(spin(1) / 2, 2).unwrap(), 1),
         ],
     )
     .unwrap();

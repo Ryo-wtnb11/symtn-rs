@@ -58,7 +58,7 @@ pub use fusion_symbols::{
     fermion::FermionParityIrrep,
     finite::{ZNError, ZNIrrep},
     lie::{
-        CU1Error, CU1Irrep, GroupError, GroupId, HalfInt, HalfIntError, LieError, LieIrrep,
+        spin, CU1Error, CU1Irrep, GroupError, GroupId, HalfInt, HalfIntError, LieError, LieIrrep,
         U1Error, U1Irrep,
     },
     table::{TableCategory, TableError, TableObject},

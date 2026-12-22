@@ -8,7 +8,7 @@ use std::sync::Arc;
 use symtn::typed::{ContractSpec, Direction, Duality, Side};
 
 use symtn::sector::{
-    CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, HalfInt, ProductSector,
+    spin, CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, ProductSector,
     U1FusionRule, U1Irrep, ZNFusionRule,
 };
 use symtn::typed::{Complex64, GradedSpace, TensorMap};
@@ -305,7 +305,7 @@ fn cu1_charged_structural_paths_keep_the_original_arc() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
     let provider = Arc::new(CU1FusionRule);
-    let charged = CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap();
+    let charged = CU1Irrep::new(spin(1) / 2, 2).unwrap();
     let leg = GradedSpace::new(Arc::clone(&provider), [(charged, 1)]).unwrap();
     let source: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
@@ -354,7 +354,7 @@ fn cu1_charged_structural_paths_keep_the_original_arc() {
     );
     let pseudo = GradedSpace::new(
         Arc::clone(&provider),
-        [(CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(), 1)],
+        [(CU1Irrep::new(spin(0), 1).unwrap(), 1)],
     )
     .unwrap();
     let braid_source: TensorMap<_, f64> =
@@ -376,8 +376,7 @@ fn cu1_charged_structural_paths_keep_the_original_arc() {
         .codomain()
         .into_iter()
         .chain(inserted.domain())
-        .any(|leg| leg.sectors().unwrap()
-            == vec![CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap()]));
+        .any(|leg| leg.sectors().unwrap() == vec![CU1Irrep::new(spin(0), 0).unwrap()]));
 }
 
 #[test]
@@ -519,7 +518,7 @@ fn covered_builtin_multiplicity_free_providers_have_cat_and_absorb_execution() {
     check!(
         engine,
         CU1FusionRule,
-        CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap()
+        CU1Irrep::new(spin(1) / 2, 2).unwrap()
     );
     check!(engine, FermionParityFusionRule, FermionParityIrrep::ODD);
     check!(
@@ -605,7 +604,7 @@ fn zn3_and_cu1_arithmetic_contraction_and_reductions_have_scalar_oracles() {
     check!(
         engine,
         CU1FusionRule,
-        CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(),
+        CU1Irrep::new(spin(1) / 2, 2).unwrap(),
         2.0
     );
 

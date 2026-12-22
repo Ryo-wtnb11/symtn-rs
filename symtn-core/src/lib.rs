@@ -29,7 +29,7 @@ use num_complex::Complex64;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 pub use symtn_sectors::CheckedGenericAdmissionMode;
-pub use symtn_sectors::{charge, Charge};
+pub use symtn_sectors::{charge, spin, Charge};
 pub use symtn_sectors::{
     BraidingStyleKind, CU1FusionRule, CU1Irrep, CanonicalUnitAdmission, CanonicalUnitFusionRule,
     CategoricalScalar, CategoryAdapterError, CategoryAdmissionError, CategoryCodec,

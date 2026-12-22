@@ -36,7 +36,7 @@ use symtn::cache::StructureCacheKind;
 
 use fusion_symbols::category::{BraidingStyle, FusionCategory, FusionStyle};
 use fusion_symbols::lie::{GroupId, LieError, LieGroup, LieIrrep};
-use symtn::sector::{CU1FusionRule, CU1Irrep, HalfInt, SectorId};
+use symtn::sector::{spin, CU1FusionRule, CU1Irrep, SectorId};
 use symtn::sector::{
     CanonicalUnitAdmission, CategoryAdapterError, CategoryCodec, CategoryFailure,
     CategoryOperation, CategoryRule, CheckedFusionAlgebra, FusionRule,

@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 use symtn::sector::{
-    charge, CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, GroupId, HalfInt,
+    charge, spin, CU1FusionRule, FermionParityFusionRule, FermionParityIrrep, GroupId,
     LieGroupFusionRule, ProductFusionRule, ProductSector, TrivialFusionRule, TrivialIrrep,
     U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
 };
@@ -39,14 +39,12 @@ fn main() -> Result<(), symtn::typed::Error> {
 
     // SU(2): spin 0 plus spin 1/2 has dimension 1 + 2.
     let su2 = Arc::new(LieGroupFusionRule::multiplicity_free(GroupId::su(2)?)?);
-    let (j0, j_half) = (su2.category().irrep(&[0])?, su2.category().irrep(&[1])?);
-    let spin = GradedSpace::new(Arc::clone(&su2), [(j0.clone(), 1), (j_half, 1)])?;
-    assert_eq!(spin.dim()?, 3.0);
-    assert_eq!(spin.fuse(&spin)?.degeneracy(&j0)?, 2); // 0 x 0 and 1/2 x 1/2
+    let s = GradedSpace::new(Arc::clone(&su2), [(spin(0), 1), (spin(1) / 2, 1)])?;
+    assert_eq!(s.dim()?, 3.0);
+    assert_eq!(s.fuse(&s)?.degeneracy(spin(0))?, 2); // 0 x 0 and 1/2 x 1/2
 
     // CU(1): a nonzero charge is a two-dimensional irrep.
-    let half = CU1Irrep::new(HalfInt::new(1, 2)?, 2)?;
-    let cu1 = GradedSpace::new(CU1FusionRule, [(half, 1)])?;
+    let cu1 = GradedSpace::new(CU1FusionRule, [((spin(1) / 2, 2), 1)])?;
     assert_eq!(cu1.dim()?, 2.0);
 
     // fZ2 x U(1): a product rule is a rule, labelled by `ProductSector`.
@@ -59,7 +57,7 @@ fn main() -> Result<(), symtn::typed::Error> {
     );
 
     println!("U(1) sectors {:?}, dim {}", v.sectors()?, v.dim()?);
-    println!("SU(2) sectors {:?}, dim {}", spin.sectors()?, spin.dim()?);
+    println!("SU(2) sectors {:?}, dim {}", s.sectors()?, s.dim()?);
     println!("spaces: assertions passed");
     Ok(())
 }

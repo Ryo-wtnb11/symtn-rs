@@ -17,7 +17,7 @@ use crate::{CU1FusionRule, FusionAlgebraError, TypedSectorAdmission, U1FusionRul
 /// |---|---|
 /// | [`U1FusionRule`] | [`charge(q)`](charge), `q` in the `i32` range |
 /// | [`ZNFusionRule`] | [`charge(q)`](charge), reduced modulo the rule's `N` |
-/// | [`LieGroupFusionRule`](crate::LieGroupFusionRule) | `HalfInt` spin (SU(2), SO(3)); `[i64; N]` Dynkin labels; `([i64; N], [i64; K])` Dynkin labels and torus charges; `&LieIrrep` |
+/// | [`LieGroupFusionRule`](crate::LieGroupFusionRule) | `HalfInt` spin, written `spin(1) / 2` ([`spin`](crate::spin); SU(2), SO(3)); `[i64; N]` Dynkin labels; `([i64; N], [i64; K])` Dynkin labels and torus charges; `&LieIrrep` |
 /// | [`CU1FusionRule`] | `(HalfInt, u8)` |
 /// | [`ProductFusionRule`](crate::ProductFusionRule) | a pair `(x, y)` of values its factors accept, nesting |
 ///
