@@ -75,24 +75,31 @@
 //! }
 //! ```
 //!
-//! # Primitive examples
+//! # Examples
 //!
 //! symtn supplies composable operations on symmetric tensors. A
 //! [`typed::GradedSpace`] describes a leg; [`typed::TensorMap`] stores a map
-//! `codomain <- domain` as reduced blocks. A shared [`typed::Runtime`] owns
-//! execution resources. Host is the default; CUDA transfers are explicit.
+//! `codomain <- domain` as reduced blocks. A shared [`typed::Runtime`] holds
+//! prepared structural state and plan caches; the caller's engine executes.
+//! Host is the default; CUDA transfers are explicit.
 //!
-//! Run a Host example with `cargo run -p symtn --example NAME`.
-//! The contraction example belongs to `symtn-network`.
+//! Each example covers one topic, prints its results and asserts its key
+//! invariants. Run a Host example with `cargo run -p symtn --example NAME`;
+//! the network example belongs to `symtn-network`.
 //!
-//! - [spaces_and_tensors](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/spaces_and_tensors.rs): U(1) and SU(2) spaces, dual legs, construction, and blocks.
-//! - [permute_braid_twist](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/permute_braid_twist.rs): fermionic exchange and twist signs.
-//! - [factorize_and_truncate](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/factorize_and_truncate.rs): SVD reconstruction and spectrum-based bond restriction.
-//! - [eigh_and_matrix_functions](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/eigh_and_matrix_functions.rs): Hermitian eigendecomposition, exponential, and a spectral square root.
-//! - [trace_inner_norm](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/trace_inner_norm.rs): trace, inner product, and norm.
-//! - [dense_roundtrip](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/dense_roundtrip.rs): physical dense expansion and projection.
-//! - [cuda_transfer](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/cuda_transfer.rs): explicit Host/CUDA roundtrip (requires `cuda` and a device).
-//! - [contract](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn-network/examples/contract.rs): index notation and explicit labeled networks.
+//! - [spaces](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/spaces.rs): U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
+//! - [tensors](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, physical dense expansion and projection.
+//! - [rearrange](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/rearrange.rs): `permute`, `transpose`, `repartition`, `adjoint`, `flip`, and fermionic `braid` and `twist` signs.
+//! - [contract](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` with `Dest`, traces, inner products and norms.
+//! - [factorize](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/factorize.rs): QR, LQ, SVD, polar, null space, Hermitian and general eigendecompositions.
+//! - [truncate](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/truncate.rs): `svd_trunc` under rank and error policies, `find_truncated` + `restrict_leg`, `embed_leg`.
+//! - [matrix_functions](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/matrix_functions.rs): `exp`, a square root by `map_diagonal`, `inv`, `pinv`, `solve`.
+//! - [threads](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/threads.rs): a `CpuEngine` over a `Pool` with a `PinStrategy` and a `CpuBatchPolicy`, and one engine per thread.
+//! - [errors](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/errors.rs): matching typed errors, including `Unsupported` with `Alternative::Materialize`.
+//! - [autodiff](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/autodiff.rs) (feature `autodiff`): `grad`, `jvp`, a Hessian-vector product, and a gradient through `svd_trunc` and `diagonal_pow`.
+//! - [krylov](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/krylov.rs) (feature `krylov`): `eigsolve` and `linsolve` with a closure map.
+//! - [cuda](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/cuda.rs) (feature `cuda`, needs a device): `place`, device `compose` and `svd_trunc`, compared with Host.
+//! - [symtn-network contract](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn-network/examples/contract.rs): an MPS environment update with `contract!`, `Network` and `Network::plan`.
 
 pub mod cache;
 #[cfg(test)]

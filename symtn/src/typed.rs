@@ -283,8 +283,8 @@ pub use symtn_core::{
 };
 /// The caller-owned execution resources every numerical operation takes as
 /// its first argument (any [`ExecContext`], which every engine is):
-/// tenferro's engine trait, its CPU engine, the CPU engine's thread pool and
-/// the pool's thread placement.
+/// tenferro's engine trait, its CPU engine, the CPU engine's thread pool,
+/// the pool's thread placement and the engine's batch policy.
 ///
 /// How grouped dense blocks (the recoupling and contraction GEMM batches and
 /// the sector-block factorizations) use a pooled `CpuEngine`'s threads is the
@@ -299,9 +299,8 @@ pub use symtn_core::{
 /// instead placed by the engine's batch decision, which is
 /// then authoritative. A caller can still give each GEMM the whole pool:
 /// `CpuEngine::new(pool).with_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Inner))`,
-/// or `set_batch_policy` on an existing engine, with `CpuBatchPolicy` and
-/// `CpuBatchStrategy` from `tenferro_cpu`.
-pub use symtn_dense::{CpuEngine, Engine, PinStrategy, Pool};
+/// or `set_batch_policy` on an existing engine.
+pub use symtn_dense::{CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Engine, PinStrategy, Pool};
 mod exec_context;
 pub use exec_context::{Engines, ExecContext};
 /// The caller-owned CUDA engine every device operation borrows, and the
