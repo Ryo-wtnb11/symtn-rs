@@ -903,6 +903,9 @@ impl<R, D> symtn::typed::TensorMap<R, D> where R: symtn_sectors::algebra::TypedS
 pub fn symtn::typed::TensorMap<R, D>::absorb(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::TensorMap<R, D>) -> core::result::Result<Self, symtn::typed::Error>
 impl<R, D> symtn::typed::TensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, D: symtn::typed::TensorScalar
 pub fn symtn::typed::TensorMap<R, D>::map_diagonal(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, impl core::ops::function::Fn(D) -> D) -> core::result::Result<Self, symtn::typed::Error>
+impl<R, T> symtn::typed::TensorMap<R, num_complex::Complex<T>> where T: symtn::typed::TensorScalar, num_complex::Complex<T>: symtn::typed::TensorScalar
+pub fn symtn::typed::TensorMap<R, num_complex::Complex<T>>::imag(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::TensorMap<R, T>, symtn::typed::Error>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex<T>>::real(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::TensorMap<R, T>, symtn::typed::Error>
 impl<R> symtn::typed::TensorMap<R, f32> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
 pub fn symtn::typed::TensorMap<R, f32>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::FacadeError<R>>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, f32> where R: symtn_sectors::algebra::TypedSectorAdmission
@@ -919,9 +922,6 @@ impl<R> symtn::typed::TensorMap<R, num_complex::Complex64> where R: symtn_sector
 pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::FacadeError<R>>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex64> where R: symtn_sectors::algebra::TypedSectorAdmission
 pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::to_bytes_with<C>(&self, &C) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
-impl<R> symtn::typed::TensorMap<R, num_complex::Complex64>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::imag(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::TensorMap<R, f64>, symtn::typed::Error>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::real(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::TensorMap<R, f64>, symtn::typed::Error>
 impl<R, D, S> core::clone::Clone for symtn::typed::TensorMap<R, D, S>
 pub fn symtn::typed::TensorMap<R, D, S>::clone(&self) -> Self
 impl<R, D, S> core::convert::AsRef<symtn::typed::TensorMap<R, D, S>> for symtn::typed::TensorMap<R, D, S>
