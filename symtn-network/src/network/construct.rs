@@ -130,19 +130,22 @@ impl Network {
     ///
     /// `optimizer` searches the order; a [`ContractionPlan`] passed here is
     /// an already chosen order and is checked against the network instead.
-    /// A [`SlicedPlan`] is a chosen order with a slicing decision: its labels
-    /// are lowered against these tensors' sector legs into the symmetric
-    /// slices [`PlannedNetwork::execute`] runs one at a time
-    /// ([`PlannedNetwork::slices`]). When `optimizer` reports a
-    /// [`DenseContractionOptimizer::sliced_plan`], that plan's order is the
-    /// planned order and `optimize` is not called.
+    /// `plan` then asks the optimizer for the slicing of that order
+    /// ([`DenseContractionOptimizer::slice`]): [`crate::Sliced`] slices given
+    /// labels or slices greedily to a width target, and a
+    /// [`crate::SlicedPlan`] carries a saved decision. The sliced labels are
+    /// lowered against these tensors' sector legs into the symmetric slices
+    /// [`PlannedNetwork::execute`] runs one at a time
+    /// ([`PlannedNetwork::slices`], [`PlannedNetwork::slice_plan`]).
     ///
     /// # Errors
     ///
     /// An invalid-argument error when a given [`ContractionPlan`] does not
     /// describe this network (its tensor count, output labels, or step
-    /// result labels differ from the lowered inputs), or when a
-    /// [`SlicedPlan`]'s slicing does not lower against these tensors.
+    /// result labels differ from the lowered inputs), when a sliced label is
+    /// not in the network, when a [`crate::Sliced::to_width`] target is
+    /// unreachable ([`ContractError::SliceWidthUnreachable`]), or when a
+    /// [`crate::SlicedPlan`]'s slicing does not lower against these tensors.
     pub fn plan<R, D, S>(
         &self,
         tensors: &[&TensorMap<R, D, S>],
@@ -160,6 +163,10 @@ impl Network {
 
     /// [`Self::plan`] for operands that passed [`Self::admit_typed`], as
     /// [`Network::contract`]'s preflight does before a cache miss plans.
+    ///
+    /// A single operand has the empty order, but `optimize` still runs so a
+    /// supplied [`ContractionPlan`] is checked against the network; searching
+    /// optimizers answer [`ContractError::NotEnoughTensors`] for it.
     pub(crate) fn plan_admitted<R, D, S>(
         &self,
         tensors: &[&TensorMap<R, D, S>],
@@ -171,23 +178,51 @@ impl Network {
         D: TensorScalar,
         S: TensorStorage<D>,
     {
-        let sliced = optimizer.sliced_plan();
-        let mut planned = self.plan_searched(tensors, |ir, cost| {
-            let steps = match sliced {
-                Some(sliced) => sliced.plan().optimize(ir, cost)?,
-                None => optimizer.optimize(ir, cost)?,
-            };
-            ContractionPlan::from_steps(ir, steps)
-        })?;
-        if let Some(sliced) = sliced {
-            let plan = self
-                .lower_symmetric_sliced_plan(tensors, sliced.clone())
+        let LoweredTypedNetwork {
+            ir,
+            infos,
+            spaces,
+            rule_identity,
+        } = self.lower_typed(tensors)?;
+        let cost = DenseCostModel::from_network(&ir, &infos).map_err(invalid)?;
+        let plan = match optimizer
+            .optimize(&ir, &cost)
+            .and_then(|steps| ContractionPlan::from_steps(&ir, steps))
+        {
+            Err(ContractError::NotEnoughTensors) if ir.tensors().len() == 1 => {
+                ContractionPlan::from_steps(&ir, Vec::new()).map_err(invalid)?
+            }
+            plan => plan.map_err(invalid)?,
+        };
+        let sliced = match optimizer.slice(&ir, &plan, &cost).map_err(invalid)? {
+            Some(slice) if !slice.is_empty() => {
+                let legs = spaces
+                    .iter()
+                    .map(|spaces| {
+                        spaces
+                            .iter()
+                            .map(|space| __network::network_sector_leg(space).clone())
+                            .collect()
+                    })
+                    .collect::<Vec<_>>();
+                let plan = lower_symmetric_sliced_plan::<FacadeError<R>>(
+                    &ir,
+                    rule_identity,
+                    &legs,
+                    plan.clone(),
+                    &slice,
+                )
                 .map_err(fold_lower_error)?;
-            planned.sliced = Some(Box::new(SlicedExecution {
-                network: self.copy_topology(),
-                plan,
-            }));
-        }
+                Some(Box::new(SlicedExecution {
+                    network: self.copy_topology(),
+                    plan,
+                    slice,
+                }))
+            }
+            _ => None,
+        };
+        let mut planned = self.finish_typed_plan(tensors, ir, plan)?;
+        planned.sliced = sliced;
         Ok(planned)
     }
 
@@ -201,32 +236,6 @@ impl Network {
             contracted: self.contracted.clone(),
             topology_hash: self.topology_hash,
         }
-    }
-
-    /// Lowers `tensors` and runs `search`. A single operand has the empty
-    /// order, but `search` still runs so a supplied [`ContractionPlan`] is
-    /// checked against the network; searching optimizers answer
-    /// [`ContractError::NotEnoughTensors`] for it.
-    fn plan_searched<R, D, S>(
-        &self,
-        tensors: &[&TensorMap<R, D, S>],
-        search: impl FnOnce(&NetworkIR, &DenseCostModel) -> crate::Result<ContractionPlan>,
-    ) -> Result<PlannedNetwork, FacadeError<R>>
-    where
-        R: TypedSectorAdmission,
-        R::Mode: NetworkModeDispatch<R, D>,
-        D: TensorScalar,
-        S: TensorStorage<D>,
-    {
-        let LoweredTypedNetwork { ir, infos, .. } = self.lower_typed(tensors)?;
-        let cost = DenseCostModel::from_network(&ir, &infos).map_err(invalid)?;
-        let plan = match search(&ir, &cost) {
-            Err(ContractError::NotEnoughTensors) if ir.tensors().len() == 1 => {
-                ContractionPlan::from_steps(&ir, Vec::new()).map_err(invalid)?
-            }
-            plan => plan.map_err(invalid)?,
-        };
-        self.finish_typed_plan(tensors, ir, plan)
     }
 
     /// Wraps an already searched structural order for typed execution, for
@@ -247,36 +256,6 @@ impl Network {
         // would silently drop a closed scalar subnetwork.
         plan.check_against(&ir).map_err(invalid)?;
         self.finish_typed_plan(tensors, ir, plan)
-    }
-
-    /// Lowers planner-selected labels into a coefficient-free plan. The result
-    /// records self-consistent authority-leg snapshots but does not prove
-    /// tensor provenance: every sliced execution binds it again.
-    fn lower_symmetric_sliced_plan<R, D, S>(
-        &self,
-        tensors: &[&TensorMap<R, D, S>],
-        sliced: SlicedPlan,
-    ) -> std::result::Result<SymmetricSlicedPlan, SymmetricSliceLowerError<FacadeError<R>>>
-    where
-        R: TypedSectorAdmission,
-        R::Mode: NetworkModeDispatch<R, D>,
-        D: TensorScalar,
-        S: TensorStorage<D>,
-    {
-        let lowered = self
-            .lower_typed(tensors)
-            .map_err(SymmetricSliceLowerError::Tensor)?;
-        let legs = lowered
-            .spaces
-            .iter()
-            .map(|spaces| {
-                spaces
-                    .iter()
-                    .map(|space| __network::network_sector_leg(space).clone())
-                    .collect()
-            })
-            .collect::<Vec<_>>();
-        lower_symmetric_sliced_plan(&lowered.ir, lowered.rule_identity, &legs, sliced)
     }
 
     pub(crate) fn bind_symmetric_sliced_plan<R, D, S>(

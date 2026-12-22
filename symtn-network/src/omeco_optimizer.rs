@@ -26,10 +26,11 @@ use crate::plan::{dense_steps_from_active_pair_path, ActivePair, PairOrientation
 /// - **Not on a default path.** [`crate::Network::contract`] and the plan
 ///   cache plan with [`crate::Optimizer`]; this type is used only where a
 ///   caller passes it.
-/// - **Slicing** stays with [`crate::greedy_slice`]: omeco's slicer always
-///   treats open legs as candidates (no [`crate::SliceLabels::InternalOnly`])
-///   and re-anneals the tree while slicing, so its result is not a
-///   [`crate::SlicedPlan`] over a fixed, validated order.
+/// - **Slicing**: wrap it in [`crate::Sliced`], which slices the order this
+///   type returns. omeco's own slicer is not used: it always treats open
+///   legs as candidates (no [`crate::SliceLabels::InternalOnly`]) and
+///   re-anneals the tree while slicing, so its result is not a slicing of a
+///   fixed, validated order.
 #[derive(Debug, Clone)]
 pub enum OmecoOptimizer {
     /// omeco `ExhaustiveSearch` (at most 128 tensors and 128 labels;

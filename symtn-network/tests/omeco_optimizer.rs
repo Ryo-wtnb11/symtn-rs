@@ -2,7 +2,7 @@
 //! reaches the brute-force minimum of total pair cost when no outer product
 //! pays off, and returns omeco's documented order above it when one does;
 //! TreeSA's order passes plan
-//! validation, and both execute to the greedy plan's values.
+//! validation, and both execute to the greedy plan's values, also sliced.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 use symtn_network::{
     ContractionPlan, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
-    GreedyDenseOptimizer, NetworkExecutionWorkspace, NetworkIR, OmecoOptimizer,
+    GreedyDenseOptimizer, NetworkExecutionWorkspace, NetworkIR, OmecoOptimizer, Sliced,
 };
 
 use symtn_network::omeco::TreeSA;
@@ -273,4 +273,52 @@ fn omeco_plans_execute_to_the_greedy_values() {
             768,
         );
     }
+}
+
+/// [`Sliced`] slices omeco's order, which then executes to the greedy
+/// plan's values.
+#[test]
+fn sliced_omeco_executes() {
+    let engine = &mut symtn::typed::CpuEngine::serial();
+    let runtime = Runtime::new();
+    let provider = Arc::new(U1FusionRule);
+    let space = |dim| GradedSpace::new(Arc::clone(&provider), [(charge(0), dim)]).unwrap();
+    let dims = [2, 16, 3, 2];
+    let tensors = (0..3)
+        .map(|i| {
+            TensorMap::<_, f64>::rand_with_seed(
+                engine,
+                &runtime,
+                [&space(dims[i])],
+                [&space(dims[i + 1])],
+                i as u64 + 1,
+            )
+            .unwrap()
+        })
+        .collect::<Vec<_>>();
+    let tensors = tensors.iter().collect::<Vec<_>>();
+    let network = net(
+        &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
+        &["a"],
+        &["d"],
+    );
+    let expected = network
+        .plan(&tensors, &GreedyDenseOptimizer)
+        .unwrap()
+        .execute(engine, &tensors, &mut NetworkExecutionWorkspace::default())
+        .unwrap();
+    let planned = network
+        .plan(&tensors, &Sliced::labels(OmecoOptimizer::Exhaustive, ["b"]))
+        .unwrap();
+    assert_eq!(planned.slices().unwrap().nslices(), 16);
+    let actual = planned
+        .execute(engine, &tensors, &mut NetworkExecutionWorkspace::default())
+        .unwrap();
+    // Each entry sums 16 * 3 products.
+    numerics::assert_slices_close(
+        "sliced omeco order against greedy",
+        actual.dense_data().unwrap(),
+        expected.dense_data().unwrap(),
+        48,
+    );
 }

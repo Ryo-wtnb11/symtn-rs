@@ -1,6 +1,8 @@
+use symtn::sector::{charge, U1FusionRule};
+use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
 use symtn_network::{
-    greedy_slice, ActivePair, ContractionPlan, DenseContractionOptimizer, DenseCostModel,
-    DenseTensorInfo, GreedyDenseOptimizer, LabelOrderDenseOptimizer, NetworkIR, SliceLabels,
+    ActivePair, ContractionPlan, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
+    GreedyDenseOptimizer, LabelOrderDenseOptimizer, Network, NetworkIR, SliceLabels, Sliced,
     TemporaryLabel,
 };
 
@@ -44,6 +46,38 @@ fn dense(ir: &NetworkIR, sizes: [[usize; 2]; 3]) -> DenseCostModel {
     .unwrap()
 }
 
+/// The slice decision `plan` makes for the chain a-b-c-d of these leg
+/// dimensions along `order`, as text.
+fn slice_text(
+    sizes: [[usize; 2]; 3],
+    order: &ContractionPlan,
+    labels: SliceLabels,
+    elements: usize,
+) -> String {
+    let engine = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let tensors = sizes.map(|[codomain, domain]| {
+        let codomain = GradedSpace::new(U1FusionRule, [(charge(0), codomain)]).unwrap();
+        let domain = GradedSpace::new(U1FusionRule, [(charge(0), domain)]).unwrap();
+        TensorMap::<U1FusionRule, f64>::zeros(engine, &runtime, [&codomain], [&domain]).unwrap()
+    });
+    let network = Network::new(
+        [["a", "b"], ["b", "c"], ["c", "d"]],
+        [false; 3],
+        [1; 3],
+        ["a", "d"],
+        Some(1),
+    )
+    .unwrap();
+    let planned = network
+        .plan(
+            &tensors.each_ref(),
+            &Sliced::to_width(order, elements, labels),
+        )
+        .unwrap();
+    planned.slice_plan().unwrap().to_text()
+}
+
 /// Every plan producer (active-pair path, label order, greedy) and both slice modes write the versioned plan-cache text format.
 #[test]
 fn plan_producers_write_the_versioned_text_format() {
@@ -78,28 +112,24 @@ fn plan_producers_write_the_versioned_text_format() {
     let internal_cost = dense(&ir, [[2, 2], [2, 8], [8, 2]]);
     let internal_plan = ContractionPlan::from_active_pair_path(&ir, &path, &internal_cost).unwrap();
     assert_eq!(
-        greedy_slice(
-            &ir,
+        slice_text(
+            [[2, 2], [2, 8], [8, 2]],
             &internal_plan,
-            &internal_cost,
-            8,
-            SliceLabels::InternalOnly
-        )
-        .to_text(),
+            SliceLabels::InternalOnly,
+            8
+        ),
         SLICE_INTERNAL
     );
 
     let output_cost = dense(&ir, [[6, 1], [1, 1], [1, 6]]);
     let output_plan = ContractionPlan::from_active_pair_path(&ir, &path, &output_cost).unwrap();
     assert_eq!(
-        greedy_slice(
-            &ir,
+        slice_text(
+            [[6, 1], [1, 1], [1, 6]],
             &output_plan,
-            &output_cost,
-            6,
-            SliceLabels::IncludeOutput
-        )
-        .to_text(),
+            SliceLabels::IncludeOutput,
+            6
+        ),
         SLICE_OUTPUT
     );
 }

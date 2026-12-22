@@ -40,7 +40,7 @@ use crate::labels::{TemporaryLabel, TensorId};
 use crate::optimizer::{next_use_axes, DenseContractionOptimizer};
 use crate::plan::ContractionPlan;
 use crate::slice::{
-    lower_symmetric_sliced_plan, SlicedPlan, SymmetricSlicePlan, SymmetricSliceSpec,
+    lower_symmetric_sliced_plan, SlicePlan, SymmetricSlicePlan, SymmetricSliceSpec,
     SymmetricSlicedPlan,
 };
 

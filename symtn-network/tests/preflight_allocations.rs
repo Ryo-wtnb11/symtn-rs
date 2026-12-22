@@ -11,8 +11,7 @@ use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap};
 use symtn_network::{
-    slice_plan_for, DenseCostModel, DenseTensorInfo, GreedyDenseOptimizer, Network,
-    NetworkExecutionWorkspace, NetworkIR, SlicedPlan, TemporaryLabel,
+    GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, Sliced, TemporaryLabel,
 };
 
 use crate::braiding_probe;
@@ -151,29 +150,11 @@ fn planned_and_sliced_executions_reject_non_symmetric_braiding_first() {
     };
     let inputs = vec![labels(&["a", "x"]), labels(&["x", "b"])];
     let output = labels(&["a", "b"]);
-    let network = Network::new(
-        inputs.clone(),
-        vec![false; 2],
-        vec![1, 1],
-        output.clone(),
-        Some(1),
-    )
-    .unwrap();
+    let network = Network::new(inputs, vec![false; 2], vec![1, 1], output, Some(1)).unwrap();
     let planned = network.plan(&tensors, &GreedyDenseOptimizer).unwrap();
-    let ir = NetworkIR::from_labels(inputs, output).unwrap();
-    let cost = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![2, 2]),
-            DenseTensorInfo::new(vec![2, 2]),
-        ],
-    )
-    .unwrap();
-    let dense = SlicedPlan::new(
-        planned.plan().clone(),
-        slice_plan_for(&ir, planned.plan(), &cost, &labels(&["a"])),
-    );
-    let sliced = network.plan(&tensors, &dense).unwrap();
+    let sliced = network
+        .plan(&tensors, &Sliced::labels(planned.plan(), ["a"]))
+        .unwrap();
 
     let (contract_count, contract) = allocations(|| {
         lhs.contract(
