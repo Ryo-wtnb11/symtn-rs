@@ -219,7 +219,8 @@ impl PhysicalFusionBasis for U1FusionRule {
 ///
 /// The one sector is [`TrivialIrrep`], id `0`, self-dual, and every symbol
 /// is `1`, so a tensor is one dense block, column-major over its codomain
-/// then domain legs. The rule is fusion-symbols' `ZN::new(1)` (Rep(Z_1),
+/// then domain legs. A space's dual is a distinct space, as for TensorKit's
+/// `ComplexSpace`. The rule is fusion-symbols' `ZN::new(1)` (Rep(Z_1),
 /// which TensorKitSectors names as equivalent to `Trivial`) under a codec
 /// whose label is [`TrivialIrrep`].
 ///
@@ -235,7 +236,7 @@ pub struct TrivialFusionRule {
 }
 
 /// The one sector of [`TrivialFusionRule`], TensorKit's `Trivial()`.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct TrivialIrrep;
 
 impl TrivialFusionRule {

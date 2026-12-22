@@ -62,10 +62,11 @@ this page records intentional differences.
   second return type. The product stores the same blocks as `X`, so nothing
   structural is lost; tensors over the two rules do not mix.
 - **Trivial spaces.** `ℂ^n` is `GradedSpace::try_new(rule, [(TrivialIrrep,
-  n)])`, with no shortcut constructor; its dual is distinct, as for
-  TensorKit's `ComplexSpace`. There is no `CartesianSpace` (`ℝ^n`,
-  self-dual). The categorical scalar is `f64` (TensorKit: `Int`), as for
-  every built-in Abelian rule.
+  n)])`; there is no `ℂ^n` shortcut and no `CartesianSpace` (`ℝ^n`), and the
+  categorical scalar is `f64` (TensorKit: `Int`), as for every built-in
+  Abelian rule. Why: every space is built by `try_new`, and a shortcut would
+  be a second constructor for one rule; symtn has no self-dual real space
+  type for `CartesianSpace` to map to.
 - **Narrow index macro.** `contract!` wraps `Network::contract`; traces,
   hyperedges, sums and scalar factors are compile errors. Why: the macro is
   syntax for a `Network`, whose labels each join exactly two legs and which

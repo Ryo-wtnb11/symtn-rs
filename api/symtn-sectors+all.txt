@@ -909,8 +909,6 @@ impl core::cmp::PartialOrd for symtn_sectors::TrivialIrrep
 pub fn symtn_sectors::TrivialIrrep::partial_cmp(&self, &symtn_sectors::TrivialIrrep) -> core::option::Option<core::cmp::Ordering>
 impl core::convert::From<symtn_sectors::TrivialIrrep> for symtn_sectors::SectorId
 pub fn symtn_sectors::SectorId::from(symtn_sectors::TrivialIrrep) -> Self
-impl core::default::Default for symtn_sectors::TrivialIrrep
-pub fn symtn_sectors::TrivialIrrep::default() -> symtn_sectors::TrivialIrrep
 impl core::fmt::Debug for symtn_sectors::TrivialIrrep
 pub fn symtn_sectors::TrivialIrrep::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for symtn_sectors::TrivialIrrep

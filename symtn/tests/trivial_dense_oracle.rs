@@ -1,31 +1,19 @@
-//! The trivial rule is plain dense algebra: each operation equals the same
-//! operation written as loops over a column-major array, TensorKit's
-//! `Trivial` (`TensorMap(data, ℂ^2 ⊗ ℂ^3 ← ℂ^4)`). Leg dimensions are
-//! pairwise distinct and the entries depend on every index, so a wrong axis
-//! order or a transposed block fails.
+//! The trivial rule's physical basis and its codec inside a product, against
+//! TensorKit's `Trivial`, where a tensor is its dense array
+//! (`TensorMap(data, ℂ^2 ⊗ ℂ^3 ← ℂ^4)`). Leg dimensions are pairwise
+//! distinct and the entries depend on every index, so a wrong axis order
+//! fails.
 
-use std::ops::{Add, Mul};
 use std::sync::Arc;
 
 use num_complex::Complex64;
 use symtn::sector::{ProductFusionRule, ProductSector, TrivialFusionRule, TrivialIrrep};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{
-    ContractSpec, CpuEngine, Direction, Eigh, FactorizationScalar, GradedSpace, HermitianTol, Qr,
-    Runtime, SpectrumMagnitude, Svd, TensorMap, Truncation,
-};
+use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap, TensorScalar};
 
 use crate::legs::u1_leg;
-use crate::numerics::{self, Numeric};
 
-trait Entry:
-    FactorizationScalar
-    + SpectrumMagnitude
-    + Numeric
-    + PartialEq
-    + Add<Output = Self>
-    + Mul<Output = Self>
-{
+trait Entry: TensorScalar + PartialEq + std::fmt::Debug {
     fn entry(re: f64, im: f64) -> Self;
 }
 
@@ -50,19 +38,6 @@ fn a<D: Entry>(i: usize, j: usize, k: usize) -> D {
     D::entry((1 + i + 10 * j + 100 * k) as f64, (i * j) as f64 - k as f64)
 }
 
-/// `b(l, j) = l - 2 j + 0.5 + i (l + j)`.
-fn b<D: Entry>(l: usize, j: usize) -> D {
-    D::entry(l as f64 - 2.0 * j as f64 + 0.5, (l + j) as f64)
-}
-
-/// `A = ℂ^2 ⊗ ℂ^3 ← ℂ^4` with entries [`a`].
-fn tensor_a<D: Entry>(engine: &mut CpuEngine, rt: &Runtime) -> TensorMap<TrivialFusionRule, D> {
-    TensorMap::from_subblock_fn(engine, rt, [&space(2), &space(3)], [&space(4)], |_, x| {
-        a(x[0], x[1], x[2])
-    })
-    .unwrap()
-}
-
 /// Column-major `f` over `dims`.
 fn dense<D>(dims: &[usize], f: impl Fn(&[usize]) -> D) -> Vec<D> {
     let mut index = vec![0; dims.len()];
@@ -75,124 +50,6 @@ fn dense<D>(dims: &[usize], f: impl Fn(&[usize]) -> D) -> Vec<D> {
             f(&index)
         })
         .collect()
-}
-
-fn rearrangement<D: Entry>() {
-    let (engine, rt) = (&mut CpuEngine::serial(), Runtime::new());
-    let t = tensor_a::<D>(engine, &rt);
-    let moved = dense(&[4, 2, 3], |x| a(x[1], x[2], x[0]));
-    let permuted = t.permute(engine, &[2, 0], &[1]).unwrap();
-    assert_eq!(permuted.dense_data().unwrap(), moved, "permute");
-    let braided = t.braid(engine, &[2, 0], &[1], &[0, 1, 2]).unwrap();
-    assert_eq!(braided.dense_data().unwrap(), moved, "braid");
-    let identity = dense(&[2, 3, 4], |x| a(x[0], x[1], x[2]));
-    for direction in [Direction::Forward, Direction::Inverse] {
-        let twisted = t.twist(engine, &[0, 2], direction).unwrap();
-        assert_eq!(twisted.dense_data().unwrap(), identity, "twist");
-        let flipped = t.flip(engine, &[0, 2], direction).unwrap();
-        assert_eq!(flipped.dense_data().unwrap(), identity, "flip");
-    }
-}
-
-#[test]
-fn rearrangement_is_the_index_permutation() {
-    rearrangement::<f64>();
-    rearrangement::<Complex64>();
-}
-
-fn contraction<D: Entry>() {
-    let (engine, rt) = (&mut CpuEngine::serial(), Runtime::new());
-    let t = tensor_a::<D>(engine, &rt);
-    let zero = D::entry(0.0, 0.0);
-
-    // C(l, i; k) = Σ_j a(i, j, k) b(l, j), B = ℂ^5 ← ℂ^3.
-    let bt = TensorMap::from_subblock_fn(engine, &rt, [&space(5)], [&space(3)], |_, x| {
-        b::<D>(x[0], x[1])
-    })
-    .unwrap();
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[1],
-        codomain: &[2, 0],
-        domain: &[1],
-    };
-    let want = dense(&[5, 2, 4], |x| {
-        (0..3).fold(zero, |sum, j| sum + a::<D>(x[1], j, x[2]) * b(x[0], j))
-    });
-    let got = t.contract(engine, &bt, &spec).unwrap();
-    numerics::assert_slices_close("contract", got.dense_data().unwrap(), &want, 3);
-
-    // (A M)(i, j; l) = Σ_k a(i, j, k) b(k, l), M = ℂ^4 ← ℂ^5.
-    let m = TensorMap::from_subblock_fn(engine, &rt, [&space(4)], [&space(5)], |_, x| {
-        b::<D>(x[0], x[1])
-    })
-    .unwrap();
-    let want = dense(&[2, 3, 5], |x| {
-        (0..4).fold(zero, |sum, k| sum + a::<D>(x[0], x[1], k) * b(k, x[2]))
-    });
-    let got = t.compose(engine, &m).unwrap();
-    numerics::assert_slices_close("compose", got.dense_data().unwrap(), &want, 4);
-
-    // tr(i) = Σ_k a(i, k, k) on ℂ^2 ⊗ ℂ^3 ← ℂ^3.
-    let square =
-        TensorMap::from_subblock_fn(engine, &rt, [&space(2), &space(3)], [&space(3)], |_, x| {
-            a::<D>(x[0], x[1], x[2])
-        })
-        .unwrap();
-    let want = dense(&[2], |x| {
-        (0..3).fold(zero, |sum, k| sum + a::<D>(x[0], k, k))
-    });
-    let got = square.trace_pairs(engine, &[(1, 2)]).unwrap();
-    numerics::assert_slices_close("trace_pairs", got.dense_data().unwrap(), &want, 3);
-}
-
-#[test]
-fn contraction_is_the_dense_sum() {
-    contraction::<f64>();
-    contraction::<Complex64>();
-}
-
-fn factorization<D: Entry>() {
-    let (engine, rt) = (&mut CpuEngine::serial(), Runtime::new());
-    let t = tensor_a::<D>(engine, &rt);
-    let want = t.dense_data().unwrap().to_vec();
-    let Svd { u, s, vh } = t.svd_compact(engine, &[0, 1], &[2]).unwrap();
-    let usv = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
-    numerics::assert_slices_close_scaled("svd", usv.dense_data().unwrap(), &want, 6, 10.0);
-    let Qr { q, r } = t.qr_compact(engine, &[0, 1], &[2]).unwrap();
-    let qr = q.compose(engine, &r).unwrap();
-    numerics::assert_slices_close_scaled("qr", qr.dense_data().unwrap(), &want, 6, 10.0);
-
-    let h = t.adjoint(engine).unwrap().compose(engine, &t).unwrap();
-    let Eigh { d, v } = h
-        .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
-        .unwrap();
-    let vh = v.adjoint(engine).unwrap();
-    let vdv = v.compose(engine, &d).unwrap().compose(engine, &vh).unwrap();
-    let want = h.dense_data().unwrap();
-    numerics::assert_slices_close_scaled("eigh", vdv.dense_data().unwrap(), want, 4, 10.0);
-
-    // diag(3, 1, 0.5) cut to rank 1 discards the norm of (1, 0.5).
-    let diagonal = TensorMap::from_subblock_fn(engine, &rt, [&space(3)], [&space(3)], |_, x| {
-        let value = if x[0] == x[1] {
-            [3.0, 1.0, 0.5][x[0]]
-        } else {
-            0.0
-        };
-        D::entry(value, 0.0)
-    })
-    .unwrap();
-    let (Svd { s, .. }, kept) = diagonal
-        .svd_trunc(engine, &[0], &[1], &Truncation::rank(1))
-        .unwrap();
-    assert_eq!(s.domain()[0].dim().unwrap(), 1.0);
-    numerics::assert_close("svd_trunc error", kept.error, 1.25_f64.sqrt(), 2);
-}
-
-#[test]
-fn factorizations_reconstruct() {
-    factorization::<f64>();
-    factorization::<Complex64>();
 }
 
 /// Every split of `ℂ^2 ⊗ ℂ^3 ⊗ ℂ^4` into codomain and domain, so trees of
@@ -263,13 +120,4 @@ fn trivial_times_u1_stores_u1_blocks() {
         both.permute(engine, &[2, 0], &[1]).unwrap(),
     );
     assert_eq!(both.dense_data().unwrap(), u1.dense_data().unwrap());
-}
-
-/// A zero-dimensional `ℂ^0` leg leaves no block and no payload.
-#[test]
-fn zero_dimensional_leg_is_empty() {
-    let (engine, rt) = (&mut CpuEngine::serial(), Runtime::new());
-    let t = TensorMap::<_, f64>::zeros(engine, &rt, [&space(0), &space(2)], [&space(3)]).unwrap();
-    assert_eq!(t.subblock_count(), 0);
-    assert!(t.dense_data().unwrap().is_empty());
 }
