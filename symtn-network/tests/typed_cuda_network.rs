@@ -236,18 +236,15 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     let su2 = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2)]).unwrap();
     cuda_pair(engine, cuda, &runtime, &su2, 748_110);
     let fz2 = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::ODD, 2)],
     )
     .unwrap();
     cuda_pair(engine, cuda, &runtime, &fz2, 748_120);
     let product = GradedSpace::try_new(
         Arc::new(
-            symtn_core::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
-                U1FusionRule,
-            )
-            .unwrap(),
+            symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+                .unwrap(),
         ),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
@@ -1123,18 +1120,15 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
     let su2 = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2)]).unwrap();
     cuda_chain_reuse_matches_returning(engine, cuda, &runtime, &su2, 761_110);
     let fz2 = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::ODD, 2)],
     )
     .unwrap();
     cuda_chain_reuse_matches_returning(engine, cuda, &runtime, &fz2, 761_120);
     let product = GradedSpace::try_new(
         Arc::new(
-            symtn_core::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
-                U1FusionRule,
-            )
-            .unwrap(),
+            symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+                .unwrap(),
         ),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
@@ -2282,11 +2276,8 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     );
 
     let fz2_u1 = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let fermion_u1 = |sectors: &[(bool, i32, usize)]| {
         GradedSpace::try_new(
@@ -2332,7 +2323,7 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     );
 
     let fz2_su2 = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), su2_rule())
+        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
             .unwrap(),
     );
     let fermion_su2 = |sectors: &[(bool, usize, usize)]| {
@@ -2513,11 +2504,8 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
     warm::<_, f64>(engine, cuda, &runtime, [&v, &w, &p], 795_000, "U(1) f64");
     warm::<_, Complex64>(engine, cuda, &runtime, [&v, &w, &p], 795_100, "U(1) c64");
     let fz2_u1 = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let space = |sectors: &[(bool, i32, usize)]| {
         GradedSpace::try_new(

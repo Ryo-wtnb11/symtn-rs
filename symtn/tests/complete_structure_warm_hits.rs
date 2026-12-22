@@ -125,7 +125,7 @@ fn warm_eager_calls_hit_complete_structure_cache() {
         &runtime,
         "fZ2xU1",
         ProductFusionRule::<FermionParityFusionRule, U1FusionRule>::try_new(
-            FermionParityFusionRule::new(),
+            FermionParityFusionRule,
             U1FusionRule
         )
         .unwrap(),

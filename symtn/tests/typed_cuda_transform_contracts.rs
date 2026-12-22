@@ -548,7 +548,7 @@ fn fermionic_fixture(
     runtime: &Runtime,
 ) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::FermionParityFusionRule::new()),
+        Arc::new(symtn::sector::FermionParityFusionRule),
         [
             (symtn::sector::FermionParityIrrep::EVEN, 2),
             (symtn::sector::FermionParityIrrep::ODD, 1),

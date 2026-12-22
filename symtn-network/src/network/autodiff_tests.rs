@@ -504,7 +504,7 @@ type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 /// `ℤ₂ᶠ × U(1)` with odd charged sectors: fermionic signs in every step's
 /// supertrace twist and in the adjoint of a `conj` operand.
 fn fermion_leg() -> GradedSpace<Fz2U1> {
-    let rule = Arc::new(Fz2U1::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap());
+    let rule = Arc::new(Fz2U1::try_new(FermionParityFusionRule, U1FusionRule).unwrap());
     let sector = |odd: bool, charge| {
         let parity = if odd {
             FermionParityIrrep::ODD

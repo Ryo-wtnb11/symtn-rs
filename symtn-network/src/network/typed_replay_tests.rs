@@ -1083,7 +1083,7 @@ where
     D: TensorScalar + PartialEq + std::fmt::Debug,
 {
     let runtime = Runtime::new();
-    let provider = Arc::new(FermionParityFusionRule::new());
+    let provider = Arc::new(FermionParityFusionRule);
     let odd = GradedSpace::try_new(provider, [(FermionParityIrrep::ODD, 2)]).unwrap();
     let a = TensorMap::from_subblock_fn(engine, &runtime, [&odd], [&odd], |_, ij| {
         D::from_real((1 + ij[0] + 2 * ij[1]) as f64)
@@ -1137,7 +1137,7 @@ fn fermionic_mixed_slices_match_unsliced_real_and_complex() {
 fn fermionic_complex_conjugated_operand_mixed_slice_matches_unsliced() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    let provider = Arc::new(FermionParityFusionRule::new());
+    let provider = Arc::new(FermionParityFusionRule);
     let odd = GradedSpace::try_new(provider, [(FermionParityIrrep::ODD, 2)]).unwrap();
     let a = TensorMap::from_subblock_fn(engine, &runtime, [&odd], [&odd], |_, ij| {
         Complex64::new(
@@ -1447,11 +1447,8 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
     );
 
     let product_rule = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let product_x0 = GradedSpace::try_new(
         Arc::clone(&product_rule),

@@ -290,11 +290,8 @@ fn u1_times_su2_transforms_scale_componentwise() {
 fn fermionic_transforms_scale_componentwise() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
@@ -395,11 +392,8 @@ fn traces_scale_componentwise() {
     );
 
     let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let label = |odd: bool, charge: i32| {
         ProductSector::new(

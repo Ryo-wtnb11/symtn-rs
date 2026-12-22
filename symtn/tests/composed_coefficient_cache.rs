@@ -206,7 +206,7 @@ fn fermion_u1_degeneracy_change_rebuilds_without_the_coefficient_cache() {
     let _serial = serial();
     let leg = |sectors: &[(i32, usize)]| {
         let rule = ProductFusionRule::<FermionParityFusionRule, U1FusionRule>::try_new(
-            FermionParityFusionRule::new(),
+            FermionParityFusionRule,
             U1FusionRule,
         )
         .unwrap();

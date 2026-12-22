@@ -109,7 +109,7 @@ fn fz2_rank_three(
     runtime: &Runtime,
 ) -> TensorMap<FermionParityFusionRule, f64> {
     let leg = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();

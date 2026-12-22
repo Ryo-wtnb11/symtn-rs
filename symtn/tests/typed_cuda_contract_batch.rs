@@ -374,7 +374,7 @@ fn signed_fixture_twist_is_nonvacuous_without_a_device() {
     let odd = GradedSpace::try_new(
         Arc::new(
             symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
+                FermionParityFusionRule,
                 U1FusionRule,
             )
             .unwrap(),
@@ -426,11 +426,8 @@ fn signed_core_zeroes_inactive_blocks_after_poisoning() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let v = GradedSpace::try_new(
         Arc::clone(&rule),
@@ -1169,7 +1166,7 @@ fn negative_only_signed_core_matches_literal_twist() {
     let odd = symtn::typed::GradedSpace::try_new(
         Arc::new(
             symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
+                FermionParityFusionRule,
                 U1FusionRule,
             )
             .unwrap(),

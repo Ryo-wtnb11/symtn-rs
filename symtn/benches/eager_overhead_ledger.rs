@@ -420,7 +420,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect::<Vec<_>>()
     };
     let su2 = |n: usize| (0..n).map(su2_irrep).collect::<Vec<_>>();
-    let fz2u1_rule = || Fz2U1::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+    let fz2u1_rule = || Fz2U1::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
 
     ledger!(
         engine,

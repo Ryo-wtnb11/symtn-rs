@@ -43,7 +43,7 @@ fn main() -> Result<(), Error> {
 
     // Two odd fermions: exchanging them, or twisting one, gives a minus sign.
     let odd = FermionParityIrrep::ODD;
-    let f = GradedSpace::try_new(Arc::new(FermionParityFusionRule::new()), [(odd, 1)])?;
+    let f = GradedSpace::try_new(Arc::new(FermionParityFusionRule), [(odd, 1)])?;
     let pair = TensorMap::<_, f64>::from_subblock_fn(engine, &rt, [&f, &f], [], |_, _| 1.0)?;
     let permuted = pair.permute(engine, &[1, 0], &[])?;
     let braided = pair.braid(engine, &[1, 0], &[], &[0, 1])?;

@@ -99,7 +99,7 @@ pub fn fermion_u1() -> GradedSpace<FermionU1> {
     GradedSpace::try_new(
         Arc::new(
             symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
+                FermionParityFusionRule,
                 U1FusionRule,
             )
             .unwrap(),
@@ -130,11 +130,8 @@ pub fn fermion_u1() -> GradedSpace<FermionU1> {
 pub fn fermion_su2() -> GradedSpace<FermionSu2> {
     GradedSpace::try_new(
         Arc::new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
-                su2_rule(),
-            )
-            .unwrap(),
+            symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
+                .unwrap(),
         ),
         [
             (
@@ -1073,7 +1070,7 @@ pub fn fz2_map(
     odd: f64,
 ) -> TensorMap<FermionParityFusionRule, f64> {
     let v = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();

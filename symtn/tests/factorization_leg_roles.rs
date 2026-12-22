@@ -79,11 +79,8 @@ type Fz2U1 = symtn::sector::ProductFusionRule<FermionParityFusionRule, U1FusionR
 
 fn fz2_u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let v = GradedSpace::try_new(
         Arc::clone(&rule),

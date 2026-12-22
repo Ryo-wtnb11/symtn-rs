@@ -180,7 +180,7 @@ fn tensorcontract_fusion_prelowered_uniform_fermion_twist_takes_the_scaled_core_
     let engine = &mut symtn_dense::CpuEngine::serial();
     use num_complex::Complex64;
 
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let odd = SectorId::new(1);
     let make_space = |codomain_dual: bool, domain_dual: bool| {
         let hom = FusionTreeHomSpace::new(
@@ -296,7 +296,7 @@ fn nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles(
     type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
 
     let rule = TripleRule::try_new(
-        Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+        Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap();

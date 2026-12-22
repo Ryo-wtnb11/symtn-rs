@@ -96,12 +96,10 @@ impl MultiplicityFreeRigidSymbols for AllocationAnyonicRule {
     }
 }
 
-// The rules live for the whole binary, so building one stays outside every
+// The rule lives for the whole binary, so building it stays outside every
 // measured region.
 static Z2: std::sync::LazyLock<ZNFusionRule> =
     std::sync::LazyLock::new(|| ZNFusionRule::new(2).unwrap());
-static FZ2: std::sync::LazyLock<FermionParityFusionRule> =
-    std::sync::LazyLock::new(FermionParityFusionRule::new);
 
 #[test]
 fn unique_identity_permute_does_not_allocate() {
@@ -420,11 +418,9 @@ fn compact_block_warm_allocations_do_not_grow_with_sources() {
     let su2_provider_rule = su2_rule();
     let _serial = crate::counting_alloc::serial();
     let spin = |twice| symtn_core::SectorId::new(twice);
-    let fermionic_su2 = ProductFusionRule::<_, _>::try_new(
-        FermionParityFusionRule::new(),
-        su2_provider_rule.clone(),
-    )
-    .unwrap();
+    let fermionic_su2 =
+        ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_provider_rule.clone())
+            .unwrap();
     let odd_half =
         fermionic_su2.encode_component_ids(SectorId::from(FermionParityIrrep::ODD), spin(1));
     let even_one =
@@ -559,7 +555,7 @@ fn prepared_nonidentity_unique_operations_have_zero_prepare_and_stable_execute_a
     let even = SectorId::from(FermionParityIrrep::EVEN);
     let tree = || {
         FusionTreeKey::try_new_for_rule(
-            &*FZ2,
+            &FermionParityFusionRule,
             [odd, odd],
             even,
             [false, true],
@@ -571,18 +567,40 @@ fn prepared_nonidentity_unique_operations_have_zero_prepare_and_stable_execute_a
     let source = FusionTreePairKey::pair(tree(), tree());
     let single = [source.clone()];
     let cohort = std::iter::repeat_n(source, 16).collect::<Vec<_>>();
-    let permute =
-        PreparedTreePairOperation::prepare_permute(&*FZ2, 2, 2, &[3, 0], &[1, 2]).unwrap();
-    let braid =
-        PreparedTreePairOperation::prepare_braid(&*FZ2, 2, 2, &[3, 0], &[1, 2], &[7, 2], &[11, 5])
-            .unwrap();
+    let permute = PreparedTreePairOperation::prepare_permute(
+        &FermionParityFusionRule,
+        2,
+        2,
+        &[3, 0],
+        &[1, 2],
+    )
+    .unwrap();
+    let braid = PreparedTreePairOperation::prepare_braid(
+        &FermionParityFusionRule,
+        2,
+        2,
+        &[3, 0],
+        &[1, 2],
+        &[7, 2],
+        &[11, 5],
+    )
+    .unwrap();
     let transpose = PreparedTreePairOperation::prepare_transpose(2, 2, &[1, 3], &[0, 2]).unwrap();
 
     let preparations: [fn() -> PreparedTreePairOperation<'static>; 3] = [
-        || PreparedTreePairOperation::prepare_permute(&*FZ2, 2, 2, &[3, 0], &[1, 2]).unwrap(),
+        || {
+            PreparedTreePairOperation::prepare_permute(
+                &FermionParityFusionRule,
+                2,
+                2,
+                &[3, 0],
+                &[1, 2],
+            )
+            .unwrap()
+        },
         || {
             PreparedTreePairOperation::prepare_braid(
-                &*FZ2,
+                &FermionParityFusionRule,
                 2,
                 2,
                 &[3, 0],
@@ -604,7 +622,11 @@ fn prepared_nonidentity_unique_operations_have_zero_prepare_and_stable_execute_a
     for prepared in [&permute, &braid, &transpose] {
         let run = |sources: &[FusionTreePairKey]| {
             for source in sources {
-                black_box(prepared.execute_unique_rigid(&*FZ2, source).unwrap());
+                black_box(
+                    prepared
+                        .execute_unique_rigid(&FermionParityFusionRule, source)
+                        .unwrap(),
+                );
             }
         };
         run(&single);

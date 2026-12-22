@@ -1853,7 +1853,7 @@ fn contract_derivatives() {
         check(engine, &complex);
     }
     let trivial = GradedSpace::try_new(
-        Arc::new(crate::sector::TrivialFusionRule::new()),
+        Arc::new(crate::sector::TrivialFusionRule),
         [(crate::sector::TrivialIrrep, 3)],
     )
     .unwrap();

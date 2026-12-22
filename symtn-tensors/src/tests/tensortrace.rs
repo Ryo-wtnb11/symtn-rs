@@ -287,7 +287,7 @@ fn public_dynamic_fz2_trace_validates_exact_extents_before_mutation() {
         expected_dst: Vec<f64>,
     }
 
-    let provider = std::sync::Arc::new(FermionParityFusionRule::new());
+    let provider = std::sync::Arc::new(FermionParityFusionRule);
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let traced_leg = || SectorLeg::new([(even, 1), (odd, 1)], false);
@@ -421,7 +421,7 @@ fn owned_trace_matches_initialized_across_supported_multiplicity_free_rules() {
         TensorTraceAxisSpec::new(&[], &[0], &[1]),
     );
 
-    let fz2_provider = std::sync::Arc::new(FermionParityFusionRule::new());
+    let fz2_provider = std::sync::Arc::new(FermionParityFusionRule);
     let fz2_leg = || SectorLeg::new([(SectorId::new(0), 2), (SectorId::new(1), 2)], false);
     let fz2_hom = FusionTreeHomSpace::new(
         FusionProductSpace::new([fz2_leg()]),
@@ -439,10 +439,10 @@ fn owned_trace_matches_initialized_across_supported_multiplicity_free_rules() {
         TensorTraceAxisSpec::new(&[], &[0], &[1]),
     );
 
-    let left_rule = FpU1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+    let left_rule = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
     let product_provider = std::sync::Arc::new(
         FpU1Su2Rule::try_new(
-            FpU1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+            FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),
@@ -472,7 +472,7 @@ fn owned_trace_matches_initialized_across_supported_multiplicity_free_rules() {
 fn fz2_lowered_dynamic_trace_matches_encoded_data_oracle() {
     // What: the closed fZ2 trace produces byte-for-byte identical reduced data
     // through encoded and lowered bindings.
-    let provider = std::sync::Arc::new(symtn_core::FermionParityFusionRule::new());
+    let provider = std::sync::Arc::new(symtn_core::FermionParityFusionRule);
     let odd = symtn_core::SectorId::from(FermionParityIrrep::ODD);
     let leg = || FusionProductSpace::new([SectorLeg::new([(odd, 1)], false)]);
     let src_homspace = FusionTreeHomSpace::new(leg(), leg());
@@ -526,7 +526,7 @@ fn fz2_lowered_dynamic_trace_matches_encoded_data_oracle() {
 
 #[test]
 fn tensortrace_fusion_rejects_invalid_axis_sets_at_compile_time() {
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let parity = [(SectorId::new(0), 1), (SectorId::new(1), 1)];
     let src_space = DynamicFusionMapSpace::from_final_homspace(
         &rule,
@@ -582,7 +582,7 @@ fn tensortrace_fusion_fermion_parity_matches_tensorkit_supertrace() {
         return;
     }
     symtn_core::clear_structure_caches();
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let src_hom = FusionTreeHomSpace::new(
@@ -624,7 +624,7 @@ fn tensortrace_fusion_fermion_parity_matches_tensorkit_supertrace() {
 
 #[test]
 fn tensortrace_fusion_fermion_supertrace_uses_degeneracy_diagonals() {
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let src_hom = FusionTreeHomSpace::new(
@@ -664,7 +664,7 @@ fn tensortrace_fusion_fermion_supertrace_uses_degeneracy_diagonals() {
 
 #[test]
 fn tensortrace_fusion_with_conjugation_lowers_lazy_adjoint_supertrace() {
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let src_hom = FusionTreeHomSpace::new(
@@ -701,7 +701,7 @@ fn tensortrace_fusion_with_conjugation_lowers_lazy_adjoint_supertrace() {
 
 #[test]
 fn tensortrace_fusion_rank_zero_adjoint_keeps_parent_structure() {
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new(Vec::<SectorLeg>::new()),
         FusionProductSpace::new(Vec::<SectorLeg>::new()),
@@ -930,7 +930,7 @@ fn dynamic_u1_nonconjugating_trace_keeps_parent_axis_geometry() {
 
 #[test]
 fn tensortrace_fusion_scales_destination_once_for_multiple_source_terms() {
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let src_hom = FusionTreeHomSpace::new(
@@ -965,7 +965,7 @@ fn tensortrace_fusion_scales_destination_once_for_multiple_source_terms() {
 // Expected data checked against TensorKit 0.17.1 `TO.tensortrace!`.
 #[test]
 fn tensortrace_fusion_fermion_open_output_matches_tensorkit_oracle() {
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let leg = || SectorLeg::new([(even, 1), (odd, 1)], false);
@@ -1005,7 +1005,7 @@ fn tensortrace_fusion_fermion_open_output_matches_tensorkit_oracle() {
 // Expected data checked against TensorKit 0.17.1 `TO.tensortrace!`.
 #[test]
 fn tensortrace_fusion_fermion_two_trace_pairs_match_tensorkit_oracle() {
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let leg = || SectorLeg::new([(even, 1), (odd, 1)], false);
@@ -1298,9 +1298,9 @@ fn tensortrace_fusion_recouples_once_per_simple_fusion_group() {
 
 #[test]
 fn tensortrace_fusion_product_block_matches_scalar_trace_terms() {
-    let left_rule = FpU1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+    let left_rule = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
     let rule = FpU1Su2Rule::try_new(
-        FpU1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+        FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap();
@@ -1399,7 +1399,7 @@ fn tensortrace_fusion_product_block_matches_scalar_trace_terms() {
     );
     let provider = std::sync::Arc::new(
         FpU1Su2Rule::try_new(
-            FpU1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+            FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),

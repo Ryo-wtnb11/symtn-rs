@@ -19,7 +19,7 @@ type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
 
 fn lowered_product_rule() -> TripleRule {
     TripleRule::try_new(
-        Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+        Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap()
@@ -801,7 +801,7 @@ fn lowered_bind_preserves_omitted_product_codec_failure() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let rule = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::try_new(
         U1FusionRule,
-        FermionParityFusionRule::new(),
+        FermionParityFusionRule,
     )
     .unwrap();
     let valid = rule.vacuum();

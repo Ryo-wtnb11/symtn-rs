@@ -126,8 +126,7 @@ fn fixtures_are_equal_iff_structure_is_equal() {
         GradedSpace::try_new(Arc::new(su2_rule()), pairs).unwrap()
     });
     check_fixture!(engine, "fZ2xU1", |variant| {
-        let rule =
-            Arc::new(Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap());
+        let rule = Arc::new(Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap());
         let even =
             |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
         let odd =

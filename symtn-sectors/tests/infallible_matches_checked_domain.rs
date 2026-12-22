@@ -122,7 +122,7 @@ fn zn_infallible_entry_points_match_checked_domain() {
 
 #[test]
 fn fermion_parity_infallible_entry_points_match_checked_domain() {
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let ids = [
         SectorId::from(FermionParityIrrep::EVEN),
         SectorId::from(FermionParityIrrep::ODD),
@@ -176,7 +176,7 @@ fn su2_infallible_entry_points_match_checked_domain() {
 
 #[test]
 fn cu1_infallible_entry_points_match_checked_domain() {
-    let rule = CU1FusionRule::new();
+    let rule = CU1FusionRule;
     let big = CU1Irrep::new(HalfInt::from_doubled(u32::MAX), 2).unwrap();
     let valid: Vec<SectorId> = [
         CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(),
@@ -256,7 +256,7 @@ fn infallible_symbols_reject_out_of_domain_ids() {
     let vacuum = zn.vacuum();
     assert_symbols_reject(&zn, vacuum, SectorId::new(5));
     assert_symbols_reject(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         SectorId::from(FermionParityIrrep::EVEN),
         SectorId::new(2),
     );
@@ -267,8 +267,8 @@ fn infallible_symbols_reject_out_of_domain_ids() {
         SectorId::new(u32::MAX as usize),
     );
     assert_symbols_reject(
-        &CU1FusionRule::new(),
-        CU1FusionRule::new().vacuum(),
+        &CU1FusionRule,
+        CU1FusionRule.vacuum(),
         SectorId::new(u32::MAX as usize + 2),
     );
 }

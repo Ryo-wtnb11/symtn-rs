@@ -396,11 +396,8 @@ fn lazy_adjoint_materialization_and_add_are_exact_on_su2_legs() {
 fn lazy_adjoint_materialization_and_add_are_exact_on_fz2_u1_legs() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
@@ -802,7 +799,7 @@ mod factorizations {
         let runtime = Runtime::new();
         let provider = Arc::new(
             ProductFusionRule::<FermionParityFusionRule, U1FusionRule>::try_new(
-                FermionParityFusionRule::new(),
+                FermionParityFusionRule,
                 U1FusionRule,
             )
             .unwrap(),

@@ -1667,7 +1667,7 @@ fn assert_fermionic_contract_and_compose_semantics<D>(
 fn fermionic_lazy_contract_keeps_the_supertrace_distinct_from_compose() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let provider = Arc::new(FermionParityFusionRule::new());
+    let provider = Arc::new(FermionParityFusionRule);
     let leg = GradedSpace::try_new(
         provider,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 2)],

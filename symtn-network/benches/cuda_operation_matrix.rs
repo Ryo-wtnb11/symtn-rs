@@ -1630,7 +1630,7 @@ mod device {
             // count of this provider is 2 in both families. That is a provider
             // capability, not a size decision made by the harness.
             GradedSpace::try_new(
-                Arc::new(FermionParityFusionRule::new()),
+                Arc::new(FermionParityFusionRule),
                 [
                     (FermionParityIrrep::EVEN, degeneracy),
                     (FermionParityIrrep::ODD, degeneracy),
@@ -1649,7 +1649,7 @@ mod device {
             GradedSpace::try_new(
                 Arc::new(
                     symtn_core::ProductFusionRule::<_, _>::try_new(
-                        FermionParityFusionRule::new(),
+                        FermionParityFusionRule,
                         U1FusionRule,
                     )
                     .unwrap(),

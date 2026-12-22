@@ -226,7 +226,7 @@ fn warm_output_axes_fz2_u1_costs_no_more_than_contract_then_permute() {
     assert_output_axes_cost!(
         engine,
         ProductFusionRule::<FermionParityFusionRule, U1FusionRule>::try_new(
-            FermionParityFusionRule::new(),
+            FermionParityFusionRule,
             U1FusionRule
         )
         .unwrap(),

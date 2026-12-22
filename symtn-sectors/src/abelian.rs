@@ -227,31 +227,15 @@ impl PhysicalFusionBasis for U1FusionRule {
 /// ```
 /// use symtn_sectors::{SectorCodec, SectorId, TrivialFusionRule, TrivialIrrep};
 ///
-/// let rule = TrivialFusionRule::new();
+/// let rule = TrivialFusionRule;
 /// assert_eq!(rule.encode_sector(&TrivialIrrep), Ok(SectorId::new(0)));
 /// ```
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub struct TrivialFusionRule {
-    category: ZN,
-}
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+pub struct TrivialFusionRule;
 
 /// The one sector of [`TrivialFusionRule`], TensorKit's `Trivial()`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct TrivialIrrep;
-
-impl TrivialFusionRule {
-    pub fn new() -> Self {
-        Self {
-            category: ZN::new(1).expect("1 is a nonzero modulus"),
-        }
-    }
-}
-
-impl Default for TrivialFusionRule {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 impl From<TrivialIrrep> for SectorId {
     fn from(_: TrivialIrrep) -> Self {
@@ -261,6 +245,10 @@ impl From<TrivialIrrep> for SectorId {
 
 static TRIVIAL_IDENTITY: LazyLock<RuleIdentity> =
     LazyLock::new(RuleIdentity::of_type::<TrivialFusionRule>);
+
+// Why a `LazyLock`: `ZN::new` is not `const`.
+static TRIVIAL_CATEGORY: LazyLock<ZN> =
+    LazyLock::new(|| ZN::new(1).expect("1 is a nonzero modulus"));
 
 /// `ZN::new(1)`'s enumerated codec with the label renamed to [`TrivialIrrep`].
 #[derive(Debug)]
@@ -326,7 +314,7 @@ impl AdapterAccess for TrivialFusionRule {
     type Codec = TrivialCodec;
 
     fn category(&self) -> &ZN {
-        &self.category
+        &TRIVIAL_CATEGORY
     }
     fn codec(&self) -> &TrivialCodec {
         &TrivialCodec

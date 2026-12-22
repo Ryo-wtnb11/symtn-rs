@@ -456,11 +456,8 @@ fn u1_workspace_reuse_tracks_chain_values_and_sector_shapes() {
 fn fermion_u1_workspace_reuse_tracks_chain_values_and_sector_shapes() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let provider = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let make_space = |provider: &Arc<_>, spec: &[(i32, usize)]| {
         GradedSpace::try_new(
@@ -510,7 +507,7 @@ fn provider_and_dtype_matrix_matches_direct_contract() {
     pair_case::<_, Complex64>(engine, &su2);
 
     let fz2 = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
@@ -518,11 +515,8 @@ fn provider_and_dtype_matrix_matches_direct_contract() {
     pair_case::<_, Complex64>(engine, &fz2);
 
     let product_rule = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let product = GradedSpace::try_new(
         product_rule,
@@ -611,11 +605,8 @@ fn planning_conjugation_uses_checked_effective_duals_without_reading_storage() {
     run(&runtime, &x0, &x1, &y, &z0, &z1, 748_001);
 
     let product_rule = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let product_x0 = GradedSpace::try_new(
         Arc::clone(&product_rule),
@@ -999,7 +990,7 @@ fn fermionic_greedy_chain_keeps_intermediate_on_the_expression_left() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let space = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 2)],
     )
     .unwrap();
@@ -1068,7 +1059,7 @@ fn fermionic_greedy_chain_keeps_intermediate_on_the_expression_left() {
 fn fermionic_interleaved_subtrees_keep_expression_order_and_signs() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    let provider = Arc::new(FermionParityFusionRule::new());
+    let provider = Arc::new(FermionParityFusionRule);
     let large =
         GradedSpace::try_new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 3)]).unwrap();
     let small = GradedSpace::try_new(provider, [(FermionParityIrrep::ODD, 2)]).unwrap();

@@ -947,13 +947,13 @@ fn compact_braid_off_diagonal_zeros_are_numerically_zero() {
     );
     probe!(
         engine,
-        FermionParityFusionRule::new(),
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 3), (FermionParityIrrep::ODD, 2)],
         0
     );
     probe!(
         engine,
-        ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+        ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -973,7 +973,7 @@ fn compact_fermionic_braid_matches_hand_diagonal_and_complex_sign() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let bond = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
     )
     .unwrap();

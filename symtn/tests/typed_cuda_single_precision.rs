@@ -135,11 +135,8 @@ type FermionSu2 = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
 /// `fZ2 ⊠ SU(2)`: fermionic signs *and* non-Abelian recoupling in one provider.
 fn fz2_su2_leg() -> GradedSpace<FermionSu2> {
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            su2_rule(),
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
+            .unwrap(),
     );
     GradedSpace::try_new(
         rule,
@@ -621,7 +618,7 @@ fn fz2_u1_leg() -> GradedSpace<FermionU1> {
     GradedSpace::try_new(
         Arc::new(
             symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
+                FermionParityFusionRule,
                 U1FusionRule,
             )
             .unwrap(),
@@ -1137,7 +1134,7 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let runtime = cuda_runtime();
-    let provider = Arc::new(FermionParityFusionRule::new());
+    let provider = Arc::new(FermionParityFusionRule);
     let odd =
         || GradedSpace::try_new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
     let odd_dual = || odd().dual().unwrap();

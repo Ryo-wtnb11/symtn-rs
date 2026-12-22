@@ -264,7 +264,7 @@ fn complete_selector_skips_loser_layouts() {
 
 #[test]
 fn complete_fz2_twist_cost_matches_exact_probe() {
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let odd = SectorId::new(1);
     let space = |codomain_dual: bool, domain_dual: bool| {
         DynamicFusionMapSpace::from_final_homspace(

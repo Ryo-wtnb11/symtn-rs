@@ -99,7 +99,7 @@ macro_rules! for_each_space {
         $case!(
             $engine,
             "fZ2",
-            Arc::new(FermionParityFusionRule::new()),
+            Arc::new(FermionParityFusionRule),
             [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 2)],
             true
         );
@@ -108,7 +108,7 @@ macro_rules! for_each_space {
             "fZ2xU1xSU2",
             Arc::new(
                 Fz2U1Su2Rule::try_new(
-                    Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+                    Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
                     su2_rule(),
                 )
                 .unwrap()
@@ -786,7 +786,7 @@ fn su2_nonuniform_degeneracy_crossed_contract() {
 fn fz2_decreasing_degeneracy_boundary_crossing_contract() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rt = Runtime::new();
-    let rule = Arc::new(FermionParityFusionRule::new());
+    let rule = Arc::new(FermionParityFusionRule);
     let v = GradedSpace::try_new(
         rule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
@@ -833,7 +833,7 @@ fn triple_product_nonuniform_degeneracy_crossed_contract() {
     let rt = Runtime::new();
     let rule = Arc::new(
         Fz2U1Su2Rule::try_new(
-            Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+            Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),
@@ -975,7 +975,7 @@ fn svd_qr_reconstruction_random_spaces() {
     case!(
         engine,
         "fZ2",
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         FermionParityIrrep::EVEN,
         [FermionParityIrrep::ODD]
     );
@@ -1000,7 +1000,7 @@ fn svd_qr_reconstruction_random_spaces() {
     );
     let triple = Arc::new(
         Fz2U1Su2Rule::try_new(
-            Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+            Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),

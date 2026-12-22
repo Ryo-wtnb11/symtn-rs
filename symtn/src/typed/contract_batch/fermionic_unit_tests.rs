@@ -48,8 +48,7 @@ fn fermionic_unit_routes_submit_one_member_expanded_core_batch() {
     let runtime = Runtime::new();
     let u1 = GradedSpace::try_new(
         Arc::new(
-            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule)
-                .unwrap(),
+            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         ),
         [
             (
@@ -68,9 +67,7 @@ fn fermionic_unit_routes_submit_one_member_expanded_core_batch() {
     )
     .unwrap();
     let su2 = GradedSpace::try_new(
-        Arc::new(
-            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), su2_rule()).unwrap(),
-        ),
+        Arc::new(ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule()).unwrap()),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, su2_irrep(0)),
@@ -164,8 +161,7 @@ fn signed_direct_submits_one_batch_per_present_sign_class() {
     let runtime = Runtime::new();
     let u1 = GradedSpace::try_new(
         Arc::new(
-            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule)
-                .unwrap(),
+            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         ),
         [
             (
@@ -185,8 +181,7 @@ fn signed_direct_submits_one_batch_per_present_sign_class() {
     .unwrap();
     let u1_full = GradedSpace::try_new(
         Arc::new(
-            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule)
-                .unwrap(),
+            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         ),
         [
             (
@@ -209,9 +204,7 @@ fn signed_direct_submits_one_batch_per_present_sign_class() {
     )
     .unwrap();
     let su2 = GradedSpace::try_new(
-        Arc::new(
-            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), su2_rule()).unwrap(),
-        ),
+        Arc::new(ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule()).unwrap()),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, su2_irrep(0)),
@@ -227,8 +220,7 @@ fn signed_direct_submits_one_batch_per_present_sign_class() {
     .unwrap();
     let odd_only = GradedSpace::try_new(
         Arc::new(
-            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule)
-                .unwrap(),
+            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         ),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
@@ -250,7 +242,7 @@ fn signed_direct_can_leave_inactive_destination_blocks() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let rule = Arc::new(
-        ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+        ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let v = GradedSpace::try_new(
         Arc::clone(&rule),
@@ -408,8 +400,7 @@ fn cuda_dynamic_tree_admission_is_single_only() {
     }
     let f = GradedSpace::try_new(
         Arc::new(
-            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule)
-                .unwrap(),
+            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         ),
         [
             (

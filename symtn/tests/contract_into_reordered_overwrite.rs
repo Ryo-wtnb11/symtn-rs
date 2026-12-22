@@ -228,11 +228,8 @@ fn contract_overwrite_reorders_non_self_dual_unequal_blocks() {
     assert_reordered_overwrite::<_, Complex64>(&runtime, &u1, &u1_tag, &bosonic_factor);
 
     let product_provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let product = GradedSpace::try_new(
         product_provider,

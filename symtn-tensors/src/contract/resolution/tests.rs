@@ -22,7 +22,7 @@ where
 
 #[test]
 fn rhs_twist_requirement_uses_external_domain_dual_and_product_parity() {
-    let fermion = FermionParityFusionRule::new();
+    let fermion = FermionParityFusionRule;
     let odd = SectorId::new(1);
     let cases = [
         (false, false, 0, false),
@@ -42,8 +42,7 @@ fn rhs_twist_requirement_uses_external_domain_dual_and_product_parity() {
         );
     }
 
-    let fp_u1 =
-        ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+    let fp_u1 = ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
     let odd_charge = fp_u1.encode_component_ids(odd, SectorId::from(U1Irrep::new(0).unwrap()));
     let product = ProductFusionRule::<_, _>::try_new(fp_u1, su2_rule()).unwrap();
     let odd_product = product.encode_component_ids(odd_charge, symtn_core::SectorId::new(0));

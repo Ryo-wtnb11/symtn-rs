@@ -59,7 +59,7 @@ fn fermionic_leg_with(
     degeneracies: &[usize; 2],
 ) -> GradedSpace<symtn::sector::FermionParityFusionRule> {
     GradedSpace::try_new(
-        Arc::new(symtn::sector::FermionParityFusionRule::new()),
+        Arc::new(symtn::sector::FermionParityFusionRule),
         [
             (symtn::sector::FermionParityIrrep::EVEN, degeneracies[0]),
             (symtn::sector::FermionParityIrrep::ODD, degeneracies[1]),

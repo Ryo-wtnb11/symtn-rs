@@ -424,7 +424,7 @@ fn fermionic_composition_is_not_the_contraction_over_the_same_legs() {
     let runtime = Runtime::new();
     let rule = Arc::new(
         Fz2U1Rule::try_new(
-            symtn::sector::FermionParityFusionRule::new(),
+            symtn::sector::FermionParityFusionRule,
             symtn::sector::U1FusionRule,
         )
         .unwrap(),

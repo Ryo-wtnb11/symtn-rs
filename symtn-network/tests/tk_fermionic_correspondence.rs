@@ -47,7 +47,7 @@ fn fz2_contractions_match_tensorkit() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let rt = Runtime::new();
     let v = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();

@@ -23,7 +23,7 @@ pub(super) fn fermion_parity_matrix_homspace() -> FusionTreeHomSpace {
 pub(super) fn fermion_parity_matrix_space_with_homspace(
     homspace: FusionTreeHomSpace,
 ) -> DynamicFusionMapSpace {
-    DynamicFusionMapSpace::from_final_homspace(&FermionParityFusionRule::new(), homspace).unwrap()
+    DynamicFusionMapSpace::from_final_homspace(&FermionParityFusionRule, homspace).unwrap()
 }
 
 /// The device eager compose's route on Host storage: [`crate::plan_compose`]
@@ -195,7 +195,7 @@ fn tensorcompose_fusion_preflights_all_extents_before_mutating_destination() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: both cold and cached composition plans reject malformed source or
     // destination extents before beta scaling or grouped GEMM changes output.
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let layout = fermion_parity_matrix_space_with_homspace(fermion_parity_matrix_homspace());
     let source = layout;
     let dst =
@@ -265,7 +265,7 @@ fn fermionic_tensorcompose_keeps_coefficient_free_semantics() {
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let odd = SectorId::new(1);
     let typed_space = |codomain_dual: bool, domain_dual: bool| {
         DynamicFusionMapSpace::from_final_homspace(
@@ -280,7 +280,7 @@ fn fermionic_tensorcompose_keeps_coefficient_free_semantics() {
     let lhs = typed_space(false, true);
     let rhs = typed_space(true, false);
     let dst = crate::DynamicFusionMapSpace::contracted(&rule, &lhs, &rhs, &[1], &[0]).unwrap();
-    let provider = Arc::new(rule.clone());
+    let provider = Arc::new(rule);
     let lhs_bound = crate::BoundDynamicFusionMapSpace::bind_multiplicity_free(
         lhs.clone(),
         Arc::clone(&provider),

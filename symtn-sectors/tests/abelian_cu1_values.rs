@@ -113,14 +113,7 @@ fn abelian_values_are_the_tensorkitsectors_closed_forms() {
         |a| a,
         false,
     );
-    check_abelian(
-        &FermionParityFusionRule::new(),
-        &[0, 1],
-        parity,
-        xor,
-        |a| a,
-        true,
-    );
+    check_abelian(&FermionParityFusionRule, &[0, 1], parity, xor, |a| a, true);
     for modulus in 1..=4 {
         let rule = ZNFusionRule::new(modulus).unwrap();
         let m = i64::from(modulus);
@@ -289,7 +282,7 @@ fn dense_r(a: CU1Irrep, b: CU1Irrep, c: CU1Irrep) -> f64 {
 
 #[test]
 fn cu1_f_and_r_are_the_fusion_tensor_recouplings() {
-    let rule = CU1FusionRule::new();
+    let rule = CU1FusionRule;
     let all = cu1_labels();
     let id = |x: CU1Irrep| rule.encode_sector(&x).unwrap();
     let mut nonzero = (0, 0);
@@ -320,7 +313,7 @@ fn cu1_f_and_r_are_the_fusion_tensor_recouplings() {
 
 #[test]
 fn cu1_unary_data_and_fusion_order_follow_tensorkitsectors() {
-    let rule = CU1FusionRule::new();
+    let rule = CU1FusionRule;
     let id = |x: CU1Irrep| rule.encode_sector(&x).unwrap();
     // `dim = 1` for `0±`, `2` when charged; self-dual; FS phase and twist 1,
     // up to the largest representable charge.
@@ -368,7 +361,7 @@ fn cu1_unary_data_and_fusion_order_follow_tensorkitsectors() {
 fn cu1_fusion_leaving_the_charge_range_is_an_error() {
     // What: a fusion channel past fusion-symbols' `u32` twice charge is
     // `FusionNotRepresentable`, while `N` stays the exact category value.
-    let rule = CU1FusionRule::new();
+    let rule = CU1FusionRule;
     let id = |x: CU1Irrep| rule.encode_sector(&x).unwrap();
     let max = u32::MAX;
     let half = max / 2;
@@ -438,7 +431,7 @@ fn inadmissible_f_and_r_are_zero_at_the_label_boundaries() {
         .collect();
     assert_off_shell_zero(&U1FusionRule, &u1);
     let parity = [FermionParityIrrep::EVEN, FermionParityIrrep::ODD].map(SectorId::from);
-    assert_off_shell_zero(&FermionParityFusionRule::new(), &parity);
+    assert_off_shell_zero(&FermionParityFusionRule, &parity);
     let z2 = [0, 1].map(|p| SectorId::from(ZNIrrep::new(p, 2).unwrap()));
     assert_off_shell_zero(&ZNFusionRule::new(2).unwrap(), &z2);
 }

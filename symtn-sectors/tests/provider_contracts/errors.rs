@@ -40,7 +40,7 @@ fn enumerated_rules_check_left_right_then_coupled() {
         z5.try_fusion_channels(s(5), s(6)),
         Err(FusionAlgebraError::InvalidSector { sector: s(5) })
     );
-    let fz2 = FermionParityFusionRule::new();
+    let fz2 = FermionParityFusionRule;
     assert_eq!(fz2.try_nsymbol(s(2), s(3), s(4)), invalid(2));
     assert_eq!(fz2.try_nsymbol(s(0), s(3), s(4)), invalid(3));
     assert_eq!(fz2.try_nsymbol(s(0), s(0), s(4)), invalid(4));
@@ -253,7 +253,7 @@ fn product_left_factor_overflow_beats_right_factor_domain_error() {
 #[test]
 fn product_codec_decode_beats_factor_errors() {
     type U1Fz2 = ProductFusionRule<U1FusionRule, FermionParityFusionRule, ParityProductCodec>;
-    let rule = U1Fz2::try_new(U1FusionRule, FermionParityFusionRule::new()).unwrap();
+    let rule = U1Fz2::try_new(U1FusionRule, FermionParityFusionRule).unwrap();
     let bad_u1 = ParityProductCodec::encode(s(u32::MAX as usize), s(0));
     assert_eq!(
         rule.try_nsymbol(bad_u1, s(0), s(5)),

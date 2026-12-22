@@ -378,7 +378,7 @@ fn public_multiplicity_free_linalg_conformance() {
     factor_conformance!(
         engine,
         "CU1 vacuum/pseudo/charged",
-        symtn::sector::CU1FusionRule::new(),
+        symtn::sector::CU1FusionRule,
         [
             (
                 symtn::sector::CU1Irrep::new(symtn::sector::HalfInt::from_doubled(0), 0).unwrap(),
@@ -397,14 +397,14 @@ fn public_multiplicity_free_linalg_conformance() {
     factor_conformance!(
         engine,
         "fZ2 odd",
-        FermionParityFusionRule::new(),
+        FermionParityFusionRule,
         [(FermionParityIrrep::ODD, 2)]
     );
     factor_conformance!(engine, "SU2 nonzero spin", su2_rule(), [(su2_irrep(1), 2)]);
     factor_conformance!(
         engine,
         "fZ2xU1",
-        Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+        Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap()),
@@ -420,7 +420,7 @@ fn public_multiplicity_free_linalg_conformance() {
         engine,
         "fZ2xU1xSU2",
         Fz2U1Su2Rule::try_new(
-            Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+            Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),

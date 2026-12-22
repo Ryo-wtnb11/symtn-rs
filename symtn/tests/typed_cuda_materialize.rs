@@ -295,7 +295,7 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
     let fz2_u1 = GradedSpace::try_new(
         Arc::new(
             symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
+                FermionParityFusionRule,
                 U1FusionRule,
             )
             .unwrap(),

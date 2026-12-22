@@ -267,7 +267,7 @@ fn fusion_layout_identity_hashes_inner_semantics_not_arc_address() {
     assert_eq!(first_hash.finish(), second_hash.finish());
 
     let fermionic = Arc::new(FusionTreeHomSpaceCacheKey::new(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         &hom,
     ));
     assert_ne!(first, fermionic);

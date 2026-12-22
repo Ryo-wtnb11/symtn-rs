@@ -559,7 +559,7 @@ fn typed_contract_overwrite_matches_provider_scalar_and_order_matrix() {
     );
 
     let odd = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::ODD, 2)],
     )
     .unwrap();
@@ -581,8 +581,7 @@ fn typed_contract_overwrite_matches_provider_scalar_and_order_matrix() {
 
     let product_leg = GradedSpace::try_new(
         Arc::new(
-            ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule::new())
-                .unwrap(),
+            ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
         ),
         [
             (
@@ -617,7 +616,7 @@ fn typed_contract_overwrite_matches_provider_scalar_and_order_matrix() {
     );
 
     let q = GradedSpace::try_new(
-        Arc::new(CU1FusionRule::new()),
+        Arc::new(CU1FusionRule),
         [(CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(), 1)],
     )
     .unwrap();
@@ -1122,7 +1121,7 @@ fn typed_contract_overwrite_handles_unmatched_sectors_and_reuses_runtime_cache()
         );
     }
 
-    let provider = Arc::new(CU1FusionRule::new());
+    let provider = Arc::new(CU1FusionRule);
     let q = GradedSpace::try_new(
         provider,
         [(CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(), 1)],

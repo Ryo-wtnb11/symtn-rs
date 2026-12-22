@@ -39,7 +39,7 @@ fn single_factor_rules_order_by_id() {
             [id as u64]
         );
         assert_eq!(
-            positions(FermionParityFusionRule::new().sector_order_key(s(id))),
+            positions(FermionParityFusionRule.sector_order_key(s(id))),
             [id as u64]
         );
         assert_eq!(positions(fib.sector_order_key(s(id))), [id as u64]);
@@ -50,7 +50,7 @@ fn single_factor_rules_order_by_id() {
     // CU(1): 0+, 0-, 1/2, 1, ... is TensorKit's `values(CU1Irrep)` order.
     for id in [0, 1, 2, 7] {
         assert_eq!(
-            positions(CU1FusionRule::new().sector_order_key(s(id))),
+            positions(CU1FusionRule.sector_order_key(s(id))),
             [id as u64]
         );
     }
@@ -362,15 +362,13 @@ mod lie {
 
 #[test]
 fn product_keys_concatenate_factors_and_order_by_degree_then_lex() {
-    let cantor = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        U1FusionRule,
-        FermionParityFusionRule::new(),
-    )
-    .unwrap();
+    let cantor =
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule)
+            .unwrap();
     let custom =
         ProductFusionRule::<U1FusionRule, FermionParityFusionRule, ParityProductCodec>::try_new(
             U1FusionRule,
-            FermionParityFusionRule::new(),
+            FermionParityFusionRule,
         )
         .unwrap();
     let labels = [
@@ -411,11 +409,8 @@ fn product_keys_concatenate_factors_and_order_by_degree_then_lex() {
     );
 
     let nested = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            U1FusionRule,
-            FermionParityFusionRule::new(),
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule)
+            .unwrap(),
         su2_rule(),
     )
     .unwrap();

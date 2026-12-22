@@ -166,7 +166,7 @@ fn unique_artin_braid_at_rejects_out_of_range_index() {
     // it either. Repoint at the live single-step primitive that the
     // surviving multiplicity-free braid decomposes each Artin swap into.
     let err = apply_unique_artin_braid_at_with_inverse(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         &mut UnhashedFusionTree::from(tree.clone()),
         1,
         false,
@@ -182,7 +182,7 @@ fn rule_aware_constructor_rejects_inadmissible_unique_innerline() {
     // outside the Unique rule's fusion graph.
     assert_eq!(
         FusionTreeKey::try_new_for_rule(
-            &FermionParityFusionRule::new(),
+            &FermionParityFusionRule,
             [SectorId::new(1), SectorId::new(1), SectorId::new(1)],
             SectorId::new(1),
             [false, false, false],
@@ -220,7 +220,7 @@ fn checked_rank_one_validates_ids_by_unit_fusion() {
         FusionAlgebraError::InvalidSector { sector: invalid },
     );
     assert_invalid_rank_one_checked(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         invalid,
         FusionAlgebraError::InvalidSector { sector: invalid },
     );
@@ -250,7 +250,7 @@ fn checked_rank_one_validates_ids_by_unit_fusion() {
         );
 
         type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-        let rule = Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+        let rule = Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
         let invalid_parity = SectorId::new(2);
         let invalid_product = TensorKitProductCodec::encode(invalid_parity, u1(0));
         assert_invalid_rank_one_checked(

@@ -142,7 +142,7 @@ cu1wide channels |2147483648x2147483648=[0, 1, 4294967295]
 #[test]
 fn enumerated_rules_reproduce_the_recorded_answers_bitwise() {
     let max = u32::MAX as usize;
-    let cu1 = CU1FusionRule::new();
+    let cu1 = CU1FusionRule;
     let zn = |modulus| ZNFusionRule::new(modulus).unwrap();
     let half = (max - 1) / 2;
     let mut lines: Vec<String> = [
@@ -151,7 +151,7 @@ fn enumerated_rules_reproduce_the_recorded_answers_bitwise() {
         transcript("zn3", &zn(3), &[0, 1, 2]),
         transcript("zn5", &zn(5), &[0, 1, 2, 3, 4]),
         transcript("znmax", &zn(u32::MAX), &[0, 1, max - 1]),
-        transcript("fz2", &FermionParityFusionRule::new(), &[0, 1]),
+        transcript("fz2", &FermionParityFusionRule, &[0, 1]),
         transcript("cu1", &cu1, &[0, 1, 2, 3, 4, 5, 6]),
     ]
     .into_iter()
@@ -174,10 +174,10 @@ fn fusion_symbols_labels_encode_to_the_recorded_ids() {
     let s = SectorId::new;
     let z5 = ZNFusionRule::new(5).unwrap();
     assert_eq!(z5.encode_sector(&ZNIrrep::new(-1, 5).unwrap()), Ok(s(4)));
-    let fz2 = FermionParityFusionRule::new();
+    let fz2 = FermionParityFusionRule;
     assert_eq!(fz2.encode_sector(&FermionParityIrrep::EVEN), Ok(s(0)));
     assert_eq!(fz2.encode_sector(&FermionParityIrrep::ODD), Ok(s(1)));
-    let cu1 = CU1FusionRule::new();
+    let cu1 = CU1FusionRule;
     for (label, id) in [
         (CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(), 0),
         (CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(), 1),

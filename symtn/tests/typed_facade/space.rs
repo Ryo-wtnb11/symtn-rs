@@ -744,7 +744,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     let product_provider = Arc::new(
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
             symtn::sector::U1FusionRule,
-            symtn::sector::FermionParityFusionRule::new(),
+            symtn::sector::FermionParityFusionRule,
         )
         .unwrap(),
     );

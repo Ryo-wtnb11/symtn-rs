@@ -410,7 +410,7 @@ fn restrict_equals_composition_with_the_inclusion_isometry_on_both_sides() {
 fn restrict_of_a_fermionic_odd_dual_leg_equals_the_isometry_composition() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let provider = Arc::new(FermionParityFusionRule::new());
+    let provider = Arc::new(FermionParityFusionRule);
     let leg = fz2(&provider, &[(false, 2), (true, 3)]).dual().unwrap();
     let spectator = fz2(&provider, &[(false, 2), (true, 2)]);
     let source: TensorMap<_, f64> =
@@ -895,11 +895,8 @@ fn restrict_and_embed_on_a_product_fz2_u1_leg_match_the_isometry_composition() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
@@ -1091,7 +1088,7 @@ fn a_selection_built_on_another_rule_is_a_rule_mismatch() {
 fn restriction_commutes_with_permute_and_with_a_contraction_over_an_untouched_leg() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let provider = Arc::new(FermionParityFusionRule::new());
+    let provider = Arc::new(FermionParityFusionRule);
     let leg = fz2(&provider, &[(false, 2), (true, 3)]);
     let spectator = fz2(&provider, &[(false, 2), (true, 2)]);
     let bond = fz2(&provider, &[(false, 1), (true, 2)]);
@@ -1410,11 +1407,8 @@ fn restrict_and_embed_are_exact_block_copies_on_su2_legs() {
 fn restrict_and_embed_are_exact_block_copies_on_fz2_u1_legs() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
@@ -1604,11 +1598,8 @@ fn multi_axis_restrict_is_one_exact_block_copy_on_u1_su2_and_fz2_u1_legs() {
     );
 
     let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
@@ -1764,11 +1755,8 @@ fn a_compact_diagonal_restricted_on_both_legs_with_one_selection_stays_compact()
     );
 
     let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let label = |odd: bool, charge: i32| {
         ProductSector::new(

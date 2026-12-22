@@ -33,7 +33,7 @@ fn lowered_complete_cache_preflight_preserves_statistics_and_hits() {
         before
     );
 
-    let provider = Arc::new(FermionParityFusionRule::new());
+    let provider = Arc::new(FermionParityFusionRule);
     let odd = SectorId::from(FermionParityIrrep::ODD);
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(odd, 1)], false)]),

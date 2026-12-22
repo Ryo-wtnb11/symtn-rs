@@ -29,7 +29,7 @@ fn abelian_rules_have_one_channel() {
         [0]
     );
     assert_eq!(
-        ids(FermionParityFusionRule::new().fusion_channels(s(1), s(1))),
+        ids(FermionParityFusionRule.fusion_channels(s(1), s(1))),
         [0]
     );
     // -3 + 5 = 2, zigzag id 4.

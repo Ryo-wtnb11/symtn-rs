@@ -104,11 +104,8 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
     assert_direct_contract_and_compose(engine, cuda, &su2_lhs, &su2_rhs);
 
     let product_rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            U1FusionRule,
-            FermionParityFusionRule::new(),
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule)
+            .unwrap(),
     );
     let product = GradedSpace::try_new(
         Arc::clone(&product_rule),
@@ -533,12 +530,12 @@ fn typed_cuda_c64_contract_and_compose_match_host() {
     // Fermionic provider: contract carries the twist, compose does not, so
     // the two results stay distinct for complex payloads too.
     let fz2 = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
     let fz2_dual = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .and_then(|space| space.dual())

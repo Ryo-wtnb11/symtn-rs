@@ -565,7 +565,7 @@ fn fz2_legs() -> (
     GradedSpace<FermionParityFusionRule>,
     GradedSpace<FermionParityFusionRule>,
 ) {
-    let rule = Arc::new(FermionParityFusionRule::new());
+    let rule = Arc::new(FermionParityFusionRule);
     (
         GradedSpace::try_new(
             Arc::clone(&rule),

@@ -414,7 +414,7 @@ pub(crate) mod fermionic {
         )
         .unwrap();
         GradedSpace::try_new(
-            Arc::new(ProductFusionRule::try_new(su3, FermionParityFusionRule::new()).unwrap()),
+            Arc::new(ProductFusionRule::try_new(su3, FermionParityFusionRule).unwrap()),
             [
                 (
                     ProductSector::new(su_irrep(&[0, 0]), FermionParityIrrep::EVEN),
@@ -767,16 +767,12 @@ pub(crate) mod fermionic {
         .unwrap();
         (
             GradedSpace::try_new(
-                Arc::new(
-                    ProductFusionRule::try_new(FermionParityFusionRule::new(), su2_rule()).unwrap(),
-                ),
+                Arc::new(ProductFusionRule::try_new(FermionParityFusionRule, su2_rule()).unwrap()),
                 labels.clone(),
             )
             .unwrap(),
             GradedSpace::try_new(
-                Arc::new(
-                    ProductFusionRule::try_new(FermionParityFusionRule::new(), checked).unwrap(),
-                ),
+                Arc::new(ProductFusionRule::try_new(FermionParityFusionRule, checked).unwrap()),
                 labels,
             )
             .unwrap(),

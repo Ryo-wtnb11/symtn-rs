@@ -406,7 +406,7 @@ fn fermion_leg() -> GradedSpace<FermionSu3> {
     )
     .unwrap();
     GradedSpace::try_new(
-        Arc::new(ProductFusionRule::try_new(su3, FermionParityFusionRule::new()).unwrap()),
+        Arc::new(ProductFusionRule::try_new(su3, FermionParityFusionRule).unwrap()),
         [
             (
                 ProductSector::new(crate::common::su_irrep(&[0, 0]), FermionParityIrrep::EVEN),

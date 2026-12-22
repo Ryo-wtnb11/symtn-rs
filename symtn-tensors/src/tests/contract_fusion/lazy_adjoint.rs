@@ -60,7 +60,7 @@ fn lazy_adjoint_contract() {
             "Z2 {conjugate:?}"
         );
         assert_eq!(
-            lazy_adjoint_matrix_contract(&FermionParityFusionRule::new(), conjugate),
+            lazy_adjoint_matrix_contract(&FermionParityFusionRule, conjugate),
             expected,
             "fermion parity {conjugate:?}"
         );

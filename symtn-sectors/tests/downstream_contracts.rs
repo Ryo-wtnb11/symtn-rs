@@ -281,7 +281,7 @@ fn builtin_abelian_providers_keep_their_portable_symbol_contracts() {
 
     let even = SectorId::from(FermionParityIrrep::EVEN);
     let odd = SectorId::from(FermionParityIrrep::ODD);
-    let fermion = FermionParityFusionRule::new();
+    let fermion = FermionParityFusionRule;
     assert_eq!(fermion.dual(odd), odd);
     assert_eq!(fermion.fusion_channels(odd, odd), [even].into());
     assert_eq!(fermion.f_symbol_scalar(odd, odd, odd, odd, even, even), 1.0);

@@ -208,7 +208,7 @@ fn su2() -> GradedSpace<Su2Rule> {
 
 fn fz2() -> GradedSpace<FermionParityFusionRule> {
     GradedSpace::try_new(
-        std::sync::Arc::new(FermionParityFusionRule::new()),
+        std::sync::Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 2)],
     )
     .unwrap()

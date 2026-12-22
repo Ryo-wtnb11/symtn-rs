@@ -30,7 +30,7 @@ fn fz2_typed_fill(
 /// each (side, duality) combination off one fixture.
 fn fz2_index(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(symtn::sector::FermionParityFusionRule::new());
+    let provider = Arc::new(symtn::sector::FermionParityFusionRule);
     let leg = |pairs: &[(u8, usize)]| {
         GradedSpace::try_new(
             Arc::clone(&provider),
@@ -56,7 +56,7 @@ fn fz2_index(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParityFusionR
 /// The typed flip-doctest fixture: fZ2 `V <- V`, even block 2.0, odd block 3.0.
 fn typed_fz2_doctest(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(symtn::sector::FermionParityFusionRule::new());
+    let provider = Arc::new(symtn::sector::FermionParityFusionRule);
     let leg = GradedSpace::try_new(
         Arc::clone(&provider),
         [
@@ -80,7 +80,7 @@ fn typed_fz2_two_block(
     dual: bool,
 ) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(symtn::sector::FermionParityFusionRule::new());
+    let provider = Arc::new(symtn::sector::FermionParityFusionRule);
     let leg = GradedSpace::try_new(
         provider,
         [
@@ -756,7 +756,7 @@ fn cu1_typed_rank_three_permutation_pins_the_gauge_contract_and_recoupling_value
     // What: CU(1) does not certify a trivial associator gauge, and this
     // rank-three charged fixture independently pins its recoupled payload.
     let runtime = runtime();
-    let rule = Arc::new(CU1FusionRule::new());
+    let rule = Arc::new(CU1FusionRule);
     assert!(!rule.has_trivial_associator_gauge());
     let q = CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap();
     let leg = GradedSpace::try_new(Arc::clone(&rule), [(q, 1)]).unwrap();

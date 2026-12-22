@@ -325,7 +325,7 @@ fn assert_literal_binary_choice_sector_grids<R>(
 fn canonical_coupled_grid_has_literal_nonabelian_and_product_metadata() {
     let su2_provider_rule = su2_rule();
     assert_literal_binary_choice_sector_grids(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         z2_even(),
         z2_odd(),
         vec![
@@ -351,7 +351,7 @@ fn canonical_coupled_grid_has_literal_nonabelian_and_product_metadata() {
     type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
 
     let triple_rule = TripleRule::try_new(
-        Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+        Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_provider_rule.clone(),
     )
     .unwrap();

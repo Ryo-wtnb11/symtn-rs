@@ -12,8 +12,7 @@ use symtn_sectors::{
 #[test]
 fn warm_product_queries() {
     let _serial = crate::counting_alloc::serial();
-    let rule =
-        ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule::new()).unwrap();
+    let rule = ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule).unwrap();
     let odd = rule
         .encode_sector(&ProductSector::new(
             U1Irrep::new(0).unwrap(),

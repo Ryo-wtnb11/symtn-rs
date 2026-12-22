@@ -89,7 +89,7 @@ fn reused_unique_scratch_matches_the_key_form() {
     let mut compared = 0;
     compared += compare(&U1FusionRule, &u1, &[false, true], &[true], &mut scratch);
     compared += compare(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         &z2,
         &[true, false, true],
         &[false, false, true],
@@ -110,7 +110,7 @@ fn reused_unique_scratch_matches_the_key_form() {
         &mut scratch,
     );
     compared += compare(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         &z2,
         &[false],
         &[true, true],

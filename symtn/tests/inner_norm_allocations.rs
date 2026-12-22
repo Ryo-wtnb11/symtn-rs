@@ -24,7 +24,7 @@ use crate::counting_alloc;
 fn non_abelian_space() -> GradedSpace<Fz2U1Su2Rule> {
     let rule = Arc::new(
         Fz2U1Su2Rule::try_new(
-            Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+            Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),
