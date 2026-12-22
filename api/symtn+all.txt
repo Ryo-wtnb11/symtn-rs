@@ -113,6 +113,8 @@ pub use symtn::sector::TableCategory
 pub use symtn::sector::TableError
 pub use symtn::sector::TableObject
 pub use symtn::sector::TensorKitProductCodec
+pub use symtn::sector::TrivialFusionRule
+pub use symtn::sector::TrivialIrrep
 pub use symtn::sector::TypedSectorAdmission
 pub use symtn::sector::U1FusionRule
 pub use symtn::sector::U1Irrep

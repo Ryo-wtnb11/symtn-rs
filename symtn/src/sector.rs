@@ -5,7 +5,8 @@
 //! [`CategoryRule`] with an [`EnumeratedCodec`] (or a [`CategoryCodec`] of
 //! its own) makes it a provider that uses the same
 //! [`crate::typed::TensorMap`] API as the built-in rules ([`U1FusionRule`],
-//! [`LieGroupFusionRule`], ...) exported here. The provider traits are sealed
+//! [`LieGroupFusionRule`], ...) exported here. [`TrivialFusionRule`] is the
+//! rule of tensors without symmetry (TensorKit's `Trivial`, spaces `ℂ^n`). The provider traits are sealed
 //! bounds, not an extension point. This module is the only path to each item
 //! it lists.
 //!
@@ -44,7 +45,8 @@ pub use symtn_core::{
 pub use symtn_core::{
     CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, HalfInt,
     ProductAdmission, ProductFusionRule, ProductFusionRuleError, ProductSector, SectorId,
-    TableCategory, TableError, TableObject, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
+    TableCategory, TableError, TableObject, TrivialFusionRule, TrivialIrrep, U1FusionRule, U1Irrep,
+    ZNFusionRule, ZNIrrep,
 };
 /// The fusion rule of a `fusion_symbols` category: the extension point for a
 /// category defined outside symtn, with its codec and admission vocabulary.

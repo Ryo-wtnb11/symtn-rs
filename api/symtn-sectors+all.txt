@@ -11,6 +11,7 @@ pub use symtn_sectors::U1Irrep
 pub use symtn_sectors::ZNIrrep
 pub mod symtn_sectors::testing
 pub trait symtn_sectors::testing::Provider
+impl symtn_sectors::testing::Provider for symtn_sectors::TrivialFusionRule
 impl symtn_sectors::testing::Provider for symtn_sectors::U1FusionRule
 impl<C, K> symtn_sectors::testing::Provider for symtn_sectors::CategoryRule<C, K>
 impl<L, R, P> symtn_sectors::testing::Provider for symtn_sectors::ProductFusionRule<L, R, P> where L: symtn_sectors::CategoryProvider, R: symtn_sectors::CategoryProvider, (<L as symtn_sectors::TypedSectorAdmission>::Mode, <R as symtn_sectors::TypedSectorAdmission>::Mode): symtn_sectors::ProductAdmission<<L as symtn_sectors::TypedSectorAdmission>::Error, <R as symtn_sectors::TypedSectorAdmission>::Error>, fusion_symbols::product::Product<(<L as symtn_sectors::CategoryProvider>::Category, <R as symtn_sectors::CategoryProvider>::Category)>: fusion_symbols::category::FusionCategory<Object = (<<L as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Object, <<R as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Object), Error = fusion_symbols::product::ProductError<<<L as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Error, <<R as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Error>>, P: symtn_sectors::ProductSectorCodec + 'static
@@ -748,6 +749,8 @@ impl core::convert::From<fusion_symbols::finite::ZNIrrep> for symtn_sectors::Sec
 pub fn symtn_sectors::SectorId::from(fusion_symbols::finite::ZNIrrep) -> Self
 impl core::convert::From<fusion_symbols::lie::u1::U1Irrep> for symtn_sectors::SectorId
 pub fn symtn_sectors::SectorId::from(fusion_symbols::lie::u1::U1Irrep) -> Self
+impl core::convert::From<symtn_sectors::TrivialIrrep> for symtn_sectors::SectorId
+pub fn symtn_sectors::SectorId::from(symtn_sectors::TrivialIrrep) -> Self
 impl core::convert::From<usize> for symtn_sectors::SectorId
 pub fn symtn_sectors::SectorId::from(usize) -> Self
 impl core::fmt::Debug for symtn_sectors::SectorId
@@ -815,6 +818,103 @@ pub fn symtn_sectors::TensorKitProductCodec::decode_checked(symtn_sectors::Secto
 pub fn symtn_sectors::TensorKitProductCodec::encode(symtn_sectors::SectorId, symtn_sectors::SectorId) -> symtn_sectors::SectorId
 pub fn symtn_sectors::TensorKitProductCodec::encode_checked(symtn_sectors::SectorId, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::ProductSectorCodecError>
 pub fn symtn_sectors::TensorKitProductCodec::try_encode(symtn_sectors::SectorId, symtn_sectors::SectorId) -> core::option::Option<symtn_sectors::SectorId>
+pub struct symtn_sectors::TrivialFusionRule
+impl symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::new() -> Self
+impl core::clone::Clone for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::clone(&self) -> symtn_sectors::TrivialFusionRule
+impl core::clone::TrivialClone for symtn_sectors::TrivialFusionRule
+impl core::cmp::Eq for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::eq(&self, &symtn_sectors::TrivialFusionRule) -> bool
+impl core::default::Default for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::default() -> Self
+impl core::fmt::Debug for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for symtn_sectors::TrivialFusionRule
+impl core::marker::StructuralPartialEq for symtn_sectors::TrivialFusionRule
+impl symtn_sectors::CanonicalUnitFusionRule for symtn_sectors::TrivialFusionRule
+impl symtn_sectors::CategoryProvider for symtn_sectors::TrivialFusionRule
+pub type symtn_sectors::TrivialFusionRule::Category = fusion_symbols::finite::ZN
+pub fn symtn_sectors::TrivialFusionRule::admit<const N: usize>(&self, symtn_sectors::CategoryOperation, [symtn_sectors::SectorId; N]) -> core::result::Result<[<Self::Category as fusion_symbols::category::FusionCategory>::Object; N], Self::Error>
+pub fn symtn_sectors::TrivialFusionRule::admit_r(&self, [symtn_sectors::SectorId; 3]) -> core::result::Result<core::option::Option<[<Self::Category as fusion_symbols::category::FusionCategory>::Object; 3]>, Self::Error>
+pub fn symtn_sectors::TrivialFusionRule::category(&self) -> &Self::Category
+pub fn symtn_sectors::TrivialFusionRule::map_error(&self, &[symtn_sectors::SectorId], symtn_sectors::CategoryAdapterError<<Self::Category as fusion_symbols::category::FusionCategory>::Error>) -> Self::Error
+pub fn symtn_sectors::TrivialFusionRule::object(&self, symtn_sectors::SectorId) -> core::result::Result<<Self::Category as fusion_symbols::category::FusionCategory>::Object, Self::Error>
+pub fn symtn_sectors::TrivialFusionRule::sector_id(&self, &<Self::Category as fusion_symbols::category::FusionCategory>::Object) -> core::result::Result<symtn_sectors::SectorId, Self::Error>
+pub fn symtn_sectors::TrivialFusionRule::sector_order_key(&self, symtn_sectors::SectorId) -> symtn_sectors::SectorOrderKey
+impl symtn_sectors::CheckedFusionAlgebra for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::dual_or_panic(&self, symtn_sectors::SectorId) -> symtn_sectors::SectorId
+pub fn symtn_sectors::TrivialFusionRule::fusion_channels_or_panic(&self, symtn_sectors::SectorId, symtn_sectors::SectorId) -> symtn_sectors::SectorVec
+pub fn symtn_sectors::TrivialFusionRule::nsymbol_or_panic(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> usize
+pub fn symtn_sectors::TrivialFusionRule::try_dual_sector(&self, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::FusionAlgebraError>
+pub fn symtn_sectors::TrivialFusionRule::try_fusion_channels(&self, symtn_sectors::SectorId, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorVec, symtn_sectors::FusionAlgebraError>
+pub fn symtn_sectors::TrivialFusionRule::try_nsymbol(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> core::result::Result<usize, symtn_sectors::FusionAlgebraError>
+impl symtn_sectors::FusionRule for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::braiding_style(&self) -> symtn_sectors::BraidingStyleKind
+pub fn symtn_sectors::TrivialFusionRule::dual(&self, symtn_sectors::SectorId) -> symtn_sectors::SectorId
+pub fn symtn_sectors::TrivialFusionRule::fusion_channels(&self, symtn_sectors::SectorId, symtn_sectors::SectorId) -> symtn_sectors::SectorVec
+pub fn symtn_sectors::TrivialFusionRule::fusion_style(&self) -> symtn_sectors::FusionStyleKind
+pub fn symtn_sectors::TrivialFusionRule::nsymbol(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> usize
+pub fn symtn_sectors::TrivialFusionRule::rule_identity(&self) -> symtn_sectors::RuleIdentity
+pub fn symtn_sectors::TrivialFusionRule::sector_order_key(&self, symtn_sectors::SectorId) -> symtn_sectors::SectorOrderKey
+pub fn symtn_sectors::TrivialFusionRule::vacuum(&self) -> symtn_sectors::SectorId
+impl symtn_sectors::MultiplicityFreeFusionRule for symtn_sectors::TrivialFusionRule
+impl symtn_sectors::MultiplicityFreeFusionSymbols for symtn_sectors::TrivialFusionRule
+pub type symtn_sectors::TrivialFusionRule::Scalar = f64
+pub fn symtn_sectors::TrivialFusionRule::f_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::has_trivial_associator_gauge(&self) -> bool
+pub fn symtn_sectors::TrivialFusionRule::r_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
+impl symtn_sectors::MultiplicityFreeRigidSymbols for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::a_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::b_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::dim_scalar(&self, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::frobenius_schur_phase_scalar(&self, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::inv_dim_scalar(&self, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::inv_sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::twist_scalar(&self, symtn_sectors::SectorId) -> f64
+impl symtn_sectors::PhysicalFusionBasis for symtn_sectors::TrivialFusionRule
+pub type symtn_sectors::TrivialFusionRule::Error = symtn_sectors::PhysicalBasisError<never>
+pub type symtn_sectors::TrivialFusionRule::Scalar = f64
+pub fn symtn_sectors::TrivialFusionRule::try_carrier_dimension(&self, symtn_sectors::SectorId) -> core::result::Result<usize, Self::Error>
+pub fn symtn_sectors::TrivialFusionRule::try_fusion_tensor_element(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, usize, usize, usize, usize) -> core::result::Result<Self::Scalar, Self::Error>
+impl symtn_sectors::SectorCodec for symtn_sectors::TrivialFusionRule
+pub type symtn_sectors::TrivialFusionRule::Sector = symtn_sectors::TrivialIrrep
+pub fn symtn_sectors::TrivialFusionRule::decode_sector(&self, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::TrivialIrrep, symtn_sectors::FusionAlgebraError>
+pub fn symtn_sectors::TrivialFusionRule::encode_sector(&self, &symtn_sectors::TrivialIrrep) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::FusionAlgebraError>
+impl symtn_sectors::TypedSectorAdmission for symtn_sectors::TrivialFusionRule
+pub type symtn_sectors::TrivialFusionRule::Error = symtn_sectors::FusionAlgebraError
+pub type symtn_sectors::TrivialFusionRule::Mode = symtn_sectors::MultiplicityFreeAdmissionMode
+pub type symtn_sectors::TrivialFusionRule::Sector = symtn_sectors::TrivialIrrep
+pub fn symtn_sectors::TrivialFusionRule::try_decode_label(&self, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::TrivialIrrep, symtn_sectors::FusionAlgebraError>
+pub fn symtn_sectors::TrivialFusionRule::try_dual_id(&self, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::FusionAlgebraError>
+pub fn symtn_sectors::TrivialFusionRule::try_encode_label(&self, &symtn_sectors::TrivialIrrep) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::FusionAlgebraError>
+pub fn symtn_sectors::TrivialFusionRule::typed_rule_identity(&self) -> symtn_sectors::RuleIdentity
+impl symtn_sectors::testing::Provider for symtn_sectors::TrivialFusionRule
+pub struct symtn_sectors::TrivialIrrep
+impl core::clone::Clone for symtn_sectors::TrivialIrrep
+pub fn symtn_sectors::TrivialIrrep::clone(&self) -> symtn_sectors::TrivialIrrep
+impl core::clone::TrivialClone for symtn_sectors::TrivialIrrep
+impl core::cmp::Eq for symtn_sectors::TrivialIrrep
+pub fn symtn_sectors::TrivialIrrep::assert_fields_are_eq(&self)
+impl core::cmp::Ord for symtn_sectors::TrivialIrrep
+pub fn symtn_sectors::TrivialIrrep::cmp(&self, &symtn_sectors::TrivialIrrep) -> core::cmp::Ordering
+impl core::cmp::PartialEq for symtn_sectors::TrivialIrrep
+pub fn symtn_sectors::TrivialIrrep::eq(&self, &symtn_sectors::TrivialIrrep) -> bool
+impl core::cmp::PartialOrd for symtn_sectors::TrivialIrrep
+pub fn symtn_sectors::TrivialIrrep::partial_cmp(&self, &symtn_sectors::TrivialIrrep) -> core::option::Option<core::cmp::Ordering>
+impl core::convert::From<symtn_sectors::TrivialIrrep> for symtn_sectors::SectorId
+pub fn symtn_sectors::SectorId::from(symtn_sectors::TrivialIrrep) -> Self
+impl core::fmt::Debug for symtn_sectors::TrivialIrrep
+pub fn symtn_sectors::TrivialIrrep::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for symtn_sectors::TrivialIrrep
+pub fn symtn_sectors::TrivialIrrep::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for symtn_sectors::TrivialIrrep
+impl core::marker::StructuralPartialEq for symtn_sectors::TrivialIrrep
 pub struct symtn_sectors::U1FusionRule
 impl core::clone::Clone for symtn_sectors::U1FusionRule
 pub fn symtn_sectors::U1FusionRule::clone(&self) -> symtn_sectors::U1FusionRule
@@ -893,6 +993,7 @@ impl symtn_sectors::testing::Provider for symtn_sectors::U1FusionRule
 pub struct symtn_sectors::UncertifiedUnitAdmission
 pub trait symtn_sectors::CanonicalUnitFusionRule: symtn_sectors::FusionRule
 impl symtn_sectors::CanonicalUnitFusionRule for symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>
+impl symtn_sectors::CanonicalUnitFusionRule for symtn_sectors::TrivialFusionRule
 impl symtn_sectors::CanonicalUnitFusionRule for symtn_sectors::U1FusionRule
 impl<C, K> symtn_sectors::CanonicalUnitFusionRule for symtn_sectors::CategoryRule<C, K> where C: fusion_symbols::category::FusionCategory + 'static, <C as fusion_symbols::category::FusionCategory>::Error: core::marker::Send + core::marker::Sync + 'static, K: symtn_sectors::CategoryCodec<C, Mode = symtn_sectors::MultiplicityFreeAdmissionMode, Error = symtn_sectors::FusionAlgebraError, Unit = symtn_sectors::CanonicalUnitAdmission>
 impl<L, R, P> symtn_sectors::CanonicalUnitFusionRule for symtn_sectors::ProductFusionRule<L, R, P> where L: symtn_sectors::CategoryProvider, R: symtn_sectors::CategoryProvider, (<L as symtn_sectors::TypedSectorAdmission>::Mode, <R as symtn_sectors::TypedSectorAdmission>::Mode): symtn_sectors::ProductAdmission<<L as symtn_sectors::TypedSectorAdmission>::Error, <R as symtn_sectors::TypedSectorAdmission>::Error, Mode = symtn_sectors::MultiplicityFreeAdmissionMode, Error = symtn_sectors::FusionAlgebraError>, fusion_symbols::product::Product<(<L as symtn_sectors::CategoryProvider>::Category, <R as symtn_sectors::CategoryProvider>::Category)>: fusion_symbols::category::FusionCategory<Object = (<<L as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Object, <<R as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Object), Error = fusion_symbols::product::ProductError<<<L as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Error, <<R as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Error>>, P: symtn_sectors::ProductSectorCodec + 'static
@@ -968,6 +1069,15 @@ pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissio
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::object(&self, symtn_sectors::SectorId) -> core::result::Result<<Self::Category as fusion_symbols::category::FusionCategory>::Object, Self::Error>
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::sector_id(&self, &<Self::Category as fusion_symbols::category::FusionCategory>::Object) -> core::result::Result<symtn_sectors::SectorId, Self::Error>
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::sector_order_key(&self, symtn_sectors::SectorId) -> symtn_sectors::SectorOrderKey
+impl symtn_sectors::CategoryProvider for symtn_sectors::TrivialFusionRule
+pub type symtn_sectors::TrivialFusionRule::Category = fusion_symbols::finite::ZN
+pub fn symtn_sectors::TrivialFusionRule::admit<const N: usize>(&self, symtn_sectors::CategoryOperation, [symtn_sectors::SectorId; N]) -> core::result::Result<[<Self::Category as fusion_symbols::category::FusionCategory>::Object; N], Self::Error>
+pub fn symtn_sectors::TrivialFusionRule::admit_r(&self, [symtn_sectors::SectorId; 3]) -> core::result::Result<core::option::Option<[<Self::Category as fusion_symbols::category::FusionCategory>::Object; 3]>, Self::Error>
+pub fn symtn_sectors::TrivialFusionRule::category(&self) -> &Self::Category
+pub fn symtn_sectors::TrivialFusionRule::map_error(&self, &[symtn_sectors::SectorId], symtn_sectors::CategoryAdapterError<<Self::Category as fusion_symbols::category::FusionCategory>::Error>) -> Self::Error
+pub fn symtn_sectors::TrivialFusionRule::object(&self, symtn_sectors::SectorId) -> core::result::Result<<Self::Category as fusion_symbols::category::FusionCategory>::Object, Self::Error>
+pub fn symtn_sectors::TrivialFusionRule::sector_id(&self, &<Self::Category as fusion_symbols::category::FusionCategory>::Object) -> core::result::Result<symtn_sectors::SectorId, Self::Error>
+pub fn symtn_sectors::TrivialFusionRule::sector_order_key(&self, symtn_sectors::SectorId) -> symtn_sectors::SectorOrderKey
 impl symtn_sectors::CategoryProvider for symtn_sectors::U1FusionRule
 pub type symtn_sectors::U1FusionRule::Category = fusion_symbols::lie::u1::U1
 pub fn symtn_sectors::U1FusionRule::admit<const N: usize>(&self, symtn_sectors::CategoryOperation, [symtn_sectors::SectorId; N]) -> core::result::Result<[<Self::Category as fusion_symbols::category::FusionCategory>::Object; N], Self::Error>
@@ -1013,6 +1123,13 @@ pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissio
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::try_dual_sector(&self, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::FusionAlgebraError>
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::try_fusion_channels(&self, symtn_sectors::SectorId, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorVec, symtn_sectors::FusionAlgebraError>
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::try_nsymbol(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> core::result::Result<usize, symtn_sectors::FusionAlgebraError>
+impl symtn_sectors::CheckedFusionAlgebra for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::dual_or_panic(&self, symtn_sectors::SectorId) -> symtn_sectors::SectorId
+pub fn symtn_sectors::TrivialFusionRule::fusion_channels_or_panic(&self, symtn_sectors::SectorId, symtn_sectors::SectorId) -> symtn_sectors::SectorVec
+pub fn symtn_sectors::TrivialFusionRule::nsymbol_or_panic(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> usize
+pub fn symtn_sectors::TrivialFusionRule::try_dual_sector(&self, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::FusionAlgebraError>
+pub fn symtn_sectors::TrivialFusionRule::try_fusion_channels(&self, symtn_sectors::SectorId, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorVec, symtn_sectors::FusionAlgebraError>
+pub fn symtn_sectors::TrivialFusionRule::try_nsymbol(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> core::result::Result<usize, symtn_sectors::FusionAlgebraError>
 impl symtn_sectors::CheckedFusionAlgebra for symtn_sectors::U1FusionRule
 pub fn symtn_sectors::U1FusionRule::dual_or_panic(&self, symtn_sectors::SectorId) -> symtn_sectors::SectorId
 pub fn symtn_sectors::U1FusionRule::fusion_channels_or_panic(&self, symtn_sectors::SectorId, symtn_sectors::SectorId) -> symtn_sectors::SectorVec
@@ -1170,6 +1287,15 @@ pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissio
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::rule_identity(&self) -> symtn_sectors::RuleIdentity
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::sector_order_key(&self, symtn_sectors::SectorId) -> symtn_sectors::SectorOrderKey
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::vacuum(&self) -> symtn_sectors::SectorId
+impl symtn_sectors::FusionRule for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::braiding_style(&self) -> symtn_sectors::BraidingStyleKind
+pub fn symtn_sectors::TrivialFusionRule::dual(&self, symtn_sectors::SectorId) -> symtn_sectors::SectorId
+pub fn symtn_sectors::TrivialFusionRule::fusion_channels(&self, symtn_sectors::SectorId, symtn_sectors::SectorId) -> symtn_sectors::SectorVec
+pub fn symtn_sectors::TrivialFusionRule::fusion_style(&self) -> symtn_sectors::FusionStyleKind
+pub fn symtn_sectors::TrivialFusionRule::nsymbol(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> usize
+pub fn symtn_sectors::TrivialFusionRule::rule_identity(&self) -> symtn_sectors::RuleIdentity
+pub fn symtn_sectors::TrivialFusionRule::sector_order_key(&self, symtn_sectors::SectorId) -> symtn_sectors::SectorOrderKey
+pub fn symtn_sectors::TrivialFusionRule::vacuum(&self) -> symtn_sectors::SectorId
 impl symtn_sectors::FusionRule for symtn_sectors::U1FusionRule
 pub fn symtn_sectors::U1FusionRule::braiding_style(&self) -> symtn_sectors::BraidingStyleKind
 pub fn symtn_sectors::U1FusionRule::dual(&self, symtn_sectors::SectorId) -> symtn_sectors::SectorId
@@ -1208,6 +1334,7 @@ pub fn symtn_sectors::GenericRigidSymbols::inv_sqrt_dim_scalar(&self, symtn_sect
 pub fn symtn_sectors::GenericRigidSymbols::sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> Self::Scalar
 pub trait symtn_sectors::MultiplicityFreeFusionRule: symtn_sectors::FusionRule
 impl symtn_sectors::MultiplicityFreeFusionRule for symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>
+impl symtn_sectors::MultiplicityFreeFusionRule for symtn_sectors::TrivialFusionRule
 impl symtn_sectors::MultiplicityFreeFusionRule for symtn_sectors::U1FusionRule
 impl<C, K> symtn_sectors::MultiplicityFreeFusionRule for symtn_sectors::CategoryRule<C, K> where C: fusion_symbols::category::FusionCategory + 'static, <C as fusion_symbols::category::FusionCategory>::Error: core::marker::Send + core::marker::Sync + 'static, K: symtn_sectors::CategoryCodec<C, Mode = symtn_sectors::MultiplicityFreeAdmissionMode, Error = symtn_sectors::FusionAlgebraError>
 impl<L, R, P> symtn_sectors::MultiplicityFreeFusionRule for symtn_sectors::ProductFusionRule<L, R, P> where L: symtn_sectors::CategoryProvider, R: symtn_sectors::CategoryProvider, (<L as symtn_sectors::TypedSectorAdmission>::Mode, <R as symtn_sectors::TypedSectorAdmission>::Mode): symtn_sectors::ProductAdmission<<L as symtn_sectors::TypedSectorAdmission>::Error, <R as symtn_sectors::TypedSectorAdmission>::Error, Mode = symtn_sectors::MultiplicityFreeAdmissionMode, Error = symtn_sectors::FusionAlgebraError>, fusion_symbols::product::Product<(<L as symtn_sectors::CategoryProvider>::Category, <R as symtn_sectors::CategoryProvider>::Category)>: fusion_symbols::category::FusionCategory<Object = (<<L as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Object, <<R as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Object), Error = fusion_symbols::product::ProductError<<<L as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Error, <<R as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Error>>, P: symtn_sectors::ProductSectorCodec + 'static
@@ -1221,6 +1348,11 @@ pub type symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmiss
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::f_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::has_trivial_associator_gauge(&self) -> bool
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::r_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
+impl symtn_sectors::MultiplicityFreeFusionSymbols for symtn_sectors::TrivialFusionRule
+pub type symtn_sectors::TrivialFusionRule::Scalar = f64
+pub fn symtn_sectors::TrivialFusionRule::f_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::has_trivial_associator_gauge(&self) -> bool
+pub fn symtn_sectors::TrivialFusionRule::r_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
 impl symtn_sectors::MultiplicityFreeFusionSymbols for symtn_sectors::U1FusionRule
 pub type symtn_sectors::U1FusionRule::Scalar = f64
 pub fn symtn_sectors::U1FusionRule::f_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
@@ -1254,6 +1386,15 @@ pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissio
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::inv_sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::twist_scalar(&self, symtn_sectors::SectorId) -> f64
+impl symtn_sectors::MultiplicityFreeRigidSymbols for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::a_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::b_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::dim_scalar(&self, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::frobenius_schur_phase_scalar(&self, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::inv_dim_scalar(&self, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::inv_sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
+pub fn symtn_sectors::TrivialFusionRule::twist_scalar(&self, symtn_sectors::SectorId) -> f64
 impl symtn_sectors::MultiplicityFreeRigidSymbols for symtn_sectors::U1FusionRule
 pub fn symtn_sectors::U1FusionRule::a_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::U1FusionRule::b_symbol_scalar(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId) -> f64
@@ -1291,6 +1432,11 @@ pub type symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmiss
 pub type symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::Scalar = f64
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::try_carrier_dimension(&self, symtn_sectors::SectorId) -> core::result::Result<usize, Self::Error>
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::try_fusion_tensor_element(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, usize, usize, usize, usize) -> core::result::Result<Self::Scalar, Self::Error>
+impl symtn_sectors::PhysicalFusionBasis for symtn_sectors::TrivialFusionRule
+pub type symtn_sectors::TrivialFusionRule::Error = symtn_sectors::PhysicalBasisError<never>
+pub type symtn_sectors::TrivialFusionRule::Scalar = f64
+pub fn symtn_sectors::TrivialFusionRule::try_carrier_dimension(&self, symtn_sectors::SectorId) -> core::result::Result<usize, Self::Error>
+pub fn symtn_sectors::TrivialFusionRule::try_fusion_tensor_element(&self, symtn_sectors::SectorId, symtn_sectors::SectorId, symtn_sectors::SectorId, usize, usize, usize, usize) -> core::result::Result<Self::Scalar, Self::Error>
 impl symtn_sectors::PhysicalFusionBasis for symtn_sectors::U1FusionRule
 pub type symtn_sectors::U1FusionRule::Error = symtn_sectors::PhysicalBasisError<never>
 pub type symtn_sectors::U1FusionRule::Scalar = f64
@@ -1356,6 +1502,10 @@ impl symtn_sectors::SectorCodec for symtn_sectors::LieGroupFusionRule<symtn_sect
 pub type symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::Sector = fusion_symbols::lie::LieIrrep
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::decode_sector(&self, symtn_sectors::SectorId) -> core::result::Result<fusion_symbols::lie::LieIrrep, symtn_sectors::FusionAlgebraError>
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::encode_sector(&self, &fusion_symbols::lie::LieIrrep) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::FusionAlgebraError>
+impl symtn_sectors::SectorCodec for symtn_sectors::TrivialFusionRule
+pub type symtn_sectors::TrivialFusionRule::Sector = symtn_sectors::TrivialIrrep
+pub fn symtn_sectors::TrivialFusionRule::decode_sector(&self, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::TrivialIrrep, symtn_sectors::FusionAlgebraError>
+pub fn symtn_sectors::TrivialFusionRule::encode_sector(&self, &symtn_sectors::TrivialIrrep) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::FusionAlgebraError>
 impl symtn_sectors::SectorCodec for symtn_sectors::U1FusionRule
 pub type symtn_sectors::U1FusionRule::Sector = fusion_symbols::lie::u1::U1Irrep
 pub fn symtn_sectors::U1FusionRule::decode_sector(&self, symtn_sectors::SectorId) -> core::result::Result<fusion_symbols::lie::u1::U1Irrep, symtn_sectors::FusionAlgebraError>
@@ -1392,6 +1542,14 @@ pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissio
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::try_dual_id(&self, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::FusionAlgebraError>
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::try_encode_label(&self, &fusion_symbols::lie::LieIrrep) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::FusionAlgebraError>
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::typed_rule_identity(&self) -> symtn_sectors::RuleIdentity
+impl symtn_sectors::TypedSectorAdmission for symtn_sectors::TrivialFusionRule
+pub type symtn_sectors::TrivialFusionRule::Error = symtn_sectors::FusionAlgebraError
+pub type symtn_sectors::TrivialFusionRule::Mode = symtn_sectors::MultiplicityFreeAdmissionMode
+pub type symtn_sectors::TrivialFusionRule::Sector = symtn_sectors::TrivialIrrep
+pub fn symtn_sectors::TrivialFusionRule::try_decode_label(&self, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::TrivialIrrep, symtn_sectors::FusionAlgebraError>
+pub fn symtn_sectors::TrivialFusionRule::try_dual_id(&self, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::FusionAlgebraError>
+pub fn symtn_sectors::TrivialFusionRule::try_encode_label(&self, &symtn_sectors::TrivialIrrep) -> core::result::Result<symtn_sectors::SectorId, symtn_sectors::FusionAlgebraError>
+pub fn symtn_sectors::TrivialFusionRule::typed_rule_identity(&self) -> symtn_sectors::RuleIdentity
 impl symtn_sectors::TypedSectorAdmission for symtn_sectors::U1FusionRule
 pub type symtn_sectors::U1FusionRule::Error = symtn_sectors::FusionAlgebraError
 pub type symtn_sectors::U1FusionRule::Mode = symtn_sectors::MultiplicityFreeAdmissionMode

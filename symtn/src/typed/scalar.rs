@@ -543,6 +543,9 @@ where
     /// # Ok::<(), Error>(())
     /// ```
     ///
+    /// For [`crate::sector::TrivialFusionRule`] the physical array is the
+    /// one block, [`Self::dense_data`], as an owned copy with its shape.
+    ///
     /// Providers opt in at compile time by implementing
     /// [`PhysicalFusionBasis`]:
     ///
