@@ -3,7 +3,8 @@
 //! caller on its own engine over one shared Runtime, return the results of
 //! the same calls run serially on one thread.
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::charge;
+use symtn::sector::U1FusionRule;
 use symtn::typed::HermitianTol;
 use symtn::typed::{CpuEngine, Eigh, Engine, GradedSpace, Lq, Runtime, TensorMap};
 
@@ -43,11 +44,7 @@ fn streaming_factorizations_from_rayon_workers_and_threads_match_serial_results(
     let engine = &mut CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(
-        std::sync::Arc::new(U1FusionRule),
-        centered(5).map(|q| (U1Irrep::new(q).unwrap(), 2)),
-    )
-    .unwrap();
+    let leg = GradedSpace::new(U1FusionRule, centered(5).map(|q| (charge(q.into()), 2))).unwrap();
     let tensors = (0..6)
         .map(|seed| {
             TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg], seed)

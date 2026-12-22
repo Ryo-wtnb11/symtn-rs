@@ -1,7 +1,7 @@
 //! Warm Unique-fusion `trace_pairs` / `trace_pairs_into` allocation contract.
 
 use std::hint::black_box;
-use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Dest;
 
 use symtn::sector::{
@@ -15,9 +15,9 @@ use crate::counting_alloc;
 type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
 fn u1_leg(charges: i32) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        (-charges..=charges).map(|q| (U1Irrep::new(q).unwrap(), 2)),
+    GradedSpace::new(
+        U1FusionRule,
+        (-charges..=charges).map(|q| (charge(q.into()), 2)),
     )
     .unwrap()
 }
@@ -31,8 +31,8 @@ fn fz2u1_leg(charges: i32) -> GradedSpace<Fz2U1> {
         };
         ProductSector::new(parity, U1Irrep::new(q).unwrap())
     };
-    GradedSpace::try_new(
-        Arc::new(Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap()),
+    GradedSpace::new(
+        Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         (-charges..=charges).map(|q| (sector(q), 2)),
     )
     .unwrap()

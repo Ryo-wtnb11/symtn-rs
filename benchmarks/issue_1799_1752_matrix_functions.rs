@@ -83,7 +83,7 @@ fn measure(mut f: impl FnMut()) -> (u128, usize, usize, isize) {
 
 macro_rules! cases {
     ($runtime:expr, $family:literal, $rule:expr, $irrep:expr, $count:expr, $k:expr, $dtype:ty, $name:literal, $value:expr) => {{
-        let leg = GradedSpace::try_new(Arc::new($rule), (0..$count).map(|c| (($irrep)(c), $k)))
+        let leg = GradedSpace::new($rule, (0..$count).map(|c| (($irrep)(c), $k)))
             .unwrap();
         let general: TensorMap<_, $dtype> =
             TensorMap::from_subblock_fn($runtime, [&leg, &leg], [&leg, &leg], |_, i| {

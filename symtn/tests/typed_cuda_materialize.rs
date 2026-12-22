@@ -13,9 +13,8 @@
 #![cfg(feature = "cuda")]
 
 use crate::su2::{su2_irrep, su2_rule};
+use symtn::sector::charge;
 use symtn::typed::Dest;
-
-use std::sync::Arc;
 
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
@@ -280,24 +279,18 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 1),
-            (U1Irrep::new(1).unwrap(), 3),
-        ],
+    let u1 = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
     )
     .unwrap();
-    let su2 = GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    let su2 = GradedSpace::new(
+        su2_rule(),
         [(su2_irrep(0), 2), (su2_irrep(1), 1), (su2_irrep(2), 2)],
     )
     .unwrap();
-    let fz2_u1 = GradedSpace::try_new(
-        Arc::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        ),
+    let fz2_u1 = GradedSpace::new(
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -428,12 +421,12 @@ fn adjoint_upload_independent_of_size() {
     let cuda = &mut crate::common::cuda_engine();
     let runtime = Runtime::new();
     let leg = |dims: [usize; 3]| {
-        GradedSpace::try_new(
-            Arc::new(U1FusionRule),
+        GradedSpace::new(
+            U1FusionRule,
             [
-                (U1Irrep::new(-1).unwrap(), dims[0]),
-                (U1Irrep::new(0).unwrap(), dims[1]),
-                (U1Irrep::new(1).unwrap(), dims[2]),
+                (charge(-1), dims[0]),
+                (charge(0), dims[1]),
+                (charge(1), dims[2]),
             ],
         )
         .unwrap()

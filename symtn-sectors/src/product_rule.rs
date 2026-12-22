@@ -642,6 +642,36 @@ where
     }
 }
 
+/// A product label written as the pair of its factors' inputs, nesting for a
+/// product of products.
+impl<L, R, P, X, Y, MX, MY> crate::IntoSector<ProductFusionRule<L, R, P>, (MX, MY)> for (X, Y)
+where
+    L: CategoryProvider,
+    R: CategoryProvider,
+    (L::Mode, R::Mode): ProductAdmission<L::Error, R::Error>,
+    ProductCategory<L, R>: FusionCategory<
+        Object = (CatObj<L>, CatObj<R>),
+        Error = fusion_symbols::product::ProductError<CatErr<L>, CatErr<R>>,
+    >,
+    P: crate::ProductSectorCodec + 'static,
+    X: crate::IntoSector<L, MX>,
+    Y: crate::IntoSector<R, MY>,
+{
+    fn into_sector(
+        self,
+        rule: &ProductFusionRule<L, R, P>,
+    ) -> Result<ProductSector<L::Sector, R::Sector>, ErrorOf<L, R>> {
+        let (left, right) = self;
+        Ok(ProductSector::new(
+            left.into_sector(&rule.codec.left)
+                .map_err(<Pair<L, R> as ProductAdmission<L::Error, R::Error>>::left)?,
+            right
+                .into_sector(&rule.codec.right)
+                .map_err(<Pair<L, R> as ProductAdmission<L::Error, R::Error>>::right)?,
+        ))
+    }
+}
+
 impl<L, R, P> FusionRule for ProductFusionRule<L, R, P>
 where
     L: CategoryProvider,

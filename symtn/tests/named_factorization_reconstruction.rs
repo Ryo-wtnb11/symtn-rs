@@ -11,9 +11,9 @@
 
 use crate::fixtures;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
+use symtn::sector::charge;
 
 use num_complex::Complex64;
-use std::sync::Arc;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
@@ -152,16 +152,16 @@ macro_rules! check_all {
 }
 
 fn u1_leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(-1, 1), (0, 2), (1, 2)].map(|(q, n)| (U1Irrep::new(q).unwrap(), n)),
+    GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
     )
     .unwrap()
 }
 
 fn su2_leg() -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         [(0, 2), (1, 2), (2, 1)].map(|(twice, n)| (su2_irrep(twice), n)),
     )
     .unwrap()
@@ -170,8 +170,8 @@ fn su2_leg() -> GradedSpace<Su2Rule> {
 fn fz2_u1_leg() -> GradedSpace<ProductFusionRule<FermionParityFusionRule, U1FusionRule>> {
     let rule =
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    GradedSpace::try_new(
-        Arc::new(rule),
+    GradedSpace::new(
+        rule,
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),

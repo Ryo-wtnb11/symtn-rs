@@ -1,8 +1,10 @@
 use fusion_symbols::{
     category::{CgcBlock, FusionCategory, FusionStyle, GroupRepresentations},
-    lie::{GroupId, LieError, LieGroup, LieIrrep, RootSystem},
+    lie::{GroupId, HalfInt, LieError, LieGroup, LieIrrep, RootSystem},
 };
 use std::borrow::Cow;
+
+use crate::into_sector::marker::Value;
 use std::collections::HashMap;
 use std::fmt;
 use std::marker::PhantomData;
@@ -14,8 +16,9 @@ use crate::{
     CategoryFailure, CheckedCanonicalUnitFusionRule, CheckedFusionAlgebra,
     CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
     CheckedGenericRigidSymbols, FusionAlgebraError, FusionStyleKind, GenericFArray, GenericRMatrix,
-    MultiplicityFreeAdmissionMode, PhysicalBasisError, PhysicalFusionBasis, RuleIdentity,
-    SectorCodec, SectorId, SectorOrderKey, SectorVec, SymbolShapeError, TypedSectorAdmission,
+    IntoSector, MultiplicityFreeAdmissionMode, PhysicalBasisError, PhysicalFusionBasis,
+    RuleIdentity, SectorCodec, SectorId, SectorOrderKey, SectorVec, SymbolShapeError,
+    TypedSectorAdmission,
 };
 
 /// Compact Lie-group rule over the fusion-symbols category adapter, admitted
@@ -148,6 +151,13 @@ mod sealed {
             label: &LieIrrep,
             error: LieGroupFusionRuleError,
         ) -> Self::Error;
+        /// A plain input value (Dynkin labels, then charges) that names no
+        /// irrep of the group.
+        fn input_error(
+            rule: &RuleIdentity,
+            labels: &[i64],
+            error: LieGroupFusionRuleError,
+        ) -> Self::Error;
         /// A fusion outcome of `left x right` that has no id.
         fn outcome_error(
             left: SectorId,
@@ -173,6 +183,9 @@ impl LieAdmissionMode for CheckedGenericAdmissionMode {
         error
     }
     fn label_error(_: &RuleIdentity, _: &LieIrrep, error: LieGroupFusionRuleError) -> Self::Error {
+        error
+    }
+    fn input_error(_: &RuleIdentity, _: &[i64], error: LieGroupFusionRuleError) -> Self::Error {
         error
     }
     fn outcome_error(_: SectorId, _: SectorId, error: LieGroupFusionRuleError) -> Self::Error {
@@ -229,6 +242,20 @@ impl LieAdmissionMode for MultiplicityFreeAdmissionMode {
             FusionAlgebraError::UnrepresentableSectorLabel {
                 rule: rule.clone(),
                 label: format!("{label:?}"),
+            }
+        } else {
+            category_failure(error)
+        }
+    }
+    fn input_error(
+        rule: &RuleIdentity,
+        labels: &[i64],
+        error: LieGroupFusionRuleError,
+    ) -> Self::Error {
+        if outside_domain(&error) {
+            FusionAlgebraError::UnrepresentableSectorLabel {
+                rule: rule.clone(),
+                label: format!("{labels:?}"),
             }
         } else {
             category_failure(error)
@@ -546,6 +573,27 @@ impl<M: LieAdmissionMode> LieGroupFusionRule<M> {
     /// Returns the complete root datum and character lattice.
     pub fn group_id(&self) -> &GroupId {
         &self.codec.group
+    }
+
+    /// The irrep that `build` makes on the category, or the mode's input
+    /// error naming `labels` (Dynkin labels, then charges).
+    fn irrep_from_input(
+        &self,
+        labels: impl FnOnce() -> Vec<i64>,
+        build: impl FnOnce(&LieGroup) -> Result<LieIrrep, LieError>,
+    ) -> Result<LieIrrep, M::Error> {
+        build(&self.category).map_err(|error| {
+            let labels = labels();
+            let error = match error {
+                LieError::InvalidLabel | LieError::NotAdmissible | LieError::LabelOverflow => {
+                    LieGroupFusionRuleError::UnrepresentableLabel {
+                        labels: labels.clone(),
+                    }
+                }
+                other => provider_error(other),
+            };
+            M::input_error(&self.identity, &labels, error)
+        })
     }
 
     /// Encodes an admitted irrep of any group, given as fusion-symbols'
@@ -1286,6 +1334,59 @@ impl TypedSectorAdmission for LieGroupFusionRule {
         CheckedGenericFusion::try_dual(self, sector)
     }
 }
+
+/// The plain Lie inputs of [`IntoSector`], one set per admission mode: a
+/// spin, Dynkin labels, Dynkin labels with torus charges, or a borrowed irrep.
+macro_rules! lie_into_sector {
+    ($mode:ty) => {
+        impl IntoSector<LieGroupFusionRule<$mode>, Value> for HalfInt {
+            fn into_sector(
+                self,
+                rule: &LieGroupFusionRule<$mode>,
+            ) -> Result<LieIrrep, <$mode as LieAdmissionMode>::Error> {
+                rule.irrep_from_input(
+                    || vec![i64::from(self.doubled())],
+                    |group| group.irrep_spin(self),
+                )
+            }
+        }
+
+        impl<const N: usize> IntoSector<LieGroupFusionRule<$mode>, Value> for [i64; N] {
+            fn into_sector(
+                self,
+                rule: &LieGroupFusionRule<$mode>,
+            ) -> Result<LieIrrep, <$mode as LieAdmissionMode>::Error> {
+                rule.irrep_from_input(|| self.to_vec(), |group| group.irrep(&self))
+            }
+        }
+
+        impl<const N: usize, const K: usize> IntoSector<LieGroupFusionRule<$mode>, Value>
+            for ([i64; N], [i64; K])
+        {
+            fn into_sector(
+                self,
+                rule: &LieGroupFusionRule<$mode>,
+            ) -> Result<LieIrrep, <$mode as LieAdmissionMode>::Error> {
+                let (dynkin, charges) = self;
+                rule.irrep_from_input(
+                    || [dynkin.as_slice(), charges.as_slice()].concat(),
+                    |group| group.irrep_with_charges(&dynkin, &charges),
+                )
+            }
+        }
+
+        impl IntoSector<LieGroupFusionRule<$mode>, Value> for &LieIrrep {
+            fn into_sector(
+                self,
+                _: &LieGroupFusionRule<$mode>,
+            ) -> Result<LieIrrep, <$mode as LieAdmissionMode>::Error> {
+                Ok(self.clone())
+            }
+        }
+    };
+}
+lie_into_sector!(MultiplicityFreeAdmissionMode);
+lie_into_sector!(CheckedGenericAdmissionMode);
 
 impl CheckedGenericRigidSymbols for LieGroupFusionRule {
     type Scalar = f64;

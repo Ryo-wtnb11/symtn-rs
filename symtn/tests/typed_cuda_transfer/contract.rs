@@ -1,5 +1,6 @@
 use super::*;
 use crate::su2::{su2_irrep, su2_rule};
+use symtn::sector::charge;
 use symtn::sector::ZNIrrep;
 use symtn::typed::Dest;
 
@@ -64,11 +65,7 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
     let runtime = Runtime::new();
 
     let u1_rule = Arc::new(U1FusionRule);
-    let u1 = GradedSpace::try_new(
-        Arc::clone(&u1_rule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(Arc::clone(&u1_rule), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let u1_lhs = TensorMap::from_subblock_fn(engine, &runtime, [&u1], [&u1], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
@@ -80,7 +77,7 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
     assert_direct_contract_and_compose(engine, cuda, &u1_lhs, &u1_rhs);
 
     let su2_rule = Arc::new(su2_rule());
-    let su2 = GradedSpace::try_new(
+    let su2 = GradedSpace::new(
         Arc::clone(&su2_rule),
         [(su2_irrep(0), 1), (su2_irrep(1), 2)],
     )
@@ -106,7 +103,7 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
     let product_rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
     );
-    let product = GradedSpace::try_new(
+    let product = GradedSpace::new(
         Arc::clone(&product_rule),
         [
             (
@@ -132,7 +129,7 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
         .unwrap();
     assert_direct_contract_and_compose(engine, cuda, &product_lhs, &product_rhs);
 
-    let product_dual = GradedSpace::try_new(
+    let product_dual = GradedSpace::new(
         Arc::clone(&product_rule),
         [
             (
@@ -174,7 +171,7 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
     let runtime = Runtime::new();
     let other_runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
     let host = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
@@ -314,12 +311,12 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
 
     let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());
     let zn4 = Arc::new(ZNFusionRule::new(4).unwrap());
-    let zn3_leg = GradedSpace::try_new(
+    let zn3_leg = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(0, zn3.category().modulus()).unwrap(), 1)],
     )
     .unwrap();
-    let zn4_leg = GradedSpace::try_new(
+    let zn4_leg = GradedSpace::new(
         Arc::clone(&zn4),
         [(ZNIrrep::new(0, zn4.category().modulus()).unwrap(), 1)],
     )
@@ -353,17 +350,17 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         [1.0]
     );
 
-    let left_open = GradedSpace::try_new(
+    let left_open = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(0, zn3.category().modulus()).unwrap(), 1)],
     )
     .unwrap();
-    let seam = GradedSpace::try_new(
+    let seam = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(1, zn3.category().modulus()).unwrap(), 1)],
     )
     .unwrap();
-    let right_open = GradedSpace::try_new(
+    let right_open = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(2, zn3.category().modulus()).unwrap(), 1)],
     )
@@ -483,11 +480,7 @@ fn typed_cuda_c64_contract_and_compose_match_host() {
     let cuda = &mut crate::common::cuda_engine();
     let runtime = Runtime::new();
 
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let host_result = TensorMap::<_, Complex64>::from_subblock_fn(
         engine,
         &runtime,
@@ -506,8 +499,7 @@ fn typed_cuda_c64_contract_and_compose_match_host() {
     .unwrap();
     assert_c64_contract_and_compose(engine, cuda, &host_result, &host_result_2);
 
-    let su2 =
-        GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
     let host_result = TensorMap::<_, Complex64>::from_subblock_fn(
         engine,
         &runtime,
@@ -528,13 +520,13 @@ fn typed_cuda_c64_contract_and_compose_match_host() {
 
     // Fermionic provider: contract carries the twist, compose does not, so
     // the two results stay distinct for complex payloads too.
-    let fz2 = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    let fz2 = GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
-    let fz2_dual = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    let fz2_dual = GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .and_then(|space| space.dual())
@@ -631,13 +623,8 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     // `k` carries only charge 0, so the destination's charge-1 block has no
     // contributing GEMM and must come out as exactly `+0.0` from the zeroing
     // of the plan's inactive blocks.
-    let outer = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap();
-    let inner =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let outer = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
+    let inner = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let lhs = TensorMap::<U1FusionRule, f64>::rand_with_seed(
         engine,
         &runtime,
@@ -815,11 +802,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
 
     // Same required length, different block charges: the space check must
     // catch what the length check cannot.
-    let drifted = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(4).unwrap(), 3)],
-    )
-    .unwrap();
+    let drifted = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(4), 3)]).unwrap();
     let mut wrong_space = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
         engine,
         &runtime,
@@ -915,8 +898,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
 
     // A destination whose blocks all exist but none of which any GEMM reaches:
     // the inactive-block zeroing alone produces the whole result.
-    let disjoint =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(7).unwrap(), 2)]).unwrap();
+    let disjoint = GradedSpace::new(U1FusionRule, [(charge(7), 2)]).unwrap();
     let empty_lhs = TensorMap::<U1FusionRule, f64>::rand_with_seed(
         engine,
         &runtime,
@@ -978,8 +960,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
 
     // A destination space with no coupled sector at all: `required_len` is 0,
     // so the replay writes nothing.
-    let single =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let single = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let zero_lhs = TensorMap::<U1FusionRule, f64>::rand_with_seed(
         engine,
         &runtime,

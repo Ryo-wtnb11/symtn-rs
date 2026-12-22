@@ -516,7 +516,7 @@ fn ising_cylinder<const L: usize>(engine: &mut CpuEngine) {
             .unwrap()
         })
         .collect();
-    let largest = LegSelection::try_new(&leg, [(even, half - 1..half)]).unwrap();
+    let largest = LegSelection::new(&leg, [(even, half - 1..half)]).unwrap();
     let tol = STRICT;
     for k in [0.3_f64, 0.4407, 0.6] {
         let beta_value = k / j;

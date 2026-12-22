@@ -16,6 +16,7 @@
 #[cfg(feature = "cgc-gen")]
 use crate::su2::{su2_irrep, su2_rule};
 use std::fmt::Debug;
+#[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
@@ -163,7 +164,10 @@ where
     }
     let mut sectors = 0;
     for (sector, block) in core.blocks().unwrap() {
-        let (lhs, rhs) = (a_p.block(&sector).unwrap(), b_p.block(&sector).unwrap());
+        let (lhs, rhs) = (
+            a_p.block(sector.clone()).unwrap(),
+            b_p.block(sector.clone()).unwrap(),
+        );
         let row_labels = |trees: Vec<_>| format!("{trees:?}");
         assert_eq!(
             row_labels(lhs.col_trees().unwrap()),
@@ -196,8 +200,8 @@ where
 #[test]
 fn generic_toy_core_composition_matches_block_products() {
     let runtime = Runtime::new();
-    let v = GradedSpace::try_new(
-        Arc::new(GenericToy),
+    let v = GradedSpace::new(
+        GenericToy,
         [(GenericLabel::Vacuum, 2), (GenericLabel::X, 3)],
     )
     .unwrap();
@@ -222,7 +226,7 @@ mod racah {
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
         // `8 ⊗ 8 → 8` has outer multiplicity two.
-        let v = GradedSpace::try_new(
+        let v = GradedSpace::new(
             Arc::clone(&rule),
             [
                 (su_irrep(&[0i64, 0]), 2),
@@ -231,7 +235,7 @@ mod racah {
             ],
         )
         .unwrap();
-        let w = GradedSpace::try_new(rule, [(su_irrep(&[1i64, 1]), 1), (su_irrep(&[0, 1]), 2)])
+        let w = GradedSpace::new(rule, [(su_irrep(&[1i64, 1]), 1), (su_irrep(&[0, 1]), 2)])
             .unwrap()
             .dual()
             .unwrap();
@@ -306,11 +310,8 @@ mod racah {
         let runtime = Runtime::new();
         let degeneracies = [(0usize, 2usize), (1, 2), (2, 1)];
 
-        let mf_v = GradedSpace::try_new(
-            Arc::new(su2_rule()),
-            degeneracies.map(|(s, n)| (su2_irrep(s), n)),
-        )
-        .unwrap();
+        let mf_v =
+            GradedSpace::new(su2_rule(), degeneracies.map(|(s, n)| (su2_irrep(s), n))).unwrap();
         let mf_w = mf_v.dual().unwrap();
         let (a, b) = operands(&runtime, &mf_v, &mf_w, su2_value);
         let mf = a.contract(engine, &b, &spec()).unwrap();
@@ -353,7 +354,7 @@ mod racah {
         let rule = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         );
-        let v = GradedSpace::try_new(
+        let v = GradedSpace::new(
             Arc::clone(&rule),
             degeneracies.map(|(s, n)| (su_irrep(&[s as i64]), n)),
         )
@@ -405,8 +406,8 @@ pub(crate) mod fermionic {
     pub(crate) fn su3_space() -> GradedSpace<Su3> {
         let su3 =
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
-        GradedSpace::try_new(
-            Arc::new(ProductFusionRule::new(su3, FermionParityFusionRule).unwrap()),
+        GradedSpace::new(
+            ProductFusionRule::new(su3, FermionParityFusionRule).unwrap(),
             [
                 (
                     ProductSector::new(su_irrep(&[0, 0]), FermionParityIrrep::EVEN),
@@ -501,7 +502,10 @@ pub(crate) mod fermionic {
             let mut multiplicity = false;
             let mut nonuniform = false;
             for (sector, block) in got.blocks().unwrap() {
-                let (left, right) = (a.block(&sector).unwrap(), b.block(&sector).unwrap());
+                let (left, right) = (
+                    a.block(sector.clone()).unwrap(),
+                    b.block(sector.clone()).unwrap(),
+                );
                 let mut theta = vec![1.0; right.rows()];
                 for (tree, range) in right.row_trees().unwrap() {
                     let sign = tree
@@ -537,7 +541,7 @@ pub(crate) mod fermionic {
                     &expected,
                     inner,
                 );
-                let control = read(&untwisted.block(&sector).unwrap());
+                let control = read(&untwisted.block(sector).unwrap());
                 differs |= expected
                     .iter()
                     .zip(control)
@@ -756,13 +760,13 @@ pub(crate) mod fermionic {
         let checked =
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
         (
-            GradedSpace::try_new(
-                Arc::new(ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap()),
+            GradedSpace::new(
+                ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
                 labels.clone(),
             )
             .unwrap(),
-            GradedSpace::try_new(
-                Arc::new(ProductFusionRule::new(FermionParityFusionRule, checked).unwrap()),
+            GradedSpace::new(
+                ProductFusionRule::new(FermionParityFusionRule, checked).unwrap(),
                 labels,
             )
             .unwrap(),

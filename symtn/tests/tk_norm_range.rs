@@ -34,10 +34,11 @@
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
+use symtn::sector::charge;
 
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
 use symtn::typed::{Complex32, Complex64};
-use symtn::typed::{GradedSpace, SectorSpectrum, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::numerics;
 
@@ -50,9 +51,9 @@ use crate::common::real_fill;
 use fixtures::host_runtime;
 
 fn u1_space(entries: [(i32, usize); 3]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        entries.map(|(charge, deg)| (U1Irrep::new(charge).unwrap(), deg)),
+    GradedSpace::new(
+        U1FusionRule,
+        entries.map(|(q, deg)| (charge(q.into()), deg)),
     )
     .unwrap()
 }
@@ -76,8 +77,8 @@ fn u1_big() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
 }
 
 fn su2_space(entries: [(usize, usize); 3]) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         entries.map(|(twice_spin, deg)| (su2_irrep(twice_spin), deg)),
     )
     .unwrap()
@@ -98,12 +99,12 @@ fn fz2() -> (
 ) {
     let rule = Arc::new(FermionParityFusionRule);
     (
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&rule),
             [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
         )
         .unwrap(),
-        GradedSpace::try_new(
+        GradedSpace::new(
             rule,
             [(FermionParityIrrep::EVEN, 5), (FermionParityIrrep::ODD, 1)],
         )
@@ -417,9 +418,8 @@ fn zero_and_empty_payloads_have_zero_norm() {
     // TensorKit: `U1Space(0 => 2) ← U1Space(1 => 3)` has no block and every
     // norm is 0.0.
     let rule = Arc::new(U1FusionRule);
-    let only_zero =
-        GradedSpace::try_new(Arc::clone(&rule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
-    let only_one = GradedSpace::try_new(rule, [(U1Irrep::new(1).unwrap(), 3)]).unwrap();
+    let only_zero = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)]).unwrap();
+    let only_one = GradedSpace::new(rule, [(charge(1), 3)]).unwrap();
     let empty: TensorMap<U1FusionRule, f64> =
         TensorMap::zeros(engine, &host_runtime(), [&only_zero], [&only_one]).unwrap();
     assert_rows::<f64>("empty", norms!(engine, empty), [0.0; 4], 1);
@@ -444,9 +444,11 @@ fn compact_diagonal_norms_rescale_with_quantum_dimensions() {
                 (1, vec![1.0, 4.0, 5.0]),
                 (2, vec![1.0, 2.0, 2.0, 4.0]),
             ]
-            .map(|(twice_spin, values)| SectorSpectrum {
-                sector: su2_irrep(twice_spin),
-                values: values.into_iter().map(|v| s * v).collect(),
+            .map(|(twice_spin, values)| {
+                (
+                    su2_irrep(twice_spin),
+                    values.into_iter().map(|v| s * v).collect(),
+                )
             }),
         )
         .unwrap();

@@ -5,9 +5,9 @@
 
 use crate::errors::Rejection as _;
 use crate::su2::{su2_irrep, su2_rule};
-use std::sync::Arc;
+use symtn::sector::charge;
 
-use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
+use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule};
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
 use symtn_network::{
     clear_plan_cache, load_plan_cache, plan_cache_stats, save_plan_cache, GreedyDenseOptimizer,
@@ -181,21 +181,17 @@ macro_rules! paths {
 
 paths!(
     u1_paths_agree,
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 1),
-            (U1Irrep::new(1).unwrap(), 2)
-        ],
+    GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 2), (charge(0), 1), (charge(1), 2)],
     )
     .unwrap()
 );
 
 paths!(
     su2_paths_agree,
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         [(su2_irrep(0), 2), (su2_irrep(1), 1), (su2_irrep(2), 1),],
     )
     .unwrap()
@@ -203,22 +199,15 @@ paths!(
 
 paths!(
     fermionic_paths_agree,
-    GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap()
 );
 
 fn u1_space(dim: usize) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(0).unwrap(), dim),
-            (U1Irrep::new(1).unwrap(), 1),
-        ],
-    )
-    .unwrap()
+    GradedSpace::new(U1FusionRule, [(charge(0), dim), (charge(1), 1)]).unwrap()
 }
 
 #[test]

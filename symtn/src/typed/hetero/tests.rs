@@ -1,4 +1,5 @@
 use super::*;
+use crate::sector::charge;
 use crate::sector::{U1FusionRule, U1Irrep};
 
 fn hx() -> HeteroEngine {
@@ -9,13 +10,9 @@ fn hx() -> HeteroEngine {
 /// (sector id) order.
 fn fixture(engine: &mut CpuEngine) -> TensorMap<U1FusionRule, f64> {
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 3),
-            (U1Irrep::new(1).unwrap(), 2),
-        ],
+    let leg = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 1), (charge(0), 3), (charge(1), 2)],
     )
     .unwrap();
     TensorMap::rand_with_seed(engine, &runtime, [&leg], [&leg], 7).unwrap()
@@ -117,16 +114,8 @@ fn rule_sees_blocks() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let runtime = Runtime::new();
-    let rows = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap();
-    let cols = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 5), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let rows = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
+    let cols = GradedSpace::new(U1FusionRule, [(charge(0), 5), (charge(1), 1)]).unwrap();
     let tensor =
         TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, &runtime, [&rows], [&cols], 1).unwrap();
     for source in [tensor.clone(), tensor.adjoint(cpu).unwrap()] {
@@ -455,8 +444,8 @@ fn host_part_inner() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let leg = |n| {
-        GradedSpace::try_new(
-            Arc::new(su2_rule()),
+        GradedSpace::new(
+            su2_rule(),
             [(su2_irrep(0), n), (su2_irrep(1), n), (su2_irrep(2), n)],
         )
         .unwrap()
@@ -503,9 +492,8 @@ fn fermionic_legs() -> (GradedSpace<FermionicRule>, GradedSpace<FermionicRule>) 
     );
     let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
     let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
-    let v =
-        GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
-    let w = GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
+    let v = GradedSpace::new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
+    let w = GradedSpace::new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
     (v, w)
 }
 
@@ -1154,11 +1142,7 @@ mod eigh_ranking;
 
 /// The shared ranking payload ([`eigh_ranking::entry`]) and its data.
 fn eigh_ranking_payload(cpu: &mut CpuEngine) -> (TensorMap<U1FusionRule, f64>, Vec<f64>) {
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        (-2..4).map(|q| (U1Irrep::new(q).unwrap(), 2)),
-    )
-    .unwrap();
+    let leg = GradedSpace::new(U1FusionRule, (-2..4).map(|q| (charge(q), 2))).unwrap();
     let runtime = Runtime::new();
     let probe =
         TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, _| 0.0)
@@ -1310,8 +1294,8 @@ fn checked_generic_host_part_qr() {
     use crate::su2::{su2_irrep, su2_rule};
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
-    let v = GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    let v = GradedSpace::new(
+        su2_rule(),
         [(su2_irrep(0), 1), (su2_irrep(1), 2), (su2_irrep(2), 1)],
     )
     .unwrap();
@@ -1341,13 +1325,9 @@ fn checked_generic_host_part_qr() {
 /// between coupled sectors.
 fn rank3(engine: &mut CpuEngine) -> TensorMap<U1FusionRule, f64> {
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 2),
-        ],
+    let leg = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
     )
     .unwrap();
     let dual = leg.dual().unwrap();
@@ -1419,13 +1399,9 @@ fn trace_of_a_host_part() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 2),
-        ],
+    let leg = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
     )
     .unwrap();
     let x: TensorMap<U1FusionRule, f64> =
@@ -1551,8 +1527,8 @@ fn contractions_of_a_host_part() {
     // SU(2) `[V, V] ← [V]`.
     {
         use crate::su2::{su2_irrep, su2_rule};
-        let v = GradedSpace::try_new(
-            Arc::new(su2_rule()),
+        let v = GradedSpace::new(
+            su2_rule(),
             [(su2_irrep(0), 1), (su2_irrep(1), 2), (su2_irrep(2), 1)],
         )
         .unwrap();
@@ -1585,8 +1561,8 @@ fn contractions_of_a_host_part() {
         let rule = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
-        let octet = GradedSpace::try_new(Arc::clone(&rule), [(su3(&[1, 1]), 2), (su3(&[0, 0]), 1)])
-            .unwrap();
+        let octet =
+            GradedSpace::new(Arc::clone(&rule), [(su3(&[1, 1]), 2), (su3(&[0, 0]), 1)]).unwrap();
         let runtime = Runtime::new();
         let a = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&octet, &octet], [&octet], 5)
             .unwrap();

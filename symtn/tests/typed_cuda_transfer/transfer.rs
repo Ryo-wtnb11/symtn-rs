@@ -1,5 +1,6 @@
 use super::*;
 use crate::su2::{su2_irrep, su2_rule};
+use symtn::sector::charge;
 
 fn assert_roundtrip<R>(cuda: &mut symtn::typed::CudaEngine, source: TensorMap<R, f64>)
 where
@@ -37,14 +38,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     let runtime = Runtime::new();
 
     let u1_rule = Arc::new(U1FusionRule);
-    let u1 = GradedSpace::try_new(
-        Arc::clone(&u1_rule),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 2),
-        ],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(Arc::clone(&u1_rule), [(charge(-1), 1), (charge(0), 2)]).unwrap();
     assert_roundtrip(
         cuda,
         TensorMap::from_subblock_fn(engine, &runtime, [&u1], [&u1], |_, indices| {
@@ -54,7 +48,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     );
 
     let fz2_rule = Arc::new(FermionParityFusionRule);
-    let fz2 = GradedSpace::try_new(
+    let fz2 = GradedSpace::new(
         Arc::clone(&fz2_rule),
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 2)],
     )
@@ -68,7 +62,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     );
 
     let su2_rule = Arc::new(su2_rule());
-    let su2 = GradedSpace::try_new(
+    let su2 = GradedSpace::new(
         Arc::clone(&su2_rule),
         [(su2_irrep(0), 1), (su2_irrep(1), 2)],
     )
@@ -84,7 +78,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     let product_rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
     );
-    let product = GradedSpace::try_new(
+    let product = GradedSpace::new(
         Arc::clone(&product_rule),
         [
             (
@@ -146,14 +140,7 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
     let cuda = &mut crate::common::cuda_engine();
     let runtime = Runtime::new();
 
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 2),
-        ],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
     assert_c64_roundtrip(
         cuda,
         TensorMap::<_, Complex64>::from_subblock_fn(
@@ -166,8 +153,8 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
         .unwrap(),
     );
 
-    let fz2 = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    let fz2 = GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 2)],
     )
     .unwrap();
@@ -183,8 +170,7 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
         .unwrap(),
     );
 
-    let su2 =
-        GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
     assert_c64_roundtrip(
         cuda,
         TensorMap::<_, Complex64>::from_subblock_fn(
@@ -197,10 +183,8 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
         .unwrap(),
     );
 
-    let product = GradedSpace::try_new(
-        Arc::new(
-            symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
-        ),
+    let product = GradedSpace::new(
+        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
         [
             (
                 ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN),
@@ -234,18 +218,15 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
 #[ignore = "requires a CUDA device"]
 fn oversized_place_refused() {
     use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
-    use symtn::typed::{Error, SectorSpectrum};
+    use symtn::typed::Error;
 
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let runtime = Runtime::new();
     let dim = 200_000;
     let charge = U1Irrep::new(0).unwrap();
-    let leg = GradedSpace::try_new(Arc::new(U1FusionRule), [(charge, dim)]).unwrap();
-    let spectrum = SectorSpectrum {
-        sector: charge,
-        values: vec![1.0_f64; dim],
-    };
+    let leg = GradedSpace::new(U1FusionRule, [(charge, dim)]).unwrap();
+    let spectrum = (charge, vec![1.0_f64; dim]);
     let huge = TensorMap::diagonal(cpu, &runtime, &leg, [spectrum]).unwrap();
 
     reset_cuda_transfer_stats();

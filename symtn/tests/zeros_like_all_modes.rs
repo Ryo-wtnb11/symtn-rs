@@ -14,7 +14,6 @@
 //! `zeros_like` has no Host error path (neither has `zerovector`); the CUDA
 //! admission errors are pinned in `representation_gates::cuda`.
 
-use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
 
@@ -22,7 +21,7 @@ use num_complex::Complex64;
 
 use crate::tables::*;
 use symtn::typed::__network::NetworkReuseClass;
-use symtn::typed::{Engine, GradedSpace, SectorSpectrum, TensorMap};
+use symtn::typed::{Engine, GradedSpace, TensorMap};
 
 use crate::fixtures;
 
@@ -123,11 +122,13 @@ macro_rules! zeros_rows {
             .unwrap()
             .into_iter()
             .enumerate()
-            .map(|(s, sector)| SectorSpectrum {
-                values: (0..leg.degeneracy(&sector).unwrap())
-                    .map(|i| conv(source(s + i)))
-                    .collect::<Vec<$D>>(),
-                sector,
+            .map(|(s, sector)| {
+                (
+                    sector.clone(),
+                    (0..leg.degeneracy(sector).unwrap())
+                        .map(|i| conv(source(s + i)))
+                        .collect::<Vec<$D>>(),
+                )
             })
             .collect();
         let compact = TensorMap::<_, $D>::diagonal($engine, &runtime, &leg, spectra).unwrap();
@@ -158,11 +159,7 @@ macro_rules! zeros_rows {
 }
 
 fn fibonacci_leg() -> GradedSpace<TableCategoryRule> {
-    GradedSpace::try_new(
-        Arc::new(table_fibonacci()),
-        [(fib_object(1), 2), (fib_object(2), 3)],
-    )
-    .unwrap()
+    GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)]).unwrap()
 }
 
 const REAL: fn(Complex64) -> f64 = |z| z.re;
@@ -200,10 +197,8 @@ mod checked {
     use symtn::sector::LieGroupFusionRule;
 
     fn sun_leg(n: usize, sectors: &[(LieIrrep, usize)]) -> GradedSpace<LieGroupFusionRule> {
-        GradedSpace::try_new(
-            Arc::new(
-                LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-            ),
+        GradedSpace::new(
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
             sectors.to_vec(),
         )
         .unwrap()

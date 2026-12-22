@@ -48,10 +48,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 use su2::{su2_irrep, su2_rule, Su2Rule};
+use symtn::sector::charge;
 use symtn_core as sector_types;
 
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{ContractSpec, CpuEngine, Engine, GradedSpace, Runtime, TensorMap};
 use symtn_core::{core_reset_epoch, StructureCache};
 use symtn_network::{clear_plan_cache, Network};
@@ -320,18 +321,18 @@ fn degs(id: usize, legs: usize, sectors: usize) -> Vec<Vec<usize>> {
 
 fn u1_leg(degs: &[usize]) -> GradedSpace<U1FusionRule> {
     let low = -((degs.len() as i32 - 1) / 2);
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
+    GradedSpace::new(
+        U1FusionRule,
         degs.iter()
             .enumerate()
-            .map(|(i, &d)| (U1Irrep::new(low + i as i32).unwrap(), d)),
+            .map(|(i, &d)| (charge((low + i as i32).into()), d)),
     )
     .expect("U(1) leg")
 }
 
 fn su2_leg(degs: &[usize]) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         degs.iter().enumerate().map(|(i, &d)| (su2_irrep(i), d)),
     )
     .expect("SU(2) leg")

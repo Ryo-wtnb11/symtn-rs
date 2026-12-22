@@ -52,9 +52,10 @@
 use crate::su2::{su2_irrep, su2_rule};
 use std::collections::HashMap;
 use std::sync::Arc;
+use symtn::sector::charge;
 
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{Complex32, Complex64, GradedSpace, SectorSpectrum, TensorMap};
+use symtn::typed::{Complex32, Complex64, GradedSpace, TensorMap};
 
 use crate::numerics;
 
@@ -70,14 +71,14 @@ use crate::legs::{su2_dim, su2_leg_2_2, u1_leg_2_3_2};
 /// One U(1) charge with degeneracy 4: a single 4x4 dense block, a 4-entry
 /// compact spectrum, and `dim(c) == 1` so the weight cannot mask a difference.
 fn leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 4)]).unwrap()
+    GradedSpace::new(U1FusionRule, [(charge(0), 4)]).unwrap()
 }
 
 /// Degeneracy 32: 1024 dense entries and a 32-entry compact spectrum, both
 /// long enough for the swallowed `1.0`s below to add up past one `f32` step of
 /// `2^26`.
 fn wide_leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 32)]).unwrap()
+    GradedSpace::new(U1FusionRule, [(charge(0), 32)]).unwrap()
 }
 
 // --- 1. double precision matches an independent oracle ------------------------
@@ -278,7 +279,7 @@ macro_rules! compact_reductions {
                         })
                         .collect();
                     recorded.extend(values.iter().map(|&v| ($dim(&sector), $wide(v))));
-                    SectorSpectrum { sector, values }
+                    (sector, values)
                 })
                 .collect::<Vec<_>>();
             (spectrum, recorded)
@@ -475,16 +476,8 @@ fn mixed_compact_dense_single_precision_cancellation_accumulates_wide() {
             }
         })
         .unwrap();
-    let real_compact: TensorMap<U1FusionRule, f32> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![1.0; 32],
-        }],
-    )
-    .unwrap();
+    let real_compact: TensorMap<U1FusionRule, f32> =
+        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![1.0; 32])]).unwrap();
     let real_lazy = real_dense.adjoint(engine).unwrap();
     for value in [
         real_compact.inner(engine, &real_dense).unwrap(),
@@ -561,16 +554,8 @@ fn single_precision_reductions_accumulate_in_double() {
     // Compact diagonal storage: `compact_inner`, a third accumulator.
     let mut values = vec![1.0f32; 32];
     values[0] = PEAK;
-    let compact: TensorMap<U1FusionRule, f32> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values,
-        }],
-    )
-    .unwrap();
+    let compact: TensorMap<U1FusionRule, f32> =
+        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), values)]).unwrap();
     let compact_expected = wide_sum(32);
     assert_ne!(compact_expected as f32, narrow_sum(32));
     assert_eq!(
@@ -645,16 +630,8 @@ fn single_precision_norm_stays_finite_where_a_narrow_accumulator_overflows() {
 
     let dense: TensorMap<U1FusionRule, f32> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| value).unwrap();
-    let compact: TensorMap<U1FusionRule, f32> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![value; 4],
-        }],
-    )
-    .unwrap();
+    let compact: TensorMap<U1FusionRule, f32> =
+        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![value; 4])]).unwrap();
 
     for (what, norm) in [
         ("dense", dense.norm(engine, 2.0).unwrap()),
@@ -696,7 +673,7 @@ mod checked_generic {
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
         let adjoint = su_irrep(&[2i64, 2]);
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
+        let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
         // Compact rows need the multiplicity-free `scalar` (see
         // `compact_reductions`), so only the dense and lazy-adjoint
         // reductions are checked here.
@@ -725,8 +702,8 @@ fn dense_inner_lane_lengths_match_serial_oracle_all_dtypes() {
         ($engine:ident, $rule:expr, $sector:expr, $weight:expr, $dtype:ty, $cast:expr) => {
             for len in [0, 8, 13] {
                 let rule = Arc::new($rule);
-                let out = GradedSpace::try_new(rule.clone(), [($sector, len)]).unwrap();
-                let input = GradedSpace::try_new(rule, [($sector, 1)]).unwrap();
+                let out = GradedSpace::new(rule.clone(), [($sector, len)]).unwrap();
+                let input = GradedSpace::new(rule, [($sector, 1)]).unwrap();
                 let a: TensorMap<_, $dtype> =
                     TensorMap::from_subblock_fn($engine, &runtime, [&out], [&input], |_, index| {
                         ($cast)(Complex64::new(
@@ -789,8 +766,8 @@ fn dense_inner_cancellation_accumulates_wide() {
     macro_rules! check {
         ($engine:ident, $rule:expr, $sector:expr, $weight:expr, $dtype:ty, $cast:expr) => {{
             let rule = Arc::new($rule);
-            let out = GradedSpace::try_new(rule.clone(), [($sector, 17)]).unwrap();
-            let input = GradedSpace::try_new(rule, [($sector, 1)]).unwrap();
+            let out = GradedSpace::new(rule.clone(), [($sector, 17)]).unwrap();
+            let input = GradedSpace::new(rule, [($sector, 1)]).unwrap();
             // Each lane sees a large value, a unit value, then cancellation;
             // even an eight-lane f32 accumulator loses the unit in lane zero.
             let mut values = [1.0_f32; 17];

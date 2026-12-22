@@ -20,7 +20,6 @@
 //! `SectorVector` holding the fixture's values in the listed (stored) order.
 
 use crate::su2::{su2_irrep, su2_rule};
-use std::sync::Arc;
 use symtn::typed::HermitianTol;
 
 use symtn::sector::ZNIrrep;
@@ -36,8 +35,8 @@ use symtn_core::InfallibleGeneric;
 macro_rules! kept {
     ($rule:expr, [$(($sector:expr, [$($value:expr),*])),* $(,)?], $truncation:expr) => {{
         let entries = vec![$(($sector, vec![$($value),*])),*];
-        let leg = GradedSpace::try_new(
-            Arc::new($rule),
+        let leg = GradedSpace::new(
+            $rule,
             entries.iter().map(|(sector, values)| (sector.clone(), values.len())),
         )
         .unwrap();
@@ -51,7 +50,7 @@ macro_rules! kept {
         let found = leg.find_truncated(&spectra, &$truncation).unwrap();
         entries
             .iter()
-            .map(|(sector, _)| found.selection.subspace().degeneracy(sector).unwrap())
+            .map(|(sector, _)| found.selection.subspace().degeneracy(sector.clone()).unwrap())
             .collect::<Vec<usize>>()
     }};
 }
@@ -61,8 +60,8 @@ macro_rules! kept {
 macro_rules! positions {
     ($rule:expr, [$(($sector:expr, [$($value:expr),*])),* $(,)?], $truncation:expr) => {{
         let entries = vec![$(($sector, vec![$($value),*])),*];
-        let leg = GradedSpace::try_new(
-            Arc::new($rule),
+        let leg = GradedSpace::new(
+            $rule,
             entries.iter().map(|(sector, values)| (sector.clone(), values.len())),
         )
         .unwrap();
@@ -76,7 +75,7 @@ macro_rules! positions {
         let found = leg.find_truncated(&spectra, &$truncation).unwrap();
         entries
             .iter()
-            .map(|(sector, _)| found.selection.positions(sector).unwrap())
+            .map(|(sector, _)| found.selection.positions(sector.clone()).unwrap())
             .collect::<Vec<Vec<usize>>>()
     }};
 }
@@ -252,14 +251,10 @@ fn svd_and_eigh_truncation_keep_tensorkits_sector_at_a_tie() {
     // TensorKit: svd_trunc/eigh_trunc(id(Rep[U1](0 => 1, 1 => 1, -1 => 1)),
     // truncrank(2)) both return Rep[U1](0 => 1, 1 => 1).
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(u1(0), 1), (u1(1), 1), (u1(-1), 1)],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(u1(0), 1), (u1(1), 1), (u1(-1), 1)]).unwrap();
     let source: TensorMap<U1FusionRule, f64> =
         TensorMap::isomorphism(engine, &runtime, [&leg], [&leg]).unwrap();
-    let expected = GradedSpace::try_new(Arc::new(U1FusionRule), [(u1(0), 1), (u1(1), 1)]).unwrap();
+    let expected = GradedSpace::new(U1FusionRule, [(u1(0), 1), (u1(1), 1)]).unwrap();
     // The truncated factorizations are `*_full`/`svd_compact` -> `diagview` ->
     // `find_truncated` -> `restrict_*`; the kept bond is the restricted leg.
     let Svd { u, s, .. } = source.svd_compact(engine, &[0], &[1]).unwrap();
@@ -358,7 +353,7 @@ fn truncspace_keeps_tensorkits_set_in_stored_order() {
     // (`Truncation::Space`); sorting it by the keep order recovers
     // TensorKit's index vector exactly.
     let values = [vec![2.0, -3.0, 0.5, -2.5], vec![1.0, -1.5]];
-    let target = GradedSpace::try_new(Arc::new(U1FusionRule), [(u1(0), 3), (u1(1), 1)]).unwrap();
+    let target = GradedSpace::new(U1FusionRule, [(u1(0), 3), (u1(1), 1)]).unwrap();
     let kept = positions!(
         U1FusionRule,
         [(u1(0), [2.0, -3.0, 0.5, -2.5]), (u1(1), [1.0, -1.5])],
@@ -384,7 +379,7 @@ fn every_spectrum_dtype_selects_the_same_tensorkit_positions() {
     // every magnitude (and so every tie) is exactly the f64 one.
     use num_complex::{Complex32, Complex64};
     let values = [vec![-1.0, 0.5, 3.0, -2.0], vec![2.0, -2.0]];
-    let leg = GradedSpace::try_new(Arc::new(U1FusionRule), [(u1(0), 4), (u1(1), 2)]).unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(u1(0), 4), (u1(1), 2)]).unwrap();
     let expected = [vec![2, 3], vec![0]];
     macro_rules! check {
         ($engine:ident, $convert:expr) => {{
@@ -399,7 +394,7 @@ fn every_spectrum_dtype_selects_the_same_tensorkit_positions() {
             let found = leg.find_truncated(&spectra, &Truncation::rank(3)).unwrap();
             let got: Vec<Vec<usize>> = [u1(0), u1(1)]
                 .iter()
-                .map(|sector| found.selection.positions(sector).unwrap())
+                .map(|sector| found.selection.positions(*sector).unwrap())
                 .collect();
             assert_eq!(got, expected);
         }};

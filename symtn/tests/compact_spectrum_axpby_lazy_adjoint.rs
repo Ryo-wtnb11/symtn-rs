@@ -5,13 +5,11 @@
 //! carries off-diagonal weight, so a wrong sector pairing in the spectrum
 //! scatter changes the result.
 
-use std::sync::Arc;
-
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{Complex64, GradedSpace, SectorSpectrum, TensorMap};
+use symtn::typed::{Complex64, GradedSpace, TensorMap};
 
 use crate::fixtures;
 
@@ -30,8 +28,8 @@ macro_rules! pin {
             let scalar = $scalar;
             let labels: Vec<_> = $labels;
             let degeneracy = |position: usize| 1 + position % 3;
-            let bond = GradedSpace::try_new(
-                Arc::new($rule),
+            let bond = GradedSpace::new(
+                $rule,
                 labels.iter().enumerate().map(|(p, &l)| (l, degeneracy(p))),
             )
             .unwrap();
@@ -45,11 +43,13 @@ macro_rules! pin {
             let spectrum: Vec<_> = sectors
                 .iter()
                 .enumerate()
-                .map(|(position, &sector)| SectorSpectrum {
-                    sector,
-                    values: (0..bond.degeneracies()[position])
-                        .map(|i| diag(position, i))
-                        .collect::<Vec<$D>>(),
+                .map(|(position, &sector)| {
+                    (
+                        sector,
+                        (0..bond.degeneracies()[position])
+                            .map(|i| diag(position, i))
+                            .collect::<Vec<$D>>(),
+                    )
                 })
                 .collect();
             let compact = TensorMap::<_, $D>::diagonal(engine, &runtime, &bond, spectrum).unwrap();

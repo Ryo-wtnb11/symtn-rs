@@ -6,7 +6,7 @@
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use crate::sector::{U1FusionRule, U1Irrep};
+    use crate::sector::{charge, U1FusionRule};
     use crate::su2::{su2_irrep, su2_rule};
     use crate::typed::{ContractSpec, GradedSpace, TensorMap};
     use std::sync::Arc;
@@ -60,20 +60,12 @@ mod tests {
         let cuda = &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0))
             .unwrap();
         let runtime = Runtime::new();
-        let v = GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            [
-                (U1Irrep::new(0).unwrap(), 1),
-                (U1Irrep::new(1).unwrap(), 2),
-                (U1Irrep::new(2).unwrap(), 1),
-            ],
+        let v = GradedSpace::new(
+            U1FusionRule,
+            [(charge(0), 1), (charge(1), 2), (charge(2), 1)],
         )
         .unwrap();
-        let w = GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-        )
-        .unwrap();
+        let w = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
         let a = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&v, &v], [&w], 55).unwrap();
         let b = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&w], [&v], 56).unwrap();
         let spec = ContractSpec {
@@ -211,30 +203,22 @@ mod tests {
                 }
             }};
         }
-        let u1_v = GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            [
-                (U1Irrep::new(-1).unwrap(), 8),
-                (U1Irrep::new(0).unwrap(), 8),
-                (U1Irrep::new(1).unwrap(), 8),
-            ],
+        let u1_v = GradedSpace::new(
+            U1FusionRule,
+            [(charge(-1), 8), (charge(0), 8), (charge(1), 8)],
         )
         .unwrap();
-        let u1_c = GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-        )
-        .unwrap();
+        let u1_c = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
         cases!(&u1_v, &u1_c, f64);
         cases!(&u1_v, &u1_c, crate::typed::Complex64);
         cases!(&u1_v, &u1_c, f32);
         cases!(&u1_v, &u1_c, crate::typed::Complex32);
-        let su2_v = GradedSpace::try_new(
-            Arc::new(su2_rule()),
+        let su2_v = GradedSpace::new(
+            su2_rule(),
             [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
         )
         .unwrap();
-        let su2_c = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 1)]).unwrap();
+        let su2_c = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1)]).unwrap();
         cases!(&su2_v, &su2_c, f64);
         cases!(&su2_v, &su2_c, crate::typed::Complex64);
         cases!(&su2_v, &su2_c, f32);
@@ -245,8 +229,8 @@ mod tests {
     fn su2_copy_c_orientations_are_unconjugated_scaled_single_tasks() {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
-        let v = GradedSpace::try_new(
-            Arc::new(su2_rule()),
+        let v = GradedSpace::new(
+            su2_rule(),
             [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
         )
         .unwrap();
@@ -299,8 +283,8 @@ mod tests {
     fn copy_c_core_and_transform_primitives_submit_member_expanded_batches() {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
-        let v = GradedSpace::try_new(
-            Arc::new(su2_rule()),
+        let v = GradedSpace::new(
+            su2_rule(),
             [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
         )
         .unwrap();

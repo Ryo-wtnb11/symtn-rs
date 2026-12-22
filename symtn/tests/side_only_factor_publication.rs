@@ -50,9 +50,9 @@ macro_rules! side_only_case {
     ($engine:ident, $rule:expr, $left:expr, $phys:expr, $right:expr, $scalar:ty, $value:expr) => {{
         let rt = Runtime::new();
         let provider = Arc::new($rule);
-        let left = GradedSpace::try_new(Arc::clone(&provider), $left).unwrap();
-        let phys = GradedSpace::try_new(Arc::clone(&provider), $phys).unwrap();
-        let right = GradedSpace::try_new(Arc::clone(&provider), $right).unwrap();
+        let left = GradedSpace::new(Arc::clone(&provider), $left).unwrap();
+        let phys = GradedSpace::new(Arc::clone(&provider), $phys).unwrap();
+        let right = GradedSpace::new(Arc::clone(&provider), $right).unwrap();
         let mut counter = 0usize;
         let value = $value;
         let t: TensorMap<_, $scalar> =
@@ -325,7 +325,7 @@ macro_rules! multiplicity_free_full_qr_lq_bonds {
         let provider = Arc::new(U1FusionRule);
         let q = |charge| U1Irrep::new(charge).unwrap();
         let space = |irreps: Vec<(U1Irrep, usize)>| {
-            GradedSpace::try_new(Arc::clone(&provider), irreps).unwrap()
+            GradedSpace::new(Arc::clone(&provider), irreps).unwrap()
         };
         let left = space(vec![(q(0), 2), (q(1), 2)]);
         let phys = space(vec![(q(0), 1), (q(1), 1)]);
@@ -369,7 +369,7 @@ mod checked_generic {
                 LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
             let space = |irreps: Vec<(LieIrrep, usize)>| {
-                GradedSpace::try_new(Arc::clone(&provider), irreps).unwrap()
+                GradedSpace::new(Arc::clone(&provider), irreps).unwrap()
             };
             let a = space(vec![(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)]);
             let b = space(vec![
@@ -544,7 +544,7 @@ mod checked_generic {
                 LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
             let space = |irreps: Vec<(LieIrrep, usize)>| {
-                GradedSpace::try_new(Arc::clone(&provider), irreps).unwrap()
+                GradedSpace::new(Arc::clone(&provider), irreps).unwrap()
             };
             let a = space(vec![
                 (su_irrep(&[1, 1]), 2),

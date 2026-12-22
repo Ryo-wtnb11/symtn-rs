@@ -7,7 +7,7 @@ use std::sync::Arc;
 use symtn::typed::ContractSpec;
 use symtn::typed::Engine;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap};
 use symtn_network::{
@@ -31,9 +31,9 @@ fn allocations<T>(run: impl FnOnce() -> T) -> (u64, T) {
 fn u1_operands(engine: &mut dyn Engine, runtime: &Runtime) -> [TensorMap<U1FusionRule, f64>; 3] {
     let provider = Arc::new(U1FusionRule);
     let space = |shift: i32| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&provider),
-            (0..8).map(|charge| (U1Irrep::new(charge - 4 + shift).unwrap(), 2)),
+            (0..8).map(|q| (charge(i64::from(q - 4 + shift)), 2)),
         )
         .unwrap()
     };
@@ -136,8 +136,7 @@ fn planned_and_sliced_executions_reject_non_symmetric_braiding_first() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(RealBraidingProbe::<true>), [(ProbeSector, 2)]).unwrap();
+    let leg = GradedSpace::new(RealBraidingProbe::<true>, [(ProbeSector, 2)]).unwrap();
     let lhs =
         TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg], [&leg], 1_371_200).unwrap();
     let rhs =

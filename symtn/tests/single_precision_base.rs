@@ -13,9 +13,9 @@
 use crate::single_precision_oracle;
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule, U1Irrep};
 use symtn::typed::{ContractSpec, Direction, Side};
-use symtn::typed::{LegSelection, SectorSpectrum, TensorMap};
+use symtn::typed::{LegSelection, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -273,7 +273,7 @@ let a_adjoint = &a.adjoint(engine).unwrap();
                 let terms = wa.dense_data().unwrap().len();
 
                 let selection =
-                    LegSelection::try_new(&leg, [(U1Irrep::new(0).unwrap(), 0..2), (U1Irrep::new(1).unwrap(), 0..1)])
+                    LegSelection::new(&leg, [(charge(0), 0..2), (charge(1), 0..1)])
                         .unwrap();
                 let restricted = a.restrict_leg(engine, &[(1, &selection)]).unwrap();
                 let wide_restricted = wa.restrict_leg(engine, &[(1, &selection)]).unwrap();
@@ -362,15 +362,17 @@ let a_adjoint = &a.adjoint(engine).unwrap();
 }
 
 /// The compact diagonal fixture on [`u1_leg`], at either precision.
-fn diagonal_spectra<D: Parts>(mut state: u64) -> [SectorSpectrum<U1Irrep, D>; 3] {
+fn diagonal_spectra<D: Parts>(mut state: u64) -> [(U1Irrep, Vec<D>); 3] {
     [
         (U1Irrep::new(-1).unwrap(), 2),
         (U1Irrep::new(0).unwrap(), 3),
         (U1Irrep::new(1).unwrap(), 2),
     ]
-    .map(|(sector, degeneracy)| SectorSpectrum {
-        sector,
-        values: (0..degeneracy).map(|_| draw_parts(&mut state)).collect(),
+    .map(|(sector, degeneracy)| {
+        (
+            sector,
+            (0..degeneracy).map(|_| draw_parts(&mut state)).collect(),
+        )
     })
 }
 
@@ -405,8 +407,8 @@ mod checked_generic {
                             .unwrap(),
                     );
                     let adjoint = su_irrep(&[2i64, 2]);
-                    let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 2)])
-                        .unwrap();
+                    let leg =
+                        GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
                     let (a, wa) = twin!(
                         engine,
                         &runtime,

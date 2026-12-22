@@ -5,7 +5,7 @@ use std::sync::Arc;
 use symtn::sector::LieIrrep;
 use symtn::typed::Engine;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap};
 
@@ -31,11 +31,11 @@ fn tensor(
     let engine = &mut symtn_dense::CpuEngine::serial();
     assert_eq!(rank % 2, 0);
     let provider = Arc::new(U1FusionRule);
-    let space = GradedSpace::try_new(
+    let space = GradedSpace::new(
         provider,
         sectors
             .into_iter()
-            .map(|(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+            .map(|(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap();
     TensorMap::rand_with_seed(
@@ -142,16 +142,8 @@ fn rectangular_multisector_adjoint_svd_keeps_total_and_peak_below_materializatio
     // and never hide a receiver-sized logical-adjoint allocation around it.
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let left = GradedSpace::try_new(
-        Arc::clone(&provider),
-        (-2..=2).map(|charge| (U1Irrep::new(charge).unwrap(), 24)),
-    )
-    .unwrap();
-    let right = GradedSpace::try_new(
-        provider,
-        (-2..=2).map(|charge| (U1Irrep::new(charge).unwrap(), 16)),
-    )
-    .unwrap();
+    let left = GradedSpace::new(Arc::clone(&provider), (-2..=2).map(|q| (charge(q), 24))).unwrap();
+    let right = GradedSpace::new(provider, (-2..=2).map(|q| (charge(q), 16))).unwrap();
     let parent: TensorMap<_, num_complex::Complex64> =
         TensorMap::rand_with_seed(engine, &runtime, [&left], [&right], 693_698).unwrap();
     black_box(parent.svd_compact(engine, &[0], &[1]).unwrap());
@@ -197,11 +189,7 @@ fn lazy_scale_and_add_allocate_only_one_input_sized_payload() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let space = GradedSpace::try_new(
-        provider,
-        (-4..=4).map(|charge| (U1Irrep::new(charge).unwrap(), 8)),
-    )
-    .unwrap();
+    let space = GradedSpace::new(provider, (-4..=4).map(|q| (charge(q), 8))).unwrap();
     let parent: TensorMap<_, num_complex::Complex64> =
         TensorMap::rand_with_seed(engine, &runtime, [&space, &space], [&space], 666_401).unwrap();
     let other_parent =
@@ -409,11 +397,11 @@ fn measure_eager_lazy_core_compose(
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let make_space = |sectors: &[(i32, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&provider),
             sectors
                 .iter()
-                .map(|&(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+                .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
         )
         .unwrap()
     };
@@ -501,7 +489,7 @@ fn warm_checked_generic_adjoint_does_not_scale_with_fusion_trees() {
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let space = |sectors: &[(LieIrrep, usize)]| {
-        GradedSpace::try_new(Arc::clone(&provider), sectors.iter().cloned()).unwrap()
+        GradedSpace::new(Arc::clone(&provider), sectors.iter().cloned()).unwrap()
     };
     let small = space(&[
         (su_irrep(&[0, 0]), 2),

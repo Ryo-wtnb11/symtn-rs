@@ -39,6 +39,7 @@
 use crate::legs::u1_leg;
 use crate::report;
 use report::Report;
+use symtn::sector::charge;
 
 use std::sync::Arc;
 use symtn::typed::HermitianTol;
@@ -46,7 +47,7 @@ use symtn::typed::HermitianTol;
 use num_complex::{Complex32, Complex64};
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::CudaScalar;
 use symtn::typed::{
     CudaFactorizationPayload, CudaStorage, Eigh, Error, GradedSpace, Qr, Runtime, Svd, TensorMap,
@@ -727,8 +728,7 @@ fn device_qr_fixes_a_hand_computed_complex_phase() {
         cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
     ) {
-        let leg =
-            GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+        let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
         let a = [[(0.0, -2.0), (1.0, 1.0)], [(0.0, 0.0), (0.0, 3.0)]];
         let q_expected = [[(0.0, -1.0), (0.0, 0.0)], [(0.0, 0.0), (0.0, 1.0)]];
         let r_expected = [[(2.0, 0.0), (-1.0, 1.0)], [(0.0, 0.0), (3.0, 0.0)]];
@@ -1090,14 +1090,7 @@ fn device_factorizations_handle_blocks_at_unaligned_offsets_at_every_payload() {
     let u1 = Arc::new(U1FusionRule);
 
     for (d0, d1) in [(3usize, 2usize), (5, 2), (3, 3), (4, 2), (2, 2)] {
-        let leg = GradedSpace::try_new(
-            Arc::clone(&u1),
-            [
-                (U1Irrep::new(0).unwrap(), d0),
-                (U1Irrep::new(1).unwrap(), d1),
-            ],
-        )
-        .unwrap();
+        let leg = GradedSpace::new(Arc::clone(&u1), [(charge(0), d0), (charge(1), d1)]).unwrap();
         assert_device_svd_matches_host::<_, f32>(engine, cuda, &runtime, &leg, &leg);
         assert_device_svd_matches_host::<_, Complex32>(engine, cuda, &runtime, &leg, &leg);
         assert_device_svd_matches_host::<_, f64>(engine, cuda, &runtime, &leg, &leg);
@@ -1723,11 +1716,11 @@ fn device_factor_plan_publishes_the_host_spaces_at_every_payload() {
     let runtime = host_runtime();
     let u1 = Arc::new(U1FusionRule);
     let leg = |sectors: &[(i32, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&u1),
             sectors
                 .iter()
-                .map(|&(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+                .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
         )
         .unwrap()
     };

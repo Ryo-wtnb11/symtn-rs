@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use symtn::typed::Engine;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::Truncation;
 use symtn::typed::{GradedSpace, Runtime, Svd, TensorMap};
 
@@ -19,9 +19,9 @@ fn space<const N: usize>(
     rule: &Arc<U1FusionRule>,
     sectors: [(i32, usize); N],
 ) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(rule),
-        sectors.map(|(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+        sectors.map(|(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap()
 }

@@ -4,8 +4,9 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::cache::StructureCacheKind;
+use symtn::sector::charge;
 use symtn::sector::ZNIrrep;
-use symtn::sector::{U1FusionRule, U1Irrep, ZNFusionRule};
+use symtn::sector::{U1FusionRule, ZNFusionRule};
 use symtn::typed::Engine;
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
@@ -75,15 +76,11 @@ fn warm_multiplicity_free_permute_reuses_the_memoized_destination() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(
-        std::sync::Arc::new(U1FusionRule),
-        (-1..=1).map(|q| (U1Irrep::new(q).unwrap(), 2)),
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, (-1..=1).map(|q| (charge(q), 2))).unwrap();
     assert_memoized!(engine, "U1", &runtime, u1);
     let z3 = ZNFusionRule::new(3).unwrap();
-    let z3_leg = GradedSpace::try_new(
-        std::sync::Arc::new(z3.clone()),
+    let z3_leg = GradedSpace::new(
+        z3.clone(),
         (0..3).map(|q| {
             (
                 ZNIrrep::new(q, z3.category().modulus()).unwrap(),
@@ -93,10 +90,6 @@ fn warm_multiplicity_free_permute_reuses_the_memoized_destination() {
     )
     .unwrap();
     assert_memoized!(engine, "Z3", &runtime, z3_leg);
-    let su2 = GradedSpace::try_new(
-        std::sync::Arc::new(su2_rule()),
-        (0..3).map(|twice| (su2_irrep(twice), 2)),
-    )
-    .unwrap();
+    let su2 = GradedSpace::new(su2_rule(), (0..3).map(|twice| (su2_irrep(twice), 2))).unwrap();
     assert_memoized!(engine, "SU2", &runtime, su2);
 }

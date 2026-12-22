@@ -26,10 +26,10 @@
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::hint::black_box;
-use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Engine;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
@@ -176,8 +176,8 @@ macro_rules! assert_borrowed {
 
 fn su2_spaces(scale: usize) -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
     let space = |degs: [usize; 3]| {
-        GradedSpace::try_new(
-            Arc::new(su2_rule()),
+        GradedSpace::new(
+            su2_rule(),
             [0, 1, 2]
                 .into_iter()
                 .zip(degs)
@@ -190,12 +190,12 @@ fn su2_spaces(scale: usize) -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
 
 fn u1_spaces(scale: usize) -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
     let space = |degs: [usize; 3]| {
-        GradedSpace::try_new(
-            Arc::new(U1FusionRule),
+        GradedSpace::new(
+            U1FusionRule,
             [-1, 0, 1]
                 .into_iter()
                 .zip(degs)
-                .map(|(charge, deg)| (U1Irrep::new(charge).unwrap(), deg * scale)),
+                .map(|(q, deg)| (charge(q), deg * scale)),
         )
         .unwrap()
     };
@@ -210,13 +210,11 @@ fn checked_su2_spaces(
     GradedSpace<symtn::sector::LieGroupFusionRule>,
 ) {
     let space = |degs: [usize; 3]| {
-        GradedSpace::try_new(
-            Arc::new(
-                symtn::sector::LieGroupFusionRule::generic(
-                    fusion_symbols::lie::GroupId::su(2).unwrap(),
-                )
-                .unwrap(),
-            ),
+        GradedSpace::new(
+            symtn::sector::LieGroupFusionRule::generic(
+                fusion_symbols::lie::GroupId::su(2).unwrap(),
+            )
+            .unwrap(),
             [0i64, 1, 2]
                 .into_iter()
                 .zip(degs)

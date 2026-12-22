@@ -155,7 +155,7 @@ fn permute_composition_law() {
     let mut state = 0x5EED_0001u64;
     macro_rules! case {
         ($engine:ident, $name:expr, $provider:expr, $pairs:expr, $fermionic:expr) => {{
-            let v = GradedSpace::try_new($provider, $pairs).unwrap();
+            let v = GradedSpace::new($provider, $pairs).unwrap();
             for (ncod, ndom, seed) in [(2usize, 2usize, 11u64), (1, 4, 12)] {
                 let rank = ncod + ndom;
                 let cod: Vec<_> = std::iter::repeat(&v).take(ncod).collect();
@@ -206,7 +206,7 @@ fn braid_inverse_roundtrip() {
     let mut state = 0x5EED_0002u64;
     macro_rules! case {
         ($engine:ident, $name:expr, $provider:expr, $pairs:expr, $fermionic:expr) => {{
-            let v = GradedSpace::try_new($provider, $pairs).unwrap();
+            let v = GradedSpace::new($provider, $pairs).unwrap();
             let t: TensorMap<_, f64> =
                 TensorMap::rand_with_seed($engine, &rt, [&v, &v], [&v, &v], 21).unwrap();
             for _ in 0..3 {
@@ -252,7 +252,7 @@ fn bosonic_braid_equals_permute() {
     macro_rules! case {
         ($engine:ident, $name:expr, $provider:expr, $pairs:expr, $fermionic:expr) => {{
             if !$fermionic {
-                let v = GradedSpace::try_new($provider, $pairs).unwrap();
+                let v = GradedSpace::new($provider, $pairs).unwrap();
                 let t: TensorMap<_, f64> =
                     TensorMap::rand_with_seed($engine, &rt, [&v, &v], [&v, &v], 31).unwrap();
                 for _ in 0..3 {
@@ -288,7 +288,7 @@ fn yang_baxter_adjacent_swaps() {
     let rt = Runtime::new();
     macro_rules! case {
         ($engine:ident, $name:expr, $provider:expr, $pairs:expr, $fermionic:expr) => {{
-            let v = GradedSpace::try_new($provider, $pairs).unwrap();
+            let v = GradedSpace::new($provider, $pairs).unwrap();
             let t: TensorMap<_, f64> =
                 TensorMap::rand_with_seed($engine, &rt, [&v, &v, &v], [&v], 41).unwrap();
             let swap = |engine: &mut dyn Engine, t: &TensorMap<_, f64>, i: usize| {
@@ -329,7 +329,7 @@ fn adjoint_involution_and_antihomomorphism() {
     let rt = Runtime::new();
     macro_rules! case {
         ($engine:ident, $name:expr, $provider:expr, $pairs:expr, $fermionic:expr) => {{
-            let v = GradedSpace::try_new($provider, $pairs).unwrap();
+            let v = GradedSpace::new($provider, $pairs).unwrap();
             let a: TensorMap<_, f64> =
                 TensorMap::rand_with_seed($engine, &rt, [&v, &v], [&v, &v], 51).unwrap();
             let b: TensorMap<_, f64> =
@@ -371,7 +371,7 @@ fn trace_cyclicity() {
     let rt = Runtime::new();
     macro_rules! case {
         ($engine:ident, $name:expr, $provider:expr, $pairs:expr, $fermionic:expr) => {{
-            let v = GradedSpace::try_new($provider, $pairs).unwrap();
+            let v = GradedSpace::new($provider, $pairs).unwrap();
             for (ncod, seed) in [(1usize, 61u64), (2, 62)] {
                 let cod: Vec<_> = std::iter::repeat(&v).take(ncod).collect();
                 let a: TensorMap<_, f64> =
@@ -401,7 +401,7 @@ fn bosonic_trace_matches_partial_trace_engine() {
     macro_rules! case {
         ($engine:ident, $name:expr, $provider:expr, $pairs:expr, $fermionic:expr) => {{
             if !$fermionic {
-                let v = GradedSpace::try_new($provider, $pairs).unwrap();
+                let v = GradedSpace::new($provider, $pairs).unwrap();
                 for (ncod, seed) in [(1usize, 71u64), (2, 72)] {
                     let cod: Vec<_> = std::iter::repeat(&v).take(ncod).collect();
                     let pairs: Vec<(usize, usize)> = (0..ncod).map(|i| (i, ncod + i)).collect();
@@ -443,7 +443,7 @@ fn ordinary_trace_of_identity_is_positive_dimension() {
     let rt = Runtime::new();
     macro_rules! case {
         ($engine:ident, $name:expr, $provider:expr, $pairs:expr, $fermionic:expr) => {{
-            let v = GradedSpace::try_new($provider, $pairs).unwrap();
+            let v = GradedSpace::new($provider, $pairs).unwrap();
             let expected = v.dim().unwrap();
             let real: TensorMap<_, f64> = TensorMap::isomorphism($engine, &rt, [&v], [&v]).unwrap();
             numerics::assert_close("real trace", real.tr($engine).unwrap(), expected, TERMS);
@@ -467,7 +467,7 @@ fn twist_squares_to_identity_and_naturality() {
     let mut state = 0x5EED_0004u64;
     macro_rules! case {
         ($engine:ident, $name:expr, $provider:expr, $pairs:expr, $fermionic:expr) => {{
-            let v = GradedSpace::try_new($provider, $pairs).unwrap();
+            let v = GradedSpace::new($provider, $pairs).unwrap();
             let t: TensorMap<_, f64> =
                 TensorMap::rand_with_seed($engine, &rt, [&v, &v], [&v, &v], 71).unwrap();
             for leg in 0..4usize {
@@ -535,7 +535,7 @@ fn isometry_and_isomorphism_are_isometric() {
     let rt = Runtime::new();
     macro_rules! case {
         ($engine:ident, $name:expr, $provider:expr, $pairs:expr, $fermionic:expr) => {{
-            let v = GradedSpace::try_new($provider, $pairs).unwrap();
+            let v = GradedSpace::new($provider, $pairs).unwrap();
             let id: TensorMap<_, f64> = TensorMap::isomorphism($engine, &rt, [&v], [&v]).unwrap();
             numerics::assert_slices_close(
                 "identity isometry",
@@ -575,7 +575,7 @@ fn norm_trace_and_singular_values_measure_the_same_weighted_square() {
     macro_rules! case {
         ($engine:ident, $name:expr, $provider:expr, $pairs:expr, $fermionic:expr) => {{
             let provider = $provider;
-            let v = GradedSpace::try_new(Arc::clone(&provider), $pairs).unwrap();
+            let v = GradedSpace::new(Arc::clone(&provider), $pairs).unwrap();
             let a: TensorMap<_, f64> =
                 TensorMap::rand_with_seed($engine, &rt, [&v, &v], [&v, &v], 81).unwrap();
             let b: TensorMap<_, f64> =
@@ -596,7 +596,7 @@ fn norm_trace_and_singular_values_measure_the_same_weighted_square() {
                 .iter()
                 .map(|spectrum| {
                     let dim =
-                        GradedSpace::try_new(Arc::clone(&provider), [(spectrum.sector.clone(), 1)])
+                        GradedSpace::new(Arc::clone(&provider), [(spectrum.sector.clone(), 1)])
                             .unwrap()
                             .dim()
                             .unwrap();
@@ -623,7 +623,7 @@ fn contraction_order_independence() {
     let rt = Runtime::new();
     macro_rules! case {
         ($engine:ident, $name:expr, $provider:expr, $pairs:expr, $fermionic:expr) => {{
-            let v = GradedSpace::try_new($provider, $pairs).unwrap();
+            let v = GradedSpace::new($provider, $pairs).unwrap();
             // Closed ring of four matrices: full tensor trace of x1 x2 x3 x4.
             let x1: TensorMap<_, f64> =
                 TensorMap::rand_with_seed($engine, &rt, [&v], [&v], 81).unwrap();
@@ -732,7 +732,7 @@ fn su2_nonuniform_degeneracy_crossed_contract() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rt = Runtime::new();
     let rule = Arc::new(su2_rule());
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         rule,
         [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
     )
@@ -787,7 +787,7 @@ fn fz2_decreasing_degeneracy_boundary_crossing_contract() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rt = Runtime::new();
     let rule = Arc::new(FermionParityFusionRule);
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         rule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
@@ -844,7 +844,7 @@ fn triple_product_nonuniform_degeneracy_crossed_contract() {
             su2_irrep(spin),
         )
     };
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         rule,
         [
             (label(FermionParityIrrep::EVEN, 0, 0), 2),
@@ -914,7 +914,7 @@ fn svd_qr_reconstruction_random_spaces() {
                     sectors.push(($other, 1 + rand_below(state, 2)));
                 }
             )*
-            GradedSpace::try_new(Arc::clone(&provider), sectors).unwrap()
+            GradedSpace::new(Arc::clone(&provider), sectors).unwrap()
         };
         for draw in 0..3u64 {
             let va = build(&mut state);
@@ -1057,7 +1057,7 @@ fn weighted_rank_truncation_matches_tensorkit() {
     macro_rules! case {
         ($engine:ident, $provider:expr, $pairs:expr, $label_of:expr, $expected:expr, $error:expr) => {{
             let runtime = Runtime::new();
-            let space = GradedSpace::try_new($provider, $pairs).unwrap();
+            let space = GradedSpace::new($provider, $pairs).unwrap();
             let label_of = $label_of;
             let mut build = |c0| {
                 TensorMap::from_subblock_fn(

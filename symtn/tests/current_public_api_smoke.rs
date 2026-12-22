@@ -1,6 +1,7 @@
 //! Independent Phase A smoke program for the canonical typed public API.
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
+use symtn::sector::charge;
 use symtn::sector::TypedSectorAdmission;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
@@ -44,14 +45,7 @@ fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
 
-    let u1 = GradedSpace::try_new(
-        std::sync::Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 2),
-        ],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
     let u1_tensor = TensorMap::<U1FusionRule, f64>::zeros(engine, &runtime, [&u1], [&u1]).unwrap();
     inspect_with_the_existing_root_bound(&u1_tensor);
     let generic_u1: TensorMap<U1FusionRule, f64> =
@@ -63,18 +57,12 @@ fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
     assert!(coupled.contains(&U1Irrep::new(-1).unwrap()));
     assert!(coupled.contains(&U1Irrep::new(0).unwrap()));
 
-    let su2 = GradedSpace::try_new(
-        std::sync::Arc::new(su2_rule()),
-        [(su2_irrep(0), 1), (su2_irrep(1), 2)],
-    )
-    .unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
     let su2_tensor = TensorMap::<Su2Rule, f64>::zeros(engine, &runtime, [&su2], [&su2]).unwrap();
     assert!(su2_tensor.subblock_count() >= 2);
 
-    let product = GradedSpace::try_new(
-        std::sync::Arc::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        ),
+    let product = GradedSpace::new(
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -96,11 +84,7 @@ fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
 fn u1_index_contraction_trace_and_decomposition_paths_are_executable() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let space = GradedSpace::try_new(
-        std::sync::Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2)],
-    )
-    .unwrap();
+    let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let tensor = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
         engine,
         &runtime,

@@ -16,19 +16,18 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::{Hash, Hasher};
+#[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
 
 use num_complex::Complex64;
 use symtn::expert::HostReadableStorage;
 use symtn::sector::TypedSectorAdmission;
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
+    charge, FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector,
+    U1FusionRule, U1Irrep,
 };
 use symtn::typed::{BlockFusionTrees, CoupledBlock, CoupledBlockPayload};
-use symtn::typed::{
-    GradedSpace, MultiplicityIndex, Runtime, SectorSpectrum, TensorMap, TensorScalar,
-};
+use symtn::typed::{GradedSpace, MultiplicityIndex, Runtime, TensorMap, TensorScalar};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -178,7 +177,7 @@ where
     let dims = |legs: &[GradedSpace<R>], sectors: &[R::Sector]| -> Vec<usize> {
         legs.iter()
             .zip(sectors)
-            .map(|(leg, sector)| leg.degeneracy(sector).unwrap())
+            .map(|(leg, sector)| leg.degeneracy(sector.clone()).unwrap())
             .collect()
     };
     struct Sector<S> {
@@ -341,7 +340,7 @@ where
         assert_eq!(got.cols, want.cols, "{what}: cols of {sector:?}");
         assert_eq!(got.data, want.data, "{what}: entries of {sector:?}");
         assert_eq!(
-            read(&t.block(sector).unwrap()).data,
+            read(&t.block(sector.clone()).unwrap()).data,
             want.data,
             "{what}: block({sector:?})"
         );
@@ -433,7 +432,7 @@ where
             parent,
             "{what}: the view borrows the parent payload"
         );
-        let want = read(&t.block(&sector).unwrap()).adjoint();
+        let want = read(&t.block(sector.clone()).unwrap()).adjoint();
         assert_eq!(
             read(&block).data,
             want.data,
@@ -459,7 +458,10 @@ where
     for (sector, block) in ab.blocks().unwrap() {
         // A factor without a stored block gives TensorKit's empty `d₁ × 0` or
         // `0 × d₂` view, so the plain product is the zero block there.
-        let (a_c, b_c) = (a.block(&sector).unwrap(), b.block(&sector).unwrap());
+        let (a_c, b_c) = (
+            a.block(sector.clone()).unwrap(),
+            b.block(sector.clone()).unwrap(),
+        );
         empty_factor |= a_c.cols() == 0 || b_c.rows() == 0;
         let want = read(&a_c).mul(&read(&b_c));
         count += 1;
@@ -514,8 +516,8 @@ fn fz2u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
         };
         ProductSector::new(parity, U1Irrep::new(q).unwrap())
     };
-    let v = GradedSpace::try_new(
-        Arc::new(Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap()),
+    let v = GradedSpace::new(
+        Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [(-1, 2), (0, 1), (1, 2), (2, 1)].map(|(q, n)| (sector(q), n)),
     )
     .unwrap();
@@ -593,17 +595,19 @@ fn compact_diagonal_block_is_its_stored_spectrum() {
         engine,
         &rt,
         &v,
-        spectra.iter().map(|(q, values)| SectorSpectrum {
-            sector: U1Irrep::new(*q).unwrap(),
-            values: values
-                .iter()
-                .map(|&x| Complex64::new(x, -x / 2.0))
-                .collect(),
+        spectra.iter().map(|(q, values)| {
+            (
+                charge(*q),
+                values
+                    .iter()
+                    .map(|&x| Complex64::new(x, -x / 2.0))
+                    .collect(),
+            )
         }),
     )
     .unwrap();
     for (q, values) in &spectra {
-        let block = d.block(&U1Irrep::new(*q).unwrap()).unwrap();
+        let block = d.block(charge(*q)).unwrap();
         let CoupledBlockPayload::Diagonal(stored) = block.payload() else {
             panic!("a compact diagonal block must borrow its spectrum");
         };
@@ -634,7 +638,7 @@ fn absent_coupled_sector_is_tensorkits_empty_view() {
     // `-2` fuses in the codomain `v ⊗ w'` (3·2 = 6 states) but not in the
     // domain `v`; `7` fuses nowhere.
     for (sector, rows, cols) in [(-2, 6, 0), (7, 0, 0)] {
-        let block = t.block(&U1Irrep::new(sector).unwrap()).unwrap();
+        let block = t.block(charge(sector)).unwrap();
         assert_eq!((block.rows(), block.cols()), (rows, cols), "{sector}");
         assert!(block.get(0, 0).is_none());
         assert!(block.row_trees().unwrap().is_empty());
@@ -642,7 +646,7 @@ fn absent_coupled_sector_is_tensorkits_empty_view() {
             block.payload(),
             CoupledBlockPayload::Dense { adjoint: false, .. }
         ));
-        let swapped = lazy.block(&U1Irrep::new(sector).unwrap()).unwrap();
+        let swapped = lazy.block(charge(sector)).unwrap();
         assert_eq!((swapped.rows(), swapped.cols()), (cols, rows), "{sector}'");
         assert!(swapped.get(0, 0).is_none());
         assert!(matches!(
@@ -659,13 +663,10 @@ fn absent_coupled_sector_is_tensorkits_empty_view() {
         engine,
         &rt,
         &v,
-        [(-1, 2), (0, 1), (1, 3)].map(|(q, n)| SectorSpectrum {
-            sector: U1Irrep::new(q).unwrap(),
-            values: vec![1.0; n],
-        }),
+        [(-1, 2), (0, 1), (1, 3)].map(|(q, n)| (charge(q), vec![1.0; n])),
     )
     .unwrap();
-    let block = d.block(&U1Irrep::new(5).unwrap()).unwrap();
+    let block = d.block(charge(5)).unwrap();
     assert_eq!((block.rows(), block.cols()), (0, 0));
     assert!(matches!(block.payload(), CoupledBlockPayload::Diagonal(values) if values.is_empty()));
 }
@@ -681,12 +682,12 @@ mod su3 {
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
-        let octet = GradedSpace::try_new(
+        let octet = GradedSpace::new(
             Arc::clone(&provider),
             [(su_irrep(&[1i64, 1]), 2), (su_irrep(&[0, 0]), 1)],
         )
         .unwrap();
-        let chiral = GradedSpace::try_new(
+        let chiral = GradedSpace::new(
             provider,
             [(su_irrep(&[1i64, 0]), 2), (su_irrep(&[0, 1]), 1)],
         )
@@ -734,14 +735,8 @@ mod su3 {
             &rt,
             &octet,
             [
-                SectorSpectrum {
-                    sector: su_irrep(&[1i64, 1]),
-                    values: values(2),
-                },
-                SectorSpectrum {
-                    sector: su_irrep(&[0, 0]),
-                    values: values(1),
-                },
+                (su_irrep(&[1i64, 1]), values(2)),
+                (su_irrep(&[0, 0]), values(1)),
             ],
         )
         .unwrap();
@@ -814,7 +809,7 @@ mod cuda {
             let CoupledBlockPayload::Dense {
                 storage: downloaded,
                 ..
-            } = back.block(sector).unwrap().payload()
+            } = back.block(sector.clone()).unwrap().payload()
             else {
                 panic!("{what}: dense download expected");
             };

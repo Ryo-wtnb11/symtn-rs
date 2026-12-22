@@ -77,19 +77,16 @@ fn main() {
             for (sectors, k, dual) in [(1, 8, false), (4, 64, true)] {
                 for storage in ["diagonal", "dense", "near_cutoff"] {
                     let setup = Instant::now();
-                    let mut leg = GradedSpace::try_new(Arc::new($rule),
+                    let mut leg = GradedSpace::new($rule,
                         (0..sectors).map(|c| (($sector)(c, false), k))).unwrap();
                     if dual { leg = leg.try_dual().unwrap(); }
                     let mut input: TensorMap<_, $dtype> = TensorMap::diagonal(&runtime, &leg,
-                        (0..sectors).map(|c| SectorSpectrum {
-                            sector: ($sector)(c, dual),
-                            values: (0..k).map(|i| {
+                        (0..sectors).map(|c| (($sector)(c, dual), (0..k).map(|i| {
                                 let value = if storage == "near_cutoff" && i == 0 {
                                     2.0 * $eps * k as f64 * k as f64
                                 } else if i % 3 == 0 { 0.0 } else { (i + 1) as f64 };
                                 ($make)(value)
-                            }).collect(),
-                        })).unwrap();
+                            }).collect()))).unwrap();
                     if storage == "dense" { input = input.materialize().unwrap(); }
                     let setup_ns = setup.elapsed().as_nanos();
                     for operation in ["left_null", "right_null"] {

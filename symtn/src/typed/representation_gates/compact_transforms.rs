@@ -1,4 +1,5 @@
 use super::*;
+use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
@@ -87,23 +88,15 @@ fn mixed_compact_add_does_not_materialize_the_lazy_operand() {
     let densified = probe::record();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let bond = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let bond = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let dense = TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |_, indices| {
         (indices[0] + 2 * indices[1]) as f64
     })
     .unwrap();
     let lazy = dense.adjoint(engine).unwrap();
     let eager = eager_adjoint_oracle(&dense);
-    let diagonal = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &bond,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![2.0, 3.0],
-        }],
-    )
-    .unwrap();
+    let diagonal =
+        TensorMap::diagonal(engine, &runtime, &bond, [(charge(0), vec![2.0, 3.0])]).unwrap();
     let actual = diagonal.axpby(engine, 0.5, &lazy, -2.0).unwrap();
     let expected = diagonal.axpby(engine, 0.5, &eager, -2.0).unwrap();
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
@@ -170,7 +163,7 @@ fn mixed_compact_dense_inner_does_not_materialize_the_diagonal() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let bond = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let bond = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let dense =
         TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |_, indices| {
             match (indices[0], indices[1]) {
@@ -185,10 +178,10 @@ fn mixed_compact_dense_inner_does_not_materialize_the_diagonal() {
         engine,
         &runtime,
         &bond,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![Complex64::new(2.0, 3.0), Complex64::new(-1.0, 0.5)],
-        }],
+        [(
+            charge(0),
+            vec![Complex64::new(2.0, 3.0), Complex64::new(-1.0, 0.5)],
+        )],
     )
     .unwrap();
 
@@ -226,24 +219,14 @@ fn mixed_compact_dense_inner_weights_sectors_and_skips_structural_zeros() {
     let runtime = Runtime::new();
     let spin0 = su2_irrep(0);
     let spin_half = su2_irrep(1);
-    let bond = GradedSpace::try_new(
-        Arc::new(su2_rule()),
-        [(spin0.clone(), 2), (spin_half.clone(), 1)],
-    )
-    .unwrap();
+    let bond = GradedSpace::new(su2_rule(), [(spin0.clone(), 2), (spin_half.clone(), 1)]).unwrap();
     let diagonal = TensorMap::diagonal(
         engine,
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: spin0.clone(),
-                values: vec![1.0, 2.0],
-            },
-            SectorSpectrum {
-                sector: spin_half.clone(),
-                values: vec![3.0],
-            },
+            (spin0.clone(), vec![1.0, 2.0]),
+            (spin_half.clone(), vec![3.0]),
         ],
     )
     .unwrap();
@@ -312,14 +295,9 @@ fn mixed_compact_dense_inner_weights_sectors_and_skips_structural_zeros() {
 fn mixed_compact_dense_inner_accepts_an_empty_bond() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let bond = GradedSpace::try_new(Arc::new(U1FusionRule), []).unwrap();
-    let diagonal: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &bond,
-        Vec::<SectorSpectrum<_, f64>>::new(),
-    )
-    .unwrap();
+    let bond = GradedSpace::new(U1FusionRule, Vec::<(U1Irrep, usize)>::new()).unwrap();
+    let diagonal: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &runtime, &bond, Vec::<(U1Irrep, Vec<f64>)>::new()).unwrap();
     let dense: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |_, _| unreachable!())
             .unwrap();
@@ -334,13 +312,9 @@ fn mixed_compact_dense_inner_accepts_an_empty_bond() {
 fn mixed_compact_lazy_inner_maps_non_self_dual_parent_blocks() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let bond = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 2),
-            (U1Irrep::new(2).unwrap(), 1),
-        ],
+    let bond = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 1), (charge(0), 2), (charge(2), 1)],
     )
     .unwrap();
     let diagonal = TensorMap::diagonal(
@@ -348,18 +322,9 @@ fn mixed_compact_lazy_inner_maps_non_self_dual_parent_blocks() {
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: U1Irrep::new(2).unwrap(),
-                values: vec![6.0],
-            },
-            SectorSpectrum {
-                sector: U1Irrep::new(-1).unwrap(),
-                values: vec![5.0],
-            },
-            SectorSpectrum {
-                sector: U1Irrep::new(0).unwrap(),
-                values: vec![3.0, 4.0],
-            },
+            (charge(2), vec![6.0]),
+            (charge(-1), vec![5.0]),
+            (charge(0), vec![3.0, 4.0]),
         ],
     )
     .unwrap();
@@ -401,13 +366,9 @@ fn exact_identity_transforms_share_unique_and_simple_bodies() {
     let runtime = Runtime::new();
 
     let u1_provider = Arc::new(U1FusionRule);
-    let u1_leg = GradedSpace::try_new(
+    let u1_leg = GradedSpace::new(
         Arc::clone(&u1_provider),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 1),
-        ],
+        [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
     )
     .unwrap();
     let u1_f64: TensorMap<U1FusionRule, f64> = TensorMap::from_subblock_fn(
@@ -421,7 +382,7 @@ fn exact_identity_transforms_share_unique_and_simple_bodies() {
     let u1_c64 = u1_f64.convert::<Complex64>(engine).unwrap();
 
     let su2_provider = Arc::new(su2_rule());
-    let su2_leg = GradedSpace::try_new(
+    let su2_leg = GradedSpace::new(
         Arc::clone(&su2_provider),
         [(su2_irrep(0), 2), (su2_irrep(1), 1)],
     )
@@ -493,7 +454,7 @@ fn high_rank_identity_has_no_inline_capacity_boundary() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
+    let leg = GradedSpace::new(provider, [(charge(0), 1)]).unwrap();
     let tensor: TensorMap<U1FusionRule, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg; 10], [&leg; 9], |_, _| 1.0).unwrap();
     let codomain_axes: Vec<_> = (0..10).collect();
@@ -598,7 +559,7 @@ fn diagonal_spectrum_factor_converts_every_value_bitwise() {
     let provider = Arc::new(U1FusionRule);
     let zero = U1Irrep::new(0).unwrap();
     let one = U1Irrep::new(1).unwrap();
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(zero, 3), (one, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(zero, 3), (one, 2)]).unwrap();
     let authority: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 0.0).unwrap();
     let id = |label| TypedSectorAdmission::try_encode_label(provider.as_ref(), &label).unwrap();
@@ -794,8 +755,7 @@ fn checked_compact_arms_never_densify_their_spectrum_operand() {
         symtn_core::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
             .unwrap(),
     );
-    let leg =
-        GradedSpace::try_new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 1]), 3)]).unwrap();
+    let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 1]), 3)]).unwrap();
     let tensor: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
             1.0 + index[0] as f64 - 0.25 * index[1] as f64
@@ -841,7 +801,7 @@ fn compact_braid_off_diagonal_zeros_are_numerically_zero() {
     let runtime = Runtime::new();
     macro_rules! probe {
         ($engine:ident, $rule:expr, $sectors:expr, $negative_zeros:expr) => {{
-            let leg = GradedSpace::try_new(Arc::new($rule), $sectors).unwrap();
+            let leg = GradedSpace::new($rule, $sectors).unwrap();
             let tensor: TensorMap<_, f64> =
                 TensorMap::rand_with_seed($engine, &runtime, [&leg], [&leg], 1617).unwrap();
             let diagonal = tensor.svd_compact($engine, &[0], &[1]).unwrap().s;
@@ -970,8 +930,8 @@ fn compact_braid_off_diagonal_zeros_are_numerically_zero() {
 fn compact_fermionic_braid_matches_hand_diagonal_and_complex_sign() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let bond = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    let bond = GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
     )
     .unwrap();
@@ -980,14 +940,8 @@ fn compact_fermionic_braid_matches_hand_diagonal_and_complex_sign() {
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: FermionParityIrrep::EVEN,
-                values: vec![2.0, -3.0],
-            },
-            SectorSpectrum {
-                sector: FermionParityIrrep::ODD,
-                values: vec![5.0, -7.0, 11.0],
-            },
+            (FermionParityIrrep::EVEN, vec![2.0, -3.0]),
+            (FermionParityIrrep::ODD, vec![5.0, -7.0, 11.0]),
         ],
     )
     .unwrap();
@@ -1070,9 +1024,8 @@ fn absorb_compact_source_zeros_shared_off_diagonal_and_preserves_outer_region() 
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(ZNFusionRule::new(2).unwrap());
-    let wide =
-        GradedSpace::try_new(Arc::clone(&provider), [(ZNIrrep::new(0, 2).unwrap(), 4)]).unwrap();
-    let narrow = GradedSpace::try_new(provider, [(ZNIrrep::new(0, 2).unwrap(), 2)]).unwrap();
+    let wide = GradedSpace::new(Arc::clone(&provider), [(ZNIrrep::new(0, 2).unwrap(), 4)]).unwrap();
+    let narrow = GradedSpace::new(provider, [(ZNIrrep::new(0, 2).unwrap(), 2)]).unwrap();
     let receiver: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&wide], |_, index| {
             1.0 + index[0] as f64 + 10.0 * index[1] as f64
@@ -1082,10 +1035,7 @@ fn absorb_compact_source_zeros_shared_off_diagonal_and_preserves_outer_region() 
         engine,
         &runtime,
         &narrow,
-        [SectorSpectrum {
-            sector: ZNIrrep::new(0, 2).unwrap(),
-            values: vec![2.0, -3.0],
-        }],
+        [(ZNIrrep::new(0, 2).unwrap(), vec![2.0, -3.0])],
     )
     .unwrap();
     let result = receiver.absorb(engine, &source).unwrap();
@@ -1185,8 +1135,8 @@ fn compact_absorb_handles_strided_prefixes_and_interleaved_sectors() {
 fn compact_cat_and_absorb_preserve_stored_bits_and_zero_structural_cells() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let bond = GradedSpace::try_new(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+    let bond = GradedSpace::new(
+        ZNFusionRule::new(2).unwrap(),
         [(ZNIrrep::new(0, 2).unwrap(), 2)],
     )
     .unwrap();
@@ -1195,10 +1145,7 @@ fn compact_cat_and_absorb_preserve_stored_bits_and_zero_structural_cells() {
         engine,
         &runtime,
         &bond,
-        [SectorSpectrum {
-            sector: ZNIrrep::new(0, 2).unwrap(),
-            values: vec![-0.0, nan],
-        }],
+        [(ZNIrrep::new(0, 2).unwrap(), vec![-0.0, nan])],
     )
     .unwrap();
     let dense = compact.materialize(engine).unwrap();
@@ -1282,25 +1229,24 @@ fn checked_compact_trace_reads_the_spectrum_after_admission() {
         symtn_core::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
             .unwrap(),
     );
-    let leg =
-        GradedSpace::try_new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)]).unwrap();
+    let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)]).unwrap();
     let diagonal = TensorMap::diagonal(
         engine,
         &runtime,
         &leg,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[0, 0]),
-                values: vec![Complex64::new(1.0, 2.0), Complex64::new(3.0, -1.0)],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[1, 0]),
-                values: vec![
+            (
+                su_irrep(&[0, 0]),
+                vec![Complex64::new(1.0, 2.0), Complex64::new(3.0, -1.0)],
+            ),
+            (
+                su_irrep(&[1, 0]),
+                vec![
                     Complex64::new(2.0, 1.0),
                     Complex64::new(-1.0, 2.0),
                     Complex64::new(4.0, -2.0),
                 ],
-            },
+            ),
         ],
     )
     .unwrap();

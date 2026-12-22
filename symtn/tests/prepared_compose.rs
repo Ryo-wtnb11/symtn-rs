@@ -431,9 +431,8 @@ fn fermionic_composition_is_not_the_contraction_over_the_same_legs() {
     );
     let even = |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
     let odd = |charge| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(charge).unwrap());
-    let v =
-        GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
-    let wd = GradedSpace::try_new(rule, [(even(0), 2), (odd(1), 2)])
+    let v = GradedSpace::new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
+    let wd = GradedSpace::new(rule, [(even(0), 2), (odd(1), 2)])
         .unwrap()
         .dual()
         .unwrap();
@@ -497,8 +496,8 @@ fn non_symmetric_composition<const ANYONIC: bool>() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let rule = Arc::new(RealBraidingProbe::<ANYONIC>);
-    let v = GradedSpace::try_new(Arc::clone(&rule), [(ProbeSector, 2)]).unwrap();
-    let w = GradedSpace::try_new(rule, [(ProbeSector, 3)]).unwrap();
+    let v = GradedSpace::new(Arc::clone(&rule), [(ProbeSector, 2)]).unwrap();
+    let w = GradedSpace::new(rule, [(ProbeSector, 3)]).unwrap();
     for count in [1, 2] {
         let label = format!("anyonic={ANYONIC} B={count}");
         let a = members::<_, f64>(&runtime, &[&v, &v], &[&w], count, 3);

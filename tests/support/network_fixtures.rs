@@ -143,8 +143,7 @@ pub fn heff_u1(
     unit: bool,
 ) -> Vec<TensorMap<U1FusionRule, f64>> {
     let rule = Arc::new(U1FusionRule);
-    let space =
-        |pairs: Vec<(U1Irrep, usize)>| GradedSpace::try_new(Arc::clone(&rule), pairs).unwrap();
+    let space = |pairs: Vec<(U1Irrep, usize)>| GradedSpace::new(Arc::clone(&rule), pairs).unwrap();
     let q = |x: i32| U1Irrep::new(x).unwrap();
     let p = space(vec![(q(1), 1), (q(-1), 1)]);
     let w = space(vec![(q(0), 3), (q(2), 1), (q(-2), 1)]);
@@ -160,8 +159,7 @@ pub fn heff_su2(
     unit: bool,
 ) -> Vec<TensorMap<Su2Rule, f64>> {
     let rule = Arc::new(su2_rule());
-    let space =
-        |pairs: Vec<(LieIrrep, usize)>| GradedSpace::try_new(Arc::clone(&rule), pairs).unwrap();
+    let space = |pairs: Vec<(LieIrrep, usize)>| GradedSpace::new(Arc::clone(&rule), pairs).unwrap();
     let p = space(vec![(su2_irrep(1), 1)]);
     let w = space(vec![(su2_irrep(0), 2), (su2_irrep(2), 1)]);
     let labels: Vec<_> = (0..=6).map(|x| (x, su2_irrep(x as usize))).collect();
@@ -187,7 +185,7 @@ pub fn peps_fz2u1(
         )
     };
     let space = |pairs: Vec<(ProductSector<FermionParityIrrep, U1Irrep>, usize)>| {
-        GradedSpace::try_new(Arc::clone(&rule), pairs).unwrap()
+        GradedSpace::new(Arc::clone(&rule), pairs).unwrap()
     };
     let p = space(vec![(s(0), 1), (s(1), 1)]);
     let labels: Vec<_> = (-3..=3).map(|x| (x, s(x))).collect();

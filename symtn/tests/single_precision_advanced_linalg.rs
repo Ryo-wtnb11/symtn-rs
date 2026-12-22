@@ -19,11 +19,10 @@
 
 use crate::single_precision_oracle;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-
-use std::sync::Arc;
+use symtn::sector::charge;
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{Eig, Engine, Svd};
 use symtn::typed::{GradedSpace, SectorSpectrum, TensorMap, Truncation};
 
@@ -59,8 +58,8 @@ fn nonnormal_entry(row: usize, col: usize) -> (f32, f32) {
 }
 
 fn su2_leg_with(degeneracies: [usize; 3]) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         [
             (su2_irrep(0), degeneracies[0]),
             (su2_irrep(1), degeneracies[1]),
@@ -538,21 +537,20 @@ advanced_suite!(
 fn compact_complex32_reciprocal_does_not_underflow() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rt = runtime();
-    let leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 3)]).unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
     let tiny = 2.0f32.powi(-80);
     let diagonal: TensorMap<_, Complex32> = TensorMap::diagonal(
         engine,
         &rt,
         &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![
+        [(
+            charge(0),
+            vec![
                 Complex32::new(tiny, 0.0),
                 Complex32::new(0.0, tiny),
                 Complex32::new(2.0f32.powi(100), 0.0),
             ],
-        }],
+        )],
     )
     .unwrap();
     let expected = [

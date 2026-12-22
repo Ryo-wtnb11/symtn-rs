@@ -371,10 +371,8 @@ fn signed_fixture_twist_is_nonvacuous_without_a_device() {
             );
         }
     }
-    let odd = GradedSpace::try_new(
-        Arc::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        ),
+    let odd = GradedSpace::new(
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
             2,
@@ -424,7 +422,7 @@ fn signed_core_zeroes_inactive_blocks_after_poisoning() {
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
         [
             (
@@ -442,7 +440,7 @@ fn signed_core_zeroes_inactive_blocks_after_poisoning() {
         ],
     )
     .unwrap();
-    let w = GradedSpace::try_new(
+    let w = GradedSpace::new(
         rule,
         [
             (
@@ -1158,10 +1156,8 @@ fn negative_only_signed_core_matches_literal_twist() {
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
-    let odd = symtn::typed::GradedSpace::try_new(
-        Arc::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        ),
+    let odd = symtn::typed::GradedSpace::new(
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
             2,
@@ -1917,8 +1913,7 @@ fn nonsymmetric_braiding_is_rejected_before_cuda_execution() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let leg =
-        symtn::typed::GradedSpace::try_new(Arc::new(RealBraidingProbe::<true>), [(ProbeSector, 2)])
-            .unwrap();
+        symtn::typed::GradedSpace::new(RealBraidingProbe::<true>, [(ProbeSector, 2)]).unwrap();
     let tensor = TensorMap::<_, f64>::zeros(engine, &runtime, [&leg], [&leg]).unwrap();
     let stack = StackedTensorMap::pack(&[tensor])
         .unwrap()

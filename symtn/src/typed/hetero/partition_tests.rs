@@ -6,6 +6,7 @@
 //! The second group carries the label `Device::Cuda(0)` but runs on a CPU
 //! engine: the restriction is structural, so the label only names a part.
 
+use crate::sector::charge;
 use num_complex::Complex64;
 use symtn_operations::{
     follow_data, DenseTreeTransformOperations, SubsetSource, TreeTransformBackend,
@@ -321,11 +322,9 @@ fn assert_close<D: Parts>(actual: &[D], expected: &[D]) {
 }
 
 fn u1_leg(sectors: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        sectors
-            .iter()
-            .map(|&(charge, dim)| (U1Irrep::new(charge).unwrap(), dim)),
+    GradedSpace::new(
+        U1FusionRule,
+        sectors.iter().map(|&(q, n)| (charge(q.into()), n)),
     )
     .unwrap()
 }
@@ -349,8 +348,8 @@ where
 }
 
 fn su2_leg() -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
     )
     .unwrap()
@@ -385,12 +384,12 @@ where
     );
     let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
     let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
         [(even(0), 2), (odd(1), 2), (odd(-1), 1), (even(2), 1)],
     )
     .unwrap();
-    let w = GradedSpace::try_new(
+    let w = GradedSpace::new(
         rule,
         [(even(0), 1), (odd(1), 3), (even(1), 2), (odd(-2), 1)],
     )
@@ -986,7 +985,7 @@ fn refused_trace_core_publishes_no_contributions() {
 
 /// SU(2) leg: spin 0 twice, spin 1 once.
 fn spin_leg() -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2), (su2_irrep(2), 1)]).unwrap()
+    GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(2), 1)]).unwrap()
 }
 
 /// `[V, V] ← [V]` repartitioned to `[V] ← [V, V]`, its result's coupled

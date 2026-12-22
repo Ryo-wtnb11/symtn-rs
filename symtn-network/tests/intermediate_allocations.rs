@@ -11,9 +11,9 @@ use symtn::typed::ContractSpec;
 use symtn::typed::Engine;
 use symtn_core as sector_types;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{Complex32, Complex64, Runtime, TensorScalar};
-use symtn::typed::{GradedSpace, SectorSpectrum, TensorMap as TypedTensorMap};
+use symtn::typed::{GradedSpace, TensorMap as TypedTensorMap};
 
 #[path = "../../tests/support/isolation.rs"]
 mod isolation;
@@ -34,11 +34,9 @@ fn warm_cached_pool_reuses_receiver_sized_dense_payloads() {
     let _test_guard = lock_unpoisoned(&TEST_LOCK);
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let bond =
-        GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 7)]).unwrap();
-    let left =
-        GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 5)]).unwrap();
-    let right = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 11)]).unwrap();
+    let bond = GradedSpace::new(Arc::clone(&provider), [(charge(0), 7)]).unwrap();
+    let left = GradedSpace::new(Arc::clone(&provider), [(charge(0), 5)]).unwrap();
+    let right = GradedSpace::new(provider, [(charge(0), 11)]).unwrap();
     let left_dual = left.dual().unwrap();
     let a = TypedTensorMap::<U1FusionRule, f64>::rand_with_seed(
         engine,
@@ -492,9 +490,9 @@ type U1Legs<'a> = &'a [&'a GradedSpace<U1FusionRule>];
 fn temporary_order_fixture(engine: &mut dyn Engine, runtime: &Runtime) -> (Vec<U1Tensor>, usize) {
     let provider = Arc::new(U1FusionRule);
     let space = |degeneracy: usize| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&provider),
-            (-1..=1).map(|charge| (U1Irrep::new(charge).unwrap(), degeneracy)),
+            (-1..=1).map(|q| (charge(q), degeneracy)),
         )
         .unwrap()
     };
@@ -962,11 +960,9 @@ where
 {
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let bond =
-        GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), chi)]).unwrap();
-    let left =
-        GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), chi + 1)]).unwrap();
-    let right = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), chi + 1)]).unwrap();
+    let bond = GradedSpace::new(Arc::clone(&provider), [(charge(0), chi)]).unwrap();
+    let left = GradedSpace::new(Arc::clone(&provider), [(charge(0), chi + 1)]).unwrap();
+    let right = GradedSpace::new(provider, [(charge(0), chi + 1)]).unwrap();
     let left_dual = left.dual().unwrap();
     let tensors: [TypedTensorMap<U1FusionRule, D>; 3] = std::array::from_fn(|index| {
         let (codomain, domain) = match index {
@@ -1019,9 +1015,9 @@ where
     let provider = Arc::new(symtn_core::testing::su_lie_rule(2));
     let irrep = provider.category().irrep(&[1]).unwrap();
     let fundamental = || irrep.clone();
-    let bond = GradedSpace::try_new(Arc::clone(&provider), [(fundamental(), chi)]).unwrap();
-    let left = GradedSpace::try_new(Arc::clone(&provider), [(fundamental(), chi + 1)]).unwrap();
-    let right = GradedSpace::try_new(provider, [(fundamental(), chi + 1)]).unwrap();
+    let bond = GradedSpace::new(Arc::clone(&provider), [(fundamental(), chi)]).unwrap();
+    let left = GradedSpace::new(Arc::clone(&provider), [(fundamental(), chi + 1)]).unwrap();
+    let right = GradedSpace::new(provider, [(fundamental(), chi + 1)]).unwrap();
     let left_dual = left.dual().unwrap();
     let tensors: [TypedTensorMap<LieGroupFusionRule, D>; 3] = std::array::from_fn(|index| {
         let (codomain, domain) = match index {
@@ -1080,7 +1076,7 @@ where
     );
     let provider = Arc::new(symtn_core::testing::su_lie_rule(2));
     let fundamental = provider.category().irrep(&[1]).unwrap();
-    let leg = GradedSpace::try_new(provider, [(fundamental, chi + 1)]).unwrap();
+    let leg = GradedSpace::new(provider, [(fundamental, chi + 1)]).unwrap();
     let leg_dual = leg.dual().unwrap();
     let tensors: [TypedTensorMap<LieGroupFusionRule, D>; 3] = std::array::from_fn(|index| {
         let codomain = if index == 2 { &leg_dual } else { &leg };
@@ -1178,13 +1174,8 @@ fn run_typed_overwrite_worker(
 fn lazy_conj_worker(engine: &mut dyn Engine) {
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let space = |degeneracy| {
-        GradedSpace::try_new(
-            Arc::clone(&provider),
-            [(U1Irrep::new(0).unwrap(), degeneracy)],
-        )
-        .unwrap()
-    };
+    let space =
+        |degeneracy| GradedSpace::new(Arc::clone(&provider), [(charge(0), degeneracy)]).unwrap();
     let (left, bond, right) = (space(5), space(7), space(11));
     let lhs = TypedTensorMap::<U1FusionRule, f64>::rand_with_seed(
         engine,
@@ -1242,10 +1233,7 @@ fn lazy_conj_worker(engine: &mut dyn Engine) {
         engine,
         &runtime,
         &compact_bond,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: (1..=13).map(|value| value as f64).collect(),
-        }],
+        [(charge(0), (1..=13).map(|value| value as f64).collect())],
     )
     .unwrap();
     let compact_network = Network::new(

@@ -10,14 +10,13 @@ use super::TensorScalar;
 /// `(1, 0)` and `(1, 1)`; each operation documents how it treats `beta = 0`.
 ///
 /// ```
-/// use std::sync::Arc;
 ///
-/// use symtn::sector::{U1FusionRule, U1Irrep};
+/// use symtn::sector::{charge, U1FusionRule};
 /// use symtn::typed::{Dest, GradedSpace, Runtime, TensorMap};
 ///
 /// let engine = &mut symtn::typed::CpuEngine::serial();
 /// let runtime = Runtime::new();
-/// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)])?;
+/// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
 /// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
 /// let mut y = x.zeros_like(engine)?;
 /// x.axpby_into(engine, Dest::overwrite(&mut y))?;

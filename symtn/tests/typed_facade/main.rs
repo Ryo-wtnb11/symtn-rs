@@ -482,7 +482,7 @@ impl CategoryCodec<ExternalSu2> for Su2Codec {
 // ---------------------------------------------------------------------------
 
 fn z3_leg(provider: &Arc<ExternalZ3Rule>, is_dual: bool) -> GradedSpace<ExternalZ3Rule> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(provider),
         [(Z3Charge(0), 2), (Z3Charge(1), 3), (Z3Charge(2), 1)],
     )
@@ -491,7 +491,7 @@ fn z3_leg(provider: &Arc<ExternalZ3Rule>, is_dual: bool) -> GradedSpace<External
 }
 
 fn su2_leg(provider: &Arc<ExternalSu2Rule>, is_dual: bool) -> GradedSpace<ExternalSu2Rule> {
-    GradedSpace::try_new(Arc::clone(provider), [(su2_irrep(1), 2)])
+    GradedSpace::new(Arc::clone(provider), [(su2_irrep(1), 2)])
         .and_then(|space| if is_dual { space.dual() } else { Ok(space) })
         .expect("SU(2) leg is well formed")
 }
@@ -529,7 +529,7 @@ fn typed_fill_value<L: Copy + Into<SectorId>>(
 /// two distinct degeneracy patterns, a permuted leg can be identified by its
 /// degeneracies, which a uniform fixture could not distinguish.
 fn z3_other_leg(provider: &Arc<ExternalZ3Rule>, is_dual: bool) -> GradedSpace<ExternalZ3Rule> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(provider),
         [(Z3Charge(0), 1), (Z3Charge(1), 2), (Z3Charge(2), 4)],
     )
@@ -577,8 +577,8 @@ fn z2_tensor_split(
     num_codomain: usize,
 ) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let leg = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -603,8 +603,8 @@ fn z2_tensor_split(
 fn z2_complex_tensor(runtime: &Runtime) -> TensorMap<symtn::sector::ZNFusionRule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let complex = |value: f64| Complex64::new(value, 1.0 + value % 5.0);
-    let leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let leg = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -624,7 +624,7 @@ fn z2_complex_tensor(runtime: &Runtime) -> TensorMap<symtn::sector::ZNFusionRule
 /// A single-sector Z3 leg: the whole tensor map is then one dense block, so a
 /// contraction result can be checked against a hand-computed matrix product.
 fn z3_dense_leg(provider: &Arc<ExternalZ3Rule>, degeneracy: usize) -> GradedSpace<ExternalZ3Rule> {
-    GradedSpace::try_new(Arc::clone(provider), [(Z3Charge(0), degeneracy)])
+    GradedSpace::new(Arc::clone(provider), [(Z3Charge(0), degeneracy)])
         .expect("single-sector Z3 leg is well formed")
 }
 
@@ -905,7 +905,7 @@ mod typed_is_self_sufficient {
         let _serial = crate::counting_alloc::serial();
         let runtime: Runtime = Runtime::new();
         let provider = Arc::new(external_z3());
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(Z3Charge(0), 2), (Z3Charge(1), 3)])
+        let leg = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(0), 2), (Z3Charge(1), 3)])
             .expect("leg is well formed");
 
         let mut build = || -> Result<TensorMap<ExternalZ3Rule, f64>, Error> {
@@ -945,8 +945,8 @@ mod typed_is_self_sufficient {
 /// only thing a comparison can be reporting.
 /// A fermionic leg carrying both parities, degeneracy one each.
 fn fermionic_leg() -> GradedSpace<symtn::sector::FermionParityFusionRule> {
-    GradedSpace::try_new(
-        Arc::new(symtn::sector::FermionParityFusionRule),
+    GradedSpace::new(
+        symtn::sector::FermionParityFusionRule,
         [
             (symtn::sector::FermionParityIrrep::EVEN, 1),
             (symtn::sector::FermionParityIrrep::ODD, 1),
@@ -1006,8 +1006,7 @@ macro_rules! truncated_svd {
 ///
 fn su2_tensor_split(runtime: &Runtime, num_codomain: usize) -> TensorMap<Su2Rule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let leg =
-        GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
+    let leg = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
     let legs = [&leg, &leg];
     let (codomain, domain) = legs.split_at(num_codomain);
     let mut next = 0.0;
@@ -1038,8 +1037,8 @@ fn su2_tensor(runtime: &Runtime) -> TensorMap<Su2Rule, f64> {
 /// comparison, where every quantum dimension is one.
 fn z2_endomorphism(runtime: &Runtime) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let leg = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -1069,13 +1068,10 @@ fn fermionic_endo(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParityFu
 // `map_diagonal`: elementwise maps of a compact diagonal.
 // ---------------------------------------------------------------------------
 
-fn spectra<S: Clone, D: Clone>(entries: &[(S, &[D])]) -> Vec<symtn::typed::SectorSpectrum<S, D>> {
+fn spectra<S: Clone, D: Clone>(entries: &[(S, &[D])]) -> Vec<(S, Vec<D>)> {
     entries
         .iter()
-        .map(|(sector, values)| symtn::typed::SectorSpectrum {
-            sector: sector.clone(),
-            values: values.to_vec(),
-        })
+        .map(|(sector, values)| (sector.clone(), values.to_vec()))
         .collect()
 }
 
@@ -1125,8 +1121,8 @@ where
 
 fn z2_bond(runtime: &Runtime) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let leg = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -1241,12 +1237,12 @@ fn fz2_u1_su2_typed_legs() -> (GradedSpace<Fz2U1Su2Rule>, GradedSpace<Fz2U1Su2Ru
             su2_irrep(twice_spin),
         )
     };
-    let typed_p = GradedSpace::try_new(
+    let typed_p = GradedSpace::new(
         Arc::clone(&rule),
         [(label(0, 0, 0), 1), (label(1, 1, 1), 2)],
     )
     .unwrap();
-    let typed_q = GradedSpace::try_new(
+    let typed_q = GradedSpace::new(
         Arc::clone(&rule),
         [
             (label(1, -1, 1), 1),
@@ -1266,8 +1262,8 @@ fn fz2_u1_su2_typed_legs() -> (GradedSpace<Fz2U1Su2Rule>, GradedSpace<Fz2U1Su2Ru
 // ---------------------------------------------------------------------------
 
 fn fz2_typed_leg() -> GradedSpace<symtn::sector::FermionParityFusionRule> {
-    GradedSpace::try_new(
-        Arc::new(symtn::sector::FermionParityFusionRule),
+    GradedSpace::new(
+        symtn::sector::FermionParityFusionRule,
         [
             (symtn::sector::FermionParityIrrep::EVEN, 2),
             (symtn::sector::FermionParityIrrep::ODD, 3),
@@ -1322,7 +1318,7 @@ fn u1_leg(
     provider: &Arc<symtn::sector::U1FusionRule>,
     pairs: &[(i32, usize)],
 ) -> GradedSpace<symtn::sector::U1FusionRule> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(provider),
         pairs.iter().map(|&(charge, degeneracy)| {
             (symtn::sector::U1Irrep::new(charge).unwrap(), degeneracy)

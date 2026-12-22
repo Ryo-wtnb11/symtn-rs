@@ -40,7 +40,7 @@ use symtn::typed::HermitianTol;
 
 use num_complex::Complex64;
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
+    charge, FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::typed::{
     Eigh, GradedSpace, LegSelection, SectorSpectrum, SpectrumMagnitude, Svd, TruncatedSelection,
@@ -504,7 +504,7 @@ fn fermionic_u1_product_svd_composition_matches_the_oracle_for_every_policy() {
     let provider = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [
             (
@@ -522,7 +522,7 @@ fn fermionic_u1_product_svd_composition_matches_the_oracle_for_every_policy() {
         ],
     )
     .unwrap();
-    let target = GradedSpace::try_new(
+    let target = GradedSpace::new(
         Arc::clone(&provider),
         [
             (
@@ -950,7 +950,7 @@ fn a_dense_bond_map_restricted_on_both_legs_equals_two_one_axis_calls() {
         // A sector dropped entirely.
         vec![(U1Irrep::new(1).unwrap(), 1..3)],
     ] {
-        let selection = LegSelection::try_new(&leg, pairs.clone()).unwrap();
+        let selection = LegSelection::new(&leg, pairs.clone()).unwrap();
         let once = dense
             .restrict_leg(engine, &[(0, &selection), (1, &selection)])
             .unwrap();
@@ -1165,7 +1165,7 @@ fn multi_axis_restrict_leg_rejects_everything_it_documents() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = u1_leg(&[(0, 3), (1, 2)]);
     let runtime = host_runtime();
-    let selection = LegSelection::try_new(&leg, [(U1Irrep::new(0).unwrap(), 0..2)]).unwrap();
+    let selection = LegSelection::new(&leg, [(charge(0), 0..2)]).unwrap();
 
     let square: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&leg], [&leg]).unwrap();
     assert!(matches!(
@@ -1240,7 +1240,7 @@ fn one_selection_on_both_legs_keeps_a_compact_payload_compact() {
         .unwrap();
     let Svd { s, .. } = source.svd_compact(engine, &[0], &[1]).unwrap();
     let bond = s.domain()[0].clone();
-    let selection = LegSelection::try_new(&bond, [(U1Irrep::new(0).unwrap(), 0..2)]).unwrap();
+    let selection = LegSelection::new(&bond, [(charge(0), 0..2)]).unwrap();
     let restricted = s
         .restrict_leg(engine, &[(0, &selection), (1, &selection)])
         .unwrap();
@@ -1332,7 +1332,7 @@ fn a_selection_from_another_leg_is_rejected_by_both_appliers() {
     let leg = u1_leg(&[(0, 3), (1, 2)]);
     let other = u1_leg(&[(0, 4), (1, 2)]);
     let runtime = host_runtime();
-    let selection = LegSelection::try_new(&other, [(U1Irrep::new(0).unwrap(), 0..2)]).unwrap();
+    let selection = LegSelection::new(&other, [(charge(0), 0..2)]).unwrap();
     let tensor: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&leg], [&leg]).unwrap();
     assert!(tensor
         .restrict_leg(engine, &[(0, &selection), (1, &selection)])

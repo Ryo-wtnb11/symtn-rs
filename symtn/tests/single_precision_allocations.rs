@@ -17,11 +17,10 @@
 //! is evidence, not a contract.
 
 use std::hint::black_box;
+use symtn::sector::charge;
 use symtn::typed::Engine;
 
-use std::sync::Arc;
-
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::FactorScalar;
 use symtn::typed::{Complex32, Complex64, GradedSpace, Runtime, TensorMap, Truncation};
 use symtn::typed::{Qr, Svd};
@@ -68,8 +67,7 @@ fn runtime_construction_does_not_build_unused_dtype_lanes() {
     // Warm anything the process initialises once (thread pools, env parsing)
     // so every build measured below is steady state.
     black_box(build_runtime());
-    let space =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
 
     let (_, baseline, baseline_bytes) = measured(build_runtime);
     eprintln!("Runtime::build baseline: {baseline} allocation calls, {baseline_bytes} bytes");
@@ -107,13 +105,9 @@ fn runtime_construction_does_not_build_unused_dtype_lanes() {
 }
 
 fn u1_space() -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 4),
-            (U1Irrep::new(0).unwrap(), 5),
-            (U1Irrep::new(1).unwrap(), 4),
-        ],
+    GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 4), (charge(0), 5), (charge(1), 4)],
     )
     .unwrap()
 }

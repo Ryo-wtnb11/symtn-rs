@@ -6,6 +6,7 @@
 //! the plan the network ran, written out step by step.
 
 use std::sync::Arc;
+use symtn::sector::charge;
 
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, GroupId, LieGroupFusionRule, LieIrrep,
@@ -480,9 +481,9 @@ where
 }
 
 fn u1_leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(-1, 2), (0, 3), (1, 2)].map(|(charge, n)| (U1Irrep::new(charge).unwrap(), n)),
+    GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
     )
     .unwrap()
 }
@@ -491,7 +492,7 @@ fn su2_leg() -> GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>> {
     let rule = LieGroupFusionRule::multiplicity_free(GroupId::su(2).unwrap()).unwrap();
     let irrep = |doubled: i64| rule.category().irrep(&[doubled]).unwrap();
     let sectors = [(irrep(0), 2), (irrep(1), 2), (irrep(2), 1)];
-    GradedSpace::try_new(Arc::new(rule.clone()), sectors).unwrap()
+    GradedSpace::new(rule.clone(), sectors).unwrap()
 }
 
 fn su2_dim(sector: &LieIrrep) -> f64 {
@@ -512,7 +513,7 @@ fn fermion_leg() -> GradedSpace<Fz2U1> {
         };
         ProductSector::new(parity, U1Irrep::new(charge).unwrap())
     };
-    GradedSpace::try_new(
+    GradedSpace::new(
         rule,
         [
             (sector(false, 0), 2),
@@ -576,7 +577,7 @@ fn network_derivatives_su3() {
         (irrep(&[1, 0]), 2),
         (irrep(&[0, 1]), 1),
     ];
-    let leg = GradedSpace::try_new(Arc::new(rule.clone()), sectors).unwrap();
+    let leg = GradedSpace::new(rule.clone(), sectors).unwrap();
     // Weyl: dim(p, q) = (p + 1)(q + 1)(p + q + 2) / 2.
     fn su3_dim(sector: &LieIrrep) -> f64 {
         let mut dynkin = sector.dynkin();

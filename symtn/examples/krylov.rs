@@ -4,26 +4,28 @@
 //!
 //! Run with `cargo run -p symtn --features krylov --example krylov`.
 
-use std::sync::Arc;
 use symtn::krylov::{self, Cg, Lanczos, Which, Workspace};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::charge;
+use symtn::sector::U1FusionRule;
+use symtn::typed::TensorMap;
 use symtn::typed::{ContractSpec, CpuEngine, Dest, ExecContext, GradedSpace, Runtime};
-use symtn::typed::{SectorSpectrum, TensorMap};
 
 type T = TensorMap<U1FusionRule, f64>;
 
 fn main() -> Result<(), symtn::typed::Error> {
     let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
     let rt = Runtime::new();
-    let q = |c| U1Irrep::new(c).unwrap();
-    let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(q(0), 3), (q(1), 2)])?;
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])?;
     // h = diag(2, 3, 4) on charge 0 and diag(1.5, 2.5) on charge 1.
-    let spectra = [(0, vec![2.0, 3.0, 4.0]), (1, vec![1.5, 2.5])];
-    let spectra = spectra.map(|(c, values)| SectorSpectrum {
-        sector: q(c),
-        values,
-    });
-    let h = T::diagonal(engine, &rt, &v, spectra)?;
+    let h = T::diagonal(
+        engine,
+        &rt,
+        &v,
+        [
+            (charge(0), vec![2.0, 3.0, 4.0]),
+            (charge(1), vec![1.5, 2.5]),
+        ],
+    )?;
     // A vector V <- () is invariant: only its charge-0 block can be nonzero,
     // so the solvers see h restricted to charge 0, whose lowest value is 2.
     let x0 = T::rand_with_seed(engine, &rt, [&v], [], 1)?;

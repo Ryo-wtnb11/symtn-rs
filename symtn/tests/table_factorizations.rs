@@ -89,7 +89,7 @@ fn degeneracies(leg: &GradedSpace<TableCategoryRule>) -> Vec<(u16, usize)> {
         .map(|sector| {
             (
                 table_label(leg.provider(), &sector),
-                leg.degeneracy(&sector).unwrap(),
+                leg.degeneracy(sector).unwrap(),
             )
         })
         .filter(|&(_, n)| n > 0)
@@ -112,8 +112,8 @@ impl Case {
         dim: fn(u16) -> f64,
         pair_blocks: &'static [(u16, usize)],
     ) -> Self {
-        let v = GradedSpace::try_new(
-            Arc::new(rule.clone()),
+        let v = GradedSpace::new(
+            rule.clone(),
             sectors
                 .iter()
                 .map(|&(label, degeneracy)| (table_object(&rule, label), degeneracy)),
@@ -723,7 +723,7 @@ fn exact_cutoff_is_inclusive(
 ) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = Arc::new(rule);
-    let bond = GradedSpace::try_new(
+    let bond = GradedSpace::new(
         Arc::clone(&rule),
         values
             .iter()
@@ -734,10 +734,9 @@ fn exact_cutoff_is_inclusive(
         engine,
         &case.runtime,
         &bond,
-        values.iter().map(|&(label, values)| SectorSpectrum {
-            sector: table_object(&rule, label),
-            values: values.to_vec(),
-        }),
+        values
+            .iter()
+            .map(|&(label, values)| (table_object(&rule, label), values.to_vec())),
     )
     .unwrap();
     let norm = t.norm(engine, 2.0).unwrap();
@@ -1050,7 +1049,7 @@ fn golden_chain_spectra_match_the_fusion_path_hamiltonian() {
         ),
     ];
     let runtime = Runtime::new();
-    let tau = GradedSpace::try_new(Arc::new(table_fibonacci()), [(fib_object(2), 1)]).unwrap();
+    let tau = GradedSpace::new(table_fibonacci(), [(fib_object(2), 1)]).unwrap();
     for length in 4..=8 {
         let built = chain_spectra(&projector_chain(&runtime, &tau, length), length);
         let by_hand = chain_spectra(&golden_chain_by_hand(&runtime, &tau, length), length);
@@ -1119,7 +1118,7 @@ fn free_fermion_spectrum(length: usize) -> Vec<(u16, Vec<f64>)> {
 #[test]
 fn ising_sigma_chain_matches_free_fermions() {
     let runtime = Runtime::new();
-    let sigma = GradedSpace::try_new(Arc::new(table_ising()), [(ising_object(3), 1)]).unwrap();
+    let sigma = GradedSpace::new(table_ising(), [(ising_object(3), 1)]).unwrap();
     for length in 4..=8 {
         let quantity = format!("chain{length}");
         let built = chain_spectra(&projector_chain(&runtime, &sigma, length), length);

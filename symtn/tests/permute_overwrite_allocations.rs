@@ -5,7 +5,7 @@ use std::sync::Arc;
 use symtn::sector::LieIrrep;
 use symtn::typed::Dest;
 
-use symtn::sector::{ProductSector, U1FusionRule, U1Irrep};
+use symtn::sector::{charge, ProductSector, U1FusionRule, U1Irrep};
 use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap};
 
@@ -30,7 +30,7 @@ fn cached_permute_overwrite_does_not_allocate_on_the_caller_thread() {
     let runtime = Runtime::new();
     let provider =
         Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
-    let space = GradedSpace::try_new(
+    let space = GradedSpace::new(
         Arc::clone(&provider),
         [
             (
@@ -81,13 +81,9 @@ fn cached_u1_permute_overwrite_does_not_allocate_on_the_caller_thread() {
     // and replay workspace without allocating on the caller.
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let space = GradedSpace::try_new(
+    let space = GradedSpace::new(
         Arc::clone(&provider),
-        [
-            (U1Irrep::new(-1).unwrap(), 4),
-            (U1Irrep::new(0).unwrap(), 8),
-            (U1Irrep::new(1).unwrap(), 4),
-        ],
+        [(charge(-1), 4), (charge(0), 8), (charge(1), 4)],
     )
     .unwrap();
     let source: TensorMap<U1FusionRule, f64> =
@@ -132,7 +128,7 @@ fn warm_recoupling_permute_into_allocations_do_not_grow_with_block_count() {
     let runtime = Runtime::new();
     let provider = Arc::new(su2_rule());
     let mut warm = |spins: usize| {
-        let space = GradedSpace::try_new(
+        let space = GradedSpace::new(
             Arc::clone(&provider),
             (0..spins).map(|twice_spin| (su2_irrep(twice_spin), 2)),
         )
@@ -171,7 +167,7 @@ fn warm_checked_generic_permute_into_allocations_do_not_grow_with_block_count() 
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let mut warm = |labels: &[LieIrrep]| {
-        let space = GradedSpace::try_new(
+        let space = GradedSpace::new(
             Arc::clone(&provider),
             labels.iter().map(|label| (label.clone(), 2)),
         )
@@ -210,7 +206,7 @@ fn warm_checked_generic_permute_of_an_evicted_source_does_not_readmit_its_trees(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let mut warm = |labels: &[LieIrrep]| {
-        let space = GradedSpace::try_new(
+        let space = GradedSpace::new(
             Arc::clone(&provider),
             labels.iter().map(|label| (label.clone(), 2)),
         )
@@ -238,13 +234,9 @@ fn cached_planar_overwrites_do_not_allocate_on_the_caller_thread() {
     // explicit, and repartition transpose operations without caller allocation.
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let space = GradedSpace::try_new(
+    let space = GradedSpace::new(
         Arc::clone(&provider),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 3),
-            (U1Irrep::new(1).unwrap(), 2),
-        ],
+        [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
     )
     .unwrap();
     let source: TensorMap<U1FusionRule, f64> =

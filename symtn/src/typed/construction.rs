@@ -92,7 +92,6 @@ where
     /// the twist, and an operation never changes the payload dtype implicitly.
     ///
     /// ```compile_fail
-    /// use std::sync::Arc;
     /// use symtn::sector::{
     ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
     ///     TableCategory,
@@ -105,8 +104,8 @@ where
     /// let rule: Table =
     ///     CategoryRule::try_new(category, EnumeratedCodec::new()).unwrap();
     /// let tau_label = rule.decode_sector(SectorId::new(1)).unwrap();
-    /// let tau = GradedSpace::try_new(
-    ///     Arc::new(rule),
+    /// let tau = GradedSpace::new(
+    ///     rule,
     ///     [(tau_label, 1)],
     /// ).unwrap();
     /// // A complex categorical coefficient cannot act on a real payload.

@@ -1,4 +1,5 @@
 use super::*;
+use crate::sector::charge;
 
 #[cfg(feature = "cgc-gen")]
 #[test]
@@ -12,7 +13,7 @@ fn checked_compact_diagonal_svd_vals_skips_materialization_and_solver() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
@@ -22,14 +23,8 @@ fn checked_compact_diagonal_svd_vals_skips_materialization_and_solver() {
         &runtime,
         &leg,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[1, 0]),
-                values: vec![3.0, -2.0, 1.0],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[0, 0]),
-                values: vec![-4.0, 0.0],
-            },
+            (su_irrep(&[1, 0]), vec![3.0, -2.0, 1.0]),
+            (su_irrep(&[0, 0]), vec![-4.0, 0.0]),
         ],
     )
     .unwrap();
@@ -84,18 +79,18 @@ fn checked_compact_diagonal_svd_vals_skips_materialization_and_solver() {
         &runtime,
         &leg,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[1, 0]),
-                values: vec![
+            (
+                su_irrep(&[1, 0]),
+                vec![
                     Complex64::new(-3.0, 4.0),
                     Complex64::new(0.0, 0.0),
                     Complex64::new(1.0, 1.0),
                 ],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[0, 0]),
-                values: vec![Complex64::new(-4.0, 0.0), Complex64::new(0.0, 0.0)],
-            },
+            ),
+            (
+                su_irrep(&[0, 0]),
+                vec![Complex64::new(-4.0, 0.0), Complex64::new(0.0, 0.0)],
+            ),
         ],
     )
     .unwrap();
@@ -110,7 +105,7 @@ fn checked_compact_diagonal_svd_vals_skips_materialization_and_solver() {
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(solver_calls.total(), 0);
 
-    let dual_leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 0]), 2)])
+    let dual_leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 0]), 2)])
         .unwrap()
         .dual()
         .unwrap();
@@ -119,10 +114,7 @@ fn checked_compact_diagonal_svd_vals_skips_materialization_and_solver() {
         engine,
         &runtime,
         &dual_leg,
-        [SectorSpectrum {
-            sector: dual_sector.clone(),
-            values: vec![-2.0, 0.0],
-        }],
+        [(dual_sector.clone(), vec![-2.0, 0.0])],
     )
     .unwrap();
     let densified = probe::record();
@@ -151,7 +143,7 @@ fn checked_dual_diagonal_qr_lq_skips_materialization_and_dense_qr() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[1, 0]), 3), (su_irrep(&[0, 0]), 2)],
     )
@@ -168,7 +160,7 @@ fn checked_dual_diagonal_qr_lq_skips_materialization_and_dense_qr() {
             let values = (0..leg.degeneracy(&sector).unwrap())
                 .map(|index| Complex64::new(index as f64 - 1.0, 2.0 - index as f64))
                 .collect();
-            SectorSpectrum { sector, values }
+            (sector, values)
         }),
     )
     .unwrap();
@@ -203,7 +195,7 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let bond = GradedSpace::try_new(
+    let bond = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
@@ -213,21 +205,21 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[0, 0]),
-                values: vec![
+            (
+                su_irrep(&[0, 0]),
+                vec![
                     num_complex::Complex64::new(0.0, 0.0),
                     num_complex::Complex64::new(-2.0, 0.0),
                 ],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[1, 0]),
-                values: vec![
+            ),
+            (
+                su_irrep(&[1, 0]),
+                vec![
                     num_complex::Complex64::new(1.0, 0.0),
                     num_complex::Complex64::new(0.0, 3.0),
                     num_complex::Complex64::new(-1.0, 0.0),
                 ],
-            },
+            ),
         ],
     )
     .unwrap();
@@ -409,7 +401,7 @@ fn checked_compact_diagonal_polar_returns_compact_hand_oracle_without_dense_work
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let bond = GradedSpace::try_new(
+    let bond = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
@@ -419,18 +411,18 @@ fn checked_compact_diagonal_polar_returns_compact_hand_oracle_without_dense_work
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[1, 0]),
-                values: vec![
+            (
+                su_irrep(&[1, 0]),
+                vec![
                     Complex64::new(3.0, 4.0),
                     Complex64::new(0.0, 0.0),
                     Complex64::new(0.0, -2.0),
                 ],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[0, 0]),
-                values: vec![Complex64::new(-3.0, 0.0), Complex64::new(0.0, 1.0)],
-            },
+            ),
+            (
+                su_irrep(&[0, 0]),
+                vec![Complex64::new(-3.0, 0.0), Complex64::new(0.0, 1.0)],
+            ),
         ],
     )
     .unwrap();
@@ -525,7 +517,7 @@ fn checked_compact_diagonal_null_is_empty_by_shape_without_dense_work() {
             let provider = Arc::new(
                 LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
-            let bond = GradedSpace::try_new(
+            let bond = GradedSpace::new(
                 Arc::clone(&provider),
                 [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
             )
@@ -535,18 +527,18 @@ fn checked_compact_diagonal_null_is_empty_by_shape_without_dense_work() {
                 &runtime,
                 &bond,
                 [
-                    SectorSpectrum {
-                        sector: su_irrep(&[1, 0]),
-                        values: vec![
+                    (
+                        su_irrep(&[1, 0]),
+                        vec![
                             <$dtype>::from_real(1.0),
                             <$dtype>::from_real(0.0),
                             <$dtype>::from_real(0.0),
                         ],
-                    },
-                    SectorSpectrum {
-                        sector: su_irrep(&[0, 0]),
-                        values: vec![<$dtype>::from_real(0.0), <$dtype>::from_real(-2.0)],
-                    },
+                    ),
+                    (
+                        su_irrep(&[0, 0]),
+                        vec![<$dtype>::from_real(0.0), <$dtype>::from_real(-2.0)],
+                    ),
                 ],
             )
             .unwrap();
@@ -586,15 +578,12 @@ fn checked_compact_diagonal_svd_vals_rounds_at_payload_precision() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(provider, [(su_irrep(&[1, 0]), 2)]).unwrap();
+    let leg = GradedSpace::new(provider, [(su_irrep(&[1, 0]), 2)]).unwrap();
     let real: TensorMap<_, f32> = TensorMap::diagonal(
         engine,
         &runtime,
         &leg,
-        [SectorSpectrum {
-            sector: su_irrep(&[1, 0]),
-            values: vec![-1.000_000_1, 0.0],
-        }],
+        [(su_irrep(&[1, 0]), vec![-1.000_000_1, 0.0])],
     )
     .unwrap();
     let densified = probe::record();
@@ -608,13 +597,13 @@ fn checked_compact_diagonal_svd_vals_rounds_at_payload_precision() {
         engine,
         &runtime,
         &leg,
-        [SectorSpectrum {
-            sector: su_irrep(&[1, 0]),
-            values: vec![
+        [(
+            su_irrep(&[1, 0]),
+            vec![
                 num_complex::Complex32::new(1.0, 1.0),
                 num_complex::Complex32::new(-3.0, 4.0),
             ],
-        }],
+        )],
     )
     .unwrap();
     let densified = probe::record();
@@ -629,10 +618,10 @@ fn checked_compact_diagonal_svd_vals_rounds_at_payload_precision() {
         engine,
         &runtime,
         &leg,
-        [SectorSpectrum {
-            sector: su_irrep(&[1, 0]),
-            values: vec![value, num_complex::Complex32::new(0.0, 0.0)],
-        }],
+        [(
+            su_irrep(&[1, 0]),
+            vec![value, num_complex::Complex32::new(0.0, 0.0)],
+        )],
     )
     .unwrap();
     // MAK `svd_vals!(::DiagonalAlgorithm)`, `abs` then a descending sort:
@@ -653,7 +642,7 @@ fn checked_compact_diagonal_pinv_does_not_materialize_the_input() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let bond = GradedSpace::try_new(
+    let bond = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
@@ -663,14 +652,8 @@ fn checked_compact_diagonal_pinv_does_not_materialize_the_input() {
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[0, 0]),
-                values: vec![8.0, -4.0],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[1, 0]),
-                values: vec![1.0, 2.0, 0.0],
-            },
+            (su_irrep(&[0, 0]), vec![8.0, -4.0]),
+            (su_irrep(&[1, 0]), vec![1.0, 2.0, 0.0]),
         ],
     )
     .unwrap();
@@ -724,12 +707,12 @@ fn checked_compact_diagonal_inv_exp_solve_stay_compact() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let bond = GradedSpace::try_new(
+    let bond = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
     .unwrap();
-    let column = GradedSpace::try_new(
+    let column = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 1), (su_irrep(&[1, 0]), 2)],
     )
@@ -753,14 +736,8 @@ fn checked_compact_diagonal_inv_exp_solve_stay_compact() {
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[0, 0]),
-                values: vec![2.0, -4.0],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[1, 0]),
-                values: vec![0.5, 1.0, -0.25],
-            },
+            (su_irrep(&[0, 0]), vec![2.0, -4.0]),
+            (su_irrep(&[1, 0]), vec![0.5, 1.0, -0.25]),
         ],
     )
     .unwrap();
@@ -808,14 +785,8 @@ fn checked_compact_diagonal_inv_exp_solve_stay_compact() {
     // label, so a mis-keyed scaling would disagree with the LU oracle.
     let dual = bond.dual().unwrap();
     let dual_spectrum = [
-        SectorSpectrum {
-            sector: su_irrep(&[0, 0]),
-            values: vec![2.0, -4.0],
-        },
-        SectorSpectrum {
-            sector: su_irrep(&[0, 1]),
-            values: vec![0.5, 1.0, -0.25],
-        },
+        (su_irrep(&[0, 0]), vec![2.0, -4.0]),
+        (su_irrep(&[0, 1]), vec![0.5, 1.0, -0.25]),
     ];
     let dual_real: TensorMap<_, f64> =
         TensorMap::diagonal(engine, &runtime, &dual, dual_spectrum).unwrap();
@@ -846,14 +817,11 @@ fn checked_compact_diagonal_inv_exp_solve_stay_compact() {
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[0, 0]),
-                values: vec![z(1.0, 1.0), z(0.0, -2.0)],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[1, 0]),
-                values: vec![z(4.0, 0.0), z(-0.5, 0.5), z(0.0, 0.25)],
-            },
+            (su_irrep(&[0, 0]), vec![z(1.0, 1.0), z(0.0, -2.0)]),
+            (
+                su_irrep(&[1, 0]),
+                vec![z(4.0, 0.0), z(-0.5, 0.5), z(0.0, 0.25)],
+            ),
         ],
     )
     .unwrap();
@@ -899,18 +867,12 @@ fn checked_compact_diagonal_spectrum_maps_match_multiplicity_free() {
     use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
-    let su3 = GradedSpace::try_new(
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        ),
+    let su3 = GradedSpace::new(
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
     .unwrap();
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
     let cases: [[Vec<f64>; 2]; 3] = [
         [vec![2.0, -4.0], vec![0.5, 3.0, -0.25]],
         [vec![2.0, 0.0], vec![0.5, 3.0, -0.25]],
@@ -930,14 +892,8 @@ fn checked_compact_diagonal_spectrum_maps_match_multiplicity_free() {
             &runtime,
             &su3,
             [
-                SectorSpectrum {
-                    sector: su_irrep(&[0, 0]),
-                    values: first.clone(),
-                },
-                SectorSpectrum {
-                    sector: su_irrep(&[1, 0]),
-                    values: second.clone(),
-                },
+                (su_irrep(&[0, 0]), first.clone()),
+                (su_irrep(&[1, 0]), second.clone()),
             ],
         )
         .unwrap();
@@ -945,16 +901,7 @@ fn checked_compact_diagonal_spectrum_maps_match_multiplicity_free() {
             engine,
             &runtime,
             &u1,
-            [
-                SectorSpectrum {
-                    sector: U1Irrep::new(0).unwrap(),
-                    values: first,
-                },
-                SectorSpectrum {
-                    sector: U1Irrep::new(1).unwrap(),
-                    values: second,
-                },
-            ],
+            [(charge(0), first), (charge(1), second)],
         )
         .unwrap();
         macro_rules! spectrum_of {
@@ -1020,7 +967,7 @@ fn checked_generic_polar_writes_its_factors_in_place() {
         su_irrep(&[1, 1]),
     ];
     let leg = |dims: [usize; 4]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&provider),
             irreps.iter().cloned().zip(dims).collect::<Vec<_>>(),
         )

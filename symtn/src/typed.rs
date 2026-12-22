@@ -22,10 +22,9 @@
 //! [`crate::sector::ProductFusionRule::new`] and label it with
 //! [`crate::sector::ProductSector`] — so this facade drives `fZ2 ⊠ U(1)`, or any
 //! other ordered product of admitted components, through the same
-//! [`GradedSpace::try_new`] and [`TensorMap::zeros`] as a single symmetry:
+//! [`GradedSpace::new`] and [`TensorMap::zeros`] as a single symmetry:
 //!
 //! ```
-//! use std::sync::Arc;
 //! use symtn::sector::{
 //!     ProductSector, FermionParityFusionRule, ProductFusionRule, U1FusionRule, U1Irrep, FermionParityIrrep,
 //! };
@@ -38,7 +37,7 @@
 //!
 //! let even = ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap());
 //! let odd = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap());
-//! let v = GradedSpace::try_new(Arc::new(rule), [(even, 2), (odd, 1)])?;
+//! let v = GradedSpace::new(rule, [(even, 2), (odd, 1)])?;
 //!
 //! let t: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&v], [&v])?;
 //! assert_eq!(t.subblock_count(), 2);
@@ -439,9 +438,10 @@ pub use symtn_tensors::admit_braiding;
 mod space;
 use space::{
     require_restriction_set, require_selected_leg_of, restricted_space, restriction_runs,
-    space_with_replaced_legs,
+    sector_of, space_with_replaced_legs,
 };
-pub use space::{GradedSpace, LegSelection, TruncatedSelection};
+pub use space::{GradedSpace, IntoProviderArc, LegSelection, TruncatedSelection};
+use symtn_core::IntoSector;
 mod fusion_tree;
 use fusion_tree::{
     add_spectrum_into, decode_block_fusion_trees, diagonal_factor_on_bound, exp_spectrum,

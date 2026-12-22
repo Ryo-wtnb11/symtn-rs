@@ -40,10 +40,7 @@ fn materializations<T>(f: impl FnOnce() -> T) -> (T, usize) {
     (value, adjoint.get(Event::AdjointMaterialization))
 }
 
-fn spectrum<R, D>(
-    bond: &GradedSpace<R>,
-    value: impl Fn(usize) -> D,
-) -> Vec<SectorSpectrum<R::Sector, D>>
+fn spectrum<R, D>(bond: &GradedSpace<R>, value: impl Fn(usize) -> D) -> Vec<(R::Sector, Vec<D>)>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -54,7 +51,7 @@ where
         .into_iter()
         .map(|sector| {
             let degeneracy = bond
-                .degeneracy(&sector)
+                .degeneracy(sector.clone())
                 .unwrap_or_else(|_| panic!("bond degeneracy"));
             let values = (0..degeneracy)
                 .map(|_| {
@@ -62,7 +59,7 @@ where
                     value(next)
                 })
                 .collect();
-            SectorSpectrum { sector, values }
+            (sector, values)
         })
         .collect()
 }
@@ -207,15 +204,15 @@ fn misuse_reports_one_first_error_in_both_modes() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let u1 = Arc::new(U1FusionRule);
     let u1_leg = |pairs: &[(i32, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&u1),
-            pairs.iter().map(|&(q, d)| (U1Irrep::new(q).unwrap(), d)),
+            pairs.iter().map(|&(q, d)| (charge(q.into()), d)),
         )
         .unwrap()
     };
     let su2 = Arc::new(su2_rule());
     let su2_leg = |pairs: &[(usize, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&su2),
             pairs.iter().map(|&(j, d)| (su2_irrep(j), d)),
         )
@@ -227,7 +224,7 @@ fn misuse_reports_one_first_error_in_both_modes() {
     );
     #[cfg(feature = "cgc-gen")]
     let su3_leg = |pairs: &[(&[i64], usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&su3),
             pairs.iter().map(|&(l, d)| (su_irrep(l), d)),
         )
@@ -349,7 +346,7 @@ fn rule_mismatch_is_the_first_error_in_both_modes() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let z2 = Arc::new(ZNFusionRule::new(2).unwrap());
     let z3 = Arc::new(ZNFusionRule::new(3).unwrap());
-    let za = GradedSpace::try_new(
+    let za = GradedSpace::new(
         Arc::clone(&z2),
         [
             (ZNIrrep::new(0, z2.category().modulus()).unwrap(), 2),
@@ -357,7 +354,7 @@ fn rule_mismatch_is_the_first_error_in_both_modes() {
         ],
     )
     .unwrap();
-    let zb = GradedSpace::try_new(
+    let zb = GradedSpace::new(
         Arc::clone(&z3),
         [(ZNIrrep::new(0, z3.category().modulus()).unwrap(), 1)],
     )
@@ -374,12 +371,12 @@ fn rule_mismatch_is_the_first_error_in_both_modes() {
         let su4 = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap(),
         );
-        let sa = GradedSpace::try_new(
+        let sa = GradedSpace::new(
             Arc::clone(&su3),
             [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)],
         )
         .unwrap();
-        let sb = GradedSpace::try_new(Arc::clone(&su4), [(su_irrep(&[0, 0, 0]), 1)]).unwrap();
+        let sb = GradedSpace::new(Arc::clone(&su4), [(su_irrep(&[0, 0, 0]), 1)]).unwrap();
         assert_eq!(rule_rows!(engine, sa, sb, f64), expected, "SU3/SU4 f64");
         assert_eq!(
             rule_rows!(engine, sa, sb, Complex64),
@@ -398,21 +395,19 @@ fn compact_divisor_solve_lands_on_the_documented_spaces() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let u1 = Arc::new(U1FusionRule);
-    let v = GradedSpace::try_new(
-        Arc::clone(&u1),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap();
+    let v = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
     // Row `a` of every sector divides by `1 + a`.
     let by_row = |bond: &GradedSpace<U1FusionRule>, scale: f64| {
         bond.sectors()
             .unwrap()
             .into_iter()
-            .map(|sector| SectorSpectrum {
-                values: (0..bond.degeneracy(&sector).unwrap())
-                    .map(|a| scale * (1.0 + a as f64))
-                    .collect(),
-                sector,
+            .map(|sector| {
+                (
+                    sector,
+                    (0..bond.degeneracy(sector).unwrap())
+                        .map(|a| scale * (1.0 + a as f64))
+                        .collect(),
+                )
             })
             .collect::<Vec<_>>()
     };
@@ -498,9 +493,9 @@ fn isomorphism_is_checked_per_coupled_sector() {
     let runtime = Runtime::new();
     let u1 = Arc::new(U1FusionRule);
     let leg = |pairs: &[(i32, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&u1),
-            pairs.iter().map(|&(q, d)| (U1Irrep::new(q).unwrap(), d)),
+            pairs.iter().map(|&(q, d)| (charge(q.into()), d)),
         )
         .unwrap()
     };

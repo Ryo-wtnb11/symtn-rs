@@ -182,7 +182,7 @@ fn device_twist_matches_the_host_for_product_providers() {
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&rule),
         [
             (
@@ -221,7 +221,7 @@ fn device_twist_matches_the_host_for_product_providers() {
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&rule),
         [
             (

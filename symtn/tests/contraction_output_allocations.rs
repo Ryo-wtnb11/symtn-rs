@@ -14,7 +14,7 @@ use symtn::typed::ContractSpec;
 use symtn::typed::Dest;
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap, TensorScalar};
 
@@ -28,17 +28,17 @@ fn measure(payload_bytes: usize, f: impl FnOnce()) -> counting_alloc::Allocs {
 }
 
 fn u1_space(provider: &Arc<U1FusionRule>, sectors: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(provider),
         sectors
             .iter()
-            .map(|&(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+            .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap()
 }
 
 fn su2_space(provider: &Arc<Su2Rule>, sectors: &[(usize, usize)]) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(provider),
         sectors
             .iter()

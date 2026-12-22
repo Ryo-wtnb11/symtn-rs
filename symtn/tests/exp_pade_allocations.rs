@@ -10,7 +10,7 @@
 use std::hint::black_box;
 use std::sync::Arc;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{Complex64, Runtime};
 use symtn::typed::{GradedSpace, TensorMap};
 
@@ -54,9 +54,9 @@ fn measure<T>(operation: impl FnOnce() -> T) -> Sample {
 }
 
 fn u1_space(sectors: i32, order: usize) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        (0..sectors).map(|charge| (U1Irrep::new(charge).unwrap(), order)),
+    GradedSpace::new(
+        U1FusionRule,
+        (0..sectors).map(|charge| (symtn::sector::charge(charge.into()), order)),
     )
     .unwrap()
 }
@@ -182,11 +182,7 @@ fn typed_u1_general_exp_matches_the_upper_triangular_oracle() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let space = GradedSpace::try_new(
-        Arc::clone(&provider),
-        (0..3).map(|charge| (U1Irrep::new(charge).unwrap(), 2)),
-    )
-    .unwrap();
+    let space = GradedSpace::new(Arc::clone(&provider), (0..3).map(|q| (charge(q), 2))).unwrap();
     let source = TensorMap::from_subblock_fn(engine, &runtime, [&space], [&space], |_, indices| {
         match (indices[0], indices[1]) {
             (0, 0) => 1.0,

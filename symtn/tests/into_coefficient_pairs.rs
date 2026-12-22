@@ -15,6 +15,7 @@
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Dest;
 use symtn::typed::Engine;
 
@@ -566,23 +567,23 @@ macro_rules! suite {
 
 fn u1() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
     let rule = Arc::new(U1FusionRule);
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
-        [(-1, 2), (0, 1), (1, 3)].map(|(q, n)| (U1Irrep::new(q).unwrap(), n)),
+        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
     )
     .unwrap();
-    let bond = GradedSpace::try_new(rule, [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let bond = GradedSpace::new(rule, [(charge(0), 2)]).unwrap();
     (v, bond)
 }
 
 fn su2() -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
     let rule = Arc::new(su2_rule());
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
         [(0, 2), (1, 2), (2, 1)].map(|(s, n)| (su2_irrep(s), n)),
     )
     .unwrap();
-    let bond = GradedSpace::try_new(rule, [(su2_irrep(1), 2)]).unwrap();
+    let bond = GradedSpace::new(rule, [(su2_irrep(1), 2)]).unwrap();
     (v, bond)
 }
 
@@ -598,12 +599,12 @@ fn fz2u1() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
         ProductSector::new(parity, U1Irrep::new(q).unwrap())
     };
     let rule = Arc::new(Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap());
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
         [(-1, 2), (0, 1), (1, 2), (2, 1)].map(|(q, n)| (sector(q), n)),
     )
     .unwrap();
-    let bond = GradedSpace::try_new(rule, [(sector(1), 2)]).unwrap();
+    let bond = GradedSpace::new(rule, [(sector(1), 2)]).unwrap();
     (v, bond)
 }
 

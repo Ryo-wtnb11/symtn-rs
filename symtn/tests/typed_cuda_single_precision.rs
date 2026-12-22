@@ -35,6 +35,7 @@ use crate::common::assert_moved;
 use crate::legs::su2_leg;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Dest;
 
 use num_complex::{Complex32, Complex64};
@@ -137,7 +138,7 @@ fn fz2_su2_leg() -> GradedSpace<FermionSu2> {
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
     );
-    GradedSpace::try_new(
+    GradedSpace::new(
         rule,
         [
             (
@@ -614,10 +615,8 @@ type FermionU1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
 /// `fZ2 ⊠ U(1)`: fermionic grading on top of an abelian charge.
 fn fz2_u1_leg() -> GradedSpace<FermionU1> {
-    GradedSpace::try_new(
-        Arc::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        ),
+    GradedSpace::new(
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -760,17 +759,12 @@ fn device_inner_matches_the_host_where_single_precision_products_overflow() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let runtime = cuda_runtime();
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 2),
-        ],
+    let u1 = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 2), (charge(0), 2), (charge(1), 2)],
     )
     .unwrap();
-    let su2 =
-        GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2), (su2_irrep(2), 2)]).unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(2), 2)]).unwrap();
     // `sum_c dim(c)`: three U(1) charges; SU(2) spins 0 and 1, 1 + 3.
     assert_inner_survives_overflowing_products::<_, f32>(engine, cuda, &runtime, &u1, 3.0);
     assert_inner_survives_overflowing_products::<_, Complex32>(engine, cuda, &runtime, &u1, 3.0);
@@ -1130,8 +1124,7 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
     let cuda = &mut crate::common::cuda_engine();
     let runtime = cuda_runtime();
     let provider = Arc::new(FermionParityFusionRule);
-    let odd =
-        || GradedSpace::try_new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
+    let odd = || GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
     let odd_dual = || odd().dual().unwrap();
 
     fn run<D: DevicePayload>(

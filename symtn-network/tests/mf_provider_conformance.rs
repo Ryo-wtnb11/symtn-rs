@@ -131,8 +131,8 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
 
-    let z2 = GradedSpace::try_new(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+    let z2 = GradedSpace::new(
+        ZNFusionRule::new(2).unwrap(),
         [
             (ZNIrrep::new(0, 2).unwrap(), 2),
             (ZNIrrep::new(1, 2).unwrap(), 1),
@@ -142,7 +142,7 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
     ordinary_network_and_workspace_reuse(engine, &runtime, &z2, 1002);
 
     let z3_provider = Arc::new(ZNFusionRule::new(3).unwrap());
-    let z3 = GradedSpace::try_new(
+    let z3 = GradedSpace::new(
         Arc::clone(&z3_provider),
         [
             (
@@ -164,8 +164,8 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
 
     // A charged CU(1) leg exercises the nontrivial pseudo-scalar provider,
     // rather than a vacuum-only dense block.
-    let cu1 = GradedSpace::try_new(
-        Arc::new(CU1FusionRule),
+    let cu1 = GradedSpace::new(
+        CU1FusionRule,
         [
             (CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(), 1),
             (CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(), 2),
@@ -178,7 +178,7 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
     let product_rule = Arc::new(
         symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
-    let product = GradedSpace::try_new(
+    let product = GradedSpace::new(
         Arc::clone(&product_rule),
         [
             (
@@ -225,7 +225,7 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
         )
         .unwrap(),
     );
-    let nested = GradedSpace::try_new(
+    let nested = GradedSpace::new(
         nested_rule,
         [
             (

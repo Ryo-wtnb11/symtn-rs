@@ -214,11 +214,9 @@ fn normalize_divides_by_tensorkit_norm() {
 fn normalize_fibonacci_unit_norm() {
     use crate::tables::{fib_object, table_fibonacci};
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let leg = symtn::typed::GradedSpace::try_new(
-        std::sync::Arc::new(table_fibonacci()),
-        [(fib_object(1), 2), (fib_object(2), 3)],
-    )
-    .unwrap();
+    let leg =
+        symtn::typed::GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)])
+            .unwrap();
     let t: TensorMap<_, Complex64> =
         TensorMap::rand_with_seed(engine, &host_runtime(), [&leg, &leg], [&leg], 7).unwrap();
     let unit = t.normalize(engine, 2.0).unwrap();

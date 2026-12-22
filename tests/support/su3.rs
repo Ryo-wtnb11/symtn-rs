@@ -16,7 +16,7 @@ pub fn su3_leg(degeneracy: usize) -> GradedSpace<LieGroupFusionRule> {
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let irrep = rule.category().irrep(&[2, 2]).unwrap();
-    GradedSpace::try_new(rule, [(irrep, degeneracy)]).unwrap()
+    GradedSpace::new(rule, [(irrep, degeneracy)]).unwrap()
 }
 
 /// Dimension of the SU(3) irrep `irrep`.

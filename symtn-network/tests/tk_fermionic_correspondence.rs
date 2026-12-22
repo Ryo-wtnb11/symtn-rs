@@ -7,7 +7,6 @@
 //! contract, and the diagonal-`contract` fast path on top of it, agree with
 //! TensorKit.
 
-use std::sync::Arc;
 use symtn::typed::ContractSpec;
 use symtn::typed::Direction;
 use symtn::typed::Engine;
@@ -46,8 +45,8 @@ fn scalar(engine: &mut dyn Engine, t: TensorMap<FermionParityFusionRule, f64>) -
 fn fz2_contractions_match_tensorkit() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let rt = Runtime::new();
-    let v = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    let v = GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();

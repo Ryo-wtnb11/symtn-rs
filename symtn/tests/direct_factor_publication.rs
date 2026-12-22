@@ -157,7 +157,7 @@ mod checked_generic {
         provider: &Arc<LieGroupFusionRule>,
         irreps: &[(LieIrrep, usize)],
     ) -> GradedSpace<LieGroupFusionRule> {
-        GradedSpace::try_new(Arc::clone(provider), irreps.to_vec()).unwrap()
+        GradedSpace::new(Arc::clone(provider), irreps.to_vec()).unwrap()
     }
 
     /// Four coupled sectors, rows >= columns in each; every degeneracy is

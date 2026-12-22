@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use symtn::sector::charge;
 
 use symtn::sector::{SectorId, U1FusionRule, U1Irrep};
 use symtn::typed::Runtime;
@@ -17,12 +18,8 @@ fn common_lowering_is_unchanged_by_a_dense_plan_text_roundtrip() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let two = GradedSpace::try_new(
-        Arc::clone(&provider),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
-    let vacuum = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
+    let two = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
+    let vacuum = GradedSpace::new(provider, [(charge(0), 1)]).unwrap();
     let tensor = TensorMap::<U1FusionRule, f64>::rand_with_seed(
         engine,
         &runtime,
@@ -71,8 +68,7 @@ fn common_lowering_is_unchanged_by_a_dense_plan_text_roundtrip() {
 fn reconstruction_preserves_two_step_order_and_output_metadata() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    let space =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let tensors = (0..3)
         .map(|seed| {
             TensorMap::<U1FusionRule, f64>::rand_with_seed(

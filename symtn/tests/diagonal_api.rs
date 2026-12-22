@@ -1,6 +1,7 @@
 use crate::common::ErrorKind as _;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::HermitianTol;
 
 use symtn::sector::{U1FusionRule, U1Irrep};
@@ -15,16 +16,10 @@ use fixtures::host_runtime;
 fn typed_diagonal_preserves_canonical_positions_and_dual_leg() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
-    let bond = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 1),
-        ],
-    )
-    .unwrap()
-    .dual()
-    .unwrap();
+    let bond = GradedSpace::new(U1FusionRule, [(charge(-1), 2), (charge(1), 1)])
+        .unwrap()
+        .dual()
+        .unwrap();
     let values: Vec<SectorSpectrum<U1Irrep, Complex64>> = bond
         .sectors()
         .unwrap()
@@ -37,9 +32,11 @@ fn typed_diagonal_preserves_canonical_positions_and_dual_leg() {
                 .collect(),
         })
         .collect();
+    let pairs = values
+        .iter()
+        .map(|entry| (entry.sector, entry.values.clone()));
     let tensor =
-        TensorMap::<U1FusionRule, Complex64>::diagonal(engine, &runtime, &bond, values.clone())
-            .unwrap();
+        TensorMap::<U1FusionRule, Complex64>::diagonal(engine, &runtime, &bond, pairs).unwrap();
     assert_eq!(tensor.codomain()[0], bond);
     assert_eq!(tensor.domain()[0], bond);
     assert!(symtn::expert::is_diagonal(engine, &tensor, 0.0).unwrap());
@@ -57,7 +54,7 @@ fn typed_diagonal_preserves_canonical_positions_and_dual_leg() {
 fn typed_real_c64_eigenvalue_readback_stays_compact() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
-    let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let source = TensorMap::<U1FusionRule, Complex64>::from_subblock_fn(
         engine,
         &runtime,
@@ -92,22 +89,12 @@ fn typed_diagonal_canonicalizes_labels_and_dense_predicate_handles_nonfinite_off
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
     let rule = Arc::new(su2_rule());
-    let bond =
-        GradedSpace::try_new(Arc::clone(&rule), [(su2_irrep(2), 1), (su2_irrep(0), 2)]).unwrap();
+    let bond = GradedSpace::new(Arc::clone(&rule), [(su2_irrep(2), 1), (su2_irrep(0), 2)]).unwrap();
     let tensor = TensorMap::<Su2Rule, f64>::diagonal(
         engine,
         &runtime,
         &bond,
-        [
-            SectorSpectrum {
-                sector: su2_irrep(2),
-                values: vec![3.0],
-            },
-            SectorSpectrum {
-                sector: su2_irrep(0),
-                values: vec![1.0, 2.0],
-            },
-        ],
+        [(su2_irrep(2), vec![3.0]), (su2_irrep(0), vec![1.0, 2.0])],
     )
     .unwrap();
     assert_eq!(
@@ -122,42 +109,21 @@ fn typed_diagonal_canonicalizes_labels_and_dense_predicate_handles_nonfinite_off
         engine,
         &runtime,
         &bond,
-        [SectorSpectrum {
-            sector: su2_irrep(0),
-            values: vec![1.0, 2.0],
-        }],
+        [(su2_irrep(0), vec![1.0, 2.0])],
     )
     .is_invalid_argument("missing a bond sector"));
     assert!(TensorMap::<Su2Rule, f64>::diagonal(
         engine,
         &runtime,
         &bond,
-        [
-            SectorSpectrum {
-                sector: su2_irrep(0),
-                values: vec![1.0],
-            },
-            SectorSpectrum {
-                sector: su2_irrep(2),
-                values: vec![3.0],
-            },
-        ],
+        [(su2_irrep(0), vec![1.0]), (su2_irrep(2), vec![3.0]),],
     )
     .is_invalid_argument("does not match bond degeneracy"));
     assert!(TensorMap::<Su2Rule, f64>::diagonal(
         engine,
         &runtime,
         &bond,
-        [
-            SectorSpectrum {
-                sector: su2_irrep(0),
-                values: vec![1.0, 2.0],
-            },
-            SectorSpectrum {
-                sector: su2_irrep(4),
-                values: vec![3.0],
-            },
-        ],
+        [(su2_irrep(0), vec![1.0, 2.0]), (su2_irrep(4), vec![3.0]),],
     )
     .is_invalid_argument("missing a bond sector"));
     assert!(TensorMap::<Su2Rule, f64>::diagonal(
@@ -165,19 +131,13 @@ fn typed_diagonal_canonicalizes_labels_and_dense_predicate_handles_nonfinite_off
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: su2_irrep(0),
-                values: vec![1.0, 2.0],
-            },
-            SectorSpectrum {
-                sector: su2_irrep(0),
-                values: vec![3.0, 4.0],
-            },
+            (su2_irrep(0), vec![1.0, 2.0]),
+            (su2_irrep(0), vec![3.0, 4.0]),
         ],
     )
     .is_invalid_argument("declared more than once"));
 
-    let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let dense = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
         engine,
         &runtime,

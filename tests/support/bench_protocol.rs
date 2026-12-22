@@ -58,12 +58,13 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use symtn::sector::charge;
 
 use symtn::expert::{
     machine_profile_status, movement_calibration_status, MachineProfileStatus, MachineProfileTable,
     MovementCalibration,
 };
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
 
 pub const PROTOCOL: &str = "settle-rounds/3";
@@ -197,11 +198,7 @@ fn settle<C>(ctx: &mut C, call: &mut Call<'_, C>, out: &mut Vec<f64>) {
 /// [`run_row`] refuses its row.
 pub fn prime(cpu: &mut CpuEngine) {
     let rule = Arc::new(U1FusionRule);
-    let v = GradedSpace::try_new(
-        rule,
-        [(-1, 5), (0, 6), (1, 4)].map(|(q, d)| (U1Irrep::new(q).unwrap(), d)),
-    )
-    .unwrap();
+    let v = GradedSpace::new(rule, [(charge(-1), 5), (charge(0), 6), (charge(1), 4)]).unwrap();
     let x =
         TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v], 11)
             .unwrap();

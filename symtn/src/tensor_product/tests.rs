@@ -660,8 +660,8 @@ fn typed_z2_facade_tensor(
     crate::typed::TensorMap<ZNFusionRule, f64>,
 ) {
     let runtime = crate::typed::Runtime::new();
-    let leg = crate::typed::GradedSpace::try_new(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+    let leg = crate::typed::GradedSpace::new(
+        ZNFusionRule::new(2).unwrap(),
         [
             (symtn_core::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn_core::ZNIrrep::new(1, 2).unwrap(), 3),

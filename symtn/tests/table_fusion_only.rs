@@ -41,7 +41,7 @@ fn rep_s3() -> Arc<TableCategoryRule> {
 }
 
 fn leg(rule: &Arc<TableCategoryRule>, sectors: &[(u16, usize)]) -> GradedSpace<TableCategoryRule> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         rule.clone(),
         sectors
             .iter()
@@ -285,7 +285,7 @@ fn product_with_a_fusion_only_factor_rejects_braid_into_untouched() {
             .unwrap(),
     );
     assert_eq!(product.braiding_style(), BraidingStyleKind::NoBraiding);
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         product,
         [
             (

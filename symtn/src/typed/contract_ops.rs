@@ -464,16 +464,15 @@ where
     ///   [`GenericTensorError::Plan`] and currently accept direct-owned inputs.
     ///
     /// ```
-    /// use std::sync::Arc;
     ///
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
-    /// let v = GradedSpace::try_new(
-    ///     Arc::new(U1FusionRule),
-    ///     [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
+    /// let v = GradedSpace::new(
+    ///     U1FusionRule,
+    ///     [(charge(0), 2), (charge(1), 1)],
     /// )?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 8)?;
     /// let id = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
@@ -812,8 +811,8 @@ where
     /// );
     /// // Ids enumerate the table's objects: 0 is the unit, 1 is τ.
     /// let [one, tau] = [0, 1].map(|id| fib.decode_sector(SectorId::new(id)).unwrap());
-    /// let v = GradedSpace::try_new(Arc::clone(&fib), [(tau, 1)])?;
-    /// let b = GradedSpace::try_new(fib, [(one, 2), (tau, 3)])?;
+    /// let v = GradedSpace::new(Arc::clone(&fib), [(tau, 1)])?;
+    /// let b = GradedSpace::new(fib, [(one, 2), (tau, 3)])?;
     /// // Golden-chain two-site H_eff: θ′[l s1 s2; r] := H[s1 s2; t1 t2] θ[l t1 t2; r].
     /// let h: TensorMap<_, Complex64> = TensorMap::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 1)?;
     /// let theta: TensorMap<_, Complex64> =

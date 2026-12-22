@@ -564,7 +564,7 @@ where
     S: ContractExec<R, D> + TransformExec<R, D> + RestrictExec<R, D>,
 {
     let bond = factor.domain()[0].clone();
-    let first = LegSelection::try_new(
+    let first = LegSelection::new(
         &bond,
         bond.sectors()
             .unwrap()

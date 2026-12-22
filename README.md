@@ -46,15 +46,13 @@ Truncate the SVD of a U(1)-symmetric matrix to two singular values and check
 that the reported error is the residual norm.
 
 ```rust
-use std::sync::Arc;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, Svd, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let runtime = Runtime::new();
-    let charge = U1Irrep::new(0).expect("charge 0 is a valid U(1) label");
-    let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(charge, 3)])?;
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 3)])?;
     let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 4)?;
     let (Svd { u, s, vh }, found) = a.svd_trunc(engine, &[0], &[1], &Truncation::rank(2))?;
     let approximation = u.compose(engine, &s)?.compose(engine, &vh)?;

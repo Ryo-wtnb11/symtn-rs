@@ -3,17 +3,16 @@
 //! diagonal `eigh_vals`/`eigh_full`, and the prepared [`EighFullPlan`]. The
 //! checked Generic counterpart is in `checked_generic_facade/eig.rs`.
 
-use std::sync::Arc;
-
 use num_complex::Complex64;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::charge;
+use symtn::sector::U1FusionRule;
 use symtn::typed::{
-    BatchError, EighFullPlan, GradedSpace, HermitianTol, MemberFault, Runtime, SectorSpectrum,
-    StackedTensorMap, TensorMap,
+    BatchError, EighFullPlan, GradedSpace, HermitianTol, MemberFault, Runtime, StackedTensorMap,
+    TensorMap,
 };
 
 fn leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap()
+    GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap()
 }
 
 /// `[[1, δ], [0, 2]]`: Hermitian to relative tolerance `tol` exactly when
@@ -39,10 +38,10 @@ fn diagonal(runtime: &Runtime, delta: f64) -> TensorMap<U1FusionRule, Complex64>
         engine,
         runtime,
         &leg(),
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![Complex64::new(1.0, delta), Complex64::new(2.0, 0.0)],
-        }],
+        [(
+            charge(0),
+            vec![Complex64::new(1.0, delta), Complex64::new(2.0, 0.0)],
+        )],
     )
     .unwrap()
 }

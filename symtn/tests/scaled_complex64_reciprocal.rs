@@ -22,17 +22,17 @@
 
 use crate::report;
 use report::Report;
+use symtn::sector::charge;
 
 use std::f64::consts::{E, FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
-use std::sync::Arc;
 
 use crate::fixtures::host_runtime as runtime;
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{GradedSpace, SectorSpectrum, TensorMap};
+use symtn::sector::U1FusionRule;
+use symtn::typed::{GradedSpace, TensorMap};
 
 fn leg(dim: usize) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), dim)]).unwrap()
+    GradedSpace::new(U1FusionRule, [(charge(0), dim)]).unwrap()
 }
 
 fn bits(z: Complex64) -> (u64, u64) {
@@ -71,16 +71,7 @@ where
     T: symtn::typed::TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::diagonal(
-        engine,
-        &runtime(),
-        &leg(1),
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![value],
-        }],
-    )
-    .unwrap()
+    TensorMap::diagonal(engine, &runtime(), &leg(1), [(charge(0), vec![value])]).unwrap()
 }
 
 /// The single stored entry of `t.inv(&[0], &[1])` for a rank-`(1,1)`

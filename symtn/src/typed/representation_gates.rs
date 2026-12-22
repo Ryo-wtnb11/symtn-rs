@@ -1,4 +1,5 @@
 use super::*;
+use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use crate::test_errors::ErrorKind as _;
@@ -153,7 +154,7 @@ fn physical_projection_publishes_only_after_success_on_receiver_authority() {
     let runtime = Runtime::new();
     let provider = Arc::new(su2_rule());
     let half = su2_irrep(1);
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(half.clone(), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(half.clone(), 1)]).unwrap();
     let source =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg, &leg], [&leg], |trees, _| {
             if trees.codomain_innerlines()[0].dynkin().next().unwrap() == 0 {
@@ -230,29 +231,12 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 fn u1_lazy_fixture(engine: &mut dyn Engine) -> TensorMap<U1FusionRule, f64> {
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let left = GradedSpace::try_new(
-        Arc::clone(&provider),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 2),
-        ],
-    )
-    .unwrap();
-    let right = GradedSpace::try_new(
-        Arc::clone(&provider),
-        [(U1Irrep::new(0).unwrap(), 3), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .and_then(|space| space.dual())
-    .unwrap();
-    let domain = GradedSpace::try_new(
-        provider,
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 1),
-            (U1Irrep::new(1).unwrap(), 2),
-        ],
-    )
-    .unwrap();
+    let left = GradedSpace::new(Arc::clone(&provider), [(charge(-1), 1), (charge(0), 2)]).unwrap();
+    let right = GradedSpace::new(Arc::clone(&provider), [(charge(0), 3), (charge(1), 1)])
+        .and_then(|space| space.dual())
+        .unwrap();
+    let domain =
+        GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 1), (charge(1), 2)]).unwrap();
     TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -395,8 +379,7 @@ fn typed_zeros_like_is_exact_and_representation_preserving() {
     assert!(matches!(lazy_zero.repr, TypedTensorRepr::Adjoint(_)));
     assert!(std::ptr::eq(lazy_zero.provider(), provider));
 
-    let empty_leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 0)]).unwrap();
+    let empty_leg = GradedSpace::new(U1FusionRule, [(charge(0), 0)]).unwrap();
     let empty = TensorMap::from_subblock_fn(
         engine,
         source.runtime(),
@@ -417,7 +400,7 @@ fn typed_zeros_like_is_exact_and_representation_preserving() {
 fn su2_lazy_fixture(engine: &mut dyn Engine) -> TensorMap<Su2Rule, f64> {
     let runtime = Runtime::new();
     let provider = Arc::new(su2_rule());
-    let leg = GradedSpace::try_new(provider, [(su2_irrep(0), 2), (su2_irrep(1), 1)]).unwrap();
+    let leg = GradedSpace::new(provider, [(su2_irrep(0), 2), (su2_irrep(1), 1)]).unwrap();
     TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
@@ -431,18 +414,18 @@ fn u1_matrix_fixture(
 ) -> TensorMap<U1FusionRule, f64> {
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let codomain = GradedSpace::try_new(
+    let codomain = GradedSpace::new(
         Arc::clone(&provider),
         codomain
             .into_iter()
-            .map(|(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+            .map(|(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap();
-    let domain = GradedSpace::try_new(
+    let domain = GradedSpace::new(
         provider,
         domain
             .into_iter()
-            .map(|(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+            .map(|(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap();
     TensorMap::from_subblock_fn(engine, &runtime, [&codomain], [&domain], |_, indices| {
@@ -575,8 +558,8 @@ const RANK_TWO_COMPOSE: ContractSpec<'static> = ContractSpec {
 
 fn fixture(engine: &mut dyn Engine) -> TensorMap<ZNFusionRule, f64> {
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+    let leg = GradedSpace::new(
+        ZNFusionRule::new(2).unwrap(),
         [(ZNIrrep::new(0, 2).unwrap(), 8)],
     )
     .unwrap();
@@ -615,8 +598,8 @@ fn fz2_fixture(engine: &mut dyn Engine) -> TensorMap<symtn_core::FermionParityFu
     let runtime = Runtime::new();
     let provider = Arc::new(symtn_core::FermionParityFusionRule);
     let even_only =
-        GradedSpace::try_new(Arc::clone(&provider), [(FermionParityIrrep::EVEN, 2)]).unwrap();
-    let mixed = GradedSpace::try_new(
+        GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::EVEN, 2)]).unwrap();
+    let mixed = GradedSpace::new(
         Arc::clone(&provider),
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 2)],
     )

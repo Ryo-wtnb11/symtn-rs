@@ -2,6 +2,7 @@ use crate::errors::Rejection as _;
 use crate::su2::{su2_irrep, su2_rule};
 use std::fmt::Debug;
 use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::ContractSpec;
 use symtn::typed::Engine;
 
@@ -204,7 +205,7 @@ fn assert_chain_oracle<R, D>(
         .sectors()
         .unwrap()
         .into_iter()
-        .filter(|sector| domain[0].degeneracy(sector).unwrap() != 0)
+        .filter(|sector| domain[0].degeneracy(sector.clone()).unwrap() != 0)
         .collect::<Vec<_>>();
     let actual_sectors = actual
         .subblocks()
@@ -442,10 +443,10 @@ fn u1_workspace_reuse_tracks_chain_values_and_sector_shapes() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let make_space = |provider: &Arc<_>, spec: &[(i32, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(provider),
             spec.iter()
-                .map(|&(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+                .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
         )
         .unwrap()
     };
@@ -464,7 +465,7 @@ fn fermion_u1_workspace_reuse_tracks_chain_values_and_sector_shapes() {
         symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let make_space = |provider: &Arc<_>, spec: &[(i32, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(provider),
             spec.iter().map(|&(charge, degeneracy)| {
                 (
@@ -497,21 +498,16 @@ fn fermion_u1_workspace_reuse_tracks_chain_values_and_sector_shapes() {
 #[test]
 fn provider_and_dtype_matrix_matches_direct_contract() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     pair_case::<_, f64>(engine, &u1);
     pair_case::<_, Complex64>(engine, &u1);
 
-    let su2 =
-        GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2), (su2_irrep(1), 1)]).unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 1)]).unwrap();
     pair_case::<_, f64>(engine, &su2);
     pair_case::<_, Complex64>(engine, &su2);
 
-    let fz2 = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    let fz2 = GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
@@ -521,7 +517,7 @@ fn provider_and_dtype_matrix_matches_direct_contract() {
     let product_rule = Arc::new(
         symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
-    let product = GradedSpace::try_new(
+    let product = GradedSpace::new(
         product_rule,
         [
             (
@@ -599,19 +595,18 @@ fn planning_conjugation_uses_checked_effective_duals_without_reading_storage() {
 
     let runtime = Runtime::new();
     let rule = Arc::new(U1FusionRule);
-    let x0 = GradedSpace::try_new(Arc::clone(&rule), [(U1Irrep::new(2).unwrap(), 2)]).unwrap();
-    let x1_base =
-        GradedSpace::try_new(Arc::clone(&rule), [(U1Irrep::new(-1).unwrap(), 1)]).unwrap();
+    let x0 = GradedSpace::new(Arc::clone(&rule), [(charge(2), 2)]).unwrap();
+    let x1_base = GradedSpace::new(Arc::clone(&rule), [(charge(-1), 1)]).unwrap();
     let x1 = x1_base.dual().unwrap();
-    let y = GradedSpace::try_new(Arc::clone(&rule), [(U1Irrep::new(1).unwrap(), 3)]).unwrap();
-    let z0 = GradedSpace::try_new(Arc::clone(&rule), [(U1Irrep::new(-2).unwrap(), 2)]).unwrap();
-    let z1 = GradedSpace::try_new(Arc::clone(&rule), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
+    let y = GradedSpace::new(Arc::clone(&rule), [(charge(1), 3)]).unwrap();
+    let z0 = GradedSpace::new(Arc::clone(&rule), [(charge(-2), 2)]).unwrap();
+    let z1 = GradedSpace::new(Arc::clone(&rule), [(charge(0), 1)]).unwrap();
     run(&runtime, &x0, &x1, &y, &z0, &z1, 748_001);
 
     let product_rule = Arc::new(
         symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
-    let product_x0 = GradedSpace::try_new(
+    let product_x0 = GradedSpace::new(
         Arc::clone(&product_rule),
         [(
             ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(2).unwrap()),
@@ -619,7 +614,7 @@ fn planning_conjugation_uses_checked_effective_duals_without_reading_storage() {
         )],
     )
     .unwrap();
-    let product_x1 = GradedSpace::try_new(
+    let product_x1 = GradedSpace::new(
         Arc::clone(&product_rule),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(-1).unwrap()),
@@ -629,7 +624,7 @@ fn planning_conjugation_uses_checked_effective_duals_without_reading_storage() {
     .unwrap()
     .dual()
     .unwrap();
-    let product_y = GradedSpace::try_new(
+    let product_y = GradedSpace::new(
         Arc::clone(&product_rule),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap()),
@@ -637,7 +632,7 @@ fn planning_conjugation_uses_checked_effective_duals_without_reading_storage() {
         )],
     )
     .unwrap();
-    let product_z0 = GradedSpace::try_new(
+    let product_z0 = GradedSpace::new(
         Arc::clone(&product_rule),
         [(
             ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(-2).unwrap()),
@@ -645,7 +640,7 @@ fn planning_conjugation_uses_checked_effective_duals_without_reading_storage() {
         )],
     )
     .unwrap();
-    let product_z1 = GradedSpace::try_new(
+    let product_z1 = GradedSpace::new(
         product_rule,
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
@@ -669,18 +664,9 @@ fn single_scalar_split_and_heterogeneous_final_permutation() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let space = |degeneracy| {
-        GradedSpace::try_new(
-            Arc::clone(&provider),
-            [(U1Irrep::new(0).unwrap(), degeneracy)],
-        )
-        .unwrap()
-    };
-    let v = GradedSpace::try_new(
-        Arc::clone(&provider),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let space =
+        |degeneracy| GradedSpace::new(Arc::clone(&provider), [(charge(0), degeneracy)]).unwrap();
+    let v = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let tensor =
         TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 10).unwrap();
 
@@ -718,11 +704,7 @@ fn single_scalar_split_and_heterogeneous_final_permutation() {
     let norm = tensor.norm(engine, 2.0).unwrap();
     assert!((value - norm * norm).abs() <= 1e-12 * (1.0 + norm * norm));
     let other_provider = Arc::new(U1FusionRule);
-    let other_v = GradedSpace::try_new(
-        other_provider,
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let other_v = GradedSpace::new(other_provider, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let other = TensorMap::rand_with_seed(engine, &runtime, [&other_v], [&other_v], 13).unwrap();
     let scalar_from_lhs = scalar_plan
         .execute(engine, &[&tensor, &other], &mut Default::default())
@@ -778,7 +760,7 @@ fn single_scalar_split_and_heterogeneous_final_permutation() {
 fn compact_and_lazy_representation_replay_stays_semantic() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 3)]).unwrap();
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
     let dense =
         TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 20).unwrap();
     let identity = Network::new(
@@ -837,11 +819,7 @@ fn compact_and_lazy_representation_replay_stays_semantic() {
 }
 
 fn u1_space(provider: &Arc<U1FusionRule>, degeneracy: usize) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::clone(provider),
-        [(U1Irrep::new(0).unwrap(), degeneracy)],
-    )
-    .unwrap()
+    GradedSpace::new(Arc::clone(provider), [(charge(0), degeneracy)]).unwrap()
 }
 
 #[test]
@@ -992,8 +970,8 @@ fn one_plan_replays_concurrently_with_distinct_workspaces() {
 fn fermionic_greedy_chain_keeps_intermediate_on_the_expression_left() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    let space = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    let space = GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 2)],
     )
     .unwrap();
@@ -1063,9 +1041,8 @@ fn fermionic_interleaved_subtrees_keep_expression_order_and_signs() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(FermionParityFusionRule);
-    let large =
-        GradedSpace::try_new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 3)]).unwrap();
-    let small = GradedSpace::try_new(provider, [(FermionParityIrrep::ODD, 2)]).unwrap();
+    let large = GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 3)]).unwrap();
+    let small = GradedSpace::new(provider, [(FermionParityIrrep::ODD, 2)]).unwrap();
     let a =
         TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&large], [&large], 750_400).unwrap();
     let b =

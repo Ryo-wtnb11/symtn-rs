@@ -100,7 +100,7 @@ fn graded_space_preserves_typed_global_form_rejections() {
     for (group, accepted, rejected) in cases {
         let provider = Arc::new(LieGroupFusionRule::generic(group.clone()).unwrap());
         let accepted = provider.category().irrep(&accepted).unwrap();
-        GradedSpace::try_new(Arc::clone(&provider), [(accepted, 2)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(accepted, 2)]).unwrap();
         // An excluded label exists only as an irrep of another global form
         // (here the simply connected cover), which the space must reject as
         // foreign, not admit by its Dynkin labels.
@@ -110,7 +110,7 @@ fn graded_space_preserves_typed_global_form_rejections() {
             let foreign = cover.irrep(&label).unwrap();
             assert!(
                 matches!(
-                    GradedSpace::try_new(Arc::clone(&provider), [(foreign, 2)]),
+                    GradedSpace::new(Arc::clone(&provider), [(foreign, 2)]),
                     Err(GenericTensorError::Structure(
                         CheckedGenericStructureError::Provider(LieGroupFusionRuleError::Provider(
                             LieError::InvalidLabel
@@ -135,18 +135,18 @@ fn host_round_trips<D>(
 {
     let runtime = Runtime::new();
     let provider = Arc::new(LieGroupFusionRule::generic(group).unwrap());
-    let left = GradedSpace::try_new(
+    let left = GradedSpace::new(
         Arc::clone(&provider),
         [(provider.category().irrep(label).unwrap(), 2)],
     )
     .unwrap();
-    let right = GradedSpace::try_new(
+    let right = GradedSpace::new(
         Arc::clone(&provider),
         [(provider.category().irrep(label).unwrap(), 3)],
     )
     .unwrap();
     let coupled = provider.category().irrep(coupled).unwrap();
-    let output = GradedSpace::try_new(provider, [(coupled, 2)]).unwrap();
+    let output = GradedSpace::new(provider, [(coupled, 2)]).unwrap();
     let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
         &runtime,

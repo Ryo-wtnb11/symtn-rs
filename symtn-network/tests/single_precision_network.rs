@@ -11,9 +11,9 @@
 //! the contraction the network performs.
 
 use crate::su2::{su2_irrep, su2_rule};
-use std::sync::Arc;
+use symtn::sector::charge;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{Complex32, Complex64};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
@@ -125,13 +125,9 @@ macro_rules! network_suite {
             fn u1_chain_matches_the_widened_oracle() {
                 let engine = &mut symtn::typed::CpuEngine::serial();
                 let runtime = Runtime::new();
-                let leg = GradedSpace::try_new(
-                    Arc::new(U1FusionRule),
-                    [
-                        (U1Irrep::new(-1).unwrap(), 2),
-                        (U1Irrep::new(0).unwrap(), 3),
-                        (U1Irrep::new(1).unwrap(), 2),
-                    ],
+                let leg = GradedSpace::new(
+                    U1FusionRule,
+                    [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
                 )
                 .unwrap();
                 let (a, wa) = twin!(engine, &runtime, $narrow, $wide, [&leg], [&leg], 7_001);
@@ -199,11 +195,8 @@ macro_rules! network_suite {
             fn su2_two_tensor_network_matches_the_widened_oracle() {
                 let engine = &mut symtn::typed::CpuEngine::serial();
                 let runtime = Runtime::new();
-                let leg = GradedSpace::try_new(
-                    Arc::new(su2_rule()),
-                    [(su2_irrep(0), 2), (su2_irrep(1), 2)],
-                )
-                .unwrap();
+                let leg =
+                    GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
                 let (a, wa) = twin!(
                     engine,
                     &runtime,

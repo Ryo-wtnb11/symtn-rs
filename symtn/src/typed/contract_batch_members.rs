@@ -6,7 +6,7 @@
 //! `tests/engine_suites/contract.rs`).
 
 use super::*;
-use crate::sector::{U1FusionRule, U1Irrep};
+use crate::sector::{charge, U1FusionRule};
 use crate::typed::{ContractSpec, GradedSpace, TensorMap};
 use symtn_dense::Engine;
 
@@ -62,20 +62,12 @@ fn check_members(
 ) {
     let runtime = Runtime::new();
     let rule = Arc::new(U1FusionRule);
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 1),
-            (U1Irrep::new(1).unwrap(), 3),
-        ],
+        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
     )
     .unwrap();
-    let w = GradedSpace::try_new(
-        rule,
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let w = GradedSpace::new(rule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&w], 5).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&w], [&v], 6).unwrap();
     let spec = ContractSpec {

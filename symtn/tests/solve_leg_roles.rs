@@ -1,11 +1,12 @@
 use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
+use symtn::sector::charge;
 
 use num_complex::Complex64;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::{Error, GradedSpace, Runtime, SectorSpectrum, TensorMap};
+use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
 
 #[test]
 fn solve_roles_equal_explicit_permutation_and_reconstruct_rhs() {
@@ -19,8 +20,7 @@ fn solve_roles_equal_explicit_permutation_and_reconstruct_rhs() {
         return;
     }
     let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let a: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg, &leg], |_, ij| {
             if ij[0] == ij[1] && ij[2] == ij[3] {
@@ -105,18 +105,9 @@ fn compact_divisor_keeps_the_identity_path() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
-    let divisor: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![2.0, 4.0],
-        }],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let divisor: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![2.0, 4.0])]).unwrap();
     let rhs = divisor.scale(engine, 2.0).unwrap();
     let solution = divisor.solve(engine, &[0], &[1], &rhs, &[0], &[1]).unwrap();
     assert!(solution.map_diagonal(engine, |x| x).is_ok());
@@ -160,8 +151,8 @@ fn nonabelian_and_fermionic_dual_roles_match_composition() {
     }
 
     let su2 = Arc::new(su2_rule());
-    let v = GradedSpace::try_new(Arc::clone(&su2), [(su2_irrep(1), 2)]).unwrap();
-    let w = GradedSpace::try_new(su2, [(su2_irrep(1), 2)])
+    let v = GradedSpace::new(Arc::clone(&su2), [(su2_irrep(1), 2)]).unwrap();
+    let w = GradedSpace::new(su2, [(su2_irrep(1), 2)])
         .unwrap()
         .dual()
         .unwrap();
@@ -171,8 +162,8 @@ fn nonabelian_and_fermionic_dual_roles_match_composition() {
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let sector = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap());
-    let v = GradedSpace::try_new(Arc::clone(&fermion), [(sector, 2)]).unwrap();
-    let w = GradedSpace::try_new(fermion, [(sector, 2)])
+    let v = GradedSpace::new(Arc::clone(&fermion), [(sector, 2)]).unwrap();
+    let w = GradedSpace::new(fermion, [(sector, 2)])
         .unwrap()
         .dual()
         .unwrap();

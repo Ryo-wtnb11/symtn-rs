@@ -5,10 +5,10 @@
 //!
 //! Every method unified over storage has a row here.
 
-use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Dest;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{
     ComposePlan, ContractPlan, ContractSpec, ContractWorkspace, Direction, Eigh, EighFullPlan,
     GradedSpace, HermitianTol, LegSelection, Qr, Runtime, StackedTensorMap, Svd, TensorMap,
@@ -18,7 +18,7 @@ use symtn::typed::{
 fn unified_methods_resolve_in_path_form() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let t: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v]).unwrap();
 
     // L1 reductions.
@@ -162,7 +162,7 @@ fn unified_methods_resolve_in_path_form() {
         pair.member(engine, 1).unwrap().dense_data().unwrap(),
         t.dense_data().unwrap()
     );
-    let first = LegSelection::try_new(&v, [(U1Irrep::new(0).unwrap(), 0..1)]).unwrap();
+    let first = LegSelection::new(&v, [(charge(0), 0..1)]).unwrap();
     let corner =
         StackedTensorMap::restrict_leg(&stack, engine, &[(0, &first), (1, &first)]).unwrap();
     assert_eq!(

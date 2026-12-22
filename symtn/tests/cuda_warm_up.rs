@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
 
 #[test]
@@ -20,7 +20,7 @@ fn a_first_contract_on_a_fresh_runtime_does_no_backend_initialization_work() {
     let cuda = &mut crate::common::cuda_engine();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
     let lhs = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })

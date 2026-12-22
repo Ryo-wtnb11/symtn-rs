@@ -1,8 +1,7 @@
 //! User-level decomposition contract not already owned by the typed
 //! factorization suites.
 
-use std::sync::Arc;
-
+use symtn::sector::charge;
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{Complex64, Runtime};
 use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
@@ -17,13 +16,9 @@ use crate::numerics;
 fn truncated_svd_restores_dropped_sector_in_non_dual_closed_space() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let space = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(0).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 1),
-            (U1Irrep::new(2).unwrap(), 1),
-        ],
+    let space = GradedSpace::new(
+        U1FusionRule,
+        [(charge(0), 2), (charge(1), 1), (charge(2), 1)],
     )
     .unwrap();
 
@@ -106,11 +101,7 @@ fn truncated_svd_restores_dropped_sector_in_non_dual_closed_space() {
 fn right_solve_composes_adjoints_around_left_solve_for_real_and_complex_u1() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let space = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 1), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let space = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 1)]).unwrap();
     let lhs =
         TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&space], [&space], |trees, _| {
             if *trees.coupled() == U1Irrep::new(0).unwrap() {

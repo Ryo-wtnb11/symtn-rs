@@ -12,7 +12,6 @@
 //! with `--features cuda -- --ignored`.
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use std::sync::Arc;
 use symtn::typed::Dest;
 
 #[cfg(feature = "cgc-gen")]
@@ -234,7 +233,7 @@ macro_rules! into_matrix {
 
 fn su2_leg() -> GradedSpace<Su2Rule> {
     let j = |twice: usize| su2_irrep(twice);
-    GradedSpace::try_new(Arc::new(su2_rule()), [(j(0), 2), (j(1), 1), (j(2), 2)]).unwrap()
+    GradedSpace::new(su2_rule(), [(j(0), 2), (j(1), 1), (j(2), 2)]).unwrap()
 }
 
 macro_rules! multiplicity_free {
@@ -314,10 +313,8 @@ fn checked_generic_axis_errors_are_the_multiplicity_free_facade_errors() {
     use symtn::typed::GenericTensorError;
 
     let rt = Runtime::new();
-    let v = GradedSpace::try_new(
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        ),
+    let v = GradedSpace::new(
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
             (su_irrep(&[0i64, 0]), 2),
             (su_irrep(&[1, 0]), 1),

@@ -26,15 +26,14 @@ where
     /// then writes its `O(Σ_c k_c)` values.
     ///
     /// ```
-    /// use std::sync::Arc;
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
-    /// let v = GradedSpace::try_new(
-    ///     Arc::new(U1FusionRule),
-    ///     [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
+    /// let v = GradedSpace::new(
+    ///     U1FusionRule,
+    ///     [(charge(0), 2), (charge(1), 1)],
     /// )?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 7)?;
     /// let adjoint = t.adjoint(engine)?;
@@ -244,14 +243,13 @@ where
     /// required.
     ///
     /// ```
-    /// use std::sync::Arc;
     ///
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
-    /// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)])?;
+    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
     /// assert_eq!(t.dense_data()?.len(), 4);
     /// let adjoint = t.adjoint(engine)?;
@@ -328,38 +326,36 @@ where
     R::Mode: TypedTensorConstructionDispatch<R, D>,
     D: TensorScalar,
 {
-    /// Builds a compact diagonal map `bond <- bond` from labelled sector values.
+    /// Builds a compact diagonal map `bond <- bond` from `(sector label,
+    /// values)` pairs.
     ///
     /// symtn's typed counterpart of TensorKit `DiagonalTensorMap` / `diagm`
-    /// stores `O(Σ_c k_c)` values. Input labels may be permuted, but must name
+    /// stores `O(Σ_c k_c)` values. A label is any value the rule accepts as
+    /// one ([`IntoSector`]). Input labels may be permuted, but must name
     /// every nonzero bond sector exactly once; output is canonicalized to the
     /// bond's engine-sector order. Each vector must equal that sector's
     /// degeneracy. All validation precedes checked layout admission, and the
     /// supplied dual flag is preserved.
-    pub fn diagonal<I>(
+    pub fn diagonal<L, M>(
         cx: &mut (impl ExecContext + ?Sized),
         runtime: &Runtime,
         bond: &GradedSpace<R>,
-        spectra: I,
+        spectra: impl IntoIterator<Item = (L, Vec<D>)>,
     ) -> Result<Self, FacadeError<R>>
     where
-        I: IntoIterator<Item = SectorSpectrum<R::Sector, D>>,
+        L: IntoSector<R, M>,
     {
         let engines = &mut cx.engines();
-        Self::diagonal_impl(engines, runtime, bond, spectra)
-    }
-
-    fn diagonal_impl<I>(
-        engines: &mut Engines<'_>,
-        runtime: &Runtime,
-        bond: &GradedSpace<R>,
-        spectra: I,
-    ) -> Result<Self, FacadeError<R>>
-    where
-        I: IntoIterator<Item = SectorSpectrum<R::Sector, D>>,
-    {
         admit_host_engine(engines)?;
-        let spectra: Vec<_> = spectra.into_iter().collect();
+        let spectra = spectra
+            .into_iter()
+            .map(|(label, values)| {
+                Ok(SectorSpectrum {
+                    sector: sector_of(bond.provider(), label)?,
+                    values,
+                })
+            })
+            .collect::<Result<Vec<_>, FacadeError<R>>>()?;
         let mut labels: Vec<_> = spectra.iter().map(|entry| &entry.sector).collect();
         labels.sort_unstable();
         if let Some(duplicate) = labels.windows(2).find(|pair| pair[0] == pair[1]) {
@@ -791,10 +787,15 @@ where
     ///
     /// # Errors
     ///
-    /// Returns the provider's error when it cannot encode `coupled`.
-    pub fn block(&self, coupled: &R::Sector) -> Result<CoupledBlock<'_, R, D, S>, FacadeError<R>> {
+    /// Returns the provider's error when `coupled` names no label or the
+    /// provider cannot encode it.
+    pub fn block<M>(
+        &self,
+        coupled: impl IntoSector<R, M>,
+    ) -> Result<CoupledBlock<'_, R, D, S>, FacadeError<R>> {
         let provider = self.logical_space().provider();
-        let id = TypedSectorAdmission::try_encode_label(provider, coupled).map_err(|error| {
+        let coupled = sector_of(provider, coupled)?;
+        let id = TypedSectorAdmission::try_encode_label(provider, &coupled).map_err(|error| {
             <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
         })?;
         let regions = self.stored_sector_regions()?;

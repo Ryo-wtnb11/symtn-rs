@@ -1,12 +1,12 @@
 //! Operations that read a compact diagonal or an owned lazy adjoint in
 //! place, and the `dense_data` refusal of a payload it would materialize.
 
+use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn_core::{U1FusionRule, U1Irrep};
+use symtn_core::U1FusionRule;
 
 use super::probe::{self, Event};
 use super::{GradedSpace, Side, TensorMap};
@@ -37,19 +37,15 @@ fn is_unsupported(error: &impl std::fmt::Display, operation: &'static str) -> bo
 }
 
 fn u1(pairs: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        pairs.iter().map(|&(q, d)| (U1Irrep::new(q).unwrap(), d)),
+    GradedSpace::new(
+        U1FusionRule,
+        pairs.iter().map(|&(q, n)| (charge(q.into()), n)),
     )
     .unwrap()
 }
 
 fn su2(pairs: &[(usize, usize)]) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
-        pairs.iter().map(|&(j, d)| (su2_irrep(j), d)),
-    )
-    .unwrap()
+    GradedSpace::new(su2_rule(), pairs.iter().map(|&(j, d)| (su2_irrep(j), d))).unwrap()
 }
 
 /// `cat` reads a compact diagonal and a lazy adjoint directly; the result is
@@ -64,11 +60,13 @@ fn cat_reads_compact_operand_without_densifying() {
         .unwrap()
         .into_iter()
         .enumerate()
-        .map(|(i, sector)| super::SectorSpectrum {
-            values: (0..bond.degeneracy(&sector).unwrap())
-                .map(|k| 1.25 + i as f64 + 0.5 * k as f64)
-                .collect(),
-            sector,
+        .map(|(i, sector)| {
+            (
+                sector,
+                (0..bond.degeneracy(sector).unwrap())
+                    .map(|k| 1.25 + i as f64 + 0.5 * k as f64)
+                    .collect(),
+            )
         })
         .collect::<Vec<_>>();
     let d: TensorMap<_, f64> = TensorMap::diagonal(engine, &runtime, &bond, spectra).unwrap();
@@ -147,10 +145,7 @@ fn dense_data_borrows_dense_storage_and_never_materializes() {
         .sectors()
         .unwrap()
         .into_iter()
-        .map(|sector| super::SectorSpectrum {
-            values: vec![1.5; bond.degeneracy(&sector).unwrap()],
-            sector,
-        })
+        .map(|sector| (sector, vec![1.5; bond.degeneracy(sector).unwrap()]))
         .collect::<Vec<_>>();
     let d: TensorMap<_, f64> = TensorMap::diagonal(engine, &runtime, &bond, spectra).unwrap();
     let densified = probe::record();

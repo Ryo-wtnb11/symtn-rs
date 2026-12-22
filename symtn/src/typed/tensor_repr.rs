@@ -1035,16 +1035,15 @@ where
     /// output).
     ///
     /// ```
-    /// use std::sync::Arc;
     /// use num_complex::Complex64;
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
-    /// let v = GradedSpace::try_new(
-    ///     Arc::new(U1FusionRule),
-    ///     [(U1Irrep::new(0).unwrap(), 1), (U1Irrep::new(1).unwrap(), 2)],
+    /// let v = GradedSpace::new(
+    ///     U1FusionRule,
+    ///     [(charge(0), 1), (charge(1), 2)],
     /// )?;
     /// let single: TensorMap<_, f32> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 7)?;
     /// let double = single.convert::<f64>(engine)?;

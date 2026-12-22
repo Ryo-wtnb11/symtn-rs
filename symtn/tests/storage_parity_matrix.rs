@@ -46,13 +46,11 @@ use report::Report;
 use symtn::typed::Dest;
 use symtn::typed::Engine;
 
-use std::sync::Arc;
-
 use num_complex::Complex64;
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1Irrep};
 use symtn::typed::{
     ContractSpec, Direction, Eigh, Error, GradedSpace, HermitianTol, OperationError,
-    PayloadRepresentation, Qr, Runtime, SectorSpectrum, Svd, TensorMap,
+    PayloadRepresentation, Qr, Runtime, Svd, TensorMap,
 };
 
 #[cfg(feature = "cgc-gen")]
@@ -169,11 +167,11 @@ macro_rules! storage_rows {
             .unwrap()
             .into_iter()
             .map(|sector| {
-                let k = leg.degeneracy(&sector).unwrap();
+                let k = leg.degeneracy(sector.clone()).unwrap();
                 let c = coupled(&sector);
                 let values: Vec<$D> = (0..k).map(|i| conv(entry(0.6, c, i, i))).collect();
                 diag_entries.extend(values.iter().map(|&x| (dim(c), Complex64::from(x))));
-                SectorSpectrum { sector, values }
+                (sector, values)
             })
             .collect();
         let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
@@ -341,12 +339,12 @@ macro_rules! storage_rows {
             .unwrap()
             .into_iter()
             .map(|sector| {
-                let k = leg.degeneracy(&sector).unwrap();
+                let k = leg.degeneracy(sector.clone()).unwrap();
                 let c = coupled(&sector);
                 let values: Vec<$D> =
                     (0..k).map(|i| conv(Complex64::from(entry(0.6, c, i, i).re))).collect();
                 real_diag.extend(values.iter().map(|&x| (dim(c), Complex64::from(x))));
-                SectorSpectrum { sector, values }
+                (sector, values)
             })
             .collect();
         let real_compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
@@ -702,8 +700,8 @@ fn cuda_rows_match_host() {
 }
 
 fn fz2_leg() -> GradedSpace<FermionParityFusionRule> {
-    GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
     )
     .unwrap()
@@ -780,7 +778,7 @@ where
             } else {
                 1.0
             };
-            let values: Vec<D> = (0..leg.degeneracy(&sector).unwrap())
+            let values: Vec<D> = (0..leg.degeneracy(sector).unwrap())
                 .map(|i| conv(entry(0.3, i, i, i)))
                 .collect();
             weights.extend(
@@ -788,7 +786,7 @@ where
                     .iter()
                     .map(|&x| (sign, Into::<Complex64>::into(x).norm_sqr())),
             );
-            symtn::typed::SectorSpectrum { sector, values }
+            (sector, values)
         })
         .collect();
     let compact = TensorMap::<_, D>::diagonal(engine, runtime, &leg, spectra).unwrap();
@@ -965,11 +963,13 @@ macro_rules! materialize_rows {
             .unwrap()
             .into_iter()
             .enumerate()
-            .map(|(s, sector)| SectorSpectrum {
-                values: (0..leg.degeneracy(&sector).unwrap())
-                    .map(|i| conv(entry(0.3, s, i, i)))
-                    .collect(),
-                sector,
+            .map(|(s, sector)| {
+                (
+                    sector.clone(),
+                    (0..leg.degeneracy(sector).unwrap())
+                        .map(|i| conv(entry(0.3, s, i, i)))
+                        .collect(),
+                )
             })
             .collect();
         let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
@@ -1154,12 +1154,9 @@ macro_rules! transform_rows {
             .unwrap()
             .into_iter()
             .enumerate()
-            .map(|(s, sector)| SectorSpectrum {
-                values: (0..leg.degeneracy(&sector).unwrap())
+            .map(|(s, sector)| (sector.clone(), (0..leg.degeneracy(sector).unwrap())
                     .map(|i| conv(entry(0.3, s, i, i)))
-                    .collect(),
-                sector,
-            })
+                    .collect()))
             .collect();
         let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
         let swapped = compact.permute($engine, &[1], &[0]).unwrap();
@@ -1742,12 +1739,9 @@ macro_rules! contract_rows {
             .unwrap()
             .into_iter()
             .enumerate()
-            .map(|(s, sector)| SectorSpectrum {
-                values: (0..leg.degeneracy(&sector).unwrap())
+            .map(|(s, sector)| (sector.clone(), (0..leg.degeneracy(sector).unwrap())
                     .map(|i| conv(entry(0.3, s, i, i)))
-                    .collect(),
-                sector,
-            })
+                    .collect()))
             .collect();
         let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
         let dense = compact.materialize($engine).unwrap();
@@ -2163,12 +2157,9 @@ macro_rules! trace_rows {
             .unwrap()
             .into_iter()
             .enumerate()
-            .map(|(s, sector)| SectorSpectrum {
-                values: (0..leg.degeneracy(&sector).unwrap())
+            .map(|(s, sector)| (sector.clone(), (0..leg.degeneracy(sector).unwrap())
                     .map(|i| conv(entry(0.3, s, i, i)))
-                    .collect(),
-                sector,
-            })
+                    .collect()))
             .collect();
         let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
         let dense = compact.materialize($engine).unwrap();
@@ -2507,11 +2498,10 @@ mod admission_modes {
     use super::su_irrep;
     use symtn::sector::LieIrrep;
 
-    use std::sync::Arc;
     use symtn::typed::Engine;
 
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::{Complex64, GradedSpace, SectorSpectrum, TensorMap};
+    use symtn::typed::{Complex64, GradedSpace, TensorMap};
 
     use crate::fixtures;
     use crate::numerics;
@@ -2613,17 +2603,16 @@ mod admission_modes {
             let label = $label;
             let twice_of = $twice_of;
             let conv = $conv;
-            let leg = GradedSpace::try_new(
-                Arc::new($rule),
-                SECTORS.iter().map(|&(twice, k)| (label(twice), k)),
-            )
-            .unwrap();
+            let leg = GradedSpace::new($rule, SECTORS.iter().map(|&(twice, k)| (label(twice), k)))
+                .unwrap();
             let spectrum = |entry: fn(usize, usize) -> Complex64| {
                 SECTORS
                     .iter()
-                    .map(|&(twice, k)| SectorSpectrum {
-                        sector: label(twice),
-                        values: (0..k).map(|i| conv(entry(twice, i))).collect::<Vec<$D>>(),
+                    .map(|&(twice, k)| {
+                        (
+                            label(twice),
+                            (0..k).map(|i| conv(entry(twice, i))).collect::<Vec<$D>>(),
+                        )
                     })
                     .collect::<Vec<_>>()
             };
@@ -2818,7 +2807,7 @@ mod admission_modes {
         let runtime = host_runtime();
         macro_rules! check {
             ($engine:ident, $what:expr, $rule:expr, $sectors:expr) => {{
-                let leg = GradedSpace::try_new(Arc::new($rule), $sectors).unwrap();
+                let leg = GradedSpace::new($rule, $sectors).unwrap();
                 let t: TensorMap<_, Complex64> =
                     TensorMap::from_subblock_fn($engine, &runtime, [&leg], [&leg], |_, indices| {
                         Complex64::new(

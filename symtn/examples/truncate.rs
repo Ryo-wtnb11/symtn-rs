@@ -5,15 +5,14 @@
 //!
 //! Run with `cargo run -p symtn --example truncate`.
 
-use std::sync::Arc;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::charge;
+use symtn::sector::U1FusionRule;
 use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, Svd, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let rt = Runtime::new();
-    let q = |c| U1Irrep::new(c).unwrap();
-    let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(q(0), 2), (q(1), 1)])?;
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
     let a = TensorMap::<_, f64>::from_subblock_fn(engine, &rt, [&v], [&v], |trees, ij| {
         match (trees.coupled().charge(), ij[0] == ij[1]) {
             (0, true) => [3.0, 1.0][ij[0]],

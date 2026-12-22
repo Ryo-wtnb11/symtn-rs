@@ -408,7 +408,7 @@ fn lazy_adjoint_materialization_and_add_are_exact_on_fz2_u1_legs() {
             U1Irrep::new(charge).unwrap(),
         )
     };
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [
             (label(false, 0), 3),
@@ -418,7 +418,7 @@ fn lazy_adjoint_materialization_and_add_are_exact_on_fz2_u1_legs() {
     )
     .unwrap();
     let dual = leg.dual().unwrap();
-    let other = GradedSpace::try_new(
+    let other = GradedSpace::new(
         Arc::clone(&provider),
         [
             (label(false, 0), 2),
@@ -447,8 +447,8 @@ fn lazy_adjoint_materialization_and_add_are_exact_on_su3_multiplicity_legs() {
     let adjoint = su_irrep(&[2i64, 2]);
     let trivial = su_irrep(&[0i64, 0]);
     let leg =
-        GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 2), (trivial, 1)]).unwrap();
-    let other = GradedSpace::try_new(Arc::clone(&provider), [(adjoint, 3)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2), (trivial, 1)]).unwrap();
+    let other = GradedSpace::new(Arc::clone(&provider), [(adjoint, 3)]).unwrap();
     let runtime = Runtime::new();
     let probe =
         TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&leg, &other], [&leg], |_, _| 0.0)
@@ -484,7 +484,7 @@ mod factorizations {
 
     use num_complex::Complex64;
     use symtn::sector::{
-        FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector,
+        charge, FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector,
         U1FusionRule, U1Irrep,
     };
     use symtn::typed::{
@@ -776,9 +776,9 @@ mod factorizations {
         let runtime = Runtime::new();
         let provider = Arc::new(U1FusionRule);
         let leg = |pairs: &[(i32, usize)]| {
-            GradedSpace::try_new(
+            GradedSpace::new(
                 Arc::clone(&provider),
-                pairs.iter().map(|&(q, d)| (U1Irrep::new(q).unwrap(), d)),
+                pairs.iter().map(|&(q, d)| (charge(q.into()), d)),
             )
             .unwrap()
         };
@@ -796,7 +796,7 @@ mod factorizations {
         let provider =
             Arc::new(ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap());
         let leg = |pairs: &[(i32, usize)]| {
-            GradedSpace::try_new(
+            GradedSpace::new(
                 Arc::clone(&provider),
                 pairs.iter().map(|&(q, d)| {
                     let parity = if q.rem_euclid(2) == 0 {
@@ -820,7 +820,7 @@ mod factorizations {
         let runtime = Runtime::new();
         let provider = Arc::new(crate::su2::su2_rule());
         let su2 = |pairs: &[(usize, usize)]| {
-            GradedSpace::try_new(
+            GradedSpace::new(
                 Arc::clone(&provider),
                 pairs
                     .iter()
@@ -843,7 +843,7 @@ mod factorizations {
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         );
-        let a = GradedSpace::try_new(
+        let a = GradedSpace::new(
             Arc::clone(&provider),
             [
                 (su_irrep(&[0i64]), 2),
@@ -852,7 +852,7 @@ mod factorizations {
             ],
         )
         .unwrap();
-        let b = GradedSpace::try_new(
+        let b = GradedSpace::new(
             Arc::clone(&provider),
             [(su_irrep(&[0i64]), 1), (su_irrep(&[1]), 2)],
         )
@@ -873,12 +873,12 @@ mod factorizations {
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
-        let a = GradedSpace::try_new(
+        let a = GradedSpace::new(
             Arc::clone(&provider),
             [(su_irrep(&[2i64, 2]), 1), (su_irrep(&[0, 0]), 1)],
         )
         .unwrap();
-        let b = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[2i64, 2]), 2)]).unwrap();
+        let b = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[2i64, 2]), 2)]).unwrap();
         let probe =
             TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&a, &a], [&a, &a], 0).unwrap();
         assert!(
@@ -891,12 +891,12 @@ mod factorizations {
             "fixture must carry a Generic vertex key mu = 2"
         );
         assert_all_ops!(engine, "checked SU(3)", runtime, a, b);
-        let three = GradedSpace::try_new(
+        let three = GradedSpace::new(
             Arc::clone(&provider),
             [(su_irrep(&[1i64, 0]), 2), (su_irrep(&[0, 0]), 1)],
         )
         .unwrap();
-        let three_bar = GradedSpace::try_new(
+        let three_bar = GradedSpace::new(
             Arc::clone(&provider),
             [(su_irrep(&[0i64, 1]), 3), (su_irrep(&[1, 0]), 1)],
         )
@@ -917,12 +917,12 @@ mod factorizations {
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
-        let three = GradedSpace::try_new(
+        let three = GradedSpace::new(
             Arc::clone(&provider),
             [(su_irrep(&[1i64, 0]), 2), (su_irrep(&[0, 0]), 1)],
         )
         .unwrap();
-        let three_bar = GradedSpace::try_new(
+        let three_bar = GradedSpace::new(
             Arc::clone(&provider),
             [(su_irrep(&[0i64, 1]), 3), (su_irrep(&[1, 0]), 1)],
         )

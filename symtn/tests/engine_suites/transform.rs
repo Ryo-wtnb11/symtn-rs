@@ -8,7 +8,6 @@ use crate::common::permute_dense;
 use crate::legs::{su2_leg_2_2_1, u1_leg_2_1_2};
 use crate::numerics::{self, Numeric};
 use num_complex::Complex64;
-use std::sync::Arc;
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep};
 use symtn::typed::Dest;
 use symtn::typed::{GradedSpace, Runtime};
@@ -108,8 +107,8 @@ fn fz2_rank_three(
     engine: &mut dyn Engine,
     runtime: &Runtime,
 ) -> TensorMap<FermionParityFusionRule, f64> {
-    let leg = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    let leg = GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
@@ -365,8 +364,8 @@ on_each_engine! {
 }
 
 fn u1_leg(charges: &[(i32, usize)]) -> GradedSpace<symtn::sector::U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(symtn::sector::U1FusionRule),
+    GradedSpace::new(
+        symtn::sector::U1FusionRule,
         charges
             .iter()
             .map(|&(c, d)| (symtn::sector::U1Irrep::new(c).unwrap(), d)),

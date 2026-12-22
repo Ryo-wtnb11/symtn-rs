@@ -1,3 +1,4 @@
+use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -23,7 +24,7 @@ fn network_destination_dual_stays_inside_complete_publication_epoch() {
     let provider = Arc::new(NetworkResetU1 {
         reset_on_dual: std::sync::atomic::AtomicBool::new(false),
     });
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(symtn_core::U1Irrep::new(1).unwrap(), 2)],
     )
@@ -477,8 +478,7 @@ fn fibonacci_checked_construction_failures_publish_nothing() {
         malformed_channels: true,
         ..CountingFibonacci::new()
     });
-    let tau =
-        GradedSpace::try_new(Arc::clone(&rule), [(fib_object(2), 1)]).expect("label admission");
+    let tau = GradedSpace::new(Arc::clone(&rule), [(fib_object(2), 1)]).expect("label admission");
     crate::cache::clear();
     let cache_before = crate::test_cache::completed();
     let callbacks = AtomicUsize::new(0);
@@ -549,7 +549,7 @@ fn runtimes_share_completed_transformers_and_expired_weak_handles_run_eagerly() 
     let runtime_a = Runtime::new();
     let runtime_b = Runtime::new();
     let provider = Arc::new(su2_rule());
-    let space = GradedSpace::try_new(
+    let space = GradedSpace::new(
         provider,
         [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
     )
@@ -624,7 +624,7 @@ fn unique_planning_scratch_is_charged_and_released() {
     ) {
         return;
     }
-    use symtn_core::{U1FusionRule, U1Irrep};
+    use symtn_core::U1FusionRule;
     let runtime = Runtime::new();
     // (planning bytes, the whole lease's ledger)
     let ledger = |engine: &mut symtn_dense::CpuEngine| {
@@ -641,16 +641,9 @@ fn unique_planning_scratch_is_charged_and_released() {
             },
         )
     };
-    let fixture = |charge: i32| {
+    let fixture = |q: i64| {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let leg = GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            [
-                (U1Irrep::new(charge).unwrap(), 1),
-                (U1Irrep::new(-charge).unwrap(), 1),
-            ],
-        )
-        .unwrap();
+        let leg = GradedSpace::new(U1FusionRule, [(charge(q), 1), (charge(-q), 1)]).unwrap();
         let a: TensorMap<_, f64> =
             TensorMap::rand_with_seed(engine, &runtime, [&leg, &leg, &leg], [&leg, &leg, &leg], 1)
                 .unwrap();
@@ -704,11 +697,7 @@ fn repeated_permute_reuses_movement_decisions() {
         return;
     }
     let runtime = Runtime::new();
-    let space = GradedSpace::try_new(
-        Arc::new(su2_rule()),
-        (0..=4).map(|spin| (su2_irrep(spin), 2)),
-    )
-    .unwrap();
+    let space = GradedSpace::new(su2_rule(), (0..=4).map(|spin| (su2_irrep(spin), 2))).unwrap();
     let mut engine = symtn_operations::host_pool::eager_test_engine(2);
     let source: TensorMap<Su2Rule, f64> = TensorMap::rand_with_seed(
         &mut engine,
@@ -758,8 +747,8 @@ fn movement_decisions_evict_the_least_recently_used_structure() {
     let setup = &mut symtn_dense::CpuEngine::serial();
     let sources: Vec<TensorMap<symtn_core::U1FusionRule, f64>> = (1..=17)
         .map(|charge| {
-            let space = GradedSpace::try_new(
-                Arc::new(symtn_core::U1FusionRule),
+            let space = GradedSpace::new(
+                symtn_core::U1FusionRule,
                 [-charge, 0, charge].map(|charge| (symtn_core::U1Irrep::new(charge).unwrap(), 2)),
             )
             .unwrap();

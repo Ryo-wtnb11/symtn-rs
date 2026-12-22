@@ -64,14 +64,14 @@ fn assert_absorb_case<D>(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let destination_legs = [3, 4, 2].map(|degeneracy| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&destination_provider),
             [(label.clone(), degeneracy)],
         )
         .unwrap()
     });
     let source_legs = [2, 1, 3].map(|degeneracy| {
-        GradedSpace::try_new(Arc::clone(&source_provider), [(label.clone(), degeneracy)]).unwrap()
+        GradedSpace::new(Arc::clone(&source_provider), [(label.clone(), degeneracy)]).unwrap()
     });
     let destination: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
@@ -194,14 +194,14 @@ fn checked_generic_absorb_validation_precedence_leaves_inputs_unchanged() {
     let wrong_identity = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let equal_leg =
-        GradedSpace::try_new(Arc::clone(&equal_identity), [(su_irrep(&[1, 1]), 2)]).unwrap();
-    let dual_leg = GradedSpace::try_new(Arc::clone(&equal_identity), [(su_irrep(&[1, 1]), 2)])
+        GradedSpace::new(Arc::clone(&equal_identity), [(su_irrep(&[1, 1]), 2)]).unwrap();
+    let dual_leg = GradedSpace::new(Arc::clone(&equal_identity), [(su_irrep(&[1, 1]), 2)])
         .and_then(|space| space.dual())
         .unwrap();
     let wrong_leg =
-        GradedSpace::try_new(Arc::clone(&wrong_identity), [(su_irrep(&[1, 0, 1]), 2)]).unwrap();
+        GradedSpace::new(Arc::clone(&wrong_identity), [(su_irrep(&[1, 0, 1]), 2)]).unwrap();
     let destination: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg, &leg], [], |_, indices| {
             indices.iter().sum::<usize>() as f64

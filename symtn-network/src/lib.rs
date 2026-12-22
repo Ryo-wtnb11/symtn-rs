@@ -152,17 +152,16 @@ pub use tree::ContractionTree;
 /// on `symtn-network` under that name.
 ///
 /// ```
-/// use std::sync::Arc;
-/// use symtn::sector::{U1FusionRule, U1Irrep};
+/// use symtn::sector::{charge, U1FusionRule};
 /// use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, TensorMap};
 /// use symtn_network::contract;
 ///
 /// # fn main() -> Result<(), Error> {
 /// let mut engine = CpuEngine::serial();
 /// let runtime = Runtime::new();
-/// let v = GradedSpace::try_new(
-///     Arc::new(U1FusionRule),
-///     [(U1Irrep::new(-1).unwrap(), 1), (U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
+/// let v = GradedSpace::new(
+///     U1FusionRule,
+///     [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
 /// )?;
 /// let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 1)?;
 /// let b = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 2)?;
@@ -196,16 +195,16 @@ pub use symtn_macros::contract;
 ///
 /// ```
 /// use std::sync::Arc;
-/// use symtn::sector::{U1FusionRule, U1Irrep};
+/// use symtn::sector::{charge, U1FusionRule};
 /// use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, TensorMap};
 /// use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace};
 ///
 /// # fn main() -> Result<(), Error> {
 /// let mut engine = CpuEngine::serial();
 /// let runtime = Runtime::new();
-/// let v = GradedSpace::try_new(
+/// let v = GradedSpace::new(
 ///     Arc::new(U1FusionRule),
-///     [(U1Irrep::new(-1).unwrap(), 1), (U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
+///     [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
 /// )?;
 /// let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 1)?;
 /// let b = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 2)?;

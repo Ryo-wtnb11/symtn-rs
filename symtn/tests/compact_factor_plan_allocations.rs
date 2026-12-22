@@ -4,10 +4,9 @@
 //! them, and those are measured elsewhere.
 
 use std::hint::black_box;
-use std::sync::Arc;
 use symtn::typed::HermitianTol;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap};
 
@@ -26,9 +25,9 @@ fn structure_misses() -> u64 {
 /// nontrivial.
 fn tensor(runtime: &Runtime, degeneracy: usize) -> TensorMap<U1FusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let space = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [-1, 0, 1].map(|charge| (U1Irrep::new(charge).unwrap(), degeneracy)),
+    let space = GradedSpace::new(
+        U1FusionRule,
+        [-1, 0, 1].map(|charge| (symtn::sector::charge(charge), degeneracy)),
     )
     .unwrap();
     TensorMap::rand_with_seed(engine, runtime, [&space, &space], [&space, &space], 1216).unwrap()

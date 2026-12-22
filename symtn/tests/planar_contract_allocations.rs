@@ -15,8 +15,6 @@ use crate::counting_alloc;
 use symtn::typed::Dest;
 use symtn::typed::Engine;
 
-use std::sync::Arc;
-
 use num_complex::Complex64;
 
 use crate::tables::*;
@@ -44,11 +42,7 @@ fn planar_contract_owns_only_its_output() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
-    let v = GradedSpace::try_new(
-        Arc::new(table_fibonacci()),
-        [(fib_object(1), 6), (fib_object(2), 8)],
-    )
-    .unwrap();
+    let v = GradedSpace::new(table_fibonacci(), [(fib_object(1), 6), (fib_object(2), 8)]).unwrap();
     let a: Table = TensorMap::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 1).unwrap();
     let b: Table = TensorMap::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 2).unwrap();
     let theta: Table = TensorMap::rand_with_seed(engine, &runtime, [&v, &v, &v], [&v], 3).unwrap();

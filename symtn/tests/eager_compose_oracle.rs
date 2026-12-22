@@ -176,8 +176,8 @@ fn probe_legs<const ANYONIC: bool>() -> (
 ) {
     let rule = Arc::new(RealBraidingProbe::<ANYONIC>);
     (
-        GradedSpace::try_new(Arc::clone(&rule), [(ProbeSector, 2)]).unwrap(),
-        GradedSpace::try_new(rule, [(ProbeSector, 3)]).unwrap(),
+        GradedSpace::new(Arc::clone(&rule), [(ProbeSector, 2)]).unwrap(),
+        GradedSpace::new(rule, [(ProbeSector, 3)]).unwrap(),
     )
 }
 

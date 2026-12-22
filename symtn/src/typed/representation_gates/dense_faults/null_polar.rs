@@ -7,17 +7,9 @@ fn checked_compact_null_is_direct_and_agrees_with_dense() {
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&calls)));
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0x50));
-    let bond = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let source: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &bond,
-        [SectorSpectrum {
-            sector: Label::X,
-            values: vec![1.0, 0.0],
-        }],
-    )
-    .unwrap();
+    let bond = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let source: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &runtime, &bond, [(Label::X, vec![1.0, 0.0])]).unwrap();
     let dense = source.materialize(engine).unwrap();
 
     // A square sector's shape-based null space is empty whatever its values:
@@ -48,8 +40,8 @@ fn checked_generic_lazy_polar_second_svd_failure_keeps_parent_unchanged() {
         let _dense = probe::inject_dense(Box::new(pinv_spy(&svd_calls, Some(2), None)));
         let runtime = Runtime::new();
         let provider = Arc::new(CheckedOnlyToy::new(0x51));
-        let bond = GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 1)])
-            .unwrap();
+        let bond =
+            GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 1)]).unwrap();
         let source: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, _| {
                 if trees.coupled() == &Label::Vacuum {
@@ -95,9 +87,9 @@ fn checked_generic_null_dense_failure_is_typed_and_nonpublishing() {
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0x52));
     let long =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 2)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 2)]).unwrap();
     let short =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 1)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&long], [&short]).unwrap();
     let before = source.dense_data().unwrap().to_vec();
     assert!(matches!(
@@ -121,18 +113,10 @@ fn checked_generic_polar_provider_error_precedes_dense_work() {
     let _dense = probe::inject_dense(Box::new(pinv_spy(&svd_calls, None, None)));
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0x53));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&leg], [&leg]).unwrap();
-    let refused_compact: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: Label::X,
-            values: vec![f64::NAN, 1.0],
-        }],
-    )
-    .unwrap();
+    let refused_compact: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &runtime, &leg, [(Label::X, vec![f64::NAN, 1.0])]).unwrap();
     let before = source.dense_data().unwrap().to_vec();
     provider.fail_algebra.store(true, Ordering::Relaxed);
     assert!(matches!(
@@ -171,20 +155,17 @@ fn checked_only_compact_diagonal_polar_is_direct() {
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0x54));
     let bond =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 1)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 1)]).unwrap();
     let source: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![Complex64::new(0.0, -2.0)],
-            },
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![Complex64::new(3.0, 4.0), Complex64::new(0.0, 0.0)],
-            },
+            (Label::X, vec![Complex64::new(0.0, -2.0)]),
+            (
+                Label::Vacuum,
+                vec![Complex64::new(3.0, 4.0), Complex64::new(0.0, 0.0)],
+            ),
         ],
     )
     .unwrap();
@@ -249,16 +230,7 @@ fn checked_only_compact_diagonal_polar_is_direct() {
         engine,
         &runtime,
         &bond,
-        [
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![3.0],
-            },
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![-2.0, 0.0],
-            },
-        ],
+        [(Label::X, vec![3.0]), (Label::Vacuum, vec![-2.0, 0.0])],
     )
     .unwrap();
     check_real(
@@ -285,7 +257,7 @@ fn checked_only_compact_diagonal_polar_is_direct() {
             },
         ],
     );
-    let dual_bond = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)])
+    let dual_bond = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)])
         .unwrap()
         .dual()
         .unwrap();
@@ -294,10 +266,7 @@ fn checked_only_compact_diagonal_polar_is_direct() {
         engine,
         &runtime,
         &dual_bond,
-        [SectorSpectrum {
-            sector: dual_sector,
-            values: vec![-4.0, 0.0],
-        }],
+        [(dual_sector, vec![-4.0, 0.0])],
     )
     .unwrap();
     check_real(
@@ -326,14 +295,8 @@ fn checked_only_compact_diagonal_polar_is_direct() {
             &runtime,
             &bond,
             [
-                SectorSpectrum {
-                    sector: Label::Vacuum,
-                    values: vec![bad_value, Complex64::new(1.0, 0.0)],
-                },
-                SectorSpectrum {
-                    sector: Label::X,
-                    values: vec![Complex64::new(2.0, 0.0)],
-                },
+                (Label::Vacuum, vec![bad_value, Complex64::new(1.0, 0.0)]),
+                (Label::X, vec![Complex64::new(2.0, 0.0)]),
             ],
         )
         .unwrap();
@@ -369,8 +332,8 @@ fn checked_generic_polar_stages_each_svd_without_publication() {
         let _dense = probe::inject_dense(Box::new(pinv_spy(&svd_calls, fail_svd, fail_gemm)));
         let runtime = Runtime::new();
         let provider = Arc::new(CheckedOnlyToy::new(0x55));
-        let bond = GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 1)])
-            .unwrap();
+        let bond =
+            GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 1)]).unwrap();
         let source: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, _| {
                 if trees.coupled() == &Label::Vacuum {

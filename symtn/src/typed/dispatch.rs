@@ -31,8 +31,7 @@ pub type FacadeError<R> =
 /// [`PhysicalFusionBasis`].
 ///
 /// ```
-/// use std::sync::Arc;
-/// use symtn::sector::{LieGroupFusionRule, U1FusionRule, U1Irrep};
+/// use symtn::sector::{charge, LieGroupFusionRule, U1FusionRule};
 /// use symtn::typed::{
 ///     ExecContext, FacadeError, FactorizationScalar, GradedSpace, Runtime, TensorMap, TensorRule,
 /// };
@@ -53,7 +52,7 @@ pub type FacadeError<R> =
 ///
 /// let engine = &mut symtn::typed::CpuEngine::serial();
 /// let runtime = Runtime::new();
-/// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)])?;
+/// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
 /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
 /// assert!(svd_residual(engine, &t)? < 1e-12);
 ///

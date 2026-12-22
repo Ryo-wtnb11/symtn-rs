@@ -1000,7 +1000,7 @@ where
     S: RestrictExec<R, D>,
 {
     let leg = y.codomain()[0].clone();
-    let first = LegSelection::try_new(
+    let first = LegSelection::new(
         &leg,
         leg.sectors()
             .unwrap()

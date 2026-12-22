@@ -84,10 +84,8 @@ fn device_select_is_bit_exact_with_one_gather_per_call() {
 
     let runtime = Runtime::new();
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
-    let charged =
-        GradedSpace::try_new(std::sync::Arc::new(fixtures::U1FusionRule), [(q(1), 2)]).unwrap();
-    let neutral =
-        GradedSpace::try_new(std::sync::Arc::new(fixtures::U1FusionRule), [(q(0), 2)]).unwrap();
+    let charged = GradedSpace::new(fixtures::U1FusionRule, [(q(1), 2)]).unwrap();
+    let neutral = GradedSpace::new(fixtures::U1FusionRule, [(q(0), 2)]).unwrap();
     let empty = TensorMap::<_, f64>::zeros(engine, &runtime, [&charged], [&neutral]).unwrap();
     let device = StackedTensorMap::pack(&[&empty, &empty])
         .unwrap()

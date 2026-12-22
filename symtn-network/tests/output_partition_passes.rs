@@ -8,7 +8,8 @@
 //! contract-then-permute also costs; the engine keeps the temporary, so a
 //! warm call allocates the result alone.
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::charge;
+use symtn::sector::U1FusionRule;
 use symtn::typed::Engine;
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
 
@@ -34,13 +35,7 @@ type Map = TensorMap<U1FusionRule, f64>;
 /// Distinct prime degeneracies keep the output payload size unique.
 fn operands(engine: &mut dyn Engine) -> (Map, Map) {
     let runtime = Runtime::new();
-    let space = |n| {
-        GradedSpace::try_new(
-            std::sync::Arc::new(U1FusionRule),
-            [(U1Irrep::new(0).unwrap(), n)],
-        )
-        .unwrap()
-    };
+    let space = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
     let (p, q, c, r) = (space(13), space(17), space(19), space(23));
     (
         Map::rand_with_seed(engine, &runtime, [&p, &q], [&c], 1).unwrap(),

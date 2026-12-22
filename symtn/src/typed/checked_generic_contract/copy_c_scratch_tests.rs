@@ -4,7 +4,7 @@ use symtn_dense::Engine;
 
 use crate::typed::probe::{self, Event};
 
-use symtn_core::{U1FusionRule, U1Irrep};
+use symtn_core::{charge, U1FusionRule};
 
 use crate::typed::{ContractSpec, GradedSpace, Runtime, TensorMap, TypedData, TypedTensorRepr};
 
@@ -113,12 +113,8 @@ fn partial_copy_c_fixture(
     runtime: &Runtime,
 ) -> (TensorMap<U1FusionRule, f64>, TensorMap<U1FusionRule, f64>) {
     let provider = Arc::new(U1FusionRule);
-    let open = GradedSpace::try_new(
-        Arc::clone(&provider),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap();
-    let bond = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 4)]).unwrap();
+    let open = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 3)]).unwrap();
+    let bond = GradedSpace::new(provider, [(charge(0), 4)]).unwrap();
     (
         TensorMap::rand_with_seed(engine, runtime, [&open, &open], [&bond], 3).unwrap(),
         TensorMap::rand_with_seed(engine, runtime, [&bond], [&open], 4).unwrap(),
@@ -214,8 +210,7 @@ fn reordered_compact_contract_into_scales_without_densifying() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let space =
-        |n| GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), n)]).unwrap();
+    let space = |n| GradedSpace::new(Arc::clone(&provider), [(charge(0), n)]).unwrap();
     let (p, q, c) = (space(2), space(3), space(4));
     let t = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &runtime, [&p, &q], [&c], 5)
         .unwrap();
@@ -223,10 +218,7 @@ fn reordered_compact_contract_into_scales_without_densifying() {
         .sectors()
         .unwrap()
         .into_iter()
-        .map(|sector| crate::typed::SectorSpectrum {
-            values: vec![1.5; c.degeneracy(&sector).unwrap()],
-            sector,
-        })
+        .map(|sector| (sector, vec![1.5; c.degeneracy(sector).unwrap()]))
         .collect::<Vec<_>>();
     let d = TensorMap::diagonal(engine, &runtime, &c, spectra).unwrap();
     let mut destination = t

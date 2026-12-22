@@ -45,9 +45,8 @@ where
 /// on the device:
 ///
 /// ```no_run
-/// use std::sync::Arc;
 ///
-/// use symtn::sector::U1Irrep;
+/// use symtn::sector::charge;
 /// use symtn::sector::U1FusionRule;
 /// use symtn::typed::{CpuEngine, CudaDeviceId, CudaEngine, Runtime, Svd, TensorMap, Truncation};
 /// use symtn::typed::GradedSpace;
@@ -56,7 +55,7 @@ where
 /// let engine = &mut CpuEngine::serial();
 /// let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0))?;
 /// let runtime = Runtime::new();
-/// let leg = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 4)])?;
+/// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 4)])?;
 /// let device = TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
 ///     (index[0] + 2 * index[1]) as f64
 /// })?

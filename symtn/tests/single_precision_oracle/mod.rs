@@ -20,6 +20,7 @@
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
+use symtn::sector::charge;
 
 pub use crate::fixtures::host_runtime as runtime;
 use num_complex::{Complex32, Complex64};
@@ -241,12 +242,12 @@ pub fn u1_leg() -> GradedSpace<U1FusionRule> {
 
 /// [`u1_leg`] with chosen per-sector degeneracies, for rectangular fixtures.
 pub fn u1_leg_with(degeneracies: [usize; 3]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
+    GradedSpace::new(
+        U1FusionRule,
         [
-            (U1Irrep::new(-1).unwrap(), degeneracies[0]),
-            (U1Irrep::new(0).unwrap(), degeneracies[1]),
-            (U1Irrep::new(1).unwrap(), degeneracies[2]),
+            (charge(-1), degeneracies[0]),
+            (charge(0), degeneracies[1]),
+            (charge(1), degeneracies[2]),
         ],
     )
     .unwrap()
@@ -279,7 +280,7 @@ pub fn fermion_su2_leg_with(degeneracies: [usize; 3]) -> GradedSpace<FermionSu2R
             su2_irrep(twice_spin),
         )
     };
-    GradedSpace::try_new(
+    GradedSpace::new(
         fermion_su2_provider(),
         [
             (label(FermionParityIrrep::EVEN, 0, 0), degeneracies[0]),

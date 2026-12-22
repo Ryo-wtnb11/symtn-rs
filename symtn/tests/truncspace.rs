@@ -10,9 +10,9 @@
 //! clamping and dual-flag boundaries.
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use std::sync::Arc;
+use symtn::sector::charge;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{Error, Truncation};
 use symtn::typed::{GradedSpace, Svd, TensorMap};
 
@@ -22,8 +22,8 @@ use crate::common::fill;
 use fixtures::host_runtime;
 
 fn typed_leg(entries: &[(usize, usize)]) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         entries
             .iter()
             .map(|&(twice_spin, deg)| (su2_irrep(twice_spin), deg)),
@@ -66,11 +66,11 @@ where
 }
 
 fn typed_u1_leg(entries: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
+    GradedSpace::new(
+        U1FusionRule,
         entries
             .iter()
-            .map(|&(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+            .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap()
 }

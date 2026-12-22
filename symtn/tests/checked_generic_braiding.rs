@@ -396,9 +396,8 @@ where
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let mixed =
-        GradedSpace::try_new(Arc::clone(provider), [(Label::Unit, 1), (Label::X, 2)]).unwrap();
-    let x = GradedSpace::try_new(Arc::clone(provider), [(Label::X, 1)]).unwrap();
+    let mixed = GradedSpace::new(Arc::clone(provider), [(Label::Unit, 1), (Label::X, 2)]).unwrap();
+    let x = GradedSpace::new(Arc::clone(provider), [(Label::X, 1)]).unwrap();
     TensorMap::from_subblock_fn(engine, runtime, [&mixed, &x], [&x], |trees, indices| {
         value(
             tree_marker(trees)
@@ -600,7 +599,7 @@ fn checked_generic_twist_handles_nobraiding_bosonic_and_staged_identity_sharing(
         BraidingStyleKind::NoBraiding,
         -1.0,
     ));
-    let unit = GradedSpace::try_new(Arc::clone(&no_braiding), [(Label::Unit, 1)]).unwrap();
+    let unit = GradedSpace::new(Arc::clone(&no_braiding), [(Label::Unit, 1)]).unwrap();
     let unit_tensor: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&unit], [&unit], |_, _| 3.0).unwrap();
     no_braiding.reset_ledger(0);
@@ -850,7 +849,7 @@ fn checked_generic_flip_uses_staged_nontrivial_fs_and_twist_factors() {
         -1.0,
         1.0,
     ));
-    let x_dual = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)])
+    let x_dual = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)])
         .and_then(|space| space.dual())
         .unwrap();
     let source: TensorMap<_, f64> =
@@ -885,7 +884,7 @@ fn assert_sun_identity_case<D>(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let legs = [2, 1, 2].map(|degeneracy| {
-        GradedSpace::try_new(Arc::clone(&provider), [(label.clone(), degeneracy)]).unwrap()
+        GradedSpace::new(Arc::clone(&provider), [(label.clone(), degeneracy)]).unwrap()
     });
     let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
@@ -952,7 +951,7 @@ fn assert_sun_flip_case<D>(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let legs = [2, 1, 2].map(|degeneracy| {
-        GradedSpace::try_new(Arc::clone(&provider), [(label.clone(), degeneracy)]).unwrap()
+        GradedSpace::new(Arc::clone(&provider), [(label.clone(), degeneracy)]).unwrap()
     });
     let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
@@ -1116,8 +1115,8 @@ fn assert_compose_any_braiding<D>(
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::new(tag, braiding, -1.0));
-    let v = GradedSpace::try_new(Arc::clone(&provider), [(Label::Unit, 1), (Label::X, 2)]).unwrap();
-    let w = GradedSpace::try_new(Arc::clone(&provider), [(Label::Unit, 2), (Label::X, 3)]).unwrap();
+    let v = GradedSpace::new(Arc::clone(&provider), [(Label::Unit, 1), (Label::X, 2)]).unwrap();
+    let w = GradedSpace::new(Arc::clone(&provider), [(Label::Unit, 2), (Label::X, 3)]).unwrap();
     let mut filled = |offset: usize,
                       codomain: &[&GradedSpace<CheckedPivotalToy>],
                       domain: &[&GradedSpace<CheckedPivotalToy>]| {
@@ -1245,7 +1244,7 @@ where
         };
         let provider = Arc::new(CheckedPivotalToy::new(tag, braiding, -1.0));
         let label = if rotated { Label::Unit } else { Label::X };
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(label, 2)]).unwrap();
+        let leg = GradedSpace::new(Arc::clone(&provider), [(label, 2)]).unwrap();
         let dual = leg.dual().unwrap();
         let mut matrix = |offset: f64| -> TensorMap<_, D> {
             TensorMap::from_subblock_fn(engine, &runtime, [&dual], [&dual], |_, index| {
@@ -1376,8 +1375,8 @@ fn factorization_leg_roles_keep_the_permute_braiding_boundary() {
     // `GenericTensorError::Facade`, as the multiplicity-free mode does.
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::new(40, BraidingStyleKind::Anyonic, 1.0));
-    let unit = GradedSpace::try_new(Arc::clone(&provider), [(Label::Unit, 2)]).unwrap();
-    let wide = GradedSpace::try_new(Arc::clone(&provider), [(Label::Unit, 3)]).unwrap();
+    let unit = GradedSpace::new(Arc::clone(&provider), [(Label::Unit, 2)]).unwrap();
+    let wide = GradedSpace::new(Arc::clone(&provider), [(Label::Unit, 3)]).unwrap();
     let t: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&unit], [&wide], |_, index| {
             1.0 + (3 * index[0] + index[1]) as f64
@@ -1451,7 +1450,7 @@ fn checked_generic_trace_gates_non_symmetric_braiding_before_the_pair_list() {
         BraidingStyleKind::Fermionic,
     ] {
         let provider = Arc::new(CheckedPivotalToy::new(9, braiding, -1.0));
-        let x = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+        let x = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
         let square =
             TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&x], [&x], |_, indices| {
                 indices.iter().sum::<usize>() as f64
@@ -1497,7 +1496,7 @@ fn checked_trace_pivotal_failure_does_not_publish_destination() {
 
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::new(51, BraidingStyleKind::Bosonic, 1.0));
-    let x = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let x = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let source =
         TensorMap::<_, Complex64>::from_subblock_fn(engine, &runtime, [&x], [&x], |_, indices| {
             Complex64::new((indices[0] + 2 * indices[1]) as f64, 0.5)
@@ -1567,7 +1566,7 @@ fn checked_contract_twist_failure_keeps_destination_and_staged_owners_unpublishe
             BraidingStyleKind::Fermionic,
             -1.0,
         ));
-        let v = GradedSpace::try_new(
+        let v = GradedSpace::new(
             Arc::clone(&provider),
             if late {
                 vec![(Label::Unit, 2)]

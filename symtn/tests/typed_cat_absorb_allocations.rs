@@ -11,7 +11,7 @@ use symtn::typed::Side;
 
 use symtn::sector::{U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep};
 use symtn::typed::{Complex64, Runtime};
-use symtn::typed::{GradedSpace, SectorSpectrum, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 
@@ -113,8 +113,8 @@ fn typed_cat_reads_compact_operands_without_source_sized_buffers() {
     let _serial = crate::counting_alloc::serial();
     const DEGENERACY: usize = 128;
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+    let leg = GradedSpace::new(
+        ZNFusionRule::new(2).unwrap(),
         [(ZNIrrep::new(0, 2).unwrap(), DEGENERACY)],
     )
     .unwrap();
@@ -151,8 +151,8 @@ fn typed_braid_and_absorb_allocate_only_one_dense_output_for_compact_input() {
     let _serial = crate::counting_alloc::serial();
     const DEGENERACY: usize = 128;
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+    let leg = GradedSpace::new(
+        ZNFusionRule::new(2).unwrap(),
         [(ZNIrrep::new(0, 2).unwrap(), DEGENERACY)],
     )
     .unwrap();
@@ -160,10 +160,7 @@ fn typed_braid_and_absorb_allocate_only_one_dense_output_for_compact_input() {
         engine,
         &runtime,
         &leg,
-        [symtn::typed::SectorSpectrum {
-            sector: ZNIrrep::new(0, 2).unwrap(),
-            values: vec![2.0; DEGENERACY],
-        }],
+        [(ZNIrrep::new(0, 2).unwrap(), vec![2.0; DEGENERACY])],
     )
     .unwrap();
     black_box(diagonal.braid(engine, &[1], &[0], &[0, 1]).unwrap());
@@ -194,8 +191,8 @@ fn typed_absorb_smaller_compact_source_avoids_its_dense_buffer() {
     let runtime = Runtime::new();
     let provider = Arc::new(ZNFusionRule::new(2).unwrap());
     let wide =
-        GradedSpace::try_new(Arc::clone(&provider), [(ZNIrrep::new(0, 2).unwrap(), 128)]).unwrap();
-    let narrow = GradedSpace::try_new(provider, [(ZNIrrep::new(0, 2).unwrap(), 64)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(ZNIrrep::new(0, 2).unwrap(), 128)]).unwrap();
+    let narrow = GradedSpace::new(provider, [(ZNIrrep::new(0, 2).unwrap(), 64)]).unwrap();
     let receiver: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&wide], |_, index| {
             1.0 + index[0] as f64 + index[1] as f64
@@ -205,10 +202,7 @@ fn typed_absorb_smaller_compact_source_avoids_its_dense_buffer() {
         engine,
         &runtime,
         &narrow,
-        [symtn::typed::SectorSpectrum {
-            sector: ZNIrrep::new(0, 2).unwrap(),
-            values: vec![2.0; 64],
-        }],
+        [(ZNIrrep::new(0, 2).unwrap(), vec![2.0; 64])],
     )
     .unwrap();
     black_box(receiver.absorb(engine, &source).unwrap());
@@ -300,8 +294,8 @@ fn compact_braid_to_dual_sectors_allocates_like_the_self_dual_braid() {
     // charges ±1 that moves each destination to the other ordinal, and the
     // destination block is still found without an allocation, so the warm
     // call costs exactly what the self-dual Z2 braid of the same shape does.
-    let z2 = GradedSpace::try_new(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+    let z2 = GradedSpace::new(
+        ZNFusionRule::new(2).unwrap(),
         [
             (ZNIrrep::new(0, 2).unwrap(), 2),
             (ZNIrrep::new(1, 2).unwrap(), 3),
@@ -312,14 +306,8 @@ fn compact_braid_to_dual_sectors_allocates_like_the_self_dual_braid() {
         engine,
         &z2,
         vec![
-            SectorSpectrum {
-                sector: ZNIrrep::new(0, 2).unwrap(),
-                values: vec![1.0, 2.0],
-            },
-            SectorSpectrum {
-                sector: ZNIrrep::new(1, 2).unwrap(),
-                values: vec![3.0, 4.0, 5.0],
-            },
+            (ZNIrrep::new(0, 2).unwrap(), vec![1.0, 2.0]),
+            (ZNIrrep::new(1, 2).unwrap(), vec![3.0, 4.0, 5.0]),
         ],
     );
     let u1 = u1_on(&Arc::new(U1FusionRule), &[(-1, 2), (1, 3)]);
@@ -327,14 +315,8 @@ fn compact_braid_to_dual_sectors_allocates_like_the_self_dual_braid() {
         engine,
         &u1,
         vec![
-            SectorSpectrum {
-                sector: U1Irrep::new(-1).unwrap(),
-                values: vec![1.0, 2.0],
-            },
-            SectorSpectrum {
-                sector: U1Irrep::new(1).unwrap(),
-                values: vec![3.0, 4.0, 5.0],
-            },
+            (U1Irrep::new(-1).unwrap(), vec![1.0, 2.0]),
+            (U1Irrep::new(1).unwrap(), vec![3.0, 4.0, 5.0]),
         ],
     );
     eprintln!("warm compact braid calls: Z2 {self_dual}, U(1) ±1 {dual_moving}");

@@ -180,7 +180,7 @@ fn leg(rule: &Arc<Fib>, unit: usize, tau: usize) -> GradedSpace<Fib> {
     ]
     .into_iter()
     .filter(|&(_, degeneracy)| degeneracy > 0);
-    GradedSpace::try_new(Arc::clone(rule), sectors).unwrap()
+    GradedSpace::new(Arc::clone(rule), sectors).unwrap()
 }
 
 fn planar_operations<D: Payload>(

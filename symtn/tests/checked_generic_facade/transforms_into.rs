@@ -8,7 +8,7 @@ type ToyTensor = TensorMap<CheckedOnlyToy, f64>;
 
 fn toy_source(runtime: &Runtime, provider: &Arc<CheckedOnlyToy>) -> ToyTensor {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let x = GradedSpace::try_new(Arc::clone(provider), [(Label::X, 2)]).unwrap();
+    let x = GradedSpace::new(Arc::clone(provider), [(Label::X, 2)]).unwrap();
     TensorMap::from_subblock_fn(engine, runtime, [&x, &x, &x], [], |trees, indices| {
         trees.codomain_vertices()[0].get() as f64
             + indices

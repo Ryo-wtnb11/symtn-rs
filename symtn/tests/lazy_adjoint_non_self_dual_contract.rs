@@ -20,14 +20,16 @@
 //!   block. The leg holds `3` and `3̄` at different degeneracies plus `8`,
 //!   whose `8 ⊗ 8 → 8` has outer multiplicity two.
 
+#[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
+use symtn::sector::charge;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use num_complex::Complex64;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{BlockFusionTrees, ContractSpec, GradedSpace, Runtime, TensorMap};
 
 /// Distinct complex entries per `salt`, so conjugation is visible.
@@ -62,9 +64,9 @@ mod u1 {
     use symtn::typed::PhysicalDense;
 
     fn leg(charges: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-        GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            charges.iter().map(|&(q, n)| (U1Irrep::new(q).unwrap(), n)),
+        GradedSpace::new(
+            U1FusionRule,
+            charges.iter().map(|&(q, n)| (charge(q.into()), n)),
         )
         .unwrap()
     }
@@ -278,7 +280,7 @@ mod su3 {
         // Dynkin labels: `3 = [1, 0]` and `3̄ = [0, 1]` at different
         // degeneracies, so `V ≠ V'`; `8 = [1, 1]`.
         let fundamental = su_irrep(&[1i64, 0]);
-        let v = GradedSpace::try_new(
+        let v = GradedSpace::new(
             rule,
             [
                 (su_irrep(&[0i64, 0]), 1),

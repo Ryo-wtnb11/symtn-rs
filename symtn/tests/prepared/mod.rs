@@ -16,6 +16,7 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::sync::Arc;
+use symtn::sector::charge;
 
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
 use symtn::sector::{
@@ -31,18 +32,21 @@ pub mod eigh;
 pub type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
 pub fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
-    let q = |charge| U1Irrep::new(charge).unwrap();
     (
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(q(-1), 2), (q(0), 1), (q(1), 3)]).unwrap(),
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(q(0), 2), (q(1), 1)]).unwrap(),
+        GradedSpace::new(
+            U1FusionRule,
+            [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
+        )
+        .unwrap(),
+        GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap(),
     )
 }
 
 pub fn su2_legs() -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
     let j = su2_irrep;
     (
-        GradedSpace::try_new(Arc::new(su2_rule()), [(j(0), 2), (j(1), 2), (j(2), 1)]).unwrap(),
-        GradedSpace::try_new(Arc::new(su2_rule()), [(j(0), 1), (j(2), 2)]).unwrap(),
+        GradedSpace::new(su2_rule(), [(j(0), 2), (j(1), 2), (j(2), 1)]).unwrap(),
+        GradedSpace::new(su2_rule(), [(j(0), 1), (j(2), 2)]).unwrap(),
     )
 }
 
@@ -51,8 +55,8 @@ pub fn fz2u1_legs() -> (GradedSpace<Fz2U1Rule>, GradedSpace<Fz2U1Rule>) {
     let even = |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
     let odd = |charge| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(charge).unwrap());
     (
-        GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 1), (odd(-1), 2)]).unwrap(),
-        GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 2)]).unwrap(),
+        GradedSpace::new(Arc::clone(&rule), [(even(0), 2), (odd(1), 1), (odd(-1), 2)]).unwrap(),
+        GradedSpace::new(rule, [(even(0), 1), (odd(1), 2)]).unwrap(),
     )
 }
 

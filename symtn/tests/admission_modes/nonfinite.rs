@@ -14,8 +14,8 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let row = GradedSpace::try_new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
-        let col = GradedSpace::try_new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
+        let row = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
+        let col = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
         let wide: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&row], [&col], |_, _| f64::NAN)
                 .unwrap();

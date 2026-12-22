@@ -41,11 +41,7 @@ fn assert_warm_hits(label: &str, mut call: impl FnMut() -> Vec<u64>) {
 macro_rules! warm_ops {
     ($engine:ident, $runtime:expr, $label:literal, $provider:expr, $sectors:expr) => {{
         let sectors: Vec<_> = $sectors;
-        let leg = GradedSpace::try_new(
-            std::sync::Arc::new($provider),
-            sectors.iter().map(|s| (s.clone(), 2)),
-        )
-        .unwrap();
+        let leg = GradedSpace::new($provider, sectors.iter().map(|s| (s.clone(), 2))).unwrap();
         let a =
             TensorMap::<_, f64>::rand_with_seed($engine, $runtime, [&leg, &leg], [&leg, &leg], 1)
                 .unwrap();
@@ -54,8 +50,7 @@ macro_rules! warm_ops {
                 .unwrap();
         let matrix =
             TensorMap::<_, f64>::rand_with_seed($engine, $runtime, [&leg], [&leg], 3).unwrap();
-        let selection =
-            LegSelection::try_new(&leg, sectors.iter().map(|s| (s.clone(), 0..1))).unwrap();
+        let selection = LegSelection::new(&leg, sectors.iter().map(|s| (s.clone(), 0..1))).unwrap();
         assert_warm_hits(concat!($label, " permute"), || {
             bits(
                 a.permute($engine, &[1, 2], &[3, 0])

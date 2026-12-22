@@ -32,7 +32,7 @@ pub fn source(
     runtime: &Runtime,
 ) -> TensorMap<Su2Rule, Complex64> {
     let rule = Arc::new(su2_rule());
-    let space = GradedSpace::try_new(rule, [(su2_irrep(0), 1), (su2_irrep(1), 1)]).unwrap();
+    let space = GradedSpace::new(rule, [(su2_irrep(0), 1), (su2_irrep(1), 1)]).unwrap();
     TensorMap::from_subblock_fn(
         engine,
         runtime,

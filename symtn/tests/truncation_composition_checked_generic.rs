@@ -92,7 +92,7 @@ fn su3_legs() -> (Arc<LieGroupFusionRule>, GradedSpace<LieGroupFusionRule>) {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[1i64, 0]), 3), (su_irrep(&[2i64, 2]), 2)],
     )
@@ -102,7 +102,7 @@ fn su3_legs() -> (Arc<LieGroupFusionRule>, GradedSpace<LieGroupFusionRule>) {
 
 /// A smaller space on the same provider, used as a `truncspace` target.
 fn su3_target(provider: &Arc<LieGroupFusionRule>) -> GradedSpace<LieGroupFusionRule> {
-    GradedSpace::try_new(Arc::clone(provider), [(su_irrep(&[2i64, 2]), 2)]).unwrap()
+    GradedSpace::new(Arc::clone(provider), [(su_irrep(&[2i64, 2]), 2)]).unwrap()
 }
 
 macro_rules! assert_su3_svd_composition {

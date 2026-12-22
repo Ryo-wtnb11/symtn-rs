@@ -1714,7 +1714,7 @@ where
     ///
     /// ```rust
     /// use std::{io, sync::Arc};
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule, U1Irrep};
     /// use symtn::typed::{DecodeLimits, GradedSpace, Runtime, TensorMap, TypedPersistenceCodec};
     ///
     /// struct U1Codec(Arc<U1FusionRule>);
@@ -1759,9 +1759,9 @@ where
     /// let runtime = Runtime::new();
     /// let provider = Arc::new(U1FusionRule);
     /// let codec = U1Codec(Arc::clone(&provider));
-    /// let space = GradedSpace::try_new(
+    /// let space = GradedSpace::new(
     ///     Arc::clone(&provider),
-    ///     [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
+    ///     [(charge(0), 2), (charge(1), 1)],
     /// )?;
     ///
     /// let space_bytes = space.to_bytes_with(&codec)?;

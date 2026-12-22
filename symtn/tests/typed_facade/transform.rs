@@ -1,6 +1,5 @@
 use super::*;
-use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::SectorSpectrum;
+use symtn::sector::{charge, U1FusionRule};
 
 #[test]
 fn permute_moves_legs_of_a_multi_block_external_provider_tensor() {
@@ -156,7 +155,7 @@ fn typed_cat_preserves_a_dual_changed_leg_and_its_slabs() {
     // union, degeneracies, and lhs-then-rhs slab order directly.
     let runtime = runtime();
     let provider = Arc::new(symtn::sector::FermionParityFusionRule);
-    let lw = GradedSpace::try_new(
+    let lw = GradedSpace::new(
         Arc::clone(&provider),
         [
             (symtn::sector::FermionParityIrrep::EVEN, 1),
@@ -165,7 +164,7 @@ fn typed_cat_preserves_a_dual_changed_leg_and_its_slabs() {
     )
     .unwrap();
     let mut build = |pairs: &[(u8, usize)]| {
-        let leg = GradedSpace::try_new(
+        let leg = GradedSpace::new(
             Arc::clone(&provider),
             pairs.iter().map(|&(parity, degeneracy)| {
                 (
@@ -351,8 +350,8 @@ fn typed_cat_and_absorb_reject_a_foreign_rule_identity_first() {
     // concatenated or absorbed and report `RuleMismatch`.
     let runtime = runtime();
     let mut build = |provider: &Arc<ExternalZ3Rule>| {
-        let leg = GradedSpace::try_new(Arc::clone(provider), [(Z3Charge(0), 1), (Z3Charge(1), 1)])
-            .unwrap();
+        let leg =
+            GradedSpace::new(Arc::clone(provider), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
         let tensor: TensorMap<ExternalZ3Rule, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 1.0).unwrap();
         tensor
@@ -370,7 +369,7 @@ fn typed_cat_and_absorb_reject_a_foreign_rule_identity_first() {
     let other_runtime = Runtime::new();
     let foreign = Arc::new(external_z3_tagged(7));
     let foreign_leg =
-        GradedSpace::try_new(Arc::clone(&foreign), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
+        GradedSpace::new(Arc::clone(&foreign), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
     let foreign_runtime: TensorMap<ExternalZ3Rule, f64> = TensorMap::from_subblock_fn(
         engine,
         &other_runtime,
@@ -407,12 +406,9 @@ fn external_z3_cat_and_absorb_hold_by_value() {
     // facade.
     let runtime = runtime();
     let provider = Arc::new(external_z3());
-    let w =
-        GradedSpace::try_new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
-    let v1 =
-        GradedSpace::try_new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
-    let v2 =
-        GradedSpace::try_new(Arc::clone(&provider), [(Z3Charge(1), 1), (Z3Charge(2), 1)]).unwrap();
+    let w = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
+    let v1 = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
+    let v2 = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(1), 1), (Z3Charge(2), 1)]).unwrap();
     let a: TensorMap<ExternalZ3Rule, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&w], [&v1], |sectors, _| {
             1.0 + f64::from(sectors.coupled().0)
@@ -456,21 +452,9 @@ fn compact_braid_matches_dense_replay_when_r_overflows_or_underflows_f32() {
     fn compare<const R_SCALE: u8>(values: [f32; 2]) {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = runtime();
-        let leg = GradedSpace::try_new(
-            Arc::new(RealBraidingProbe::<true, R_SCALE>),
-            [(ProbeSector, 2)],
-        )
-        .unwrap();
-        let compact: TensorMap<RealBraidingProbe<true, R_SCALE>, f32> = TensorMap::diagonal(
-            engine,
-            &runtime,
-            &leg,
-            [symtn::typed::SectorSpectrum {
-                sector: ProbeSector,
-                values: values.to_vec(),
-            }],
-        )
-        .unwrap();
+        let leg = GradedSpace::new(RealBraidingProbe::<true, R_SCALE>, [(ProbeSector, 2)]).unwrap();
+        let compact: TensorMap<RealBraidingProbe<true, R_SCALE>, f32> =
+            TensorMap::diagonal(engine, &runtime, &leg, [(ProbeSector, values.to_vec())]).unwrap();
         let actual = compact.braid(engine, &[1], &[0], &[0, 1]).unwrap();
         let expected = compact
             .materialize(engine)
@@ -523,16 +507,8 @@ fn compact_cat_ignores_zero_degeneracy_bond_sectors() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let leg = u1_leg(&Arc::new(U1FusionRule), &[(0, 0), (1, 2)]);
-    let diagonal: TensorMap<U1FusionRule, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(1).unwrap(),
-            values: vec![2.0, 3.0],
-        }],
-    )
-    .unwrap();
+    let diagonal: TensorMap<U1FusionRule, f64> =
+        TensorMap::diagonal(engine, &runtime, &leg, [(charge(1), vec![2.0, 3.0])]).unwrap();
     let actual = diagonal.cat(engine, &diagonal, Side::Domain).unwrap();
     let dense = diagonal.materialize(engine).unwrap();
     let expected = dense.cat(engine, &dense, Side::Domain).unwrap();

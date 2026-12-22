@@ -114,7 +114,7 @@ fn fixtures_are_equal_iff_structure_is_equal() {
             1 => [(q(-1), 2), (q(0), 2), (q(1), 3)],
             _ => [(q(-1), 2), (q(0), 1), (q(2), 3)],
         };
-        GradedSpace::try_new(Arc::new(U1FusionRule), pairs).unwrap()
+        GradedSpace::new(U1FusionRule, pairs).unwrap()
     });
     check_fixture!(engine, "SU2", |variant| {
         let j = su2_irrep;
@@ -123,7 +123,7 @@ fn fixtures_are_equal_iff_structure_is_equal() {
             1 => [(j(0), 2), (j(1), 3), (j(2), 1)],
             _ => [(j(0), 2), (j(1), 2), (j(3), 1)],
         };
-        GradedSpace::try_new(Arc::new(su2_rule()), pairs).unwrap()
+        GradedSpace::new(su2_rule(), pairs).unwrap()
     });
     check_fixture!(engine, "fZ2xU1", |variant| {
         let rule = Arc::new(Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap());
@@ -136,7 +136,7 @@ fn fixtures_are_equal_iff_structure_is_equal() {
             1 => [(even(0), 2), (odd(1), 2), (odd(-1), 2)],
             _ => [(even(0), 2), (odd(1), 1), (even(-2), 2)],
         };
-        GradedSpace::try_new(rule, pairs).unwrap()
+        GradedSpace::new(rule, pairs).unwrap()
     });
     #[cfg(feature = "cgc-gen")]
     check_fixture!(engine, "SU3 checked Generic", |variant| {
@@ -151,7 +151,7 @@ fn fixtures_are_equal_iff_structure_is_equal() {
             1 => [(su_irrep(&[0i64, 0]), 1), (su_irrep(&[1, 1]), 3)],
             _ => [(su_irrep(&[0i64, 0]), 1), (su_irrep(&[1, 0]), 2)],
         };
-        GradedSpace::try_new(rule, pairs).unwrap()
+        GradedSpace::new(rule, pairs).unwrap()
     });
 }
 
@@ -173,7 +173,7 @@ fn checked_generic_rule_instance_separates_signatures() {
     };
     let (first_su3, second_su3, su4) = (rule(3), rule(3), rule(4));
     let mut signature = |rule: &Arc<symtn::sector::LieGroupFusionRule>, trivial: LieIrrep| {
-        let leg = GradedSpace::try_new(Arc::clone(rule), [(trivial, 2)]).unwrap();
+        let leg = GradedSpace::new(Arc::clone(rule), [(trivial, 2)]).unwrap();
         TensorMap::<_, f64>::zeros(engine, &runtime, [&leg], [&leg])
             .unwrap()
             .structure_signature()
@@ -188,9 +188,9 @@ fn checked_generic_rule_instance_separates_signatures() {
 }
 
 fn u1_leg(charges: std::ops::RangeInclusive<i32>, degeneracy: usize) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        charges.map(|charge| (U1Irrep::new(charge).unwrap(), degeneracy)),
+    GradedSpace::new(
+        U1FusionRule,
+        charges.map(|charge| (symtn::sector::charge(charge.into()), degeneracy)),
     )
     .unwrap()
 }

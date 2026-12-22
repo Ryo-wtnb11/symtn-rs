@@ -508,7 +508,7 @@ fn check_in_span<R, D, const LQ: bool>(
         q.domain()[0].clone()
     };
     // [`deficient`] zeroes one value of every sector of order at least 2.
-    let inside = LegSelection::try_new(
+    let inside = LegSelection::new(
         &bond,
         bond.sectors()
             .unwrap()

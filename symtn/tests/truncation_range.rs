@@ -26,7 +26,6 @@
 //! again discards everything. symtn returns the representable values.
 
 use crate::su2::{su2_irrep, su2_rule};
-use std::sync::Arc;
 
 use symtn::typed::Truncation;
 use symtn::typed::{GradedSpace, SectorSpectrum};
@@ -43,11 +42,8 @@ where
     V: symtn::typed::SpectrumMagnitude + Copy,
 {
     let sectors = [spin(0), spin(1)];
-    let leg = GradedSpace::try_new(
-        Arc::new(su2_rule()),
-        sectors.iter().map(|sector| (sector.clone(), 2)),
-    )
-    .unwrap();
+    let leg =
+        GradedSpace::new(su2_rule(), sectors.iter().map(|sector| (sector.clone(), 2))).unwrap();
     let spectra: Vec<SectorSpectrum<symtn_core::LieIrrep, V>> = sectors
         .iter()
         .zip(values)

@@ -290,14 +290,14 @@ fn otimes_matches_tensorkit_planar_trivial_without_requesting_braiding() {
     // NoBraiding boundary; the monoidal merge succeeds without an R symbol.
     let runtime = runtime();
     let provider = Arc::new(planar_trivial());
-    let lhs_cod = GradedSpace::try_new(Arc::clone(&provider), [(PlanarTrivialSector, 2)]).unwrap();
-    let lhs_dom = GradedSpace::try_new(Arc::clone(&provider), [(PlanarTrivialSector, 3)])
+    let lhs_cod = GradedSpace::new(Arc::clone(&provider), [(PlanarTrivialSector, 2)]).unwrap();
+    let lhs_dom = GradedSpace::new(Arc::clone(&provider), [(PlanarTrivialSector, 3)])
         .and_then(|space| space.dual())
         .unwrap();
-    let rhs_cod = GradedSpace::try_new(Arc::clone(&provider), [(PlanarTrivialSector, 4)])
+    let rhs_cod = GradedSpace::new(Arc::clone(&provider), [(PlanarTrivialSector, 4)])
         .and_then(|space| space.dual())
         .unwrap();
-    let rhs_dom = GradedSpace::try_new(Arc::clone(&provider), [(PlanarTrivialSector, 2)]).unwrap();
+    let rhs_dom = GradedSpace::new(Arc::clone(&provider), [(PlanarTrivialSector, 2)]).unwrap();
     let lhs: TensorMap<PlanarTrivialRule, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&lhs_cod], [&lhs_dom], |_, indices| {
             (1 + indices[0] + 10 * indices[1]) as f64
@@ -360,7 +360,7 @@ fn otimes_fz2_complex_oracle_has_no_crossing_phase() {
     // multiplication is sign-free because otimes performs no leg crossing.
     let runtime = runtime();
     let rule = Arc::new(symtn::sector::FermionParityFusionRule);
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&rule),
         [
             (symtn::sector::FermionParityIrrep::EVEN, 1),
@@ -425,12 +425,12 @@ fn typed_deligne_product_uses_the_explicit_component_order() {
     let runtime = runtime();
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
     let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
-    let charge = GradedSpace::try_new(
+    let charge = GradedSpace::new(
         Arc::clone(&u1_rule),
         [(symtn::sector::U1Irrep::new(1).unwrap(), 1)],
     )
     .unwrap();
-    let parity = GradedSpace::try_new(
+    let parity = GradedSpace::new(
         Arc::clone(&fz2_rule),
         [(symtn::sector::FermionParityIrrep::ODD, 1)],
     )
@@ -481,7 +481,7 @@ fn typed_deligne_product_rejects_a_component_identity_mismatch() {
         2.0,
     );
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
-    let u1 = GradedSpace::try_new(
+    let u1 = GradedSpace::new(
         Arc::clone(&u1_rule),
         [(symtn::sector::U1Irrep::new(0).unwrap(), 1)],
     )
@@ -551,7 +551,7 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
     let runtime = runtime();
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
     let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
-    let charge_cod = GradedSpace::try_new(
+    let charge_cod = GradedSpace::new(
         Arc::clone(&u1_rule),
         [
             (symtn::sector::U1Irrep::new(-1).unwrap(), 1),
@@ -559,7 +559,7 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
         ],
     )
     .unwrap();
-    let charge_dom = GradedSpace::try_new(
+    let charge_dom = GradedSpace::new(
         Arc::clone(&u1_rule),
         [
             (symtn::sector::U1Irrep::new(-1).unwrap(), 1),
@@ -568,7 +568,7 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
     )
     .and_then(|space| space.dual())
     .unwrap();
-    let parity_cod = GradedSpace::try_new(
+    let parity_cod = GradedSpace::new(
         Arc::clone(&fz2_rule),
         [
             (symtn::sector::FermionParityIrrep::EVEN, 1),
@@ -577,7 +577,7 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
     )
     .and_then(|space| space.dual())
     .unwrap();
-    let parity_dom = GradedSpace::try_new(
+    let parity_dom = GradedSpace::new(
         Arc::clone(&fz2_rule),
         [
             (symtn::sector::FermionParityIrrep::EVEN, 1),
@@ -661,12 +661,12 @@ fn typed_deligne_product_accepts_a_nondefault_product_codec() {
     let runtime = runtime();
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
     let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
-    let charge = GradedSpace::try_new(
+    let charge = GradedSpace::new(
         Arc::clone(&u1_rule),
         [(symtn::sector::U1Irrep::new(2).unwrap(), 1)],
     )
     .unwrap();
-    let parity = GradedSpace::try_new(
+    let parity = GradedSpace::new(
         Arc::clone(&fz2_rule),
         [(symtn::sector::FermionParityIrrep::ODD, 1)],
     )
@@ -703,18 +703,18 @@ fn typed_deligne_product_maps_component_innerlines_into_the_product_tree() {
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
     let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
     let charges = [1, 2, 3].map(|charge| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&u1_rule),
             [(symtn::sector::U1Irrep::new(charge).unwrap(), 1)],
         )
         .unwrap()
     });
-    let charge_total = GradedSpace::try_new(
+    let charge_total = GradedSpace::new(
         Arc::clone(&u1_rule),
         [(symtn::sector::U1Irrep::new(6).unwrap(), 1)],
     )
     .unwrap();
-    let odd = GradedSpace::try_new(
+    let odd = GradedSpace::new(
         Arc::clone(&fz2_rule),
         [(symtn::sector::FermionParityIrrep::ODD, 1)],
     )
@@ -769,7 +769,7 @@ fn typed_deligne_product_prepares_both_embeddings_before_publishing_either() {
     let _guard = cache_lock();
     let runtime = runtime();
     let rule = Arc::new(symtn::sector::U1FusionRule);
-    let charge_one = GradedSpace::try_new(
+    let charge_one = GradedSpace::new(
         Arc::clone(&rule),
         [(symtn::sector::U1Irrep::new(1).unwrap(), 1)],
     )
@@ -865,7 +865,7 @@ fn typed_contract_parallel_su2_replay_matches_serial() {
     let _serial = crate::counting_alloc::serial();
     fn run(engine: &mut dyn Engine, runtime: &Runtime) -> Vec<f64> {
         let provider = Arc::new(su2_rule());
-        let leg = GradedSpace::try_new(
+        let leg = GradedSpace::new(
             provider,
             [(su2_irrep(0), 2), (su2_irrep(1), 3), (su2_irrep(2), 2)],
         )
@@ -916,8 +916,8 @@ fn contract_error_classes_and_their_both_defect_precedence() {
     let second = runtime();
     let runtime = runtime();
     let typed_fixture = |engine: &mut dyn Engine, runtime: &Runtime| {
-        let leg = GradedSpace::try_new(
-            Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+        let leg = GradedSpace::new(
+            symtn::sector::ZNFusionRule::new(2).unwrap(),
             [
                 (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
                 (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -976,8 +976,8 @@ fn contract_error_classes_and_their_both_defect_precedence() {
     }
 
     // Mismatched contracted legs retain the expert layer's class.
-    let narrow_leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let narrow_leg = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 2),
@@ -1086,7 +1086,7 @@ fn contract_error_classes_and_their_both_defect_precedence() {
 }
 
 fn probe_leg<const ANYONIC: bool>() -> GradedSpace<RealBraidingProbe<ANYONIC>> {
-    GradedSpace::try_new(Arc::new(RealBraidingProbe::<ANYONIC>), [(ProbeSector, 2)]).unwrap()
+    GradedSpace::new(RealBraidingProbe::<ANYONIC>, [(ProbeSector, 2)]).unwrap()
 }
 
 /// Entry `(i, j)` of the one 2x2 block is `offset + 2 i + j`.
@@ -1211,8 +1211,8 @@ fn symmetric_canonical_contract_is_admitted_as_the_negative_control() {
     // the canonical axes to the composition oracle, so the rejections above
     // are the braiding boundary alone.
     let runtime = runtime();
-    let leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::U1FusionRule),
+    let leg = GradedSpace::new(
+        symtn::sector::U1FusionRule,
         [(symtn::sector::U1Irrep::new(0).unwrap(), 2)],
     )
     .unwrap();
@@ -1255,10 +1255,7 @@ fn assert_compact_trace_rejects_like_dense_trace<const ANYONIC: bool>() {
         engine,
         &runtime,
         &probe_leg::<ANYONIC>(),
-        [symtn::typed::SectorSpectrum {
-            sector: ProbeSector,
-            values: vec![1.0, 2.0],
-        }],
+        [(ProbeSector, vec![1.0, 2.0])],
     )
     .unwrap();
     let compact_error = compact.trace_pairs(engine, &[(0, 1)]).unwrap_err();

@@ -109,13 +109,13 @@ fn su2_null_spaces_annihilate_and_are_orthonormal_on_inner_lines_and_dual_legs()
     let runtime = host_runtime();
     let rule = Arc::new(su2_rule());
     let spin = su2_irrep;
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
         [(spin(0), 2), (spin(1), 2), (spin(2), 1)],
     )
     .unwrap();
     let v_dual = v.dual().unwrap();
-    let w = GradedSpace::try_new(rule, [(spin(0), 1), (spin(1), 2), (spin(2), 3)]).unwrap();
+    let w = GradedSpace::new(rule, [(spin(0), 1), (spin(1), 2), (spin(2), 3)]).unwrap();
     let expected = [
         (spin(0), 50),
         (spin(1), 74),
@@ -162,13 +162,13 @@ fn su3_null_spaces_annihilate_and_are_orthonormal_with_outer_multiplicity() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let a = GradedSpace::try_new(
+    let a = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[1i64, 1]), 2), (su_irrep(&[0, 0]), 1)],
     )
     .unwrap();
     let a_dual = a.dual().unwrap();
-    let b = GradedSpace::try_new(
+    let b = GradedSpace::new(
         provider,
         [(su_irrep(&[0i64, 0]), 2), (su_irrep(&[1, 1]), 3)],
     )

@@ -525,18 +525,14 @@ fn read_scalar(value: &EagerTensor) -> Complex64 {
 }
 
 fn fib_leg() -> GradedSpace<crate::tables::TableCategoryRule> {
-    GradedSpace::try_new(
-        Arc::new(table_fibonacci()),
-        [(fib_object(1), 2), (fib_object(2), 3)],
-    )
-    .unwrap()
+    GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)]).unwrap()
 }
 
 /// Z2 as `even ⊕ odd`, the spin-flip grading of the Ising models.
 fn z2_leg(even: usize, odd: usize) -> GradedSpace<crate::sector::ZNFusionRule> {
     use crate::sector::{ZNFusionRule, ZNIrrep};
-    GradedSpace::try_new(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+    GradedSpace::new(
+        ZNFusionRule::new(2).unwrap(),
         [
             (ZNIrrep::new(0, 2).unwrap(), even),
             (ZNIrrep::new(1, 2).unwrap(), odd),
@@ -570,7 +566,7 @@ fn su3_leg(sectors: &[([i64; 2], usize)]) -> GradedSpace<Su3Rule> {
         .iter()
         .map(|(labels, n)| (rule.category().irrep(labels).unwrap(), *n))
         .collect();
-    GradedSpace::try_new(rule, sectors).unwrap()
+    GradedSpace::new(rule, sectors).unwrap()
 }
 
 #[cfg(feature = "cgc-gen")]
@@ -1874,8 +1870,8 @@ fn contract_derivatives() {
     for check in [check_contract, check_compose, check_contract_network] {
         check(engine, &complex);
     }
-    let trivial = GradedSpace::try_new(
-        Arc::new(crate::sector::TrivialFusionRule),
+    let trivial = GradedSpace::new(
+        crate::sector::TrivialFusionRule,
         [(crate::sector::TrivialIrrep, 3)],
     )
     .unwrap();
@@ -2086,17 +2082,13 @@ fn warm_contracted_space_resolves_no_lane() {
     ) {
         return;
     }
-    use crate::sector::{U1FusionRule, U1Irrep};
+    use crate::sector::{charge, U1FusionRule};
     use crate::typed::probe::{record, Event};
     let engine = &mut CpuEngine::serial();
     let runtime = Runtime::new();
     let rule = Arc::new(U1FusionRule);
-    let open = GradedSpace::try_new(
-        Arc::clone(&rule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap();
-    let bond = GradedSpace::try_new(rule, [(U1Irrep::new(0).unwrap(), 4)]).unwrap();
+    let open = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2), (charge(1), 3)]).unwrap();
+    let bond = GradedSpace::new(rule, [(charge(0), 4)]).unwrap();
     let a = TensorMap::<_, f64>::zeros(engine, &runtime, [&open, &open], [&bond]).unwrap();
     let b = TensorMap::<_, f64>::zeros(engine, &runtime, [&bond], [&open]).unwrap();
     let spec = ContractSpec {

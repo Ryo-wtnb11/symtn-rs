@@ -59,7 +59,7 @@ in_both_modes! {
         let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
-            GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
+            GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
                 .unwrap();
         let real: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
@@ -118,9 +118,9 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let x = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
+        let x = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
-        let unit = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1)]).unwrap();
+        let unit = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1)]).unwrap();
         let source: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&x], [&x, &unit], |_, ij| {
                 if ij[0] == ij[1] { 2.0 } else { 0.0 }
@@ -144,7 +144,7 @@ in_both_modes! {
         );
 
         let narrow =
-            GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
+            GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
                 .unwrap();
         let nonisomorphic: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&narrow], [&x], |_, _| 1.0).unwrap();
@@ -164,7 +164,7 @@ in_both_modes! {
         let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
-            GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
+            GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
                 .unwrap();
         for target in [M::unit(), M::charged()] {
             let dense: TensorMap<_, f64> =
@@ -181,10 +181,7 @@ in_both_modes! {
                 engine,
                 &runtime,
                 &bond,
-                [M::unit(), M::charged()].map(|sector| SectorSpectrum {
-                    values: vec![if sector == target { 0.0 } else { 1.0 }],
-                    sector,
-                }),
+                [M::unit(), M::charged()].map(|sector| (sector, vec![if sector == target { 0.0 } else { 1.0 }])),
             )
             .unwrap();
             let error = facade_err(compact.inv(engine, &[0], &[1]));
@@ -206,7 +203,7 @@ in_both_modes! {
         let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
-            GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
+            GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
                 .unwrap();
         let dense: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |_, ij| {
@@ -219,8 +216,8 @@ in_both_modes! {
             &runtime,
             &bond,
             [
-                SectorSpectrum { sector: M::unit(), values: vec![2.0] },
-                SectorSpectrum { sector: M::charged(), values: vec![1.0, 0.0] },
+                (M::unit(), vec![2.0]),
+                (M::charged(), vec![1.0, 0.0]),
             ],
         )
         .unwrap();
@@ -262,7 +259,7 @@ in_both_modes! {
         let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
-            GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
+            GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
                 .unwrap();
         let dense: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
@@ -286,8 +283,8 @@ in_both_modes! {
             &runtime,
             &bond,
             [
-                SectorSpectrum { sector: M::unit(), values: vec![1.0] },
-                SectorSpectrum { sector: M::charged(), values: vec![4.0, 2.0] },
+                (M::unit(), vec![1.0]),
+                (M::charged(), vec![4.0, 2.0]),
             ],
         )
         .unwrap();
@@ -312,10 +309,10 @@ in_both_modes! {
         let runtime = Runtime::new();
         let provider = M::provider();
         let narrow =
-            GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
+            GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
                 .unwrap();
         let wide_leg =
-            GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 3), (M::charged(), 3)])
+            GradedSpace::new(Arc::clone(&provider), [(M::unit(), 3), (M::charged(), 3)])
                 .unwrap();
         let entry = |unit: bool, row: usize, col: usize| {
             if unit {
@@ -387,7 +384,7 @@ in_both_modes! {
         let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
-            GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
+            GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
                 .unwrap();
         let values = |tensor: &TensorMap<_, f64>, engine: &mut symtn_dense::CpuEngine| {
             assert!(tensor.dense_data().is_err(), "the result is compact");
@@ -403,8 +400,8 @@ in_both_modes! {
             &runtime,
             &bond,
             [
-                SectorSpectrum { sector: M::unit(), values: vec![4.0, -3.0] },
-                SectorSpectrum { sector: M::charged(), values: vec![0.5, 8.0] },
+                (M::unit(), vec![4.0, -3.0]),
+                (M::charged(), vec![0.5, 8.0]),
             ],
         )
         .unwrap();
@@ -431,8 +428,8 @@ in_both_modes! {
             &runtime,
             &bond,
             [
-                SectorSpectrum { sector: M::unit(), values: source[..2].to_vec() },
-                SectorSpectrum { sector: M::charged(), values: source[2..].to_vec() },
+                (M::unit(), source[..2].to_vec()),
+                (M::charged(), source[2..].to_vec()),
             ],
         )
         .unwrap();
@@ -473,7 +470,7 @@ in_both_modes! {
         let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
-            GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
+            GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
                 .unwrap();
         let theta = 8.0;
         let source: TensorMap<_, f64> =
@@ -533,8 +530,8 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let wide = GradedSpace::try_new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
-        let narrow = GradedSpace::try_new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
+        let wide = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
+        let narrow = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
         let source: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&narrow], |_, _| 1.0).unwrap();
         let before = source.dense_data().unwrap().to_vec();
@@ -554,7 +551,7 @@ in_both_modes! {
         let runtime = Runtime::new();
         let provider = M::provider();
         let leg =
-            GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
+            GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
                 .unwrap();
         for target in [M::unit(), M::charged()] {
             let source: TensorMap<_, f64> =
@@ -595,7 +592,7 @@ in_both_modes! {
         let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
-            GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 1)])
+            GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 1)])
                 .unwrap();
         let real_values = [-1.0, 0.5, 2.0];
         let real: TensorMap<_, f64> = TensorMap::diagonal(
@@ -603,8 +600,8 @@ in_both_modes! {
             &runtime,
             &bond,
             [
-                SectorSpectrum { sector: M::unit(), values: real_values[..2].to_vec() },
-                SectorSpectrum { sector: M::charged(), values: real_values[2..].to_vec() },
+                (M::unit(), real_values[..2].to_vec()),
+                (M::charged(), real_values[2..].to_vec()),
             ],
         )
         .unwrap();
@@ -621,8 +618,8 @@ in_both_modes! {
             &runtime,
             &bond,
             [
-                SectorSpectrum { sector: M::unit(), values: complex_values[..2].to_vec() },
-                SectorSpectrum { sector: M::charged(), values: complex_values[2..].to_vec() },
+                (M::unit(), complex_values[..2].to_vec()),
+                (M::charged(), complex_values[2..].to_vec()),
             ],
         )
         .unwrap();
@@ -659,15 +656,15 @@ in_both_modes! {
         let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
-            GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 1)])
+            GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 1)])
                 .unwrap();
         let compact: TensorMap<_, f64> = TensorMap::diagonal(
             engine,
             &runtime,
             &bond,
             [
-                SectorSpectrum { sector: M::unit(), values: vec![4.0, 9.0] },
-                SectorSpectrum { sector: M::charged(), values: vec![0.25] },
+                (M::unit(), vec![4.0, 9.0]),
+                (M::charged(), vec![0.25]),
             ],
         )
         .unwrap();
@@ -686,8 +683,8 @@ in_both_modes! {
             &runtime,
             &bond,
             [
-                SectorSpectrum { sector: M::unit(), values: vec![c(1.0, 2.0), c(0.0, -1.0)] },
-                SectorSpectrum { sector: M::charged(), values: vec![c(3.0, 0.0)] },
+                (M::unit(), vec![c(1.0, 2.0), c(0.0, -1.0)]),
+                (M::charged(), vec![c(3.0, 0.0)]),
             ],
         )
         .unwrap();

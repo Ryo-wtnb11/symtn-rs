@@ -98,15 +98,14 @@ pub use execute::{NetworkExecutionWorkspace, PlannedNetwork};
 /// legs:
 ///
 /// ```
-/// use std::sync::Arc;
-/// use symtn::sector::{U1FusionRule, U1Irrep};
+/// use symtn::sector::{charge, U1FusionRule};
 /// use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
 /// use symtn_network::Network;
 ///
 /// # fn main() -> Result<(), symtn::typed::Error> {
 /// let mut engine = CpuEngine::serial();
 /// let runtime = Runtime::new();
-/// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)])?;
+/// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
 /// // a[i, k; i, l] traced over its first codomain and domain legs, then
 /// // contracted with b[l; m] over `l`.
 /// let a = TensorMap::<_, f64>::rand_with_seed(&mut engine, &runtime, [&v, &v], [&v, &v], 1)?;
