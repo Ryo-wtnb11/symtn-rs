@@ -48,10 +48,12 @@ pub(crate) type AdmittedObjects<O, const N: usize> = ([O; N], Option<O>);
 /// requires the category's `has_canonical_unit` certificate, and the rule
 /// then implements [`CanonicalUnitFusionRule`] or
 /// [`CheckedCanonicalUnitFusionRule`].
+#[derive(Debug)]
 pub struct CanonicalUnitAdmission;
 
 /// Admits a category without the canonical-unit markers, for a category that
 /// does not certify its unit gauge.
+#[derive(Debug)]
 pub struct UncertifiedUnitAdmission;
 
 mod private {

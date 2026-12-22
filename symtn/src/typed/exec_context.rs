@@ -26,6 +26,12 @@ pub struct Engines<'a> {
     slots: Slots<'a>,
 }
 
+impl core::fmt::Debug for Engines<'_> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.debug_struct("Engines").finish_non_exhaustive()
+    }
+}
+
 enum Slots<'a> {
     Single(&'a mut dyn Engine),
     #[cfg(feature = "cuda")]

@@ -736,6 +736,8 @@ pub fn symtn_dense::CudaDenseContext<'e>::reserve_zero_template<D: symtn_dense::
 pub fn symtn_dense::CudaDenseContext<'e>::scalar_operand_bytes(&self) -> usize
 pub fn symtn_dense::CudaDenseContext<'e>::swap_scalar_operands(&mut self, &mut symtn_dense::CudaScalarOperands)
 pub fn symtn_dense::CudaDenseContext<'e>::warm_up(&mut self) -> core::result::Result<(), symtn_dense::DenseError>
+impl core::fmt::Debug for symtn_dense::CudaDenseContext<'_>
+pub fn symtn_dense::CudaDenseContext<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_dense::CudaDenseStorage
 impl symtn_dense::CudaDenseStorage
 pub fn symtn_dense::CudaDenseStorage::capacity(&self) -> usize
@@ -751,6 +753,8 @@ pub fn symtn_dense::CudaDenseStorage::upload_members<D: symtn_dense::CudaScalar>
 pub fn symtn_dense::CudaDenseStorage::upload_owned<D: symtn_dense::CudaScalar>(&symtn_dense::CudaDenseContext<'_>, alloc::vec::Vec<D>) -> core::result::Result<Self, symtn_dense::DenseError>
 pub fn symtn_dense::CudaDenseStorage::zeros<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, usize) -> core::result::Result<Self, symtn_dense::DenseError>
 pub fn symtn_dense::CudaDenseStorage::zeros_members<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, usize, usize) -> core::result::Result<Self, symtn_dense::DenseError>
+impl core::fmt::Debug for symtn_dense::CudaDenseStorage
+pub fn symtn_dense::CudaDenseStorage::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_dense::CudaGemmBounds
 pub symtn_dense::CudaGemmBounds::dst: usize
 pub symtn_dense::CudaGemmBounds::lhs: usize

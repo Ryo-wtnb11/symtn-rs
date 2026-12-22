@@ -222,6 +222,14 @@ pub struct RuntimeDetachedTensorMap<D, S = Vec<D>> {
     data: Arc<TypedData<D, S>>,
 }
 
+impl<D, S> core::fmt::Debug for RuntimeDetachedTensorMap<D, S> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("RuntimeDetachedTensorMap")
+            .finish_non_exhaustive()
+    }
+}
+
 pub(super) mod network_payload_sealed {
     pub trait Sealed {}
 }
@@ -288,7 +296,7 @@ impl<D: CudaPayload> NetworkPayloadStorage<D> for CudaStorage<D> {
 
 /// Storage route used by typed network replay admission.
 #[doc(hidden)]
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NetworkReuseClass {
     OwnedDense,
     Compact,
@@ -401,12 +409,15 @@ impl<D, S> RuntimeDetachedTensorMap<D, S> {
 
 impl<R, D, S> core::fmt::Debug for TensorMap<R, D, S>
 where
+    R: TypedSectorAdmission + core::fmt::Debug,
     S: TensorStorage<D>,
 {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let stored = &self.storage_body().data;
         formatter
             .debug_struct("TensorMap")
+            .field("codomain", &self.codomain())
+            .field("domain", &self.domain())
             // Storage-shaped, deliberately: a compact spectrum payload reports
             // the values it stores, and forcing its dense materialization for a
             // `{:?}` would make a diagnostic the most expensive call on the type.

@@ -16,6 +16,21 @@ fn labels(sectors: &[TableObject]) -> Vec<u16> {
     sectors.iter().map(fib_label).collect()
 }
 
+/// A space's `Debug` names its rule and maps each sector label, not its
+/// engine id, to its degeneracy, in stored order.
+#[test]
+fn space_debug_shows_labels() {
+    let rule = Arc::new(symtn::sector::U1FusionRule);
+    let charge = |q| symtn::sector::U1Irrep::new(q).unwrap();
+    let space = GradedSpace::try_new(rule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
+
+    assert_eq!(
+        format!("{space:?}"),
+        "GradedSpace { rule: U1FusionRule, sectors: {U1Irrep { charge: 0 }: 2, \
+         U1Irrep { charge: -1 }: 1}, dual: false }"
+    );
+}
+
 #[test]
 fn fibonacci_codec_reaches_public_graded_space_construction() {
     let _serial = crate::counting_alloc::serial();

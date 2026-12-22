@@ -41,9 +41,7 @@ fn a_cpu_engine_is_refused_before_any_device_work() {
     // uploaded or submitted. No GPU is needed to prove it.
     let mut cpu = tenferro_cpu::CpuEngine::serial();
     let before = cuda_transfer_stats();
-    let err = CudaDenseContext::new(&mut cpu)
-        .err()
-        .expect("a CPU engine is refused");
+    let err = CudaDenseContext::new(&mut cpu).expect_err("a CPU engine is refused");
     assert!(
         matches!(
             err,

@@ -38,6 +38,7 @@ impl fmt::Display for ToyError {
 
 impl std::error::Error for ToyError {}
 
+#[derive(Debug)]
 struct CheckedOnlyToy {
     identity_tag: u8,
     fail_algebra: AtomicBool,

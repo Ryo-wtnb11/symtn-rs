@@ -30,6 +30,7 @@ impl fmt::Display for InjectedError {
 
 impl std::error::Error for InjectedError {}
 
+#[derive(Debug)]
 pub(crate) struct InjectedGeneric {
     pub(crate) inner: LieGroupFusionRule,
     pub(crate) fail_encode: AtomicBool,

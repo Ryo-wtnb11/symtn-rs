@@ -38,7 +38,7 @@ where
 /// central differences, by `grad` and by `jvp`, with no caution.
 fn check_first<R, D, const RIGHT: bool>(engine: &mut CpuEngine, f: &Fixture<R, D, RIGHT>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let w: TrackedLoss<'_, R, D, PolarOp<RIGHT>> = &|s, f| against_c(s, isometry::<_, RIGHT>(f));
@@ -180,7 +180,7 @@ where
 /// of their AD first derivatives.
 fn check_second<R, D, const RIGHT: bool>(engine: &mut CpuEngine, f: &Fixture<R, D, RIGHT>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let trace: TrackedLoss<'_, R, D, PolarOp<RIGHT>> =
@@ -400,7 +400,7 @@ fn kernel_moving<R, D, const RIGHT: bool>(
     f: &Fixture<R, D, RIGHT>,
 ) -> Fixture<R, D, RIGHT>
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let c_adjoint = adjoint(engine, &f.c);
@@ -433,7 +433,7 @@ fn along_twice<R, D, const RIGHT: bool>(
     loss: TrackedLoss<'_, R, D, PolarOp<RIGHT>>,
 ) -> ([f64; 3], Vec<Caution>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     AdRuntime::new()
@@ -781,7 +781,7 @@ fn contractions<R, D, const RIGHT: bool>(
     forward: bool,
 ) -> usize
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     AdRuntime::new()
@@ -1023,7 +1023,7 @@ where
 
 impl<R, D> SylvesterFixture<R, D>
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     /// The op on tracked `x` and `p`, with `(Vᴴ, S)` constants of the

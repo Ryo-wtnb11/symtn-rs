@@ -36,6 +36,7 @@ impl fmt::Display for GenericError {
 
 impl std::error::Error for GenericError {}
 
+#[derive(Debug)]
 pub struct GenericToy;
 
 impl GenericToy {

@@ -123,13 +123,13 @@ macro_rules! device_restrict {
             let on_other = &selections($other)[0];
             let before = cuda_transfer_stats();
             for (axis, selection) in [(4, on_a), (0, on_dual), (1, on_a), (2, on_other)] {
-                let expected = members[0].restrict_leg($engine, &[(axis, selection)]).err().unwrap();
-                let actual = device.restrict_leg($cuda, &[(axis, selection)]).err().unwrap();
+                let expected = members[0].restrict_leg($engine, &[(axis, selection)]).unwrap_err();
+                let actual = device.restrict_leg($cuda, &[(axis, selection)]).unwrap_err();
                 assert_eq!(format!("{actual:?}"), format!("{expected:?}"), "axis {axis}");
             }
             for set in [vec![], vec![(0, on_a), (0, on_a)]] {
-                let expected = members[0].restrict_leg($engine, &set).err().unwrap();
-                let actual = device.restrict_leg($cuda, &set).err().unwrap();
+                let expected = members[0].restrict_leg($engine, &set).unwrap_err();
+                let actual = device.restrict_leg($cuda, &set).unwrap_err();
                 assert_eq!(format!("{actual:?}"), format!("{expected:?}"), "set {set:?}");
             }
             assert_eq!(move_counts(before), (0, 0, 0, 0), "rejections submit nothing");

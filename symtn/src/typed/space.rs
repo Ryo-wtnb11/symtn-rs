@@ -59,12 +59,34 @@ where
 
 impl<R> Eq for GradedSpace<R> where R: TypedSectorAdmission {}
 
-impl<R> core::fmt::Debug for GradedSpace<R> {
+/// The rule and the `label: degeneracy` map, TensorKit's
+/// `Rep[U₁](0=>2, 1=>1)`. A label the rule cannot decode prints its id.
+impl<R> core::fmt::Debug for GradedSpace<R>
+where
+    R: TypedSectorAdmission + core::fmt::Debug,
+{
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
             .debug_struct("GradedSpace")
-            .field("leg", &self.leg)
-            .finish_non_exhaustive()
+            .field("rule", self.provider())
+            .field("sectors", &SectorMap(self))
+            .field("dual", &self.is_dual())
+            .finish()
+    }
+}
+
+struct SectorMap<'a, R>(&'a GradedSpace<R>);
+
+impl<R: TypedSectorAdmission> core::fmt::Debug for SectorMap<'_, R> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let mut map = formatter.debug_map();
+        for (&id, degeneracy) in self.0.leg.sectors().iter().zip(self.0.degeneracies()) {
+            match TypedSectorAdmission::try_decode_label(self.0.provider(), id) {
+                Ok(label) => map.entry(&label, degeneracy),
+                Err(_) => map.entry(&id, degeneracy),
+            };
+        }
+        map.finish()
     }
 }
 
@@ -721,7 +743,10 @@ impl<R> Clone for LegSelection<R> {
     }
 }
 
-impl<R> core::fmt::Debug for LegSelection<R> {
+impl<R> core::fmt::Debug for LegSelection<R>
+where
+    R: TypedSectorAdmission + core::fmt::Debug,
+{
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
             .debug_struct("LegSelection")
@@ -1063,7 +1088,10 @@ impl<R> Clone for TruncatedSelection<R> {
     }
 }
 
-impl<R> core::fmt::Debug for TruncatedSelection<R> {
+impl<R> core::fmt::Debug for TruncatedSelection<R>
+where
+    R: TypedSectorAdmission + core::fmt::Debug,
+{
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
             .debug_struct("TruncatedSelection")

@@ -667,7 +667,8 @@ fn output_permute_bits<R, D>(
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
     D: Payload + PartialEq,
 {
     let runtime = Runtime::new();

@@ -464,8 +464,7 @@ fn other_splits_signatures_and_non_endomorphisms_are_typed_errors() {
         &[1],
         HermitianTol::DEFAULT
     )
-    .err()
-    .unwrap()
+    .unwrap_err()
     .report()
     .contains("eigh requires an endomorphism"));
 }

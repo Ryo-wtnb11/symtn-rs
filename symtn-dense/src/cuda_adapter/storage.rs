@@ -20,6 +20,17 @@ pub struct CudaDenseStorage {
     // the staging limit), and the last such drop synchronizes that stream.
     pub(super) runtime: CudaRuntime,
 }
+
+impl std::fmt::Debug for CudaDenseStorage {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CudaDenseStorage")
+            .field("dtype", &self.dtype)
+            .field("len", &self.len)
+            .field("device", &self.device)
+            .finish_non_exhaustive()
+    }
+}
 impl CudaDenseStorage {
     /// Uploads borrowed host data as a flat device buffer.
     ///

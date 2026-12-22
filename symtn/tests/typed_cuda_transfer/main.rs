@@ -108,6 +108,7 @@ struct ProbeSector;
 
 /// One-sector provider counting its dimension callbacks, so a device
 /// reduction is seen to weight by the provider's own dimensions.
+#[derive(Debug)]
 struct ReentrantDimensionRule {
     calls: Arc<AtomicUsize>,
 }

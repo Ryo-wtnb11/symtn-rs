@@ -163,6 +163,8 @@ impl core::clone::TrivialClone for symtn::typed::__network::NetworkReuseClass
 impl core::cmp::Eq for symtn::typed::__network::NetworkReuseClass
 impl core::cmp::PartialEq for symtn::typed::__network::NetworkReuseClass
 pub fn symtn::typed::__network::NetworkReuseClass::eq(&self, &symtn::typed::__network::NetworkReuseClass) -> bool
+impl core::fmt::Debug for symtn::typed::__network::NetworkReuseClass
+pub fn symtn::typed::__network::NetworkReuseClass::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for symtn::typed::__network::NetworkReuseClass
 impl core::marker::StructuralPartialEq for symtn::typed::__network::NetworkReuseClass
 pub struct symtn::typed::__network::ExtensionSlot
@@ -171,17 +173,23 @@ pub fn symtn::typed::__network::ExtensionSlot::get_mut<T: core::any::Any + core:
 pub fn symtn::typed::__network::ExtensionSlot::get_or_insert_with<T: core::any::Any + core::marker::Send>(&mut self, impl core::ops::function::FnOnce() -> T) -> &mut T
 impl core::default::Default for symtn::typed::__network::ExtensionSlot
 pub fn symtn::typed::__network::ExtensionSlot::default() -> symtn::typed::__network::ExtensionSlot
+impl core::fmt::Debug for symtn::typed::__network::ExtensionSlot
+pub fn symtn::typed::__network::ExtensionSlot::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::__network::NetworkDegeneracyRestriction
 pub symtn::typed::__network::NetworkDegeneracyRestriction::authority_sector: symtn_sectors::SectorId
 pub symtn::typed::__network::NetworkDegeneracyRestriction::effective_axis: usize
 pub symtn::typed::__network::NetworkDegeneracyRestriction::partner: bool
 pub symtn::typed::__network::NetworkDegeneracyRestriction::range: core::ops::range::Range<usize>
+impl core::fmt::Debug for symtn::typed::__network::NetworkDegeneracyRestriction
+pub fn symtn::typed::__network::NetworkDegeneracyRestriction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::__network::RuntimeDetachedTensorMap<D, S>
 impl<D, S> symtn::typed::__network::RuntimeDetachedTensorMap<D, S>
 pub fn symtn::typed::__network::RuntimeDetachedTensorMap<D, S>::attach_runtime<R>(self, &symtn::typed::Runtime, &symtn::typed::TensorMap<R, D, S>) -> core::result::Result<symtn::typed::TensorMap<R, D, S>, symtn::typed::Error>
 pub fn symtn::typed::__network::RuntimeDetachedTensorMap<D, S>::can_attach<R>(&self, &symtn::typed::Runtime, &symtn::typed::TensorMap<R, D, S>) -> core::result::Result<(), symtn::typed::Error>
 pub fn symtn::typed::__network::RuntimeDetachedTensorMap<D, S>::matches_runtime(&self, &symtn::typed::Runtime) -> bool
 pub fn symtn::typed::__network::RuntimeDetachedTensorMap<D, S>::retained_dense_capacity_bytes(&self) -> usize where S: symtn::typed::__network::NetworkPayloadStorage<D>
+impl<D, S> core::fmt::Debug for symtn::typed::__network::RuntimeDetachedTensorMap<D, S>
+pub fn symtn::typed::__network::RuntimeDetachedTensorMap<D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::__network::RuntimeIdentity
 impl symtn::typed::__network::RuntimeIdentity
 pub fn symtn::typed::__network::RuntimeIdentity::is_alive(&self) -> bool
@@ -256,6 +264,8 @@ impl core::marker::StructuralPartialEq for symtn::typed::BatchError
 pub enum symtn::typed::BondOutput<D>
 pub symtn::typed::BondOutput::Dense(alloc::vec::Vec<D>)
 pub symtn::typed::BondOutput::Spectrum(alloc::vec::Vec<symtn_matrixalgebra::factorize::scalar::SectorSpectrum<D>>)
+impl<D: core::fmt::Debug> core::fmt::Debug for symtn::typed::BondOutput<D>
+pub fn symtn::typed::BondOutput<D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub enum symtn::typed::CheckedGenericTensorProductError<E>
 pub symtn::typed::CheckedGenericTensorProductError::Core(symtn_core::error::CoreError)
 pub symtn::typed::CheckedGenericTensorProductError::Operation(symtn_operations::error::OperationError)
@@ -531,11 +541,15 @@ impl core::convert::From<symtn::typed::TransformExecError> for symtn::typed::Err
 pub fn symtn::typed::Error::from(symtn::typed::TransformExecError) -> Self
 impl core::convert::From<symtn_operations::error::OperationError> for symtn::typed::TransformExecError
 pub fn symtn::typed::TransformExecError::from(symtn_operations::error::OperationError) -> Self
+impl core::fmt::Debug for symtn::typed::TransformExecError
+pub fn symtn::typed::TransformExecError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub enum symtn::typed::TransformIntoSource<'s, D, S, C>
 pub symtn::typed::TransformIntoSource::Bond
 pub symtn::typed::TransformIntoSource::Bond::dense_source: &'s dyn core::ops::function::Fn() -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::error::OperationError>
 pub symtn::typed::TransformIntoSource::Bond::read: &'s mut dyn core::ops::function::FnMut(&symtn_operations::transform_structure::TreeTransformStructure<C>, &symtn_core::block_structure::structure::BlockStructure, &mut [D]) -> core::result::Result<bool, symtn::typed::Error>
 pub symtn::typed::TransformIntoSource::Stored(&'s S)
+impl<D, S, C> core::fmt::Debug for symtn::typed::TransformIntoSource<'_, D, S, C>
+pub fn symtn::typed::TransformIntoSource<'_, D, S, C>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::BlockFusionTrees<S>
 impl<S> symtn::typed::BlockFusionTrees<S>
 pub fn symtn::typed::BlockFusionTrees<S>::codomain_innerlines(&self) -> &[S]
@@ -563,6 +577,8 @@ pub fn symtn::typed::BlockFusionTrees<S>::hash<__H: core::hash::Hasher>(&self, &
 pub struct symtn::typed::BondTransform<R, D>
 pub symtn::typed::BondTransform::destination: symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>
 pub symtn::typed::BondTransform::output: symtn::typed::BondOutput<D>
+impl<R, D> core::fmt::Debug for symtn::typed::BondTransform<R, D>
+pub fn symtn::typed::BondTransform<R, D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::ComposePlan<R, D, S>(_)
 impl<R, D, S> symtn::typed::ComposePlan<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission<Sector = <R as symtn_sectors::algebra::SectorCodec>::Sector, Error = symtn_sectors::algebra::FusionAlgebraError, Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::typed::TensorScalar, S: symtn::typed::PreparedExec<R, D>
 pub fn symtn::typed::ComposePlan<R, D, S>::execute<'a>(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::StackedTensorMap<R, D, S>, &symtn::typed::StackedTensorMap<R, D, S>, &'a mut symtn::typed::ContractWorkspace<R, D, S>) -> core::result::Result<&'a symtn::typed::StackedTensorMap<R, D, S>, symtn::typed::Error>
@@ -570,6 +586,8 @@ pub fn symtn::typed::ComposePlan<R, D, S>::execute_into(&self, &mut impl symtn::
 pub fn symtn::typed::ComposePlan<R, D, S>::new(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::StackedTensorMap<R, D, S>, &symtn::typed::StackedTensorMap<R, D, S>) -> core::result::Result<Self, symtn::typed::Error>
 pub fn symtn::typed::ComposePlan<R, D, S>::output_signature(&self) -> &symtn::typed::StructureSignature
 pub fn symtn::typed::ComposePlan<R, D, S>::workspace(&self) -> core::result::Result<symtn::typed::ContractWorkspace<R, D, S>, symtn::typed::Error>
+impl<R, D, S> core::fmt::Debug for symtn::typed::ComposePlan<R, D, S>
+pub fn symtn::typed::ComposePlan<R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::ContractPlan<R, D, S>
 impl<R, D, S> symtn::typed::ContractPlan<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission<Sector = <R as symtn_sectors::algebra::SectorCodec>::Sector, Error = symtn_sectors::algebra::FusionAlgebraError, Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::typed::TensorScalar, S: symtn::typed::PreparedExec<R, D>
 pub fn symtn::typed::ContractPlan<R, D, S>::execute<'a>(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::StackedTensorMap<R, D, S>, &symtn::typed::StackedTensorMap<R, D, S>, &'a mut symtn::typed::ContractWorkspace<R, D, S>) -> core::result::Result<&'a symtn::typed::StackedTensorMap<R, D, S>, symtn::typed::Error>
@@ -577,7 +595,11 @@ pub fn symtn::typed::ContractPlan<R, D, S>::execute_into(&self, &mut impl symtn:
 pub fn symtn::typed::ContractPlan<R, D, S>::new(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::StackedTensorMap<R, D, S>, &symtn::typed::StackedTensorMap<R, D, S>, &symtn::typed::ContractSpec<'_>) -> core::result::Result<Self, symtn::typed::Error>
 pub fn symtn::typed::ContractPlan<R, D, S>::output_signature(&self) -> &symtn::typed::StructureSignature
 pub fn symtn::typed::ContractPlan<R, D, S>::workspace(&self) -> core::result::Result<symtn::typed::ContractWorkspace<R, D, S>, symtn::typed::Error>
+impl<R, D, S> core::fmt::Debug for symtn::typed::ContractPlan<R, D, S>
+pub fn symtn::typed::ContractPlan<R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::ContractReplay<'a, D, C>
+impl<D, C> core::fmt::Debug for symtn::typed::ContractReplay<'_, D, C>
+pub fn symtn::typed::ContractReplay<'_, D, C>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::ContractSpec<'a>
 pub symtn::typed::ContractSpec::codomain: &'a [usize]
 pub symtn::typed::ContractSpec::domain: &'a [usize]
@@ -599,6 +621,8 @@ impl<R, D, S: symtn::typed::PreparedExec<R, D>> symtn::typed::ContractWorkspace<
 pub fn symtn::typed::ContractWorkspace<R, D, S>::retained_bytes(&self) -> usize
 impl<R, D, S> symtn::typed::ContractWorkspace<R, D, S>
 pub fn symtn::typed::ContractWorkspace<R, D, S>::take_output(&mut self) -> core::option::Option<symtn::typed::StackedTensorMap<R, D, S>>
+impl<R, D, S: symtn::typed::PreparedExec<R, D>> core::fmt::Debug for symtn::typed::ContractWorkspace<R, D, S>
+pub fn symtn::typed::ContractWorkspace<R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::CoupledBlock<'a, R, D, S>
 impl<'a, R, D, S> symtn::typed::CoupledBlock<'a, R, D, S>
 pub fn symtn::typed::CoupledBlock<'a, R, D, S>::cols(&self) -> usize
@@ -639,15 +663,23 @@ pub fn symtn::typed::EighFullPlan<R, D, S>::execute<'a>(&self, &mut impl symtn::
 impl<R, D, S> symtn::typed::EighFullPlan<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission<Sector = <R as symtn_sectors::algebra::SectorCodec>::Sector, Error = symtn_sectors::algebra::FusionAlgebraError, Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::typed::TensorScalar, S: symtn_core::storage::TensorStorage<D>
 pub fn symtn::typed::EighFullPlan<R, D, S>::new(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::StackedTensorMap<R, D, S>, &[usize], &[usize], symtn_matrixalgebra::factorize::eig::HermitianTol) -> core::result::Result<Self, symtn::typed::Error>
 pub fn symtn::typed::EighFullPlan<R, D, S>::workspace(&self) -> core::result::Result<symtn::typed::EighFullWorkspace<R, D, S>, symtn::typed::Error>
+impl<R: symtn_sectors::algebra::SectorCodec, D, S> core::fmt::Debug for symtn::typed::EighFullPlan<R, D, S>
+pub fn symtn::typed::EighFullPlan<R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::EighFullWorkspace<R: symtn_sectors::algebra::SectorCodec, D, S>
 impl<R: symtn_sectors::algebra::SectorCodec, D, S> symtn::typed::EighFullWorkspace<R, D, S>
 pub fn symtn::typed::EighFullWorkspace<R, D, S>::retained_bytes(&self) -> usize
 pub fn symtn::typed::EighFullWorkspace<R, D, S>::take_output(&mut self) -> core::option::Option<(symtn::typed::StackedTensorMap<R, D, S>, symtn::typed::StackedTensorMap<R, D, S>)>
+impl<R: symtn_sectors::algebra::SectorCodec, D, S> core::fmt::Debug for symtn::typed::EighFullWorkspace<R, D, S>
+pub fn symtn::typed::EighFullWorkspace<R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::EighStackOutput<'a, R: symtn_sectors::algebra::SectorCodec, D, S>
 pub symtn::typed::EighStackOutput::d: &'a symtn::typed::StackedTensorMap<R, D, S>
 pub symtn::typed::EighStackOutput::spectra: &'a [alloc::vec::Vec<symtn::typed::SectorSpectrum<<R as symtn_sectors::algebra::SectorCodec>::Sector>>]
 pub symtn::typed::EighStackOutput::v: &'a symtn::typed::StackedTensorMap<R, D, S>
+impl<R: symtn_sectors::algebra::SectorCodec, D, S> core::fmt::Debug for symtn::typed::EighStackOutput<'_, R, D, S>
+pub fn symtn::typed::EighStackOutput<'_, R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::Engines<'a>
+impl core::fmt::Debug for symtn::typed::Engines<'_>
+pub fn symtn::typed::Engines<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl symtn::typed::ExecContext for symtn::typed::Engines<'_>
 pub fn symtn::typed::Engines<'_>::engines(&mut self) -> symtn::typed::Engines<'_>
 pub struct symtn::typed::FusionTreeLabels<S>
@@ -699,7 +731,7 @@ pub fn symtn::typed::GradedSpace<R>::clone(&self) -> Self
 impl<R> core::cmp::Eq for symtn::typed::GradedSpace<R> where R: symtn_sectors::algebra::TypedSectorAdmission
 impl<R> core::cmp::PartialEq for symtn::typed::GradedSpace<R> where R: symtn_sectors::algebra::TypedSectorAdmission
 pub fn symtn::typed::GradedSpace<R>::eq(&self, &Self) -> bool
-impl<R> core::fmt::Debug for symtn::typed::GradedSpace<R>
+impl<R> core::fmt::Debug for symtn::typed::GradedSpace<R> where R: symtn_sectors::algebra::TypedSectorAdmission + core::fmt::Debug
 pub fn symtn::typed::GradedSpace<R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::LegSelection<R>
 impl<R> symtn::typed::LegSelection<R> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R>
@@ -711,7 +743,7 @@ pub fn symtn::typed::LegSelection<R>::parent(&self) -> &symtn::typed::GradedSpac
 pub fn symtn::typed::LegSelection<R>::subspace(&self) -> &symtn::typed::GradedSpace<R>
 impl<R> core::clone::Clone for symtn::typed::LegSelection<R>
 pub fn symtn::typed::LegSelection<R>::clone(&self) -> Self
-impl<R> core::fmt::Debug for symtn::typed::LegSelection<R>
+impl<R> core::fmt::Debug for symtn::typed::LegSelection<R> where R: symtn_sectors::algebra::TypedSectorAdmission + core::fmt::Debug
 pub fn symtn::typed::LegSelection<R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::PhysicalDense<D>
 pub symtn::typed::PhysicalDense::data: alloc::vec::Vec<D>
@@ -753,6 +785,8 @@ pub fn symtn::typed::StackedTensorMap<R, D, S>::place<E>(&self, &mut E) -> core:
 impl<R, D> symtn::typed::StackedTensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, D: core::marker::Copy
 pub fn symtn::typed::StackedTensorMap<R, D>::member(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, usize) -> core::result::Result<symtn::typed::TensorMap<R, D>, symtn::typed::Error>
 pub fn symtn::typed::StackedTensorMap<R, D>::pack<T: core::convert::AsRef<symtn::typed::TensorMap<R, D>>>(&[T]) -> core::result::Result<Self, symtn::typed::Error>
+impl<R, D, S> core::fmt::Debug for symtn::typed::StackedTensorMap<R, D, S>
+pub fn symtn::typed::StackedTensorMap<R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::StructureSignature
 impl core::clone::Clone for symtn::typed::StructureSignature
 pub fn symtn::typed::StructureSignature::clone(&self) -> symtn::typed::StructureSignature
@@ -926,15 +960,17 @@ impl<R, D, S> core::clone::Clone for symtn::typed::TensorMap<R, D, S>
 pub fn symtn::typed::TensorMap<R, D, S>::clone(&self) -> Self
 impl<R, D, S> core::convert::AsRef<symtn::typed::TensorMap<R, D, S>> for symtn::typed::TensorMap<R, D, S>
 pub fn symtn::typed::TensorMap<R, D, S>::as_ref(&self) -> &Self
-impl<R, D, S> core::fmt::Debug for symtn::typed::TensorMap<R, D, S> where S: symtn_core::storage::TensorStorage<D>
+impl<R, D, S> core::fmt::Debug for symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission + core::fmt::Debug, S: symtn_core::storage::TensorStorage<D>
 pub fn symtn::typed::TensorMap<R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::TreeReplay<'a, D, C>
+impl<D, C> core::fmt::Debug for symtn::typed::TreeReplay<'_, D, C>
+pub fn symtn::typed::TreeReplay<'_, D, C>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::TruncatedSelection<R>
 pub symtn::typed::TruncatedSelection::error: f64
 pub symtn::typed::TruncatedSelection::selection: symtn::typed::LegSelection<R>
 impl<R> core::clone::Clone for symtn::typed::TruncatedSelection<R>
 pub fn symtn::typed::TruncatedSelection<R>::clone(&self) -> Self
-impl<R> core::fmt::Debug for symtn::typed::TruncatedSelection<R>
+impl<R> core::fmt::Debug for symtn::typed::TruncatedSelection<R> where R: symtn_sectors::algebra::TypedSectorAdmission + core::fmt::Debug
 pub fn symtn::typed::TruncatedSelection<R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub trait symtn::typed::AdvancedLinalgScalar: symtn::typed::FactorizationScalar
 impl symtn::typed::AdvancedLinalgScalar for f32

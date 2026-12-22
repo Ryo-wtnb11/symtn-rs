@@ -20,6 +20,17 @@ pub struct EighStackOutput<'a, R: SectorCodec, D, S = Vec<D>> {
     pub spectra: &'a [Vec<SectorSpectrum<<R as SectorCodec>::Sector>>],
 }
 
+impl<R: SectorCodec, D, S> core::fmt::Debug for EighStackOutput<'_, R, D, S> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("EighStackOutput")
+            .field("d", self.d)
+            .field("v", self.v)
+            .field("spectra", &self.spectra)
+            .finish()
+    }
+}
+
 /// The Hermitian eigendecomposition `t = v d v†` (MatrixAlgebraKit
 /// `eigh_full`) of every member of a stack, prepared once for one structure
 /// signature. Real and complex payloads follow the same contract;
@@ -109,6 +120,17 @@ pub struct EighFullPlan<R: SectorCodec, D, S = Vec<D>> {
     _payload: PhantomData<(D, S)>,
 }
 
+impl<R: SectorCodec, D, S> core::fmt::Debug for EighFullPlan<R, D, S> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("EighFullPlan")
+            .field("source", &self.source)
+            .field("member_len", &self.member_len)
+            .field("hermitian_tol", &self.hermitian_tol)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Caller-owned mutable state for repeated execution of an [`EighFullPlan`].
 pub struct EighFullWorkspace<R: SectorCodec, D, S = Vec<D>> {
     binding: Arc<()>,
@@ -119,6 +141,15 @@ pub struct EighFullWorkspace<R: SectorCodec, D, S = Vec<D>> {
     /// The solver-to-ascending column order of `sorted`'s entries.
     #[cfg(feature = "cuda")]
     pub(in crate::typed) orders: Vec<usize>,
+}
+
+impl<R: SectorCodec, D, S> core::fmt::Debug for EighFullWorkspace<R, D, S> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("EighFullWorkspace")
+            .field("retained_bytes", &self.retained_bytes())
+            .finish_non_exhaustive()
+    }
 }
 
 /// `(d, v)` of a prepared eigendecomposition.

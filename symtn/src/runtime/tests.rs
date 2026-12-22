@@ -169,7 +169,7 @@ impl MultiplicityFreeRigidSymbols for NetworkResetU1 {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct CountingFibonacci {
     structural_calls: Arc<AtomicUsize>,
     layout_calls: Arc<AtomicUsize>,

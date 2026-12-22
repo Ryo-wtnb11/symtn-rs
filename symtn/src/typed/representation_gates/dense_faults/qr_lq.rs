@@ -19,6 +19,7 @@ fn complex_spectra<S: Clone>(
 
 /// A bosonic Abelian rule exposed only through the checked-Generic contract,
 /// so dual QR/LQ is checked on self-dual Z2 and non-self-dual U(1) labels.
+#[derive(Debug)]
 struct CheckedAbelian<R>(R);
 
 impl<R: symtn::sector::FusionRule> symtn_core::testing::Provider for CheckedAbelian<R> {}

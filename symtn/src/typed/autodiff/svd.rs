@@ -698,7 +698,7 @@ struct KeptMap<R, D> {
 impl<R, D> std::fmt::Debug for KeptMap<R, D> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("KeptMap")
-            .field("selection", &self.kept.selection)
+            .field("selection", &self.kept.selection.entries)
             .finish_non_exhaustive()
     }
 }

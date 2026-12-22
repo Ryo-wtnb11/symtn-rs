@@ -11,6 +11,7 @@ use symtn::typed::GradedSpace;
 
 /// A faulty rule whose dual is not injective: `a* = b* = c`, `c* = a`,
 /// `d* = b`.
+#[derive(Debug)]
 struct CollapsingDual;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

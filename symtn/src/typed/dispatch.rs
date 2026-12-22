@@ -291,11 +291,20 @@ pub struct BondTransform<R, D> {
     pub output: BondOutput<D>,
 }
 
+impl<R, D> core::fmt::Debug for BondTransform<R, D> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("BondTransform")
+            .finish_non_exhaustive()
+    }
+}
+
 /// A compact rank-(1,1) transform's payload: the carried spectrum, or the
 /// dense replay of the densified spectrum when the bijection proof declined.
 ///
 /// Internal and unstable despite being public for the dispatch traits.
 #[doc(hidden)]
+#[derive(Debug)]
 pub enum BondOutput<D> {
     Spectrum(Vec<symtn_matrixalgebra::SectorSpectrum<D>>),
     Dense(Vec<D>),

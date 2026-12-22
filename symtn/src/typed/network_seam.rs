@@ -222,6 +222,7 @@ where
 
 /// One tensor-local restriction used by the internal network slice executor.
 #[doc(hidden)]
+#[derive(Debug)]
 pub struct NetworkDegeneracyRestriction {
     pub effective_axis: usize,
     pub authority_sector: SectorId,

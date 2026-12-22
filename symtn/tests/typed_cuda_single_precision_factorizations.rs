@@ -1128,7 +1128,7 @@ fn assert_truncation_composition<R, D>(
     leg: &GradedSpace<R>,
     truncation: &Truncation,
 ) where
-    R: DeviceRule,
+    R: DeviceRule + std::fmt::Debug,
     D: FactorPayload + symtn::typed::SpectrumMagnitude,
 {
     let source = fixture::<R, D>(engine, runtime, leg, leg);

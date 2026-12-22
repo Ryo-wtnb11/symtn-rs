@@ -39,6 +39,15 @@ pub struct ExtensionSlot {
     values: Vec<Box<dyn Any + Send>>,
 }
 
+impl std::fmt::Debug for ExtensionSlot {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ExtensionSlot")
+            .field("values", &self.values.len())
+            .finish()
+    }
+}
+
 impl ExtensionSlot {
     /// The stored value of type `T`, if one was inserted.
     pub fn get_mut<T: Any + Send>(&mut self) -> Option<&mut T> {

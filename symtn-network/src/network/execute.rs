@@ -13,6 +13,16 @@ pub struct PlannedNetwork {
     pub(super) sliced: Option<Box<SlicedExecution>>,
 }
 
+impl std::fmt::Debug for PlannedNetwork {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PlannedNetwork")
+            .field("plan", &self.plan)
+            .field("sliced", &self.sliced.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 /// A sliced plan's unbound slices and the network that binds them against
 /// every execution's tensors.
 pub(super) struct SlicedExecution {
@@ -74,6 +84,19 @@ where
     runtime: Option<RuntimeIdentity>,
     rule_identity: Option<RuleIdentity>,
     input_snapshot: Vec<TypedInputSnapshot>,
+}
+
+impl<R, D, S> std::fmt::Debug for NetworkExecutionWorkspace<R, D, S>
+where
+    S: NetworkPayloadStorage<D>,
+{
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("NetworkExecutionWorkspace")
+            .field("payload_ceiling", &self.payload_ceiling)
+            .field("last_slice_stats", &self.last_slice_stats)
+            .finish_non_exhaustive()
+    }
 }
 
 struct TypedInputSnapshot {
