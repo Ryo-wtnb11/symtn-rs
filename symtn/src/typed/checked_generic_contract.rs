@@ -16,10 +16,10 @@ where
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
-        let space = &source.storage_body().space;
-        let stage = symtn_tensors::tensortrace_stage_multiplicity_free(space, axes, dst_nout)?;
-        symtn_tensors::tensortrace_multiplicity_free_with(
-            stage,
+        trace_staged_multiplicity_free(
+            &source.storage_body().space,
+            axes,
+            dst_nout,
             read,
             |structure, compact, nout| {
                 S::trace_owned(
@@ -31,7 +31,6 @@ where
                     source,
                     D::from_real(1.0),
                 )
-                .map_err(Error::from)
             },
         )
     }
@@ -72,28 +71,83 @@ where
     }
 
     #[cfg(feature = "autodiff")]
+    fn traced_space(
+        _: ExecToken,
+        source: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
+        trace_staged_multiplicity_free(source, axes, dst_nout, |_| None::<D>, |_, _, _| Ok(()))
+            .map(|(space, ())| space)
+    }
+
+    #[cfg(feature = "autodiff")]
     fn trace_payload(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        space: &BoundDynamicFusionMapSpace<R>,
-        payload: Option<&[D]>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        target: &BoundDynamicFusionMapSpace<R>,
+        payload: &[D],
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Error> {
-        let stage = symtn_tensors::tensortrace_stage_multiplicity_free(space, axes, dst_nout)?;
-        symtn_tensors::tensortrace_multiplicity_free_with(
-            stage,
+    ) -> Result<Vec<D>, Error> {
+        let kernel = |engines: &mut Engines<'_>, structure: &_, nout| {
+            host_trace_owned(engines, structure, nout, source, payload, D::from_real(1.0))
+        };
+        if let Some(structure) =
+            symtn_tensors::resident_trace_multiplicity_free(source, axes, target)
+        {
+            return Ok(kernel(engines, &structure, dst_nout)?);
+        }
+        #[cfg(test)]
+        super::probe::hit(super::probe::Event::TraceStaged);
+        let (space, data) = trace_staged_multiplicity_free(
+            source,
+            axes,
+            dst_nout,
             |_| None::<D>,
-            |structure, _, nout| {
-                payload
-                    .map(|data| {
-                        host_trace_owned(engines, structure, nout, space, data, D::from_real(1.0))
-                    })
-                    .transpose()
-                    .map_err(Error::from)
-            },
-        )
+            |structure, _, nout| kernel(engines, structure, nout),
+        )?;
+        require_recorded(&space, target)?;
+        Ok(data)
     }
+}
+
+/// The one multiplicity-free owned trace body: stage `axes` of `space`,
+/// compile, run `kernel` (given `read`'s answer for a single-scalar
+/// destination), commit.
+fn trace_staged_multiplicity_free<R, D, T>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+    dst_nout: usize,
+    read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+    kernel: impl FnOnce(
+        &symtn_tensors::TensorTraceFusionStructure<f64>,
+        Option<D>,
+        usize,
+    ) -> Result<T, TransformExecError>,
+) -> Result<(BoundDynamicFusionMapSpace<R>, T), Error>
+where
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
+{
+    let stage = symtn_tensors::tensortrace_stage_multiplicity_free(space, axes, dst_nout)?;
+    symtn_tensors::tensortrace_multiplicity_free_with(stage, read, |structure, compact, nout| {
+        kernel(structure, compact, nout).map_err(Error::from)
+    })
+}
+
+/// Refuses a staged space other than the one the recording published.
+#[cfg(feature = "autodiff")]
+fn require_recorded<R>(
+    staged: &BoundDynamicFusionMapSpace<R>,
+    recorded: &BoundDynamicFusionMapSpace<R>,
+) -> Result<(), symtn_tensors::OperationError> {
+    if staged.space() == recorded.space() {
+        return Ok(());
+    }
+    Err(symtn_tensors::OperationError::SpaceMismatch {
+        message: "the staged space is not the recorded result space",
+    })
 }
 
 impl<R, D> TypedTensorTraceDispatch<R, D> for CheckedGenericAdmissionMode
@@ -112,20 +166,23 @@ where
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
-        let space = &source.storage_body().space;
-        let stage = symtn_tensors::tensortrace_stage_checked_generic(space, axes, dst_nout)?;
-        symtn_tensors::tensortrace_checked_generic_with(stage, read, |structure, compact, nout| {
-            S::trace_owned(
-                engines,
-                EXEC,
-                structure,
-                nout,
-                compact,
-                source,
-                D::from_real(1.0),
-            )
-            .map_err(checked_generic_exec_error)
-        })
+        trace_staged_checked_generic(
+            &source.storage_body().space,
+            axes,
+            dst_nout,
+            read,
+            |structure, compact, nout| {
+                S::trace_owned(
+                    engines,
+                    EXEC,
+                    structure,
+                    nout,
+                    compact,
+                    source,
+                    D::from_real(1.0),
+                )
+            },
+        )
     }
 
     fn trace_into<S: TraceExec<R, D>>(
@@ -164,28 +221,69 @@ where
     }
 
     #[cfg(feature = "autodiff")]
+    fn traced_space(
+        _: ExecToken,
+        source: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+        trace_staged_checked_generic(source, axes, dst_nout, |_| None::<D>, |_, _, _| Ok(()))
+            .map(|(space, ())| space)
+    }
+
+    #[cfg(feature = "autodiff")]
     fn trace_payload(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        space: &BoundDynamicFusionMapSpace<R>,
-        payload: Option<&[D]>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        target: &BoundDynamicFusionMapSpace<R>,
+        payload: &[D],
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Self::FacadeError> {
-        let stage = symtn_tensors::tensortrace_stage_checked_generic(space, axes, dst_nout)?;
-        symtn_tensors::tensortrace_checked_generic_with(
-            stage,
+    ) -> Result<Vec<D>, Self::FacadeError> {
+        let kernel = |engines: &mut Engines<'_>, structure: &_, nout| {
+            host_trace_owned(engines, structure, nout, source, payload, D::from_real(1.0))
+        };
+        if let Some(structure) = symtn_tensors::resident_trace_checked_generic(source, axes, target)
+        {
+            return kernel(engines, &structure, dst_nout).map_err(checked_generic_exec_error);
+        }
+        let (space, data) = trace_staged_checked_generic(
+            source,
+            axes,
+            dst_nout,
             |_| None::<D>,
-            |structure, _, nout| {
-                payload
-                    .map(|data| {
-                        host_trace_owned(engines, structure, nout, space, data, D::from_real(1.0))
-                    })
-                    .transpose()
-                    .map_err(checked_generic_exec_error)
-            },
-        )
+            |structure, _, nout| kernel(engines, structure, nout),
+        )?;
+        require_recorded(&space, target).map_err(Error::from)?;
+        Ok(data)
     }
+}
+
+/// The one checked Generic owned trace body, as
+/// [`trace_staged_multiplicity_free`], committed and published only after
+/// `kernel` succeeds.
+fn trace_staged_checked_generic<R, D, T>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+    dst_nout: usize,
+    read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+    kernel: impl FnOnce(
+        &symtn_tensors::TensorTraceFusionStructure<f64>,
+        Option<D>,
+        usize,
+    ) -> Result<T, TransformExecError>,
+) -> Result<(BoundDynamicFusionMapSpace<R>, T), FacadeError<R>>
+where
+    R: TypedSectorAdmission<
+            Error = <R as CheckedGenericFusion>::Error,
+            Mode = CheckedGenericAdmissionMode,
+        > + CheckedGenericPivotal<Scalar = f64>,
+{
+    let stage = symtn_tensors::tensortrace_stage_checked_generic(space, axes, dst_nout)?;
+    symtn_tensors::tensortrace_checked_generic_with(stage, read, |structure, compact, nout| {
+        kernel(structure, compact, nout).map_err(checked_generic_exec_error)
+    })
 }
 
 /// The storage kernels of the one `trace_pairs` / `trace_pairs_into` body:

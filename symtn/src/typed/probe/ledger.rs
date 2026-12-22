@@ -12,6 +12,14 @@ pub(crate) enum Event {
     /// A multiplicity-free contraction into an existing space found no
     /// resident route, so it stages and plans one.
     ContractRoutePlanned,
+    /// A multiplicity-free transform onto an existing space found no proved
+    /// transformer, so it stages the operation.
+    #[cfg(feature = "autodiff")]
+    TreeTransformStaged,
+    /// A recorded trace's executor found no resident compiled trace, so it
+    /// stages the trace.
+    #[cfg(feature = "autodiff")]
+    TraceStaged,
     /// A multiplicity-free coefficient lane was resolved from an execution
     /// context.
     LaneLookup,

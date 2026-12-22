@@ -1,5 +1,6 @@
-//! Tracked `trace_pairs`: one extension op whose executor re-stages the
-//! untracked trace from the plan cache and runs it on its input, and
+//! Tracked `trace_pairs`: one extension op whose executor replays the
+//! untracked trace's resident compiled terms on its input (staging them on
+//! a miss), and
 //! TensorKit's pullback, the output cotangent tensored with the
 //! twisted identity on the traced legs.
 
@@ -69,8 +70,7 @@ where
 
 /// Records the trace over `axes` of `t` as [`TraceOp`]: the result space is
 /// the one the untracked trace publishes, staged and compiled through the
-/// same caches, and the executor re-stages it from the plan cache and runs
-/// it on its input. The
+/// same caches, and the executor replays that compile on its input. The
 /// facade validated the pairs and gated the braiding once, for both.
 fn record_trace<R, D>(
     engines: &mut Engines<'_>,
@@ -86,9 +86,8 @@ where
     D: TensorScalar,
 {
     let source = t.logical_space().clone();
-    let (target, _) = <R::Mode as TypedTensorTraceDispatch<R, D>>::trace_payload(
-        EXEC, engines, &source, None, axes, dst_nout,
-    )?;
+    let target =
+        <R::Mode as TypedTensorTraceDispatch<R, D>>::traced_space(EXEC, &source, axes, dst_nout)?;
     // TensorKit's `E = one!(permute(space(A), q))`: the identity on
     // `W = ⊗_k space(A, q₁[k])`, a domain leg read dualized.
     let (codomain, domain, nout) = (t.codomain(), t.domain(), t.codomain_rank());
@@ -266,16 +265,15 @@ where
         if self.adjoint {
             return self.embed(engines, input);
         }
-        let (space, data) = <R::Mode as TypedTensorTraceDispatch<R, D>>::trace_payload(
+        <R::Mode as TypedTensorTraceDispatch<R, D>>::trace_payload(
             EXEC,
             engines,
             &self.source,
-            Some(input),
+            &self.target,
+            input,
             self.spec(),
             self.dst_nout,
-        )?;
-        require_staged(&space, &self.target)?;
-        Ok(data.ok_or(Error::Internal("a trace of a payload replays it"))?)
+        )
     }
 
     fn key(&self, hasher: &mut dyn Hasher) {

@@ -1475,6 +1475,28 @@ fn transform_one_seam_call() {
     .unwrap();
 }
 
+/// A recorded transform's executor replays the transformer proved for its
+/// source, operation and result space: once the inverse transform of the
+/// VJP has run, a second VJP stages nothing.
+#[test]
+fn warm_transform_executor_stages_nothing() {
+    use crate::typed::probe::{record, Event};
+    let engine = &mut CpuEngine::serial();
+    let fixture = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
+    let ad = AdRuntime::new().unwrap();
+    ad.session(engine, |s| {
+        let x = s.variable(&fixture.x)?;
+        let y = x.permute(s, &[2, 0], &[1])?;
+        let cotangent = fixture.cotangent.permute(&mut *s.engine, &[2, 0], &[1])?;
+        s.vjp(&y, &x, &cotangent)?;
+        let warm = record();
+        s.vjp(&y, &x, &cotangent)?;
+        assert_eq!(warm.get(Event::TreeTransformStaged), 0);
+        Ok::<_, Error>(())
+    })
+    .unwrap();
+}
+
 /// [`case`] on the given codomain and domain legs of `runtime`, with
 /// random tensors of seeds `seed + 1`, `seed + 2` and `seed + 3`.
 fn case_spaces<R, D>(
@@ -2281,6 +2303,26 @@ where
             },
         );
     }
+}
+
+/// A recorded trace's executor replays the compiled trace its recording
+/// published, through the resident probe: its JVP stages nothing.
+#[test]
+fn recorded_trace_stages_nothing() {
+    use crate::typed::probe::{record, Event};
+    let engine = &mut CpuEngine::serial();
+    let [(case, spec), _, _] =
+        trace_cases(engine, &su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
+    let ad = AdRuntime::new().unwrap();
+    ad.session(engine, |s| {
+        let x = s.variable(&case.x)?;
+        let y = x.trace_pairs(s, spec.pairs)?;
+        let calls = record();
+        s.jvp(&y, &x, &case.delta)?;
+        assert_eq!(calls.get(Event::TraceStaged), 0);
+        Ok::<_, Error>(())
+    })
+    .unwrap();
 }
 
 /// `trace_pairs` on the [`trace_cases`] sources. SU(2): the trace weights

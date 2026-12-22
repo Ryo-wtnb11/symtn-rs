@@ -654,21 +654,29 @@ impl CompletedTrace {
         src: FusionOperand<'_>,
         dst_codomain_rank: usize,
     ) -> Self {
-        let (front, back) = axis_plan.output_axes.split_at(dst_codomain_rank);
+        Self::of(
+            &axis_plan.output_axes,
+            (&axis_plan.trace_lhs_axes, &axis_plan.trace_rhs_axes),
+            src,
+            dst_codomain_rank,
+        )
+    }
+
+    /// The key of `output_axes` kept and `pairs` traced, the first
+    /// `dst_codomain_rank` kept axes in the codomain.
+    fn of(
+        output_axes: &[usize],
+        (trace_lhs, trace_rhs): (&[usize], &[usize]),
+        src: FusionOperand<'_>,
+        dst_codomain_rank: usize,
+    ) -> Self {
+        let (front, back) = output_axes.split_at(dst_codomain_rank);
         Self {
-            codomain_permutation: front
-                .iter()
-                .chain(&axis_plan.trace_lhs_axes)
-                .copied()
-                .collect(),
-            domain_permutation: back
-                .iter()
-                .chain(&axis_plan.trace_rhs_axes)
-                .copied()
-                .collect(),
+            codomain_permutation: front.iter().chain(trace_lhs).copied().collect(),
+            domain_permutation: back.iter().chain(trace_rhs).copied().collect(),
             split: TraceSplit {
                 open_codomain_rank: dst_codomain_rank,
-                pairs: axis_plan.trace_lhs_axes.len(),
+                pairs: trace_lhs.len(),
                 storage_nout: src.storage_space().nout(),
                 storage_nin: src.storage_space().nin(),
             },
@@ -1247,6 +1255,90 @@ impl<R, S> TensorTraceStage<'_, R, S> {
     fn oriented_source(&self) -> FusionOperand<'_> {
         self.axis_plan.source(self.src.space())
     }
+}
+
+/// The compiled multiplicity-free trace of `axes` from `src` resident for
+/// the existing space `dst`, bound to their structures, read without the
+/// preflight or the staging; `None` on a miss.
+///
+/// Why a hit needs neither: the completed-trace key fixes the rule, the
+/// coefficient type, the `(p, q)` permutations of `axes` split at `dst`'s
+/// codomain rank, the source orientation and `nout`/`nin` split, and both
+/// block structures by content — everything the compile reads — so the
+/// core it finds was compiled, after a successful preflight, over exactly
+/// these structures. The preflight's checks of the spaces themselves
+/// (braiding, axes, pair duality) are the caller's: it must have staged
+/// `dst` from `src` and `axes` before.
+///
+/// Internal and unstable despite being public for `symtn`.
+#[doc(hidden)]
+pub fn resident_trace_multiplicity_free<R>(
+    src: &BoundDynamicFusionMapSpace<R>,
+    axes: TensorTraceAxisSpec<'_>,
+    dst: &BoundDynamicFusionMapSpace<R>,
+) -> Option<TensorTraceFusionStructure<f64>>
+where
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
+{
+    resident_trace(
+        &src.provider().rule_identity(),
+        TransformerMode::MultiplicityFree,
+        src.space(),
+        axes,
+        dst.space(),
+    )
+}
+
+/// [`resident_trace_multiplicity_free`] in checked Generic, whose compiled
+/// trace is resident only once its destination committed.
+///
+/// Internal and unstable despite being public for `symtn`.
+#[doc(hidden)]
+pub fn resident_trace_checked_generic<R>(
+    src: &BoundDynamicFusionMapSpace<R>,
+    axes: TensorTraceAxisSpec<'_>,
+    dst: &BoundDynamicFusionMapSpace<R>,
+) -> Option<TensorTraceFusionStructure<f64>>
+where
+    R: CheckedGenericPivotal<Scalar = f64>,
+{
+    resident_trace(
+        &src.provider().rule_identity(),
+        TransformerMode::CheckedGeneric,
+        src.space(),
+        axes,
+        dst.space(),
+    )
+}
+
+fn resident_trace(
+    identity: &RuleIdentity,
+    mode: TransformerMode,
+    src: &DynamicFusionMapSpace,
+    axes: TensorTraceAxisSpec<'_>,
+    dst: &DynamicFusionMapSpace,
+) -> Option<TensorTraceFusionStructure<f64>> {
+    if axes.output_axes().len() < dst.nout() {
+        return None;
+    }
+    let source = if axes.source_conjugate() {
+        FusionOperand::adjoint(src)
+    } else {
+        FusionOperand::direct(src)
+    };
+    let completed = CompletedTrace::of(
+        axes.output_axes(),
+        (axes.trace_lhs_axes(), axes.trace_rhs_axes()),
+        source,
+        dst.nout(),
+    );
+    let key = completed.key::<f64>(identity, mode, dst.structure(), source);
+    let core = lookup_trace::<TraceCore<f64>>(&key)?;
+    Some(TensorTraceFusionStructure::bind(
+        core,
+        Arc::clone(dst.structure()),
+        source,
+    ))
 }
 
 /// Stages a multiplicity-free trace destination, derived and published.

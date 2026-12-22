@@ -349,14 +349,25 @@ where
     }
 
     #[cfg(feature = "autodiff")]
+    fn transformed_space(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        operation: &TreeTransformOperation,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
+        D::transformed_space(engines, source, operation)
+    }
+
+    #[cfg(feature = "autodiff")]
     fn transform_payload(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        space: &BoundDynamicFusionMapSpace<R>,
-        payload: Option<&[D]>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        target: &BoundDynamicFusionMapSpace<R>,
+        payload: &[D],
         operation: &TreeTransformOperation,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Error> {
-        D::transform_payload(engines, space, payload, operation)
+    ) -> Result<Vec<D>, Error> {
+        D::transform_payload(engines, source, target, payload, operation)
     }
 
     fn transform_into<S: TransformExec<R, D>>(
@@ -460,23 +471,40 @@ where
     }
 
     #[cfg(feature = "autodiff")]
+    fn transformed_space(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        operation: &TreeTransformOperation,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+        tree_transform_checked_generic::<R, D, Vec<D>, _>(
+            engines,
+            source,
+            source.space().required_len(),
+            operation,
+            |_, _| Ok(()),
+        )
+        .map(|(space, ())| space)
+    }
+
+    /// [`tree_transform_onto_checked_generic`]; no resident probe, as for
+    /// [`Self::transform_into`].
+    #[cfg(feature = "autodiff")]
     fn transform_payload(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        space: &BoundDynamicFusionMapSpace<R>,
-        payload: Option<&[D]>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        target: &BoundDynamicFusionMapSpace<R>,
+        payload: &[D],
         operation: &TreeTransformOperation,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Self::FacadeError> {
-        tree_transform_checked_generic::<R, D, Vec<D>, _>(
+    ) -> Result<Vec<D>, Self::FacadeError> {
+        tree_transform_onto_checked_generic::<R, D, Vec<D>, _, _>(
             engines,
-            space,
-            space.space().required_len(),
+            (symtn_tensors::FusionSource::Direct(source), payload.len()),
+            target,
             operation,
-            |engines, replay| {
-                payload
-                    .map(|data| host_replay_owned(engines, replay, data, D::from_real(1.0)))
-                    .transpose()
-            },
+            || Ok(()),
+            |engines, replay, ()| host_replay_owned(engines, replay, payload, D::from_real(1.0)),
         )
     }
 
@@ -493,37 +521,67 @@ where
         _exact_layout_probe: impl FnOnce(&mut dyn FnMut(symtn_tensors::TreeTransformOperationView<'_>)),
     ) -> Result<(), Self::FacadeError> {
         let operation = operation()?;
-        let destination_space = destination.logical_space().space().clone();
-        let source_len = transform_source_len(source.storage_body());
-        crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
-            let staged = lease
-                .context()
-                .generic_lane::<D>()?
-                .tree_context_mut()
-                .stage_tree_transform_into_checked_generic_in::<R, Self::FacadeError>(
-                crate::typed::resolve_engine::<S>(engines),
+        // Why a clone: the destination's storage is borrowed mutably below.
+        let target = destination.logical_space().clone();
+        tree_transform_onto_checked_generic::<R, D, S, _, _>(
+            engines,
+            (
                 source.fusion_source(),
-                source_len,
-                &operation,
-                &destination_space,
-            )?;
-            let destination_data = destination_storage_mut(destination)?;
-            with_transform_into_source(source, &operation, alpha, beta, |input| {
-                S::replay_into(
-                    engines,
-                    EXEC,
-                    TreeReplay::staged::<CheckedGenericTreeLane, _, _>(lease, &staged),
-                    input,
-                    destination_data,
-                    alpha,
-                    beta,
-                )
-            })
-            .map_err(checked_generic_exec_error)?;
-            staged.commit()?;
-            Ok(())
-        })
+                transform_source_len(source.storage_body()),
+            ),
+            &target,
+            &operation,
+            || destination_storage_mut(destination),
+            |engines, replay, destination| {
+                with_transform_into_source(source, &operation, alpha, beta, |input| {
+                    S::replay_into(engines, EXEC, replay, input, destination, alpha, beta)
+                })
+            },
+        )
     }
+}
+
+/// The one checked Generic transform onto an existing space `target`:
+/// `operation` staged against `target`, then `admit`, the storage's
+/// `kernel` on the staged replay, and the commit.
+fn tree_transform_onto_checked_generic<R, D, S, X, T>(
+    engines: &mut Engines<'_>,
+    (source, source_len): (symtn_tensors::FusionSource<'_, R>, usize),
+    target: &BoundDynamicFusionMapSpace<R>,
+    operation: &TreeTransformOperation,
+    admit: impl FnOnce() -> Result<X, Error>,
+    kernel: impl FnOnce(&mut Engines<'_>, TreeReplay<'_, D, f64>, X) -> Result<T, TransformExecError>,
+) -> Result<T, FacadeError<R>>
+where
+    R: TypedSectorAdmission<
+            Error = <R as CheckedGenericFusion>::Error,
+            Mode = CheckedGenericAdmissionMode,
+        > + CheckedGenericRigidSymbols<Scalar = f64>,
+    D: TensorScalar,
+    S: TransformExec<R, D>,
+{
+    crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
+        let staged = lease
+            .context()
+            .generic_lane::<D>()?
+            .tree_context_mut()
+            .stage_tree_transform_into_checked_generic_in::<R, FacadeError<R>>(
+                crate::typed::resolve_engine::<S>(engines),
+                source,
+                source_len,
+                operation,
+                target.space(),
+            )?;
+        let admitted = admit()?;
+        let value = kernel(
+            engines,
+            TreeReplay::staged::<CheckedGenericTreeLane, _, _>(lease, &staged),
+            admitted,
+        )
+        .map_err(checked_generic_exec_error)?;
+        staged.commit()?;
+        Ok(value)
+    })
 }
 
 /// The one checked Generic owned tree transform: stage `operation` of a

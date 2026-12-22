@@ -1167,8 +1167,8 @@ where
 
 /// Records `operation` of `t` as [`TransformOp`]: the result space is the
 /// one the untracked transform publishes, staged from the same plan cache,
-/// and the executor re-stages it from the plan cache and replays it on its
-/// input.
+/// and the executor transforms its input onto that space as
+/// `transform_into` does.
 fn record_tree_transform<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
@@ -1180,8 +1180,8 @@ where
     D: TensorScalar,
 {
     let source = t.logical_space().clone();
-    let (target, _) = <R::Mode as TypedTensorTransformDispatch<R, D>>::transform_payload(
-        EXEC, engines, &source, None, operation,
+    let target = <R::Mode as TypedTensorTransformDispatch<R, D>>::transformed_space(
+        EXEC, engines, &source, operation,
     )?;
     let map = TreeTransformMap::<R, D> {
         runtime: t.runtime.clone(),
@@ -2234,15 +2234,14 @@ where
     }
 
     fn apply(&self, engines: &mut Engines<'_>, input: &[D]) -> Result<Vec<D>, FacadeError<R>> {
-        let (space, data) = <R::Mode as TypedTensorTransformDispatch<R, D>>::transform_payload(
+        <R::Mode as TypedTensorTransformDispatch<R, D>>::transform_payload(
             EXEC,
             engines,
             &self.source,
-            Some(input),
+            &self.target,
+            input,
             &self.operation,
-        )?;
-        require_staged(&space, &self.target)?;
-        Ok(data.ok_or(Error::Internal("a transform of a payload replays it"))?)
+        )
     }
 
     fn key(&self, hasher: &mut dyn Hasher) {

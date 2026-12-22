@@ -114,6 +114,7 @@ pub(crate) use tensortrace::tensortrace_fusion_dyn_preflight_generic_checked;
 #[doc(hidden)]
 pub use tensortrace::tensortrace_fusion_structure_into_on_cuda;
 pub use tensortrace::{
+    resident_trace_checked_generic, resident_trace_multiplicity_free,
     tensortrace_checked_generic_with, tensortrace_fusion_structure_into_host,
     tensortrace_fusion_structure_owned_host, tensortrace_into_checked_generic_with,
     tensortrace_into_multiplicity_free_with, tensortrace_multiplicity_free_with,
