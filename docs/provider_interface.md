@@ -72,7 +72,9 @@ multiplicity-free `EnumeratedCodec` instantiations; a table is
 `CategoryRule<TableCategory, EnumeratedCodec<_>>`). U(1) and
 `LieGroupFusionRule` implement the traits through the same
 category adapter, with private codecs that keep their labels, ids, identities
-and checked errors. `ProductFusionRule` uses the same adapter over
+and checked errors; so does `TrivialFusionRule`, fusion-symbols' `ZN::new(1)`
+(Rep(Z_1), TensorKit's `Trivial`) labelled by symtn's `TrivialIrrep`.
+`ProductFusionRule` uses the same adapter over
 fusion-symbols' `Product`. Native implementations remain under `testing` for
 fixtures that implement
 `symtn_sectors::testing::Provider` (re-exported as
@@ -104,7 +106,11 @@ channel past fusion-symbols' `u32` twice charge is `FusionNotRepresentable`;
 its own type over the shared adapter, with fusion-symbols' `U1Irrep` as the
 label (`U1Irrep::new(charge)`, `SectorId::from(label)`); a U(1) sum outside
 `i32` is `FusionNotRepresentable` for fusion and, stricter than TensorKit's
-`0`, for `N`. The other built-in rules keep their own types over the shared
+`0`, for `N`. `TrivialFusionRule::new()` is the rule of tensors without
+symmetry: one sector, `TrivialIrrep`, id `0`, every symbol `1`, so a tensor
+is one dense block and its spaces are TensorKit's `ℂ^n`
+(`GradedSpace::try_new(rule, [(TrivialIrrep, n)])`). The other built-in rules
+keep their own types over the shared
 adapter. `CategoryRule` admits every pinned AnyonWiki `TableCategory`,
 including Fibonacci, Ising and fusion-only Rep(S₃), with labels
 fusion-symbols' `TableObject` and identity the category value (its

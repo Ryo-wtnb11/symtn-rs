@@ -1823,7 +1823,7 @@ where
 /// twists `B`'s dual contracted legs, and both pullbacks twist the other
 /// operand (`tB`, `tA`) before conjugating it; odd sectors make every one of
 /// these a sign. SU(3): multiplicity 2 in `8 ⊗ 8` and the non-self-dual
-/// `3`, `3̄`.
+/// `3`, `3̄`. Trivial: the plain dense contraction, one block.
 #[test]
 fn contract_derivatives() {
     let engine = &mut CpuEngine::serial();
@@ -1852,6 +1852,13 @@ fn contract_derivatives() {
     for check in [check_contract, check_compose, check_contract_network] {
         check(engine, &complex);
     }
+    let trivial = GradedSpace::try_new(
+        Arc::new(crate::sector::TrivialFusionRule::new()),
+        [(crate::sector::TrivialIrrep, 3)],
+    )
+    .unwrap();
+    let fixture = contract_fixture(engine, &trivial, REAL_ALPHA, vec![1.0], |_| 1.0);
+    check_contract(engine, &fixture);
     #[cfg(feature = "cgc-gen")]
     {
         let leg = su3_leg(&[([1, 1], 1), ([1, 0], 2), ([0, 1], 1)]);

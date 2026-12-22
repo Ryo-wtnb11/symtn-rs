@@ -146,6 +146,7 @@ mod tk_norm_p;
 mod tk_norm_range;
 mod trace_error_order;
 mod transform_coefficient_exact;
+mod trivial_dense_oracle;
 mod truncation_composition;
 mod truncation_composition_checked_generic;
 mod truncation_composition_eig;

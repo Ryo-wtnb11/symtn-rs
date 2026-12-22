@@ -50,7 +50,7 @@ pub mod testing {
 }
 
 mod abelian;
-pub use abelian::U1FusionRule;
+pub use abelian::{TrivialFusionRule, TrivialIrrep, U1FusionRule};
 
 mod enumerated;
 pub use enumerated::{CU1FusionRule, FermionParityFusionRule, ZNFusionRule};

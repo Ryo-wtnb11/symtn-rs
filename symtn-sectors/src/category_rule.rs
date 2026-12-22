@@ -1055,7 +1055,8 @@ macro_rules! category_provider_via_adapter {
     )+};
 }
 category_provider_via_adapter!(
-    crate::U1FusionRule => fusion_symbols::lie::U1
+    crate::U1FusionRule => fusion_symbols::lie::U1,
+    crate::TrivialFusionRule => fusion_symbols::finite::ZN
 );
 
 category_provider_via_adapter!(

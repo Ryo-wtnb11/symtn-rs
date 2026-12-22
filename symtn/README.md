@@ -3,7 +3,9 @@
 `symtn` is the public facade crate of symtn; import it as `use symtn::…`.
 Ordinary applications import `Runtime`, `GradedSpace`,
 `TensorMap`, `CpuEngine`, and `Truncation` from `symtn::typed`, and the
-built-in symmetries such as `U1FusionRule` from `symtn::sector`. Every public
+built-in symmetries such as `U1FusionRule` from `symtn::sector`;
+`TrivialFusionRule` (TensorKit's `Trivial`, spaces `ℂ^n`) is the rule of
+tensors without symmetry. Every public
 item has exactly one path.
 
 Start with the examples below. The main
@@ -53,8 +55,8 @@ counterpart of each vector operation.
 Each example covers one topic, prints its results and asserts its key
 invariants. Run a Host example with `cargo run -p symtn --example NAME`.
 
-- [spaces](examples/spaces.rs): U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
-- [tensors](examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, physical dense expansion and projection.
+- [spaces](examples/spaces.rs): no symmetry (`ℂ^n`), U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
+- [tensors](examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, physical dense expansion and projection (a plain dense array and SU(2)).
 - [rearrange](examples/rearrange.rs): `permute`, `transpose`, `repartition`, `adjoint`, `flip`, and fermionic `braid` and `twist` signs.
 - [contract](examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` with `Dest`, traces, inner products and norms.
 - [factorize](examples/factorize.rs): QR, LQ, SVD, polar, null space, Hermitian and general eigendecompositions.

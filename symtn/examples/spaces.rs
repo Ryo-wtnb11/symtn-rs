@@ -1,5 +1,5 @@
-//! Graded spaces under each built-in symmetry: U(1), Z_3, fermion parity,
-//! SU(2), CU(1) and a product, with `dual`, `fuse`, `oplus`, `unitspace`,
+//! Graded spaces under each built-in symmetry: none (`ℂ^n`), U(1), Z_3,
+//! fermion parity, SU(2), CU(1) and a product, with `dual`, `fuse`, `oplus`, `unitspace`,
 //! `dim`, `degeneracy` and `sectors`.
 //!
 //! Run with `cargo run -p symtn --example spaces`.
@@ -8,11 +8,17 @@ use std::sync::Arc;
 use symtn::sector::{
     CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, GroupId, HalfInt,
     LieGroupFusionRule, MultiplicityFreeAdmissionMode, ProductFusionRule, ProductSector,
-    U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
+    TrivialFusionRule, TrivialIrrep, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
 };
 use symtn::typed::GradedSpace;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // No symmetry: TensorKit's ℂ^3, one sector of degeneracy 3.
+    let c3 = GradedSpace::try_new(Arc::new(TrivialFusionRule::new()), [(TrivialIrrep, 3)])?;
+    assert_eq!(c3.dim()?, 3.0);
+    assert_ne!(c3.dual()?, c3); // ℂ^3 and its dual are distinct, as in TensorKit
+    assert_eq!(c3.fuse(&c3)?.degeneracy(&TrivialIrrep)?, 9);
+
     // U(1): charge 0 twice, charge 1 once.
     let q = |c| U1Irrep::new(c).unwrap();
     let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(q(0), 2), (q(1), 1)])?;

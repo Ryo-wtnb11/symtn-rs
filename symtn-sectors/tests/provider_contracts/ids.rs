@@ -42,6 +42,19 @@ fn parity_ids_are_the_parity() {
     }
 }
 
+/// The one trivial sector is id 0; no other id names a sector.
+#[test]
+fn trivial_id_is_zero() {
+    let rule = TrivialFusionRule::new();
+    assert_eq!(SectorId::from(TrivialIrrep), s(0));
+    assert_eq!(rule.encode_sector(&TrivialIrrep), Ok(s(0)));
+    assert_eq!(rule.decode_sector(s(0)), Ok(TrivialIrrep));
+    assert_eq!(
+        rule.decode_sector(s(1)),
+        Err(FusionAlgebraError::InvalidSector { sector: s(1) })
+    );
+}
+
 #[test]
 fn zn_ids_are_canonical_charges_below_the_modulus() {
     let z5 = ZNFusionRule::new(5).unwrap();

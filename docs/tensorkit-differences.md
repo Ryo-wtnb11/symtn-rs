@@ -55,6 +55,17 @@ this page records intentional differences.
   Why: a product rule is itself a category-backed provider, so it is a valid
   factor of another product, and factor order and nesting are part of its rule
   identity.
+- **No absorption of `Trivial`.** `ProductFusionRule<TrivialFusionRule, X>`
+  is a rule distinct from `X`, with `ProductSector` labels; TensorKit's
+  `Trivial ⊠ X == X`. Why: `⊠` in TensorKit is a function on types, while
+  symtn's product is a type constructor, and an absorbing one would need a
+  second return type. The product stores the same blocks as `X`, so nothing
+  structural is lost; tensors over the two rules do not mix.
+- **Trivial spaces.** `ℂ^n` is `GradedSpace::try_new(rule, [(TrivialIrrep,
+  n)])`, with no shortcut constructor; its dual is distinct, as for
+  TensorKit's `ComplexSpace`. There is no `CartesianSpace` (`ℝ^n`,
+  self-dual). The categorical scalar is `f64` (TensorKit: `Int`), as for
+  every built-in Abelian rule.
 - **Narrow index macro.** `contract!` wraps `Network::contract`; traces,
   hyperedges, sums and scalar factors are compile errors. Why: the macro is
   syntax for a `Network`, whose labels each join exactly two legs and which
@@ -108,6 +119,15 @@ this page records intentional differences.
   `blas_contract!` re-derives them on every `tensorcontract!` (and `mul!`
   its block pairing on every call) and caches only the tree transformers.
   Planar and checked Generic contractions plan per call.
+- **Regrouped Trivial operands are copied.** TensorKit's
+  `has_shared_permute(::TensorMap)` passes a `Trivial` contraction operand
+  whose requested index grouping is a stride-fusable regrouping of its
+  stored one to BLAS in place. symtn borrows an operand only when its
+  space already is the core layout, so such an operand is copied once
+  (`∏ dᵢ` elements), a constant factor beside the GEMM. Why: a branch on
+  `Trivial` would dispatch on one symmetry; the general invariant (a stored
+  block byte-identical to the core block with unit coefficient) is not
+  specific to it.
 - **Checked fermionic contraction.** On Host storage, checked Generic
   contraction fuses the twist θ of dual contracted legs into the
   source-transform scales instead of a separate `twist!` pass over a copied

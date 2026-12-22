@@ -1,4 +1,4 @@
-//! U(1) as a symtn fusion rule.
+//! U(1) and the trivial (no-symmetry) rule as symtn fusion rules.
 //!
 //! The rule is the fusion-symbols category `U1` behind the shared category
 //! adapter, which supplies every symbol (dual, fusion, N, F, R, A, B, dims,
@@ -8,11 +8,17 @@
 //! contract. An inadmissible F or R is `0.0`, as in TensorKitSectors. A `SectorId`
 //! outside the rule's domain panics in the infallible symbols, as in the
 //! other providers.
+//!
+//! The trivial rule is `ZN::new(1)` under the enumerated codec with a
+//! symtn-owned label, [`TrivialIrrep`]. Why not `ZNIrrep::new(0, 1)` as the
+//! label: fusion-symbols has no category named for the trivial group, and a
+//! user writing a tensor without symmetry should not name a cyclic group.
 
-use std::sync::LazyLock;
+use std::{convert::Infallible, sync::LazyLock};
 
 use fusion_symbols::{
     category::{FusionCategory, GroupRepresentations},
+    finite::{ZNIrrep, ZN},
     lie::{U1Error, U1Irrep, U1},
 };
 
@@ -21,8 +27,8 @@ use crate::category_rule::{
     CategoryAdapterError, CategoryCodec, CategoryFailure, CategoryOperation,
 };
 use crate::{
-    CheckedFusionAlgebra, FusionAlgebraError, MultiplicityFreeAdmissionMode, PhysicalBasisError,
-    PhysicalFusionBasis, RuleIdentity, SectorId, SectorOrderKey,
+    CheckedFusionAlgebra, EnumeratedCodec, FusionAlgebraError, MultiplicityFreeAdmissionMode,
+    PhysicalBasisError, PhysicalFusionBasis, RuleIdentity, SectorId, SectorOrderKey,
 };
 
 const fn u1_charge_to_zigzag_u32(charge: i32) -> u32 {
@@ -184,11 +190,10 @@ impl AdapterAccess for U1FusionRule {
 
 impl PhysicalFusionBasis for U1FusionRule {
     type Scalar = f64;
-    type Error = PhysicalBasisError<std::convert::Infallible>;
+    type Error = PhysicalBasisError<Infallible>;
 
     fn try_carrier_dimension(&self, sector: SectorId) -> Result<usize, Self::Error> {
-        checked_u1_irrep(sector)?;
-        Ok(1)
+        one_dimensional_carrier(self, sector)
     }
 
     fn try_fusion_tensor_element(
@@ -201,38 +206,221 @@ impl PhysicalFusionBasis for U1FusionRule {
         coupled_basis: usize,
         multiplicity: usize,
     ) -> Result<Self::Scalar, Self::Error> {
-        let fusion_multiplicity = self.try_nsymbol(left, right, coupled)?;
-        if multiplicity >= fusion_multiplicity {
-            return Err(PhysicalBasisError::FusionMultiplicityOutOfBounds {
-                left,
-                right,
-                coupled,
-                multiplicity,
-                dimension: fusion_multiplicity,
+        one_dimensional_fusion_element(
+            self,
+            [left, right, coupled],
+            [left_basis, right_basis, coupled_basis],
+            multiplicity,
+        )
+    }
+}
+
+/// TensorKit's `Trivial`: tensors without symmetry, whose spaces are `ℂ^n`.
+///
+/// The one sector is [`TrivialIrrep`], id `0`, self-dual, and every symbol
+/// is `1`, so a tensor is one dense block, column-major over its codomain
+/// then domain legs. The rule is fusion-symbols' `ZN::new(1)` (Rep(Z_1),
+/// which TensorKitSectors names as equivalent to `Trivial`) under a codec
+/// whose label is [`TrivialIrrep`].
+///
+/// ```
+/// use symtn_sectors::{SectorCodec, SectorId, TrivialFusionRule, TrivialIrrep};
+///
+/// let rule = TrivialFusionRule::new();
+/// assert_eq!(rule.encode_sector(&TrivialIrrep), Ok(SectorId::new(0)));
+/// ```
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct TrivialFusionRule {
+    category: ZN,
+}
+
+/// The one sector of [`TrivialFusionRule`], TensorKit's `Trivial()`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct TrivialIrrep;
+
+impl TrivialFusionRule {
+    pub fn new() -> Self {
+        Self {
+            category: ZN::new(1).expect("1 is a nonzero modulus"),
+        }
+    }
+}
+
+impl Default for TrivialFusionRule {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl From<TrivialIrrep> for SectorId {
+    fn from(_: TrivialIrrep) -> Self {
+        Self::new(0)
+    }
+}
+
+static TRIVIAL_IDENTITY: LazyLock<RuleIdentity> =
+    LazyLock::new(RuleIdentity::of_type::<TrivialFusionRule>);
+
+/// `ZN::new(1)`'s enumerated codec with the label renamed to [`TrivialIrrep`].
+#[derive(Debug)]
+pub struct TrivialCodec;
+
+type ZnCodec = EnumeratedCodec<MultiplicityFreeAdmissionMode>;
+
+impl CategoryCodec<ZN> for TrivialCodec {
+    type Sector = TrivialIrrep;
+    type Error = FusionAlgebraError;
+    type Mode = MultiplicityFreeAdmissionMode;
+    type Unit = CanonicalUnitAdmission;
+
+    fn encode_label<'a>(
+        &self,
+        _category: impl Fn() -> &'a ZN + Copy,
+        _rule: &RuleIdentity,
+        label: &TrivialIrrep,
+    ) -> Result<SectorId, FusionAlgebraError> {
+        Ok(SectorId::from(*label))
+    }
+
+    fn decode_label<'a>(
+        &self,
+        category: impl Fn() -> &'a ZN + Copy,
+        id: SectorId,
+    ) -> Result<TrivialIrrep, FusionAlgebraError> {
+        self.object(category, id).map(|_| TrivialIrrep)
+    }
+
+    fn object<'a>(
+        &self,
+        category: impl Fn() -> &'a ZN + Copy,
+        id: SectorId,
+    ) -> Result<ZNIrrep, FusionAlgebraError> {
+        ZnCodec::new().object(category, id)
+    }
+
+    fn sector_id<'a>(
+        &self,
+        category: impl Fn() -> &'a ZN + Copy,
+        rule: &RuleIdentity,
+        object: &ZNIrrep,
+    ) -> Result<SectorId, FusionAlgebraError> {
+        ZnCodec::new().sector_id(category, rule, object)
+    }
+
+    fn map_error(
+        &self,
+        inputs: &[SectorId],
+        error: CategoryAdapterError<Infallible>,
+    ) -> FusionAlgebraError {
+        CategoryCodec::<ZN>::map_error(&ZnCodec::new(), inputs, error)
+    }
+}
+
+impl crate::seal::Provider for TrivialFusionRule {}
+
+crate::category_rule::multiplicity_free_adapter_impls!(TrivialFusionRule, TrivialIrrep, f64);
+
+impl AdapterAccess for TrivialFusionRule {
+    type Category = ZN;
+    type Codec = TrivialCodec;
+
+    fn category(&self) -> &ZN {
+        &self.category
+    }
+    fn codec(&self) -> &TrivialCodec {
+        &TrivialCodec
+    }
+    fn identity(&self) -> &RuleIdentity {
+        &TRIVIAL_IDENTITY
+    }
+    fn vacuum_id(&self) -> SectorId {
+        SectorId::from(TrivialIrrep)
+    }
+}
+
+impl PhysicalFusionBasis for TrivialFusionRule {
+    type Scalar = f64;
+    type Error = PhysicalBasisError<Infallible>;
+
+    fn try_carrier_dimension(&self, sector: SectorId) -> Result<usize, Self::Error> {
+        one_dimensional_carrier(self, sector)
+    }
+
+    fn try_fusion_tensor_element(
+        &self,
+        left: SectorId,
+        right: SectorId,
+        coupled: SectorId,
+        left_basis: usize,
+        right_basis: usize,
+        coupled_basis: usize,
+        multiplicity: usize,
+    ) -> Result<Self::Scalar, Self::Error> {
+        one_dimensional_fusion_element(
+            self,
+            [left, right, coupled],
+            [left_basis, right_basis, coupled_basis],
+            multiplicity,
+        )
+    }
+}
+
+/// The carrier dimension, `1`, of a valid sector of a rule whose irreps are
+/// all one-dimensional.
+fn one_dimensional_carrier<R>(
+    rule: &R,
+    sector: SectorId,
+) -> Result<usize, PhysicalBasisError<Infallible>>
+where
+    R: AdapterAccess,
+    R::Codec: CategoryCodec<R::Category, Error = FusionAlgebraError>,
+{
+    rule.codec().object(|| rule.category(), sector)?;
+    Ok(1)
+}
+
+/// One fusion-tensor element of a rule whose irreps are all one-dimensional:
+/// the only basis index is `0`, and the element is the category's CGC.
+fn one_dimensional_fusion_element<R>(
+    rule: &R,
+    sectors: [SectorId; 3],
+    bases: [usize; 3],
+    multiplicity: usize,
+) -> Result<f64, PhysicalBasisError<Infallible>>
+where
+    R: AdapterAccess + CheckedFusionAlgebra,
+    R::Codec: CategoryCodec<R::Category, Error = FusionAlgebraError>,
+    R::Category: GroupRepresentations<Cgc = f64>,
+{
+    let [left, right, coupled] = sectors;
+    let fusion_multiplicity = rule.try_nsymbol(left, right, coupled)?;
+    if multiplicity >= fusion_multiplicity {
+        return Err(PhysicalBasisError::FusionMultiplicityOutOfBounds {
+            left,
+            right,
+            coupled,
+            multiplicity,
+            dimension: fusion_multiplicity,
+        });
+    }
+    for (sector, index) in sectors.into_iter().zip(bases) {
+        if index != 0 {
+            return Err(PhysicalBasisError::CarrierIndexOutOfBounds {
+                sector,
+                index,
+                dimension: 1,
             });
         }
-        for (sector, index) in [
-            (left, left_basis),
-            (right, right_basis),
-            (coupled, coupled_basis),
-        ] {
-            if index != 0 {
-                return Err(PhysicalBasisError::CarrierIndexOutOfBounds {
-                    sector,
-                    index,
-                    dimension: 1,
-                });
-            }
-        }
-        // `try_nsymbol` admitted all three labels.
-        let [left, right, coupled] =
-            [left, right, coupled].map(|sector| u1_irrep(sector).expect("admitted by try_nsymbol"));
-        U1.cgc(&left, &right, &coupled).map_err(|error| {
+    }
+    let object = |sector| rule.codec().object(|| rule.category(), sector);
+    let (left, right, coupled) = (object(left)?, object(right)?, object(coupled)?);
+    rule.category()
+        .cgc(&left, &right, &coupled)
+        .map_err(|error| {
             PhysicalBasisError::FusionAlgebra(FusionAlgebraError::CategoryFailure(
                 CategoryFailure::new(error),
             ))
         })
-    }
 }
 
 #[cfg(test)]
