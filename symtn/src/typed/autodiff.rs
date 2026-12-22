@@ -808,22 +808,29 @@ impl AdScalar {
         self.unary(cx, |s, lhs| {
             let rhs = operand::Sealed::eager(rhs, s)?;
             let to = operand::join(lhs.dtype(), rhs.dtype());
-            let (lhs, rhs) = (widen(s, lhs, to)?, widen(s, &rhs, to)?);
+            let convert = tenferro_ad::EagerSession::convert;
+            let lhs = retyped(s, lhs, to, convert)?;
+            let rhs = retyped(s, &rhs, to, convert)?;
             f(s, &lhs, &rhs)
         })
     }
 }
 
-/// `value` converted to `to`, a dtype it widens into.
-fn widen(
-    session: &mut tenferro_ad::EagerSession<'_>,
+/// `value` as `to` through `conversion`, recording no op when it already is.
+fn retyped<'s>(
+    session: &mut tenferro_ad::EagerSession<'s>,
     value: &EagerTensor,
     to: DType,
+    conversion: impl FnOnce(
+        &mut tenferro_ad::EagerSession<'s>,
+        &EagerTensor,
+        DType,
+    ) -> tenferro_ad::Result<EagerTensor>,
 ) -> tenferro_ad::Result<EagerTensor> {
     if value.dtype() == to {
         return Ok(value.clone());
     }
-    session.convert(value, to)
+    conversion(session, value, to)
 }
 
 /// The rank-0 constant `value` of `dtype`.
@@ -916,7 +923,9 @@ where
 {
     let x = payload(t)?;
     let factor = Arc::clone(factor.value.runtime())
-        .with_eager_session(ad_engine(engines)?, |s| s.cast(&factor.value, x.dtype()))
+        .with_eager_session(ad_engine(engines)?, |s| {
+            retyped(s, &factor.value, x.dtype(), tenferro_ad::EagerSession::cast)
+        })
         .map_err(ad_error)?;
     let op = ScaleByOp(Weighted::of(t.logical_space(), false)?);
     let value = record(engines, Arc::new(op), &[x, &factor])?;
