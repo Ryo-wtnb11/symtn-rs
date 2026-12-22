@@ -6,9 +6,11 @@ pub(crate) enum Event {
     /// A multiplicity-free contraction or composition entered the tensor
     /// contract seam.
     ContractSeamCall,
-    /// A recorded contraction found no resident route and staged and
-    /// planned one.
-    #[cfg(feature = "autodiff")]
+    /// A multiplicity-free contraction into an existing space probed the
+    /// resident route cache.
+    ContractRouteProbe,
+    /// A multiplicity-free contraction into an existing space found no
+    /// resident route, so it stages and plans one.
     ContractRoutePlanned,
     /// A multiplicity-free coefficient lane was resolved from an execution
     /// context.

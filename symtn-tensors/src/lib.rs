@@ -55,9 +55,10 @@ pub use contract::{
 };
 #[doc(hidden)]
 pub use contract::{
-    plan_compose, resident_contract_route_or, try_compile_storage_contract_core_route,
+    plan_compose, resident_contract_route, try_compile_storage_contract_core_route,
     CheckedContractStage, HostContractMembersWorkspace, MultiplicityFreeContractStage,
-    PlanarContractOrders, StagedContract, StorageContractResolution,
+    PlanarContractOrders, ResidentRoute, ResidentRouteMiss, StagedContract,
+    StorageContractResolution,
 };
 pub use contract::{
     BoundDynamicFusionMapSpace, DynamicFusionMapSpace, FusionOperand, ValidatedDynamicFusionLayout,

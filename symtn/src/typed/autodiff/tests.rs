@@ -1919,6 +1919,26 @@ fn contract_one_seam_call() {
     .unwrap();
 }
 
+/// A recorded contraction's executor replays the route the recording
+/// planned: the JVP, whose tangent contractions are the recorded op, probes
+/// no route cache.
+#[test]
+fn recorded_contract_probes_no_route() {
+    use crate::typed::probe::{record, Event};
+    let engine = &mut CpuEngine::serial();
+    let fixture = contract_fixture(engine, &su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
+    let ad = AdRuntime::new().unwrap();
+    ad.session(engine, |s| {
+        let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
+        let c = a.contract(s, &b, &SPEC_TWO)?;
+        let calls = record();
+        s.jvp(&c, &a, &fixture.a.delta)?;
+        assert_eq!(calls.get(Event::ContractRouteProbe), 0);
+        Ok::<_, Error>(())
+    })
+    .unwrap();
+}
+
 /// The VJP toward `A` of `A·M` (`compose`, whose pullback `Δ·M†` reads a
 /// lazy adjoint) or of `contract(A, B)` over [`SPEC_TWO`] (whose pullback
 /// reads `B` twisted, then as its adjoint), run twice in one session: each

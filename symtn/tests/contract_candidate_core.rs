@@ -763,10 +763,12 @@ where
         let admissions = completed_transformers().admissions() - before;
         // What: the output permute is the only transform (no operand is
         // rebuilt): the cold call admits the output transformer and the
-        // route, as the owned contraction does.
+        // route, as the owned contraction does, and the route once more
+        // under the destination's own key, since the destination was built
+        // before the reset and keeps its earlier content id.
         assert_eq!(
             admissions,
-            2,
+            3,
             "{symmetry} {} [{}]: cold contract_into admissions",
             case.name,
             D::NAME

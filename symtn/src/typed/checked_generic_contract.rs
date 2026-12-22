@@ -726,23 +726,29 @@ where
     }
 }
 
-/// A multiplicity-free staged contraction.
-type MultiplicityFreeStaged<'a, R> =
-    symtn_tensors::StagedContract<'a, R, symtn_tensors::MultiplicityFreeContractStage<R>>;
-
 /// The one multiplicity-free contraction and composition body, on any
 /// storage and for every coefficient lane (TensorKit `tensorcontract!` has
-/// no symbol-type dispatch): stage the destination, `admit` it (an `_into`
-/// entry's destination checks), then on the engine's context route
-/// ([`route_multiplicity_free`]), run the storage's `kernel` on the route's
-/// replay, and commit. `S` picks the engine that plans and replays.
+/// no symbol-type dispatch). Into an existing `target`, the resident route
+/// of the request is replayed without staging
+/// ([`symtn_tensors::resident_contract_route`]); otherwise the destination
+/// is staged and checked against `target`, then routed on the engine's
+/// context ([`route_multiplicity_free`]). Then `admit` (an `_into` entry's
+/// destination ownership), the storage's `kernel` on the route's replay,
+/// and the commit, which is `target` when there is one. `S` picks the
+/// engine that plans and replays.
+///
+/// What a hit skips, and why it is safe: the staging and its operand checks
+/// are a function of what the route key fixes, and the key's destination is
+/// `target` itself, so the resident route was planned into `target`'s
+/// structure. A hit needs every stored length to be its space's, which the
+/// staging otherwise reports.
 #[allow(private_bounds)]
-fn contract_staged_multiplicity_free<'a, R, D, S, X, T>(
+fn contract_multiplicity_free_in<'a, R, D, S, X, T>(
     engines: &mut Engines<'_>,
-    lhs: (symtn_tensors::FusionSource<'a, R>, usize),
-    rhs: (symtn_tensors::FusionSource<'a, R>, usize),
+    [lhs, rhs]: [ContractInput<'a, R>; 2],
     request: symtn_tensors::ContractRequest<'a>,
-    admit: impl FnOnce(&MultiplicityFreeStaged<'a, R>) -> Result<X, Error>,
+    target: Option<&'a BoundDynamicFusionMapSpace<R>>,
+    admit: impl FnOnce() -> Result<X, Error>,
     kernel: impl FnOnce(
         &mut Engines<'_>,
         ContractReplay<'_, D, R::Scalar>,
@@ -755,25 +761,75 @@ where
     D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
     S: ContractExec<R, D>,
 {
-    let mut staged = symtn_tensors::StagedContract::multiplicity_free(lhs, rhs, request)?;
-    let admitted = admit(&staged)?;
+    let operands = (lhs.operand(), rhs.operand());
+    let resident = target
+        .filter(|_| lhs.stored_len_matches() && rhs.stored_len_matches())
+        .map(|target| {
+            #[cfg(test)]
+            super::probe::hit(super::probe::Event::ContractRouteProbe);
+            symtn_tensors::resident_contract_route(target, operands.0, operands.1, request)
+        })
+        .transpose()?;
     crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
+        let miss = match (resident, target) {
+            (Some(symtn_tensors::ResidentRoute::Hit(resolution)), Some(target)) => {
+                let admitted = admit()?;
+                let destination = (target.space(), target.space().required_len());
+                let value = kernel(
+                    engines,
+                    ContractReplay::new::<MultiplicityFreeTreeLane>(
+                        lease,
+                        &resolution,
+                        destination,
+                        operands,
+                    ),
+                    admitted,
+                )?;
+                return Ok((target.clone(), value));
+            }
+            (Some(symtn_tensors::ResidentRoute::Miss(miss)), _) => {
+                #[cfg(test)]
+                super::probe::hit(super::probe::Event::ContractRoutePlanned);
+                Some(miss)
+            }
+            _ => None,
+        };
+        let adjoints = [
+            lhs.lazy_adjoint::<MultiplicityFreeAdmissionMode>()?,
+            rhs.lazy_adjoint::<MultiplicityFreeAdmissionMode>()?,
+        ];
+        let mut staged = symtn_tensors::StagedContract::multiplicity_free(
+            lhs.staged(&adjoints[0]),
+            rhs.staged(&adjoints[1]),
+            request,
+        )?;
+        if let Some(target) = target {
+            staged.require_destination(target.space())?;
+        }
+        let admitted = admit()?;
         let resolution = route_multiplicity_free::<R, D>(
             crate::typed::resolve_engine::<S>(engines),
             lease,
             &mut staged,
         )?;
+        if let Some(miss) = miss {
+            miss.publish(staged.destination(), &resolution);
+        }
         let value = kernel(
             engines,
             ContractReplay::new::<MultiplicityFreeTreeLane>(
                 lease,
                 &resolution,
                 (staged.destination(), staged.destination_len()),
-                (lhs.0.operand(), rhs.0.operand()),
+                operands,
             ),
             admitted,
         )?;
-        Ok((staged.commit(&resolution)?, value))
+        let space = match target {
+            Some(target) => target.clone(),
+            None => staged.commit(&resolution)?,
+        };
+        Ok((space, value))
     })
 }
 
@@ -793,12 +849,12 @@ where
 {
     #[cfg(test)]
     super::probe::hit(super::probe::Event::ContractSeamCall);
-    contract_staged_multiplicity_free::<R, D, S, _, _>(
+    contract_multiplicity_free_in::<R, D, S, _, _>(
         engines,
-        lhs.contract_side(),
-        rhs.contract_side(),
+        [lhs.contract_side(), rhs.contract_side()],
         request,
-        |_| Ok(()),
+        None,
+        || Ok(()),
         |engines, replay, ()| S::contract_owned(engines, EXEC, replay, lhs, rhs),
     )
 }
@@ -826,9 +882,8 @@ where
     )
 }
 
-/// [`contract_multiplicity_free`] written into an existing destination,
-/// admitted after the staging: the staged space against the destination's,
-/// then its ownership.
+/// [`contract_multiplicity_free`] written into an existing destination:
+/// its space is the body's `target`, then its ownership is admitted.
 #[allow(private_bounds)]
 #[allow(clippy::too_many_arguments)]
 fn contract_into_multiplicity_free<R, D, S>(
@@ -854,15 +909,14 @@ where
     S: ContractExec<R, D>,
 {
     let output_axes = spec.output_axes();
-    contract_staged_multiplicity_free::<R, D, S, _, _>(
+    // Why a clone: the destination's storage is borrowed mutably below.
+    let target = destination.logical_space().clone();
+    contract_multiplicity_free_in::<R, D, S, _, _>(
         engines,
-        lhs.contract_side(),
-        rhs.contract_side(),
+        [lhs.contract_side(), rhs.contract_side()],
         contract_request(spec, &output_axes, planar),
-        move |staged| {
-            staged.require_destination(destination.logical_space().space())?;
-            destination_storage_mut(destination)
-        },
+        Some(&target),
+        move || destination_storage_mut(destination),
         |engines, replay, destination| {
             S::contract_into(engines, EXEC, replay, lhs, rhs, destination, alpha, beta)
         },
@@ -913,148 +967,72 @@ where
         contract_owned_multiplicity_free(engines, lhs, rhs, symtn_tensors::ContractRequest::Compose)
     }
 
+    /// [`contract_multiplicity_free_in`] with the route as its replay.
     #[cfg(feature = "autodiff")]
     fn contracted_space(
         engines: &mut Engines<'_>,
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
-        contracted_space_multiplicity_free::<R, Self>(engines, lhs, rhs, spec)
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, PlannedRoute<R::Scalar>), Error> {
+        let output_axes = spec.map(ContractSpec::output_axes);
+        contract_multiplicity_free_in::<R, Self, Vec<Self>, _, _>(
+            engines,
+            [ContractInput::direct(lhs), ContractInput::direct(rhs)],
+            crate::typed::contract_or_compose_request(spec, &output_axes),
+            None,
+            || Ok(()),
+            |_, replay, ()| Ok(PlannedRoute(replay.resolution.clone())),
+        )
     }
 
+    /// The recorded `route` replayed on the Host into `target`, else
+    /// [`contract_multiplicity_free_in`] into `target`.
     #[cfg(feature = "autodiff")]
     fn contract_payloads(
         engines: &mut Engines<'_>,
-        operands: [PayloadOperand<'_, R, Self>; 2],
+        [lhs, rhs]: [PayloadOperand<'_, R, Self>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
+        route: Option<&PlannedRoute<R::Scalar>>,
     ) -> Result<Vec<Self>, Error> {
-        contract_payloads_multiplicity_free(engines, operands, target, spec)
-    }
-}
-
-/// The multiplicity-free [`TypedTensorContractDispatch::contract_payloads`]:
-/// the resident route of the request, probed from the three spaces, else
-/// the staging, its destination check and [`route_multiplicity_free`]
-/// (which publishes the route) under the probe's lease; then the Host
-/// replay into `target`.
-///
-/// What a hit skips, and why it is safe: the staging and its operand checks
-/// (legs mutually dual, sectors, ranks, the derived destination) are a
-/// function of what the route key fixes (see
-/// [`symtn_tensors::resident_contract_route_or`]), and the key's destination
-/// is `target` itself, so the published route was planned into `target`'s
-/// structure. The rule check runs on every probe. The braiding admission
-/// ran when the operation was recorded, for the same rule. Payload lengths
-/// are checked here, and the output is a fresh buffer that aliases neither
-/// operand.
-#[cfg(feature = "autodiff")]
-#[allow(private_bounds)]
-fn contract_payloads_multiplicity_free<R, D>(
-    engines: &mut Engines<'_>,
-    [lhs, rhs]: [PayloadOperand<'_, R, D>; 2],
-    target: &BoundDynamicFusionMapSpace<R>,
-    spec: Option<&ContractSpec<'_>>,
-) -> Result<Vec<D>, Error>
-where
-    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
-    R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
-    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
-{
-    #[cfg(test)]
-    super::probe::hit(super::probe::Event::ContractSeamCall);
-    if [lhs, rhs]
-        .iter()
-        .any(|(space, _, data)| data.len() != space.space().required_len())
-    {
-        return Err(Error::Internal(
-            "a contraction operand has its space's length",
-        ));
-    }
-    let output_axes = spec.map(ContractSpec::output_axes);
-    let request = crate::typed::contract_or_compose_request(spec, &output_axes);
-    crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
-        let resolution = symtn_tensors::resident_contract_route_or(
-            target,
-            super::contract_ops::payload_operand(lhs),
-            super::contract_ops::payload_operand(rhs),
-            request,
-            || -> Result<_, Error> {
-                #[cfg(test)]
-                super::probe::hit(super::probe::Event::ContractRoutePlanned);
-                let adjoint = |(space, adjoint, _): PayloadOperand<'_, R, D>| {
-                    adjoint
-                        .then(|| {
-                            symtn_tensors::LazyAdjointSpace::new::<MultiplicityFreeAdmissionMode>(
-                                space.clone(),
-                            )
-                        })
-                        .transpose()
-                };
-                let (lhs_adjoint, rhs_adjoint) = (adjoint(lhs)?, adjoint(rhs)?);
-                let mut staged = symtn_tensors::StagedContract::multiplicity_free(
-                    super::contract_ops::payload_source(lhs, &lhs_adjoint),
-                    super::contract_ops::payload_source(rhs, &rhs_adjoint),
-                    request,
-                )?;
-                staged.require_destination(target.space())?;
-                let staged_id = staged.destination().structure().content_id();
-                let resolution = route_multiplicity_free::<R, D>(
+        #[cfg(test)]
+        super::probe::hit(super::probe::Event::ContractSeamCall);
+        let inputs = [ContractInput::payload(lhs), ContractInput::payload(rhs)];
+        let replay =
+            |engines: &mut Engines<'_>,
+             lease: &mut crate::runtime::ContextLease,
+             resolution: &symtn_tensors::StorageContractResolution<R::Scalar>| {
+                super::contract_ops::host_route_replay_owned::<
+                    MultiplicityFreeTreeLane,
+                    Self,
+                    R::Scalar,
+                >(
                     crate::typed::host_engine(engines),
-                    lease,
-                    &mut staged,
-                )?;
-                Ok((resolution, staged_id))
-            },
-        )?;
-        Ok(super::contract_ops::host_route_replay_owned::<
-            MultiplicityFreeTreeLane,
-            D,
-            R::Scalar,
-        >(
-            crate::typed::host_engine(engines),
-            lease.context(),
-            &resolution,
-            target.space().structure(),
-            (lhs.0.space().structure(), lhs.2),
-            (rhs.0.space().structure(), rhs.2),
-        )?)
-    })
-}
-
-/// The multiplicity-free [`TypedTensorContractDispatch::contracted_space`]:
-/// [`contract_staged_multiplicity_free`] with no replay.
-#[cfg(feature = "autodiff")]
-#[allow(private_bounds)]
-fn contracted_space_multiplicity_free<R, D>(
-    engines: &mut Engines<'_>,
-    lhs: &BoundDynamicFusionMapSpace<R>,
-    rhs: &BoundDynamicFusionMapSpace<R>,
-    spec: Option<&ContractSpec<'_>>,
-) -> Result<BoundDynamicFusionMapSpace<R>, Error>
-where
-    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
-    R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
-    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
-{
-    let output_axes = spec.map(ContractSpec::output_axes);
-    let request = crate::typed::contract_or_compose_request(spec, &output_axes);
-    contract_staged_multiplicity_free::<R, D, Vec<D>, _, _>(
-        engines,
-        (
-            symtn_tensors::FusionSource::Direct(lhs),
-            lhs.space().required_len(),
-        ),
-        (
-            symtn_tensors::FusionSource::Direct(rhs),
-            rhs.space().required_len(),
-        ),
-        request,
-        |_| Ok(()),
-        |_, _, ()| Ok(()),
-    )
-    .map(|(space, ())| space)
+                    lease.context(),
+                    resolution,
+                    target.space().structure(),
+                    (lhs.0.space().structure(), lhs.2),
+                    (rhs.0.space().structure(), rhs.2),
+                )
+            };
+        if let Some(route) = route.filter(|_| inputs.iter().all(|input| input.stored_len_matches()))
+        {
+            return crate::typed::with_context_lease::<Vec<Self>, _>(engines, |engines, lease| {
+                Ok(replay(engines, lease, &route.0)?)
+            });
+        }
+        let output_axes = spec.map(ContractSpec::output_axes);
+        contract_multiplicity_free_in::<R, Self, Vec<Self>, _, _>(
+            engines,
+            inputs,
+            crate::typed::contract_or_compose_request(spec, &output_axes),
+            Some(target),
+            || Ok(()),
+            |engines, staged, ()| replay(engines, staged.lease, staged.resolution),
+        )
+        .map(|(_, data)| data)
+    }
 }
 
 /// Writes TensorKit's `one!` into every coupled-sector block: `δ_ij` with

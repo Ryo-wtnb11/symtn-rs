@@ -12,11 +12,11 @@ impl<R, D, S> TensorMap<R, D, S> {
 
     /// A contraction operand as the staging reads it: its
     /// [`Self::fusion_source`] and its stored element count.
-    pub(super) fn contract_side(&self) -> (symtn_tensors::FusionSource<'_, R>, usize)
+    pub(super) fn contract_side(&self) -> ContractInput<'_, R>
     where
         S: TensorStorage<D>,
     {
-        (
+        ContractInput::Source(
             self.fusion_source(),
             transform_source_len(self.storage_body()),
         )
@@ -179,31 +179,123 @@ pub(super) fn contract_or_compose_request<'a>(
     }
 }
 
-/// A recorded contraction's stored payload as the planner reads it: its
-/// space, storage-conjugate when read as its adjoint.
+/// A contraction route the recording planned, which its executor replays.
+///
+/// Internal and unstable despite being public for
+/// [`TypedTensorContractDispatch`].
 #[cfg(feature = "autodiff")]
-pub(super) fn payload_operand<'a, R, D>(
-    (space, adjoint, _): PayloadOperand<'a, R, D>,
-) -> symtn_tensors::FusionOperand<'a> {
-    if adjoint {
-        symtn_tensors::FusionOperand::adjoint(space.space())
-    } else {
-        symtn_tensors::FusionOperand::direct(space.space())
-    }
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct PlannedRoute<C>(pub(super) symtn_tensors::StorageContractResolution<C>);
+
+/// A contraction operand as the contraction bodies read it: a tensor's
+/// staged source, or a recorded contraction's stored payload, whose lazy
+/// adjoint is derived only to stage the request (a resident or recorded
+/// route reads the stored space alone).
+pub(super) enum ContractInput<'a, R> {
+    Source(symtn_tensors::FusionSource<'a, R>, usize),
+    #[cfg(feature = "autodiff")]
+    Payload {
+        space: &'a BoundDynamicFusionMapSpace<R>,
+        adjoint: bool,
+        len: usize,
+    },
 }
 
-/// A recorded contraction's stored payload staged as a source: its space,
-/// or `adjoint`, its lazy adjoint derived for this staging.
-#[cfg(feature = "autodiff")]
-pub(super) fn payload_source<'a, R, D>(
-    (space, _, data): PayloadOperand<'a, R, D>,
-    adjoint: &'a Option<symtn_tensors::LazyAdjointSpace<R>>,
-) -> (symtn_tensors::FusionSource<'a, R>, usize) {
-    let source = adjoint.as_ref().map_or(
-        symtn_tensors::FusionSource::Direct(space),
-        symtn_tensors::FusionSource::Adjoint,
-    );
-    (source, data.len())
+// Why manual: the derives would bound `R: Clone`/`R: Copy`.
+impl<R> Clone for ContractInput<'_, R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<R> Copy for ContractInput<'_, R> {}
+
+impl<'a, R> ContractInput<'a, R> {
+    /// An owned space read as stored, its whole length stored.
+    #[cfg(feature = "autodiff")]
+    pub(super) fn direct(space: &'a BoundDynamicFusionMapSpace<R>) -> Self {
+        Self::Source(
+            symtn_tensors::FusionSource::Direct(space),
+            space.space().required_len(),
+        )
+    }
+
+    /// A recorded contraction's stored payload.
+    #[cfg(feature = "autodiff")]
+    pub(super) fn payload<D>((space, adjoint, data): PayloadOperand<'a, R, D>) -> Self {
+        Self::Payload {
+            space,
+            adjoint,
+            len: data.len(),
+        }
+    }
+
+    /// The stored space, storage-conjugate when read as its adjoint: what
+    /// the route key and the replay read.
+    pub(super) fn operand(self) -> symtn_tensors::FusionOperand<'a> {
+        match self {
+            Self::Source(source, _) => source.operand(),
+            #[cfg(feature = "autodiff")]
+            Self::Payload { space, adjoint, .. } => {
+                if adjoint {
+                    symtn_tensors::FusionOperand::adjoint(space.space())
+                } else {
+                    symtn_tensors::FusionOperand::direct(space.space())
+                }
+            }
+        }
+    }
+
+    /// Whether the stored length is the stored space's. A route is replayed
+    /// without staging only then; the staging reports a mismatch.
+    pub(super) fn stored_len_matches(self) -> bool {
+        let len = match self {
+            Self::Source(_, len) => len,
+            #[cfg(feature = "autodiff")]
+            Self::Payload { len, .. } => len,
+        };
+        len == self.operand().storage_space().required_len()
+    }
+
+    /// A stored payload's lazy adjoint in mode `M`, derived to stage the
+    /// request; `None` for every other operand.
+    pub(super) fn lazy_adjoint<M>(
+        self,
+    ) -> Result<Option<symtn_tensors::LazyAdjointSpace<R>>, M::Error>
+    where
+        M: symtn_tensors::CoefficientAlgebra<R>,
+    {
+        match self {
+            Self::Source(..) => Ok(None),
+            #[cfg(feature = "autodiff")]
+            Self::Payload { space, adjoint, .. } => adjoint
+                .then(|| symtn_tensors::LazyAdjointSpace::new::<M>(space.clone()))
+                .transpose(),
+        }
+    }
+
+    /// This operand as the staging reads it, `adjoint` its
+    /// [`Self::lazy_adjoint`].
+    #[cfg_attr(not(feature = "autodiff"), allow(unused_variables))]
+    pub(super) fn staged<'s>(
+        self,
+        adjoint: &'s Option<symtn_tensors::LazyAdjointSpace<R>>,
+    ) -> (symtn_tensors::FusionSource<'s, R>, usize)
+    where
+        'a: 's,
+    {
+        match self {
+            Self::Source(source, len) => (source, len),
+            #[cfg(feature = "autodiff")]
+            Self::Payload { space, len, .. } => (
+                adjoint.as_ref().map_or(
+                    symtn_tensors::FusionSource::Direct(space),
+                    symtn_tensors::FusionSource::Adjoint,
+                ),
+                len,
+            ),
+        }
+    }
 }
 
 impl<R, D, S> TensorMap<R, D, S>

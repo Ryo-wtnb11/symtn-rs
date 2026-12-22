@@ -1357,6 +1357,12 @@ where
     R::Scalar: DenseBlockScalar,
 {
     let (kind, axes) = match request {
+        // The key carries the codomain rank only as the target's `nout`: a
+        // request splitting the output elsewhere is never resident for this
+        // target, and its staging rejects the target.
+        ContractRequest::Contract { codomain_rank, .. } if codomain_rank != target.space.nout() => {
+            return Ok(None)
+        }
         ContractRequest::Contract { axes, .. } => (
             ContractKind::Contract,
             (
@@ -1398,46 +1404,77 @@ where
 }
 
 /// The resident route of a multiplicity-free `request` from `lhs` and `rhs`
-/// into the existing space `dst`, read without staging; on a miss, the
-/// route `plan` stages and plans, with the content id of the destination it
-/// staged. A planar request always plans.
+/// into the existing space `dst`, read without staging, else the miss that
+/// republishes the route the caller then stages and plans. A planar request
+/// always misses.
 ///
 /// Why no staging on a hit: the key fixes every structure, `nout`/`nin`
 /// split, orientation, axis and the request kind the staging reads, so the
 /// staging that published the route derived exactly `dst`'s structure, and
 /// its operand checks (legs mutually dual, sectors, ranks) passed on the
-/// same structures. The rule check still runs, as for every probe. `plan`
-/// must check its staged destination against `dst`.
-///
-/// The staging publishes the route under the staged destination's key; it
-/// is published again under `dst`'s only when the two content ids differ: a
-/// `dst` built before a cache reset keeps its id while the staging interns
-/// a fresh one for equal content, so the staged key alone would never
-/// answer this caller again.
+/// same structures. The rule check still runs, as for every probe. On a
+/// miss the caller must check its staged destination against `dst`.
 ///
 /// Internal and unstable despite being public for `symtn`.
 #[doc(hidden)]
-pub fn resident_contract_route_or<R, E>(
-    dst: &BoundDynamicFusionMapSpace<R>,
-    lhs: FusionOperand<'_>,
-    rhs: FusionOperand<'_>,
-    request: ContractRequest<'_>,
-    plan: impl FnOnce() -> Result<(StorageContractResolution<R::Scalar>, usize), E>,
-) -> Result<StorageContractResolution<R::Scalar>, E>
+pub fn resident_contract_route<'a, R>(
+    dst: &'a BoundDynamicFusionMapSpace<R>,
+    lhs: FusionOperand<'a>,
+    rhs: FusionOperand<'a>,
+    request: ContractRequest<'a>,
+) -> Result<ResidentRoute<'a, R::Scalar>, OperationError>
 where
     R: MultiplicityFreeRigidSymbols,
     R::Scalar: DenseBlockScalar,
-    E: From<OperationError>,
 {
     let probe = request_route_probe(PlanTarget::bound(dst), lhs, rhs, request)?;
     if let Some(resolution) = probe.as_ref().and_then(ContractRouteProbe::lookup) {
-        return Ok(resolution);
+        return Ok(ResidentRoute::Hit(resolution));
     }
-    let (resolution, staged) = plan()?;
-    if let Some(probe) = probe.filter(|_| staged != dst.space().structure().content_id()) {
-        probe.publish(&resolution);
+    Ok(ResidentRoute::Miss(Box::new(ResidentRouteMiss {
+        probe,
+        dst: dst.space().structure().content_id(),
+    })))
+}
+
+/// What [`resident_contract_route`] found.
+///
+/// Internal and unstable despite being public for `symtn`.
+#[doc(hidden)]
+pub enum ResidentRoute<'a, C> {
+    Hit(StorageContractResolution<C>),
+    Miss(Box<ResidentRouteMiss<'a>>),
+}
+
+/// A [`resident_contract_route`] miss: the probe of the caller's
+/// destination.
+///
+/// Internal and unstable despite being public for `symtn`.
+#[doc(hidden)]
+pub struct ResidentRouteMiss<'a> {
+    probe: Option<ContractRouteProbe<'a>>,
+    dst: usize,
+}
+
+impl ResidentRouteMiss<'_> {
+    /// Publishes `resolution`, planned into the staged destination
+    /// `staged`, under the caller's destination too when the two content
+    /// ids differ: the staging publishes under the staged destination's
+    /// key, and a destination built before a cache reset keeps its id while
+    /// the staging interns a fresh one for equal content, so the staged key
+    /// alone would never answer this caller again.
+    pub fn publish<C: DenseBlockScalar>(
+        self,
+        staged: &DynamicFusionMapSpace,
+        resolution: &StorageContractResolution<C>,
+    ) {
+        if let Some(probe) = self
+            .probe
+            .filter(|_| staged.structure().content_id() != self.dst)
+        {
+            probe.publish(resolution);
+        }
     }
-    Ok(resolution)
 }
 
 /// The request check that both halves of the contraction route run: the

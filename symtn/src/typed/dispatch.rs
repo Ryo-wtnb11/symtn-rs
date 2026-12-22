@@ -385,12 +385,15 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     #[cfg(feature = "autodiff")]
+    #[allow(clippy::type_complexity)]
     fn contracted_space(
         engines: &mut Engines<'_>,
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, PlannedRoute<R::Scalar>), Error>
+    where
+        R: MultiplicityFreeFusionSymbols;
 
     #[cfg(feature = "autodiff")]
     fn contract_payloads(
@@ -398,7 +401,10 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
         operands: [PayloadOperand<'_, R, Self>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
-    ) -> Result<Vec<Self>, Error>;
+        route: Option<&PlannedRoute<R::Scalar>>,
+    ) -> Result<Vec<Self>, Error>
+    where
+        R: MultiplicityFreeFusionSymbols;
 }
 
 /// One stored payload a recorded contraction reads: its space, whether it
@@ -537,10 +543,11 @@ where
     /// `destination = alpha · contract(lhs, rhs) + beta · destination` on
     /// the dense route (a lazy adjoint read through its parent's payload, a
     /// compact operand densified) for a `destination` that passed
-    /// [`destination_precheck`]: [`Self::contract`]'s staging, the
-    /// staged space against the destination's, [`destination_storage_mut`],
-    /// planning and the storage's write on the engine's context, then the
-    /// same commit.
+    /// [`destination_precheck`]: a multiplicity-free route resident for the
+    /// destination's space is replayed without staging; otherwise
+    /// [`Self::contract`]'s staging and the staged space against the
+    /// destination's. Then [`destination_storage_mut`], planning and the
+    /// storage's write on the engine's context, and the same commit.
     #[allow(clippy::too_many_arguments)]
     fn contract_into<S: ContractExec<R, D>>(
         _: ExecToken,
@@ -563,25 +570,31 @@ where
         rhs: &TensorMap<R, D, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
 
-    /// The space [`Self::contract`] or [`Self::compose`] publishes for
-    /// `request` of owned operands on `lhs` and `rhs`: the same staging and
-    /// planning, from the same plan cache, committed without a replay, for a
-    /// storage that records the contraction and runs it later (tracked).
+    /// The planned route of a recorded contraction, which its executor
+    /// replays.
     #[cfg(feature = "autodiff")]
+    type ContractRoute: Clone + Send + Sync + 'static;
+
+    /// The space [`Self::contract`] or [`Self::compose`] publishes for
+    /// `request` of owned operands on `lhs` and `rhs`, and the route it
+    /// planned: the same staging and planning, from the same plan cache,
+    /// committed without a replay, for a storage that records the
+    /// contraction and runs it later (tracked).
+    #[cfg(feature = "autodiff")]
+    #[allow(clippy::type_complexity)]
     fn contracted_space(
         _: ExecToken,
         engines: &mut Engines<'_>,
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Self::ContractRoute), Self::FacadeError>;
 
     /// The Host payload [`Self::contract`] (with `spec`) or [`Self::compose`]
     /// (without) writes for two stored payloads on `target`, the space
-    /// [`Self::contracted_space`] published for the request: a resident
-    /// route is replayed on the borrowed payloads without staging; on a
-    /// miss the request is staged, checked against `target` and planned as
-    /// those entries do it.
+    /// [`Self::contracted_space`] published for the request: `route`, the
+    /// one that call planned, is replayed on the borrowed payloads; without
+    /// it, the contraction runs as `contract_into` does into `target`.
     #[cfg(feature = "autodiff")]
     fn contract_payloads(
         _: ExecToken,
@@ -589,6 +602,7 @@ where
         operands: [PayloadOperand<'_, R, D>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
+        route: Option<&Self::ContractRoute>,
     ) -> Result<Vec<D>, Self::FacadeError>;
 }
 
