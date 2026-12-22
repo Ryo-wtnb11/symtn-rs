@@ -15,7 +15,7 @@ fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, symtn::typed::E
     a.axpby(engine, 1.0, b, -1.0)?.norm(engine, 2.0)
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), symtn::typed::Error> {
     let engine = &mut CpuEngine::serial();
     let rt = Runtime::new();
     let q = |c| U1Irrep::new(c).unwrap();

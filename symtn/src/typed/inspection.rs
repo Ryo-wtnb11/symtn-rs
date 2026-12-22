@@ -42,7 +42,7 @@ where
     /// assert_eq!(owned.dense_data()?, adjoint.materialize(engine)?.dense_data()?);
     /// owned.scale_in_place(engine, 2.0)?;
     /// assert_ne!(owned.dense_data()?, adjoint.materialize(engine)?.dense_data()?);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// # Ok::<(), symtn::typed::Error>(())
     /// ```
     ///
     /// # CUDA storage

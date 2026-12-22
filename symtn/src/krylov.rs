@@ -87,7 +87,9 @@
 //!   `copy_from`/`axpby`.
 //! - Errors of the operations (space mismatch, a destination shared with a
 //!   clone, …) reach the caller as `krylov::Error::Vector`; NaN or infinite
-//!   values are left to krylov's own checks.
+//!   values are left to krylov's own checks. For a multiplicity-free rule,
+//!   `?` converts a solver error into [`crate::typed::Error`]: a vector
+//!   error back to itself, any other as [`crate::typed::Error::External`].
 //!
 //! ```
 //! use std::sync::Arc;
@@ -113,7 +115,7 @@
 //! let alg = Lanczos::new(5, 100, 1e-12);
 //! let (values, _, _) = krylov::eigsolve(engine, &mut op, &x0, 1, Which::LargestReal, &alg, &mut ws)?;
 //! assert!((values[0] - 3.0).abs() < 1e-10);
-//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! # Ok::<(), symtn::typed::Error>(())
 //! ```
 
 pub use ::krylov::*;
@@ -179,6 +181,18 @@ macro_rules! vector {
             }
         }
     };
+}
+
+/// `?` from a solver: a failed vector operation is already the facade's
+/// error and comes back as itself; any other solver failure is kept as the
+/// source of [`crate::typed::Error::External`].
+impl From<Error<crate::typed::Error>> for crate::typed::Error {
+    fn from(err: Error<crate::typed::Error>) -> Self {
+        match err {
+            Error::Vector(err) => err,
+            err => Self::External(err.into()),
+        }
+    }
 }
 
 vector!(f64, f64);

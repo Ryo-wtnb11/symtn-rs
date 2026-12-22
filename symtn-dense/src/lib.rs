@@ -132,10 +132,12 @@ pub use tenferro_tensor::Engine;
 
 /// The caller-owned CPU engine ([`CpuEngine::serial`], or
 /// [`CpuEngine::new`] over a [`Pool`]), its thread pool, the pool's thread
-/// placement ([`PinStrategy`]) and the engine's batch policy
-/// ([`CpuBatchPolicy`], [`CpuBatchStrategy`]), re-exported from tenferro.
+/// placement ([`PinStrategy`]), the error of building a pool
+/// ([`PoolError`]) and the engine's batch policy ([`CpuBatchPolicy`],
+/// [`CpuBatchStrategy`]), re-exported from tenferro.
 pub use tenferro_cpu::{
-    threadteam::PinStrategy, CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Pool,
+    threadteam::{Error as PoolError, PinStrategy},
+    CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Pool,
 };
 
 #[cfg(all(feature = "cuda", any(test, feature = "testing")))]
@@ -172,9 +174,9 @@ pub use cuda_adapter::{
 #[cfg(feature = "cuda")]
 pub use cuda_region::CudaRegion;
 
-/// The caller-owned CUDA engine and the device id it opens on
-/// (`CudaEngine::open(CudaDeviceId::from_ordinal(0))`), re-exported from
-/// tenferro. Every device operation borrows the engine for its own duration;
+/// The caller-owned CUDA engine, the device id it opens on
+/// (`CudaEngine::open(CudaDeviceId::from_ordinal(0))`) and the error of
+/// opening it, re-exported from tenferro. Every device operation borrows the engine for its own duration;
 /// symtn stores none.
 #[cfg(feature = "cuda")]
-pub use tenferro_gpu::cuda::{CudaDeviceId, CudaEngine};
+pub use tenferro_gpu::cuda::{CudaDeviceId, CudaEngine, CudaEngineError};

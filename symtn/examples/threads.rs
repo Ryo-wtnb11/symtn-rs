@@ -9,7 +9,7 @@ use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{CpuBatchPolicy, CpuBatchStrategy, CpuEngine, GradedSpace, PinStrategy, Pool};
 use symtn::typed::{Runtime, TensorMap};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), symtn::typed::Error> {
     let rt = Runtime::new();
     let charges = (-2..=2).map(|c| (U1Irrep::new(c).unwrap(), 16));
     let v = GradedSpace::try_new(Arc::new(U1FusionRule), charges)?;

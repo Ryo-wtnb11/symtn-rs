@@ -59,6 +59,7 @@ pub fn symtn::scratch::engine_stats(&mut dyn tenferro_tensor::backend::Engine) -
 pub fn symtn::scratch::trim(&mut dyn tenferro_tensor::backend::Engine)
 pub mod symtn::sector
 pub use symtn::sector::BraidingStyleKind
+pub use symtn::sector::CU1Error
 pub use symtn::sector::CU1FusionRule
 pub use symtn::sector::CU1Irrep
 pub use symtn::sector::CanonicalUnitAdmission
@@ -85,8 +86,11 @@ pub use symtn::sector::FusionRule
 pub use symtn::sector::FusionStyleKind
 pub use symtn::sector::GenericFArray
 pub use symtn::sector::GenericRMatrix
+pub use symtn::sector::GroupError
 pub use symtn::sector::GroupId
 pub use symtn::sector::HalfInt
+pub use symtn::sector::HalfIntError
+pub use symtn::sector::LieError
 pub use symtn::sector::LieGroupFusionRule
 pub use symtn::sector::LieGroupFusionRuleError
 pub use symtn::sector::LieIrrep
@@ -116,9 +120,11 @@ pub use symtn::sector::TensorKitProductCodec
 pub use symtn::sector::TrivialFusionRule
 pub use symtn::sector::TrivialIrrep
 pub use symtn::sector::TypedSectorAdmission
+pub use symtn::sector::U1Error
 pub use symtn::sector::U1FusionRule
 pub use symtn::sector::U1Irrep
 pub use symtn::sector::UncertifiedUnitAdmission
+pub use symtn::sector::ZNError
 pub use symtn::sector::ZNFusionRule
 pub use symtn::sector::ZNIrrep
 pub mod symtn::typed
@@ -136,6 +142,7 @@ pub use symtn::typed::CpuBatchStrategy
 pub use symtn::typed::CpuEngine
 pub use symtn::typed::CudaDeviceId
 pub use symtn::typed::CudaEngine
+pub use symtn::typed::CudaEngineError
 pub use symtn::typed::CudaRealScalar
 pub use symtn::typed::CudaScalar
 pub use symtn::typed::CudaStorage
@@ -155,6 +162,7 @@ pub use symtn::typed::OpaqueBlockKey
 pub use symtn::typed::OperationError
 pub use symtn::typed::PinStrategy
 pub use symtn::typed::Pool
+pub use symtn::typed::PoolError
 pub use symtn::typed::Qr
 pub use symtn::typed::RecouplingCoefficientAction
 pub use symtn::typed::RightPolar
@@ -282,6 +290,8 @@ impl core::clone::Clone for symtn::typed::BatchError
 pub fn symtn::typed::BatchError::clone(&self) -> symtn::typed::BatchError
 impl core::cmp::PartialEq for symtn::typed::BatchError
 pub fn symtn::typed::BatchError::eq(&self, &symtn::typed::BatchError) -> bool
+impl core::convert::From<symtn::typed::BatchError> for symtn::typed::Error
+pub fn symtn::typed::Error::from(symtn::typed::BatchError) -> Self
 impl core::convert::From<symtn::typed::Error> for symtn::typed::BatchError
 pub fn symtn::typed::BatchError::from(symtn::typed::Error) -> Self
 impl core::error::Error for symtn::typed::BatchError
@@ -346,6 +356,8 @@ pub symtn::typed::DecodeError::UnsupportedVersion::actual: u16
 pub symtn::typed::DecodeError::UnsupportedVersion::supported: u16
 impl<C, F> core::error::Error for symtn::typed::DecodeError<C, F> where C: core::error::Error + 'static, F: core::error::Error + 'static
 pub fn symtn::typed::DecodeError<C, F>::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl<C: core::error::Error + core::marker::Send + core::marker::Sync + 'static, F: core::error::Error + core::marker::Send + core::marker::Sync + 'static> core::convert::From<symtn::typed::DecodeError<C, F>> for symtn::typed::Error
+pub fn symtn::typed::Error::from(symtn::typed::DecodeError<C, F>) -> Self
 impl<C: core::fmt::Debug, F: core::fmt::Debug> core::fmt::Debug for symtn::typed::DecodeError<C, F>
 pub fn symtn::typed::DecodeError<C, F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<C: core::fmt::Display, F: core::fmt::Display> core::fmt::Display for symtn::typed::DecodeError<C, F>
@@ -413,6 +425,8 @@ pub symtn::typed::EncodeError::LengthOverflow
 pub symtn::typed::EncodeError::Provider(P)
 impl<C, P> core::error::Error for symtn::typed::EncodeError<C, P> where C: core::error::Error + 'static, P: core::error::Error + 'static
 pub fn symtn::typed::EncodeError<C, P>::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl<C: core::error::Error + core::marker::Send + core::marker::Sync + 'static, P: core::error::Error + core::marker::Send + core::marker::Sync + 'static> core::convert::From<symtn::typed::EncodeError<C, P>> for symtn::typed::Error
+pub fn symtn::typed::Error::from(symtn::typed::EncodeError<C, P>) -> Self
 impl<C: core::fmt::Debug, P: core::fmt::Debug> core::fmt::Debug for symtn::typed::EncodeError<C, P>
 pub fn symtn::typed::EncodeError<C, P>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<C: core::fmt::Display, P: core::fmt::Display> core::fmt::Display for symtn::typed::EncodeError<C, P>
@@ -431,6 +445,7 @@ pub symtn::typed::Error::DeviceMemory
 pub symtn::typed::Error::DeviceMemory::available: usize
 pub symtn::typed::Error::DeviceMemory::device: symtn_core::storage::Device
 pub symtn::typed::Error::DeviceMemory::needed: usize
+pub symtn::typed::Error::External(symtn::typed::ExternalError)
 pub symtn::typed::Error::FusionAlgebra(alloc::boxed::Box<symtn_sectors::algebra::FusionAlgebraError>)
 pub symtn::typed::Error::GaugeDependentCotangent
 pub symtn::typed::Error::GaugeDependentCotangent::magnitude: f64
@@ -460,6 +475,24 @@ impl core::clone::Clone for symtn::typed::Error
 pub fn symtn::typed::Error::clone(&self) -> symtn::typed::Error
 impl core::cmp::PartialEq for symtn::typed::Error
 pub fn symtn::typed::Error::eq(&self, &symtn::typed::Error) -> bool
+impl core::convert::From<fusion_symbols::finite::ZNError> for symtn::typed::Error
+pub fn symtn::typed::Error::from(fusion_symbols::finite::ZNError) -> Self
+impl core::convert::From<fusion_symbols::lie::LieError> for symtn::typed::Error
+pub fn symtn::typed::Error::from(fusion_symbols::lie::LieError) -> Self
+impl core::convert::From<fusion_symbols::lie::cu1::CU1Error> for symtn::typed::Error
+pub fn symtn::typed::Error::from(fusion_symbols::lie::cu1::CU1Error) -> Self
+impl core::convert::From<fusion_symbols::lie::group::GroupError> for symtn::typed::Error
+pub fn symtn::typed::Error::from(fusion_symbols::lie::group::GroupError) -> Self
+impl core::convert::From<fusion_symbols::lie::half_int::HalfIntError> for symtn::typed::Error
+pub fn symtn::typed::Error::from(fusion_symbols::lie::half_int::HalfIntError) -> Self
+impl core::convert::From<fusion_symbols::lie::u1::U1Error> for symtn::typed::Error
+pub fn symtn::typed::Error::from(fusion_symbols::lie::u1::U1Error) -> Self
+impl core::convert::From<fusion_symbols::table::parser::TableError> for symtn::typed::Error
+pub fn symtn::typed::Error::from(fusion_symbols::table::parser::TableError) -> Self
+impl core::convert::From<krylov::error::Error<symtn::typed::Error>> for symtn::typed::Error
+pub fn symtn::typed::Error::from(krylov::error::Error<symtn::typed::Error>) -> Self
+impl core::convert::From<symtn::typed::BatchError> for symtn::typed::Error
+pub fn symtn::typed::Error::from(symtn::typed::BatchError) -> Self
 impl core::convert::From<symtn::typed::Error> for symtn::typed::BatchError
 pub fn symtn::typed::BatchError::from(symtn::typed::Error) -> Self
 impl core::convert::From<symtn::typed::Error> for symtn::typed::TransformExecError
@@ -474,6 +507,12 @@ impl core::convert::From<symtn_operations::error::OperationError> for symtn::typ
 pub fn symtn::typed::Error::from(symtn_operations::error::OperationError) -> Self
 impl core::convert::From<symtn_sectors::algebra::FusionAlgebraError> for symtn::typed::Error
 pub fn symtn::typed::Error::from(symtn_sectors::algebra::FusionAlgebraError) -> Self
+impl core::convert::From<symtn_sectors::lie::LieGroupFusionRuleError> for symtn::typed::Error
+pub fn symtn::typed::Error::from(symtn_sectors::lie::LieGroupFusionRuleError) -> Self
+impl core::convert::From<tenferro_gpu::cuda::engine::CudaEngineError> for symtn::typed::Error
+pub fn symtn::typed::Error::from(tenferro_gpu::cuda::engine::CudaEngineError) -> Self
+impl core::convert::From<threadteam::error::Error> for symtn::typed::Error
+pub fn symtn::typed::Error::from(threadteam::error::Error) -> Self
 impl core::error::Error for symtn::typed::Error
 pub fn symtn::typed::Error::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
 impl core::fmt::Debug for symtn::typed::Error
@@ -481,8 +520,18 @@ pub fn symtn::typed::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::f
 impl core::fmt::Display for symtn::typed::Error
 pub fn symtn::typed::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn::typed::Error
+impl<C: core::error::Error + core::marker::Send + core::marker::Sync + 'static, F: core::error::Error + core::marker::Send + core::marker::Sync + 'static> core::convert::From<symtn::typed::DecodeError<C, F>> for symtn::typed::Error
+pub fn symtn::typed::Error::from(symtn::typed::DecodeError<C, F>) -> Self
+impl<C: core::error::Error + core::marker::Send + core::marker::Sync + 'static, P: core::error::Error + core::marker::Send + core::marker::Sync + 'static> core::convert::From<symtn::typed::EncodeError<C, P>> for symtn::typed::Error
+pub fn symtn::typed::Error::from(symtn::typed::EncodeError<C, P>) -> Self
+impl<E: core::error::Error + core::marker::Send + core::marker::Sync + 'static> core::convert::From<symtn_sectors::category_rule::CategoryAdmissionError<E>> for symtn::typed::Error
+pub fn symtn::typed::Error::from(symtn_sectors::category_rule::CategoryAdmissionError<E>) -> Self
+impl<E: core::error::Error + core::marker::Send + core::marker::Sync + 'static> core::convert::From<symtn_tensors::physical::PhysicalConversionError<E>> for symtn::typed::Error
+pub fn symtn::typed::Error::from(symtn_tensors::physical::PhysicalConversionError<E>) -> Self
 impl<E> core::convert::From<symtn::typed::Error> for symtn::typed::GenericTensorError<E>
 pub fn symtn::typed::GenericTensorError<E>::from(symtn::typed::Error) -> Self
+impl<L: core::error::Error + core::marker::Send + core::marker::Sync + 'static, R: core::error::Error + core::marker::Send + core::marker::Sync + 'static> core::convert::From<symtn_sectors::product_rule::ProductFusionRuleError<L, R>> for symtn::typed::Error
+pub fn symtn::typed::Error::from(symtn_sectors::product_rule::ProductFusionRuleError<L, R>) -> Self
 #[non_exhaustive] pub enum symtn::typed::GenericTensorError<E>
 pub symtn::typed::GenericTensorError::Facade(symtn::typed::Error)
 pub symtn::typed::GenericTensorError::Plan(symtn_tensors::tree_transform::plan::CheckedGenericPlanError<E>)
@@ -819,6 +868,15 @@ impl core::fmt::Debug for symtn::typed::Engines<'_>
 pub fn symtn::typed::Engines<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl symtn::typed::ExecContext for symtn::typed::Engines<'_>
 pub fn symtn::typed::Engines<'_>::engines(&mut self) -> symtn::typed::Engines<'_>
+pub struct symtn::typed::ExternalError(_)
+impl core::clone::Clone for symtn::typed::ExternalError
+pub fn symtn::typed::ExternalError::clone(&self) -> symtn::typed::ExternalError
+impl core::cmp::PartialEq for symtn::typed::ExternalError
+pub fn symtn::typed::ExternalError::eq(&self, &Self) -> bool
+impl core::fmt::Debug for symtn::typed::ExternalError
+pub fn symtn::typed::ExternalError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<E: core::error::Error + core::marker::Send + core::marker::Sync + 'static> core::convert::From<E> for symtn::typed::ExternalError
+pub fn symtn::typed::ExternalError::from(E) -> Self
 pub struct symtn::typed::FactorizationAdTol
 pub symtn::typed::FactorizationAdTol::degeneracy_atol: f64
 pub symtn::typed::FactorizationAdTol::gauge_atol: f64

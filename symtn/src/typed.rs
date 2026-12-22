@@ -270,7 +270,7 @@ pub use symtn_tensors::{BraidingOp, OperationError};
 pub type PhysicalDenseError<E> = symtn_tensors::PhysicalConversionError<E>;
 
 /// Every fallible method here returns this error.
-pub use crate::error::{Alternative, Error};
+pub use crate::error::{Alternative, Error, ExternalError};
 /// The runtime every constructor here takes (prepared structural state).
 pub use crate::runtime::Runtime;
 /// The complex payload scalars.
@@ -300,18 +300,20 @@ pub use symtn_core::{
 /// then authoritative. A caller can still give each GEMM the whole pool:
 /// `CpuEngine::new(pool).with_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Inner))`,
 /// or `set_batch_policy` on an existing engine.
-pub use symtn_dense::{CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Engine, PinStrategy, Pool};
+pub use symtn_dense::{
+    CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Engine, PinStrategy, Pool, PoolError,
+};
 mod exec_context;
 pub use exec_context::{Engines, ExecContext};
-/// The caller-owned CUDA engine every device operation borrows, and the
-/// device id it opens on.
+/// The caller-owned CUDA engine every device operation borrows, the device
+/// id it opens on, and the error of opening it.
 ///
 /// Opening an engine compiles tenferro-gpu's device kernels with NVRTC, seconds
 /// per kernel module, so hold one long-lived engine per device (and thread)
 /// rather than one per task. `TENFERRO_CUDA_ARTIFACT_CACHE=<dir>` persists the
 /// compiled kernels in `<dir>` for later engines and processes.
 #[cfg(feature = "cuda")]
-pub use symtn_dense::{CudaDeviceId, CudaEngine};
+pub use symtn_dense::{CudaDeviceId, CudaEngine, CudaEngineError};
 /// The device-scalar supertrait of [`CudaPayload`] and its real counterpart.
 #[cfg(feature = "cuda")]
 pub use symtn_dense::{CudaRealScalar, CudaScalar};

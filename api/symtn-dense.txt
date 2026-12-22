@@ -5,6 +5,7 @@ pub use symtn_dense::CpuEngine
 pub use symtn_dense::Engine
 pub use symtn_dense::PinStrategy
 pub use symtn_dense::Pool
+pub use symtn_dense::PoolError
 pub mod symtn_dense::cost
 pub enum symtn_dense::cost::Place<'a>
 pub symtn_dense::cost::Place::Engine

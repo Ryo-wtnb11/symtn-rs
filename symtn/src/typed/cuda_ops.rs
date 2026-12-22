@@ -52,7 +52,7 @@ where
 /// use symtn::typed::{CpuEngine, CudaDeviceId, CudaEngine, Runtime, Svd, TensorMap, Truncation};
 /// use symtn::typed::GradedSpace;
 ///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # fn main() -> Result<(), symtn::typed::Error> {
 /// let engine = &mut CpuEngine::serial();
 /// let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0))?;
 /// let runtime = Runtime::new();

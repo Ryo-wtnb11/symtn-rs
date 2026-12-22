@@ -1,10 +1,15 @@
 //! User-layer error type.
 
 use std::fmt;
+use std::sync::Arc;
 
-use symtn_core::{CoreError, Device, FusionAlgebraError};
+use symtn_core::{
+    CU1Error, CategoryAdmissionError, CoreError, Device, FusionAlgebraError, GroupError,
+    HalfIntError, LieError, LieGroupFusionRuleError, ProductFusionRuleError, TableError, U1Error,
+    ZNError,
+};
 use symtn_matrixalgebra::TruncationError;
-use symtn_tensors::OperationError;
+use symtn_tensors::{OperationError, PhysicalConversionError};
 
 use crate::typed::{PayloadRepresentation, SignatureField};
 
@@ -147,6 +152,42 @@ pub enum Error {
         /// The bytes still available there.
         available: usize,
     },
+    /// A step outside the tensor operations failed: building a sector label,
+    /// group or fusion rule, a physical-basis conversion, serialization, a
+    /// batched factorization's member or solver, building a thread pool,
+    /// opening a CUDA engine, or a krylov solver. The original error is the
+    /// [`source`](std::error::Error::source); recover its type with
+    /// `downcast_ref`.
+    External(ExternalError),
+}
+
+/// The original error of an [`Error::External`], kept as is.
+///
+/// Every `std::error::Error + Send + Sync + 'static` converts into it, so an
+/// application can carry its own errors through `?` as well. Equality is
+/// identity of the retained error: clones compare equal, and two separately
+/// converted errors do not, because an arbitrary error has no equality.
+#[derive(Clone)]
+pub struct ExternalError(Arc<dyn std::error::Error + Send + Sync>);
+
+// Why not `impl std::error::Error for ExternalError`: that impl would make
+// this blanket conversion overlap `From<T> for T`.
+impl<E: std::error::Error + Send + Sync + 'static> From<E> for ExternalError {
+    fn from(error: E) -> Self {
+        Self(Arc::new(error))
+    }
+}
+
+impl fmt::Debug for ExternalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
+
+impl PartialEq for ExternalError {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 /// The explicit remedy an [`Error::Unsupported`] names. Its `Display` is the
@@ -237,6 +278,7 @@ impl fmt::Display for Error {
                 f,
                 "placing needs {needed} bytes on {device:?}, {available} are available"
             ),
+            Self::External(_) => f.write_str("a step outside the tensor operations failed"),
         }
     }
 }
@@ -255,6 +297,7 @@ impl std::error::Error for Error {
             Self::Core(err) => Some(err.as_ref()),
             Self::Operation(err) => Some(err.as_ref()),
             Self::FusionAlgebra(err) => Some(err.as_ref()),
+            Self::External(err) => Some(&*err.0),
             _ => None,
         }
     }
@@ -299,6 +342,61 @@ impl From<TruncationError> for Error {
 impl From<FusionAlgebraError> for Error {
     fn from(err: FusionAlgebraError) -> Self {
         Self::FusionAlgebra(Box::new(err))
+    }
+}
+
+/// Errors whose type is the whole report: each is moved, unchanged, into
+/// [`Error::External`].
+macro_rules! external {
+    ($(impl$(<$($p:ident),*>)? for $t:ty;)*) => {$(
+        impl$(<$($p: std::error::Error + Send + Sync + 'static),*>)? From<$t> for Error {
+            fn from(err: $t) -> Self {
+                Self::External(err.into())
+            }
+        }
+    )*};
+}
+
+external! {
+    impl for U1Error;
+    impl for ZNError;
+    impl for HalfIntError;
+    impl for CU1Error;
+    impl for LieError;
+    impl for TableError;
+    impl for GroupError;
+    impl for LieGroupFusionRuleError;
+    impl<E> for CategoryAdmissionError<E>;
+    impl<L, R> for ProductFusionRuleError<L, R>;
+    impl<C, P> for crate::typed::EncodeError<C, P>;
+    impl<C, F> for crate::typed::DecodeError<C, F>;
+    impl for crate::typed::PoolError;
+}
+#[cfg(feature = "cuda")]
+external! {
+    impl for crate::typed::CudaEngineError;
+}
+
+/// A batched factorization: its eager operation error comes back as itself;
+/// a member rejection or a solver failure is kept as the source.
+impl From<crate::typed::BatchError> for Error {
+    fn from(err: crate::typed::BatchError) -> Self {
+        match err {
+            crate::typed::BatchError::Operation(err) => err,
+            err => Self::External(err.into()),
+        }
+    }
+}
+
+/// A physical-basis conversion: its tensor-operation failure is the
+/// facade's own, converted as every operation converts it; a provider
+/// failure is kept as the source.
+impl<E: std::error::Error + Send + Sync + 'static> From<PhysicalConversionError<E>> for Error {
+    fn from(err: PhysicalConversionError<E>) -> Self {
+        match err {
+            PhysicalConversionError::Operation(err) => err.into(),
+            err @ PhysicalConversionError::Provider(_) => Self::External(err.into()),
+        }
     }
 }
 

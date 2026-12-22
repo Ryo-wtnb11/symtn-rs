@@ -12,7 +12,7 @@ use symtn::sector::{
 };
 use symtn::typed::GradedSpace;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), symtn::typed::Error> {
     // No symmetry: TensorKit's ℂ^3, one sector of degeneracy 3.
     let c3 = GradedSpace::try_new(Arc::new(TrivialFusionRule), [(TrivialIrrep, 3)])?;
     assert_eq!(c3.dim()?, 3.0);

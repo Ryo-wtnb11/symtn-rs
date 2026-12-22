@@ -56,8 +56,11 @@ mod enumerated;
 pub use enumerated::{CU1FusionRule, FermionParityFusionRule, ZNFusionRule};
 pub use fusion_symbols::{
     fermion::FermionParityIrrep,
-    finite::ZNIrrep,
-    lie::{CU1Irrep, GroupId, HalfInt, LieIrrep, U1Irrep},
+    finite::{ZNError, ZNIrrep},
+    lie::{
+        CU1Error, CU1Irrep, GroupError, GroupId, HalfInt, HalfIntError, LieError, LieIrrep,
+        U1Error, U1Irrep,
+    },
     table::{TableCategory, TableError, TableObject},
 };
 

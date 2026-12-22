@@ -231,6 +231,14 @@ impl Display for ContractError {
 
 impl std::error::Error for ContractError {}
 
+/// `?` from a network description into the facade's error, which keeps it
+/// as the source of [`symtn::typed::Error::External`].
+impl From<ContractError> for symtn::typed::Error {
+    fn from(err: ContractError) -> Self {
+        Self::External(err.into())
+    }
+}
+
 impl Display for SliceError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
