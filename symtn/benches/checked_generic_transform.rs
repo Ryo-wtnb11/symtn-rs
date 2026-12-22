@@ -91,7 +91,7 @@ macro_rules! su2_control {
             measure_value(|| Arc::new($make));
         let runtime = Runtime::new();
         let space = |sectors: &[(usize, usize)]| {
-            GradedSpace::<$rule>::try_new(
+            GradedSpace::<$rule>::new(
                 Arc::clone(&provider),
                 sectors.iter().map(|&(twice, degeneracy)| (label(twice), degeneracy)),
             )
@@ -331,7 +331,7 @@ fn main() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |trees, _| {
             trees.codomain_vertices()[0].get() as f64

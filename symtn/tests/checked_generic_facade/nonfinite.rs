@@ -29,16 +29,7 @@ fn cases<D: symtn::typed::TensorScalar>(
         engine,
         runtime,
         leg,
-        [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![one, one],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![one, bad],
-            },
-        ],
+        [(Label::Vacuum, vec![one, one]), (Label::X, vec![one, bad])],
     )
     .unwrap();
     [dense, diagonal]
@@ -88,8 +79,7 @@ fn checked_generic_factorizations_refuse_nonfinite_input() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 2)]).unwrap();
     macro_rules! cells {
         ($bads:expr, $one:expr, $zero:expr) => {
             for bad in $bads {

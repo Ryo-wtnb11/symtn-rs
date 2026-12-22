@@ -390,7 +390,7 @@ where
         legs.into_iter()
             .map(|leg| {
                 let sectors = leg.sectors()?;
-                GradedSpace::try_new(
+                GradedSpace::new(
                     Arc::clone(&provider),
                     sectors
                         .into_iter()

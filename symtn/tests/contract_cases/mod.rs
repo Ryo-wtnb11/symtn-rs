@@ -22,7 +22,7 @@
 #![allow(dead_code)]
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Engine;
 
 use symtn::sector::{
@@ -49,18 +49,18 @@ pub fn fill<S, D: Payload>(salt: usize) -> impl FnMut(&BlockFusionTrees<S>, &[us
 }
 
 pub fn u1(charges: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
+    GradedSpace::new(
+        U1FusionRule,
         charges
             .iter()
-            .map(|&(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+            .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap()
 }
 
 pub fn su2() -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
     )
     .unwrap()
@@ -69,8 +69,8 @@ pub fn su2() -> GradedSpace<Su2Rule> {
 pub type U1Su2 = ProductFusionRule<U1FusionRule, Su2Rule>;
 
 pub fn u1_su2() -> GradedSpace<U1Su2> {
-    GradedSpace::try_new(
-        Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap()),
+    GradedSpace::new(
+        symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap(),
         [
             (
                 ProductSector::new(U1Irrep::new(0).unwrap(), su2_irrep(0)),
@@ -94,10 +94,8 @@ pub type FermionSu2 = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
 
 /// fZ2 x U(1): odd sectors of both charge signs, degeneracy > 1.
 pub fn fermion_u1() -> GradedSpace<FermionU1> {
-    GradedSpace::try_new(
-        Arc::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        ),
+    GradedSpace::new(
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -122,10 +120,8 @@ pub fn fermion_u1() -> GradedSpace<FermionU1> {
 
 /// fZ2 (x) SU(2): fermionic signs over non-Abelian recoupling.
 pub fn fermion_su2() -> GradedSpace<FermionSu2> {
-    GradedSpace::try_new(
-        Arc::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
-        ),
+    GradedSpace::new(
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, su2_irrep(0)),
@@ -1062,8 +1058,8 @@ pub fn fz2_map(
     even: f64,
     odd: f64,
 ) -> TensorMap<FermionParityFusionRule, f64> {
-    let v = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    let v = GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();

@@ -5,11 +5,13 @@
 //! target takes the shared serial guard.
 
 use crate::su2::{su2_irrep, su2_rule};
+#[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Engine;
 
 use symtn::cache::StructureCacheKind;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{Eigh, GradedSpace, HermitianTol, Qr, Svd, TensorMap};
 
 use crate::common::structure_cache_info as info;
@@ -126,9 +128,9 @@ fn warm_derived_spaces_skip_the_sector_structure() {
     warm_derived!(
         engine,
         "U1",
-        GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            [(-1, 1), (0, 2), (1, 2)].map(|(q, n)| (U1Irrep::new(q).unwrap(), n)),
+        GradedSpace::new(
+            U1FusionRule,
+            [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
         )
         .unwrap(),
         3
@@ -136,8 +138,8 @@ fn warm_derived_spaces_skip_the_sector_structure() {
     warm_derived!(
         engine,
         "SU2",
-        GradedSpace::try_new(
-            Arc::new(su2_rule()),
+        GradedSpace::new(
+            su2_rule(),
             [(0, 2), (1, 2), (2, 1)].map(|(twice, n)| (su2_irrep(twice), n)),
         )
         .unwrap(),
@@ -158,7 +160,7 @@ fn warm_checked_generic_derived_spaces_skip_the_sector_structure() {
     warm_derived!(
         engine,
         "SU3",
-        GradedSpace::try_new(provider, [(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)]).unwrap(),
+        GradedSpace::new(provider, [(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)]).unwrap(),
         // Checked Generic eigh derives two output spaces.
         2
     );

@@ -127,9 +127,9 @@ fn assert_sun_network<D: OracleScalar + Send + Sync + 'static>(
     let label = lhs_provider.category().irrep(&dynkin).unwrap();
     let rhs_provider = Arc::new(symtn_core::testing::su_lie_rule(n));
     let tail_provider = Arc::new(symtn_core::testing::su_lie_rule(n));
-    let lhs_leg = GradedSpace::try_new(Arc::clone(&lhs_provider), [(label.clone(), 1)]).unwrap();
-    let rhs_leg = GradedSpace::try_new(Arc::clone(&rhs_provider), [(label.clone(), 1)]).unwrap();
-    let tail_leg = GradedSpace::try_new(Arc::clone(&tail_provider), [(label.clone(), 1)]).unwrap();
+    let lhs_leg = GradedSpace::new(Arc::clone(&lhs_provider), [(label.clone(), 1)]).unwrap();
+    let rhs_leg = GradedSpace::new(Arc::clone(&rhs_provider), [(label.clone(), 1)]).unwrap();
+    let tail_leg = GradedSpace::new(Arc::clone(&tail_provider), [(label.clone(), 1)]).unwrap();
     let lhs: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -221,11 +221,10 @@ fn assert_sun_network<D: OracleScalar + Send + Sync + 'static>(
     let drift_middle_provider = Arc::new(symtn_core::testing::su_lie_rule(n));
     let drift_tail_provider = Arc::new(symtn_core::testing::su_lie_rule(n));
     let drift_lhs_leg =
-        GradedSpace::try_new(Arc::clone(&drift_lhs_provider), [(label.clone(), 1)]).unwrap();
+        GradedSpace::new(Arc::clone(&drift_lhs_provider), [(label.clone(), 1)]).unwrap();
     let drift_middle_leg =
-        GradedSpace::try_new(Arc::clone(&drift_middle_provider), [(label.clone(), 1)]).unwrap();
-    let drift_tail_leg =
-        GradedSpace::try_new(Arc::clone(&drift_tail_provider), [(label, 1)]).unwrap();
+        GradedSpace::new(Arc::clone(&drift_middle_provider), [(label.clone(), 1)]).unwrap();
+    let drift_tail_leg = GradedSpace::new(Arc::clone(&drift_tail_provider), [(label, 1)]).unwrap();
     let drift_lhs: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -345,7 +344,7 @@ fn sun_checked_generic_mixed_slice_preserves_outer_multiplicity_keys() {
     let runtime = Runtime::new();
     let provider = Arc::new(symtn_core::testing::su_lie_rule(3));
     let label = provider.category().irrep(&[1, 1]).unwrap();
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(label, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(label, 2)]).unwrap();
     let lhs: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |trees, indices| {
             Complex64::value(20_000 + marker(trees, indices))
@@ -412,7 +411,7 @@ fn injected_chain(
     runtime: &Runtime,
     provider: &Arc<InjectedGeneric>,
 ) -> Vec<TensorMap<InjectedGeneric, f64>> {
-    let leg = GradedSpace::try_new(Arc::clone(provider), [(su3_octet(), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(provider), [(su3_octet(), 1)]).unwrap();
     vec![
         TensorMap::from_subblock_fn(engine, runtime, [&leg, &leg], [&leg], |trees, _| {
             trees.codomain_vertices()[0].get() as f64
@@ -587,7 +586,7 @@ fn checked_generic_failures_stay_typed_and_workspace_recovers_at_every_step() {
 
     provider.fail_encode.store(true, Ordering::SeqCst);
     assert!(matches!(
-        GradedSpace::try_new(Arc::clone(&provider), [(su3_octet(), 1)]),
+        GradedSpace::new(Arc::clone(&provider), [(su3_octet(), 1)]),
         Err(GenericTensorError::Structure(_))
     ));
     provider.fail_encode.store(false, Ordering::SeqCst);
@@ -631,7 +630,7 @@ fn checked_generic_trace_provider_failure_stays_typed_and_recovers() {
     // and the same trace succeeds once the provider recovers.
     let runtime = Runtime::new();
     let provider = Arc::new(InjectedGeneric::new());
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su3_octet(), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su3_octet(), 1)]).unwrap();
     let tensor: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 1.0).unwrap();
     provider.arm_symbol(1);
@@ -655,7 +654,7 @@ fn checked_generic_scalar_empty_outer_product_and_single_permute_follow_ordinary
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(InjectedGeneric::new());
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su3_octet(), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su3_octet(), 1)]).unwrap();
     let lhs: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [], |_, _| 2.0).unwrap();
     let rhs: TensorMap<_, f64> =
@@ -739,7 +738,7 @@ fn checked_generic_scalar_empty_outer_product_and_single_permute_follow_ordinary
             .unwrap()
     );
 
-    let empty = GradedSpace::try_new(
+    let empty = GradedSpace::new(
         Arc::clone(&provider),
         std::iter::empty::<(symtn_core::LieIrrep, usize)>(),
     )
@@ -766,7 +765,7 @@ fn checked_generic_cache_modes_dtype_pools_and_lazy_operands_match_direct_author
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(InjectedGeneric::new());
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su3_octet(), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su3_octet(), 1)]).unwrap();
     let a64: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 2.0).unwrap();
     let b64: TensorMap<_, f64> =
@@ -923,7 +922,7 @@ fn checked_warm_replay_matches_eager_chain_and_multiplicity_free_su2() {
 
     let checked = Arc::new(symtn_core::testing::su_lie_rule(2));
     let checked_space = |dim| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&checked),
             [(checked.category().irrep(&[1]).unwrap(), dim)],
         )
@@ -971,7 +970,7 @@ fn checked_warm_replay_matches_eager_chain_and_multiplicity_free_su2() {
     assert_same(&warm, &expected);
 
     let mf = Arc::new(su2_rule());
-    let mf_space = |dim| GradedSpace::try_new(Arc::clone(&mf), [(su2_irrep(1), dim)]).unwrap();
+    let mf_space = |dim| GradedSpace::new(Arc::clone(&mf), [(su2_irrep(1), dim)]).unwrap();
     let mf_tensors: Vec<TensorMap<Su2Rule, f64>> = degeneracies
         .iter()
         .enumerate()
@@ -1107,7 +1106,7 @@ fn parked_checked_workspace_releases_provider_and_reattaches_only_to_its_runtime
 
     let runtime = Runtime::new();
     let chain = |engine: &mut dyn Engine, provider: &Arc<LieGroupFusionRule>, seed: u64| {
-        let leg = GradedSpace::try_new(
+        let leg = GradedSpace::new(
             Arc::clone(provider),
             [(provider.category().irrep(&[1]).unwrap(), 3)],
         )

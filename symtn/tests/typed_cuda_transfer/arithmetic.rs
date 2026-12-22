@@ -9,7 +9,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     let cuda = &mut crate::common::cuda_engine();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
     )
@@ -20,7 +20,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         })
         .unwrap();
     let rhs_provider = Arc::new(U1FusionRule);
-    let rhs_leg = GradedSpace::try_new(
+    let rhs_leg = GradedSpace::new(
         Arc::clone(&rhs_provider),
         [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
     )
@@ -343,7 +343,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     }
 
     let su2_provider = Arc::new(su2_rule());
-    let su2_leg = GradedSpace::try_new(
+    let su2_leg = GradedSpace::new(
         Arc::clone(&su2_provider),
         [(su2_irrep(0), 1), (su2_irrep(1), 1)],
     )
@@ -364,12 +364,12 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     );
 
     let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());
-    let charge0 = GradedSpace::try_new(
+    let charge0 = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(0, zn3.category().modulus()).unwrap(), 1)],
     )
     .unwrap();
-    let charge1 = GradedSpace::try_new(
+    let charge1 = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(1, zn3.category().modulus()).unwrap(), 1)],
     )
@@ -411,7 +411,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
 
     let other_runtime = Runtime::new();
     let other_leg =
-        GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
     let foreign = TensorMap::from_subblock_fn(
         engine,
         &other_runtime,

@@ -79,7 +79,7 @@ macro_rules! factor_conformance {
         let rt = host_runtime();
         let provider = Arc::new($rule);
         let pairs = $pairs;
-        let endo_space = GradedSpace::try_new(Arc::clone(&provider), pairs.clone()).unwrap();
+        let endo_space = GradedSpace::new(Arc::clone(&provider), pairs.clone()).unwrap();
         let tall_pairs: Vec<_> = pairs
             .iter()
             .map(|(sector, degeneracy)| (sector.clone(), degeneracy + 1))
@@ -88,8 +88,8 @@ macro_rules! factor_conformance {
             .iter()
             .map(|(sector, degeneracy)| (sector.clone(), *degeneracy))
             .collect();
-        let tall_space = GradedSpace::try_new(Arc::clone(&provider), tall_pairs).unwrap();
-        let wide_space = GradedSpace::try_new(Arc::clone(&provider), wide_pairs).unwrap();
+        let tall_space = GradedSpace::new(Arc::clone(&provider), tall_pairs).unwrap();
+        let wide_space = GradedSpace::new(Arc::clone(&provider), wide_pairs).unwrap();
         let tall: TensorMap<_, f64> =
             TensorMap::from_subblock_fn($engine, &rt, [&tall_space], [&wide_space], |_, index| {
                 if index[0] == index[1] {
@@ -342,7 +342,7 @@ macro_rules! factor_conformance {
             })
             .unwrap();
         assert!(diagonal.map_diagonal($engine, f64::sqrt).is_invalid_argument("compact diagonal tensor"));
-        let diagonal_diagview = diagonal.diagview($engine).unwrap();
+        let diagonal_diagview = diagonal.diagview($engine).unwrap().into_iter().map(|s| (s.sector, s.values));
         let compact =
             TensorMap::diagonal($engine, &rt, &endo_space, diagonal_diagview).unwrap();
         let root = compact.map_diagonal($engine, f64::sqrt).unwrap();

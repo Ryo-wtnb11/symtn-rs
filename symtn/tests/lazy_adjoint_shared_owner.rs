@@ -10,7 +10,7 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::Runtime;
 use symtn::typed::{BlockFusionTrees, GradedSpace, TensorMap};
 
@@ -48,11 +48,11 @@ fn u1_leg(
     sectors: &[(i32, usize)],
     dual: bool,
 ) -> GradedSpace<U1FusionRule> {
-    let space = GradedSpace::try_new(
+    let space = GradedSpace::new(
         Arc::clone(provider),
         sectors
             .iter()
-            .map(|&(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+            .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap();
     if dual {
@@ -85,12 +85,12 @@ fn u1_rank4(runtime: &Runtime) -> TensorMap<U1FusionRule, Complex64> {
 fn su2_rank4(runtime: &Runtime) -> TensorMap<Su2Rule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(su2_rule());
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su2_irrep(0), 2), (su2_irrep(1), 1), (su2_irrep(2), 3)],
     )
     .unwrap();
-    let other = GradedSpace::try_new(provider, [(su2_irrep(1), 2), (su2_irrep(3), 1)]).unwrap();
+    let other = GradedSpace::new(provider, [(su2_irrep(1), 2), (su2_irrep(3), 1)]).unwrap();
     let tensor =
         TensorMap::from_subblock_fn(engine, runtime, [&leg, &other], [&leg, &leg], complex_value)
             .unwrap();
@@ -294,12 +294,12 @@ fn su2_tr_matches_the_literal_weighted_diagonal_sum_and_conjugates_lazily() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(su2_rule());
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su2_irrep(0), 2), (su2_irrep(1), 1), (su2_irrep(2), 3)],
     )
     .unwrap();
-    let other = GradedSpace::try_new(provider, [(su2_irrep(1), 2)]).unwrap();
+    let other = GradedSpace::new(provider, [(su2_irrep(1), 2)]).unwrap();
     let complex = TensorMap::from_subblock_fn(
         engine,
         &runtime,

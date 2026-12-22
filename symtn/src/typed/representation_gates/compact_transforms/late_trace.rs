@@ -121,7 +121,7 @@ where
         inner: LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         twist_calls: AtomicUsize::new(0),
     });
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
@@ -131,14 +131,14 @@ where
         &runtime,
         &leg,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[0, 0]),
-                values: vec![D::from_real(1.0), D::from_real(2.0)],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[1, 0]),
-                values: vec![D::from_real(3.0), D::from_real(4.0), D::from_real(5.0)],
-            },
+            (
+                su_irrep(&[0, 0]),
+                vec![D::from_real(1.0), D::from_real(2.0)],
+            ),
+            (
+                su_irrep(&[1, 0]),
+                vec![D::from_real(3.0), D::from_real(4.0), D::from_real(5.0)],
+            ),
         ],
     )
     .unwrap();

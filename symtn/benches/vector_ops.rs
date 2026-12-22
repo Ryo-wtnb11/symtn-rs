@@ -7,7 +7,6 @@ mod su2;
 use std::{
     hint::black_box,
     ops::{Add, Mul},
-    sync::Arc,
     time::{Duration, Instant},
 };
 use su2::{su2_irrep, su2_rule};
@@ -90,7 +89,7 @@ macro_rules! bench {
             let labels = $labels;
             let weights: &[f64] = &$weights;
             let deg = ((target as f64 / labels.len() as f64).sqrt().round() as usize).max(1);
-            let leg = GradedSpace::try_new(Arc::new($rule), labels.into_iter().map(|s| (s, deg)))?;
+            let leg = GradedSpace::new($rule, labels.into_iter().map(|s| (s, deg)))?;
             let a = TensorMap::<_, $dtype>::rand_with_seed(engine, $runtime, [&leg], [&leg], 1)?;
             let b = TensorMap::<_, $dtype>::rand_with_seed(engine, $runtime, [&leg], [&leg], 2)?;
             let x = a.dense_data()?;

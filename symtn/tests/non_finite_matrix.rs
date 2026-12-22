@@ -25,7 +25,7 @@
 use symtn::typed::HermitianTol;
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::U1Irrep;
+use symtn::sector::charge;
 use symtn::typed::{Error, OperationError, SectorSpectrum, TensorMap, Truncation};
 
 use crate::fixtures::host_runtime;
@@ -72,12 +72,12 @@ macro_rules! storages {
             &leg,
             leg.sectors().unwrap().into_iter().map(|sector| {
                 let is_last = sector == last;
-                SectorSpectrum {
-                    values: (0..leg.degeneracy(&sector).unwrap())
+                (
+                    sector.clone(),
+                    (0..leg.degeneracy(sector).unwrap())
                         .map(|i| value(is_last, i, i))
                         .collect(),
-                    sector,
-                }
+                )
             }),
         )
         .unwrap();
@@ -328,16 +328,7 @@ fn compact_pinv_of_a_finite_diagonal_inverts_above_the_cutoff() {
         engine,
         &host_runtime(),
         &u1_leg_2_2(),
-        [
-            SectorSpectrum {
-                sector: U1Irrep::new(0).unwrap(),
-                values: vec![4.0, 1.0],
-            },
-            SectorSpectrum {
-                sector: U1Irrep::new(1).unwrap(),
-                values: vec![2.0, 0.5],
-            },
-        ],
+        [(charge(0), vec![4.0, 1.0]), (charge(1), vec![2.0, 0.5])],
     )
     .unwrap();
     let diagonal_pinv = &diagonal.pinv(engine, &[0], &[1], 0.2).unwrap();

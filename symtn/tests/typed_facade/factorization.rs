@@ -24,7 +24,7 @@ fn a_spectrum_decode_failure_comes_back_as_the_codec_error() {
     let runtime = runtime();
     let provider = Arc::new(external_z3_with(Quirk::NarrowDecode));
     let leg =
-        GradedSpace::try_new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 2)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 2)]).unwrap();
     // Two charge-1 codomain legs couple to charge 2, the id this codec refuses.
     // `zeros` never decodes, so the tensor builds and the failure lands in the
     // spectrum decode.
@@ -255,8 +255,8 @@ fn isometry_and_posdef_see_their_positive_cases() {
     // A real diagonal endomorphism with one entry at exactly zero is the case
     // that separates `>` from `>=` — `eigh` on it returns that zero exactly, so
     // the comparison is not floating-point weather.
-    let semidefinite_leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let semidefinite_leg = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),

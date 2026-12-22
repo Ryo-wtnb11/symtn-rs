@@ -158,8 +158,8 @@ fn trace_pairs_preserves_partial_trace_geometry() {
     // `[v, v] <- [v, v]`, tracing (0, 3): two survivors, axes 1 and 2, one on
     // each side — so their relative order in `output_axes` is observable, and
     // reversing it changes the bytes.
-    let leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let leg = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),

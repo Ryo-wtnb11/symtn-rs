@@ -13,7 +13,6 @@
 //! A category's labels pass through the adapter into spaces and tensors:
 //!
 //! ```
-//! use std::sync::Arc;
 //! use symtn::sector::{
 //!     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
 //!     TableCategory,
@@ -29,7 +28,7 @@
 //! )?;
 //! // Ids enumerate the table's objects: 0 is the unit, 1 is τ.
 //! let tau = rule.decode_sector(SectorId::new(1))?;
-//! let v = GradedSpace::try_new(Arc::new(rule), [(tau, 2)])?;
+//! let v = GradedSpace::new(rule, [(tau, 2)])?;
 //! let runtime = Runtime::new();
 //! let tensor: TensorMap<_, Complex64> = TensorMap::zeros(engine, &runtime, [&v], [&v])?;
 //! assert_eq!(tensor.subblock_count(), 1);
@@ -37,6 +36,8 @@
 //! # }
 //! ```
 
+/// Values the space and tensor entries accept as sector labels.
+pub use symtn_core::{charge, Charge, IntoSector};
 pub use symtn_core::{
     BraidingStyleKind, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
     SectorOrderKey, SectorVec,

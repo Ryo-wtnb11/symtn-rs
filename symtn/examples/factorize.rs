@@ -4,8 +4,8 @@
 //!
 //! Run with `cargo run -p symtn --example factorize`.
 
-use std::sync::Arc;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::charge;
+use symtn::sector::U1FusionRule;
 use symtn::typed::{Complex64, CpuEngine, Eig, Eigh, Error, GradedSpace, HermitianTol};
 use symtn::typed::{LeftPolar, Lq, Qr, Runtime, Svd, TensorMap};
 
@@ -18,8 +18,7 @@ fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let rt = Runtime::new();
-    let q = |c| U1Irrep::new(c).unwrap();
-    let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(q(0), 2), (q(1), 1)])?;
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
     let a = T::rand_with_seed(engine, &rt, [&v, &v], [&v], 5)?;
     let (rows, cols): (&[usize], &[usize]) = (&[0, 1], &[2]);
 

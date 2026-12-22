@@ -12,14 +12,16 @@
 
 use crate::common::ErrorKind as _;
 use crate::single_precision_oracle;
+#[cfg(feature = "cgc-gen")]
+use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Dest;
 
 use std::hint::black_box;
-use std::sync::Arc;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{Engine, GradedSpace, SectorSpectrum, TensorMap};
+use symtn::typed::{Engine, GradedSpace, TensorMap};
 
 use single_precision_oracle::{fermion_su2_leg, runtime, u1_leg, u1_leg_with};
 
@@ -598,14 +600,16 @@ fn compact_diagonal_stays_compact() {
     let _serial = crate::counting_alloc::serial();
     let leg = u1_leg();
     let mut next = 0usize;
-    let spectra = [(-1, 2), (0, 3), (1, 2)].map(|(charge, degeneracy)| SectorSpectrum {
-        sector: U1Irrep::new(charge).unwrap(),
-        values: (0..degeneracy)
-            .map(|_| {
-                next += 1;
-                F32_SPECIALS[next % F32_SPECIALS.len()]
-            })
-            .collect(),
+    let spectra = [(-1, 2), (0, 3), (1, 2)].map(|(charge, degeneracy)| {
+        (
+            U1Irrep::new(charge).unwrap(),
+            (0..degeneracy)
+                .map(|_| {
+                    next += 1;
+                    F32_SPECIALS[next % F32_SPECIALS.len()]
+                })
+                .collect(),
+        )
     });
     let source: TensorMap<U1FusionRule, f32> =
         TensorMap::diagonal(engine, &runtime(), &leg, spectra.clone()).unwrap();
@@ -616,15 +620,8 @@ fn compact_diagonal_stays_compact() {
         .expect("convert::<f64> stays compact");
     assert_eq!(widened.len(), spectra.len());
     for got in &widened {
-        let expected = spectra
-            .iter()
-            .find(|entry| entry.sector == got.sector)
-            .unwrap();
-        let expected: Vec<f64> = expected
-            .values
-            .iter()
-            .map(|&value| f64::from(value))
-            .collect();
+        let expected = spectra.iter().find(|entry| entry.0 == got.sector).unwrap();
+        let expected: Vec<f64> = expected.1.iter().map(|&value| f64::from(value)).collect();
         assert_eq!(f64_bits(&got.values), f64_bits(&expected));
     }
     let source_convert = &source.convert::<Complex32>(engine).unwrap();
@@ -664,17 +661,13 @@ fn narrowing_rounds_like_as_f32_per_element() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let cases = f64_narrowing_cases();
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), cases.len())],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), cases.len())]).unwrap();
     let mut entries = cases.iter().map(|&(value, _)| value);
     let source: TensorMap<U1FusionRule, f64> = TensorMap::from_subblock_fn(
         engine,
         &runtime(),
         [&leg],
-        [&GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 1)]).unwrap()],
+        [&GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap()],
         |_, _| entries.next().unwrap(),
     )
     .unwrap();
@@ -978,7 +971,7 @@ fn checked_generic_su3_conversions_are_exact_and_keep_structure() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(provider, [(su_irrep(&[2i64, 2]), 2)]).unwrap();
+    let leg = GradedSpace::new(provider, [(su_irrep(&[2i64, 2]), 2)]).unwrap();
     let source = filled!(engine, [&leg, &leg], [&leg, &leg]);
     assert!(
         (0..source.subblock_count()).any(|index| source
@@ -1023,20 +1016,20 @@ fn checked_generic_diagonal_adjoint_converts_to_an_owned_compact_diagonal() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         provider,
         [(su_irrep(&[2i64, 1]), 3), (su_irrep(&[0, 0]), 2)],
     )
     .unwrap();
     let spectra = [
-        SectorSpectrum {
-            sector: su_irrep(&[2i64, 1]),
-            values: vec![f32::INFINITY, f32::from_bits(0x7fc0_1234), -0.0],
-        },
-        SectorSpectrum {
-            sector: su_irrep(&[0, 0]),
-            values: vec![f32::NEG_INFINITY, f32::from_bits(1)],
-        },
+        (
+            su_irrep(&[2i64, 1]),
+            vec![f32::INFINITY, f32::from_bits(0x7fc0_1234), -0.0],
+        ),
+        (
+            su_irrep(&[0, 0]),
+            vec![f32::NEG_INFINITY, f32::from_bits(1)],
+        ),
     ];
     let source: TensorMap<_, f32> = TensorMap::diagonal(engine, &runtime(), &leg, spectra).unwrap();
     assert!(source
@@ -1111,14 +1104,8 @@ fn checked_generic_diagonal_adjoint_converts_to_an_owned_compact_diagonal() {
         &runtime(),
         &leg,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[2i64, 1]),
-                values: vec![1.5, -2.0, 0.25],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[0, 0]),
-                values: vec![3.0, -0.5],
-            },
+            (su_irrep(&[2i64, 1]), vec![1.5, -2.0, 0.25]),
+            (su_irrep(&[0, 0]), vec![3.0, -0.5]),
         ],
     )
     .unwrap();

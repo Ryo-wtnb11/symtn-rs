@@ -238,7 +238,7 @@ impl<B: Base, const TILTED: bool> SectorCodec for Embedded<B, TILTED> {
 /// hash of the trees' and index's `Debug` text.
 macro_rules! operands {
     ($engine:ident, $runtime:expr, $rule:expr, $sectors:expr) => {{
-        let v = GradedSpace::try_new(Arc::new($rule), $sectors).unwrap();
+        let v = GradedSpace::new($rule, $sectors).unwrap();
         let t: TensorMap<_, Complex64> =
             TensorMap::from_subblock_fn($engine, $runtime, [&v, &v], [&v, &v], |trees, index| {
                 let key = format!("{trees:?}{index:?}");

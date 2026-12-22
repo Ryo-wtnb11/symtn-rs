@@ -61,10 +61,10 @@ this page records intentional differences.
   symtn's product is a type constructor, and an absorbing one would need a
   second return type. The product stores the same blocks as `X`, so nothing
   structural is lost; tensors over the two rules do not mix.
-- **Trivial spaces.** `ℂ^n` is `GradedSpace::try_new(rule, [(TrivialIrrep,
+- **Trivial spaces.** `ℂ^n` is `GradedSpace::new(rule, [(TrivialIrrep,
   n)])`; there is no `ℂ^n` shortcut and no `CartesianSpace` (`ℝ^n`), and the
   categorical scalar is `f64` (TensorKit: `Int`), as for every built-in
-  Abelian rule. Why: every space is built by `try_new`, and a shortcut would
+  Abelian rule. Why: every space is built by `new`, and a shortcut would
   be a second constructor for one rule; symtn has no self-dual real space
   type for `CartesianSpace` to map to.
 - **Narrow index macro.** `network!` builds a `Network` from index

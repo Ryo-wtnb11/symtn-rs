@@ -3,7 +3,7 @@ use std::sync::{Arc, Barrier};
 use symtn::typed::ContractSpec;
 use symtn::typed::Engine;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 use symtn_network::{
     clear_plan_cache, configure_plan_cache, load_plan_cache, plan_cache_config, plan_cache_stats,
@@ -16,7 +16,7 @@ use network_support::{net, op};
 use crate::numerics;
 
 fn space(provider: Arc<U1FusionRule>, dim: usize) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), dim)]).unwrap()
+    GradedSpace::new(provider, [(charge(0), dim)]).unwrap()
 }
 
 fn pair(

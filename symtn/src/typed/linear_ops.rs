@@ -261,14 +261,13 @@ where
     /// intact.
     ///
     /// ```
-    /// use std::sync::Arc;
     ///
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{Dest, Error, GradedSpace, Runtime, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
-    /// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)])?;
+    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
     /// let mut y = x.zeros_like(engine)?;
     /// x.axpby_into(engine, Dest::scaled(&mut y, 2.0, 0.0))?;
@@ -771,14 +770,13 @@ where
     /// receiver unchanged. The scaling itself cannot fail.
     ///
     /// ```
-    /// use std::sync::Arc;
     ///
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
-    /// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)])?;
+    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let mut t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
     /// let expected = t.scale(engine, 2.0)?;
     /// t.scale_in_place(engine, 2.0)?;

@@ -12,6 +12,7 @@
 //! The device variants run with `--features cuda -- --ignored`.
 
 use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Dest;
 
 #[cfg(feature = "cgc-gen")]
@@ -20,8 +21,7 @@ use num_complex::Complex64;
 use symtn::sector::ZNIrrep;
 use symtn::sector::{U1FusionRule, U1Irrep, ZNFusionRule};
 use symtn::typed::{
-    ContractSpec, Duality, Error, GradedSpace, PayloadRepresentation, Runtime, SectorSpectrum,
-    Side, TensorMap,
+    ContractSpec, Duality, Error, GradedSpace, PayloadRepresentation, Runtime, Side, TensorMap,
 };
 
 /// A fresh tensor on `like`'s legs filled with distinct sentinels,
@@ -104,13 +104,9 @@ fn host_snap<R>(t: &TensorMap<R, f64>) -> (Vec<u64>, usize) {
 }
 
 fn legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
-    let v = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(0).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 1),
-            (U1Irrep::new(-1).unwrap(), 2),
-        ],
+    let v = GradedSpace::new(
+        U1FusionRule,
+        [(charge(0), 2), (charge(1), 1), (charge(-1), 2)],
     )
     .unwrap();
     let w = v.dual().unwrap();
@@ -623,7 +619,7 @@ macro_rules! rule_suite {
         let lift = $lift;
         let z2 = Arc::new(ZNFusionRule::new(2).unwrap());
         let z3 = Arc::new(ZNFusionRule::new(3).unwrap());
-        let a = GradedSpace::try_new(
+        let a = GradedSpace::new(
             Arc::clone(&z2),
             [
                 (ZNIrrep::new(0, z2.category().modulus()).unwrap(), 2),
@@ -631,7 +627,7 @@ macro_rules! rule_suite {
             ],
         )
         .unwrap();
-        let b = GradedSpace::try_new(
+        let b = GradedSpace::new(
             Arc::clone(&z3),
             [
                 (ZNIrrep::new(0, z3.category().modulus()).unwrap(), 2),
@@ -796,18 +792,9 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
             &rt,
             &v,
             [
-                SectorSpectrum {
-                    sector: U1Irrep::new(0).unwrap(),
-                    values: vec![f64::NAN, 2.0],
-                },
-                SectorSpectrum {
-                    sector: U1Irrep::new(1).unwrap(),
-                    values: vec![3.0],
-                },
-                SectorSpectrum {
-                    sector: U1Irrep::new(-1).unwrap(),
-                    values: vec![-0.0, 5.0],
-                },
+                (charge(0), vec![f64::NAN, 2.0]),
+                (charge(1), vec![3.0]),
+                (charge(-1), vec![-0.0, 5.0]),
             ],
         )
         .unwrap()
@@ -1004,8 +991,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
     let su2 = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
     );
-    let v =
-        GradedSpace::try_new(Arc::clone(&su2), [(su_irrep(&[0]), 2), (su_irrep(&[1]), 1)]).unwrap();
+    let v = GradedSpace::new(Arc::clone(&su2), [(su_irrep(&[0]), 2), (su_irrep(&[1]), 1)]).unwrap();
     let w = v.dual().unwrap();
     let t = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &w], [&v], 1).unwrap();
     let permuted = t.permute(engine, &[1], &[2, 0]).unwrap();
@@ -1015,7 +1001,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let su3_leg = |dual: bool| {
-        let leg = GradedSpace::try_new(
+        let leg = GradedSpace::new(
             Arc::clone(&su3),
             [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)],
         )
@@ -1079,14 +1065,8 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         &rt,
         &v,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[0]),
-                values: vec![f64::NAN, 2.0],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[1]),
-                values: vec![3.0],
-            },
+            (su_irrep(&[0]), vec![f64::NAN, 2.0]),
+            (su_irrep(&[1]), vec![3.0]),
         ],
     )
     .unwrap();
@@ -1182,8 +1162,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
     let su2 = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
     );
-    let v =
-        GradedSpace::try_new(Arc::clone(&su2), [(su_irrep(&[0]), 2), (su_irrep(&[1]), 1)]).unwrap();
+    let v = GradedSpace::new(Arc::clone(&su2), [(su_irrep(&[0]), 2), (su_irrep(&[1]), 1)]).unwrap();
     let w = v.dual().unwrap();
     let t = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &w], [&v], 1).unwrap();
     let r = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v], [&w], 2).unwrap();
@@ -1199,8 +1178,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
     let su3 = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let su3_leg =
-        GradedSpace::try_new(su3, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
+    let su3_leg = GradedSpace::new(su3, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
     let foreign_rule = sentinel!(
         &rt,
         TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&su3_leg, &su3_leg], [&su3_leg], 3)
@@ -1342,10 +1320,8 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
     let su2 = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
     );
-    let v =
-        GradedSpace::try_new(Arc::clone(&su2), [(su_irrep(&[0]), 2), (su_irrep(&[1]), 1)]).unwrap();
-    let w =
-        GradedSpace::try_new(Arc::clone(&su2), [(su_irrep(&[0]), 1), (su_irrep(&[2]), 2)]).unwrap();
+    let v = GradedSpace::new(Arc::clone(&su2), [(su_irrep(&[0]), 2), (su_irrep(&[1]), 1)]).unwrap();
+    let w = GradedSpace::new(Arc::clone(&su2), [(su_irrep(&[0]), 1), (su_irrep(&[2]), 2)]).unwrap();
     let t = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &w], [&v], 1).unwrap();
     // The same untraced leg, but the pair joins `v` with `w`.
     let undual = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &w], [&w], 4).unwrap();
@@ -1354,8 +1330,7 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
     let su3 = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let su3_leg =
-        GradedSpace::try_new(su3, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
+    let su3_leg = GradedSpace::new(su3, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
     let foreign_rule = sentinel!(
         &rt,
         TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&su3_leg], [&su3_leg], 3).unwrap()
@@ -1536,13 +1511,12 @@ fn scale_in_place_is_in_place_or_refuses_a_shared_receiver() {
         U1Irrep::new(-1).unwrap(),
     ];
     let spectra = || {
-        sectors
-            .iter()
-            .zip(&values)
-            .map(|(&sector, values)| SectorSpectrum {
+        sectors.iter().zip(&values).map(|(&sector, values)| {
+            (
                 sector,
-                values: values.iter().map(|&x| Complex64::new(x, 0.0)).collect(),
-            })
+                values.iter().map(|&x| Complex64::new(x, 0.0)).collect(),
+            )
+        })
     };
     let mut compact = TensorMap::<_, Complex64>::diagonal(engine, &rt, &v, spectra()).unwrap();
     compact.scale_in_place(engine, factor).unwrap();

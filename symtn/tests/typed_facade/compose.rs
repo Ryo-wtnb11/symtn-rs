@@ -58,8 +58,8 @@ fn fermionic_compose_pair(
 fn fermionic_leg_with(
     degeneracies: &[usize; 2],
 ) -> GradedSpace<symtn::sector::FermionParityFusionRule> {
-    GradedSpace::try_new(
-        Arc::new(symtn::sector::FermionParityFusionRule),
+    GradedSpace::new(
+        symtn::sector::FermionParityFusionRule,
         [
             (symtn::sector::FermionParityIrrep::EVEN, degeneracies[0]),
             (symtn::sector::FermionParityIrrep::ODD, degeneracies[1]),
@@ -228,7 +228,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     // Matching ranks, mismatched legs: the degeneracies differ, so the two do
     // not meet even though the shapes line up.
     let z2 = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
-    let narrow_leg = GradedSpace::try_new(
+    let narrow_leg = GradedSpace::new(
         Arc::clone(&z2),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 1),
@@ -251,7 +251,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
         .contains("leg degeneracy mismatch"));
 
     // Matching ranks and matching degeneracies, opposite dual flags.
-    let wide_leg = GradedSpace::try_new(
+    let wide_leg = GradedSpace::new(
         Arc::clone(&z2),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
@@ -282,7 +282,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
         .ends_with("lhs axis 2 (is_dual = true) and rhs axis 0 (is_dual = true) must have opposite duality flags"));
 
     // Matching ranks and flags, different sector content.
-    let even_only = GradedSpace::try_new(
+    let even_only = GradedSpace::new(
         Arc::clone(&z2),
         [(symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2)],
     )

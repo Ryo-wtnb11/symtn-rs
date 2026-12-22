@@ -7,9 +7,8 @@
 //! keeps it; the intermediate itself is reused by the plan cache's pool or
 //! the caller's workspace.
 
-use std::sync::Arc;
-
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::charge;
+use symtn::sector::U1FusionRule;
 use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
 use symtn_network::{GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork};
 
@@ -22,8 +21,7 @@ fn warm_network_contract_allocates_no_route_scratch() {
     let _serial = counting_alloc::serial();
     let runtime = Runtime::new();
     let engine = &mut CpuEngine::serial();
-    let space =
-        |n| GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), n)]).unwrap();
+    let space = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
     let (x, c, y, z, u, w) = (
         space(7),
         space(11),

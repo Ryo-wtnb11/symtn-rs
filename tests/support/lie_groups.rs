@@ -35,7 +35,7 @@ fn lie_leg(
         .collect();
     LieLeg {
         name,
-        leg: GradedSpace::try_new(rule, sectors).unwrap(),
+        leg: GradedSpace::new(rule, sectors).unwrap(),
         multiplicity,
     }
 }

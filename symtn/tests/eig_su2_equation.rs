@@ -10,7 +10,6 @@
 //! and multiplies them densely here, with no symtn contraction.
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use std::sync::Arc;
 
 use num_complex::Complex64;
 use symtn::typed::{Eig, GradedSpace, TensorMap};
@@ -23,8 +22,8 @@ use fixtures::host_runtime;
 type Map<D> = TensorMap<Su2Rule, D>;
 
 fn leg() -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         [(0, 2), (1, 1), (2, 1)].map(|(twice, degeneracy)| (su2_irrep(twice), degeneracy)),
     )
     .unwrap()

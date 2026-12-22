@@ -10,8 +10,10 @@
 
 use crate::common::bits;
 use crate::su2::{su2_irrep, su2_rule};
+#[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
+use symtn::sector::charge;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
@@ -161,9 +163,9 @@ fn u1_degeneracy_change_rebuilds_without_the_coefficient_cache() {
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
     let leg = |sectors: &[(i32, usize)]| {
-        GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            sectors.iter().map(|&(q, d)| (U1Irrep::new(q).unwrap(), d)),
+        GradedSpace::new(
+            U1FusionRule,
+            sectors.iter().map(|&(q, n)| (charge(q.into()), n)),
         )
         .unwrap()
     };
@@ -183,11 +185,7 @@ fn su2_degeneracy_change_reuses_the_composed_coefficients() {
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
     let leg = |sectors: &[(usize, usize)]| {
-        GradedSpace::try_new(
-            Arc::new(su2_rule()),
-            sectors.iter().map(|&(j, d)| (su2_irrep(j), d)),
-        )
-        .unwrap()
+        GradedSpace::new(su2_rule(), sectors.iter().map(|&(j, d)| (su2_irrep(j), d))).unwrap()
     };
     check_rule!(
         engine,
@@ -206,8 +204,8 @@ fn fermion_u1_degeneracy_change_rebuilds_without_the_coefficient_cache() {
     let _serial = serial();
     let leg = |sectors: &[(i32, usize)]| {
         let rule = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-        GradedSpace::try_new(
-            Arc::new(rule),
+        GradedSpace::new(
+            rule,
             sectors.iter().map(|&(q, d)| {
                 let parity = if q.rem_euclid(2) == 0 {
                     FermionParityIrrep::EVEN
@@ -241,7 +239,7 @@ fn checked_generic_su3_degeneracy_change_reuses_the_composed_coefficients() {
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = |sectors: &[([i64; 2], usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&provider),
             sectors
                 .iter()

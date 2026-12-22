@@ -8,10 +8,10 @@
 //! differs only in its output split misses, which shows the check
 //! discriminates.
 
-use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Engine;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{Complex64, GradedSpace, Runtime, TensorMap};
 use symtn_network::{contract, plan_cache_stats, Network};
 
@@ -203,13 +203,9 @@ macro_rules! forms {
 }
 
 fn u1() -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 3),
-        ],
+    GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 1), (charge(0), 2), (charge(1), 3)],
     )
     .unwrap()
 }

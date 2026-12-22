@@ -10,6 +10,7 @@
 #![allow(dead_code)]
 
 use std::sync::Arc;
+use symtn::sector::charge;
 
 use crate::su2::{su2_irrep, su2_rule};
 
@@ -21,11 +22,11 @@ use symtn::typed::GradedSpace;
 
 /// U(1) leg with `(charge, degeneracy)` sectors.
 pub fn u1_leg(pairs: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
+    GradedSpace::new(
+        U1FusionRule,
         pairs
             .iter()
-            .map(|&(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+            .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap()
 }
@@ -46,11 +47,11 @@ pub fn zigzag_u1_legs() -> [GradedSpace<U1FusionRule>; 4] {
 /// U(1) leg on a caller-owned rule, for targets that compare legs by rule
 /// identity.
 pub fn u1_on(provider: &Arc<U1FusionRule>, pairs: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(provider),
         pairs
             .iter()
-            .map(|&(charge, degeneracy)| (U1Irrep::new(charge).unwrap(), degeneracy)),
+            .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap()
 }
@@ -59,8 +60,8 @@ pub fn u1_on(provider: &Arc<U1FusionRule>, pairs: &[(i32, usize)]) -> GradedSpac
 pub fn su2_leg(
     pairs: &[(usize, usize)],
 ) -> GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         pairs
             .iter()
             .map(|&(twice_spin, degeneracy)| (su2_irrep(twice_spin), degeneracy)),
@@ -74,7 +75,7 @@ pub fn su2_on(
     provider: &Arc<LieGroupFusionRule<MultiplicityFreeAdmissionMode>>,
     pairs: &[(usize, usize)],
 ) -> GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(provider),
         pairs
             .iter()
@@ -85,8 +86,8 @@ pub fn su2_on(
 
 /// Fermion-parity leg with `(is_odd, degeneracy)` sectors.
 pub fn fz2_leg(pairs: &[(bool, usize)]) -> GradedSpace<FermionParityFusionRule> {
-    GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    GradedSpace::new(
+        FermionParityFusionRule,
         pairs.iter().map(|&(odd, degeneracy)| {
             (
                 if odd {
@@ -111,9 +112,8 @@ pub fn fz2_u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
     let rule = Arc::new(Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap());
     let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
     let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
-    let v =
-        GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
-    let w = GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
+    let v = GradedSpace::new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
+    let w = GradedSpace::new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
     (v, w)
 }
 

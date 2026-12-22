@@ -626,13 +626,12 @@ where
     /// leaves the device and the Runtime unchanged.
     ///
     /// ```
-    /// use std::sync::Arc;
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
-    /// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)])?;
+    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
     /// assert_eq!(id.trace_pairs(engine, &[(0, 1)])?.scalar(engine)?, 2.0);
     /// # Ok::<(), symtn::typed::Error>(())

@@ -9,6 +9,7 @@
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::collections::HashSet;
+#[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 
@@ -182,11 +183,7 @@ macro_rules! check_rule {
 type Su2Operation = dyn Fn(&mut dyn Engine, &TensorMap<Su2Rule, f64>) -> TensorMap<Su2Rule, f64>;
 
 fn su2_leg(sectors: &[(usize, usize)]) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
-        sectors.iter().map(|&(j, d)| (su2_irrep(j), d)),
-    )
-    .unwrap()
+    GradedSpace::new(su2_rule(), sectors.iter().map(|&(j, d)| (su2_irrep(j), d))).unwrap()
 }
 
 #[test]
@@ -214,7 +211,7 @@ fn checked_generic_su3_sector_change_rebuilds_only_changed_groups() {
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = |sectors: &[([i64; 2], usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&provider),
             sectors
                 .iter()
@@ -251,7 +248,7 @@ fn equal_lie_groups_share_structure_cache_entries() {
             })
     };
     let leg = |provider: &Arc<LieGroupFusionRule>| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(provider),
             [
                 (provider.category().irrep(&[1, 0]).unwrap(), 2),
@@ -436,11 +433,8 @@ fn shared_runtime_distinguishes_operations_on_the_same_groups() {
     }
 
     // Levels only matter for non-symmetric braiding.
-    let fib = GradedSpace::try_new(
-        Arc::new(table_fibonacci()),
-        [(fib_object(1), 2), (fib_object(2), 2)],
-    )
-    .unwrap();
+    let fib =
+        GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 2)]).unwrap();
     let fib_tensor = |engine: &mut dyn Engine, runtime: &Runtime| {
         let dual = fib.dual().unwrap();
         TensorMap::<_, Complex64>::rand_with_seed(engine, runtime, [&fib, &dual], [&fib, &dual], 5)

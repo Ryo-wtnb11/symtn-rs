@@ -20,7 +20,7 @@
 //! in the destination form with complex α and β ≠ 0.
 
 use crate::su2::{su2_irrep, su2_rule};
-use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Dest;
 use symtn::typed::Engine;
 
@@ -95,8 +95,8 @@ struct Case {
 
 impl Case {
     fn new(rule: TableCategoryRule, sectors: &[(u16, usize)]) -> Self {
-        let v = GradedSpace::try_new(
-            Arc::new(rule.clone()),
+        let v = GradedSpace::new(
+            rule.clone(),
             sectors
                 .iter()
                 .map(|&(label, degeneracy)| (table_object(&rule, label), degeneracy)),
@@ -385,11 +385,7 @@ fn ordinary_contract_still_rejects_anyonic_rules() {
 fn malformed_specs_report_the_contract_errors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let v = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 1).unwrap();
     for spec in [
         spec(&[2], &[0, 1], &[0, 1], &[2, 3]),
@@ -447,19 +443,15 @@ macro_rules! bosonic_planar_is_contract {
 fn bosonic_planar_contract_is_contract() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 2),
-        ],
+    let u1 = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
     )
     .unwrap();
     bosonic_planar_is_contract!(engine, &runtime, &u1);
     // SU(2) with j = ½ legs (Frobenius–Schur indicator −1).
-    let su2 = GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    let su2 = GradedSpace::new(
+        su2_rule(),
         [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
     )
     .unwrap();
@@ -514,8 +506,8 @@ fn parity_entry(
 fn fermionic_planar_contract_is_twist_free_and_matches_tensorkit() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let v = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    let v = GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 2)],
     )
     .unwrap();
@@ -581,8 +573,8 @@ fn fermionic_planar_contract_is_twist_free_and_matches_tensorkit() {
 }
 
 fn fermionic_u1_space() -> GradedSpace<ProductFusionRule<FermionParityFusionRule, U1FusionRule>> {
-    GradedSpace::try_new(
-        Arc::new(ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap()),
+    GradedSpace::new(
+        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -676,8 +668,8 @@ fn fermionic_u1_planar_contract_is_the_explicit_steps() {
 fn fermionic_planar_contract_into_is_alpha_steps_plus_beta() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let v = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
+    let v = GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 2)],
     )
     .unwrap();
@@ -826,7 +818,7 @@ mod checked_fermionic {
         // SU(3) Weyl dimension formula (p+1)(q+1)(p+q+2)/2 and dim(fZ2)=1.
         let mut expected = D::from_real(0.0);
         for (sector, left) in a.blocks().unwrap() {
-            let right = b.block(&sector).unwrap();
+            let right = b.block(sector.clone()).unwrap();
             let mut labels = sector.left().dynkin();
             let (p, q) = (labels.next().unwrap() as f64, labels.next().unwrap() as f64);
             let dim = (p + 1.0) * (q + 1.0) * (p + q + 2.0) / 2.0;

@@ -1236,11 +1236,10 @@ mod checked_generic {
 /// `t.diagview()` at single precision usable as a truncation input at all.
 mod compact_diagonal {
     use super::*;
-    use symtn::typed::SectorSpectrum;
 
     /// Well-separated, exactly `f32`-representable values, descending in
     /// magnitude within each sector.
-    fn spectra<D: single_precision_oracle::Parts>() -> [SectorSpectrum<U1Irrep, D>; 3] {
+    fn spectra<D: single_precision_oracle::Parts>() -> [(U1Irrep, Vec<D>); 3] {
         [
             (
                 U1Irrep::new(-1).unwrap(),
@@ -1252,12 +1251,14 @@ mod compact_diagonal {
             ),
             (U1Irrep::new(1).unwrap(), vec![(3.0f32, 0.0), (0.25, 0.0)]),
         ]
-        .map(|(sector, values)| SectorSpectrum {
-            sector,
-            values: values
-                .into_iter()
-                .map(|(re, im)| D::parts(re, im))
-                .collect(),
+        .map(|(sector, values)| {
+            (
+                sector,
+                values
+                    .into_iter()
+                    .map(|(re, im)| D::parts(re, im))
+                    .collect(),
+            )
         })
     }
 
@@ -1355,7 +1356,6 @@ mod compact_diagonal {
 #[test]
 fn find_truncated_is_dtype_independent_on_an_exactly_representable_spectrum() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    use symtn::typed::SectorSpectrum;
 
     let rt = runtime();
     let leg = u1_leg_with([2, 3, 2]);
@@ -1368,20 +1368,14 @@ fn find_truncated_is_dtype_independent_on_an_exactly_representable_spectrum() {
         engine,
         &rt,
         &leg,
-        values.map(|(sector, v)| SectorSpectrum {
-            sector,
-            values: v.to_vec(),
-        }),
+        values.map(|(sector, v)| (sector, v.to_vec())),
     )
     .unwrap();
     let wide: TensorMap<U1FusionRule, f64> = TensorMap::diagonal(
         engine,
         &rt,
         &leg,
-        values.map(|(sector, v)| SectorSpectrum {
-            sector,
-            values: v.iter().copied().map(f64::from).collect(),
-        }),
+        values.map(|(sector, v)| (sector, v.iter().copied().map(f64::from).collect())),
     )
     .unwrap();
 
@@ -1472,7 +1466,7 @@ fn a_rank_tie_the_single_precision_payload_cannot_resolve_keeps_the_other_sector
         t.sectors()
             .unwrap()
             .iter()
-            .map(|sector| t.degeneracy(sector).unwrap())
+            .map(|sector| t.degeneracy(*sector).unwrap())
             .sum()
     };
     assert_eq!(
@@ -1518,7 +1512,6 @@ fn a_rank_tie_the_single_precision_payload_cannot_resolve_keeps_the_other_sector
 #[test]
 fn double_precision_truncation_decisions_and_errors_match_hand_values() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    use symtn::typed::SectorSpectrum;
 
     let rt = runtime();
     let leg = u1_leg_with([3, 3, 3]);
@@ -1530,10 +1523,7 @@ fn double_precision_truncation_decisions_and_errors_match_hand_values() {
             (U1Irrep::new(0).unwrap(), [0.7f64, 0.2, 0.1]),
             (U1Irrep::new(1).unwrap(), [0.5f64, 0.3, 0.1]),
         ]
-        .map(|(sector, values)| SectorSpectrum {
-            sector,
-            values: values.to_vec(),
-        })
+        .map(|(sector, values)| (sector, values.to_vec()))
     };
     let tensor: TensorMap<U1FusionRule, f64> =
         TensorMap::diagonal(engine, &rt, &leg, spectra()).unwrap();
@@ -1575,7 +1565,7 @@ fn double_precision_truncation_decisions_and_errors_match_hand_values() {
             .sectors()
             .unwrap()
             .iter()
-            .map(|sector| subspace.degeneracy(sector).unwrap())
+            .map(|sector| subspace.degeneracy(*sector).unwrap())
             .sum();
         assert_eq!(
             kept_total, kept,

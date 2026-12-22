@@ -11,7 +11,7 @@ fn sun_checked_generic_compact_qr_preserves_provider_and_reconstructs() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, _| {
             trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
@@ -56,7 +56,7 @@ fn sun_checked_generic_compact_lq_preserves_provider_and_reconstructs() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, _| {
             trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
@@ -101,7 +101,7 @@ fn sun_checked_generic_full_qr_preserves_provider_and_reconstructs() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, _| {
             trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
@@ -142,7 +142,7 @@ fn checked_generic_compact_qr_failure_is_typed_and_nonpublishing() {
     let _cache = cache_exclusive();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(120));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
@@ -168,7 +168,7 @@ fn checked_generic_compact_lq_failure_is_typed_and_nonpublishing() {
     let _cache = cache_exclusive();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(121));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
@@ -193,7 +193,7 @@ fn checked_generic_full_qr_failure_is_typed_and_nonpublishing() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
@@ -214,7 +214,7 @@ fn checked_generic_full_lq_failure_is_typed_and_nonpublishing() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();

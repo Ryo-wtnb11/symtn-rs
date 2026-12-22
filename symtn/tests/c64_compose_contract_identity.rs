@@ -2,15 +2,15 @@
 //! parts.
 
 use crate::su2::{su2_irrep, su2_rule};
-use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::ContractSpec;
 
 use crate::common::one;
+use symtn::sector::U1FusionRule;
 use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
     TypedSectorAdmission,
 };
-use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::FusionAlgebraError;
 use symtn::typed::{Complex64, Runtime};
 use symtn::typed::{GradedSpace, TensorMap};
@@ -116,18 +116,13 @@ where
 #[test]
 fn c64_contract_matches_real_imag_decomposition() {
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 1),
-        ],
+    let u1 = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
     )
     .unwrap();
     assert_complex_contract_identity(&runtime, &u1);
 
-    let su2 =
-        GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
     assert_complex_contract_identity(&runtime, &su2);
 }

@@ -145,7 +145,7 @@ upstream location (the note says why).
 | `typed::Truncation::rank_max_weight` | TensorKit | 0.17.0 | `factorizations/truncation.jl:171-203` | symtn extension with no upstream path: TensorKit has only the greedy `truncrank` (`findtruncated(::SectorVector, ::TruncationByOrder)`), which `Truncation::rank` follows; this policy solves the same weighted budget as a knapsack, exactly for `rtol = 0` and to a `1 - rtol` factor otherwise |
 | `typed::GradedSpace::dual` | TensorKit | 0.17.0 | `spaces/gradedspace.jl:112` | divergence: TK flips the flag and dualizes lazily on read; symtn rewrites the stored sector table eagerly |
 | `typed::GradedSpace::dual` | TensorKit | 0.17.0 | `spaces/vectorspaces.jl:69-73` | the `dual(dual(V)) == V` contract |
-| `typed::GradedSpace::try_new` | TensorKit | 0.17.0 | `spaces/gradedspace.jl:70-85` | `GradedSpace` / `Vect[I]` constructor family |
+| `typed::GradedSpace::new` | TensorKit | 0.17.0 | `spaces/gradedspace.jl:70-85` | `GradedSpace` / `Vect[I]` constructor family |
 | `typed::TensorMap` | TensorKit | 0.17.0 | `tensors/tensor.jl:10-35` | convention: payload scalar `T` independent of the sector type, as TK's `TensorMap{T, S, ...}` parameters separate them |
 | `typed::TensorMap::absorb` | TensorKit | 0.17.0 | `tensors/linalg.jl:531-545` | `absorb` (531), `absorb!` (532-545); rank-check `DimensionError` at 533-534; shared-block `min` region copy at 538-543 |
 | `typed::TensorMap::adjoint` | TensorKit | 0.17.0 | `tensors/adjoint.jl:9-19` | dense storage returns a lazy parent-backed view; compact diagonal storage keeps its direct owned conjugation path |

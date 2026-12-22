@@ -31,10 +31,7 @@ struct Probe {
     materialized: usize,
 }
 
-fn spectrum_of<R, D>(
-    bond: &GradedSpace<R>,
-    value: impl Fn(usize) -> D,
-) -> Vec<SectorSpectrum<R::Sector, D>>
+fn spectrum_of<R, D>(bond: &GradedSpace<R>, value: impl Fn(usize) -> D) -> Vec<(R::Sector, Vec<D>)>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -44,13 +41,13 @@ where
         .unwrap()
         .into_iter()
         .map(|sector| {
-            let values = (0..bond.degeneracy(&sector).unwrap())
+            let values = (0..bond.degeneracy(sector.clone()).unwrap())
                 .map(|_| {
                     next += 1;
                     value(next)
                 })
                 .collect();
-            SectorSpectrum { sector, values }
+            (sector, values)
         })
         .collect()
 }
@@ -246,15 +243,15 @@ fn factorizations_lease_once_on_the_dense_route_in_both_modes() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let u1 = Arc::new(U1FusionRule);
     let u1_leg = |pairs: &[(i32, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&u1),
-            pairs.iter().map(|&(q, d)| (U1Irrep::new(q).unwrap(), d)),
+            pairs.iter().map(|&(q, d)| (charge(q.into()), d)),
         )
         .unwrap()
     };
     let su2 = Arc::new(su2_rule());
     let su2_leg = |pairs: &[(usize, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&su2),
             pairs.iter().map(|&(j, d)| (su2_irrep(j), d)),
         )
@@ -273,7 +270,7 @@ fn factorizations_lease_once_on_the_dense_route_in_both_modes() {
                 LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
             let leg = |pairs: &[(&[i64], usize)]| {
-                GradedSpace::try_new(
+                GradedSpace::new(
                     Arc::clone(&su3),
                     pairs.iter().map(|&(l, d)| (su_irrep(l), d)),
                 )
@@ -295,7 +292,7 @@ fn checked_compact_trace_reads_the_spectrum_without_materializing() {
     let su3 = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&su3),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )

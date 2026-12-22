@@ -8,7 +8,7 @@ fn checked_generic_diagonal_is_compact_canonical_and_provider_owned() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let bond = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2), (Label::Vacuum, 1)])
+    let bond = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2), (Label::Vacuum, 1)])
         .unwrap()
         .dual()
         .unwrap();
@@ -16,16 +16,7 @@ fn checked_generic_diagonal_is_compact_canonical_and_provider_owned() {
         engine,
         &runtime,
         &bond,
-        [
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![2.0, 3.0],
-            },
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![1.0],
-            },
-        ],
+        [(Label::X, vec![2.0, 3.0]), (Label::Vacuum, vec![1.0])],
     )
     .unwrap();
     assert!(std::ptr::eq(real.provider(), provider.as_ref()));
@@ -74,14 +65,11 @@ fn checked_generic_diagonal_is_compact_canonical_and_provider_owned() {
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![Complex64::new(1.0, 1.0)],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![Complex64::new(2.0, -1.0), Complex64::new(3.0, 2.0)],
-            },
+            (Label::Vacuum, vec![Complex64::new(1.0, 1.0)]),
+            (
+                Label::X,
+                vec![Complex64::new(2.0, -1.0), Complex64::new(3.0, 2.0)],
+            ),
         ],
     )
     .unwrap();
@@ -105,22 +93,13 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let bond =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
 
     let compact = TensorMap::<_, f64>::diagonal(
         engine,
         &runtime,
         &bond,
-        [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![1.0],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![2.0, 3.0],
-            },
-        ],
+        [(Label::Vacuum, vec![1.0]), (Label::X, vec![2.0, 3.0])],
     )
     .unwrap();
     provider.fail_decode.store(true, Ordering::Relaxed);
@@ -138,8 +117,8 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
             &runtime,
             &bond,
             [
-                SectorSpectrum { sector: Label::Invalid, values: vec![1.0] },
-                SectorSpectrum { sector: Label::Invalid, values: vec![2.0] },
+                (Label::Invalid, vec![1.0]),
+                (Label::Invalid, vec![2.0]),
             ],
         ),
         Err(GenericTensorError::Facade(symtn::typed::Error::InvalidArgument(message)))
@@ -152,16 +131,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
             engine,
             &runtime,
             &bond,
-            [
-                SectorSpectrum {
-                    sector: Label::X,
-                    values: vec![1.0, 2.0]
-                },
-                SectorSpectrum {
-                    sector: Label::Invalid,
-                    values: vec![3.0]
-                },
-            ],
+            [(Label::X, vec![1.0, 2.0]), (Label::Invalid, vec![3.0]),],
         ),
         Err(GenericTensorError::Structure(
             CheckedGenericStructureError::Provider(ToyError::InvalidSector)
@@ -172,8 +142,8 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
             &runtime,
             &bond,
             [
-                SectorSpectrum { sector: Label::X, values: vec![1.0, 2.0] },
-                SectorSpectrum { sector: Label::AliasX, values: vec![3.0, 4.0] },
+                (Label::X, vec![1.0, 2.0]),
+                (Label::AliasX, vec![3.0, 4.0]),
             ],
         ),
         Err(GenericTensorError::Facade(symtn::typed::Error::InvalidArgument(message)))
@@ -182,54 +152,21 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
 
     provider.invalid_style.store(true, Ordering::Relaxed);
     for (spectra, expected) in [
+        (vec![(Label::Vacuum, vec![1.0])], "missing"),
         (
-            vec![SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![1.0],
-            }],
+            vec![(Label::Vacuum, vec![1.0]), (Label::One, vec![2.0])],
             "missing",
         ),
         (
             vec![
-                SectorSpectrum {
-                    sector: Label::Vacuum,
-                    values: vec![1.0],
-                },
-                SectorSpectrum {
-                    sector: Label::One,
-                    values: vec![2.0],
-                },
-            ],
-            "missing",
-        ),
-        (
-            vec![
-                SectorSpectrum {
-                    sector: Label::Vacuum,
-                    values: vec![1.0],
-                },
-                SectorSpectrum {
-                    sector: Label::X,
-                    values: vec![2.0],
-                },
-                SectorSpectrum {
-                    sector: Label::One,
-                    values: vec![4.0],
-                },
+                (Label::Vacuum, vec![1.0]),
+                (Label::X, vec![2.0]),
+                (Label::One, vec![4.0]),
             ],
             "unknown",
         ),
         (
-            vec![
-                SectorSpectrum {
-                    sector: Label::Vacuum,
-                    values: vec![1.0],
-                },
-                SectorSpectrum {
-                    sector: Label::X,
-                    values: vec![2.0],
-                },
-            ],
+            vec![(Label::Vacuum, vec![1.0]), (Label::X, vec![2.0])],
             "length",
         ),
     ] {
@@ -245,16 +182,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
             engine,
             &runtime,
             &bond,
-            [
-                SectorSpectrum {
-                    sector: Label::Vacuum,
-                    values: vec![1.0]
-                },
-                SectorSpectrum {
-                    sector: Label::X,
-                    values: vec![2.0, 3.0]
-                },
-            ],
+            [(Label::Vacuum, vec![1.0]), (Label::X, vec![2.0, 3.0]),],
         ),
         Err(GenericTensorError::Structure(
             CheckedGenericStructureError::Core(symtn_core::CoreError::UnsupportedFusionStyle {
@@ -286,17 +214,10 @@ fn sun_checked_generic_diagonal_constructs_standalone_compact_blocks() {
                 .unwrap(),
             2
         );
-        let bond = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
-        let diagonal = TensorMap::<_, f64>::diagonal(
-            engine,
-            &runtime,
-            &bond,
-            [SectorSpectrum {
-                sector: adjoint,
-                values: vec![2.0, 3.0],
-            }],
-        )
-        .unwrap();
+        let bond = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
+        let diagonal =
+            TensorMap::<_, f64>::diagonal(engine, &runtime, &bond, [(adjoint, vec![2.0, 3.0])])
+                .unwrap();
         assert!(std::ptr::eq(diagonal.provider(), provider.as_ref()));
         assert!(symtn::expert::diagonal_spectrum(engine, &diagonal)
             .unwrap()
@@ -317,26 +238,26 @@ fn checked_generic_space_algebra_keeps_multiplicity_dimensions_and_failures_type
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new_space_probe(7));
     let rhs_provider = Arc::new(CheckedOnlyToy::new_space_probe(7));
-    let left = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let right = GradedSpace::try_new(Arc::clone(&rhs_provider), [(Label::X, 3)]).unwrap();
+    let left = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let right = GradedSpace::new(Arc::clone(&rhs_provider), [(Label::X, 3)]).unwrap();
 
     let dim = left.dim().unwrap();
     assert!((dim - 5.0).abs() < 1.0e-12);
     assert_ne!(dim, 6.0);
     let fused = left.fuse(&right).unwrap();
-    assert_eq!(fused.degeneracy(&Label::X).unwrap(), 12);
+    assert_eq!(fused.degeneracy(Label::X).unwrap(), 12);
     assert!(std::ptr::eq(fused.provider(), provider.as_ref()));
     assert!(!std::ptr::eq(fused.provider(), rhs_provider.as_ref()));
     let summed = left.oplus(&right).unwrap();
-    assert_eq!(summed.degeneracy(&Label::X).unwrap(), 5);
+    assert_eq!(summed.degeneracy(Label::X).unwrap(), 5);
     assert!(std::ptr::eq(summed.provider(), provider.as_ref()));
     assert!(!std::ptr::eq(summed.provider(), rhs_provider.as_ref()));
     let unit = left.unitspace().unwrap();
     assert!(std::ptr::eq(unit.provider(), provider.as_ref()));
-    assert_eq!(unit.degeneracy(&Label::Vacuum).unwrap(), 1);
+    assert_eq!(unit.degeneracy(Label::Vacuum).unwrap(), 1);
 
     let foreign_provider = Arc::new(CheckedOnlyToy::new_space_probe(8));
-    let foreign = GradedSpace::try_new(Arc::clone(&foreign_provider), [(Label::X, 1)]).unwrap();
+    let foreign = GradedSpace::new(Arc::clone(&foreign_provider), [(Label::X, 1)]).unwrap();
     let before = provider.algebra_queries.load(Ordering::Relaxed)
         + foreign_provider.algebra_queries.load(Ordering::Relaxed);
     assert!(matches!(
@@ -364,8 +285,8 @@ fn checked_generic_space_algebra_keeps_multiplicity_dimensions_and_failures_type
             CheckedGenericStructureError::Provider(ToyError::Algebra)
         ))
     ));
-    assert_eq!(left.degeneracy(&Label::X).unwrap(), 2);
-    assert_eq!(right.degeneracy(&Label::X).unwrap(), 3);
+    assert_eq!(left.degeneracy(Label::X).unwrap(), 2);
+    assert_eq!(right.degeneracy(Label::X).unwrap(), 3);
 }
 
 #[test]
@@ -375,8 +296,8 @@ fn checked_only_provider_uses_ordinary_typed_ownership_and_vertices() {
     let runtime = Runtime::new();
     let first = Arc::new(CheckedOnlyToy::new(0));
     let second = Arc::new(CheckedOnlyToy::new(0));
-    let left = GradedSpace::try_new(Arc::clone(&first), [(Label::X, 2)]).unwrap();
-    let right = GradedSpace::try_new(Arc::clone(&second), [(Label::X, 2)]).unwrap();
+    let left = GradedSpace::new(Arc::clone(&first), [(Label::X, 2)]).unwrap();
+    let right = GradedSpace::new(Arc::clone(&second), [(Label::X, 2)]).unwrap();
 
     let tensor: TensorMap<_, f64> =
         TensorMap::zeros(engine, &runtime, [&left, &right], [&right]).unwrap();
@@ -411,7 +332,7 @@ fn checked_generic_subblocks_decode_transactionally_and_keep_outer_multiplicity(
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let tensor: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg, &leg], |trees, _| {
             100.0 * trees.codomain_vertices()[0].get() as f64
@@ -482,8 +403,8 @@ fn checked_only_provider_roundtrips_through_typed_cuda_without_algebra_dispatch(
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let codomain =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
-    let domain = GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 3)])
+        GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
+    let domain = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 3)])
         .and_then(|space| space.dual())
         .unwrap();
     let source: TensorMap<_, f64> =
@@ -491,7 +412,7 @@ fn checked_only_provider_roundtrips_through_typed_cuda_without_algebra_dispatch(
             indices.iter().sum::<usize>() as f64 + 1.0
         })
         .unwrap();
-    let vertex_leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let vertex_leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let vertex_source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -584,7 +505,7 @@ fn checked_errors_stay_typed_and_callback_waits_for_all_decodes() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let error = GradedSpace::try_new(Arc::clone(&provider), [(Label::Invalid, 1)]).unwrap_err();
+    let error = GradedSpace::new(Arc::clone(&provider), [(Label::Invalid, 1)]).unwrap_err();
     assert!(matches!(
         error,
         GenericTensorError::Structure(CheckedGenericStructureError::Provider(
@@ -592,7 +513,7 @@ fn checked_errors_stay_typed_and_callback_waits_for_all_decodes() {
         ))
     ));
 
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     provider.fail_decode.store(true, Ordering::Relaxed);
     let callbacks = AtomicUsize::new(0);
     let error =
@@ -615,8 +536,8 @@ fn identity_mismatch_precedes_algebra_queries() {
     let runtime = Runtime::new();
     let first = Arc::new(CheckedOnlyToy::new(0));
     let other = Arc::new(CheckedOnlyToy::new(1));
-    let left = GradedSpace::try_new(Arc::clone(&first), [(Label::X, 1)]).unwrap();
-    let right = GradedSpace::try_new(Arc::clone(&other), [(Label::X, 1)]).unwrap();
+    let left = GradedSpace::new(Arc::clone(&first), [(Label::X, 1)]).unwrap();
+    let right = GradedSpace::new(Arc::clone(&other), [(Label::X, 1)]).unwrap();
     let error = TensorMap::<_, f64>::zeros(engine, &runtime, [&left], [&right]).unwrap_err();
     assert!(matches!(
         error,
@@ -634,8 +555,8 @@ fn failed_checked_admission_leaves_the_provider_usable() {
     // provider then builds exactly what a provider that never failed builds.
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(7));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let fresh = GradedSpace::try_new(Arc::new(CheckedOnlyToy::new(7)), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let fresh = GradedSpace::new(CheckedOnlyToy::new(7), [(Label::X, 1)]).unwrap();
 
     provider.fail_algebra.store(true, Ordering::Relaxed);
     assert!(matches!(
@@ -793,8 +714,7 @@ fn su3_isomorphism_is_the_equal_tree_identity_with_multiplicity() {
         symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
             .unwrap(),
     );
-    let leg =
-        GradedSpace::try_new(provider, [(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)]).unwrap();
+    let leg = GradedSpace::new(provider, [(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)]).unwrap();
     check_generic_structural_constructors(&runtime, &leg, |ij| {
         0.5 - (ij[0] * 7 + ij[1] * 2 + ij[2]) as f64 * 0.125
     });
@@ -823,7 +743,7 @@ fn sun_endomorphism_row_and_column_tree_stacking_is_identical() {
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
         );
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(label, 2)]).unwrap();
+        let leg = GradedSpace::new(Arc::clone(&provider), [(label, 2)]).unwrap();
         let source: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg, &leg], |_, _| 0.0)
                 .unwrap();
@@ -893,8 +813,7 @@ fn checked_generic_structural_overflow_is_a_structure_error() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(CheckedOnlyToy::new(0)), [(Label::X, 1usize << 33)]).unwrap();
+    let leg = GradedSpace::new(CheckedOnlyToy::new(0), [(Label::X, 1usize << 33)]).unwrap();
     let overflow = |result: Result<TensorMap<CheckedOnlyToy, f64>, _>| {
         matches!(
             result,

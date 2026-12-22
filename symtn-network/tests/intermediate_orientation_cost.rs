@@ -10,10 +10,10 @@
 //! counter, so the warm completed-transformer lookup count (one resolved
 //! route per step) and the retained workspace bytes stand in for it.
 
-use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Engine;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
 use symtn_network::plan_cache_stats;
 
@@ -43,8 +43,7 @@ fn split_moving_intermediate_retains_one_buffer_and_one_transform() {
     // the default split has one, a split move either way. Distinct prime
     // degeneracies keep the intermediate payload size unique in the run.
     let runtime = Runtime::new();
-    let space =
-        |n| GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), n)]).unwrap();
+    let space = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
     let (x, c, y, z, u, w) = (
         space(11),
         space(13),

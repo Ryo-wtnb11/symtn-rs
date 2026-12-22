@@ -41,8 +41,8 @@ fn watchdog(body: impl FnOnce() + Send + 'static) {
 /// recoupling regions) and its permute.
 fn fixture(runtime: &Runtime) -> TensorMap<Su2Rule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let space = GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    let space = GradedSpace::new(
+        su2_rule(),
         [
             (su2_irrep(0), 2),
             (su2_irrep(1), 3),

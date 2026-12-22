@@ -79,10 +79,8 @@ use symtn::typed::Dest;
 use symtn::typed::Engine;
 
 use crate::tables::*;
-use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
-use symtn::typed::{
-    BlockFusionTrees, Complex64, ContractSpec, GradedSpace, SectorSpectrum, TensorMap,
-};
+use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
+use symtn::typed::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
 
 use crate::fixtures;
 
@@ -421,11 +419,13 @@ macro_rules! bond {
         let (lift, name) = ($lift, $name);
         let spectra = $sectors
             .into_iter()
-            .map(|(sector, k)| SectorSpectrum {
-                values: (0..k)
-                    .map(|i| lift(value(&name(&sector), &[i])))
-                    .collect::<Vec<$d>>(),
-                sector,
+            .map(|(sector, k)| {
+                (
+                    sector.clone(),
+                    (0..k)
+                        .map(|i| lift(value(&name(&sector), &[i])))
+                        .collect::<Vec<$d>>(),
+                )
             })
             .collect::<Vec<_>>();
         TensorMap::<_, $d>::diagonal($engine, $runtime, &$leg, spectra).unwrap()
@@ -519,20 +519,12 @@ macro_rules! source {
 fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
     let rule = Arc::new(U1FusionRule);
     (
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&rule),
-            [
-                (U1Irrep::new(-1).unwrap(), 2),
-                (U1Irrep::new(0).unwrap(), 3),
-                (U1Irrep::new(1).unwrap(), 2),
-            ],
+            [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
         )
         .unwrap(),
-        GradedSpace::try_new(
-            rule,
-            [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-        )
-        .unwrap(),
+        GradedSpace::new(rule, [(charge(0), 2), (charge(1), 1)]).unwrap(),
     )
 }
 
@@ -540,22 +532,14 @@ fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
 const SU2_SECTORS: [(usize, usize); 3] = [(0, 2), (1, 3), (2, 2)];
 
 fn su2_leg() -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
-        SU2_SECTORS.map(|(s, k)| (su2_irrep(s), k)),
-    )
-    .unwrap()
+    GradedSpace::new(su2_rule(), SU2_SECTORS.map(|(s, k)| (su2_irrep(s), k))).unwrap()
 }
 
 #[cfg(feature = "cgc-gen")]
 fn sun2_leg() -> GradedSpace<symtn::sector::LieGroupFusionRule> {
-    GradedSpace::try_new(
-        Arc::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
+    GradedSpace::new(
+        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap())
             .unwrap(),
-        ),
         SU2_SECTORS.map(|(s, k)| (su_irrep(&[s as i64]), k)),
     )
     .unwrap()
@@ -567,12 +551,12 @@ fn fz2_legs() -> (
 ) {
     let rule = Arc::new(FermionParityFusionRule);
     (
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&rule),
             [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
         )
         .unwrap(),
-        GradedSpace::try_new(
+        GradedSpace::new(
             rule,
             [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 2)],
         )
@@ -697,11 +681,8 @@ fn multiplicity_free_complex_symbol_transform_into_is_alpha_eager_plus_beta_dest
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let runtime = host_runtime();
-    let leg = GradedSpace::try_new(
-        Arc::new(table_fibonacci()),
-        [(fib_object(1), 2), (fib_object(2), 3)],
-    )
-    .unwrap();
+    let leg =
+        GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)]).unwrap();
     let key = debug_key::<TableObject>;
     let source: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
         engine,
@@ -907,13 +888,9 @@ fn checked_generic_transform_into_is_alpha_eager_plus_beta_destination_and_match
     }
 
     // SU(3): `8 ⊗ 8 → 8` carries outer multiplicity two.
-    let v = GradedSpace::try_new(
-        Arc::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
+    let v = GradedSpace::new(
+        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
             .unwrap(),
-        ),
         [
             (su_irrep(&[0i64, 0]), 2),
             (su_irrep(&[1, 1]), 2),
@@ -923,13 +900,9 @@ fn checked_generic_transform_into_is_alpha_eager_plus_beta_destination_and_match
     .unwrap();
     both_lanes!(engine, &runtime, v, v, debug_key::<LieIrrep>);
     // A non-self-dual SU(3) bond on a dual leg.
-    let leg = GradedSpace::try_new(
-        Arc::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
+    let leg = GradedSpace::new(
+        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
             .unwrap(),
-        ),
         [(su_irrep(&[1i64, 0]), 2), (su_irrep(&[0, 1]), 1)],
     )
     .unwrap()
@@ -1033,13 +1006,9 @@ fn lazy_adjoint_transform_into_allocates_no_parent_sized_buffer() {
     let _serial = crate::counting_alloc::serial();
     let runtime = host_runtime();
     let rule = Arc::new(U1FusionRule);
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
-        [
-            (U1Irrep::new(-1).unwrap(), 6),
-            (U1Irrep::new(0).unwrap(), 8),
-            (U1Irrep::new(1).unwrap(), 6),
-        ],
+        [(charge(-1), 6), (charge(0), 8), (charge(1), 6)],
     )
     .unwrap();
     lazy_into_allocations!(
@@ -1242,13 +1211,9 @@ fn checked_trace_pairs_into_alpha_beta() {
     }
 
     // SU(3): `8 ⊗ 8 → 8` carries outer multiplicity two.
-    let v = GradedSpace::try_new(
-        Arc::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
+    let v = GradedSpace::new(
+        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
             .unwrap(),
-        ),
         [
             (su_irrep(&[0i64, 0]), 2),
             (su_irrep(&[1, 1]), 2),
@@ -1281,13 +1246,9 @@ fn trace_pairs_into_allocates_no_result_parent_or_dense_compact_buffer() {
     let _serial = crate::counting_alloc::serial();
     let runtime = host_runtime();
     let rule = Arc::new(U1FusionRule);
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
-        [
-            (U1Irrep::new(-1).unwrap(), 6),
-            (U1Irrep::new(0).unwrap(), 8),
-            (U1Irrep::new(1).unwrap(), 6),
-        ],
+        [(charge(-1), 6), (charge(0), 8), (charge(1), 6)],
     )
     .unwrap();
     macro_rules! lazy_trace {
@@ -1315,7 +1276,7 @@ fn trace_pairs_into_allocates_no_result_parent_or_dense_compact_buffer() {
 
     // One sector of degeneracy k = 128: the dense image is P = k² entries.
     let k = 128;
-    let leg = GradedSpace::try_new(Arc::clone(&rule), [(U1Irrep::new(0).unwrap(), k)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&rule), [(charge(0), k)]).unwrap();
     let bond = bond!(
         engine,
         &runtime,
@@ -1358,13 +1319,11 @@ fn trace_pairs_into_allocates_no_result_parent_or_dense_compact_buffer() {
         let key = |t: &BlockFusionTrees<LieIrrep>| twice(t, sun_spin);
         lazy_trace!(engine, source!(engine, &runtime, v, v, key));
         // A large untraced leg, so the result payload dominates the staging.
-        let w = GradedSpace::try_new(
-            Arc::new(
-                symtn::sector::LieGroupFusionRule::generic(
-                    fusion_symbols::lie::GroupId::su(2).unwrap(),
-                )
-                .unwrap(),
-            ),
+        let w = GradedSpace::new(
+            symtn::sector::LieGroupFusionRule::generic(
+                fusion_symbols::lie::GroupId::su(2).unwrap(),
+            )
+            .unwrap(),
             [
                 (su_irrep(&[0i64]), 24),
                 (su_irrep(&[1]), 24),
@@ -1827,13 +1786,9 @@ fn checked_generic_contract_into_is_alpha_eager_plus_beta_destination_and_matche
     }
 
     // SU(3): `8 ⊗ 8 → 8` carries outer multiplicity two.
-    let v = GradedSpace::try_new(
-        Arc::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
+    let v = GradedSpace::new(
+        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
             .unwrap(),
-        ),
         [
             (su_irrep(&[0i64, 0]), 2),
             (su_irrep(&[1, 1]), 2),
@@ -1868,12 +1823,12 @@ macro_rules! compact_contract_allocations {
     ($engine:ident, $runtime:expr, $v:expr, $b:expr, $sector:expr) => {{
         let k = 128;
         let spectrum = |offset: f64| {
-            vec![SectorSpectrum {
-                sector: $sector,
-                values: (0..k)
+            vec![(
+                $sector,
+                (0..k)
                     .map(|i| offset + i as f64 / 7.0)
                     .collect::<Vec<f64>>(),
-            }]
+            )]
         };
         let d1 = TensorMap::<_, f64>::diagonal($engine, $runtime, &$b, spectrum(1.0)).unwrap();
         let d2 = TensorMap::<_, f64>::diagonal($engine, $runtime, &$b, spectrum(-0.5)).unwrap();
@@ -2058,8 +2013,8 @@ fn compact_contract_into_allocates_no_dense_compact_operand_in_both_modes() {
     let _serial = crate::counting_alloc::serial();
     let runtime = host_runtime();
     let rule = Arc::new(U1FusionRule);
-    let v = GradedSpace::try_new(Arc::clone(&rule), [(U1Irrep::new(0).unwrap(), 4)]).unwrap();
-    let b = GradedSpace::try_new(rule, [(U1Irrep::new(0).unwrap(), 128)]).unwrap();
+    let v = GradedSpace::new(Arc::clone(&rule), [(charge(0), 4)]).unwrap();
+    let b = GradedSpace::new(rule, [(charge(0), 128)]).unwrap();
     compact_contract_allocations!(engine, &runtime, v, b, U1Irrep::new(0).unwrap());
     #[cfg(feature = "cgc-gen")]
     {
@@ -2069,8 +2024,8 @@ fn compact_contract_into_allocates_no_dense_compact_operand_in_both_modes() {
             )
             .unwrap(),
         );
-        let v = GradedSpace::try_new(Arc::clone(&rule), [(su_irrep(&[0i64]), 4)]).unwrap();
-        let b = GradedSpace::try_new(rule, [(su_irrep(&[0i64]), 128)]).unwrap();
+        let v = GradedSpace::new(Arc::clone(&rule), [(su_irrep(&[0i64]), 4)]).unwrap();
+        let b = GradedSpace::new(rule, [(su_irrep(&[0i64]), 128)]).unwrap();
         compact_contract_allocations!(engine, &runtime, v, b, su_irrep(&[0i64]));
     }
 }
@@ -2431,7 +2386,7 @@ fn symmetric_complex_symbol_contraction_equals_the_real_symbol_lane() {
     macro_rules! legs {
         ($rule:expr) => {{
             let rule = Arc::new($rule);
-            let v = GradedSpace::try_new(
+            let v = GradedSpace::new(
                 Arc::clone(&rule),
                 [
                     (U1Irrep::new(-1).unwrap(), 2),
@@ -2440,7 +2395,7 @@ fn symmetric_complex_symbol_contraction_equals_the_real_symbol_lane() {
                 ],
             )
             .unwrap();
-            let w = GradedSpace::try_new(
+            let w = GradedSpace::new(
                 rule,
                 [
                     (U1Irrep::new(1).unwrap(), 2),
@@ -2643,12 +2598,12 @@ fn alternating_z3_squared_contraction_carries_the_braiding_phase() {
     let runtime = host_runtime();
     {
         let rule = Arc::new(AlternatingZ3Squared);
-        let v = GradedSpace::try_new(
+        let v = GradedSpace::new(
             Arc::clone(&rule),
             [((0, 0), 2), ((1, 0), 1), ((0, 1), 2), ((1, 2), 1)],
         )
         .unwrap();
-        let w = GradedSpace::try_new(
+        let w = GradedSpace::new(
             Arc::clone(&rule),
             [((0, 0), 1), ((2, 1), 2), ((1, 1), 1), ((0, 2), 2)],
         )
@@ -2656,7 +2611,7 @@ fn alternating_z3_squared_contraction_carries_the_braiding_phase() {
         let all = (0..9u8)
             .map(|id| ((id % 3, id / 3), 1 + usize::from(id % 2)))
             .collect::<Vec<_>>();
-        let x = GradedSpace::try_new(rule, all).unwrap();
+        let x = GradedSpace::new(rule, all).unwrap();
         let a_value = |v: (u8, u8), w: (u8, u8), x: (u8, u8), index: &[usize]| {
             complex_value(&format!("A{v:?}{w:?}{x:?}"), index)
         };
@@ -2746,11 +2701,8 @@ fn anyonic_complex_symbol_contract_into_is_refused_like_eager() {
     // Fibonacci stays outside `contract` (anyonic), and `_into` refuses it
     // with eager's error, before touching the destination.
     let runtime = host_runtime();
-    let leg = GradedSpace::try_new(
-        Arc::new(table_fibonacci()),
-        [(fib_object(1), 2), (fib_object(2), 3)],
-    )
-    .unwrap();
+    let leg =
+        GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)]).unwrap();
     let key = debug_key::<TableObject>;
     let a: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, index| {

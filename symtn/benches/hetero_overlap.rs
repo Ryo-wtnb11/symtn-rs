@@ -34,6 +34,8 @@
 mod bench_protocol;
 #[path = "../../tests/support/su2.rs"]
 mod su2;
+#[cfg(feature = "cuda")]
+use symtn::sector::charge;
 use symtn_core as sector_types;
 
 #[cfg(feature = "cuda")]
@@ -135,8 +137,7 @@ impl Ctx {
         {
             let cuda = CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
             let mut hx = HeteroEngine::new(cpu, [cuda]).unwrap();
-            let leg = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 1)])
-                .unwrap();
+            let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
             let tiny = TensorMap::<U1FusionRule, f64>::rand_with_seed(
                 hx.cpu_mut(),
                 &Runtime::new(),
@@ -397,7 +398,7 @@ macro_rules! case {
             let rule = Arc::new($rule);
             let all: Vec<_> = (0..blocks).map($sector).collect();
             let space = |sectors: &[_]| {
-                GradedSpace::try_new(
+                GradedSpace::new(
                     Arc::clone(&rule),
                     sectors.iter().map(|sector| (Clone::clone(sector), deg)),
                 )

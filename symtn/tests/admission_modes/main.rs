@@ -14,7 +14,7 @@ use symtn::sector::{
     SectorId, SectorVec, TypedSectorAdmission, ZNFusionRule, ZNIrrep,
 };
 use symtn::typed::{
-    Complex64, GenericTensorError, GradedSpace, OperationError, Runtime, SectorSpectrum, TensorMap,
+    Complex64, GenericTensorError, GradedSpace, OperationError, Runtime, TensorMap,
 };
 
 use crate::numerics;

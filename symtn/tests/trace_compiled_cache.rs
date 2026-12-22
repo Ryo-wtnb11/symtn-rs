@@ -10,7 +10,9 @@
 //! and the structure lookups every call makes.
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
+#[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Dest;
 use symtn::typed::Engine;
 
@@ -76,16 +78,16 @@ fn without_compiled_traces<T>(body: impl FnOnce() -> T) -> T {
 
 fn u1_leg(leg: usize, sectors: usize) -> GradedSpace<U1FusionRule> {
     let low = -((sectors as i32 - 1) / 2);
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        (0..sectors).map(|s| (U1Irrep::new(low + s as i32).unwrap(), 2 + (leg + s) % 3)),
+    GradedSpace::new(
+        U1FusionRule,
+        (0..sectors).map(|s| (charge((low + s as i32).into()), 2 + (leg + s) % 3)),
     )
     .unwrap()
 }
 
 fn su2_leg(leg: usize, sectors: usize) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         (0..sectors).map(|s| (su2_irrep(s), 2 + (leg + s) % 3)),
     )
     .unwrap()
@@ -101,8 +103,8 @@ fn fz2u1_leg(leg: usize, sectors: usize) -> GradedSpace<Fz2U1> {
         };
         ProductSector::new(parity, U1Irrep::new(q).unwrap())
     };
-    GradedSpace::try_new(
-        Arc::new(Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap()),
+    GradedSpace::new(
+        Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         (0..sectors).map(|s| (sector(low + s as i32), 2 + (leg + s) % 3)),
     )
     .unwrap()
@@ -121,7 +123,7 @@ fn su3_leg(leg: usize, sectors: usize) -> GradedSpace<symtn::sector::LieGroupFus
         )
     });
     let labels: [[i64; 2]; 6] = [[0, 0], [1, 0], [0, 1], [1, 1], [2, 0], [0, 2]];
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(rule),
         (0..sectors).map(|s| (su_irrep(&labels[s]), 1 + (leg + s) % 2)),
     )

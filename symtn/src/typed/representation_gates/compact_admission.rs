@@ -149,7 +149,7 @@ fn spectra<R, D: Copy>(
     bond: &GradedSpace<R>,
     two: [D; 2],
     three: [D; 3],
-) -> Vec<SectorSpectrum<R::Sector, D>>
+) -> Vec<(R::Sector, Vec<D>)>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -160,7 +160,7 @@ where
     sectors
         .into_iter()
         .map(|sector| {
-            let Ok(degeneracy) = bond.degeneracy(&sector) else {
+            let Ok(degeneracy) = bond.degeneracy(sector.clone()) else {
                 panic!("bond degeneracy");
             };
             let values = if degeneracy == 2 {
@@ -168,7 +168,7 @@ where
             } else {
                 three.to_vec()
             };
-            SectorSpectrum { sector, values }
+            (sector, values)
         })
         .collect()
 }
@@ -185,11 +185,7 @@ where
     let mut all: Vec<(&str, Rows)> = Vec::new();
 
     let u1 = Arc::new(U1FusionRule);
-    let bond = GradedSpace::try_new(
-        Arc::clone(&u1),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap();
+    let bond = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
     for (name, bond) in [("u1", bond.clone()), ("u1 dual", bond.dual().unwrap())] {
         let t: TensorMap<_, D> =
             TensorMap::diagonal(engine, &runtime, &bond, spectra(&bond, two, three)).unwrap();
@@ -198,7 +194,7 @@ where
 
     let su2 = Arc::new(su2_rule());
     let (zero, half) = (su2_irrep(0), su2_irrep(1));
-    let bond = GradedSpace::try_new(Arc::clone(&su2), [(zero, 2), (half.clone(), 3)]).unwrap();
+    let bond = GradedSpace::new(Arc::clone(&su2), [(zero, 2), (half.clone(), 3)]).unwrap();
     let t: TensorMap<_, D> =
         TensorMap::diagonal(engine, &runtime, &bond, spectra(&bond, two, three)).unwrap();
     all.push(("su2", matrix!(engine, t, rcond)));
@@ -206,7 +202,7 @@ where
     let su3 = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let bond = GradedSpace::try_new(
+    let bond = GradedSpace::new(
         Arc::clone(&su3),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )

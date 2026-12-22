@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Instant;
 use symtn::sector::{
-    ProductSector, FermionParityFusionRule, U1FusionRule, U1Irrep,
+    ProductSector, FermionParityFusionRule, U1FusionRule, charge, U1Irrep,
     FermionParityIrrep,
 };
 use symtn::typed::{GradedSpace, LinalgBackend, Runtime, SectorSpectrum, TensorMap};
@@ -75,17 +75,14 @@ fn main() {
         .build()
         .unwrap();
     if std::env::args().any(|arg| arg == "--probe") {
-        let leg = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(1).unwrap(), 3)])
+        let leg = GradedSpace::new(U1FusionRule, [(charge(1), 3)])
             .unwrap()
             .try_dual()
             .unwrap();
         let input: TensorMap<_, f64> = TensorMap::diagonal(
             &runtime,
             &leg,
-            [SectorSpectrum {
-                sector: U1Irrep::new(-1).unwrap(),
-                values: vec![-2.0, 0.0, 3.0],
-            }],
+            [(charge(-1), vec![-2.0, 0.0, 3.0])],
         )
         .unwrap();
         let left = input.left_polar(&[0], &[1]).unwrap();
@@ -108,14 +105,11 @@ fn main() {
             for (sectors, k, dual) in [(1, 8, false), (4, 64, true)] {
                 for storage in ["diagonal", "dense"] {
                     let setup = Instant::now();
-                    let mut leg = GradedSpace::try_new(Arc::new($rule),
+                    let mut leg = GradedSpace::new($rule,
                         (0..sectors).map(|c| (($sector)(c, false), k))).unwrap();
                     if dual { leg = leg.try_dual().unwrap(); }
                     let mut input: TensorMap<_, $dtype> = TensorMap::diagonal(&runtime, &leg,
-                        (0..sectors).map(|c| SectorSpectrum {
-                            sector: ($sector)(c, dual),
-                            values: (0..k).map($value).collect(),
-                        })).unwrap();
+                        (0..sectors).map(|c| (($sector)(c, dual), (0..k).map($value).collect()))).unwrap();
                     if storage == "dense" { input = input.materialize().unwrap(); }
                     let setup_ns = setup.elapsed().as_nanos();
                     for op in ["left_polar", "right_polar"] {

@@ -9,15 +9,15 @@ fn checked_generic_compact_reductions_read_only_the_spectrum() {
     // partners; the dense partner's off-diagonal entries are not read.
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let compact = TensorMap::<_, Complex64>::diagonal(
         engine,
         &runtime,
         &leg,
-        [SectorSpectrum {
-            sector: Label::X,
-            values: vec![Complex64::new(2.0, 1.0), Complex64::new(-1.0, 0.5)],
-        }],
+        [(
+            Label::X,
+            vec![Complex64::new(2.0, 1.0), Complex64::new(-1.0, 0.5)],
+        )],
     )
     .unwrap();
     let dense: TensorMap<_, Complex64> =
@@ -121,7 +121,7 @@ fn checked_generic_reductions_do_not_requery_the_admitted_fusion_style() {
     // afterwards is neither asked again nor able to drop the `dim` weights.
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
             (indices.iter().sum::<usize>() + 1) as f64
@@ -145,7 +145,7 @@ fn checked_generic_reduction_dimension_failure_is_typed_and_nonpublishing() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
@@ -170,7 +170,7 @@ fn sun_checked_generic_adjoint_and_reductions_preserve_provider_and_errors() {
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
         );
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
+        let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
         let source: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, _| {
                 trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
@@ -218,8 +218,7 @@ fn checked_tr_matches_the_literal_weighted_sum_and_keeps_error_precedence() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
     // 2+2 endomorphism: diagonal blocks exist per (coupled, vertices) pair and
     // off-diagonal multiplicity blocks must not contribute.
     let complex = TensorMap::from_subblock_fn(
@@ -323,8 +322,7 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
     // 2+2 with outer multiplicity: every coupled sector owns several blocks
     // (B > G), so a per-block weight lookup would be observable as extra
     // provider queries below.
@@ -484,7 +482,7 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
     // Error precedence: a space mismatch comes before any weight query even
     // while `dim` is failing; then the provider failure surfaces for compact,
     // owned and lazy inputs on both reductions.
-    let wide = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 3)]).unwrap();
+    let wide = GradedSpace::new(Arc::clone(&provider), [(Label::X, 3)]).unwrap();
     let mismatched = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -498,14 +496,11 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
         &runtime,
         &leg,
         [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![Complex64::new(3.0, 0.0)],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![Complex64::new(1.0, 0.0), Complex64::new(2.0, 0.0)],
-            },
+            (Label::Vacuum, vec![Complex64::new(3.0, 0.0)]),
+            (
+                Label::X,
+                vec![Complex64::new(1.0, 0.0), Complex64::new(2.0, 0.0)],
+            ),
         ],
     )
     .unwrap();

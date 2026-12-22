@@ -18,7 +18,6 @@
 
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
 use symtn::typed::Dest;
 use symtn::typed::Engine;
 
@@ -128,8 +127,8 @@ struct Fixture {
 fn fixture() -> Fixture {
     // AnyonWiki Ising: 1 = unit, 2 = psi, 3 = sigma; nontrivial degeneracy on
     // sigma so every block is a genuine matrix.
-    let leg = GradedSpace::try_new(
-        Arc::new(table_ising()),
+    let leg = GradedSpace::new(
+        table_ising(),
         [
             (ising_object(1), 1),
             (ising_object(2), 1),

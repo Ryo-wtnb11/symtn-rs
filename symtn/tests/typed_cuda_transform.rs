@@ -248,7 +248,7 @@ fn device_permute_braid_and_planar_match_the_host_for_u1_and_su2() {
         .unwrap(),
     );
     let label = |dj: i64| lie.category().irrep(&[dj]).unwrap();
-    let lie_leg = GradedSpace::try_new(
+    let lie_leg = GradedSpace::new(
         Arc::clone(&lie),
         [(label(0), 2), (label(1), 2), (label(2), 1)],
     )
@@ -379,7 +379,7 @@ fn device_product_providers_match_the_host_for_signs_and_recoupling() {
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&rule),
         [
             (
@@ -430,7 +430,7 @@ fn device_product_providers_match_the_host_for_signs_and_recoupling() {
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&rule),
         [
             (
@@ -1030,7 +1030,7 @@ fn device_into_matches_the_host_for_recoupling_and_fermionic_providers() {
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&rule),
         [
             (
@@ -1102,7 +1102,7 @@ fn device_into_matches_the_host_for_recoupling_and_fermionic_providers() {
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&rule),
         [
             (

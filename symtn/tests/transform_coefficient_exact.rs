@@ -257,13 +257,13 @@ fn u1_times_su2_transforms_scale_componentwise() {
     let label = |charge: i32, twice_spin: usize| {
         ProductSector::new(U1Irrep::new(charge).unwrap(), su2_irrep(twice_spin))
     };
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(label(0, 0), 2), (label(1, 1), 3), (label(-1, 1), 2)],
     )
     .unwrap();
     let dual = leg.dual().unwrap();
-    let other = GradedSpace::try_new(
+    let other = GradedSpace::new(
         Arc::clone(&provider),
         [(label(0, 0), 1), (label(1, 1), 2), (label(0, 2), 2)],
     )
@@ -301,7 +301,7 @@ fn fermionic_transforms_scale_componentwise() {
             U1Irrep::new(charge).unwrap(),
         )
     };
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [
             (label(false, 0), 3),
@@ -311,7 +311,7 @@ fn fermionic_transforms_scale_componentwise() {
     )
     .unwrap();
     let dual = leg.dual().unwrap();
-    let other = GradedSpace::try_new(
+    let other = GradedSpace::new(
         Arc::clone(&provider),
         [
             (label(false, 0), 2),
@@ -402,7 +402,7 @@ fn traces_scale_componentwise() {
             U1Irrep::new(charge).unwrap(),
         )
     };
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [
             (label(false, 0), 3),

@@ -207,10 +207,7 @@ macro_rules! ledger {
      $labels:expr, $one:expr) => {{
         for case in CASES {
             let sectors: Vec<_> = ($labels)(case.sectors);
-            let leg = GradedSpace::try_new(
-                std::sync::Arc::new($provider),
-                sectors.iter().map(|s| (s.clone(), case.deg)),
-            )?;
+            let leg = GradedSpace::new($provider, sectors.iter().map(|s| (s.clone(), case.deg)))?;
             let codomain = vec![&leg; case.nc];
             let domain = vec![&leg; case.nd];
             let a = TensorMap::<_, $dtype>::rand_with_seed(
@@ -252,7 +249,7 @@ macro_rules! ledger {
             let cols: Vec<usize> = (case.nc..case.nc + case.nd).collect();
             let square_rows: Vec<usize> = (0..case.nd).collect();
             let square_cols: Vec<usize> = (case.nd..2 * case.nd).collect();
-            let selection = LegSelection::try_new(
+            let selection = LegSelection::new(
                 &leg,
                 sectors.iter().map(|s| (s.clone(), 0..case.deg.div_ceil(2))),
             )?;

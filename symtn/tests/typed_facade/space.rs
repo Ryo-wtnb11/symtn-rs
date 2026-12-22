@@ -1,5 +1,6 @@
 use super::*;
 use crate::su2::{su2_irrep, su2_rule};
+use symtn::sector::charge;
 
 const VACUUM: u16 = 1;
 const TAU: u16 = 2;
@@ -22,7 +23,7 @@ fn labels(sectors: &[TableObject]) -> Vec<u16> {
 fn space_debug_shows_labels() {
     let rule = Arc::new(symtn::sector::U1FusionRule);
     let charge = |q| symtn::sector::U1Irrep::new(q).unwrap();
-    let space = GradedSpace::try_new(rule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
+    let space = GradedSpace::new(rule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
 
     assert_eq!(
         format!("{space:?}"),
@@ -37,11 +38,8 @@ fn fibonacci_codec_reaches_public_graded_space_construction() {
     // What: the table provider's public labels cross the ordinary typed
     // codec boundary and return in engine-sector order. Tensor execution has a
     // separate complex-coefficient admission boundary and is not claimed here.
-    let space = GradedSpace::try_new(
-        Arc::new(table_fibonacci()),
-        [(tau_object(), 3), (vacuum_object(), 2)],
-    )
-    .unwrap();
+    let space =
+        GradedSpace::new(table_fibonacci(), [(tau_object(), 3), (vacuum_object(), 2)]).unwrap();
 
     assert_eq!(
         space.sectors().unwrap(),
@@ -56,11 +54,8 @@ fn fibonacci_complex_tensor_reaches_all_checked_constructors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let runtime = runtime();
-    let space = GradedSpace::try_new(
-        Arc::new(table_fibonacci()),
-        [(vacuum_object(), 1), (tau_object(), 1)],
-    )
-    .unwrap();
+    let space =
+        GradedSpace::new(table_fibonacci(), [(vacuum_object(), 1), (tau_object(), 1)]).unwrap();
 
     let zeros: TensorMap<_, Complex64> =
         TensorMap::zeros(engine, &runtime, [&space], [&space]).unwrap();
@@ -110,7 +105,7 @@ fn fibonacci_complex_tensor_reaches_all_checked_constructors() {
 
 fn fibonacci_tau_braid_fixture(runtime: &Runtime) -> TensorMap<TableCategoryRule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let tau = GradedSpace::try_new(Arc::new(table_fibonacci()), [(tau_object(), 1)]).unwrap();
+    let tau = GradedSpace::new(table_fibonacci(), [(tau_object(), 1)]).unwrap();
     TensorMap::from_subblock_fn(engine, runtime, [&tau, &tau, &tau], [&tau], |trees, _| {
         match labels(trees.codomain_innerlines()).as_slice() {
             [VACUUM] => Complex64::new(1.0, 0.0),
@@ -324,7 +319,7 @@ fn fibonacci_otimes_matches_the_nontrivial_tensorkit_fixture() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let runtime = runtime();
-    let tau = GradedSpace::try_new(Arc::new(table_fibonacci()), [(tau_object(), 1)]).unwrap();
+    let tau = GradedSpace::new(table_fibonacci(), [(tau_object(), 1)]).unwrap();
     let dual_tau = tau.dual().unwrap();
     let alpha = Complex64::new(2.0, 3.0);
     let beta = Complex64::new(-1.0, 2.0);
@@ -425,17 +420,17 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
     let _guard = cache_lock();
     let runtime = runtime();
     let provider = Arc::new(table_fibonacci());
-    let rows = GradedSpace::try_new(
+    let rows = GradedSpace::new(
         Arc::clone(&provider),
         [(vacuum_object(), 1), (tau_object(), 2)],
     )
     .unwrap();
-    let shared = GradedSpace::try_new(
+    let shared = GradedSpace::new(
         Arc::clone(&provider),
         [(vacuum_object(), 2), (tau_object(), 3)],
     )
     .unwrap();
-    let columns = GradedSpace::try_new(
+    let columns = GradedSpace::new(
         Arc::clone(&provider),
         [(vacuum_object(), 2), (tau_object(), 1)],
     )
@@ -580,7 +575,7 @@ fn graded_space_drops_zero_degeneracy_sectors() {
     // What: the leg invariant (a zero-degeneracy sector is absent) reaches the
     // typed surface unchanged.
     let provider = Arc::new(external_z3());
-    let space = GradedSpace::try_new(provider, [(Z3Charge(0), 2), (Z3Charge(1), 0)]).unwrap();
+    let space = GradedSpace::new(provider, [(Z3Charge(0), 2), (Z3Charge(1), 0)]).unwrap();
 
     assert_eq!(space.sectors().unwrap(), vec![Z3Charge(0)]);
     assert_eq!(space.degeneracies(), &[2]);
@@ -597,8 +592,8 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
         space.dim().ok().unwrap()
     }
 
-    let ordinary = GradedSpace::<symtn::sector::U1FusionRule>::try_new(
-        Arc::new(symtn::sector::U1FusionRule),
+    let ordinary = GradedSpace::<symtn::sector::U1FusionRule>::new(
+        symtn::sector::U1FusionRule,
         [(symtn::sector::U1Irrep::new(0).unwrap(), 1)],
     )
     .unwrap();
@@ -608,7 +603,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     );
 
     let provider = Arc::new(symtn::sector::U1FusionRule);
-    let shared = GradedSpace::try_new(
+    let shared = GradedSpace::new(
         Arc::clone(&provider),
         [(symtn::sector::U1Irrep::new(0).unwrap(), 1)],
     )
@@ -617,7 +612,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     assert_eq!(shared.sectors().unwrap(), ordinary.sectors().unwrap());
     assert_eq!(shared.degeneracies(), ordinary.degeneracies());
     assert_eq!(shared.is_dual(), ordinary.is_dual());
-    let dual = GradedSpace::try_new(
+    let dual = GradedSpace::new(
         Arc::clone(&provider),
         [(symtn::sector::U1Irrep::new(1).unwrap(), 2)],
     )
@@ -629,12 +624,12 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
         [symtn::sector::U1Irrep::new(-1).unwrap()]
     );
     assert_eq!(
-        dual.degeneracy(&symtn::sector::U1Irrep::new(-1).unwrap())
+        dual.degeneracy(symtn::sector::U1Irrep::new(-1).unwrap())
             .unwrap(),
         2
     );
     assert_eq!(
-        dual.degeneracy(&symtn::sector::U1Irrep::new(1).unwrap())
+        dual.degeneracy(symtn::sector::U1Irrep::new(1).unwrap())
             .unwrap(),
         0
     );
@@ -658,7 +653,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     );
     assert_eq!(unit.degeneracies(), [1]);
 
-    let left = GradedSpace::try_new(
+    let left = GradedSpace::new(
         Arc::clone(&provider),
         [
             (symtn::sector::U1Irrep::new(0).unwrap(), 1),
@@ -666,7 +661,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
         ],
     )
     .unwrap();
-    let right = GradedSpace::try_new(
+    let right = GradedSpace::new(
         Arc::clone(&provider),
         [(symtn::sector::U1Irrep::new(-1).unwrap(), 3)],
     )
@@ -674,13 +669,13 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     let fused = left.fuse(&right).unwrap();
     assert_eq!(
         fused
-            .degeneracy(&symtn::sector::U1Irrep::new(-1).unwrap())
+            .degeneracy(symtn::sector::U1Irrep::new(-1).unwrap())
             .unwrap(),
         3
     );
     assert_eq!(
         fused
-            .degeneracy(&symtn::sector::U1Irrep::new(0).unwrap())
+            .degeneracy(symtn::sector::U1Irrep::new(0).unwrap())
             .unwrap(),
         6
     );
@@ -690,19 +685,19 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     let summed = left.oplus(&right).unwrap();
     assert_eq!(
         summed
-            .degeneracy(&symtn::sector::U1Irrep::new(-1).unwrap())
+            .degeneracy(symtn::sector::U1Irrep::new(-1).unwrap())
             .unwrap(),
         3
     );
     assert_eq!(
         summed
-            .degeneracy(&symtn::sector::U1Irrep::new(0).unwrap())
+            .degeneracy(symtn::sector::U1Irrep::new(0).unwrap())
             .unwrap(),
         1
     );
     assert_eq!(
         summed
-            .degeneracy(&symtn::sector::U1Irrep::new(1).unwrap())
+            .degeneracy(symtn::sector::U1Irrep::new(1).unwrap())
             .unwrap(),
         2
     );
@@ -712,7 +707,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
         .unwrap()
         .report()
         .contains("opposite duality"));
-    let huge = GradedSpace::try_new(
+    let huge = GradedSpace::new(
         Arc::clone(&provider),
         [(symtn::sector::U1Irrep::new(0).unwrap(), usize::MAX)],
     )
@@ -732,10 +727,10 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
 
     let su2_provider = Arc::new(su2_rule());
     let half = su2_irrep(1);
-    let su2_left = GradedSpace::try_new(Arc::clone(&su2_provider), [(half.clone(), 2)])
+    let su2_left = GradedSpace::new(Arc::clone(&su2_provider), [(half.clone(), 2)])
         .and_then(|space| space.dual())
         .unwrap();
-    let su2_right = GradedSpace::try_new(Arc::clone(&su2_provider), [(half.clone(), 3)]).unwrap();
+    let su2_right = GradedSpace::new(Arc::clone(&su2_provider), [(half.clone(), 3)]).unwrap();
     assert_eq!(su2_left.sectors().unwrap(), [half]);
     assert!(su2_left.is_dual());
     assert_eq!(su2_left.dim().unwrap(), 4.0);
@@ -744,7 +739,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     assert_eq!(su2_fused.degeneracy(&su2_irrep(2)).unwrap(), 6);
 
     let z2_provider = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
-    let z2_dual = GradedSpace::try_new(
+    let z2_dual = GradedSpace::new(
         z2_provider,
         [(symtn::sector::ZNIrrep::new(1, 2).unwrap(), 1)],
     )
@@ -763,7 +758,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
         )
         .unwrap(),
     );
-    let product_left = GradedSpace::try_new(
+    let product_left = GradedSpace::new(
         Arc::clone(&product_provider),
         [(
             symtn::sector::ProductSector::new(
@@ -774,7 +769,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
         )],
     )
     .unwrap();
-    let product_right = GradedSpace::try_new(
+    let product_right = GradedSpace::new(
         product_provider,
         [(
             symtn::sector::ProductSector::new(
@@ -788,7 +783,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     let product_fused = product_left.fuse(&product_right).unwrap();
     assert_eq!(
         product_fused
-            .degeneracy(&symtn::sector::ProductSector::new(
+            .degeneracy(symtn::sector::ProductSector::new(
                 symtn::sector::U1Irrep::new(0).unwrap(),
                 symtn::sector::FermionParityIrrep::EVEN,
             ))
@@ -803,7 +798,7 @@ fn graded_space_rejects_a_duplicate_label_by_name() {
     // What: the duplicate is reported as the caller's own label, which needs
     // the check to run before the label is encoded away into a `SectorId`.
     let provider = Arc::new(external_z3());
-    let error = GradedSpace::try_new(provider, [(Z3Charge(1), 2), (Z3Charge(1), 3)]).unwrap_err();
+    let error = GradedSpace::new(provider, [(Z3Charge(1), 2), (Z3Charge(1), 3)]).unwrap_err();
 
     let message = error.to_string();
     assert!(message.contains("Z3Charge(1)"), "{message}");
@@ -817,7 +812,7 @@ fn graded_space_reports_aliased_labels_as_a_codec_law_violation() {
     // codec injectivity, not the caller declaring a sector twice, and the two
     // cases must not be conflated in the diagnosis.
     let provider = Arc::new(external_z3_with(Quirk::AliasLabels));
-    let error = GradedSpace::try_new(provider, [(Z3Charge(0), 2), (Z3Charge(1), 3)]).unwrap_err();
+    let error = GradedSpace::new(provider, [(Z3Charge(0), 2), (Z3Charge(1), 3)]).unwrap_err();
 
     let message = error.to_string();
     assert!(message.contains("SectorCodec"), "{message}");
@@ -830,13 +825,13 @@ fn graded_space_reports_an_unrepresentable_label() {
     let _serial = crate::counting_alloc::serial();
     // What: an out-of-domain label surfaces the provider's own encode error.
     let provider = Arc::new(external_z3());
-    let error = GradedSpace::try_new(provider, [(Z3Charge(7), 2)]).unwrap_err();
+    let error = GradedSpace::new(provider, [(Z3Charge(7), 2)]).unwrap_err();
 
     assert!(error.report().contains("Z3 charge 7"), "{error}");
     let provider = Arc::new(external_z3());
     let space = z3_leg(&provider, false);
     assert!(matches!(
-        space.degeneracy(&Z3Charge(7)),
+        space.degeneracy(Z3Charge(7)),
         Err(symtn::typed::Error::FusionAlgebra(error))
             if matches!(*error, FusionAlgebraError::UnrepresentableSectorLabel { .. })
     ));
@@ -890,7 +885,7 @@ fn graded_space_dual_reports_a_non_injective_dual_instead_of_panicking() {
 
     assert!(error.to_string().contains("not injective"), "{error}");
     assert!(
-        GradedSpace::try_new(provider, [(Z3Charge(0), 1), (Z3Charge(1), 1)])
+        GradedSpace::new(provider, [(Z3Charge(0), 1), (Z3Charge(1), 1)])
             .and_then(|space| space.dual())
             .err()
             .unwrap()
@@ -929,7 +924,7 @@ fn graded_space_reports_labels_in_provider_sector_id_order() {
     // What: `sectors()` decodes back to the caller's labels, ordered by the
     // provider's sector id (not by label order), with degeneracies parallel.
     let provider = Arc::new(external_z3());
-    let space = GradedSpace::try_new(
+    let space = GradedSpace::new(
         Arc::clone(&provider),
         [(Z3Charge(2), 1), (Z3Charge(0), 2), (Z3Charge(1), 3)],
     )
@@ -941,4 +936,59 @@ fn graded_space_reports_labels_in_provider_sector_id_order() {
     );
     assert_eq!(space.degeneracies(), &[2, 3, 1]);
     assert!(!space.is_dual());
+}
+
+/// What: a plain U(1) charge reaches every label entry through the rule,
+/// next to the typed label it names.
+#[test]
+fn plain_labels_reach_every_label_entry() {
+    use symtn::sector::{charge, U1FusionRule};
+    use symtn::typed::{CpuEngine, LegSelection};
+
+    let engine = &mut CpuEngine::serial();
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(-1), 3)]).unwrap();
+    assert_eq!(v.degeneracy(charge(-1)).unwrap(), 3);
+    assert_eq!(v.degeneracy(charge(0)).unwrap(), 2);
+    assert_eq!(v.degeneracy(charge(5)).unwrap(), 0);
+
+    let selection = LegSelection::new(&v, [(charge(-1), [0, 2])]).unwrap();
+    assert_eq!(selection.positions(charge(-1)).unwrap(), [0, 2]);
+    assert_eq!(selection.positions(charge(0)).unwrap(), Vec::<usize>::new());
+
+    let d = TensorMap::<_, f64>::diagonal(
+        engine,
+        &runtime(),
+        &v,
+        [
+            (charge(0), vec![1.0, 2.0]),
+            (charge(-1), vec![3.0, 4.0, 5.0]),
+        ],
+    )
+    .unwrap();
+    let block = d.block(charge(-1)).unwrap();
+    assert_eq!((block.rows(), block.cols()), (3, 3));
+}
+
+/// What: a value the rule rejects fails at the entry's own `?` with the
+/// rule's label error, which names the value.
+#[test]
+fn rejected_plain_label_is_the_rule_error() {
+    use symtn::sector::U1FusionRule;
+
+    let rejected = |result: Result<_, symtn::typed::Error>| match result {
+        Err(symtn::typed::Error::FusionAlgebra(error)) => match *error {
+            FusionAlgebraError::UnrepresentableSectorLabel { label, .. } => label,
+            other => panic!("expected UnrepresentableSectorLabel, got {other:?}"),
+        },
+        other => panic!("expected a label error, got {other:?}"),
+    };
+    assert_eq!(
+        rejected(GradedSpace::new(U1FusionRule, [(charge(i32::MIN.into()), 1)]).map(|_| ())),
+        "-2147483648"
+    );
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
+    assert_eq!(
+        rejected(v.degeneracy(charge(i32::MIN.into())).map(|_| ())),
+        "-2147483648"
+    );
 }

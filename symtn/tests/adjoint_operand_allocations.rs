@@ -1,10 +1,9 @@
 //! Performance contract: allocation budget of a lazy adjoint operand.
 
 use std::hint::black_box;
-use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap};
 
@@ -17,9 +16,9 @@ fn measure(f: impl FnOnce()) -> (u64, u64) {
 
 fn tensor(runtime: &Runtime, degeneracy: usize, seed: u64) -> TensorMap<U1FusionRule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let space = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        (-2..=2).map(|charge| (U1Irrep::new(charge).unwrap(), degeneracy)),
+    let space = GradedSpace::new(
+        U1FusionRule,
+        (-2..=2).map(|charge| (symtn::sector::charge(charge), degeneracy)),
     )
     .unwrap();
     TensorMap::rand_with_seed(engine, runtime, [&space, &space], [&space], seed).unwrap()

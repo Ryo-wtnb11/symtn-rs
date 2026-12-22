@@ -26,8 +26,8 @@ fn restrict_and_embed_preserve_su3_multiplicity_vertices() {
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let adjoint = su_irrep(&[2i64, 2]);
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 3)]).unwrap();
-    let spectator = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 3)]).unwrap();
+    let spectator = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -48,7 +48,7 @@ fn restrict_and_embed_preserve_su3_multiplicity_vertices() {
         "fixture must carry a Generic vertex key mu = 2"
     );
 
-    let selection = LegSelection::try_new(&leg, [(adjoint.clone(), 1..3)]).unwrap();
+    let selection = LegSelection::new(&leg, [(adjoint.clone(), 1..3)]).unwrap();
     let restricted = source.restrict_leg(engine, &[(0, &selection)]).unwrap();
     assert_eq!(restricted.codomain()[0], *selection.subspace());
     assert_eq!(restricted.subblock_count(), source.subblock_count());
@@ -82,8 +82,8 @@ fn a_multi_axis_restriction_is_the_literal_slice_on_every_axis_at_once() {
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let adjoint = su_irrep(&[2i64, 2]);
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 3)]).unwrap();
-    let spectator = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 3)]).unwrap();
+    let spectator = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -97,8 +97,8 @@ fn a_multi_axis_restriction_is_the_literal_slice_on_every_axis_at_once() {
         },
     )
     .unwrap();
-    let middle = LegSelection::try_new(&leg, [(adjoint.clone(), 1..3)]).unwrap();
-    let head = LegSelection::try_new(&leg, [(adjoint.clone(), 0..2)]).unwrap();
+    let middle = LegSelection::new(&leg, [(adjoint.clone(), 1..3)]).unwrap();
+    let head = LegSelection::new(&leg, [(adjoint.clone(), 0..2)]).unwrap();
     let set = [(2, &head), (0, &middle)];
     let restricted = source.restrict_leg(engine, &set).unwrap();
     assert_eq!(restricted.codomain()[0], *middle.subspace());
@@ -136,7 +136,7 @@ fn a_compact_eigh_spectrum_restricted_on_both_legs_stays_compact() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0i64, 0]), 3), (su_irrep(&[2i64, 2]), 4)],
     )
@@ -161,7 +161,7 @@ fn a_compact_eigh_spectrum_restricted_on_both_legs_stays_compact() {
         .is_some());
     let bond = d.domain()[0].clone();
     let kept = [(su_irrep(&[0i64, 0]), 1..3), (su_irrep(&[2i64, 2]), 0..1)];
-    let selection = LegSelection::try_new(&bond, kept.iter().cloned()).unwrap();
+    let selection = LegSelection::new(&bond, kept.iter().cloned()).unwrap();
     let restricted = d
         .restrict_leg(engine, &[(1, &selection), (0, &selection)])
         .unwrap();
@@ -207,9 +207,9 @@ fn noncontiguous_positions_are_the_literal_gather_with_su3_multiplicity_vertices
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let adjoint = su_irrep(&[2i64, 2]);
-    let wide = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 4)]).unwrap();
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 3)]).unwrap();
-    let spectator = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
+    let wide = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 4)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 3)]).unwrap();
+    let spectator = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -223,8 +223,8 @@ fn noncontiguous_positions_are_the_literal_gather_with_su3_multiplicity_vertices
         },
     )
     .unwrap();
-    let ends = LegSelection::try_new(&wide, [(adjoint.clone(), vec![0, 3])]).unwrap();
-    let outer = LegSelection::try_new(&leg, [(adjoint.clone(), vec![0, 2])]).unwrap();
+    let ends = LegSelection::new(&wide, [(adjoint.clone(), vec![0, 3])]).unwrap();
+    let outer = LegSelection::new(&leg, [(adjoint.clone(), vec![0, 2])]).unwrap();
     assert_eq!(ends.positions(&adjoint).unwrap(), vec![0, 3]);
     let restricted = source
         .restrict_leg(engine, &[(2, &outer), (0, &ends)])
@@ -244,7 +244,7 @@ fn noncontiguous_positions_are_the_literal_gather_with_su3_multiplicity_vertices
     );
 
     let mut state = 0x5eed_u64;
-    let square = GradedSpace::try_new(
+    let square = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0i64, 0]), 3), (adjoint.clone(), 4)],
     )
@@ -268,7 +268,7 @@ fn noncontiguous_positions_are_the_literal_gather_with_su3_multiplicity_vertices
         (su_irrep(&[0i64, 0]), vec![0, 2]),
         (adjoint.clone(), vec![0, 1, 3]),
     ];
-    let selection = LegSelection::try_new(&bond, kept.iter().cloned()).unwrap();
+    let selection = LegSelection::new(&bond, kept.iter().cloned()).unwrap();
     let restricted = d
         .restrict_leg(engine, &[(0, &selection), (1, &selection)])
         .unwrap();

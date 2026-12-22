@@ -13,6 +13,7 @@ pub use symtn_core::CategoryFailure
 pub use symtn_core::CategoryOperation
 pub use symtn_core::CategoryProvider
 pub use symtn_core::CategoryRule
+pub use symtn_core::Charge
 pub use symtn_core::CheckedCanonicalUnitFusionRule
 pub use symtn_core::CheckedFusionAlgebra
 pub use symtn_core::CheckedGenericAdmissionMode
@@ -36,6 +37,7 @@ pub use symtn_core::GroupId
 pub use symtn_core::HalfInt
 pub use symtn_core::HalfIntError
 pub use symtn_core::InfallibleGeneric
+pub use symtn_core::IntoSector
 pub use symtn_core::LieError
 pub use symtn_core::LieGroupFusionRule
 pub use symtn_core::LieGroupFusionRuleError
@@ -74,6 +76,7 @@ pub use symtn_core::UncertifiedUnitAdmission
 pub use symtn_core::ZNError
 pub use symtn_core::ZNFusionRule
 pub use symtn_core::ZNIrrep
+pub use symtn_core::charge
 pub mod symtn_core::axes
 pub enum symtn_core::axes::AxisError
 pub symtn_core::axes::AxisError::Duplicate

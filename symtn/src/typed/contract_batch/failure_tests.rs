@@ -1,5 +1,5 @@
 use super::*;
-use crate::sector::{U1FusionRule, U1Irrep};
+use crate::sector::{charge, U1FusionRule};
 use crate::typed::GradedSpace;
 
 #[test]
@@ -12,20 +12,12 @@ fn a_failure_after_the_output_is_taken_keeps_it_unobservable() {
     // buffer is kept and the next call recovers.
     let runtime = Runtime::new();
     let rule = Arc::new(U1FusionRule);
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 1),
-            (U1Irrep::new(1).unwrap(), 3),
-        ],
+        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
     )
     .unwrap();
-    let w = GradedSpace::try_new(
-        rule,
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let w = GradedSpace::new(rule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&w], 5).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&w], [&v], 6).unwrap();
     let lhs = StackedTensorMap::pack(&[&a, &a]).unwrap();
@@ -98,20 +90,12 @@ fn cuda_copy_c_failure_keeps_the_temporary_and_the_output() {
     // call uploads neither and recovers.
     let runtime = Runtime::new();
     let rule = Arc::new(U1FusionRule);
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 1),
-            (U1Irrep::new(1).unwrap(), 3),
-        ],
+        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
     )
     .unwrap();
-    let w = GradedSpace::try_new(
-        rule,
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let w = GradedSpace::new(rule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&v, &v], [&w], 5).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&w], [&v], 6).unwrap();
     let lhs = StackedTensorMap::pack(&[&a, &a])

@@ -13,7 +13,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use symtn::sector::TypedSectorAdmission;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule, U1Irrep};
 use symtn::typed::__network::{self, NetworkDegeneracyRestriction};
 use symtn::typed::{LegSelection, Runtime, TensorMap};
 use symtn::typed::{StackedTensorMap, Svd};
@@ -55,12 +55,9 @@ fn restrict_measurement(scale: usize) -> (Measurement, usize) {
     let other = u1_on(&provider, &[(-1, 1), (0, 2), (1, 1)]);
     let source: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, &runtime, [&leg], [&other, &other], 41).unwrap();
-    let selection = LegSelection::try_new(
+    let selection = LegSelection::new(
         &leg,
-        [
-            (U1Irrep::new(-1).unwrap(), 0..scale),
-            (U1Irrep::new(0).unwrap(), scale..3 * scale),
-        ],
+        [(charge(-1), 0..scale), (charge(0), scale..3 * scale)],
     )
     .unwrap();
 
@@ -125,20 +122,14 @@ fn three_axis_measurement(scale: usize, sequential: bool) -> (Measurement, usize
     let dual = leg.dual().unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, &runtime, [&leg, &dual], [&leg], 53).unwrap();
-    let on_leg = LegSelection::try_new(
+    let on_leg = LegSelection::new(
         &leg,
-        [
-            (U1Irrep::new(-1).unwrap(), 0..scale),
-            (U1Irrep::new(0).unwrap(), scale..3 * scale),
-        ],
+        [(charge(-1), 0..scale), (charge(0), scale..3 * scale)],
     )
     .unwrap();
-    let on_dual = LegSelection::try_new(
+    let on_dual = LegSelection::new(
         &dual,
-        [
-            (U1Irrep::new(1).unwrap(), scale..2 * scale),
-            (U1Irrep::new(0).unwrap(), 0..2 * scale),
-        ],
+        [(charge(1), scale..2 * scale), (charge(0), 0..2 * scale)],
     )
     .unwrap();
     let set = [(2, &on_leg), (0, &on_leg), (1, &on_dual)];
@@ -261,14 +252,7 @@ fn compact_restrict_measurement(scale: usize) -> Measurement {
         TensorMap::rand_with_seed(engine, &runtime, [&leg], [&leg], 47).unwrap();
     let Svd { s, .. } = source.svd_compact(engine, &[0], &[1]).unwrap();
     let bond = s.domain()[0].clone();
-    let selection = LegSelection::try_new(
-        &bond,
-        [
-            (U1Irrep::new(-1).unwrap(), 0..2),
-            (U1Irrep::new(0).unwrap(), 0..3),
-        ],
-    )
-    .unwrap();
+    let selection = LegSelection::new(&bond, [(charge(-1), 0..2), (charge(0), 0..3)]).unwrap();
 
     let warm = s
         .restrict_leg(engine, &[(0, &selection), (1, &selection)])
@@ -391,12 +375,9 @@ fn steady_multi_row_restrict(scale: usize, reach: i32) -> (Measurement, usize) {
     );
     let source: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, &runtime, [&leg, &other], [&leg, &other], 61).unwrap();
-    let selection = LegSelection::try_new(
+    let selection = LegSelection::new(
         &leg,
-        [
-            (U1Irrep::new(-1).unwrap(), 0..scale),
-            (U1Irrep::new(0).unwrap(), scale..3 * scale),
-        ],
+        [(charge(-1), 0..scale), (charge(0), scale..3 * scale)],
     )
     .unwrap();
     let warm = source.restrict_leg(engine, &[(0, &selection)]).unwrap();
@@ -472,14 +453,7 @@ fn stacked_restrict_measurement(members: usize) -> (Measurement, usize) {
         })
         .collect();
     let stack = StackedTensorMap::pack(&tensors).unwrap();
-    let selection = LegSelection::try_new(
-        &leg,
-        [
-            (U1Irrep::new(-1).unwrap(), 0..1),
-            (U1Irrep::new(0).unwrap(), 1..3),
-        ],
-    )
-    .unwrap();
+    let selection = LegSelection::new(&leg, [(charge(-1), 0..1), (charge(0), 1..3)]).unwrap();
     let warm = stack.restrict_leg(engine, &[(0, &selection)]).unwrap();
     let payload_bytes =
         members * std::mem::size_of_val(warm.member(engine, 0).unwrap().dense_data().unwrap());
@@ -542,12 +516,12 @@ fn alternate_runs_measurement(scale: usize) -> (Measurement, Measurement, usize,
     let source: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, &runtime, [&leg, &other], [&other], 71).unwrap();
     let every_other = |degeneracy: usize| (0..degeneracy).step_by(2).collect::<Vec<_>>();
-    let selection = LegSelection::try_new(
+    let selection = LegSelection::new(
         &leg,
         [
-            (U1Irrep::new(-1).unwrap(), every_other(2 * scale)),
-            (U1Irrep::new(0).unwrap(), every_other(3 * scale)),
-            (U1Irrep::new(1).unwrap(), every_other(2 * scale)),
+            (charge(-1), every_other(2 * scale)),
+            (charge(0), every_other(3 * scale)),
+            (charge(1), every_other(2 * scale)),
         ],
     )
     .unwrap();

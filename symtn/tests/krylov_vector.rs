@@ -22,6 +22,7 @@
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Dest;
 
 use num_complex::{Complex32, Complex64};
@@ -29,7 +30,7 @@ use symtn::krylov::{self, Lanczos, Vector, Which, Workspace};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{
     BlockFusionTrees, ContractSpec, CpuEngine, Error, ExecContext, GradedSpace, OperationError,
-    Pool, Runtime, SectorSpectrum, TensorMap, TensorScalar,
+    Pool, Runtime, TensorMap, TensorScalar,
 };
 
 use crate::tables::*;
@@ -231,11 +232,13 @@ fn lazy_and_compact_receivers_are_refused_by_similar() {
         engine,
         &rt,
         &v,
-        [(0, 2), (1, 2), (2, 1)].map(|(s, n)| SectorSpectrum {
-            sector: su2_irrep(s),
-            values: (0..n)
-                .map(|i| Complex64::new(1.0 + i as f64, 0.5))
-                .collect(),
+        [(0, 2), (1, 2), (2, 1)].map(|(s, n)| {
+            (
+                su2_irrep(s),
+                (0..n)
+                    .map(|i| Complex64::new(1.0 + i as f64, 0.5))
+                    .collect(),
+            )
         }),
     )
     .unwrap();
@@ -429,9 +432,9 @@ fn eigsolve_in_single_precision() {
     // above the f32 rounding of the residual).
     let rt = Runtime::new();
     let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
-    let v = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(2), 2)]).unwrap();
-    let w = GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    let v = GradedSpace::new(su2_rule(), [(su2_irrep(2), 2)]).unwrap();
+    let w = GradedSpace::new(
+        su2_rule(),
         (0..=2).map(|big| (su2_irrep(2 * big), 1 + big % 2)),
     )
     .unwrap();
@@ -462,9 +465,9 @@ fn eigsolve_finds_the_two_site_heisenberg_spectrum() {
     for twice in [1usize, 2] {
         let want = heisenberg_eigenvalues(twice);
         // SU(2): spin `s` with degeneracy 2, and W carrying every total spin.
-        let v = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(twice), 2)]).unwrap();
-        let w = GradedSpace::try_new(
-            Arc::new(su2_rule()),
+        let v = GradedSpace::new(su2_rule(), [(su2_irrep(twice), 2)]).unwrap();
+        let w = GradedSpace::new(
+            su2_rule(),
             (0..=twice).map(|big| (su2_irrep(2 * big), 1 + big % 2)),
         )
         .unwrap();
@@ -494,14 +497,14 @@ fn eigsolve_finds_the_two_site_heisenberg_spectrum() {
         );
 
         // U(1): the same model in the Sz basis, W carrying every charge.
-        let v = GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            (0..=twice).map(|k| (U1Irrep::new(2 * k as i32 - twice as i32).unwrap(), 2)),
+        let v = GradedSpace::new(
+            U1FusionRule,
+            (0..=twice).map(|k| (charge(2 * k as i64 - twice as i64), 2)),
         )
         .unwrap();
-        let w = GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            (0..=2 * twice).map(|k| (U1Irrep::new(2 * k as i32 - 2 * twice as i32).unwrap(), 2)),
+        let w = GradedSpace::new(
+            U1FusionRule,
+            (0..=2 * twice).map(|k| (charge(2 * k as i64 - 2 * twice as i64), 2)),
         )
         .unwrap();
         let h = u1_heisenberg::<f64>(engine, &rt, &v, twice);
@@ -553,8 +556,8 @@ macro_rules! exponentiate_case {
         assert_eq!(info.converged, 1, "{}", $what);
         let tw = t.wide();
         for (sector, xb) in x.blocks().unwrap() {
-            let hb = h.block(&sector).unwrap();
-            let yb = y.block(&sector).unwrap();
+            let hb = h.block(sector.clone()).unwrap();
+            let yb = y.block(sector).unwrap();
             let (r, c) = (xb.rows(), xb.cols());
             let hm: Vec<Complex64> = (0..r * r).map(|k| symtn_get(&hb, k % r, k / r)).collect();
             let xm: Vec<Complex64> = (0..r * c).map(|k| symtn_get(&xb, k % r, k / r)).collect();
@@ -607,12 +610,9 @@ fn exponentiate_matches_the_block_exponential() {
     let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
     for twice in [1usize, 2] {
         let lambda = heisenberg_eigenvalues(twice);
-        let v = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(twice), 2)]).unwrap();
-        let w = GradedSpace::try_new(
-            Arc::new(su2_rule()),
-            (0..=twice).map(|big| (su2_irrep(2 * big), 2)),
-        )
-        .unwrap();
+        let v = GradedSpace::new(su2_rule(), [(su2_irrep(twice), 2)]).unwrap();
+        let w =
+            GradedSpace::new(su2_rule(), (0..=twice).map(|big| (su2_irrep(2 * big), 2))).unwrap();
         let h = su2_heisenberg::<f64>(engine, &rt, &v, twice);
         let x = filled!(engine, &rt, [&v, &v], [&w], f64, 9);
         exponentiate_case!(
@@ -634,14 +634,14 @@ fn exponentiate_matches_the_block_exponential() {
             lambda.clone()
         );
 
-        let v = GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            (0..=twice).map(|k| (U1Irrep::new(2 * k as i32 - twice as i32).unwrap(), 2)),
+        let v = GradedSpace::new(
+            U1FusionRule,
+            (0..=twice).map(|k| (charge(2 * k as i64 - twice as i64), 2)),
         )
         .unwrap();
-        let w = GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            (0..=2 * twice).map(|k| (U1Irrep::new(2 * k as i32 - 2 * twice as i32).unwrap(), 1)),
+        let w = GradedSpace::new(
+            U1FusionRule,
+            (0..=2 * twice).map(|k| (charge(2 * k as i64 - 2 * twice as i64), 1)),
         )
         .unwrap();
         let h = u1_heisenberg::<f64>(engine, &rt, &v, twice);
@@ -674,8 +674,8 @@ fn fibonacci_vectors_carry_the_golden_ratio_weight() {
     let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
     let rule = Arc::new(table_fibonacci());
     let (one, tau) = (fib_object(1), fib_object(2));
-    let t = GradedSpace::try_new(Arc::clone(&rule), [(tau, 1)]).unwrap();
-    let w = GradedSpace::try_new(Arc::clone(&rule), [(one, 2), (tau, 3)]).unwrap();
+    let t = GradedSpace::new(Arc::clone(&rule), [(tau, 1)]).unwrap();
+    let w = GradedSpace::new(Arc::clone(&rule), [(one, 2), (tau, 3)]).unwrap();
     let x = filled!(engine, &rt, [&t, &t], [&w], Complex64, 11);
     let y = filled!(engine, &rt, [&t, &t], [&w], Complex64, 12);
     let phi = (1.0 + 5f64.sqrt()) / 2.0;
@@ -683,7 +683,7 @@ fn fibonacci_vectors_carry_the_golden_ratio_weight() {
                     b: &TensorMap<TableCategoryRule, Complex64>| {
         let mut sum = Complex64::new(0.0, 0.0);
         for (sector, ab) in a.blocks().unwrap() {
-            let bb = b.block(&sector).unwrap();
+            let bb = b.block(sector).unwrap();
             let d = if sector == one { 1.0 } else { phi };
             for i in 0..ab.rows() {
                 for j in 0..ab.cols() {
@@ -735,14 +735,20 @@ fn warm_eigsolve_allocates_only_its_results() {
     // restarts; the map writes in place (`contract_into`).
     let rt = Runtime::new();
     let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
-    let v = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(-1, 4), (0, 3), (1, 4)].map(|(q, n)| (U1Irrep::new(q).unwrap(), n)),
+    let v = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 4), (charge(0), 3), (charge(1), 4)],
     )
     .unwrap();
-    let w = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(-2, 12), (-1, 16), (0, 20), (1, 16), (2, 12)].map(|(q, n)| (U1Irrep::new(q).unwrap(), n)),
+    let w = GradedSpace::new(
+        U1FusionRule,
+        [
+            (charge(-2), 12),
+            (charge(-1), 16),
+            (charge(0), 20),
+            (charge(1), 16),
+            (charge(2), 12),
+        ],
     )
     .unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &v], [&v, &v], 3).unwrap();
@@ -813,16 +819,16 @@ fn eigsolve_runs_on_the_callers_engine() {
     let _serial = crate::counting_alloc::serial();
     let rt = Runtime::new();
     let twice = 2;
-    let v = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        (0..=twice).map(|k| (U1Irrep::new(2 * k as i32 - twice as i32).unwrap(), 8)),
+    let v = GradedSpace::new(
+        U1FusionRule,
+        (0..=twice).map(|k| (charge(2 * k as i64 - twice as i64), 8)),
     )
     .unwrap();
     // Degeneracies large enough that a four-thread engine has real work in the map's
     // contraction batch.
-    let w = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        (0..=2 * twice).map(|k| (U1Irrep::new(2 * k as i32 - 2 * twice as i32).unwrap(), 16)),
+    let w = GradedSpace::new(
+        U1FusionRule,
+        (0..=2 * twice).map(|k| (charge(2 * k as i64 - 2 * twice as i64), 16)),
     )
     .unwrap();
     let serial: &mut dyn ExecContext = &mut CpuEngine::serial();
@@ -884,11 +890,7 @@ fn spin_one(
     rt: &Runtime,
 ) -> (TensorMap<U1FusionRule, f64>, TensorMap<U1FusionRule, f64>) {
     let u1 = |charges: std::ops::RangeInclusive<i32>| {
-        GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            charges.map(|k| (U1Irrep::new(2 * k).unwrap(), 2)),
-        )
-        .unwrap()
+        GradedSpace::new(U1FusionRule, charges.map(|k| (charge(2 * i64::from(k)), 2))).unwrap()
     };
     let (v, w) = (u1(-1..=1), u1(-2..=2));
     let h = u1_heisenberg::<f64>(engine, rt, &v, 2)

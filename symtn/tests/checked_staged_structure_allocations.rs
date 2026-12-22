@@ -7,6 +7,7 @@
 //! are committed and its transformers reused, so warm planning is
 //! O(S + G + P_in·r) and its warm calls are bounded by `c·(S + G)`.
 
+#[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
 
 use symtn::sector::TypedSectorAdmission;
@@ -206,8 +207,8 @@ impl Warm {
 #[test]
 fn warm_staged_checked_plans_lend_the_canonical_structure() {
     let _serial = crate::counting_alloc::serial();
-    let leg = GradedSpace::try_new(
-        Arc::new(GenericToy),
+    let leg = GradedSpace::new(
+        GenericToy,
         [(GenericLabel::Vacuum, 1), (GenericLabel::X, 2)],
     )
     .unwrap();
@@ -231,12 +232,11 @@ fn warm_racah_checked_contraction_is_bounded_by_sectors_and_groups() {
     let su2 = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
     );
-    let su2 = GradedSpace::try_new(su2, [(su_irrep(&[0i64]), 1), (su_irrep(&[1]), 2)]).unwrap();
+    let su2 = GradedSpace::new(su2, [(su_irrep(&[0i64]), 1), (su_irrep(&[1]), 2)]).unwrap();
     let su3 = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let su3 =
-        GradedSpace::try_new(su3, [(su_irrep(&[0i64, 0]), 1), (su_irrep(&[1, 1]), 1)]).unwrap();
+    let su3 = GradedSpace::new(su3, [(su_irrep(&[0i64, 0]), 1), (su_irrep(&[1, 1]), 1)]).unwrap();
     for (case, leg, ranks) in [
         ("SU(2)", &su2, &[2usize, 4, 6][..]),
         ("SU(3)", &su3, &[2, 4]),

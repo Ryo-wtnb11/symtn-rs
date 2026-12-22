@@ -46,9 +46,10 @@ mod bench_protocol;
 mod network_fixtures;
 #[path = "../../tests/support/su2.rs"]
 mod su2;
+use symtn::sector::charge;
 use symtn_core as sector_types;
 
-use std::{hint::black_box, sync::Arc, time::Duration};
+use std::{hint::black_box, time::Duration};
 
 use bench_protocol::{diagnostics, run_row, timed, Call, Hooks, Limits, RuleOrder, ROUNDS};
 
@@ -56,7 +57,7 @@ use network_fixtures::{
     self as fx, heff_network, peps_network, Fz2U1, HEFF_OPERANDS, PEPS_OPERANDS,
 };
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{
     CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, GradedSpace, HeteroEngine, Pool, Runtime,
     TensorMap,
@@ -135,8 +136,7 @@ impl Ctx {
             .collect();
         let mut hx = HeteroEngine::new(cpu, cuda).unwrap();
         let runtime = Runtime::new();
-        let leg =
-            GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
+        let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
         let tiny = (0..config.gpus)
             .map(|ordinal| {
                 TensorMap::<U1FusionRule, f64>::rand_with_seed(

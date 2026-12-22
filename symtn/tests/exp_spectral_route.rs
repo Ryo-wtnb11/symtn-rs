@@ -10,12 +10,11 @@
 
 #[cfg(feature = "cgc-gen")]
 use crate::su2::{su2_irrep, su2_rule};
-use std::sync::Arc;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use num_complex::Complex64;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
 const N: usize = 3;
@@ -131,9 +130,9 @@ fn assert_matches_taylor(
 }
 
 fn u1_leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [-1, 0, 1].map(|charge| (U1Irrep::new(charge).unwrap(), N)),
+    GradedSpace::new(
+        U1FusionRule,
+        [-1, 0, 1].map(|charge| (symtn::sector::charge(charge), N)),
     )
     .unwrap()
 }
@@ -239,15 +238,9 @@ fn checked_and_multiplicity_free_exp_take_the_same_route() {
     use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
-    let mf = GradedSpace::try_new(
-        Arc::new(su2_rule()),
-        [0, 1, 2].map(|twice| (su2_irrep(twice), N)),
-    )
-    .unwrap();
-    let checked = GradedSpace::try_new(
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
-        ),
+    let mf = GradedSpace::new(su2_rule(), [0, 1, 2].map(|twice| (su2_irrep(twice), N))).unwrap();
+    let checked = GradedSpace::new(
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         [0i64, 1, 2].map(|twice| (su_irrep(&[twice]), N)),
     )
     .unwrap();

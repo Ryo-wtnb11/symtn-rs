@@ -18,7 +18,7 @@
 use num_complex::Complex64;
 use symtn::sector::U1Irrep;
 use symtn::typed::TensorMap;
-use symtn::typed::{Eig, GradedSpace, SectorSpectrum};
+use symtn::typed::{Eig, GradedSpace};
 
 use crate::numerics;
 use crate::truncation_oracle;
@@ -444,22 +444,24 @@ macro_rules! assert_shuffled_eig_composition {
             .eig_full($engine, &codomain_axes(source), &domain_axes(source))
             .unwrap();
         let bond = d.domain()[0].clone();
-        let stored: Vec<SectorSpectrum<_, Complex64>> = d
+        let stored: Vec<(_, Vec<Complex64>)> = d
             .diagview($engine)
             .unwrap()
             .into_iter()
-            .map(|entry| SectorSpectrum {
-                values: shuffle(entry.values.len())
-                    .into_iter()
-                    .map(|p| entry.values[p])
-                    .collect(),
-                sector: entry.sector,
+            .map(|entry| {
+                (
+                    entry.sector,
+                    shuffle(entry.values.len())
+                        .into_iter()
+                        .map(|p| entry.values[p])
+                        .collect(),
+                )
             })
             .collect();
         let d = TensorMap::diagonal($engine, &runtime, &bond, stored).unwrap();
         let permutation: TensorMap<_, Complex64> =
             TensorMap::from_subblock_fn($engine, &runtime, [&bond], [&bond], |trees, indices| {
-                let n = bond.degeneracy(trees.coupled()).unwrap();
+                let n = bond.degeneracy(trees.coupled().clone()).unwrap();
                 if indices[0] == shuffle(n)[indices[1]] {
                     Complex64::new(1.0, 0.0)
                 } else {
@@ -503,7 +505,7 @@ macro_rules! assert_shuffled_eig_composition {
             let kept = select(&offers, &policy);
             for (offer, positions) in offers.iter().zip(&kept) {
                 assert_eq!(
-                    found.selection.positions(&offer.sector).unwrap(),
+                    found.selection.positions(offer.sector.clone()).unwrap(),
                     *positions,
                     "{case}: kept positions of {:?}",
                     offer.sector
@@ -521,7 +523,7 @@ macro_rules! assert_shuffled_eig_composition {
             // Restriction is a gather at the kept positions, exactly.
             for (sector, matrix) in sector_matrices!($engine, got_v) {
                 let (_, parent) = full_v.iter().find(|(s, _)| *s == sector).unwrap();
-                let positions = selection.positions(&sector).unwrap();
+                let positions = selection.positions(sector).unwrap();
                 assert_eq!(matrix.cols, positions.len(), "{case}: v columns");
                 for (col, &position) in positions.iter().enumerate() {
                     for row in 0..matrix.rows {
@@ -535,7 +537,7 @@ macro_rules! assert_shuffled_eig_composition {
                     .find(|(sector, _)| *sector == entry.sector)
                     .unwrap();
                 let want: Vec<Complex64> = selection
-                    .positions(&entry.sector)
+                    .positions(entry.sector.clone())
                     .unwrap()
                     .into_iter()
                     .map(|p| reference[p])

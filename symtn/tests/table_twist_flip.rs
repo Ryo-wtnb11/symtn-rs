@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::typed::{Direction, Error, GradedSpace, Runtime, SectorSpectrum, TensorMap};
+use symtn::typed::{Direction, Error, GradedSpace, Runtime, TensorMap};
 
 use crate::tables::*;
 
@@ -80,7 +80,7 @@ fn space(
     sectors: &[(u16, usize)],
 ) -> GradedSpace<TableCategoryRule> {
     let rule = rule.into();
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(&rule),
         sectors
             .iter()
@@ -330,16 +330,18 @@ fn compact_diagonal_twist_scales_its_spectrum_by_complex_theta() {
         let sectors = category.v.sectors().unwrap();
         let spectrum = sectors
             .iter()
-            .map(|&sector| SectorSpectrum {
-                sector,
-                values: (0..category.v.degeneracy(&sector).unwrap())
-                    .map(|i| {
-                        Complex64::new(
-                            1.0 + i as f64,
-                            0.25 * f64::from(table_label(category.v.provider(), &sector)),
-                        )
-                    })
-                    .collect(),
+            .map(|&sector| {
+                (
+                    sector,
+                    (0..category.v.degeneracy(sector).unwrap())
+                        .map(|i| {
+                            Complex64::new(
+                                1.0 + i as f64,
+                                0.25 * f64::from(table_label(category.v.provider(), &sector)),
+                            )
+                        })
+                        .collect(),
+                )
             })
             .collect::<Vec<_>>();
         let compact = Table::diagonal(engine, &runtime, &category.v, spectrum.clone()).unwrap();
@@ -350,12 +352,11 @@ fn compact_diagonal_twist_scales_its_spectrum_by_complex_theta() {
                 let twisted = compact.twist(engine, legs, direction(inverse)).unwrap();
                 assert!(twisted.dense_data().is_err(), "{what}: stays compact");
                 for (got, source) in twisted.diagview(engine).unwrap().iter().zip(&spectrum) {
-                    assert_eq!(got.sector, source.sector);
-                    let theta =
-                        (category.theta)(table_label(category.v.provider(), &source.sector))
-                            .powi(legs.len() as i32);
+                    assert_eq!(got.sector, source.0);
+                    let theta = (category.theta)(table_label(category.v.provider(), &source.0))
+                        .powi(legs.len() as i32);
                     let factor = if inverse { theta.conj() } else { theta };
-                    for (&x, &y) in got.values.iter().zip(&source.values) {
+                    for (&x, &y) in got.values.iter().zip(&source.1) {
                         assert_close(&what, x, y * factor);
                     }
                 }

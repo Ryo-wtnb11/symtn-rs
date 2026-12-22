@@ -11,7 +11,7 @@ fn sun_checked_generic_compact_svd_preserves_provider_and_reconstructs() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, _| {
             trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
@@ -59,24 +59,24 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let bond =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![Complex64::new(0.0, 0.0), Complex64::new(-2.0, 0.0)],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![
+            (
+                Label::Vacuum,
+                vec![Complex64::new(0.0, 0.0), Complex64::new(-2.0, 0.0)],
+            ),
+            (
+                Label::X,
+                vec![
                     Complex64::new(1.0, 0.0),
                     Complex64::new(0.0, 3.0),
                     Complex64::new(-1.0, 0.0),
                 ],
-            },
+            ),
         ],
     )
     .unwrap();
@@ -232,20 +232,12 @@ fn checked_compact_diagonal_svd_preserves_dual_and_changed_roles() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
-    let dual_bond = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)])
+    let dual_bond = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)])
         .unwrap()
         .dual()
         .unwrap();
-    let input: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &dual_bond,
-        [SectorSpectrum {
-            sector: Label::X,
-            values: vec![-2.0, 0.0],
-        }],
-    )
-    .unwrap();
+    let input: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &runtime, &dual_bond, [(Label::X, vec![-2.0, 0.0])]).unwrap();
     let Svd { u, s, vh } = input.svd_compact(engine, &[0], &[1]).unwrap();
     assert!(std::ptr::eq(u.provider(), provider.as_ref()));
     assert_eq!(s.diagview(engine).unwrap()[0].values, [2.0, 0.0]);
@@ -289,9 +281,9 @@ fn checked_generic_full_svd_keeps_dense_s_for_equal_total_but_unequal_sector_bon
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let rows =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
     let cols =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 3), (Label::X, 2)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 3), (Label::X, 2)]).unwrap();
     let input: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&rows], [&cols], |_, ij| {
             if ij[0] == ij[1] {
@@ -326,7 +318,7 @@ fn sun_checked_generic_full_svd_preserves_provider_reconstructs_and_accepts_lazy
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, _| {
             trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
@@ -407,7 +399,7 @@ fn sun_checked_generic_svd_vals_matches_compact_spectrum() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, _| {
             trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
@@ -433,21 +425,14 @@ fn checked_compact_svd_vals_refuses_bent_leg_roles_and_surfaces_a_decode_failure
 
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
-    let leg =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
     let compact: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
         &runtime,
         &leg,
         [
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![-3.0, 0.0, 2.0],
-            },
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![-4.0, 1.0],
-            },
+            (Label::X, vec![-3.0, 0.0, 2.0]),
+            (Label::Vacuum, vec![-4.0, 1.0]),
         ],
     )
     .unwrap();
@@ -476,7 +461,7 @@ fn checked_generic_compact_svd_failure_is_typed_and_nonpublishing() {
     let _cache = cache_exclusive();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(122));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
@@ -501,7 +486,7 @@ fn checked_generic_full_svd_failure_is_typed_and_nonpublishing() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, ij| {
             if ij[0] == ij[1] {
@@ -689,12 +674,12 @@ fn sun_checked_generic_compact_factors_and_spectra_on_facade_layouts() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)],
     )
     .unwrap();
-    let t = GradedSpace::try_new(
+    let t = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[1, 0]), 2), (su_irrep(&[0, 1]), 1)],
     )

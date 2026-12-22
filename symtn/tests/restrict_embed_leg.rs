@@ -16,6 +16,7 @@ use crate::common::ErrorKind as _;
 use crate::report;
 use crate::su2::{su2_irrep, su2_rule};
 use report::Report;
+use symtn::sector::charge;
 use symtn::typed::Engine;
 
 use std::ops::Range;
@@ -159,7 +160,7 @@ fn fz2(
     provider: &Arc<FermionParityFusionRule>,
     pairs: &[(bool, usize)],
 ) -> GradedSpace<FermionParityFusionRule> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(provider),
         pairs.iter().map(|&(odd, degeneracy)| {
             (
@@ -245,7 +246,7 @@ fn restrict_matches_the_dense_gather_on_a_dual_u1_codomain_leg() {
         (U1Irrep::new(-1).unwrap(), 1..2),
         (U1Irrep::new(1).unwrap(), 0..2),
     ];
-    let selection = LegSelection::try_new(&leg, selected.iter().cloned()).unwrap();
+    let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
     let restricted = source.restrict_leg(engine, &[(0, &selection)]).unwrap();
 
     assert_eq!(restricted.codomain()[0], *selection.subspace());
@@ -292,7 +293,7 @@ fn restrict_keeps_su2_multiplets_intact_for_a_middle_sector_with_offset() {
         TensorMap::rand_with_seed(engine, &runtime, [&leg], [&other, &other], 11).unwrap();
 
     let selected = [(su2_irrep(0), 1..2), (su2_irrep(2), 0..1)];
-    let selection = LegSelection::try_new(&leg, selected.iter().cloned()).unwrap();
+    let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
     let restricted = source.restrict_leg(engine, &[(0, &selection)]).unwrap();
     assert_eq!(restricted.codomain()[0].degeneracies(), &[1, 1]);
 
@@ -339,7 +340,7 @@ fn restrict_equals_composition_with_the_inclusion_isometry_on_both_sides() {
         (U1Irrep::new(-1).unwrap(), 0..1),
         (U1Irrep::new(0).unwrap(), 1..3),
     ];
-    let selection = LegSelection::try_new(&leg, selected.iter().cloned()).unwrap();
+    let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
     let start = |sector: &U1Irrep| {
         selected
             .iter()
@@ -417,7 +418,7 @@ fn restrict_of_a_fermionic_odd_dual_leg_equals_the_isometry_composition() {
         TensorMap::rand_with_seed(engine, &runtime, [&leg, &spectator], [&spectator], 5).unwrap();
 
     let selected = [(FermionParityIrrep::ODD, 1..3)];
-    let selection = LegSelection::try_new(&leg, selected.iter().cloned()).unwrap();
+    let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
     let start = |sector: &FermionParityIrrep| {
         if *sector == FermionParityIrrep::ODD {
             1
@@ -473,7 +474,7 @@ fn restrict_reads_a_complex_lazy_adjoint_domain_leg_with_a_multi_sector_selectio
         (U1Irrep::new(0).unwrap(), 1..2),
         (U1Irrep::new(1).unwrap(), 0..2),
     ];
-    let selection = LegSelection::try_new(&leg, selected.iter().cloned()).unwrap();
+    let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
     let restricted = lazy.restrict_leg(engine, &[(1, &selection)]).unwrap();
 
     // Oracle: the dense gather of the adjoint's own physical expansion, which
@@ -510,7 +511,7 @@ fn restrict_commutes_with_adjoint_under_the_codomain_domain_axis_map() {
     let columns = u1_on(&provider, &[(0, 3), (1, 2)]);
     let source: TensorMap<_, Complex64> =
         TensorMap::rand_with_seed(engine, &runtime, [&rows], [&columns], 17).unwrap();
-    let selection = LegSelection::try_new(&columns, [(U1Irrep::new(1).unwrap(), 0..1)]).unwrap();
+    let selection = LegSelection::new(&columns, [(charge(1), 0..1)]).unwrap();
 
     // Domain leg 1 of `t` is codomain leg 0 of `t†`.
     let left = source
@@ -543,7 +544,7 @@ fn full_selection_is_the_identity_and_round_trips_are_exact() {
     let source: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, &runtime, [&leg, &other], [&other], 23).unwrap();
 
-    let full = LegSelection::try_new(
+    let full = LegSelection::new(
         &leg,
         leg.sectors()
             .unwrap()
@@ -561,7 +562,7 @@ fn full_selection_is_the_identity_and_round_trips_are_exact() {
     );
 
     // restrict ∘ embed = id, bitwise.
-    let partial = LegSelection::try_new(&leg, [(su2_irrep(1), 1..2)]).unwrap();
+    let partial = LegSelection::new(&leg, [(su2_irrep(1), 1..2)]).unwrap();
     let small = source.restrict_leg(engine, &[(0, &partial)]).unwrap();
     let embedded = small.embed_leg(engine, 0, &partial).unwrap();
     assert_eq!(embedded.codomain()[0], leg);
@@ -589,7 +590,7 @@ fn embed_after_restrict_is_the_orthogonal_projector() {
         (U1Irrep::new(0).unwrap(), 1..3),
         (U1Irrep::new(1).unwrap(), 0..1),
     ];
-    let selection = LegSelection::try_new(&leg, selected.iter().cloned()).unwrap();
+    let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
     let projected = source
         .restrict_leg(engine, &[(0, &selection)])
         .unwrap()
@@ -641,7 +642,7 @@ fn a_valid_selection_with_no_admissible_block_returns_an_empty_tensor() {
     let source = TensorMap::<_, f64>::zeros(engine, &runtime, [&charged], []).unwrap();
     assert_eq!(source.subblock_count(), 0);
 
-    let selection = LegSelection::try_new(&charged, [(U1Irrep::new(1).unwrap(), 1..2)]).unwrap();
+    let selection = LegSelection::new(&charged, [(charge(1), 1..2)]).unwrap();
     let restricted = source.restrict_leg(engine, &[(0, &selection)]).unwrap();
     assert_eq!(restricted.subblock_count(), 0);
     assert!(restricted.dense_data().unwrap().is_empty());
@@ -653,13 +654,11 @@ fn a_valid_selection_with_no_admissible_block_returns_an_empty_tensor() {
 
     // Leg-level validation still rejects malformed ranges there, because no
     // block would ever reach the kernel.
-    assert!(
-        LegSelection::try_new(&charged, [(U1Irrep::new(1).unwrap(), 2..4)])
-            .err()
-            .unwrap()
-            .report()
-            .contains("exceeds its")
-    );
+    assert!(LegSelection::new(&charged, [(charge(1), 2..4)])
+        .err()
+        .unwrap()
+        .report()
+        .contains("exceeds its"));
 }
 
 #[test]
@@ -671,63 +670,49 @@ fn selections_are_validated_against_their_parent_leg_before_anything_is_built() 
     let other = u1_on(&provider, &[(0, 2)]);
 
     assert!(
-        LegSelection::try_new(&leg, std::iter::empty::<(U1Irrep, Range<usize>)>())
+        LegSelection::new(&leg, std::iter::empty::<(U1Irrep, Range<usize>)>())
             .is_invalid_argument("at least one sector")
     );
+    assert!(LegSelection::new(&leg, [(charge(0), 1..1)])
+        .err()
+        .unwrap()
+        .report()
+        .contains("must name at least one position"));
     assert!(
-        LegSelection::try_new(&leg, [(U1Irrep::new(0).unwrap(), 1..1)])
+        LegSelection::new(&leg, [(charge(0), Range { start: 2, end: 1 })])
             .err()
             .unwrap()
             .report()
             .contains("must name at least one position")
     );
-    assert!(LegSelection::try_new(
-        &leg,
-        [(U1Irrep::new(0).unwrap(), Range { start: 2, end: 1 })]
-    )
-    .err()
-    .unwrap()
-    .report()
-    .contains("must name at least one position"));
+    assert!(LegSelection::new(&leg, [(charge(0), 0..3)])
+        .err()
+        .unwrap()
+        .report()
+        .contains("exceeds its"));
+    assert!(LegSelection::new(&leg, [(charge(5), 0..1)])
+        .err()
+        .unwrap()
+        .report()
+        .contains("absent from the selected leg"));
     assert!(
-        LegSelection::try_new(&leg, [(U1Irrep::new(0).unwrap(), 0..3)])
+        LegSelection::new(&leg, [(charge(0), 0..1), (charge(0), 1..2)].into_iter())
             .err()
             .unwrap()
             .report()
-            .contains("exceeds its")
+            .contains("selected more than once")
     );
-    assert!(
-        LegSelection::try_new(&leg, [(U1Irrep::new(5).unwrap(), 0..1)])
-            .err()
-            .unwrap()
-            .report()
-            .contains("absent from the selected leg")
-    );
-    assert!(LegSelection::try_new(
-        &leg,
-        [
-            (U1Irrep::new(0).unwrap(), 0..1),
-            (U1Irrep::new(0).unwrap(), 1..2)
-        ]
-        .into_iter()
-    )
-    .err()
-    .unwrap()
-    .report()
-    .contains("selected more than once"));
     // A dual leg's own labels are the dualised ones; the non-dual label is
     // simply absent.
     let dual = leg.dual().unwrap();
-    assert!(
-        LegSelection::try_new(&dual, [(U1Irrep::new(1).unwrap(), 0..1)])
-            .err()
-            .unwrap()
-            .report()
-            .contains("absent from the selected leg")
-    );
-    assert!(LegSelection::try_new(&dual, [(U1Irrep::new(-1).unwrap(), 0..1)]).is_ok());
+    assert!(LegSelection::new(&dual, [(charge(1), 0..1)])
+        .err()
+        .unwrap()
+        .report()
+        .contains("absent from the selected leg"));
+    assert!(LegSelection::new(&dual, [(charge(-1), 0..1)]).is_ok());
 
-    let selection = LegSelection::try_new(&leg, [(U1Irrep::new(0).unwrap(), 0..1)]).unwrap();
+    let selection = LegSelection::new(&leg, [(charge(0), 0..1)]).unwrap();
     let source = TensorMap::<_, f64>::zeros(engine, &runtime, [&leg], [&other]).unwrap();
     assert!(source
         .restrict_leg(engine, &[(2, &selection)])
@@ -768,8 +753,8 @@ fn a_compact_diagonal_restriction_other_than_one_selection_on_both_legs_is_rejec
         TensorMap::rand_with_seed(engine, &runtime, [&leg], [&leg], 31).unwrap();
     let diagonal = source.svd_compact(engine, &[0], &[1]).unwrap().s;
     let bond = diagonal.domain()[0].clone();
-    let selection = LegSelection::try_new(&bond, [(U1Irrep::new(0).unwrap(), 0..1)]).unwrap();
-    let different = LegSelection::try_new(&bond, [(U1Irrep::new(0).unwrap(), 1..2)]).unwrap();
+    let selection = LegSelection::new(&bond, [(charge(0), 0..1)]).unwrap();
+    let different = LegSelection::new(&bond, [(charge(0), 1..2)]).unwrap();
     // One leg only, or two different selections: the result would not be an
     // endomorphism, so it cannot stay compact, and densifying is the
     // caller's explicit `materialize`.
@@ -825,7 +810,7 @@ fn embed_scatters_a_complex_lazy_adjoint_dual_domain_leg_per_sector() {
         (U1Irrep::new(1).unwrap(), 0..1),
         (U1Irrep::new(-1).unwrap(), 2..4),
     ];
-    let selection = LegSelection::try_new(&leg, selected.iter().cloned()).unwrap();
+    let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
     let spectator = u1_on(&provider, &[(0, 2), (1, 1)]);
     let columns = u1_on(&provider, &[(-1, 1), (0, 2)]);
 
@@ -907,7 +892,7 @@ fn restrict_and_embed_on_a_product_fz2_u1_leg_match_the_isometry_composition() {
             U1Irrep::new(charge).unwrap(),
         )
     };
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [
             (label(false, 0), 2),
@@ -916,7 +901,7 @@ fn restrict_and_embed_on_a_product_fz2_u1_leg_match_the_isometry_composition() {
         ],
     )
     .unwrap();
-    let other = GradedSpace::try_new(
+    let other = GradedSpace::new(
         Arc::clone(&provider),
         [(label(false, 0), 2), (label(true, 1), 1)],
     )
@@ -925,7 +910,7 @@ fn restrict_and_embed_on_a_product_fz2_u1_leg_match_the_isometry_composition() {
         TensorMap::rand_with_seed(engine, &runtime, [&leg, &other], [&other], 59).unwrap();
 
     let selected = [(label(true, 1), 1..3), (label(false, 2), 0..1)];
-    let selection = LegSelection::try_new(&leg, selected.iter().cloned()).unwrap();
+    let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
     let start = |sector: &_| {
         selected
             .iter()
@@ -1013,7 +998,7 @@ fn a_rank_five_restriction_still_gathers_one_axis_only() {
     assert_eq!(source.rank(), 5);
 
     let selected = [(U1Irrep::new(1).unwrap(), 1..3)];
-    let selection = LegSelection::try_new(&leg, selected.iter().cloned()).unwrap();
+    let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
     let restricted = source.restrict_leg(engine, &[(1, &selection)]).unwrap();
 
     let (layout, ranges) = dense_plan(
@@ -1050,7 +1035,7 @@ fn a_selection_built_on_another_rule_is_a_rule_mismatch() {
     let runtime = Runtime::new();
     let two = Arc::new(ZNFusionRule::new(2).unwrap());
     let three = Arc::new(ZNFusionRule::new(3).unwrap());
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&two),
         [
             (ZNIrrep::new(0, two.category().modulus()).unwrap(), 2),
@@ -1058,7 +1043,7 @@ fn a_selection_built_on_another_rule_is_a_rule_mismatch() {
         ],
     )
     .unwrap();
-    let foreign = GradedSpace::try_new(
+    let foreign = GradedSpace::new(
         Arc::clone(&three),
         [
             (ZNIrrep::new(0, three.category().modulus()).unwrap(), 2),
@@ -1067,7 +1052,7 @@ fn a_selection_built_on_another_rule_is_a_rule_mismatch() {
     )
     .unwrap();
     let source = TensorMap::<_, f64>::zeros(engine, &runtime, [&leg], [&leg]).unwrap();
-    let selection = LegSelection::try_new(
+    let selection = LegSelection::new(
         &foreign,
         [(ZNIrrep::new(0, three.category().modulus()).unwrap(), 0..1)],
     )
@@ -1095,7 +1080,7 @@ fn restriction_commutes_with_permute_and_with_a_contraction_over_an_untouched_le
         TensorMap::rand_with_seed(engine, &runtime, [&leg, &spectator], [&bond], 67).unwrap();
     let partner: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, &runtime, [&bond], [&spectator], 71).unwrap();
-    let selection = LegSelection::try_new(&leg, [(FermionParityIrrep::ODD, 1..3)]).unwrap();
+    let selection = LegSelection::new(&leg, [(FermionParityIrrep::ODD, 1..3)]).unwrap();
 
     // Swapping two codomain legs and restricting are independent.
     let restrict_then_permute = source
@@ -1291,7 +1276,7 @@ macro_rules! assert_exact_restrict_embed {
                 place.map(|place: Place| (sector, place.positions(degeneracy)))
             })
             .collect();
-        let selection = LegSelection::try_new(parent, selected.iter().cloned()).unwrap();
+        let selection = LegSelection::new(parent, selected.iter().cloned()).unwrap();
         let replaced = |legs: &[&GradedSpace<_>], base: usize| {
             legs.iter()
                 .enumerate()
@@ -1418,7 +1403,7 @@ fn restrict_and_embed_are_exact_block_copies_on_fz2_u1_legs() {
             U1Irrep::new(charge).unwrap(),
         )
     };
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [
             (label(false, 0), 3),
@@ -1428,7 +1413,7 @@ fn restrict_and_embed_are_exact_block_copies_on_fz2_u1_legs() {
     )
     .unwrap();
     let dual = leg.dual().unwrap();
-    let other = GradedSpace::try_new(
+    let other = GradedSpace::new(
         Arc::clone(&provider),
         [
             (label(false, 0), 2),
@@ -1478,7 +1463,7 @@ macro_rules! assert_exact_multi_restrict {
                     place.map(|place: Place| (sector, place.positions(degeneracy)))
                 })
                 .collect();
-            selections.push(($axis, LegSelection::try_new(parent, kept.iter().cloned()).unwrap()));
+            selections.push(($axis, LegSelection::new(parent, kept.iter().cloned()).unwrap()));
             selected.push(($axis, kept));
         )+
         let set: Vec<(usize, &LegSelection<_>)> =
@@ -1608,7 +1593,7 @@ fn multi_axis_restrict_is_one_exact_block_copy_on_u1_su2_and_fz2_u1_legs() {
             U1Irrep::new(charge).unwrap(),
         )
     };
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [
             (label(false, 0), 3),
@@ -1618,7 +1603,7 @@ fn multi_axis_restrict_is_one_exact_block_copy_on_u1_su2_and_fz2_u1_legs() {
     )
     .unwrap();
     let dual = leg.dual().unwrap();
-    let other = GradedSpace::try_new(
+    let other = GradedSpace::new(
         Arc::clone(&provider),
         [(label(false, 0), 2), (label(true, 1), 1)],
     )
@@ -1674,7 +1659,7 @@ macro_rules! assert_compact_stays_compact {
                 place.map(|place: Place| (sector, place.positions(degeneracy)))
             })
             .collect();
-        let selection = LegSelection::try_new(&bond, kept.iter().cloned()).unwrap();
+        let selection = LegSelection::new(&bond, kept.iter().cloned()).unwrap();
         let expected: Vec<_> = s
             .diagview($engine)
             .unwrap()
@@ -1764,7 +1749,7 @@ fn a_compact_diagonal_restricted_on_both_legs_with_one_selection_stays_compact()
             U1Irrep::new(charge).unwrap(),
         )
     };
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [
             (label(false, 0), 3),
@@ -1796,7 +1781,7 @@ fn noncontiguous_positions_match_the_dense_gather_and_scatter_on_su2_and_a_lazy_
         (su2_irrep(1), vec![1, 2, 4]),
         (su2_irrep(2), vec![0, 2]),
     ];
-    let selection = LegSelection::try_new(&leg, selected.iter().cloned()).unwrap();
+    let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
     assert_eq!(selection.subspace().degeneracies(), &[2, 3, 2]);
     let carrier = |sector: &symtn_core::LieIrrep| {
         usize::try_from(sector.dynkin().next().unwrap()).unwrap() + 1
@@ -1857,26 +1842,23 @@ fn kept_positions_are_a_canonical_strictly_increasing_set() {
     let zero = U1Irrep::new(0).unwrap();
     let one = U1Irrep::new(1).unwrap();
 
-    let by_range = LegSelection::try_new(&leg, [(zero, 0..2), (one, 1..3)]).unwrap();
-    let by_list = LegSelection::try_new(&leg, [(one, vec![1, 2]), (zero, vec![0, 1])]).unwrap();
+    let by_range = LegSelection::new(&leg, [(zero, 0..2), (one, 1..3)]).unwrap();
+    let by_list = LegSelection::new(&leg, [(one, vec![1, 2]), (zero, vec![0, 1])]).unwrap();
     assert_eq!(by_range.subspace(), by_list.subspace());
-    assert_eq!(by_list.positions(&zero).unwrap(), vec![0, 1]);
-    assert_eq!(by_list.positions(&one).unwrap(), vec![1, 2]);
+    assert_eq!(by_list.positions(zero).unwrap(), vec![0, 1]);
+    assert_eq!(by_list.positions(one).unwrap(), vec![1, 2]);
     // A parent sector that is not selected keeps nothing; a sector absent
     // from the parent is an error, not an empty set.
+    assert!(by_list.positions(charge(2)).unwrap().is_empty());
     assert!(by_list
-        .positions(&U1Irrep::new(2).unwrap())
-        .unwrap()
-        .is_empty());
-    assert!(by_list
-        .positions(&U1Irrep::new(7).unwrap())
+        .positions(charge(7))
         .is_invalid_argument("absent from the selection"));
 
-    let gaps = LegSelection::try_new(&leg, [(zero, vec![0, 2, 3]), (one, vec![0, 2])]).unwrap();
-    assert_eq!(gaps.positions(&zero).unwrap(), vec![0, 2, 3]);
+    let gaps = LegSelection::new(&leg, [(zero, vec![0, 2, 3]), (one, vec![0, 2])]).unwrap();
+    assert_eq!(gaps.positions(zero).unwrap(), vec![0, 2, 3]);
     assert_eq!(gaps.subspace().degeneracies(), &[3, 2]);
     assert!(!gaps.is_full());
-    let full = LegSelection::try_new(
+    let full = LegSelection::new(
         &leg,
         [
             (zero, vec![0, 1, 2, 3, 4]),
@@ -1893,8 +1875,8 @@ fn kept_positions_are_a_canonical_strictly_increasing_set() {
         TensorMap::rand_with_seed(engine, &runtime, [&leg], [&leg], 5).unwrap();
     let s = source.svd_compact(engine, &[0], &[1]).unwrap().s;
     let bond = s.domain()[0].clone();
-    let split = LegSelection::try_new(&bond, [(zero, vec![1, 2, 3])]).unwrap();
-    let joined = LegSelection::try_new(&bond, [(zero, 1..4)]).unwrap();
+    let split = LegSelection::new(&bond, [(zero, vec![1, 2, 3])]).unwrap();
+    let joined = LegSelection::new(&bond, [(zero, 1..4)]).unwrap();
     let restricted = s
         .restrict_leg(engine, &[(0, &split), (1, &joined)])
         .unwrap();
@@ -1903,7 +1885,7 @@ fn kept_positions_are_a_canonical_strictly_increasing_set() {
         .is_some());
 
     for invalid in [vec![2, 1], vec![1, 1], vec![0, 5], vec![]] {
-        let error = LegSelection::try_new(&leg, [(zero, invalid.clone())]).unwrap_err();
+        let error = LegSelection::new(&leg, [(zero, invalid.clone())]).unwrap_err();
         assert!(
             matches!(error, symtn::typed::Error::InvalidArgument(ref m) if m.contains(match invalid.as_slice() {
                 [2, 1] | [1, 1] => "strictly increasing",
@@ -1926,9 +1908,11 @@ fn embed_keeps_value_bits() {
     use crate::stacked_fixtures as fixtures;
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    let q = |charge| U1Irrep::new(charge).unwrap();
-    let a =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(q(-1), 2), (q(0), 1), (q(1), 3)]).unwrap();
+    let a = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
+    )
+    .unwrap();
     let dual = a.dual().unwrap();
     macro_rules! check {
         ($d:ty) => {{

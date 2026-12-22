@@ -16,7 +16,7 @@ include!("common/predicate_chain_coefficients.rs");
 
 use crate::common::ErrorKind as _;
 use std::hint::black_box;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use symtn::typed::ContractSpec;
 
 use symtn::sector::{ZNFusionRule, ZNIrrep};
@@ -46,16 +46,16 @@ fn runtime() -> &'static Runtime {
 }
 
 fn leg() -> GradedSpace<ZNFusionRule> {
-    GradedSpace::try_new(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+    GradedSpace::new(
+        ZNFusionRule::new(2).unwrap(),
         [(ZNIrrep::new(0, 2).unwrap(), DEGENERACY)],
     )
     .unwrap()
 }
 
 fn leg_with(degeneracy: usize) -> GradedSpace<ZNFusionRule> {
-    GradedSpace::try_new(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+    GradedSpace::new(
+        ZNFusionRule::new(2).unwrap(),
         [(ZNIrrep::new(0, 2).unwrap(), degeneracy)],
     )
     .unwrap()
@@ -94,10 +94,7 @@ fn constructed_diagonal(degeneracy: usize) -> TensorMap<ZNFusionRule, f64> {
         engine,
         runtime(),
         &bond,
-        [symtn::typed::SectorSpectrum {
-            sector: ZNIrrep::new(0, 2).unwrap(),
-            values: vec![1.0; degeneracy],
-        }],
+        [(ZNIrrep::new(0, 2).unwrap(), vec![1.0; degeneracy])],
     )
     .unwrap()
 }

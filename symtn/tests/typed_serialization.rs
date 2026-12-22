@@ -6,12 +6,11 @@ use symtn::typed::Engine;
 use symtn::typed::HermitianTol;
 
 use symtn::sector::TypedSectorAdmission;
-use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
+use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
 use symtn::typed::__network::NetworkReuseClass;
 use symtn::typed::{Complex32, Complex64, Runtime};
 use symtn::typed::{
-    DecodeError, DecodeLimits, GradedSpace, PersistedScalar, SectorSpectrum, TensorMap,
-    TypedPersistenceCodec,
+    DecodeError, DecodeLimits, GradedSpace, PersistedScalar, TensorMap, TypedPersistenceCodec,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -187,7 +186,7 @@ use crate::fixtures;
 use fixtures::host_runtime;
 
 fn su2_leg(provider: &Arc<Su2Rule>, dual: bool) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(Arc::clone(provider), [(su2_irrep(0), 1), (su2_irrep(1), 2)])
+    GradedSpace::new(Arc::clone(provider), [(su2_irrep(0), 1), (su2_irrep(1), 2)])
         .and_then(|space| if dual { space.dual() } else { Ok(space) })
         .unwrap()
 }
@@ -230,7 +229,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
     let codec = GenericCodec {
         provider: Arc::clone(&provider),
     };
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(GenericLabel::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(GenericLabel::X, 1)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -524,7 +523,7 @@ fn admitted_shape_limit_precedes_dense_payload_allocation() {
     let codec = GenericCodec {
         provider: Arc::clone(&provider),
     };
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(GenericLabel::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(GenericLabel::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg, &leg], |_, _| 1.0)
             .unwrap();
@@ -580,7 +579,7 @@ fn non_self_dual_u1_space_roundtrip_does_not_dualize_twice() {
     let codec = U1Codec {
         provider: Arc::clone(&provider),
     };
-    let source = GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(3).unwrap(), 7)])
+    let source = GradedSpace::new(Arc::clone(&provider), [(charge(3), 7)])
         .and_then(|space| space.dual())
         .unwrap();
     assert_eq!(source.sectors().unwrap(), [U1Irrep::new(-3).unwrap()]);
@@ -720,14 +719,11 @@ fn compact_and_lazy_representations_survive_roundtrip() {
     let codec = Su2Codec::new(Arc::clone(&provider));
     let leg = su2_leg(&provider, false);
     let spectrum = vec![
-        SectorSpectrum {
-            sector: su2_irrep(0),
-            values: vec![f64::from_bits(0x8000_0000_0000_0000)],
-        },
-        SectorSpectrum {
-            sector: su2_irrep(1),
-            values: vec![2.0, f64::from_bits(0x7ff8_0000_0000_0007)],
-        },
+        (su2_irrep(0), vec![f64::from_bits(0x8000_0000_0000_0000)]),
+        (
+            su2_irrep(1),
+            vec![2.0, f64::from_bits(0x7ff8_0000_0000_0007)],
+        ),
     ];
     let compact = TensorMap::<Su2Rule, f64>::diagonal(engine, &runtime, &leg, spectrum).unwrap();
     let restored_compact = TensorMap::<Su2Rule, f64>::from_bytes_with(
@@ -750,17 +746,17 @@ fn compact_and_lazy_representations_survive_roundtrip() {
     assert_eq!(actual[1].values[1].to_bits(), 0x7ff8_0000_0000_0007);
 
     let complex_spectrum = vec![
-        SectorSpectrum {
-            sector: su2_irrep(0),
-            values: vec![Complex64::new(f64::from_bits(0x8000_0000_0000_0000), 1.0)],
-        },
-        SectorSpectrum {
-            sector: su2_irrep(1),
-            values: vec![
+        (
+            su2_irrep(0),
+            vec![Complex64::new(f64::from_bits(0x8000_0000_0000_0000), 1.0)],
+        ),
+        (
+            su2_irrep(1),
+            vec![
                 Complex64::new(2.0, -3.0),
                 Complex64::new(4.0, f64::from_bits(0x7ff8_0000_0000_0007)),
             ],
-        },
+        ),
     ];
     let compact_complex =
         TensorMap::<Su2Rule, Complex64>::diagonal(engine, &runtime, &leg, complex_spectrum)
@@ -931,14 +927,11 @@ fn lazy_adjoint_record_with_a_diagonal_parent_is_rejected() {
         &runtime,
         &su2_leg(&provider, false),
         [
-            SectorSpectrum {
-                sector: su2_irrep(0),
-                values: vec![Complex64::new(2.0, 1.5)],
-            },
-            SectorSpectrum {
-                sector: su2_irrep(1),
-                values: vec![Complex64::new(2.0, 1.5), Complex64::new(-3.0, -0.5)],
-            },
+            (su2_irrep(0), vec![Complex64::new(2.0, 1.5)]),
+            (
+                su2_irrep(1),
+                vec![Complex64::new(2.0, 1.5), Complex64::new(-3.0, -0.5)],
+            ),
         ],
     )
     .unwrap();
@@ -1036,7 +1029,7 @@ fn malformed_tensor_tags_and_duplicate_or_missing_blocks_are_rejected() {
     let runtime = host_runtime();
     let provider = Arc::new(su2_rule());
     let codec = Su2Codec::new(Arc::clone(&provider));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su2_irrep(0), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su2_irrep(0), 1)]).unwrap();
     let tensor: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [], |_, _| 3.0).unwrap();
     let bytes = tensor.to_bytes_with(&codec).unwrap();
@@ -1142,20 +1135,20 @@ fn golden_diagonal_c64(
 ) -> TensorMap<Su2Rule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let spectrum = vec![
-        SectorSpectrum {
-            sector: su2_irrep(0),
-            values: vec![Complex64::new(
+        (
+            su2_irrep(0),
+            vec![Complex64::new(
                 f64::from_bits(GOLDEN_F64_BITS[0]),
                 f64::from_bits(GOLDEN_F64_BITS[2]),
             )],
-        },
-        SectorSpectrum {
-            sector: su2_irrep(1),
-            values: vec![
+        ),
+        (
+            su2_irrep(1),
+            vec![
                 Complex64::new(2.0, -3.0),
                 Complex64::new(f64::from_bits(GOLDEN_F64_BITS[1]), -0.0),
             ],
-        },
+        ),
     ];
     TensorMap::diagonal(engine, runtime, &su2_leg(provider, false), spectrum).unwrap()
 }
@@ -1394,13 +1387,9 @@ macro_rules! single_precision_roundtrip {
             let codec = U1Codec {
                 provider: Arc::clone(&provider),
             };
-            let leg = GradedSpace::try_new(
+            let leg = GradedSpace::new(
                 Arc::clone(&provider),
-                [
-                    (U1Irrep::new(-1).unwrap(), 2),
-                    (U1Irrep::new(0).unwrap(), 1),
-                    (U1Irrep::new(2).unwrap(), 3),
-                ],
+                [(charge(-1), 2), (charge(0), 1), (charge(2), 3)],
             )
             .unwrap();
             let dual = leg.dual().unwrap();
@@ -1429,18 +1418,9 @@ macro_rules! single_precision_roundtrip {
                 &runtime,
                 &leg,
                 [
-                    SectorSpectrum {
-                        sector: U1Irrep::new(-1).unwrap(),
-                        values: vec![value(0), value(1)],
-                    },
-                    SectorSpectrum {
-                        sector: U1Irrep::new(0).unwrap(),
-                        values: vec![value(2)],
-                    },
-                    SectorSpectrum {
-                        sector: U1Irrep::new(2).unwrap(),
-                        values: vec![value(3), value(4), value(5)],
-                    },
+                    (charge(-1), vec![value(0), value(1)]),
+                    (charge(0), vec![value(2)]),
+                    (charge(2), vec![value(3), value(4), value(5)]),
                 ],
             )
             .unwrap();
@@ -1490,14 +1470,8 @@ macro_rules! single_precision_roundtrip {
                 &runtime,
                 &codomain,
                 [
-                    SectorSpectrum {
-                        sector: su2_irrep(0),
-                        values: vec![value(0)],
-                    },
-                    SectorSpectrum {
-                        sector: su2_irrep(1),
-                        values: vec![value(2), value(3)],
-                    },
+                    (su2_irrep(0), vec![value(0)]),
+                    (su2_irrep(1), vec![value(2), value(3)]),
                 ],
             )
             .unwrap();
@@ -1514,7 +1488,7 @@ macro_rules! single_precision_roundtrip {
             let codec = FermionCodec {
                 provider: Arc::clone(&provider),
             };
-            let leg = GradedSpace::try_new(
+            let leg = GradedSpace::new(
                 Arc::clone(&provider),
                 [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
             )
@@ -1544,14 +1518,8 @@ macro_rules! single_precision_roundtrip {
                 &runtime,
                 &leg,
                 [
-                    SectorSpectrum {
-                        sector: FermionParityIrrep::EVEN,
-                        values: vec![value(0), value(1)],
-                    },
-                    SectorSpectrum {
-                        sector: FermionParityIrrep::ODD,
-                        values: vec![value(2), value(3), value(4)],
-                    },
+                    (FermionParityIrrep::EVEN, vec![value(0), value(1)]),
+                    (FermionParityIrrep::ODD, vec![value(2), value(3), value(4)]),
                 ],
             )
             .unwrap();
@@ -1569,7 +1537,7 @@ macro_rules! single_precision_roundtrip {
             let codec = GenericCodec {
                 provider: Arc::clone(&provider),
             };
-            let leg = GradedSpace::try_new(Arc::clone(&provider), [(GenericLabel::X, 2)]).unwrap();
+            let leg = GradedSpace::new(Arc::clone(&provider), [(GenericLabel::X, 2)]).unwrap();
             let dense: TensorMap<_, $scalar> = TensorMap::from_subblock_fn(
                 engine,
                 &runtime,
@@ -1603,10 +1571,7 @@ macro_rules! single_precision_roundtrip {
                 engine,
                 &runtime,
                 &leg,
-                [SectorSpectrum {
-                    sector: GenericLabel::X,
-                    values: vec![value(2), value(3)],
-                }],
+                [(GenericLabel::X, vec![value(2), value(3)])],
             )
             .unwrap();
             check(&runtime, &codec, &diagonal, NetworkReuseClass::Compact);
@@ -1734,7 +1699,7 @@ fn every_scalar_mismatch_direction_is_typed_and_precedes_provider_resolution() {
     let codec = U1Codec {
         provider: Arc::clone(&provider),
     };
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
     let f64_bytes =
         TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 1.0)
             .unwrap()
@@ -1805,7 +1770,7 @@ fn dual_compact_factor_roundtrip_preserves_space_and_storage() {
     let codec = U1Codec {
         provider: Arc::clone(&provider),
     };
-    let leg = GradedSpace::try_new(provider, [(U1Irrep::new(2).unwrap(), 2)])
+    let leg = GradedSpace::new(provider, [(charge(2), 2)])
         .unwrap()
         .dual()
         .unwrap();
@@ -1813,10 +1778,10 @@ fn dual_compact_factor_roundtrip_preserves_space_and_storage() {
         engine,
         &runtime,
         &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(-2).unwrap(),
-            values: vec![Complex64::new(3.0, 4.0), Complex64::new(0.0, 0.0)],
-        }],
+        [(
+            charge(-2),
+            vec![Complex64::new(3.0, 4.0), Complex64::new(0.0, 0.0)],
+        )],
     )
     .unwrap();
     let qr = input.qr_compact(engine, &[0], &[1]).unwrap();
@@ -1853,7 +1818,7 @@ fn dual_diagonal_full_svd_s_roundtrip_preserves_bond_and_storage() {
     let codec = U1Codec {
         provider: Arc::clone(&provider),
     };
-    let leg = GradedSpace::try_new(provider, [(U1Irrep::new(2).unwrap(), 3)])
+    let leg = GradedSpace::new(provider, [(charge(2), 3)])
         .unwrap()
         .dual()
         .unwrap();
@@ -1861,14 +1826,14 @@ fn dual_diagonal_full_svd_s_roundtrip_preserves_bond_and_storage() {
         engine,
         &runtime,
         &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(-2).unwrap(),
-            values: vec![
+        [(
+            charge(-2),
+            vec![
                 Complex64::new(0.0, 0.0),
                 Complex64::new(3.0, 4.0),
                 Complex64::new(-2.0, 0.0),
             ],
-        }],
+        )],
     )
     .unwrap();
     let factor = input.svd_full(engine, &[0], &[1]).unwrap().s;
@@ -1905,13 +1870,9 @@ fn dense_decode_on_a_team_engine_restores_the_serial_payload() {
         provider: Arc::clone(&provider),
     };
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
-        [
-            (U1Irrep::new(-1).unwrap(), 3),
-            (U1Irrep::new(0).unwrap(), 4),
-            (U1Irrep::new(1).unwrap(), 2),
-        ],
+        [(charge(-1), 3), (charge(0), 4), (charge(1), 2)],
     )
     .unwrap();
     let source = TensorMap::<U1FusionRule, f64>::from_subblock_fn(

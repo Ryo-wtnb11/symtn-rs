@@ -15,7 +15,7 @@ fn repartition_to_current_split_does_not_allocate() {
     // handles, preserves provider authority, and performs no heap allocation.
     let runtime = Runtime::new();
     let provider = Arc::new(su2_rule());
-    let space = GradedSpace::try_new(
+    let space = GradedSpace::new(
         Arc::clone(&provider),
         [(su2_irrep(0), 1), (su2_irrep(1), 2)],
     )

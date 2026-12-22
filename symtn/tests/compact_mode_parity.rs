@@ -52,8 +52,8 @@ use symtn::sector::{
     GenericFArray, GenericRMatrix, RuleIdentity, SectorId, SectorVec, TypedSectorAdmission,
 };
 use symtn::typed::{
-    BlockFusionTrees, Complex64, ContractSpec, Direction, GradedSpace, Runtime, SectorSpectrum,
-    TensorMap, TensorScalar, TypedTensorConstructionDispatch, TypedTensorContractDispatch,
+    BlockFusionTrees, Complex64, ContractSpec, Direction, GradedSpace, Runtime, TensorMap,
+    TensorScalar, TypedTensorConstructionDispatch, TypedTensorContractDispatch,
     TypedTensorModeDispatch, TypedTensorRootDispatch, TypedTensorTransformDispatch,
 };
 
@@ -323,6 +323,14 @@ impl Parity for symtn::sector::ZNIrrep {
     }
 }
 
+/// The label constructor of `rule`'s sectors, without borrowing the rule.
+fn parity_label<R>(_: &R) -> fn(u8) -> R::Sector
+where
+    R: TypedSectorAdmission<Sector: Parity>,
+{
+    <R::Sector as Parity>::of
+}
+
 /// `(parity, k)`: both sectors, nontrivial and distinct degeneracies.
 const SECTORS: [(u8, usize); 2] = [(0, 2), (1, 3)];
 
@@ -345,16 +353,15 @@ macro_rules! twist_rows {
         let runtime = host_runtime();
         let conv = $conv;
         let odd_twist: f64 = $odd_twist;
-        let leg = GradedSpace::try_new(
-            Arc::new($rule),
-            SECTORS.iter().map(|&(p, k)| (Parity::of(p), k)),
-        )
-        .unwrap();
+        let leg = z2_leg($rule);
+        let label = parity_label(leg.provider());
         let spectrum = SECTORS
             .iter()
-            .map(|&(p, k)| SectorSpectrum {
-                sector: Parity::of(p),
-                values: (0..k).map(|i| conv(value(p, i))).collect::<Vec<$D>>(),
+            .map(|&(p, k)| {
+                (
+                    label(p),
+                    (0..k).map(|i| conv(value(p, i))).collect::<Vec<$D>>(),
+                )
             })
             .collect::<Vec<_>>();
         let compact = TensorMap::<_, $D>::diagonal($engine, &runtime, &leg, spectrum).unwrap();
@@ -464,16 +471,18 @@ fn checked_compact_twist_queries_the_provider_like_the_dense_route() {
     // provider query beyond the dense route's.
     let runtime = host_runtime();
     let rule = Arc::new(CheckedZ2::new(BraidingStyleKind::Anyonic, 0.6));
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&rule),
-        SECTORS.iter().map(|&(p, k)| (Parity::of(p), k)),
+        SECTORS.iter().map(|&(p, k)| (FermionParityIrrep::of(p), k)),
     )
     .unwrap();
     let spectrum = SECTORS
         .iter()
-        .map(|&(p, k)| SectorSpectrum {
-            sector: Parity::of(p),
-            values: (0..k).map(|i| value(p, i)).collect::<Vec<f64>>(),
+        .map(|&(p, k)| {
+            (
+                FermionParityIrrep::of(p),
+                (0..k).map(|i| value(p, i)).collect::<Vec<f64>>(),
+            )
         })
         .collect::<Vec<_>>();
     let compact = TensorMap::<_, f64>::diagonal(engine, &runtime, &leg, spectrum).unwrap();
@@ -498,15 +507,13 @@ fn bosonic_su2_compact_twist_is_the_identity_in_both_modes() {
     use symtn::sector::LieGroupFusionRule;
     let runtime = host_runtime();
     let su2 = [(0usize, 2usize), (1, 3), (2, 1)];
-    let mf_leg = GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    let mf_leg = GradedSpace::new(
+        su2_rule(),
         su2.iter().map(|&(twice, k)| (su2_irrep(twice), k)),
     )
     .unwrap();
-    let checked_leg = GradedSpace::try_new(
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
-        ),
+    let checked_leg = GradedSpace::new(
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
     .unwrap();
@@ -515,20 +522,16 @@ fn bosonic_su2_compact_twist_is_the_identity_in_both_modes() {
         engine,
         &runtime,
         &mf_leg,
-        su2.iter().map(|&(twice, k)| SectorSpectrum {
-            sector: su2_irrep(twice),
-            values: values(twice, k),
-        }),
+        su2.iter()
+            .map(|&(twice, k)| (su2_irrep(twice), values(twice, k))),
     )
     .unwrap();
     let checked = TensorMap::<_, f64>::diagonal(
         engine,
         &runtime,
         &checked_leg,
-        su2.iter().map(|&(twice, k)| SectorSpectrum {
-            sector: su_irrep(&[twice as i64]),
-            values: values(twice, k),
-        }),
+        su2.iter()
+            .map(|&(twice, k)| (su_irrep(&[twice as i64]), values(twice, k))),
     )
     .unwrap();
     for legs in LEG_SETS {
@@ -569,15 +572,12 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
-    let leg = GradedSpace::try_new(Arc::new(rule), [(R::Sector::of(1), k)]).unwrap();
+    let leg = GradedSpace::new(rule, [(R::Sector::of(1), k)]).unwrap();
     TensorMap::diagonal(
         engine,
         &runtime,
         &leg,
-        [SectorSpectrum {
-            sector: R::Sector::of(1),
-            values: (0..k).map(|i| 1.0 + i as f64).collect(),
-        }],
+        [(R::Sector::of(1), (0..k).map(|i| 1.0 + i as f64).collect())],
     )
     .unwrap()
 }
@@ -679,11 +679,11 @@ where
         leg.sectors()
             .unwrap()
             .into_iter()
-            .map(|sector| SectorSpectrum {
-                values: (0..leg.degeneracy(&sector).unwrap())
+            .map(|sector| {
+                let values: Vec<D> = (0..leg.degeneracy(sector.clone()).unwrap())
                     .map(|i| conv(shift + 0.5 * label(&sector) - 0.75 * i as f64))
-                    .collect(),
-                sector,
+                    .collect();
+                (sector, values)
             })
             .collect::<Vec<_>>()
     };
@@ -919,11 +919,7 @@ where
     R: TypedSectorAdmission<Sector: Parity>,
     R::Mode: TypedTensorModeDispatch<R>,
 {
-    GradedSpace::try_new(
-        Arc::new(rule),
-        SECTORS.iter().map(|&(p, k)| (Parity::of(p), k)),
-    )
-    .unwrap()
+    GradedSpace::new(rule, SECTORS.iter().map(|&(p, k)| (R::Sector::of(p), k))).unwrap()
 }
 
 fn parity<L: Parity>(sector: &L) -> f64 {
@@ -1003,15 +999,8 @@ fn multiplicity_free_u1_compact_compose_and_contract_match_the_dense_route() {
     let _serial = crate::counting_alloc::serial();
     // What: a non-self-dual U(1) bond (charges ±1 swap under duality) takes the
     // same arms, including the bent outputs whose permute moves a dual sector.
-    use symtn::sector::{U1FusionRule, U1Irrep};
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 3),
-        ],
-    )
-    .unwrap();
+    use symtn::sector::{charge, U1FusionRule, U1Irrep};
+    let leg = GradedSpace::new(U1FusionRule, [(charge(-1), 2), (charge(1), 3)]).unwrap();
     let charge = |sector: &U1Irrep| {
         if *sector == U1Irrep::new(1).unwrap() {
             1.0
@@ -1037,11 +1026,8 @@ fn fibonacci_complex_symbol_compact_compose_takes_the_arms() {
     // it before any arm, compact or not.
 
     use crate::tables::*;
-    let leg = GradedSpace::try_new(
-        Arc::new(table_fibonacci()),
-        [(fib_object(1), 2), (fib_object(2), 3)],
-    )
-    .unwrap();
+    let leg =
+        GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)]).unwrap();
     let tau = |sector: &TableObject| f64::from(u8::from(*sector == fib_object(2)));
     let fixture = bond_fixture(&leg, tau, |x: f64| Complex64::new(x, 0.5 - x));
     bond_rows(&fixture, &COMPOSE_CASES);
@@ -1073,15 +1059,13 @@ fn su2_compact_compose_and_contract_agree_across_modes() {
     // coefficients through the mode's own permute.
     use symtn::sector::LieGroupFusionRule;
     let su2 = [(0usize, 2usize), (1, 3), (2, 1)];
-    let mf_leg = GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    let mf_leg = GradedSpace::new(
+        su2_rule(),
         su2.iter().map(|&(twice, k)| (su2_irrep(twice), k)),
     )
     .unwrap();
-    let checked_leg = GradedSpace::try_new(
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
-        ),
+    let checked_leg = GradedSpace::new(
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
     .unwrap();
@@ -1187,11 +1171,7 @@ where
     R::Mode: TypedTensorContractDispatch<R, f64> + TypedTensorConstructionDispatch<R, f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let other = GradedSpace::try_new(
-        Arc::new(rule()),
-        [(R::Sector::of(0), 1), (R::Sector::of(1), 4)],
-    )
-    .unwrap();
+    let other = GradedSpace::new(rule(), [(R::Sector::of(0), 1), (R::Sector::of(1), 4)]).unwrap();
     let runtime = host_runtime();
     let t =
         TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&other], [&other], |_, index| {
@@ -1532,9 +1512,11 @@ where
         engine,
         &host_runtime(),
         &leg,
-        SECTORS.iter().map(|&(p, k)| SectorSpectrum {
-            sector: Parity::of(p),
-            values: (0..k).map(|i| conv(value(p, i))).collect(),
+        SECTORS.iter().map(|&(p, k)| {
+            (
+                R::Sector::of(p),
+                (0..k).map(|i| conv(value(p, i))).collect(),
+            )
         }),
     )
     .unwrap();
@@ -1610,26 +1592,21 @@ fn multiplicity_free_u1_compact_swap_moves_each_spectrum_to_the_dual_sector() {
     let _serial = crate::counting_alloc::serial();
     // What: U(1) charges ±1 trade places under duality, so each swapped
     // spectrum sits on the dual charge with coefficient 1.
-    use symtn::sector::{U1FusionRule, U1Irrep};
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 3),
-        ],
-    )
-    .unwrap();
+    use symtn::sector::{charge, U1FusionRule, U1Irrep};
+    let leg = GradedSpace::new(U1FusionRule, [(charge(-1), 2), (charge(1), 3)]).unwrap();
     for complex in [false, true] {
         let conv = |x: f64| Complex64::new(x, if complex { 1.0 - x } else { 0.0 });
         let d = TensorMap::diagonal(
             engine,
             &host_runtime(),
             &leg,
-            [(-1, 2), (1, 3)].map(|(charge, k)| SectorSpectrum {
-                sector: U1Irrep::new(charge).unwrap(),
-                values: (0..k)
-                    .map(|i| conv(f64::from(charge) - 0.5 * i as f64))
-                    .collect(),
+            [(-1, 2), (1, 3)].map(|(q, k)| {
+                (
+                    charge(q.into()),
+                    (0..k)
+                        .map(|i| conv(f64::from(q) - 0.5 * i as f64))
+                        .collect(),
+                )
             }),
         )
         .unwrap();
@@ -1661,15 +1638,13 @@ fn su2_compact_swap_and_braid_agree_across_modes() {
     let values = |twice: usize, k: usize| -> Vec<f64> {
         (0..k).map(|i| 0.5 + (twice * 4 + i) as f64).collect()
     };
-    let mf_leg = GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    let mf_leg = GradedSpace::new(
+        su2_rule(),
         su2.iter().map(|&(twice, k)| (su2_irrep(twice), k)),
     )
     .unwrap();
-    let checked_leg = GradedSpace::try_new(
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
-        ),
+    let checked_leg = GradedSpace::new(
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
     .unwrap();
@@ -1677,20 +1652,16 @@ fn su2_compact_swap_and_braid_agree_across_modes() {
         engine,
         &host_runtime(),
         &mf_leg,
-        su2.iter().map(|&(twice, k)| SectorSpectrum {
-            sector: su2_irrep(twice),
-            values: values(twice, k),
-        }),
+        su2.iter()
+            .map(|&(twice, k)| (su2_irrep(twice), values(twice, k))),
     )
     .unwrap();
     let checked = TensorMap::<_, f64>::diagonal(
         engine,
         &host_runtime(),
         &checked_leg,
-        su2.iter().map(|&(twice, k)| SectorSpectrum {
-            sector: su_irrep(&[twice as i64]),
-            values: values(twice, k),
-        }),
+        su2.iter()
+            .map(|&(twice, k)| (su_irrep(&[twice as i64]), values(twice, k))),
     )
     .unwrap();
     assert_images_close(
@@ -1733,10 +1704,8 @@ fn su3_dual_leg_checked_compact_swap_and_braid_match_the_dense_route() {
     // dualized): the swapped spectrum moves to the destination's dual labels,
     // read from the staged destination, and equals the dense route.
     use symtn::sector::LieGroupFusionRule;
-    let leg = GradedSpace::try_new(
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        ),
+    let leg = GradedSpace::new(
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [(su_irrep(&[1i64, 0]), 2), (su_irrep(&[0, 1]), 1)],
     )
     .unwrap()
@@ -1749,14 +1718,8 @@ fn su3_dual_leg_checked_compact_swap_and_braid_match_the_dense_route() {
             &host_runtime(),
             &leg,
             [
-                SectorSpectrum {
-                    sector: su_irrep(&[0i64, 1]),
-                    values: vec![conv(0.5), conv(-1.25)],
-                },
-                SectorSpectrum {
-                    sector: su_irrep(&[1i64, 0]),
-                    values: vec![conv(2.0)],
-                },
+                (su_irrep(&[0i64, 1]), vec![conv(0.5), conv(-1.25)]),
+                (su_irrep(&[1i64, 0]), vec![conv(2.0)]),
             ],
         )
         .unwrap();
@@ -1774,11 +1737,8 @@ fn fibonacci_complex_symbol_compact_transpose_and_braid_take_the_arm() {
     // and the materialized input.
 
     use crate::tables::*;
-    let leg = GradedSpace::try_new(
-        Arc::new(table_fibonacci()),
-        [(fib_object(1), 2), (fib_object(2), 3)],
-    )
-    .unwrap();
+    let leg =
+        GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)]).unwrap();
     let d = bond_fixture(
         &leg,
         |sector| f64::from(u8::from(*sector == fib_object(2))),
@@ -2057,15 +2017,13 @@ fn su2_compact_full_trace_agrees_across_modes() {
         .iter()
         .map(|&(twice, k)| (twice + 1) as f64 * values(twice, k).iter().sum::<f64>())
         .sum();
-    let mf_leg = GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    let mf_leg = GradedSpace::new(
+        su2_rule(),
         su2.iter().map(|&(twice, k)| (su2_irrep(twice), k)),
     )
     .unwrap();
-    let checked_leg = GradedSpace::try_new(
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
-        ),
+    let checked_leg = GradedSpace::new(
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
     .unwrap();
@@ -2073,20 +2031,16 @@ fn su2_compact_full_trace_agrees_across_modes() {
         engine,
         &host_runtime(),
         &mf_leg,
-        su2.iter().map(|&(twice, k)| SectorSpectrum {
-            sector: su2_irrep(twice),
-            values: values(twice, k),
-        }),
+        su2.iter()
+            .map(|&(twice, k)| (su2_irrep(twice), values(twice, k))),
     )
     .unwrap();
     let checked = TensorMap::<_, f64>::diagonal(
         engine,
         &host_runtime(),
         &checked_leg,
-        su2.iter().map(|&(twice, k)| SectorSpectrum {
-            sector: su_irrep(&[twice as i64]),
-            values: values(twice, k),
-        }),
+        su2.iter()
+            .map(|&(twice, k)| (su_irrep(&[twice as i64]), values(twice, k))),
     )
     .unwrap();
     for pair in [(0, 1), (1, 0)] {
@@ -2247,7 +2201,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{U1FusionRule, U1Irrep, ZNFusionRule};
+    use symtn::sector::{charge, U1FusionRule, U1Irrep, ZNFusionRule};
     fn assert_same<D: TensorScalar + Copy>(
         engine: &mut dyn symtn::typed::Engine,
         what: &str,
@@ -2345,16 +2299,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
     }
     let real = |x: f64| x;
     let complex = |x: f64| Complex64::new(x, 0.5 * x - 0.25);
-    let u1 = || {
-        GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            [
-                (U1Irrep::new(-1).unwrap(), 2),
-                (U1Irrep::new(1).unwrap(), 3),
-            ],
-        )
-        .unwrap()
-    };
+    let u1 = || GradedSpace::new(U1FusionRule, [(charge(-1), 2), (charge(1), 3)]).unwrap();
     let charge = |sector: &U1Irrep| f64::from(sector.charge());
     cuda_rows!(
         "Z2 f64",
@@ -2569,15 +2514,15 @@ fn compact_braid_into_decline_replays_the_densified_source() {
         let rule = CheckedZ2::new(BraidingStyleKind::Anyonic, 1.0)
             .with_odd_r(odd_r)
             .with_salt(salt);
-        let leg = GradedSpace::try_new(Arc::new(rule), [(FermionParityIrrep::ODD, K)]).unwrap();
+        let leg = GradedSpace::new(rule, [(FermionParityIrrep::ODD, K)]).unwrap();
         let compact = TensorMap::<_, f32>::diagonal(
             engine,
             &host_runtime(),
             &leg,
-            [SectorSpectrum {
-                sector: FermionParityIrrep::ODD,
-                values: (0..K).map(|i| 1.0 + i as f32).collect(),
-            }],
+            [(
+                FermionParityIrrep::ODD,
+                (0..K).map(|i| 1.0 + i as f32).collect(),
+            )],
         )
         .unwrap();
         let want = compact
@@ -3176,8 +3121,8 @@ fn trace_into_pairs(kind: &str) -> &'static [(usize, usize)] {
 fn trace_into_destination(runtime: &Runtime, salt: u8, kind: &str) -> TensorMap<CheckedZ2, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if kind == "compact" {
-        let leg = GradedSpace::try_new(
-            Arc::new(checked_fermionic(salt)),
+        let leg = GradedSpace::new(
+            checked_fermionic(salt),
             [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
         )
         .unwrap();

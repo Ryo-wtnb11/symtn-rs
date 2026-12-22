@@ -1,4 +1,5 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
+use symtn::sector::charge;
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::BlockFusionTrees;
 use symtn::typed::OperationError;
@@ -10,7 +11,7 @@ fn su2_multitree<D: symtn::typed::TensorScalar>(
 ) -> TensorMap<Su2Rule, D> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let half = su2_irrep(1);
-    let leg = GradedSpace::try_new(std::sync::Arc::new(su2_rule()), [(half.clone(), 1)]).unwrap();
+    let leg = GradedSpace::new(su2_rule(), [(half.clone(), 1)]).unwrap();
     TensorMap::from_subblock_fn(engine, runtime, [&leg, &leg, &leg], [&leg], |trees, _| {
         value(trees.codomain_innerlines())
     })
@@ -175,7 +176,7 @@ fn su2_spin_one_singlet_projects_to_explicit_doubled_u1_charges() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let spin_one = su2_irrep(2);
-    let su2_leg = GradedSpace::try_new(std::sync::Arc::new(su2_rule()), [(spin_one, 1)]).unwrap();
+    let su2_leg = GradedSpace::new(su2_rule(), [(spin_one, 1)]).unwrap();
     let singlet: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&su2_leg, &su2_leg], [], |_, _| 1.0)
             .unwrap();
@@ -189,13 +190,9 @@ fn su2_spin_one_singlet_projects_to_explicit_doubled_u1_charges() {
         shape: vec![3, 3],
         data: permute_each_axis(&su2_physical, &target_to_source),
     };
-    let u1_leg = GradedSpace::try_new(
-        std::sync::Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(0).unwrap(), 1),
-            (U1Irrep::new(-2).unwrap(), 1),
-            (U1Irrep::new(2).unwrap(), 1),
-        ],
+    let u1_leg = GradedSpace::new(
+        U1FusionRule,
+        [(charge(0), 1), (charge(-2), 1), (charge(2), 1)],
     )
     .unwrap();
     let target: TensorMap<_, f64> =
@@ -454,13 +451,9 @@ fn u1_expected(complex: bool) -> Vec<Complex64> {
 fn u1_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let v = GradedSpace::try_new(
-        std::sync::Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 2),
-            (U1Irrep::new(1).unwrap(), 1),
-        ],
+    let v = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
     )
     .unwrap();
     let dual = v.dual().unwrap();
@@ -490,8 +483,8 @@ fn u1_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
 }
 
 fn su2_space(degeneracies: [usize; 3]) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        std::sync::Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         [0, 1, 2].map(|spin| (su2_irrep(spin), degeneracies[spin])),
     )
     .unwrap()

@@ -11,7 +11,6 @@ use crate::trace_cases::{
     u1_su2_cases,
 };
 use num_complex::{Complex32, Complex64};
-use std::sync::Arc;
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1Irrep};
 use symtn::typed::{GradedSpace, Runtime};
 
@@ -132,8 +131,8 @@ on_each_engine! {
 
 macro_rules! supertrace {
     ($backend:ty, $device:ident, $engine:ident, $runtime:expr, $d:ty) => {{
-        let space = GradedSpace::try_new(
-            Arc::new(FermionParityFusionRule),
+        let space = GradedSpace::new(
+            FermionParityFusionRule,
             [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
         )
         .unwrap();

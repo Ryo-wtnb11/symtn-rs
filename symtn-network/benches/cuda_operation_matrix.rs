@@ -40,7 +40,8 @@ fn main() {
 mod device {
     use super::counting_alloc;
     use super::su2::{su2_irrep, su2_rule};
-    use std::{hint::black_box, sync::Arc, time::Instant};
+    use std::{hint::black_box, time::Instant};
+    use symtn::sector::charge;
 
     use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
     use symtn::sector::{
@@ -1619,9 +1620,9 @@ mod device {
 
     fn run_all(config: &Config) {
         provider_rows!(config, "U1", |blocks: usize, degeneracy: usize| {
-            GradedSpace::try_new(
-                Arc::new(U1FusionRule),
-                (0..blocks).map(|index| (U1Irrep::new(index as i32).unwrap(), degeneracy)),
+            GradedSpace::new(
+                U1FusionRule,
+                (0..blocks).map(|index| (charge(index as i64), degeneracy)),
             )
             .expect("U(1) fixture leg")
         });
@@ -1629,8 +1630,8 @@ mod device {
             // Fermion parity has exactly two irreps, so the realized block
             // count of this provider is 2 in both families. That is a provider
             // capability, not a size decision made by the harness.
-            GradedSpace::try_new(
-                Arc::new(FermionParityFusionRule),
+            GradedSpace::new(
+                FermionParityFusionRule,
                 [
                     (FermionParityIrrep::EVEN, degeneracy),
                     (FermionParityIrrep::ODD, degeneracy),
@@ -1639,18 +1640,15 @@ mod device {
             .expect("fZ2 fixture leg")
         });
         provider_rows!(config, "SU2", |blocks: usize, degeneracy: usize| {
-            GradedSpace::try_new(
-                Arc::new(su2_rule()),
+            GradedSpace::new(
+                su2_rule(),
                 (0..blocks).map(|index| (su2_irrep(index), degeneracy)),
             )
             .expect("SU(2) fixture leg")
         });
         provider_rows!(config, "U1xfZ2", |blocks: usize, degeneracy: usize| {
-            GradedSpace::try_new(
-                Arc::new(
-                    symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)
-                        .unwrap(),
-                ),
+            GradedSpace::new(
+                symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
                 (0..blocks).map(|index| {
                     (
                         ProductSector::new(

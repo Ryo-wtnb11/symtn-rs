@@ -20,7 +20,7 @@ where
             let kept = if n > 1 { vec![0, n - 1] } else { vec![0] };
             (sector, kept)
         });
-    LegSelection::try_new(leg, pairs).unwrap()
+    LegSelection::new(leg, pairs).unwrap()
 }
 
 /// The fixture is `V ⊗ V ← V`. Restricting a codomain and the domain leg

@@ -533,15 +533,15 @@ where
 ///
 /// ```
 /// use std::sync::Arc;
-/// use symtn::sector::{U1FusionRule, U1Irrep};
+/// use symtn::sector::{charge, U1FusionRule};
 /// use symtn::typed::{ComposePlan, Dest, Error, GradedSpace, Runtime, StackedTensorMap, TensorMap};
 ///
 /// # fn main() -> Result<(), Error> {
 /// let engine = &mut symtn::typed::CpuEngine::serial();
 /// let runtime = Runtime::new();
 /// let rule = Arc::new(U1FusionRule);
-/// let v = GradedSpace::try_new(Arc::clone(&rule), [(U1Irrep::new(0).unwrap(), 2)])?;
-/// let w = GradedSpace::try_new(rule, [(U1Irrep::new(0).unwrap(), 3)])?;
+/// let v = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)])?;
+/// let w = GradedSpace::new(rule, [(charge(0), 3)])?;
 /// let lhs = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(engine,
 ///     &runtime, [&v, &v], [&w],
 /// )?])?;

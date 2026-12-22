@@ -254,13 +254,12 @@ where
     ///   for Unique fusion).
     ///
     /// ```
-    /// use std::sync::Arc;
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
-    /// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)])?;
+    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
     /// let twice = id.axpby(engine, 1.0, &id, 1.0)?;
     /// assert!((twice.norm(engine, 2.0)? - 2.0_f64.sqrt() * 2.0).abs() < 1e-12);
@@ -392,13 +391,12 @@ where
     /// as in TensorKit.
     ///
     /// ```
-    /// use std::sync::Arc;
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
-    /// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)])?;
+    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
     /// let unit = id.normalize(engine, 2.0)?;
     /// assert!((unit.norm(engine, 2.0)? - 1.0).abs() < 1e-12);
@@ -944,7 +942,6 @@ where
     /// complex categorical coefficients (TensorKit's real `dimscalartype`):
     ///
     /// ```
-    /// use std::sync::Arc;
     /// use symtn::sector::{
     ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
     ///     TableCategory,
@@ -960,8 +957,8 @@ where
     /// )
     /// .unwrap();
     /// let tau_label = rule.decode_sector(SectorId::new(1)).unwrap();
-    /// let tau = GradedSpace::try_new(
-    ///     Arc::new(rule),
+    /// let tau = GradedSpace::new(
+    ///     rule,
     ///     [(tau_label, 1)],
     /// )?;
     /// let id: TensorMap<_, Complex64> =

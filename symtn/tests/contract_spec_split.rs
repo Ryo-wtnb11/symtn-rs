@@ -12,9 +12,9 @@
 
 use crate::contract_cases;
 use crate::numerics;
-use symtn::typed::Dest;
-
+#[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
+use symtn::typed::Dest;
 
 use contract_cases::{fermion_u1, fill, su2, u1_non_self_dual, Payload};
 use num_complex::Complex64;
@@ -266,11 +266,8 @@ fn compact_diagonal_arms_match_contract_then_permute() {
 fn non_symmetric_braiding_is_unsupported_for_every_split() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(
-        Arc::new(table_fibonacci()),
-        [(fib_object(1), 1), (fib_object(2), 1)],
-    )
-    .unwrap();
+    let leg =
+        GradedSpace::new(table_fibonacci(), [(fib_object(1), 1), (fib_object(2), 1)]).unwrap();
     // Fibonacci F-symbols are complex, so the payload is too.
     let a =
         TensorMap::<_, Complex64>::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
@@ -319,7 +316,7 @@ fn checked_generic_split_matches_contract_then_permute() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let mut next = 0.0;
     let mut value = |_: &_, _: &[usize]| {
         next += 0.25;

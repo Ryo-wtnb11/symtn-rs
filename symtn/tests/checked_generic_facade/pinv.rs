@@ -167,7 +167,7 @@ fn sun_checked_generic_polar_and_pinv_accept_facade_layouts_of_rank_three_and_fo
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)],
     )
@@ -177,7 +177,7 @@ fn sun_checked_generic_polar_and_pinv_accept_facade_layouts_of_rank_three_and_fo
     // and all-dual rank-3 shapes. An all-dual map with one codomain and two
     // domain legs (or the reverse) violates the polar direction in some
     // sector, so the all-dual shapes put all three legs on one side.
-    let t = GradedSpace::try_new(
+    let t = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[1, 0]), 2), (su_irrep(&[0, 1]), 1)],
     )
@@ -242,22 +242,13 @@ fn checked_compact_diagonal_pinv_precision_limits_follow_multiplicity_free_seman
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
-    let bond = GradedSpace::try_new(provider, [(Label::Vacuum, 2), (Label::X, 2)]).unwrap();
+    let bond = GradedSpace::new(provider, [(Label::Vacuum, 2), (Label::X, 2)]).unwrap();
 
     let real: TensorMap<_, f32> = TensorMap::diagonal(
         engine,
         &runtime,
         &bond,
-        [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![8.0, 2.0],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![-4.0, 0.0],
-            },
-        ],
+        [(Label::Vacuum, vec![8.0, 2.0]), (Label::X, vec![-4.0, 0.0])],
     )
     .unwrap();
     let real_dense = real
@@ -287,14 +278,14 @@ fn checked_compact_diagonal_pinv_precision_limits_follow_multiplicity_free_seman
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![Complex32::new(8.0, 0.0), Complex32::new(2.0, 0.0)],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![Complex32::new(3.0, 4.0), Complex32::new(0.0, 0.0)],
-            },
+            (
+                Label::Vacuum,
+                vec![Complex32::new(8.0, 0.0), Complex32::new(2.0, 0.0)],
+            ),
+            (
+                Label::X,
+                vec![Complex32::new(3.0, 4.0), Complex32::new(0.0, 0.0)],
+            ),
         ],
     )
     .unwrap();
@@ -326,14 +317,8 @@ fn checked_compact_diagonal_pinv_precision_limits_follow_multiplicity_free_seman
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![large_value, Complex32::new(0.0, 0.0)],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![Complex32::new(0.0, 0.0); 2],
-            },
+            (Label::Vacuum, vec![large_value, Complex32::new(0.0, 0.0)]),
+            (Label::X, vec![Complex32::new(0.0, 0.0); 2]),
         ],
     )
     .unwrap();
@@ -354,14 +339,8 @@ fn checked_compact_diagonal_pinv_precision_limits_follow_multiplicity_free_seman
             &runtime,
             &bond,
             [
-                SectorSpectrum {
-                    sector: Label::Vacuum,
-                    values: vec![value, 0.0],
-                },
-                SectorSpectrum {
-                    sector: Label::X,
-                    values: vec![0.0, 0.0],
-                },
+                (Label::Vacuum, vec![value, 0.0]),
+                (Label::X, vec![0.0, 0.0]),
             ],
         )
         .unwrap();
@@ -379,14 +358,8 @@ fn checked_compact_diagonal_pinv_precision_limits_follow_multiplicity_free_seman
             &runtime,
             &bond,
             [
-                SectorSpectrum {
-                    sector: Label::Vacuum,
-                    values: vec![value, 0.0],
-                },
-                SectorSpectrum {
-                    sector: Label::X,
-                    values: vec![0.0, 0.0],
-                },
+                (Label::Vacuum, vec![value, 0.0]),
+                (Label::X, vec![0.0, 0.0]),
             ],
         )
         .unwrap();
@@ -404,14 +377,8 @@ fn checked_compact_diagonal_pinv_precision_limits_follow_multiplicity_free_seman
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![tiny, Complex32::new(0.0, 0.0)],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![Complex32::new(0.0, 0.0); 2],
-            },
+            (Label::Vacuum, vec![tiny, Complex32::new(0.0, 0.0)]),
+            (Label::X, vec![Complex32::new(0.0, 0.0); 2]),
         ],
     )
     .unwrap();
@@ -437,7 +404,7 @@ fn assert_sun_checked_generic_pinv<D>(
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(label, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(label, 2)]).unwrap();
     let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -617,20 +584,12 @@ fn checked_compact_diagonal_pinv_keeps_the_input_space_without_provider_queries(
     for dual in [false, true] {
         for fault in ["fail_algebra", "invalid_style"] {
             let provider = Arc::new(CheckedOnlyToy::new_product_probe(1));
-            let mut bond = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+            let mut bond = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
             if dual {
                 bond = bond.dual().unwrap();
             }
-            let diagonal: TensorMap<_, f64> = TensorMap::diagonal(
-                engine,
-                &runtime,
-                &bond,
-                [SectorSpectrum {
-                    sector: Label::X,
-                    values: vec![2.0, 0.0],
-                }],
-            )
-            .unwrap();
+            let diagonal: TensorMap<_, f64> =
+                TensorMap::diagonal(engine, &runtime, &bond, [(Label::X, vec![2.0, 0.0])]).unwrap();
             match fault {
                 "fail_algebra" => provider.fail_algebra.store(true, Ordering::Relaxed),
                 _ => provider.invalid_style.store(true, Ordering::Relaxed),

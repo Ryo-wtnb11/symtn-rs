@@ -17,11 +17,11 @@
 
 #![cfg(feature = "cuda")]
 
-use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Dest;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{
     ComposePlan, ContractPlan, ContractSpec, CpuEngine, CudaStorage, Direction, EighFullPlan,
     Engine, GradedSpace, HermitianTol, Runtime, StackedTensorMap, TensorMap,
@@ -41,11 +41,7 @@ const SPEC: ContractSpec<'static> = ContractSpec {
 };
 
 fn fixture(engine: &mut dyn Engine, runtime: &Runtime, salt: f64) -> Host {
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
     TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |_, index| {
         salt + (index[0] + 2 * index[1]) as f64
     })

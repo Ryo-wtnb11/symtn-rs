@@ -22,7 +22,7 @@ use std::sync::Arc;
 use symtn::typed::Dest;
 
 use symtn::cache::StructureCacheKind;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{ContractPlan, ContractSpec, GradedSpace, Runtime, StackedTensorMap, TensorMap};
 
 use crate::counting_alloc;
@@ -61,27 +61,27 @@ fn row(codomain: &[usize], reach: i32) -> Row {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let rule = Arc::new(U1FusionRule);
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
-        (-reach..=reach).map(|charge| {
-            let degeneracy = match charge.abs() {
+        (-reach..=reach).map(|q| {
+            let degeneracy = match q.abs() {
                 0 => 3,
                 1 => 4,
                 _ => 1,
             };
-            (U1Irrep::new(charge).unwrap(), degeneracy)
+            (charge(q.into()), degeneracy)
         }),
     )
     .unwrap();
-    let w = GradedSpace::try_new(
+    let w = GradedSpace::new(
         rule,
-        (1 - reach..=reach).map(|charge| {
-            let degeneracy = match charge {
+        (1 - reach..=reach).map(|q| {
+            let degeneracy = match q {
                 0 => 4,
                 1 => 2,
                 _ => 1,
             };
-            (U1Irrep::new(charge).unwrap(), degeneracy)
+            (charge(q.into()), degeneracy)
         }),
     )
     .unwrap();
@@ -203,20 +203,12 @@ fn eager_complex_copy_c_scratch_is_allocator_zeroed() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let rule = Arc::new(U1FusionRule);
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
-        [
-            (U1Irrep::new(-1).unwrap(), 5),
-            (U1Irrep::new(0).unwrap(), 7),
-            (U1Irrep::new(1).unwrap(), 6),
-        ],
+        [(charge(-1), 5), (charge(0), 7), (charge(1), 6)],
     )
     .unwrap();
-    let w = GradedSpace::try_new(
-        rule,
-        [(U1Irrep::new(0).unwrap(), 4), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap();
+    let w = GradedSpace::new(rule, [(charge(0), 4), (charge(1), 3)]).unwrap();
     let a = TensorMap::<_, Complex64>::rand_with_seed(engine, &runtime, [&v, &v], [&w], 5).unwrap();
     let b = TensorMap::<_, Complex64>::rand_with_seed(engine, &runtime, [&w], [&v], 6).unwrap();
     // The swapped codomain is a CopyC route: the core writes a default-layout

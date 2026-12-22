@@ -1189,7 +1189,11 @@ fn diagonal_pow_value() {
 
     let leg = u1_leg_2_3_2();
     let [d, _, _] = power_fixture::<_, f64>(engine, &leg);
-    let spectra = d.diagview(engine).unwrap();
+    let spectra = d
+        .diagview(engine)
+        .unwrap()
+        .into_iter()
+        .map(|s| (s.sector, s.values));
     let compact = TensorMap::diagonal(engine, &Runtime::new(), &leg, spectra)
         .unwrap()
         .map_diagonal(engine, |x| x.powf(0.5))

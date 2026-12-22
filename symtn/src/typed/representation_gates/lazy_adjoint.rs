@@ -1,4 +1,5 @@
 use super::*;
+use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
@@ -12,10 +13,9 @@ fn checked_generic_lazy_transforms_do_not_materialize_uncached_input() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let fundamental =
-        GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 0]), 2)]).unwrap();
+    let fundamental = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 0]), 2)]).unwrap();
     let antifundamental =
-        GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[0, 1]), 3)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[0, 1]), 3)]).unwrap();
     let source: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -90,11 +90,7 @@ fn coupled_block_reads_do_not_materialize_a_lazy_adjoint() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(
-        Arc::clone(&provider),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 3)]).unwrap();
     let source: TensorMap<_, num_complex::Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, index| {
             num_complex::Complex64::new(index[0] as f64, index[2] as f64 + 1.0)
@@ -104,7 +100,7 @@ fn coupled_block_reads_do_not_materialize_a_lazy_adjoint() {
     let clone = lazy.clone();
     let mut entries = 0;
     for (sector, block) in lazy.blocks().unwrap() {
-        let again = clone.block(&sector).unwrap();
+        let again = clone.block(sector).unwrap();
         assert_eq!((again.rows(), again.cols()), (block.rows(), block.cols()));
         for row in 0..block.rows() {
             for col in 0..block.cols() {
@@ -267,7 +263,7 @@ fn checked_generic_inv_lazy_is_detached_and_keeps_receiver_cold() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 2.0).unwrap();
     let lazy = source.adjoint(engine).unwrap();
@@ -300,7 +296,7 @@ fn checked_generic_null_lazy_redirects_are_owned_and_keep_receiver_cold() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -377,7 +373,7 @@ fn checked_generic_lazy_adjoint_factorizations_follow_the_rule_table() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |trees, indices| {
             trees.codomain_vertices()[0].get() as f64 + 0.25 * indices.iter().sum::<usize>() as f64
@@ -449,7 +445,7 @@ fn checked_generic_exp_lazy_is_owned_and_stays_cold() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, ij| {
             f64::from(ij == [0, 1])
@@ -483,7 +479,7 @@ fn checked_generic_lazy_flip_stays_cold_and_keeps_logical_duality() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[2, 2]), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[2, 2]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |trees, _| {
             trees.codomain_vertices()[0].get() as f64
@@ -879,10 +875,8 @@ fn nonidentity_adjoint_transforms_stay_parent_native_for_checked_generic_and_bot
     use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
-    let su2 = GradedSpace::try_new(
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
-        ),
+    let su2 = GradedSpace::new(
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         [
             (su_irrep(&[0]), 2),
             (su_irrep(&[1]), 3),
@@ -891,10 +885,8 @@ fn nonidentity_adjoint_transforms_stay_parent_native_for_checked_generic_and_bot
     )
     .unwrap();
     // `8 ⊗ 8 → 8` has outer multiplicity two.
-    let su3 = GradedSpace::try_new(
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        ),
+    let su3 = GradedSpace::new(
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
             (su_irrep(&[0, 0]), 2),
             (su_irrep(&[1, 1]), 2),
@@ -1109,20 +1101,11 @@ fn adjoint_trace_pairs_stays_parent_native() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let u1_provider = Arc::new(U1FusionRule);
-    let u1_traced = GradedSpace::try_new(
-        Arc::clone(&u1_provider),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
-    let u1_open = GradedSpace::try_new(
-        u1_provider,
-        [
-            (U1Irrep::new(-1).unwrap(), 1),
-            (U1Irrep::new(0).unwrap(), 1),
-        ],
-    )
-    .and_then(|space| space.dual())
-    .unwrap();
+    let u1_traced =
+        GradedSpace::new(Arc::clone(&u1_provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
+    let u1_open = GradedSpace::new(u1_provider, [(charge(-1), 1), (charge(0), 1)])
+        .and_then(|space| space.dual())
+        .unwrap();
     let u1 = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -1132,12 +1115,12 @@ fn adjoint_trace_pairs_stays_parent_native() {
     )
     .unwrap();
     let su2_provider = Arc::new(su2_rule());
-    let su2_traced = GradedSpace::try_new(
+    let su2_traced = GradedSpace::new(
         Arc::clone(&su2_provider),
         [(su2_irrep(0), 2), (su2_irrep(1), 1)],
     )
     .unwrap();
-    let su2_open = GradedSpace::try_new(su2_provider, [(su2_irrep(0), 1), (su2_irrep(1), 1)])
+    let su2_open = GradedSpace::new(su2_provider, [(su2_irrep(0), 1), (su2_irrep(1), 1)])
         .and_then(|space| space.dual())
         .unwrap();
     let su2 = TensorMap::from_subblock_fn(
@@ -1456,10 +1439,8 @@ fn checked_generic_su3_adjoint_contract_and_compose_read_the_parent() {
 
     let runtime = Runtime::new();
     // `8 ⊗ 8 → 8` has outer multiplicity two.
-    let leg = GradedSpace::try_new(
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        ),
+    let leg = GradedSpace::new(
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
             (su_irrep(&[0, 0]), 2),
             (su_irrep(&[1, 1]), 2),
@@ -1641,7 +1622,7 @@ fn fermionic_lazy_contract_keeps_the_supertrace_distinct_from_compose() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(FermionParityFusionRule);
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         provider,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 2)],
     )
@@ -1707,9 +1688,9 @@ fn lazy_contract_preserves_validation_precedence_without_materializing() {
         );
     }
 
-    let bad_leg = GradedSpace::try_new(
+    let bad_leg = GradedSpace::new(
         Arc::clone(source.logical_space().provider_arc()),
-        [(U1Irrep::new(7).unwrap(), 1)],
+        [(charge(7), 1)],
     )
     .unwrap();
     let bad =
@@ -1782,12 +1763,12 @@ fn lazy_contract_preserves_validation_precedence_without_materializing() {
     let runtime = Runtime::new();
     let z2 = Arc::new(ZNFusionRule::new(2).unwrap());
     let z3 = Arc::new(ZNFusionRule::new(3).unwrap());
-    let z2_leg = GradedSpace::try_new(
+    let z2_leg = GradedSpace::new(
         Arc::clone(&z2),
         [(ZNIrrep::new(0, z2.category().modulus()).unwrap(), 2)],
     )
     .unwrap();
-    let z3_leg = GradedSpace::try_new(
+    let z3_leg = GradedSpace::new(
         Arc::clone(&z3),
         [(ZNIrrep::new(0, z3.category().modulus()).unwrap(), 2)],
     )
@@ -1814,16 +1795,10 @@ fn lazy_binary_outputs_keep_the_lhs_provider_allocation() {
     let lhs_provider = Arc::new(U1FusionRule);
     let rhs_provider = Arc::new(U1FusionRule);
     assert!(!Arc::ptr_eq(&lhs_provider, &rhs_provider));
-    let lhs_leg = GradedSpace::try_new(
-        Arc::clone(&lhs_provider),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
-    let rhs_leg = GradedSpace::try_new(
-        Arc::clone(&rhs_provider),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let lhs_leg =
+        GradedSpace::new(Arc::clone(&lhs_provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
+    let rhs_leg =
+        GradedSpace::new(Arc::clone(&rhs_provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let lhs =
         TensorMap::from_subblock_fn(engine, &runtime, [&lhs_leg], [&lhs_leg], |_, indices| {
             (indices[0] + 2 * indices[1] + 1) as f64
@@ -1926,18 +1901,9 @@ fn identity_transforms_preserve_the_cold_lazy_view() {
 fn lazy_adjoint_constructor_rejects_a_compact_diagonal_parent() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let bond =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
-    let diagonal = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &bond,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![1.0, 2.0],
-        }],
-    )
-    .unwrap();
+    let bond = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let diagonal =
+        TensorMap::diagonal(engine, &runtime, &bond, [(charge(0), vec![1.0, 2.0])]).unwrap();
     let _ = TypedAdjointView::new(
         Arc::clone(owned(&diagonal)),
         symtn_tensors::LazyAdjointSpace::new::<symtn_core::MultiplicityFreeAdmissionMode>(
@@ -1953,28 +1919,19 @@ fn compact_adjoint_never_enters_the_lazy_representation() {
     let densified = probe::record();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let bond = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
-    let real = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &bond,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![1.0, 2.0],
-        }],
-    )
-    .unwrap();
+    let bond = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
+    let real = TensorMap::diagonal(engine, &runtime, &bond, [(charge(0), vec![1.0, 2.0])]).unwrap();
     let complex = TensorMap::diagonal(
         engine,
         &runtime,
         &bond,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![
+        [(
+            charge(0),
+            vec![
                 num_complex::Complex64::new(1.0, 2.0),
                 num_complex::Complex64::new(3.0, -4.0),
             ],
-        }],
+        )],
     )
     .unwrap();
 
@@ -2024,12 +1981,9 @@ fn lazy_cat_matches_eager_adjoint_cat_without_materializing_an_adjoint() {
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let leg = |degeneracies: [usize; 2]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&provider),
-            [
-                (U1Irrep::new(0).unwrap(), degeneracies[0]),
-                (U1Irrep::new(1).unwrap(), degeneracies[1]),
-            ],
+            [(charge(0), degeneracies[0]), (charge(1), degeneracies[1])],
         )
         .unwrap()
     };
@@ -2087,7 +2041,7 @@ fn checked_trace_nonselfdual_multiblock_lazy_matches_hand_weighted_trace() {
         symtn_core::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
             .unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
@@ -2131,7 +2085,7 @@ fn checked_trace_nonselfdual_multiblock_real_matches_hand_weighted_trace() {
         symtn_core::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
             .unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[1, 0]), 2), (su_irrep(&[2, 0]), 3)],
     )

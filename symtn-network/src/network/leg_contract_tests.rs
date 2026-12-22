@@ -111,7 +111,7 @@ fn a_non_injective_dual_is_rejected_like_space_dual() {
     };
     // `{a, b}` against `{c, d}` of the opposite flag: `a* = b* = c`.
     let (from, into) = (leg([0, 1], false), leg([2, 3], true));
-    let oracle = GradedSpace::try_new(Arc::new(CollapsingDual), [(Label(0), 2), (Label(1), 2)])
+    let oracle = GradedSpace::new(CollapsingDual, [(Label(0), 2), (Label(1), 2)])
         .unwrap()
         .dual()
         .unwrap_err()

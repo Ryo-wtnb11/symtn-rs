@@ -4,8 +4,6 @@
 //! distinct and the entries depend on every index, so a wrong axis order
 //! fails.
 
-use std::sync::Arc;
-
 use num_complex::Complex64;
 use symtn::sector::{ProductFusionRule, ProductSector, TrivialFusionRule, TrivialIrrep};
 use symtn::sector::{U1FusionRule, U1Irrep};
@@ -30,7 +28,7 @@ impl Entry for Complex64 {
 }
 
 fn space(dim: usize) -> GradedSpace<TrivialFusionRule> {
-    GradedSpace::try_new(Arc::new(TrivialFusionRule), [(TrivialIrrep, dim)]).unwrap()
+    GradedSpace::new(TrivialFusionRule, [(TrivialIrrep, dim)]).unwrap()
 }
 
 /// `a(i, j, k) = 1 + i + 10 j + 100 k + i (i j - k)`.
@@ -95,8 +93,8 @@ fn trivial_times_u1_stores_u1_blocks() {
     )
     .unwrap();
     let rule = ProductFusionRule::new(TrivialFusionRule, U1FusionRule).unwrap();
-    let product = GradedSpace::try_new(
-        Arc::new(rule),
+    let product = GradedSpace::new(
+        rule,
         charges.map(|(q, n)| {
             (
                 ProductSector::new(TrivialIrrep, U1Irrep::new(q).unwrap()),

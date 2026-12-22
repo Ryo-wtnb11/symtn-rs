@@ -17,8 +17,8 @@ fn map_diagonal_matches_hand_built_diagonals_on_a_dual_u1_bond() {
     // stored values, sector by sector, on the receiver's own (dual) bond.
     // Oracle: diagonals built from hand-computed literals.
     let runtime = runtime();
-    let bond = GradedSpace::try_new(
-        Arc::new(symtn::sector::U1FusionRule),
+    let bond = GradedSpace::new(
+        symtn::sector::U1FusionRule,
         [
             (symtn::sector::U1Irrep::new(0).unwrap(), 2),
             (symtn::sector::U1Irrep::new(1).unwrap(), 1),
@@ -139,8 +139,7 @@ fn map_diagonal_on_su2_repeats_each_value_over_its_carrier_dimension() {
     // diagonal. Oracle: the hand-listed physical diagonal.
     let runtime = runtime();
     let j = su2_irrep;
-    let bond =
-        GradedSpace::try_new(Arc::new(su2_rule()), [(j(0), 2), (j(1), 1), (j(2), 2)]).unwrap();
+    let bond = GradedSpace::new(su2_rule(), [(j(0), 2), (j(1), 1), (j(2), 2)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
         &runtime,

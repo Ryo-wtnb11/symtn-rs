@@ -103,14 +103,13 @@ struct RuntimeInner {
 /// # Examples
 ///
 /// ```
-/// use std::sync::Arc;
 /// use symtn::sector::{ZNFusionRule, ZNIrrep};
 /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
 ///
 /// let engine = &mut symtn::typed::CpuEngine::serial();
 /// let rt = Runtime::new();
-/// let v = GradedSpace::try_new(
-///     Arc::new(ZNFusionRule::new(2).unwrap()),
+/// let v = GradedSpace::new(
+///     ZNFusionRule::new(2).unwrap(),
 ///     [(ZNIrrep::new(0, 2).unwrap(), 1), (ZNIrrep::new(1, 2).unwrap(), 1)],
 /// )?;
 /// let a: TensorMap<_, f64> = TensorMap::zeros(engine, &rt, [&v], [&v])?;

@@ -97,7 +97,7 @@ fn checked_generic_eig_dense_failure_preserves_the_source() {
     let _dense = probe::inject_dense(Box::new(eig_fault_spy()));
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0x40));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
             [[1.0, -3.0], [1.0, 1.0]][index[0]][index[1]]
@@ -118,7 +118,7 @@ fn checked_generic_eig_full_is_complex_and_reconstructs_nonnormal_inputs() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0x41));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let real: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
             [[1.0, -3.0], [1.0, 1.0]][index[0]][index[1]]
@@ -175,10 +175,10 @@ fn checked_generic_eig_full_is_complex_and_reconstructs_nonnormal_inputs() {
         engine,
         &runtime,
         &leg,
-        [SectorSpectrum {
-            sector: Label::X,
-            values: vec![Complex64::new(1.0, 1.0), Complex64::new(0.0, -3.0)],
-        }],
+        [(
+            Label::X,
+            vec![Complex64::new(1.0, 1.0), Complex64::new(0.0, -3.0)],
+        )],
     )
     .unwrap();
     let Eig { d, v } = compact.eig_full(engine, &[0], &[1]).unwrap();
@@ -191,16 +191,16 @@ fn checked_generic_eig_full_is_complex_and_reconstructs_nonnormal_inputs() {
     let _dense = probe::inject_dense(Box::new(eig_fault_spy()));
     let fault_runtime = Runtime::new();
     let fault_provider = Arc::new(CheckedOnlyToy::new(0x42));
-    let fault_leg = GradedSpace::try_new(Arc::clone(&fault_provider), [(Label::X, 2)]).unwrap();
+    let fault_leg = GradedSpace::new(Arc::clone(&fault_provider), [(Label::X, 2)]).unwrap();
     let compact_on = |engine: &mut dyn Engine, leg: &GradedSpace<_>| -> TensorMap<_, Complex64> {
         TensorMap::diagonal(
             engine,
             &fault_runtime,
             leg,
-            [SectorSpectrum {
-                sector: Label::X,
-                values: vec![Complex64::new(1.0, 1.0), Complex64::new(0.0, -3.0)],
-            }],
+            [(
+                Label::X,
+                vec![Complex64::new(1.0, 1.0), Complex64::new(0.0, -3.0)],
+            )],
         )
         .unwrap()
     };
@@ -241,7 +241,7 @@ fn checked_generic_eigh_dense_failure_preserves_the_source() {
     let _dense = probe::inject_dense(Box::new(eigh_fault_spy(&calls, Some(1))));
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0x43));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
             [[2.0, 1.0], [1.0, -1.0]][index[0]][index[1]]
@@ -265,8 +265,7 @@ fn checked_generic_eigh_preflights_all_sectors_and_runs_once_per_sector() {
     let _dense = probe::inject_dense(Box::new(eigh_fault_spy(&calls, None)));
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0x44));
-    let leg =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
     let hermitian: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, index| {
             if index[0] == index[1] {
@@ -318,13 +317,12 @@ fn eig_full_accepts_finite_defective_sectors_in_both_modes_without_a_rank_svd() 
             Complex64::new(0.0, 0.0)
         }
     };
-    let checked_leg = GradedSpace::try_new(
-        Arc::new(CheckedOnlyToy::new(0x45)),
+    let checked_leg = GradedSpace::new(
+        CheckedOnlyToy::new(0x45),
         [(Label::Vacuum, 2), (Label::X, 3)],
     )
     .unwrap();
-    let mf_leg =
-        GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(1), 2), (su2_irrep(2), 3)]).unwrap();
+    let mf_leg = GradedSpace::new(su2_rule(), [(su2_irrep(1), 2), (su2_irrep(2), 3)]).unwrap();
     macro_rules! check {
         ($leg:expr, $first:expr, $dtype:ty, $from:expr, $lambda:expr) => {{
             let from: fn(Complex64) -> $dtype = $from;
@@ -342,7 +340,10 @@ fn eig_full_accepts_finite_defective_sectors_in_both_modes_without_a_rank_svd() 
             assert_eq!(counts.others(&[Kernel::Eig]), 0);
             let mut sectors = 0;
             for (sector, a) in source.blocks().unwrap() {
-                let (v, d) = (v.block(&sector).unwrap(), d.block(&sector).unwrap());
+                let (v, d) = (
+                    v.block(sector.clone()).unwrap(),
+                    d.block(sector.clone()).unwrap(),
+                );
                 assert_defective_eigenpairs(
                     a.rows(),
                     |i, j| Complex64::from(a.get(i, j).unwrap()),
@@ -476,9 +477,8 @@ fn eig_full_rejects_provider_nonfinite_eigenvectors_in_both_modes() {
     let engine = &mut crate::typed::CpuEngine::serial();
 
     let runtime = Runtime::new();
-    let checked_leg =
-        GradedSpace::try_new(Arc::new(CheckedOnlyToy::new(0)), [(Label::Vacuum, 3)]).unwrap();
-    let mf_leg = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(1), 3)]).unwrap();
+    let checked_leg = GradedSpace::new(CheckedOnlyToy::new(0), [(Label::Vacuum, 3)]).unwrap();
+    let mf_leg = GradedSpace::new(su2_rule(), [(su2_irrep(1), 3)]).unwrap();
     // `2 I + N`: finite, with finite eigenvalues.
     let jordan = |row: usize, col: usize| match col.checked_sub(row) {
         Some(0) => 2.0,

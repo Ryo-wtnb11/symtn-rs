@@ -124,7 +124,7 @@ fn u1su2_spaces(d: usize) -> [GradedSpace<U1Su2>; 3] {
     let s =
         |q: i32, doubled: usize| ProductSector::new(U1Irrep::new(q).unwrap(), su2_irrep(doubled));
     let space = |pairs: Vec<(ProductSector<U1Irrep, _>, usize)>| {
-        GradedSpace::try_new(Arc::clone(&rule), pairs).unwrap()
+        GradedSpace::new(Arc::clone(&rule), pairs).unwrap()
     };
     let mut labels = Vec::new();
     for q in -2..=2i32 {
@@ -300,7 +300,7 @@ fn su3_spaces(d: usize) -> [GradedSpace<symtn::sector::LieGroupFusionRule>; 3] {
         .collect();
     let total: f64 = labels.iter().map(|x| x.2).sum();
     let space = |pairs: Vec<(symtn::sector::LieIrrep, usize)>| {
-        GradedSpace::try_new(Arc::clone(&rule), pairs).unwrap()
+        GradedSpace::new(Arc::clone(&rule), pairs).unwrap()
     };
     let v = space(
         labels

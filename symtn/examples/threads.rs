@@ -4,7 +4,6 @@
 //!
 //! Run with `cargo run -p symtn --example threads`.
 
-use std::sync::Arc;
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{CpuBatchPolicy, CpuBatchStrategy, CpuEngine, GradedSpace, PinStrategy, Pool};
 use symtn::typed::{Runtime, TensorMap};
@@ -12,7 +11,7 @@ use symtn::typed::{Runtime, TensorMap};
 fn main() -> Result<(), symtn::typed::Error> {
     let rt = Runtime::new();
     let charges = (-2..=2).map(|c| (U1Irrep::new(c).unwrap(), 16));
-    let v = GradedSpace::try_new(Arc::new(U1FusionRule), charges)?;
+    let v = GradedSpace::new(U1FusionRule, charges)?;
     let serial = &mut CpuEngine::serial();
     let a = TensorMap::<_, f64>::rand_with_seed(serial, &rt, [&v, &v], [&v], 1)?;
     let b = TensorMap::<_, f64>::rand_with_seed(serial, &rt, [&v], [&v, &v], 2)?;

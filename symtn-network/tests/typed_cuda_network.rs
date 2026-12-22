@@ -3,6 +3,7 @@
 use crate::legs::{su2_leg, u1_leg};
 use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
+use symtn::sector::charge;
 
 use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
@@ -187,8 +188,7 @@ fn a_noncanonical_cuda_network_runs_and_shares_the_host_plan() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
-    let space =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let a =
         TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 748_091).unwrap();
     let b =
@@ -232,20 +232,14 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     cuda_pair(engine, cuda, &runtime, &u1, 748_100);
-    let su2 = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2)]).unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2)]).unwrap();
     cuda_pair(engine, cuda, &runtime, &su2, 748_110);
-    let fz2 = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
-        [(FermionParityIrrep::ODD, 2)],
-    )
-    .unwrap();
+    let fz2 = GradedSpace::new(FermionParityFusionRule, [(FermionParityIrrep::ODD, 2)]).unwrap();
     cuda_pair(engine, cuda, &runtime, &fz2, 748_120);
-    let product = GradedSpace::try_new(
-        Arc::new(
-            symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        ),
+    let product = GradedSpace::new(
+        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
             2,
@@ -581,11 +575,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let complex_entry = |indices: &[usize], seed: f64| {
         let ramp = indices.iter().map(|&index| index as f64).sum::<f64>();
         Complex64::new(ramp + seed, -(ramp + seed + 0.75))
@@ -774,7 +764,7 @@ fn host_and_cuda_contractions_of_one_topology_use_separate_workspace_pools() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let (a, a_cuda) = u1_pair(engine, cuda, &runtime, &u1, 748_400);
     let (b, b_cuda) = u1_pair(engine, cuda, &runtime, &u1, 748_401);
 
@@ -813,9 +803,8 @@ fn a_rejected_cuda_call_leases_no_workspace_and_the_next_call_reuses_the_idle_on
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
-    let wrong =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 3)]).unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let wrong = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
     let (_, a_cuda) = u1_pair(engine, cuda, &runtime, &u1, 748_410);
     let (_, b_cuda) = u1_pair(engine, cuda, &runtime, &u1, 748_411);
     let (_, mismatched) = u1_pair(engine, cuda, &runtime, &wrong, 748_412);
@@ -872,10 +861,8 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
     let runtime = Runtime::new();
     // Both spaces carry one sector of degeneracy 2, so `[v; v]` has a single
     // 2x2 coupled block and exactly the same `required_len` either way.
-    let charge_zero =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
-    let charge_three =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(3).unwrap(), 2)]).unwrap();
+    let charge_zero = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let charge_three = GradedSpace::new(U1FusionRule, [(charge(3), 2)]).unwrap();
     let (a0, a0_cuda) = u1_pair(engine, cuda, &runtime, &charge_zero, 748_420);
     let (b0, b0_cuda) = u1_pair(engine, cuda, &runtime, &charge_zero, 748_421);
     let (a3, a3_cuda) = u1_pair(engine, cuda, &runtime, &charge_three, 748_422);
@@ -1111,24 +1098,14 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
     cuda_chain_reuse_matches_returning(engine, cuda, &runtime, &u1, 761_100);
-    let su2 = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2)]).unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2)]).unwrap();
     cuda_chain_reuse_matches_returning(engine, cuda, &runtime, &su2, 761_110);
-    let fz2 = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule),
-        [(FermionParityIrrep::ODD, 2)],
-    )
-    .unwrap();
+    let fz2 = GradedSpace::new(FermionParityFusionRule, [(FermionParityIrrep::ODD, 2)]).unwrap();
     cuda_chain_reuse_matches_returning(engine, cuda, &runtime, &fz2, 761_120);
-    let product = GradedSpace::try_new(
-        Arc::new(
-            symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        ),
+    let product = GradedSpace::new(
+        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
             2,
@@ -1216,11 +1193,7 @@ fn warm_cuda_chain_uploads_nothing_for_its_reused_destinations() {
     let cuda = &mut cuda_engine();
 
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 4), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 4), (charge(1), 2)]).unwrap();
     let (_, device) = cuda_chain_tensors(engine, cuda, &runtime, &u1, 761_200);
     let (_, extra) = cuda_chain_tensors(engine, cuda, &runtime, &u1, 761_300);
 
@@ -1291,7 +1264,7 @@ fn the_device_workspace_is_charged_to_the_workspace_budget() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 8)]).unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 8)]).unwrap();
     let (_, device) = cuda_chain_tensors(engine, cuda, &runtime, &u1, 761_400);
 
     drop(
@@ -1398,15 +1371,10 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 4), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 4), (charge(1), 2)]).unwrap();
     // SU(2): several coupled sectors carrying different quantum dimensions, so
     // the chain's recoupling — not only its GEMMs — runs at single precision.
-    let su2 =
-        GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 3), (su2_irrep(1), 2)]).unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 3), (su2_irrep(1), 2)]).unwrap();
 
     /// `K * sqrt(terms) * eps(real(D))` at the chain's own scale: derived from
     /// the payload's epsilon, never an absolute platform constant.
@@ -1524,11 +1492,7 @@ fn a_warm_single_precision_chain_costs_the_same_calls_and_uploads_nothing() {
     let cuda = &mut cuda_engine();
 
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 4), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 4), (charge(1), 2)]).unwrap();
 
     fn warm_cost<D>(
         engine: &mut dyn Engine,
@@ -2236,7 +2200,7 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
 
     let u1_su2 = Arc::new(symtn_core::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
     let product = |sectors: &[(i32, usize, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&u1_su2),
             sectors.iter().map(|&(charge, twice, degeneracy)| {
                 (
@@ -2278,7 +2242,7 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
         symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let fermion_u1 = |sectors: &[(bool, i32, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&fz2_u1),
             sectors.iter().map(|&(odd, charge, degeneracy)| {
                 (
@@ -2323,7 +2287,7 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     let fz2_su2 =
         Arc::new(symtn_core::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap());
     let fermion_su2 = |sectors: &[(bool, usize, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&fz2_su2),
             sectors.iter().map(|&(odd, twice, degeneracy)| {
                 (
@@ -2503,7 +2467,7 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
         symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let space = |sectors: &[(bool, i32, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&fz2_u1),
             sectors.iter().map(|&(odd, charge, degeneracy)| {
                 (
@@ -2593,8 +2557,7 @@ fn assert_cuda_network_contraction_rejects_non_symmetric<const ANYONIC: bool>() 
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(RealBraidingProbe::<ANYONIC>), [(ProbeSector, 2)]).unwrap();
+    let leg = GradedSpace::new(RealBraidingProbe::<ANYONIC>, [(ProbeSector, 2)]).unwrap();
     let host_lhs =
         TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg], [&leg], 1_372_100).unwrap();
     let host_rhs =
@@ -2642,13 +2605,9 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
-    let space = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 3),
-            (U1Irrep::new(1).unwrap(), 2),
-        ],
+    let space = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
     )
     .unwrap();
     let host = (0..3)
@@ -2895,13 +2854,9 @@ fn hetero_operands(
     engine: &mut dyn Engine,
     runtime: &Runtime,
 ) -> [TensorMap<U1FusionRule, f64>; 3] {
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 3),
-            (U1Irrep::new(1).unwrap(), 1),
-        ],
+    let leg = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 2), (charge(0), 3), (charge(1), 1)],
     )
     .unwrap();
     [11, 12, 13]

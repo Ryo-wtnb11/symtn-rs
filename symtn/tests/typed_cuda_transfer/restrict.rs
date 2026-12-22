@@ -22,7 +22,7 @@ where
     R: symtn::sector::TypedSectorAdmission,
     R::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedTruncationDispatch<R>,
 {
-    let prefix = LegSelection::try_new(
+    let prefix = LegSelection::new(
         parent,
         parent
             .sectors()
@@ -34,7 +34,7 @@ where
     .unwrap();
     let mut kinds = vec![prefix];
     kinds.extend(fixtures::selections(parent));
-    // `try_new` refuses an empty selection; `Rank(0)` keeps nothing.
+    // `new` refuses an empty selection; `Rank(0)` keeps nothing.
     let ones: Vec<_> = parent
         .sectors()
         .unwrap()
@@ -196,11 +196,7 @@ fn u1_fixture(
     GradedSpace<fixtures::U1FusionRule>,
 ) {
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
-    let a = GradedSpace::try_new(
-        std::sync::Arc::new(fixtures::U1FusionRule),
-        [(q(-1), 2), (q(0), 1), (q(1), 3)],
-    )
-    .unwrap();
+    let a = GradedSpace::new(fixtures::U1FusionRule, [(q(-1), 2), (q(0), 1), (q(1), 3)]).unwrap();
     let dual = a.dual().unwrap();
     let tensor = mixed_members!(engine, runtime, &a, &dual, f64, 1)
         .pop()

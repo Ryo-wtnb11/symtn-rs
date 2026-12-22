@@ -84,7 +84,7 @@ on_each_engine! {
             symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)
                 .unwrap(),
         );
-        let leg_u1 = GradedSpace::try_new(
+        let leg_u1 = GradedSpace::new(
             Arc::clone(&rule),
             [
                 (ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()), 2),
@@ -106,7 +106,7 @@ on_each_engine! {
             symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule())
                 .unwrap(),
         );
-        let leg_su2 = GradedSpace::try_new(
+        let leg_su2 = GradedSpace::new(
             Arc::clone(&rule),
             [
                 (ProductSector::new(FermionParityIrrep::EVEN, su2_irrep(0)), 2),
@@ -193,9 +193,9 @@ on_each_engine! {
         let engine = &mut symtn::typed::CpuEngine::serial();
         let runtime = Runtime::new();
         let even =
-            GradedSpace::try_new(Arc::new(FermionParityFusionRule), [(FermionParityIrrep::EVEN, 2)]).unwrap();
+            GradedSpace::new(FermionParityFusionRule, [(FermionParityIrrep::EVEN, 2)]).unwrap();
         let odd =
-            GradedSpace::try_new(Arc::new(FermionParityFusionRule), [(FermionParityIrrep::ODD, 1)]).unwrap();
+            GradedSpace::new(FermionParityFusionRule, [(FermionParityIrrep::ODD, 1)]).unwrap();
         let empty: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&even], [&odd], real_fill).unwrap();
         assert!(empty.dense_data().unwrap().is_empty(), "the fixture carries no element");

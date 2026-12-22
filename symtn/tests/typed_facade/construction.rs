@@ -94,7 +94,7 @@ fn enumerated_rules_share_identity_by_category_value() {
         Arc::new(ZnRule::try_new(ZN::new(modulus).unwrap(), EnumeratedCodec::new()).unwrap())
     };
     let leg = |rule: &Arc<ZnRule>, modulus| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(rule),
             [
                 (ZNIrrep::new(0, modulus).unwrap(), 2),
@@ -189,7 +189,7 @@ fn a_composed_codec_identity_never_shares_a_layout_across_categories() {
     let mut blocks = |modulus: u32| {
         let rule = Arc::new(WrappedRule::try_new(ZN::new(modulus).unwrap(), Wrapped).unwrap());
         let leg = |charge| {
-            GradedSpace::try_new(
+            GradedSpace::new(
                 Arc::clone(&rule),
                 [(ZNIrrep::new(charge, modulus).unwrap(), 1)],
             )
@@ -223,7 +223,7 @@ fn checked_construction_failure_publishes_no_cache_state() {
     let broken = Arc::new(external_z3_with(Quirk::FailDual));
     let codomain = z3_leg(&broken, false);
     let healthy = Arc::new(external_z3());
-    let domain = GradedSpace::try_new(
+    let domain = GradedSpace::new(
         healthy,
         [(Z3Charge(0), 2), (Z3Charge(2), 3), (Z3Charge(1), 1)],
     )
@@ -269,7 +269,7 @@ fn from_block_fn_surfaces_a_decode_failure_as_the_codec_error() {
     // the fill.
     let provider = Arc::new(external_z3_with(Quirk::NarrowDecode));
     let leg =
-        GradedSpace::try_new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 2)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 2)]).unwrap();
     let runtime = runtime();
 
     // Two charge-1 codomain legs couple to charge 2, the id this codec refuses.
@@ -332,7 +332,7 @@ fn labelled_subblocks_borrow_u1_and_su2_values_in_canonical_order() {
     let _serial = crate::counting_alloc::serial();
     let runtime = runtime();
     let provider = Arc::new(symtn::sector::U1FusionRule);
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         provider,
         [
             (symtn::sector::U1Irrep::new(-1).unwrap(), 1),
@@ -428,10 +428,10 @@ fn subblock_fusion_trees_reports_a_non_self_dual_domain_label() {
     // the convention that a tree labels a domain leg with the space's own
     // sector rather than its dual.
     let provider = Arc::new(external_z3());
-    let codomain = GradedSpace::try_new(Arc::clone(&provider), [(Z3Charge(1), 1)]).unwrap();
+    let codomain = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(1), 1)]).unwrap();
     // A dual constructor interprets its key through the orientation, so key
     // charge 1 is stored and reported as the external charge 2.
-    let domain = GradedSpace::try_new(Arc::clone(&provider), [(Z3Charge(1), 1)])
+    let domain = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(1), 1)])
         .and_then(|space| space.dual())
         .unwrap();
     assert_eq!(domain.dual().unwrap().sectors().unwrap(), vec![Z3Charge(1)]);
@@ -509,7 +509,7 @@ fn typed_block_fill_preserves_tree_and_storage_order() {
     // oracle.
     let runtime = runtime();
     let provider = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         provider,
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
@@ -641,7 +641,7 @@ fn typed_isomorphism_is_unitary_on_the_norm_fuser_shape() {
     // still satisfies the defining isomorphism law.
     let runtime = runtime();
     let provider = Arc::new(symtn::sector::U1FusionRule);
-    let typed_v = GradedSpace::try_new(
+    let typed_v = GradedSpace::new(
         Arc::clone(&provider),
         [
             (symtn::sector::U1Irrep::new(0).unwrap(), 1),
@@ -651,7 +651,7 @@ fn typed_isomorphism_is_unitary_on_the_norm_fuser_shape() {
     .unwrap();
     let typed_dual = typed_v.dual().unwrap();
     // fuse(dual(v) ⊗ v) by hand: charges -1, 0 (twice), 1.
-    let typed_fused = GradedSpace::try_new(
+    let typed_fused = GradedSpace::new(
         Arc::clone(&provider),
         [
             (symtn::sector::U1Irrep::new(-1).unwrap(), 1),
@@ -766,8 +766,8 @@ fn typed_scalar_reads_a_complex_full_contraction() {
     // Gate 4's c64 leg: a complex endomorphism traced to rank 0.
     let runtime = runtime();
     let complex = |value: f64| Complex64::new(value, 1.0 + value % 5.0);
-    let leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let leg = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -947,9 +947,9 @@ fn typed_leg_dims_route_each_axis_to_its_own_leg() {
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), odd),
         ]
     };
-    let a = GradedSpace::try_new(Arc::clone(&provider), z2_pairs(2, 3)).unwrap();
-    let b = GradedSpace::try_new(Arc::clone(&provider), z2_pairs(1, 1)).unwrap();
-    let c = GradedSpace::try_new(Arc::clone(&provider), z2_pairs(3, 4)).unwrap();
+    let a = GradedSpace::new(Arc::clone(&provider), z2_pairs(2, 3)).unwrap();
+    let b = GradedSpace::new(Arc::clone(&provider), z2_pairs(1, 1)).unwrap();
+    let c = GradedSpace::new(Arc::clone(&provider), z2_pairs(3, 4)).unwrap();
     let typed: TensorMap<symtn::sector::ZNFusionRule, f64> =
         TensorMap::zeros(engine, &runtime, [&a, &b], [&c]).unwrap();
     assert_eq!(typed.leg_dims().unwrap(), vec![5, 2, 7]);
@@ -988,7 +988,7 @@ fn id_writes_the_nonuniform_fused_diagonal() {
     let runtime = runtime();
     let z2 = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
     let typed_leg = |even, odd| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&z2),
             [
                 (symtn::sector::ZNIrrep::new(0, 2).unwrap(), even),

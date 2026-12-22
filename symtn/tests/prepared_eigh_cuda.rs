@@ -176,8 +176,7 @@ fn plus_minus_lambda_and_degenerate_groups_compare_by_value() {
     let runtime = Runtime::new();
     let leg = u1_legs().0;
     let j = su2_irrep;
-    let su2 =
-        GradedSpace::try_new(std::sync::Arc::new(su2_rule()), [(j(0), 3), (j(1), 4)]).unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(j(0), 3), (j(1), 4)]).unwrap();
     for count in [1, 17] {
         let pm = single_leg(&runtime, &leg, count, plus_minus_entry);
         assert!(has_plus_minus_tie(

@@ -4,7 +4,6 @@
 //! evicting it frees in either eviction order.
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use std::sync::Arc;
 
 use symtn::cache::StructureCacheKind;
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
@@ -13,8 +12,8 @@ use crate::common::structure_cache_info as info;
 use crate::counting_alloc;
 
 fn su2(degeneracies: [usize; 4]) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         (0..4).map(|twice| (su2_irrep(twice), degeneracies[twice])),
     )
     .unwrap()
@@ -34,7 +33,7 @@ fn completed_transformer_charge_covers_what_it_frees_after_group_eviction() {
     // An SU(2) permute with recoupling (Multi specs), so cache 3's core is
     // bound from cache-4 groups.
     let runtime = Runtime::new();
-    let phys = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(1), 1)]).unwrap();
+    let phys = GradedSpace::new(su2_rule(), [(su2_irrep(1), 1)]).unwrap();
     let (l, u, r, d) = (
         su2([4, 5, 2, 1]),
         su2([3, 4, 3, 1]),

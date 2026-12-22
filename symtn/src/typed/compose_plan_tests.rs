@@ -8,18 +8,21 @@ use std::sync::Arc;
 
 use super::*;
 use crate::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
+    charge, FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use crate::typed::GradedSpace;
 #[cfg(feature = "cuda")]
 use std::collections::HashSet;
 
 fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
-    let q = |charge| U1Irrep::new(charge).unwrap();
     let rule = Arc::new(U1FusionRule);
     (
-        GradedSpace::try_new(Arc::clone(&rule), [(q(-1), 2), (q(0), 1), (q(1), 3)]).unwrap(),
-        GradedSpace::try_new(rule, [(q(0), 2), (q(1), 1)]).unwrap(),
+        GradedSpace::new(
+            Arc::clone(&rule),
+            [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
+        )
+        .unwrap(),
+        GradedSpace::new(rule, [(charge(0), 2), (charge(1), 1)]).unwrap(),
     )
 }
 
@@ -28,8 +31,8 @@ fn su2_legs() -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
     let j = su2_irrep;
     let rule = Arc::new(su2_rule());
     (
-        GradedSpace::try_new(Arc::clone(&rule), [(j(0), 2), (j(1), 2), (j(2), 1)]).unwrap(),
-        GradedSpace::try_new(rule, [(j(0), 1), (j(2), 2)]).unwrap(),
+        GradedSpace::new(Arc::clone(&rule), [(j(0), 2), (j(1), 2), (j(2), 1)]).unwrap(),
+        GradedSpace::new(rule, [(j(0), 1), (j(2), 2)]).unwrap(),
     )
 }
 
@@ -73,9 +76,8 @@ fn composition_resolves_to_the_unswapped_unit_core() {
     );
     let even = |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
     let odd = |charge| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(charge).unwrap());
-    let v =
-        GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
-    let wd = GradedSpace::try_new(rule, [(even(0), 2), (odd(1), 2)])
+    let v = GradedSpace::new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
+    let wd = GradedSpace::new(rule, [(even(0), 2), (odd(1), 2)])
         .unwrap()
         .dual()
         .unwrap();
@@ -346,8 +348,8 @@ fn cuda_zero_regions_match_the_hand_derivation() {
     let even = |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
     let odd = |charge| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(charge).unwrap());
     let fz2u1 = (
-        GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 1), (odd(-1), 2)]).unwrap(),
-        GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 2)]).unwrap(),
+        GradedSpace::new(Arc::clone(&rule), [(even(0), 2), (odd(1), 1), (odd(-1), 2)]).unwrap(),
+        GradedSpace::new(rule, [(even(0), 1), (odd(1), 2)]).unwrap(),
     );
     regions_match_hand_derivation(&runtime, "fZ2xU1", fz2u1);
 }

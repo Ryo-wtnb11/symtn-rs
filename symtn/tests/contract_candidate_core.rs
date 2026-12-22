@@ -410,11 +410,7 @@ fn u1_second() -> GradedSpace<symtn::sector::U1FusionRule> {
 }
 
 fn su2_second() -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        std::sync::Arc::new(su2_rule()),
-        [(su2_irrep(1), 1), (su2_irrep(2), 2)],
-    )
-    .unwrap()
+    GradedSpace::new(su2_rule(), [(su2_irrep(1), 1), (su2_irrep(2), 2)]).unwrap()
 }
 
 #[test]

@@ -64,6 +64,9 @@ pub use fusion_symbols::{
     table::{TableCategory, TableError, TableObject},
 };
 
+mod into_sector;
+pub use into_sector::{charge, Charge, IntoSector};
+
 mod lie;
 pub use lie::{LieGroupFusionRule, LieGroupFusionRuleError};
 

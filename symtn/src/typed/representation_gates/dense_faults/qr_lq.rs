@@ -3,16 +3,18 @@ use super::*;
 fn complex_spectra<S: Clone>(
     sectors: [S; 2],
     values: [&[(f64, f64)]; 2],
-) -> Vec<SectorSpectrum<S, Complex64>> {
+) -> Vec<(S, Vec<Complex64>)> {
     sectors
         .into_iter()
         .zip(values)
-        .map(|(sector, values)| SectorSpectrum {
-            sector,
-            values: values
-                .iter()
-                .map(|&(re, im)| Complex64::new(re, im))
-                .collect(),
+        .map(|(sector, values)| {
+            (
+                sector,
+                values
+                    .iter()
+                    .map(|&(re, im)| Complex64::new(re, im))
+                    .collect(),
+            )
         })
         .collect()
 }
@@ -252,14 +254,11 @@ macro_rules! assert_dual_diagonal_qr_lq {
     }};
 }
 
-fn real_spectra<S: Clone>(sectors: [S; 2], values: [&[f64]; 2]) -> Vec<SectorSpectrum<S, f64>> {
+fn real_spectra<S: Clone>(sectors: [S; 2], values: [&[f64]; 2]) -> Vec<(S, Vec<f64>)> {
     sectors
         .into_iter()
         .zip(values)
-        .map(|(sector, values)| SectorSpectrum {
-            sector,
-            values: values.to_vec(),
-        })
+        .map(|(sector, values)| (sector, values.to_vec()))
         .collect()
 }
 
@@ -271,24 +270,24 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0x80));
     let bond =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![Complex64::new(-2.0, 0.0), Complex64::new(0.0, 0.0)],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![
+            (
+                Label::Vacuum,
+                vec![Complex64::new(-2.0, 0.0), Complex64::new(0.0, 0.0)],
+            ),
+            (
+                Label::X,
+                vec![
                     Complex64::new(0.0, 3.0),
                     Complex64::new(4.0, 0.0),
                     Complex64::new(-5.0, 0.0),
                 ],
-            },
+            ),
         ],
     )
     .unwrap();
@@ -386,14 +385,8 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![-2.0, 0.0],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![3.0, 4.0, -5.0],
-            },
+            (Label::Vacuum, vec![-2.0, 0.0]),
+            (Label::X, vec![3.0, 4.0, -5.0]),
         ],
     )
     .unwrap();
@@ -455,14 +448,8 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
         &runtime,
         &dual_bond,
         [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![-2.0, 0.0],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![3.0, 4.0, -5.0],
-            },
+            (Label::Vacuum, vec![-2.0, 0.0]),
+            (Label::X, vec![3.0, 4.0, -5.0]),
         ],
     )
     .unwrap();
@@ -518,16 +505,12 @@ fn checked_compact_diagonal_qr_skips_the_provider() {
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&calls)));
     let runtime = Runtime::new();
     let failing_provider = Arc::new(CheckedOnlyToy::new_product_probe(0x82));
-    let failing_bond =
-        GradedSpace::try_new(Arc::clone(&failing_provider), [(Label::X, 2)]).unwrap();
+    let failing_bond = GradedSpace::new(Arc::clone(&failing_provider), [(Label::X, 2)]).unwrap();
     let finite: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
         &runtime,
         &failing_bond,
-        [SectorSpectrum {
-            sector: Label::X,
-            values: vec![2.0, -1.0],
-        }],
+        [(Label::X, vec![2.0, -1.0])],
     )
     .unwrap();
     failing_provider.fail_algebra.store(true, Ordering::Relaxed);
@@ -561,8 +544,8 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     ];
     let real_values: [&[f64]; 2] = [&[-2.0, 0.0], &[5.0, -7.0, 1.0]];
 
-    let z2 = GradedSpace::try_new(
-        Arc::new(CheckedAbelian(ZNFusionRule::new(2).unwrap())),
+    let z2 = GradedSpace::new(
+        CheckedAbelian(ZNFusionRule::new(2).unwrap()),
         [
             (ZNIrrep::new(0, 2).unwrap(), 2),
             (ZNIrrep::new(1, 2).unwrap(), 3),
@@ -572,14 +555,14 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     let z2_dual = z2.dual().unwrap();
     // Self-dual labels: only the orientation flag distinguishes V' from V.
     assert!(z2_dual.is_dual());
-    assert_eq!(z2_dual.degeneracy(&ZNIrrep::new(0, 2).unwrap()).unwrap(), 2);
-    assert_eq!(z2_dual.degeneracy(&ZNIrrep::new(1, 2).unwrap()).unwrap(), 3);
+    assert_eq!(z2_dual.degeneracy(ZNIrrep::new(0, 2).unwrap()).unwrap(), 2);
+    assert_eq!(z2_dual.degeneracy(ZNIrrep::new(1, 2).unwrap()).unwrap(), 3);
     let z2_sectors = [ZNIrrep::new(0, 2).unwrap(), ZNIrrep::new(1, 2).unwrap()];
 
     // TensorKit `dual(Rep[U1](1 => 2, 2 => 3))` carries physical sectors
     // -1 and -2 with the same degeneracies.
-    let u1 = GradedSpace::try_new(
-        Arc::new(CheckedAbelian(U1FusionRule)),
+    let u1 = GradedSpace::new(
+        CheckedAbelian(U1FusionRule),
         [(U1Irrep::new(1).unwrap(), 2), (U1Irrep::new(2).unwrap(), 3)],
     )
     .unwrap();
@@ -591,9 +574,9 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
         u1_sectors_seen,
         [U1Irrep::new(-2).unwrap(), U1Irrep::new(-1).unwrap()]
     );
-    assert_eq!(u1_dual.degeneracy(&U1Irrep::new(-1).unwrap()).unwrap(), 2);
-    assert_eq!(u1_dual.degeneracy(&U1Irrep::new(-2).unwrap()).unwrap(), 3);
-    assert_eq!(u1_dual.degeneracy(&U1Irrep::new(1).unwrap()).unwrap(), 0);
+    assert_eq!(u1_dual.degeneracy(U1Irrep::new(-1).unwrap()).unwrap(), 2);
+    assert_eq!(u1_dual.degeneracy(U1Irrep::new(-2).unwrap()).unwrap(), 3);
+    assert_eq!(u1_dual.degeneracy(U1Irrep::new(1).unwrap()).unwrap(), 0);
     let u1_sectors = [U1Irrep::new(-1).unwrap(), U1Irrep::new(-2).unwrap()];
 
     let z2_complex: TensorMap<_, Complex64> = TensorMap::diagonal(
@@ -734,8 +717,8 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
             &full_l.domain()[0],
         ] {
             assert!(!bond.is_dual());
-            assert_eq!(bond.degeneracy(&U1Irrep::new(-1).unwrap()).unwrap(), 2);
-            assert_eq!(bond.degeneracy(&U1Irrep::new(-2).unwrap()).unwrap(), 3);
+            assert_eq!(bond.degeneracy(U1Irrep::new(-1).unwrap()).unwrap(), 2);
+            assert_eq!(bond.degeneracy(U1Irrep::new(-2).unwrap()).unwrap(), 3);
         }
         for factor in [&r, &full_r, &l, &full_l] {
             assert!(
@@ -808,20 +791,12 @@ fn checked_dual_diagonal_qr_lq_publish_on_the_input_bond_without_provider_querie
     let runtime = Runtime::new();
     for dual in [false, true] {
         let provider = Arc::new(CheckedOnlyToy::new_product_probe(0x83));
-        let mut bond = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+        let mut bond = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
         if dual {
             bond = bond.dual().unwrap();
         }
-        let finite: TensorMap<_, f64> = TensorMap::diagonal(
-            engine,
-            &runtime,
-            &bond,
-            [SectorSpectrum {
-                sector: Label::X,
-                values: vec![2.0, -1.0],
-            }],
-        )
-        .unwrap();
+        let finite: TensorMap<_, f64> =
+            TensorMap::diagonal(engine, &runtime, &bond, [(Label::X, vec![2.0, -1.0])]).unwrap();
         provider.fail_algebra.store(true, Ordering::Relaxed);
         reset_provider_queries(&provider);
         let Qr { q, r } = finite.qr_compact(engine, &[0], &[1]).unwrap();

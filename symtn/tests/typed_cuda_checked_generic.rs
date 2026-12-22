@@ -262,7 +262,7 @@ fn square<D: Payload>(cpu: &mut dyn Engine, group: GroupId, dynkin: &[&[i64]]) -
         .iter()
         .map(|labels| (rule.category().irrep(labels).unwrap(), 1))
         .collect();
-    let v = GradedSpace::try_new(rule, sectors).unwrap();
+    let v = GradedSpace::new(rule, sectors).unwrap();
     Host::<D>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v, &v], 5).unwrap()
 }
 
@@ -323,7 +323,7 @@ fn wide_recoupling<D: Payload>(cpu: &mut dyn Engine, what: &str) {
     let rule = Arc::new(Lie::generic(GroupId::su(4).unwrap()).unwrap());
     let space = |labels: &[i64], degeneracy| {
         let irrep = rule.category().irrep(labels).unwrap();
-        GradedSpace::try_new(Arc::clone(&rule), [(irrep, degeneracy)]).unwrap()
+        GradedSpace::new(Arc::clone(&rule), [(irrep, degeneracy)]).unwrap()
     };
     let (four, trivial) = (space(&[1, 0, 0], 1), space(&[0, 0, 0], 2));
     let four_bar = four.dual().unwrap();
@@ -402,8 +402,8 @@ type FermionSu3 = ProductFusionRule<LieGroupFusionRule, FermionParityFusionRule>
 
 fn fermion_leg() -> GradedSpace<FermionSu3> {
     let su3 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
-    GradedSpace::try_new(
-        Arc::new(ProductFusionRule::new(su3, FermionParityFusionRule).unwrap()),
+    GradedSpace::new(
+        ProductFusionRule::new(su3, FermionParityFusionRule).unwrap(),
         [
             (
                 ProductSector::new(crate::common::su_irrep(&[0, 0]), FermionParityIrrep::EVEN),

@@ -37,11 +37,7 @@ const LAZY_ADJOINT_CEILING: u64 = 64;
 macro_rules! assert_warm_lazy_adjoint {
     ($engine:ident, $provider:expr, $sectors:expr $(,)?) => {{
         let runtime = Runtime::new();
-        let leg = GradedSpace::try_new(
-            std::sync::Arc::new($provider),
-            $sectors.into_iter().map(|s| (s, 4)),
-        )
-        .unwrap();
+        let leg = GradedSpace::new($provider, $sectors.into_iter().map(|s| (s, 4))).unwrap();
         let a =
             TensorMap::<_, f64>::rand_with_seed($engine, &runtime, [&leg, &leg], [&leg, &leg], 1)
                 .unwrap();

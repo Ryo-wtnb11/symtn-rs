@@ -8,7 +8,7 @@
 //! serial engine, which runs the unchanged calling-thread loops.
 
 use num_complex::{Complex32, Complex64};
-use symtn::typed::{CpuEngine, Dest, GradedSpace, Runtime, SectorSpectrum, TensorMap};
+use symtn::typed::{CpuEngine, Dest, GradedSpace, Runtime, TensorMap};
 use symtn_operations::host_pool::eager_test_engine;
 
 use crate::legs::{su2_dim, su2_leg, u1_leg};
@@ -186,11 +186,13 @@ macro_rules! vector_matrix {
                     let spectrum: Vec<_> = sectors
                         .iter()
                         .zip(v.degeneracies())
-                        .map(|(sector, &degeneracy)| SectorSpectrum {
-                            sector: sector.clone(),
-                            values: (0..degeneracy)
-                                .map(|i| scalar(special(i, 5)))
-                                .collect::<Vec<D>>(),
+                        .map(|(sector, &degeneracy)| {
+                            (
+                                sector.clone(),
+                                (0..degeneracy)
+                                    .map(|i| scalar(special(i, 5)))
+                                    .collect::<Vec<D>>(),
+                            )
                         })
                         .collect();
                     TensorMap::<_, D>::diagonal(engine, &runtime, &v, spectrum).unwrap()

@@ -7,11 +7,11 @@ use symtn::typed::ContractSpec;
 use symtn::typed::Dest;
 
 use symtn::sector::{
-    CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
-    TypedSectorAdmission,
+    charge, FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
+    CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
+    TypedSectorAdmission,
 };
 use symtn::typed::FusionAlgebraError;
 use symtn::typed::{Complex64, TensorScalar};
@@ -219,11 +219,7 @@ fn assert_reordered_overwrite<R, D>(
 fn contract_overwrite_reorders_non_self_dual_unequal_blocks() {
     let runtime = Runtime::new();
     let u1_provider = Arc::new(U1FusionRule);
-    let u1 = GradedSpace::try_new(
-        Arc::clone(&u1_provider),
-        [(U1Irrep::new(0).unwrap(), 1), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(Arc::clone(&u1_provider), [(charge(0), 1), (charge(1), 2)]).unwrap();
     let u1_tag = |sector: &U1Irrep| f64::from(sector.charge());
     let bosonic_factor = |_: &U1Irrep| 1.0;
     assert_reordered_overwrite::<_, f64>(&runtime, &u1, &u1_tag, &bosonic_factor);
@@ -232,7 +228,7 @@ fn contract_overwrite_reorders_non_self_dual_unequal_blocks() {
     let product_provider = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
-    let product = GradedSpace::try_new(
+    let product = GradedSpace::new(
         product_provider,
         [
             (

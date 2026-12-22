@@ -42,8 +42,8 @@ fn class(error: impl std::error::Error + 'static) -> &'static str {
 fn su2_legs() -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
     let j = |twice: usize| su2_irrep(twice);
     let rule = Arc::new(su2_rule());
-    let v = GradedSpace::try_new(Arc::clone(&rule), [(j(0), 2), (j(1), 1), (j(2), 2)]).unwrap();
-    let w = GradedSpace::try_new(rule, [(j(0), 2), (j(3), 1)]).unwrap();
+    let v = GradedSpace::new(Arc::clone(&rule), [(j(0), 2), (j(1), 1), (j(2), 2)]).unwrap();
+    let w = GradedSpace::new(rule, [(j(0), 2), (j(3), 1)]).unwrap();
     (v, w)
 }
 
@@ -198,7 +198,7 @@ fn checked_generic_trace_reports_the_multiplicity_free_error_per_misuse() {
     let rule = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let v = GradedSpace::try_new(
+    let v = GradedSpace::new(
         Arc::clone(&rule),
         [
             (su_irrep(&[0i64, 0]), 2),
@@ -207,7 +207,7 @@ fn checked_generic_trace_reports_the_multiplicity_free_error_per_misuse() {
         ],
     )
     .unwrap();
-    let w = GradedSpace::try_new(
+    let w = GradedSpace::new(
         Arc::clone(&rule),
         [(su_irrep(&[0i64, 0]), 2), (su_irrep(&[2, 1]), 1)],
     )

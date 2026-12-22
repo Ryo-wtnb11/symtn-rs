@@ -4,8 +4,8 @@
 //!
 //! Run with `cargo run -p symtn --example matrix_functions`.
 
-use std::sync::Arc;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::charge;
+use symtn::sector::U1FusionRule;
 use symtn::typed::{CpuEngine, Eigh, Error, GradedSpace, HermitianTol, Runtime, TensorMap};
 
 type T = TensorMap<U1FusionRule, f64>;
@@ -17,8 +17,7 @@ fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let rt = Runtime::new();
-    let q = |c| U1Irrep::new(c).unwrap();
-    let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(q(0), 2), (q(1), 1)])?;
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
     // The diagonal map with entries f(1), f(4) on charge 0 and f(9) on charge 1.
     let diag = |engine: &mut CpuEngine, f: fn(f64) -> f64| {
         T::from_subblock_fn(engine, &rt, [&v], [&v], |trees, ij| {

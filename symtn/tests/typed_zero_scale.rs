@@ -16,9 +16,10 @@
 use crate::numerics::nan_folded_bits;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use num_complex::Complex64;
+use symtn::sector::charge;
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
 use symtn::typed::Dest;
-use symtn::typed::{GradedSpace, Runtime, SectorSpectrum, TensorMap, TensorScalar};
+use symtn::typed::{GradedSpace, Runtime, TensorMap, TensorScalar};
 
 const X: [(f64, f64); 5] = [
     (f64::INFINITY, 1.0),
@@ -191,24 +192,16 @@ macro_rules! check_dense {
 }
 
 fn u1() -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        std::sync::Arc::new(U1FusionRule),
-        [0, 1, -1].map(|charge| (U1Irrep::new(charge).unwrap(), 2)),
-    )
-    .unwrap()
+    GradedSpace::new(U1FusionRule, [0, 1, -1].map(|q| (charge(q), 2))).unwrap()
 }
 
 fn su2() -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        std::sync::Arc::new(su2_rule()),
-        [0, 1, 2].map(|twice| (su2_irrep(twice), 2)),
-    )
-    .unwrap()
+    GradedSpace::new(su2_rule(), [0, 1, 2].map(|twice| (su2_irrep(twice), 2))).unwrap()
 }
 
 fn fz2() -> GradedSpace<FermionParityFusionRule> {
-    GradedSpace::try_new(
-        std::sync::Arc::new(FermionParityFusionRule),
+    GradedSpace::new(
+        FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 2)],
     )
     .unwrap()
@@ -297,21 +290,11 @@ fn zero_scale_overwrites_nonfinite_entries_with_signed_zero() {
 fn compact_diagonal_add_and_scale_drop_zero_scaled_operands_as_tensorkit() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(
-        std::sync::Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 2)]).unwrap();
     let spectra = |values: [[f64; 2]; 2]| {
         vec![
-            SectorSpectrum {
-                sector: U1Irrep::new(0).unwrap(),
-                values: values[0].to_vec(),
-            },
-            SectorSpectrum {
-                sector: U1Irrep::new(1).unwrap(),
-                values: values[1].to_vec(),
-            },
+            (U1Irrep::new(0).unwrap(), values[0].to_vec()),
+            (U1Irrep::new(1).unwrap(), values[1].to_vec()),
         ]
     };
     let inf = f64::INFINITY;

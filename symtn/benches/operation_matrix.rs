@@ -9,13 +9,14 @@ use std::{
     time::{Duration, Instant},
 };
 use su2::{su2_irrep, su2_rule, Su2Rule};
+use symtn::sector::charge;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
 use symtn::typed::Dest;
 use symtn::typed::Engine;
 use symtn_core as sector_types;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{
     Complex64, ContractSpec, CpuEngine, Eig, Error, GradedSpace, Pool, Runtime, TensorMap,
     TensorScalar,
@@ -663,9 +664,9 @@ fn public_fixture<T: OrientedScalar>(
 ) -> Result<PublicFixture<T>, Error> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         provider,
-        (0..sectors).map(|charge| (U1Irrep::new(charge as i32).unwrap(), degeneracy)),
+        (0..sectors).map(|q| (charge(q as i64), degeneracy)),
     )?;
     let lhs_value = |charge: i32, indices: &[usize]| {
         T::sample(charge as usize * 1009 + indices[0] + 3 * indices[1] + 211)
@@ -1916,9 +1917,9 @@ where
 {
     let runtime = benchmark_runtime()?;
     let mut make = |d| -> Result<_, Box<dyn std::error::Error>> {
-        let space = GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            (0..sector_count).map(|sector| (U1Irrep::new(sector as i32).unwrap(), d)),
+        let space = GradedSpace::new(
+            U1FusionRule,
+            (0..sector_count).map(|sector| (charge(sector as i64), d)),
         )?;
         Ok(TensorMap::<U1FusionRule, D>::from_subblock_fn(
             engine,
@@ -2666,7 +2667,7 @@ fn run_checked_sun(
     use symtn::sector::LieGroupFusionRule;
     use symtn::typed::Qr;
 
-    let space = GradedSpace::try_new(provider, [(label, degeneracy)])?;
+    let space = GradedSpace::new(provider, [(label, degeneracy)])?;
     if form_enabled("destination") {
         println!("# {symmetry}: destination rows excluded: the public destination methods retain multiplicity-free dispatch bounds, so the exact SU(N) fixtures cannot call them");
     }
@@ -3462,12 +3463,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         engine,
         "U1",
         U1FusionRule,
-        GradedSpace::try_new(
-            Arc::new(U1FusionRule),
+        GradedSpace::new(
+            U1FusionRule,
             [
-                (U1Irrep::new(-1).unwrap(), degeneracy),
-                (U1Irrep::new(0).unwrap(), degeneracy),
-                (U1Irrep::new(1).unwrap(), degeneracy),
+                (charge(-1), degeneracy),
+                (charge(0), degeneracy),
+                (charge(1), degeneracy),
             ]
         )?,
         min_time
@@ -3476,8 +3477,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         engine,
         "SU2",
         Su2Rule,
-        GradedSpace::try_new(
-            Arc::new(su2_rule()),
+        GradedSpace::new(
+            su2_rule(),
             [
                 (su2_irrep(0), degeneracy),
                 (su2_irrep(1), degeneracy),

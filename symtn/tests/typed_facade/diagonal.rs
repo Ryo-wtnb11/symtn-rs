@@ -155,8 +155,8 @@ fn compose_declines_a_compact_arm_it_cannot_prove() {
     // A second endomorphism on a leg with different degeneracies, so its bond
     // space genuinely differs from `wide`'s rather than merely being a second
     // allocation of the same one.
-    let narrow_leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let narrow_leg = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 1),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 1),
@@ -375,8 +375,8 @@ fn diagonal_contract_preserves_left_provider_authority_on_every_compact_arm() {
 
     macro_rules! exercise {
         ($engine:ident, $name:literal, $rule:expr, $sectors:expr) => {{
-            let left_leg = GradedSpace::try_new(Arc::new($rule), $sectors).unwrap();
-            let right_leg = GradedSpace::try_new(Arc::new($rule), $sectors).unwrap();
+            let left_leg = GradedSpace::new($rule, $sectors).unwrap();
+            let right_leg = GradedSpace::new($rule, $sectors).unwrap();
             let left =
                 TensorMap::<_, f64>::isomorphism($engine, &runtime, [&left_leg], [&left_leg])
                     .unwrap()
@@ -685,8 +685,8 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
     // is inadmissible, and the error is the expert layer's, not a scaled tensor
     // on a made-up space.
     let runtime = runtime();
-    let leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let leg = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -742,8 +742,8 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
     // A degeneracy mismatch on an otherwise well-oriented pair is the other way
     // the comparison earns its keep: nothing about the axis pattern is wrong, so
     // only the legs themselves say this is not a contraction.
-    let narrow = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let narrow = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 2),
@@ -1146,8 +1146,8 @@ fn compact_rank_one_swaps_match_the_dense_route_for_dual_and_fermionic_legs() {
             );
         }
 
-        let leg = GradedSpace::try_new(
-            Arc::new(symtn::sector::FermionParityFusionRule),
+        let leg = GradedSpace::new(
+            symtn::sector::FermionParityFusionRule,
             [
                 (symtn::sector::FermionParityIrrep::EVEN, 2),
                 (symtn::sector::FermionParityIrrep::ODD, 3),
@@ -1189,8 +1189,8 @@ fn z2_spectrum_fixture(
     rank_deficient: bool,
 ) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let leg = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -1456,8 +1456,8 @@ fn compact_full_trace_matches_the_forced_dense_route() {
 
     for is_dual in [false, true] {
         // U(1).
-        let mut typed_leg: GradedSpace<symtn::sector::U1FusionRule> = GradedSpace::try_new(
-            Arc::new(symtn::sector::U1FusionRule),
+        let mut typed_leg: GradedSpace<symtn::sector::U1FusionRule> = GradedSpace::new(
+            symtn::sector::U1FusionRule,
             [
                 (symtn::sector::U1Irrep::new(-1).unwrap(), 2),
                 (symtn::sector::U1Irrep::new(0).unwrap(), 3),
@@ -1476,8 +1476,7 @@ fn compact_full_trace_matches_the_forced_dense_route() {
         // SU(2): dim(c) takes the values 1 and 2, so a coefficient-free
         // reduction cannot pass.
         let mut typed_leg: GradedSpace<Su2Rule> =
-            GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2), (su2_irrep(1), 3)])
-                .unwrap();
+            GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 3)]).unwrap();
         if is_dual {
             typed_leg = typed_leg.dual().unwrap();
         }
@@ -1488,15 +1487,14 @@ fn compact_full_trace_matches_the_forced_dense_route() {
 
         // fZ2: the twist is -1 on the odd sector, so this is where the
         // supertrace coefficient and its orientation live.
-        let mut typed_leg: GradedSpace<symtn::sector::FermionParityFusionRule> =
-            GradedSpace::try_new(
-                Arc::new(symtn::sector::FermionParityFusionRule),
-                [
-                    (symtn::sector::FermionParityIrrep::EVEN, 2),
-                    (symtn::sector::FermionParityIrrep::ODD, 3),
-                ],
-            )
-            .unwrap();
+        let mut typed_leg: GradedSpace<symtn::sector::FermionParityFusionRule> = GradedSpace::new(
+            symtn::sector::FermionParityFusionRule,
+            [
+                (symtn::sector::FermionParityIrrep::EVEN, 2),
+                (symtn::sector::FermionParityIrrep::ODD, 3),
+            ],
+        )
+        .unwrap();
         if is_dual {
             typed_leg = typed_leg.dual().unwrap();
         }
@@ -1514,14 +1512,12 @@ fn compact_full_trace_matches_the_forced_dense_route() {
                 parity_irrep(parity),
             )
         };
-        let mut typed_leg: GradedSpace<U1Fz2Rule> = GradedSpace::try_new(
-            Arc::new(
-                U1Fz2Rule::new(
-                    symtn::sector::U1FusionRule,
-                    symtn::sector::FermionParityFusionRule,
-                )
-                .unwrap(),
-            ),
+        let mut typed_leg: GradedSpace<U1Fz2Rule> = GradedSpace::new(
+            U1Fz2Rule::new(
+                symtn::sector::U1FusionRule,
+                symtn::sector::FermionParityFusionRule,
+            )
+            .unwrap(),
             [(product_label(0, 0), 2), (product_label(1, 1), 3)],
         )
         .unwrap();
@@ -1542,8 +1538,8 @@ fn compact_full_trace_matches_the_forced_dense_route() {
     // the adjoint variant only conjugates): a compact complex rotation stays
     // compact, and the forced-dense oracle covers it on the rule where the
     // twist could interact with the phase.
-    let typed_leg: GradedSpace<symtn::sector::FermionParityFusionRule> = GradedSpace::try_new(
-        Arc::new(symtn::sector::FermionParityFusionRule),
+    let typed_leg: GradedSpace<symtn::sector::FermionParityFusionRule> = GradedSpace::new(
+        symtn::sector::FermionParityFusionRule,
         [
             (symtn::sector::FermionParityIrrep::EVEN, 2),
             (symtn::sector::FermionParityIrrep::ODD, 3),
@@ -1602,11 +1598,8 @@ fn compact_full_trace_is_the_supertrace_and_the_transpose_flips_it() {
         ("fz2 even", symtn::sector::FermionParityIrrep::EVEN, 1.0),
         ("fz2 odd", symtn::sector::FermionParityIrrep::ODD, -1.0),
     ] {
-        let leg: GradedSpace<symtn::sector::FermionParityFusionRule> = GradedSpace::try_new(
-            Arc::new(symtn::sector::FermionParityFusionRule),
-            [(parity, 3)],
-        )
-        .unwrap();
+        let leg: GradedSpace<symtn::sector::FermionParityFusionRule> =
+            GradedSpace::new(symtn::sector::FermionParityFusionRule, [(parity, 3)]).unwrap();
         let mut next: f64 = 0.0;
         let source: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
@@ -1621,8 +1614,8 @@ fn compact_full_trace_is_the_supertrace_and_the_transpose_flips_it() {
 
     // The bosonic twin of the odd fixture: same parity label, twist +1, so the
     // supertrace *is* the positive trace here.
-    let leg: GradedSpace<symtn::sector::ZNFusionRule> = GradedSpace::try_new(
-        Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap()),
+    let leg: GradedSpace<symtn::sector::ZNFusionRule> = GradedSpace::new(
+        symtn::sector::ZNFusionRule::new(2).unwrap(),
         [(symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3)],
     )
     .unwrap();

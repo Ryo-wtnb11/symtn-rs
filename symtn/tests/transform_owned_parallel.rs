@@ -8,7 +8,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::sector::{ProductSector, U1FusionRule, U1Irrep};
+use symtn::sector::{charge, ProductSector, U1FusionRule, U1Irrep};
 use symtn::typed::{CpuEngine, Runtime};
 use symtn::typed::{GradedSpace, TensorMap};
 
@@ -44,7 +44,7 @@ type U1Su2 = symtn::sector::ProductFusionRule<U1FusionRule, Su2Rule>;
 /// groups) and the degeneracies put the payload past the backend's parallel
 /// size gate.
 fn u1_su2_space(provider: &Arc<U1Su2>) -> GradedSpace<U1Su2> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(provider),
         [
             (
@@ -69,13 +69,9 @@ fn u1_su2_space(provider: &Arc<U1Su2>) -> GradedSpace<U1Su2> {
 }
 
 fn u1_space(provider: &Arc<U1FusionRule>) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(provider),
-        [
-            (U1Irrep::new(-1).unwrap(), 36),
-            (U1Irrep::new(0).unwrap(), 48),
-            (U1Irrep::new(1).unwrap(), 36),
-        ],
+        [(charge(-1), 36), (charge(0), 48), (charge(1), 36)],
     )
     .unwrap()
 }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::su2::{su2_irrep, su2_rule};
+use symtn::sector::charge;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
 
@@ -25,7 +26,7 @@ fn assert_sun_checked_generic_eigh<D>(
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(label.clone(), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(label.clone(), 2)]).unwrap();
     let cross_sector = label.clone();
     let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
@@ -217,7 +218,7 @@ where
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(label.clone(), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(label.clone(), 2)]).unwrap();
     let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -364,17 +365,9 @@ fn checked_generic_compact_eigh_vals_surfaces_a_decode_failure() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let compact: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: Label::X,
-            values: vec![2.5],
-        }],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let compact: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &runtime, &leg, [(Label::X, vec![2.5])]).unwrap();
     provider.fail_decode.store(true, Ordering::Relaxed);
     assert!(matches!(
         compact.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT),
@@ -391,7 +384,7 @@ fn checked_generic_eigh_lazy_success_and_failure_leave_the_view_lazy() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let hermitian: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
             [[2.0, 1.0], [1.0, -1.0]][index[0]][index[1]]
@@ -434,7 +427,7 @@ fn checked_generic_eigh_qdim_and_decode_failures_publish_no_pair() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
             [2.0, -1.0][index[0]] * f64::from(index[0] == index[1])
@@ -476,7 +469,7 @@ fn checked_generic_eig_qdim_and_decode_failures_publish_no_pair() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
             [[1.0, -3.0], [1.0, 1.0]][index[0]][index[1]]
@@ -518,7 +511,7 @@ fn checked_generic_eigh_signed_ties_are_stable_and_degenerate_projectors_are_inv
 
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 3)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 3)]).unwrap();
     let tied: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
             [-2.0, 2.0, 1.0][index[0]] * f64::from(index[0] == index[1])
@@ -597,7 +590,7 @@ fn checked_generic_eig_vals_preserves_spectrum_and_dtype() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
             if indices[0] == indices[1] {
@@ -623,10 +616,10 @@ fn checked_generic_eig_vals_preserves_spectrum_and_dtype() {
         engine,
         &runtime,
         &leg,
-        [SectorSpectrum {
-            sector: Label::X,
-            values: vec![Complex64::new(1.0, -1.0), Complex64::new(0.0, 3.0)],
-        }],
+        [(
+            Label::X,
+            vec![Complex64::new(1.0, -1.0), Complex64::new(0.0, 3.0)],
+        )],
     )
     .unwrap();
     assert_eq!(
@@ -652,7 +645,7 @@ fn checked_generic_eig_ties_are_stable_and_degenerate_projectors_are_invariant()
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 3)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 3)]).unwrap();
     let tied: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
             [-2.0, 2.0, 1.0][index[0]] * f64::from(index[0] == index[1])
@@ -788,14 +781,10 @@ fn eig_full_publishes_unit_norm_phase_gauged_columns_in_both_modes() {
             Complex64::new(0.0, 0.0)
         }
     };
-    let checked_leg = GradedSpace::try_new(
-        Arc::new(CheckedOnlyToy::new(0)),
-        [(Label::Vacuum, 2), (Label::X, 3)],
-    )
-    .unwrap();
+    let checked_leg =
+        GradedSpace::new(CheckedOnlyToy::new(0), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
     // Non-Abelian sectors with degeneracy 2 and 3.
-    let mf_leg =
-        GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(1), 2), (su2_irrep(2), 3)]).unwrap();
+    let mf_leg = GradedSpace::new(su2_rule(), [(su2_irrep(1), 2), (su2_irrep(2), 3)]).unwrap();
     macro_rules! check {
         ($engine:ident, $leg:expr, $first:expr, $dtype:ty, $from:expr, $widen:expr, $widen_eig:expr, $eps:expr, $lambda:expr) => {{
             let from: fn(Complex64) -> $dtype = $from;
@@ -812,7 +801,7 @@ fn eig_full_publishes_unit_norm_phase_gauged_columns_in_both_modes() {
                 let Eig { d, v } = source.eig_full($engine, &[0], &[1]).unwrap();
                 let mut sectors = 0;
                 for (sector, a) in source.blocks().unwrap() {
-                    let (v, d) = (v.block(&sector).unwrap(), d.block(&sector).unwrap());
+                    let (v, d) = (v.block(sector.clone()).unwrap(), d.block(sector).unwrap());
                     assert_unit_gauged_eigenpairs(
                         a.rows(),
                         |i, j| $widen(a.get(i, j).unwrap()),
@@ -932,9 +921,8 @@ fn eig_full_never_returns_nonfinite_eigenvectors_of_finite_input_in_both_modes()
         }};
     }
     for (n, single) in [(26, false), (30, false), (8, true), (10, true)] {
-        let checked_leg =
-            GradedSpace::try_new(Arc::new(CheckedOnlyToy::new(0)), [(Label::Vacuum, n)]).unwrap();
-        let mf_leg = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(1), n)]).unwrap();
+        let checked_leg = GradedSpace::new(CheckedOnlyToy::new(0), [(Label::Vacuum, n)]).unwrap();
+        let mf_leg = GradedSpace::new(su2_rule(), [(su2_irrep(1), n)]).unwrap();
         if single {
             check!(engine, checked_leg, f32, |x| x as f32);
             check!(engine, checked_leg, Complex32, |x| Complex32::new(
@@ -957,7 +945,7 @@ fn checked_generic_eig_lazy_calls_leave_the_source_view_lazy() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
             [[1.0, -3.0], [1.0, 1.0]][index[0]][index[1]]
@@ -985,17 +973,9 @@ fn checked_nondual_compact_diagonal_eigh_full_makes_no_provider_query() {
     let runtime = Runtime::new();
     for fault in ["fail_algebra", "invalid_style"] {
         let provider = Arc::new(CheckedOnlyToy::new_product_probe(1));
-        let bond = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-        let diagonal: TensorMap<_, f64> = TensorMap::diagonal(
-            engine,
-            &runtime,
-            &bond,
-            [SectorSpectrum {
-                sector: Label::X,
-                values: vec![2.0, -1.0],
-            }],
-        )
-        .unwrap();
+        let bond = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+        let diagonal: TensorMap<_, f64> =
+            TensorMap::diagonal(engine, &runtime, &bond, [(Label::X, vec![2.0, -1.0])]).unwrap();
         match fault {
             "fail_algebra" => provider.fail_algebra.store(true, Ordering::Relaxed),
             _ => provider.invalid_style.store(true, Ordering::Relaxed),
@@ -1019,7 +999,7 @@ fn checked_generic_eigh_admits_at_the_given_hermitian_tolerance() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     for (tol, hermitian_tol) in [
         (f64::EPSILON.powf(0.75), HermitianTol::DEFAULT),
         (1.0e-3, HermitianTol::relative(1.0e-3).unwrap()),
@@ -1052,10 +1032,10 @@ fn checked_generic_eigh_admits_at_the_given_hermitian_tolerance() {
                 engine,
                 &runtime,
                 &leg,
-                [SectorSpectrum {
-                    sector: Label::X,
-                    values: vec![Complex64::new(1.0, delta), Complex64::new(2.0, 0.0)],
-                }],
+                [(
+                    Label::X,
+                    vec![Complex64::new(1.0, delta), Complex64::new(2.0, 0.0)],
+                )],
             )
             .unwrap();
             assert_eq!(
@@ -1083,11 +1063,11 @@ fn checked_generic_eig_order_matches_the_lexicographic_oracle_and_the_mf_route()
     // lexicographic `(re, im)`, EIGH ascending), and dense EIG agrees with
     // the multiplicity-free route on the same block.
     use std::cmp::Ordering::{Equal, Greater, Less};
-    use symtn::sector::{U1FusionRule, U1Irrep};
+    use symtn::sector::U1FusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 4)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 4)]).unwrap();
     let c = Complex64::new;
     // Equal real parts in a conjugate pair; |λ| order would be
     // [1+2i, 1-2i, -1.5, 0.5i].
@@ -1124,7 +1104,7 @@ fn checked_generic_eig_order_matches_the_lexicographic_oracle_and_the_mf_route()
         v.compose(engine, &d).unwrap().dense_data().unwrap(),
         16,
     );
-    let u1 = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 4)]).unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 4)]).unwrap();
     let mf: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&u1], [&u1], |_, index| {
             entry(index[0], index[1])
@@ -1138,16 +1118,8 @@ fn checked_generic_eig_order_matches_the_lexicographic_oracle_and_the_mf_route()
         16,
     );
 
-    let compact: TensorMap<_, Complex64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: Label::X,
-            values: diagonal.to_vec(),
-        }],
-    )
-    .unwrap();
+    let compact: TensorMap<_, Complex64> =
+        TensorMap::diagonal(engine, &runtime, &leg, [(Label::X, diagonal.to_vec())]).unwrap();
     let Eig { d, v } = compact.eig_full(engine, &[0], &[1]).unwrap();
     assert_eq!(d.diagview(engine).unwrap().remove(0).values, want);
     assert_eq!(
@@ -1164,16 +1136,8 @@ fn checked_generic_eig_order_matches_the_lexicographic_oracle_and_the_mf_route()
     );
 
     let real = [2.0, -3.0, 0.5, -2.0];
-    let compact: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: Label::X,
-            values: real.to_vec(),
-        }],
-    )
-    .unwrap();
+    let compact: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &runtime, &leg, [(Label::X, real.to_vec())]).unwrap();
     let ascending = vec![-3.0, -2.0, 0.5, 2.0];
     let Eigh { d, v } = compact
         .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)

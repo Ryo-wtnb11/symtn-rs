@@ -125,8 +125,8 @@ fn spaces(n: usize) -> (Space, Space) {
         )
     };
     (
-        GradedSpace::try_new(Arc::clone(&rule), v).unwrap(),
-        GradedSpace::try_new(rule, w).unwrap(),
+        GradedSpace::new(Arc::clone(&rule), v).unwrap(),
+        GradedSpace::new(rule, w).unwrap(),
     )
 }
 

@@ -10,6 +10,7 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
+use symtn::sector::charge;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
@@ -89,20 +90,12 @@ macro_rules! assert_null_space {
 macro_rules! u1_rank_deficient {
     ($engine:ident, $runtime:expr, $scalar:ty, $value:expr) => {{
         let rule = Arc::new(U1FusionRule);
-        let codomain = GradedSpace::try_new(
+        let codomain = GradedSpace::new(
             Arc::clone(&rule),
-            [
-                (U1Irrep::new(0).unwrap(), 4),
-                (U1Irrep::new(1).unwrap(), 3),
-                (U1Irrep::new(2).unwrap(), 2),
-            ],
+            [(charge(0), 4), (charge(1), 3), (charge(2), 2)],
         )
         .unwrap();
-        let domain = GradedSpace::try_new(
-            rule,
-            [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-        )
-        .unwrap();
+        let domain = GradedSpace::new(rule, [(charge(0), 2), (charge(1), 3)]).unwrap();
         let value = $value;
         let a: TensorMap<_, $scalar> =
             TensorMap::from_subblock_fn($engine, &$runtime, [&codomain], [&domain], |trees, i| {
@@ -131,36 +124,27 @@ macro_rules! check_u1 {
 
         let left = composed_left_null!($engine, a, below);
         assert_null_space!($engine, runtime, a, left, true, $tol, value(1.0, 0.0));
-        for (charge, nullity) in expected {
+        for (q, nullity) in expected {
             assert_eq!(
-                left.domain()[0]
-                    .degeneracy(&U1Irrep::new(charge).unwrap())
-                    .unwrap(),
+                left.domain()[0].degeneracy(charge(q)).unwrap(),
                 nullity,
-                "left nullity of charge {charge}"
+                "left nullity of charge {q}"
             );
         }
         // The shape-based default keeps only the rectangular deficit.
         let shape = a.left_null($engine, &[0], &[1]).unwrap();
-        for (charge, nullity) in [(0, 2), (1, 0), (2, 2)] {
-            assert_eq!(
-                shape.domain()[0]
-                    .degeneracy(&U1Irrep::new(charge).unwrap())
-                    .unwrap(),
-                nullity
-            );
+        for (q, nullity) in [(0, 2), (1, 0), (2, 2)] {
+            assert_eq!(shape.domain()[0].degeneracy(charge(q)).unwrap(), nullity);
         }
 
         let wide = a.adjoint($engine).unwrap().materialize($engine).unwrap();
         let right = composed_right_null!($engine, wide, below);
         assert_null_space!($engine, runtime, wide, right, false, $tol, value(1.0, 0.0));
-        for (charge, nullity) in expected {
+        for (q, nullity) in expected {
             assert_eq!(
-                right.codomain()[0]
-                    .degeneracy(&U1Irrep::new(charge).unwrap())
-                    .unwrap(),
+                right.codomain()[0].degeneracy(charge(q)).unwrap(),
                 nullity,
-                "right nullity of charge {charge}"
+                "right nullity of charge {q}"
             );
         }
 
@@ -219,8 +203,8 @@ fn su2_composed_null_space_counts_reduced_rank_deficits() {
     let spin0 = su2_irrep(0);
     let half = su2_irrep(1);
     let codomain =
-        GradedSpace::try_new(Arc::clone(&rule), [(spin0.clone(), 3), (half.clone(), 2)]).unwrap();
-    let domain = GradedSpace::try_new(rule, [(spin0.clone(), 1), (half.clone(), 2)]).unwrap();
+        GradedSpace::new(Arc::clone(&rule), [(spin0.clone(), 3), (half.clone(), 2)]).unwrap();
+    let domain = GradedSpace::new(rule, [(spin0.clone(), 1), (half.clone(), 2)]).unwrap();
     let a: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&codomain], [&domain], |_, i| {
             ((i[0] + 1) * (i[1] + 2)) as f64
@@ -247,11 +231,7 @@ fn su2_composed_null_space_counts_reduced_rank_deficits() {
 #[test]
 fn extend_spectrum_pads_with_rectangular_zeros_and_rejects_malformed_input() {
     use symtn::typed::{Error, SectorSpectrum};
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 3), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)]).unwrap();
     let entry = |charge, values: &[f64]| SectorSpectrum {
         sector: U1Irrep::new(charge).unwrap(),
         values: values.to_vec(),
@@ -315,7 +295,7 @@ where
     let null_side = if left { a.codomain() } else { a.domain() };
     let leg = &null_side[0];
     for sector in leg.sectors().unwrap() {
-        let extent = leg.degeneracy(&sector).unwrap();
+        let extent = leg.degeneracy(sector).unwrap();
         let other = a_blocks
             .iter()
             .find(|(s, ..)| *s == sector)
@@ -326,7 +306,7 @@ where
             &n.codomain()[0]
         };
         assert_eq!(
-            bond.degeneracy(&sector).unwrap(),
+            bond.degeneracy(sector).unwrap(),
             extent.saturating_sub(other),
             "null dimension of {sector:?}"
         );
@@ -392,23 +372,12 @@ fn shape_based_null_spaces_on_dual_legs_annihilate_the_dense_blocks() {
     // directions annihilating each block, and a whole side-only sector.
     let runtime = host_runtime();
     let rule = Arc::new(U1FusionRule);
-    let w = GradedSpace::try_new(
+    let w = GradedSpace::new(
         Arc::clone(&rule),
-        [
-            (U1Irrep::new(0).unwrap(), 3),
-            (U1Irrep::new(1).unwrap(), 3),
-            (U1Irrep::new(2).unwrap(), 1),
-        ],
+        [(charge(0), 3), (charge(1), 3), (charge(2), 1)],
     )
     .unwrap();
-    let v = GradedSpace::try_new(
-        rule,
-        [
-            (U1Irrep::new(0).unwrap(), 2),
-            (U1Irrep::new(-1).unwrap(), 1),
-        ],
-    )
-    .unwrap();
+    let v = GradedSpace::new(rule, [(charge(0), 2), (charge(-1), 1)]).unwrap();
     let w_dual = w.dual().unwrap();
     let v_dual = v.dual().unwrap();
     // Dual codomain: `w* <- v` couples 0 (3 x 2) and -1 (3 x 1); -2 is

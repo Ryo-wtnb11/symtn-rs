@@ -4,10 +4,8 @@
 //! scanned the spectrum; it is zero when both sides run in sector order, so
 //! the walk costs one comparison per block regardless of G.
 
-use std::sync::Arc;
-
 use super::fusion_tree::add_spectrum_counting_misses;
-use super::{GradedSpace, SectorSpectrum, TensorMap};
+use super::{GradedSpace, TensorMap};
 use crate::runtime::Runtime;
 use symtn_core::{U1FusionRule, U1Irrep};
 
@@ -17,8 +15,7 @@ fn misses_and_data(groups: usize) -> (usize, Vec<f64>) {
     let sectors: Vec<_> = (0..groups as i32)
         .map(|k| U1Irrep::new(31 * k - 15_000).unwrap())
         .collect();
-    let bond =
-        GradedSpace::try_new(Arc::new(U1FusionRule), sectors.iter().map(|&s| (s, 1))).unwrap();
+    let bond = GradedSpace::new(U1FusionRule, sectors.iter().map(|&s| (s, 1))).unwrap();
     let compact = TensorMap::<U1FusionRule, f64>::diagonal(
         engine,
         &runtime,
@@ -26,10 +23,7 @@ fn misses_and_data(groups: usize) -> (usize, Vec<f64>) {
         sectors
             .iter()
             .enumerate()
-            .map(|(i, &sector)| SectorSpectrum {
-                sector,
-                values: vec![1.0 + i as f64],
-            }),
+            .map(|(i, &sector)| (sector, vec![1.0 + i as f64])),
     )
     .unwrap();
     let mut data = vec![0.0; groups];

@@ -9,6 +9,9 @@
 use crate::common::su_irrep;
 use crate::numerics;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
+#[cfg(feature = "cgc-gen")]
+use std::sync::Arc;
+use symtn::sector::charge;
 
 include!("common/predicate_chains.rs");
 include!("common/predicate_chain_coefficients.rs");
@@ -18,8 +21,7 @@ use report::Report;
 
 use num_complex::{Complex32, Complex64};
 use numerics::Numeric;
-use std::sync::Arc;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::HermitianTol;
 use symtn::typed::{Eigh, LeftPolar, Qr};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
@@ -166,15 +168,11 @@ macro_rules! check_family {
 }
 
 fn u1_leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap()
+    GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap()
 }
 
 fn su2_leg() -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 3), (su2_irrep(1), 2)]).unwrap()
+    GradedSpace::new(su2_rule(), [(su2_irrep(0), 3), (su2_irrep(1), 2)]).unwrap()
 }
 
 #[test]
@@ -214,7 +212,7 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let materialized_adjoint =
         |engine: &mut dyn symtn::typed::Engine, t: &TensorMap<LieGroupFusionRule, f64>| {
             let logical = t

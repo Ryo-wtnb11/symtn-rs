@@ -10,11 +10,9 @@
 //! through the eigen relation `t v = v d`, on the dense and the compact
 //! diagonal route, values-only and full, for every factorization dtype.
 
-use std::sync::Arc;
-
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{Eig, Eigh, GradedSpace, HermitianTol, SectorSpectrum, TensorMap};
+use symtn::typed::{Eig, Eigh, GradedSpace, HermitianTol, TensorMap};
 
 use crate::fixtures;
 
@@ -107,11 +105,11 @@ fn charge(sector: &U1Irrep) -> i32 {
 }
 
 fn leg(dims: [usize; 2]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
+    GradedSpace::new(
+        U1FusionRule,
         [
-            (U1Irrep::new(0).unwrap(), dims[0]),
-            (U1Irrep::new(1).unwrap(), dims[1]),
+            (symtn::sector::charge(0), dims[0]),
+            (symtn::sector::charge(1), dims[1]),
         ],
     )
     .unwrap()
@@ -293,12 +291,14 @@ macro_rules! check_dtype {
             $engine,
             &runtime,
             &space,
-            [0, 1].map(|charge| SectorSpectrum {
-                sector: U1Irrep::new(charge).unwrap(),
-                values: eigh_values(charge)
-                    .into_iter()
-                    .map(|value| D::lift(Complex64::new(value, 0.0)))
-                    .collect(),
+            [0, 1].map(|charge| {
+                (
+                    U1Irrep::new(charge).unwrap(),
+                    eigh_values(charge)
+                        .into_iter()
+                        .map(|value| D::lift(Complex64::new(value, 0.0)))
+                        .collect(),
+                )
             }),
         )
         .unwrap();
@@ -337,9 +337,11 @@ macro_rules! check_dtype {
             $engine,
             &runtime,
             &space,
-            [0, 1].map(|charge| SectorSpectrum {
-                sector: U1Irrep::new(charge).unwrap(),
-                values: stored(charge).into_iter().map(D::lift).collect(),
+            [0, 1].map(|charge| {
+                (
+                    U1Irrep::new(charge).unwrap(),
+                    stored(charge).into_iter().map(D::lift).collect(),
+                )
             }),
         )
         .unwrap();

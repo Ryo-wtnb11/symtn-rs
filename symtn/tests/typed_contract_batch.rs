@@ -17,7 +17,6 @@ use contract_cases::{
     su2_bent, su2_reordered, u1, u1_inactive_cases, u1_non_self_dual, u1_reordered,
     u1_rhs_identity, Case, Payload, TwistRole,
 };
-use std::sync::Arc;
 use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, PhysicalFusionBasis, SectorCodec,
 };
@@ -508,7 +507,7 @@ fn public_copy_c_small_output_winners() {
     let c = u1(&[(0, 2), (1, 1)]);
     cases::<_, f64>(&runtime, &v, &c);
     cases::<_, symtn::typed::Complex64>(&runtime, &v, &c);
-    let c_su2 = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 1)]).unwrap();
+    let c_su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1)]).unwrap();
     cases::<_, f64>(&runtime, &su2(), &c_su2);
     cases::<_, symtn::typed::Complex64>(&runtime, &su2(), &c_su2);
 }
@@ -1148,11 +1147,8 @@ fn mixed_signed_fermionic_members_match_literal_tensorkit_steps() {
         FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
     };
     let odd_only = || {
-        GradedSpace::try_new(
-            Arc::new(
-                symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)
-                    .unwrap(),
-            ),
+        GradedSpace::new(
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             [(
                 ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
                 2,
@@ -1369,8 +1365,7 @@ fn reused_output_follows_changed_inputs_on_every_route() {
 
 fn reject_braiding<const ANYONIC: bool>(runtime: &Runtime) -> bool {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let leg =
-        GradedSpace::try_new(Arc::new(RealBraidingProbe::<ANYONIC>), [(ProbeSector, 2)]).unwrap();
+    let leg = GradedSpace::new(RealBraidingProbe::<ANYONIC>, [(ProbeSector, 2)]).unwrap();
     let tensor = TensorMap::<_, f64>::zeros(engine, runtime, [&leg], [&leg]).unwrap();
     let stack = StackedTensorMap::pack(&[tensor]).unwrap();
     let spec = ContractSpec {

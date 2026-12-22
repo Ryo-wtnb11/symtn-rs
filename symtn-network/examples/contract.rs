@@ -4,8 +4,7 @@
 //!
 //! Run with `cargo run -p symtn-network --example contract`.
 
-use std::sync::Arc;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
 use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace};
 
@@ -18,9 +17,11 @@ fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, symtn::typed::E
 fn main() -> Result<(), symtn::typed::Error> {
     let engine = &mut CpuEngine::serial();
     let rt = Runtime::new();
-    let q = |c| U1Irrep::new(c).unwrap();
-    let bond = GradedSpace::try_new(Arc::new(U1FusionRule), [(q(-1), 2), (q(0), 3), (q(1), 2)])?;
-    let phys = GradedSpace::try_new(Arc::new(U1FusionRule), [(q(0), 1), (q(1), 1)])?;
+    let bond = GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
+    )?;
+    let phys = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 1)])?;
     let a = T::rand_with_seed(engine, &rt, [&bond, &phys], [&bond], 1)?; // site tensor
     let e = T::rand_with_seed(engine, &rt, [&bond], [&bond], 2)?; // left environment
     let o = T::rand_with_seed(engine, &rt, [&phys], [&phys], 3)?; // on-site operator

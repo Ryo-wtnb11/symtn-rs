@@ -19,7 +19,7 @@ use symtn::typed::Dest;
 use num_complex::Complex64;
 
 use crate::numerics;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap, TensorScalar};
 
@@ -40,15 +40,15 @@ impl Bits for Complex64 {
 }
 
 fn u1(provider: &Arc<U1FusionRule>, sectors: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(provider),
-        sectors.iter().map(|&(q, d)| (U1Irrep::new(q).unwrap(), d)),
+        sectors.iter().map(|&(q, d)| (charge(q.into()), d)),
     )
     .unwrap()
 }
 
 fn su2(provider: &Arc<Su2Rule>, sectors: &[(usize, usize)]) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
+    GradedSpace::new(
         Arc::clone(provider),
         sectors.iter().map(|&(twice, d)| (su2_irrep(twice), d)),
     )

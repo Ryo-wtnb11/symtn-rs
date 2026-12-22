@@ -32,7 +32,7 @@ fn fz2_index(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParityFusionR
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(symtn::sector::FermionParityFusionRule);
     let leg = |pairs: &[(u8, usize)]| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&provider),
             pairs.iter().map(|&(parity, degeneracy)| {
                 (
@@ -57,7 +57,7 @@ fn fz2_index(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParityFusionR
 fn typed_fz2_doctest(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(symtn::sector::FermionParityFusionRule);
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [
             (symtn::sector::FermionParityIrrep::EVEN, 1),
@@ -81,7 +81,7 @@ fn typed_fz2_two_block(
 ) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(symtn::sector::FermionParityFusionRule);
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         provider,
         [
             (symtn::sector::FermionParityIrrep::EVEN, 1),
@@ -220,7 +220,7 @@ fn typed_inverse_index_ops_pin_values_and_preserve_structure() {
     );
 
     let su2_provider = Arc::new(su2_rule());
-    let spin_half = GradedSpace::try_new(su2_provider, [(su2_irrep(1), 1)]).unwrap();
+    let spin_half = GradedSpace::new(su2_provider, [(su2_irrep(1), 1)]).unwrap();
     let spin_half_dual = spin_half.dual().unwrap();
     let su2: TensorMap<Su2Rule, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&spin_half_dual], [&spin_half], |_, _| {
@@ -269,7 +269,7 @@ fn typed_inverse_index_ops_pin_values_and_preserve_structure() {
     );
 
     let u1_provider = Arc::new(symtn::sector::U1FusionRule);
-    let u1_leg = GradedSpace::try_new(
+    let u1_leg = GradedSpace::new(
         u1_provider,
         [
             (symtn::sector::U1Irrep::new(-1).unwrap(), 1),
@@ -384,14 +384,14 @@ fn typed_flip_rejects_a_repeated_leg() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let runtime = runtime();
-    let u1_leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::U1FusionRule),
+    let u1_leg = GradedSpace::new(
+        symtn::sector::U1FusionRule,
         [(symtn::sector::U1Irrep::new(1).unwrap(), 1)],
     )
     .unwrap();
     let u1 =
         TensorMap::from_subblock_fn(engine, &runtime, [&u1_leg], [&u1_leg], |_, _| 7.0).unwrap();
-    let spin = GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(1), 1)]).unwrap();
+    let spin = GradedSpace::new(su2_rule(), [(su2_irrep(1), 1)]).unwrap();
     let su2 =
         TensorMap::from_subblock_fn(engine, &runtime, [&spin, &spin], [&spin, &spin], |_, _| 5.0)
             .unwrap();
@@ -649,7 +649,7 @@ fn external_nobraiding_twist_and_flip_reject_nontrivial_sectors() {
     // hit the same preflight before its own dispatch.
     let runtime = runtime();
     let provider = Arc::new(planar_z2());
-    let mixed = GradedSpace::try_new(
+    let mixed = GradedSpace::new(
         Arc::clone(&provider),
         [(PlanarParity(0), 1), (PlanarParity(1), 2)],
     )
@@ -701,7 +701,7 @@ fn external_nobraiding_vacuum_only_legs_twist_passes_flip_rejects() {
     // identical clone and never reaches the guard.
     let runtime = runtime();
     let provider = Arc::new(planar_z2());
-    let unit_only = GradedSpace::try_new(Arc::clone(&provider), [(PlanarParity(0), 2)]).unwrap();
+    let unit_only = GradedSpace::new(Arc::clone(&provider), [(PlanarParity(0), 2)]).unwrap();
     let t: TensorMap<PlanarZ2Rule, f64> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -759,7 +759,7 @@ fn cu1_typed_rank_three_permutation_pins_the_gauge_contract_and_recoupling_value
     let rule = Arc::new(CU1FusionRule);
     assert!(!rule.has_trivial_associator_gauge());
     let q = CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap();
-    let leg = GradedSpace::try_new(Arc::clone(&rule), [(q, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&rule), [(q, 1)]).unwrap();
     let tensor: TensorMap<CU1FusionRule, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg, &leg], [&leg], |_, _| 1.0)
             .unwrap();

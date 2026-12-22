@@ -108,7 +108,7 @@ fn eigh_dense_lazy_near_hermitian_uses_logical_triangle_and_stays_cold() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let source =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
             match (indices[0], indices[1]) {
@@ -139,7 +139,7 @@ fn eigh_dense_lazy_complex_orientation_and_failures_match_logical_oracles() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let hermitian = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
         match (indices[0], indices[1]) {
             (0, 0) => num_complex::Complex64::new(2.0, 0.0),
@@ -312,7 +312,7 @@ fn eig_dense_lazy_nonnormal_is_logical_owned_repeatable_and_cold() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let source =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
             match (indices[0], indices[1]) {
@@ -345,8 +345,7 @@ fn eig_dense_lazy_real_order_signed_zero_and_defective_cases_match_logical_oracl
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let scalar_leg =
-        GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
+    let scalar_leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 1)]).unwrap();
     let negative =
         TensorMap::from_subblock_fn(engine, &runtime, [&scalar_leg], [&scalar_leg], |_, _| -2.0)
             .unwrap();
@@ -355,7 +354,7 @@ fn eig_dense_lazy_real_order_signed_zero_and_defective_cases_match_logical_oracl
     assert_eq!(value, num_complex::Complex64::new(-2.0, 0.0));
     assert_eq!(value.im.to_bits(), 0.0f64.to_bits());
 
-    let leg = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let rotation =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
             match (indices[0], indices[1]) {
@@ -412,9 +411,8 @@ fn eig_dense_lazy_failures_match_logical_oracle_and_stay_cold() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let left =
-        GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
-    let right = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 3)]).unwrap();
+    let left = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
+    let right = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, &runtime, [&left], [&right], |_, indices| {
         (indices[0] + indices[1]) as f64
     })
@@ -448,7 +446,7 @@ fn exp_of_a_near_hermitian_adjoint_uses_the_logical_orientation_and_stays_cold()
     // parent-exp redirect feeds EIGH the other triangle and changes values.
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let delta = 4.0e-15;
     let parent =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
@@ -550,15 +548,8 @@ fn exp_uses_owned_provider_native_outputs_without_warming_lazy_receivers() {
     // remain deterministic across repeats, clones, and concurrent calls.
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(
-        provider,
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 3),
-            (U1Irrep::new(2).unwrap(), 1),
-        ],
-    )
-    .unwrap();
+    let leg =
+        GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 3), (charge(2), 1)]).unwrap();
     let u1 = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
         if indices[0] == indices[1] {
             0.25 + indices[0] as f64 / 10.0
@@ -571,7 +562,7 @@ fn exp_uses_owned_provider_native_outputs_without_warming_lazy_receivers() {
     assert_exp_uses_a_cold_logical_copy(engine, &genuinely_complex(&u1));
 
     let provider = Arc::new(su2_rule());
-    let half = GradedSpace::try_new(provider, [(su2_irrep(1), 1)]).unwrap();
+    let half = GradedSpace::new(provider, [(su2_irrep(1), 1)]).unwrap();
     let su2 = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -589,7 +580,7 @@ fn exp_failure_leaves_the_lazy_receiver_and_parent_untouched() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
         if indices == [0, 1] {
             num_complex::Complex64::new(f64::NAN, 0.0)
@@ -702,15 +693,8 @@ fn inverse_redirect_is_owned_provider_native_repeatable_and_cold() {
     // cloned and concurrent calls, and return detached provider-native data.
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(
-        provider,
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 3),
-            (U1Irrep::new(2).unwrap(), 1),
-        ],
-    )
-    .unwrap();
+    let leg =
+        GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 3), (charge(2), 1)]).unwrap();
     let u1 = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
         let re = if indices[0] == indices[1] {
             20.0 + indices[0] as f64
@@ -734,9 +718,8 @@ fn inverse_redirect_is_owned_provider_native_repeatable_and_cold() {
     assert_inverse_redirect(engine, &u1);
 
     let provider = Arc::new(U1FusionRule);
-    let wide =
-        GradedSpace::try_new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 4)]).unwrap();
-    let narrow = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let wide = GradedSpace::new(Arc::clone(&provider), [(charge(0), 4)]).unwrap();
+    let narrow = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let unequal = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -756,7 +739,7 @@ fn inverse_redirect_is_owned_provider_native_repeatable_and_cold() {
     assert_inverse_redirect(engine, &unequal);
 
     let provider = Arc::new(su2_rule());
-    let half = GradedSpace::try_new(provider, [(su2_irrep(1), 1)]).unwrap();
+    let half = GradedSpace::new(provider, [(su2_irrep(1), 1)]).unwrap();
     let su2 = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -790,7 +773,7 @@ fn inverse_redirect_failure_leaves_the_receiver_cold() {
     // receiver.
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(provider, [(U1Irrep::new(0).unwrap(), 3)]).unwrap();
+    let leg = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
         if indices[0] == indices[1] {
             4.0 + indices[0] as f64
@@ -818,11 +801,7 @@ fn inverse_redirect_failure_leaves_the_receiver_cold() {
     // The first U(1) sector solves before the second singular sector
     // fails, pinning atomicity after partial backend progress.
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(
-        provider,
-        [(U1Irrep::new(0).unwrap(), 1), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(provider, [(charge(0), 1), (charge(1), 2)]).unwrap();
     let late = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, indices| {
         if trees.codomain_uncoupled[0] == U1Irrep::new(0).unwrap() && indices[0] == indices[1] {
             2.0
@@ -852,21 +831,11 @@ fn solve_is_transactional_provider_native_and_cache_cold() {
     let runtime = Runtime::new();
     let lhs_provider = Arc::new(U1FusionRule);
     let rhs_provider = Arc::new(U1FusionRule);
-    let lhs_leg = GradedSpace::try_new(
-        Arc::clone(&lhs_provider),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
-    let rhs_codomain = GradedSpace::try_new(
-        Arc::clone(&rhs_provider),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
-    let rhs_domain = GradedSpace::try_new(
-        rhs_provider,
-        [(U1Irrep::new(0).unwrap(), 3), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap();
+    let lhs_leg =
+        GradedSpace::new(Arc::clone(&lhs_provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
+    let rhs_codomain =
+        GradedSpace::new(Arc::clone(&rhs_provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
+    let rhs_domain = GradedSpace::new(rhs_provider, [(charge(0), 3), (charge(1), 2)]).unwrap();
     let divisor =
         TensorMap::from_subblock_fn(engine, &runtime, [&lhs_leg], [&lhs_leg], |_, indices| {
             if indices[0] == indices[1] {
@@ -940,8 +909,7 @@ fn solve_is_transactional_provider_native_and_cache_cold() {
         .unwrap();
     assert_typed_map_close(engine, divisor_solve, &expected, 1e-11);
 
-    let bad_leg =
-        GradedSpace::try_new(Arc::clone(&lhs_provider), [(U1Irrep::new(7).unwrap(), 1)]).unwrap();
+    let bad_leg = GradedSpace::new(Arc::clone(&lhs_provider), [(charge(7), 1)]).unwrap();
     let bad = TensorMap::from_subblock_fn(engine, &runtime, [&bad_leg], [&bad_leg], |_, _| 1.0)
         .unwrap()
         .adjoint(engine)
@@ -962,16 +930,7 @@ fn solve_is_transactional_provider_native_and_cache_cold() {
         engine,
         &runtime,
         &lhs_leg,
-        [
-            SectorSpectrum {
-                sector: U1Irrep::new(0).unwrap(),
-                values: vec![2.0, 3.0],
-            },
-            SectorSpectrum {
-                sector: U1Irrep::new(1).unwrap(),
-                values: vec![5.0],
-            },
-        ],
+        [(charge(0), vec![2.0, 3.0]), (charge(1), vec![5.0])],
     )
     .unwrap();
     let compact_solution = divisor
@@ -985,16 +944,7 @@ fn solve_is_transactional_provider_native_and_cache_cold() {
         engine,
         &runtime,
         &lhs_leg,
-        [
-            SectorSpectrum {
-                sector: U1Irrep::new(0).unwrap(),
-                values: vec![2.0, 4.0],
-            },
-            SectorSpectrum {
-                sector: U1Irrep::new(1).unwrap(),
-                values: vec![8.0],
-            },
-        ],
+        [(charge(0), vec![2.0, 4.0]), (charge(1), vec![8.0])],
     )
     .unwrap();
     let compact_compact = compact_divisor
@@ -1022,16 +972,7 @@ fn solve_is_transactional_provider_native_and_cache_cold() {
         engine,
         &runtime,
         &lhs_leg,
-        [
-            SectorSpectrum {
-                sector: U1Irrep::new(0).unwrap(),
-                values: vec![2.0, 0.0],
-            },
-            SectorSpectrum {
-                sector: U1Irrep::new(1).unwrap(),
-                values: vec![8.0],
-            },
-        ],
+        [(charge(0), vec![2.0, 0.0]), (charge(1), vec![8.0])],
     )
     .unwrap();
     assert!(matches!(
@@ -1057,7 +998,7 @@ where
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let divisor: TensorMap<_, D> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg, &leg], |trees, ij| {
             let row = ij[0] + 2 * ij[1];
@@ -1159,7 +1100,7 @@ fn checked_generic_left_solve_preserves_injected_backend_provenance() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let lhs: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, ij| {
             f64::from(ij[0] == ij[1])
@@ -1274,14 +1215,7 @@ fn pinv_redirect_preserves_semantics_ownership_and_cold_concurrency() {
     // the parent-factor seam and return detached provider-native outputs.
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(
-        provider,
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 3),
-        ],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 3)]).unwrap();
     let full = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
         let re = if indices[0] == indices[1] {
             30.0 + indices[0] as f64
@@ -1310,11 +1244,7 @@ fn pinv_redirect_late_svd_failure_keeps_parent_and_receiver_cold() {
     let _dense = probe::inject_dense(Box::new(fail_second_svd(&Arc::default())));
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let leg = GradedSpace::try_new(
-        provider,
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 2)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
         (indices.iter().sum::<usize>() + 1) as f64
     })

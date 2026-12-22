@@ -125,7 +125,7 @@ on_each_engine! {
                 .unwrap(),
         );
         let fz2u1 = |sectors: &[(bool, i32, usize)]| {
-            GradedSpace::try_new(
+            GradedSpace::new(
                 Arc::clone(&rule),
                 sectors.iter().map(|&(odd, q, n)| {
                     let parity = if odd { FermionParityIrrep::ODD } else { FermionParityIrrep::EVEN };

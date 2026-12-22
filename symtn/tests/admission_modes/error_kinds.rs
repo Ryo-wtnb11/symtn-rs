@@ -13,8 +13,8 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let wide = GradedSpace::try_new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
-        let narrow = GradedSpace::try_new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
+        let wide = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
+        let narrow = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
         let rectangular: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&narrow], |_, _| 1.0).unwrap();
         let skew: TensorMap<_, f64> =
@@ -26,7 +26,7 @@ in_both_modes! {
             engine,
             &runtime,
             &wide,
-            [SectorSpectrum { sector: M::charged(), values: vec![0.0, 1.0] }],
+            [(M::charged(), vec![0.0, 1.0])],
         )
         .unwrap();
         let narrow_square: TensorMap<_, f64> =

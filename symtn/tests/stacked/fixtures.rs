@@ -3,6 +3,7 @@
 #![allow(dead_code, unused_macros)]
 
 use num_complex::Complex64;
+pub use symtn::sector::charge;
 
 pub use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
@@ -89,17 +90,16 @@ macro_rules! for_each_symmetry {
         use std::sync::Arc;
         use symtn::typed::GradedSpace;
         $check!($($extra,)* $engine, "U1", |variant: usize| {
-            let q = |charge| U1Irrep::new(charge).unwrap();
-            GradedSpace::try_new(
-                Arc::new(U1FusionRule),
-                [(q(-1), 2), (q(0), 1 + variant), (q(1), 3)],
+            GradedSpace::new(
+                U1FusionRule,
+                [(charge(-1), 2), (charge(0), 1 + variant), (charge(1), 3)],
             )
             .unwrap()
         });
         $check!($($extra,)* $engine, "SU2", |variant: usize| {
             let j = crate::su2::su2_irrep;
-            GradedSpace::try_new(
-                Arc::new(crate::su2::su2_rule()),
+            GradedSpace::new(
+                crate::su2::su2_rule(),
                 [(j(0), 3), (j(1), 2 + variant), (j(2), 1)],
             )
             .unwrap()
@@ -108,7 +108,7 @@ macro_rules! for_each_symmetry {
             let rule = Arc::new(Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap());
             let even = |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
             let odd = |charge| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(charge).unwrap());
-            GradedSpace::try_new(rule, [(even(0), 3), (odd(1), 1 + variant), (odd(-1), 2)]).unwrap()
+            GradedSpace::new(rule, [(even(0), 3), (odd(1), 1 + variant), (odd(-1), 2)]).unwrap()
         });
         #[cfg(feature = "cgc-gen")]
         $check!($($extra,)* $engine, "SU3 checked Generic", |variant: usize| {
@@ -119,7 +119,7 @@ macro_rules! for_each_symmetry {
                 .unwrap(),
             );
             let irrep = |l: &[i64]| rule.category().irrep(l).unwrap();
-            GradedSpace::try_new(rule.clone(), [(irrep(&[0i64, 0]), 1), (irrep(&[1, 1]), 3 + variant)]).unwrap()
+            GradedSpace::new(rule.clone(), [(irrep(&[0i64, 0]), 1), (irrep(&[1, 1]), 3 + variant)]).unwrap()
         });
     }};
 }
@@ -148,9 +148,9 @@ where
         });
     let last = sectors.len() - 1;
     vec![
-        symtn::typed::LegSelection::try_new(leg, partial).unwrap(),
-        symtn::typed::LegSelection::try_new(leg, [(sectors[last].clone(), 0..1)]).unwrap(),
-        symtn::typed::LegSelection::try_new(
+        symtn::typed::LegSelection::new(leg, partial).unwrap(),
+        symtn::typed::LegSelection::new(leg, [(sectors[last].clone(), 0..1)]).unwrap(),
+        symtn::typed::LegSelection::new(
             leg,
             sectors
                 .iter()

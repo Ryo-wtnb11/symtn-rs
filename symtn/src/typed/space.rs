@@ -10,21 +10,17 @@ use super::*;
 /// its source. No partial result is returned.
 ///
 /// ```
-/// use std::sync::Arc;
-/// use symtn::sector::{U1FusionRule, U1Irrep};
+/// use symtn::sector::{charge, U1FusionRule};
 /// use symtn::typed::{Error, GradedSpace};
 ///
 /// # fn main() -> Result<(), Error> {
-/// let v = GradedSpace::try_new(
-///     Arc::new(U1FusionRule),
-///     [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-/// )?;
-/// let w = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(-1).unwrap(), 1)])?;
+/// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+/// let w = GradedSpace::new(U1FusionRule, [(charge(-1), 1)])?;
 ///
 /// let fused = v.fuse(&w)?;
-/// assert_eq!(fused.degeneracy(&U1Irrep::new(-1).unwrap())?, 2);
-/// assert_eq!(fused.degeneracy(&U1Irrep::new(0).unwrap())?, 1);
-/// assert_eq!(v.dual()?.degeneracy(&U1Irrep::new(-1).unwrap())?, 1);
+/// assert_eq!(fused.degeneracy(charge(-1))?, 2);
+/// assert_eq!(fused.degeneracy(charge(0))?, 1);
+/// assert_eq!(v.dual()?.degeneracy(charge(-1))?, 1);
 /// # Ok(())
 /// # }
 /// ```
@@ -97,26 +93,33 @@ where
 {
     /// Creates a nondual space from `(sector label, degeneracy)` pairs.
     ///
-    /// Input order does not affect the result: sectors are stored in the
-    /// provider's [`crate::sector::SectorId`] order, and zero-degeneracy entries
-    /// are omitted. Call [`Self::dual`] to construct the dual space.
+    /// Each pair reads label first, degeneracy second: `(charge(1), 3)` is
+    /// three copies of the charge-1 sector. A label is any value the rule
+    /// accepts as one ([`IntoSector`]): its own label type, `charge(q)` for
+    /// U(1) and Z_N ([`crate::sector::charge`]), a `HalfInt` spin, Dynkin
+    /// labels, or a pair of these for a product rule. A bare integer is not
+    /// a label: write `[(charge(0), 2)]`, not `[(0, 2)]`, which fails to
+    /// compile with a type mismatch naming the rule's label type. Input order
+    /// does not affect the result: sectors are stored in the provider's
+    /// [`crate::sector::SectorId`] order, and zero-degeneracy entries are
+    /// omitted. Call [`Self::dual`] to construct the dual space.
     ///
-    /// The space retains `provider`. Clone one [`Arc`] into several
-    /// independently constructed spaces to share one allocation (and its
-    /// performance cache); spaces derived from an existing space
-    /// ([`Self::dual`], [`Self::fuse`], [`Self::unitspace`]) already share
-    /// its provider.
+    /// The space retains `provider`, given by value or as an [`Arc`]. For a
+    /// rule that carries tables, clone one [`Arc`] into several independently
+    /// constructed spaces to share one allocation (and its performance
+    /// cache); spaces derived from an existing space ([`Self::dual`],
+    /// [`Self::fuse`], [`Self::unitspace`]) already share its provider.
     ///
     /// ```
     /// use std::sync::Arc;
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{Error, GradedSpace};
     ///
     /// let rule = Arc::new(U1FusionRule);
-    /// let physical = GradedSpace::try_new(Arc::clone(&rule), [(U1Irrep::new(0).unwrap(), 2)])?;
-    /// let bond = GradedSpace::try_new(rule, [(U1Irrep::new(1).unwrap(), 3)])?;
+    /// let physical = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)])?;
+    /// let bond = GradedSpace::new(rule, [(charge(1), 3)])?;
     /// assert_eq!(physical.fuse(&bond)?.dim()?, 6.0);
-    /// let alone = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 1)])?;
+    /// let alone = GradedSpace::new(U1FusionRule, [(charge(0), 1)])?;
     /// assert_eq!(alone.dim()?, 1.0);
     /// # Ok::<(), Error>(())
     /// ```
@@ -127,13 +130,20 @@ where
     ///
     /// # Errors
     ///
-    /// Returns an error for duplicate labels or two labels with the same
-    /// encoded id.
-    pub fn try_new<Pairs>(provider: Arc<R>, pairs: Pairs) -> Result<Self, FacadeError<R>>
+    /// Returns the rule's label error for a value that names no label, and
+    /// an error for duplicate labels or two labels with the same encoded id.
+    pub fn new<L, M>(
+        provider: impl IntoProviderArc<R>,
+        pairs: impl IntoIterator<Item = (L, usize)>,
+    ) -> Result<Self, FacadeError<R>>
     where
-        Pairs: IntoIterator<Item = (R::Sector, usize)>,
+        L: IntoSector<R, M>,
     {
-        let pairs: Vec<(R::Sector, usize)> = pairs.into_iter().collect();
+        let provider = provider.into_provider_arc();
+        let pairs = pairs
+            .into_iter()
+            .map(|(label, degeneracy)| Ok((sector_of(provider.as_ref(), label)?, degeneracy)))
+            .collect::<Result<Vec<_>, FacadeError<R>>>()?;
         // Why duplicate detection precedes `SectorLeg::try_new`: the leg only
         // ever sees encoded ids, so its own duplicate error can only name a
         // `SectorId`. Diagnosing here lets the caller see the label it wrote,
@@ -197,8 +207,9 @@ where
 
     /// Returns a sector's degeneracy, or zero when the provider can encode the
     /// label but the space does not contain it.
-    pub fn degeneracy(&self, sector: &R::Sector) -> Result<usize, FacadeError<R>> {
-        let id = TypedSectorAdmission::try_encode_label(self.provider.as_ref(), sector).map_err(
+    pub fn degeneracy<M>(&self, sector: impl IntoSector<R, M>) -> Result<usize, FacadeError<R>> {
+        let sector = sector_of(self.provider(), sector)?;
+        let id = TypedSectorAdmission::try_encode_label(self.provider.as_ref(), &sector).map_err(
             |error| <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error),
         )?;
         Ok(self.leg.degeneracy(id).unwrap_or(0))
@@ -481,12 +492,12 @@ where
     /// recipe truncates the `d` and `v` of `eigh_full` and `eig_full`.
     ///
     /// ```
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{GradedSpace, Runtime, Svd, TensorMap, Truncation};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
-    /// let v = GradedSpace::try_new(std::sync::Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 3), (U1Irrep::new(1).unwrap(), 2)])?;
+    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v, &v], [&v], 6)?;
     ///
     /// let Svd { u, s, vh } = t.svd_compact(engine, &[0, 1], &[2])?;
@@ -635,6 +646,45 @@ where
     }
 }
 
+/// A rule given by value or already shared as an [`Arc`]: the provider
+/// argument of [`GradedSpace::new`].
+///
+/// Why not `Into<Arc<R>>`: for an `Arc<R>` argument it is satisfied with
+/// both `R` and `Arc<R>` as the rule (`From<T> for Arc<T>` and the reflexive
+/// `From<T> for T`), so a call whose labels do not pin the rule cannot be
+/// inferred. Bounding both impls by [`TypedSectorAdmission`] leaves one.
+pub trait IntoProviderArc<R> {
+    /// The rule behind a shared pointer.
+    fn into_provider_arc(self) -> Arc<R>;
+}
+
+impl<R: TypedSectorAdmission> IntoProviderArc<R> for R {
+    fn into_provider_arc(self) -> Arc<R> {
+        Arc::new(self)
+    }
+}
+
+impl<R: TypedSectorAdmission> IntoProviderArc<R> for Arc<R> {
+    fn into_provider_arc(self) -> Arc<R> {
+        self
+    }
+}
+
+/// `label` converted by `provider`, its error mapped as every label error of
+/// the facade is.
+pub(super) fn sector_of<R, M>(
+    provider: &R,
+    label: impl IntoSector<R, M>,
+) -> Result<R::Sector, FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorModeDispatch<R>,
+{
+    label
+        .into_sector(provider)
+        .map_err(|error| <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error))
+}
+
 /// The canonical maximal runs of the `true` positions of `mask`, in `O(n)`.
 pub(super) fn kept_runs(mask: &[bool]) -> symtn_tensors::SelectedRuns {
     let mut runs = symtn_tensors::SelectedRuns::new();
@@ -718,7 +768,7 @@ impl<R> GradedSpace<R> {
 /// stored as sorted maximal runs of positions per sector rather than as a
 /// mask or index list: the same set, and the kernels copy each run as one
 /// strided piece. A selection carries no order of its own, so an `I` that
-/// would permute columns has no counterpart (see [`Self::try_new`]).
+/// would permute columns has no counterpart (see [`Self::new`]).
 pub struct LegSelection<R> {
     parent: GradedSpace<R>,
     subspace: GradedSpace<R>,
@@ -785,12 +835,18 @@ where
     /// position, its positions are not strictly increasing, a sector is
     /// absent from `parent`, or a position is not below that sector's
     /// degeneracy.
-    pub fn try_new<Pairs, P>(parent: &GradedSpace<R>, pairs: Pairs) -> Result<Self, FacadeError<R>>
+    pub fn new<L, M, P>(
+        parent: &GradedSpace<R>,
+        pairs: impl IntoIterator<Item = (L, P)>,
+    ) -> Result<Self, FacadeError<R>>
     where
-        Pairs: IntoIterator<Item = (R::Sector, P)>,
+        L: IntoSector<R, M>,
         P: IntoIterator<Item = usize>,
     {
-        let pairs: Vec<(R::Sector, P)> = pairs.into_iter().collect();
+        let pairs = pairs
+            .into_iter()
+            .map(|(label, positions)| Ok((sector_of(parent.provider(), label)?, positions)))
+            .collect::<Result<Vec<_>, FacadeError<R>>>()?;
         if pairs.is_empty() {
             return Err(Error::InvalidArgument(
                 "leg selection must name at least one sector".to_string(),
@@ -863,19 +919,19 @@ where
 
     /// Records a selection whose `entries` are already valid for `parent`:
     /// ascending by [`SectorId`], each sector of `parent`, each with
-    /// canonical runs inside its degeneracy, which [`Self::try_new`] and
+    /// canonical runs inside its degeneracy, which [`Self::new`] and
     /// [`GradedSpace::find_truncated`] have established.
     ///
-    /// Why `entries` may be empty here but not in `try_new`: a decision that
+    /// Why `entries` may be empty here but not in `new`: a decision that
     /// discards everything leaves no sector to name, and that outcome is an
     /// ordinary bond leg with no sectors. An empty list from a *caller* is
-    /// almost always a bug, so `try_new` keeps rejecting it.
+    /// almost always a bug, so `new` keeps rejecting it.
     pub(super) fn from_runs(
         parent: &GradedSpace<R>,
         entries: Vec<(SectorId, symtn_tensors::SelectedRuns)>,
     ) -> Result<Self, FacadeError<R>> {
         // The subspace is built on the parent's own dual flag and stored ids:
-        // going through `GradedSpace::try_new` + `dual` would dualise the
+        // going through `GradedSpace::new` + `dual` would dualise the
         // labels and name a different leg.
         let leg = SectorLeg::try_new(
             entries
@@ -910,8 +966,12 @@ where
     ///
     /// [`Error::InvalidArgument`] when `sector` is absent from the parent
     /// leg; provider label-encoding failures are returned unchanged.
-    pub fn positions(&self, sector: &R::Sector) -> Result<Vec<usize>, FacadeError<R>> {
-        let id = TypedSectorAdmission::try_encode_label(self.parent.provider(), sector).map_err(
+    pub fn positions<M>(
+        &self,
+        sector: impl IntoSector<R, M>,
+    ) -> Result<Vec<usize>, FacadeError<R>> {
+        let sector = sector_of(self.parent.provider(), sector)?;
+        let id = TypedSectorAdmission::try_encode_label(self.parent.provider(), &sector).map_err(
             |error| <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error),
         )?;
         if self.parent.leg().degeneracy(id).is_none() {

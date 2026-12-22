@@ -6,6 +6,7 @@
 //! checked against sequential one-axis restrictions of each member.
 
 use num_complex::Complex64;
+#[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
@@ -206,7 +207,7 @@ fn a_selection_of_another_rule_instance_is_a_rule_mismatch() {
             )
             .unwrap(),
         );
-        GradedSpace::try_new(rule, [(trivial, 2)]).unwrap()
+        GradedSpace::new(rule, [(trivial, 2)]).unwrap()
     };
     let su3 = leg(3, su_irrep(&[0, 0]));
     let su4 = leg(4, su_irrep(&[0, 0, 0]));
@@ -219,7 +220,7 @@ fn a_selection_of_another_rule_instance_is_a_rule_mismatch() {
     )
     .unwrap();
     let stack = StackedTensorMap::pack(&[&member, &member]).unwrap();
-    let foreign = LegSelection::try_new(&su4, [(su_irrep(&[0i64, 0, 0]), 0..1)]).unwrap();
+    let foreign = LegSelection::new(&su4, [(su_irrep(&[0i64, 0, 0]), 0..1)]).unwrap();
     let expected = member.restrict_leg(engine, &[(0, &foreign)]).unwrap_err();
     let actual = stack.restrict_leg(engine, &[(0, &foreign)]).unwrap_err();
     assert!(
@@ -243,11 +244,11 @@ fn restrict_leg_of_a_blockless_structure_is_empty() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
-    let charged = GradedSpace::try_new(Arc::new(fixtures::U1FusionRule), [(q(1), 2)]).unwrap();
-    let neutral = GradedSpace::try_new(Arc::new(fixtures::U1FusionRule), [(q(0), 2)]).unwrap();
+    let charged = GradedSpace::new(fixtures::U1FusionRule, [(q(1), 2)]).unwrap();
+    let neutral = GradedSpace::new(fixtures::U1FusionRule, [(q(0), 2)]).unwrap();
     let empty = TensorMap::<_, f64>::zeros(engine, &runtime, [&charged], [&neutral]).unwrap();
     let stack = StackedTensorMap::pack(&[&empty, &empty, &empty]).unwrap();
-    let selection = LegSelection::try_new(&charged, [(q(1), 1..2)]).unwrap();
+    let selection = LegSelection::new(&charged, [(q(1), 1..2)]).unwrap();
     let restricted = stack.restrict_leg(engine, &[(0, &selection)]).unwrap();
     let expected = empty.restrict_leg(engine, &[(0, &selection)]).unwrap();
     assert_eq!(restricted.len(), 3);

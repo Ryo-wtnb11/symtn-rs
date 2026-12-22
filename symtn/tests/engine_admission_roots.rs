@@ -16,7 +16,7 @@
 #![cfg(feature = "ledger-roots")]
 
 use num_complex::Complex64;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::Dest;
 use symtn::typed::{
     ContractPlan, CpuEngine, GradedSpace, LegSelection, Runtime, StackedTensorMap, TensorMap,
@@ -310,14 +310,7 @@ macro_rules! non_forking_ops_create_no_root {
                 TensorMap::rand_with_seed(setup, &runtime, [&v, &v], [&v, &v], 33).unwrap();
             let pairs = [(0, 2)];
             let mut traced = square.trace_pairs(setup, &pairs).unwrap();
-            let selection = LegSelection::try_new(
-                &v,
-                [
-                    (U1Irrep::new(0).unwrap(), 1..4),
-                    (U1Irrep::new(1).unwrap(), 0..2),
-                ],
-            )
-            .unwrap();
+            let selection = LegSelection::new(&v, [(charge(0), 1..4), (charge(1), 0..2)]).unwrap();
             let restricted = x.restrict_leg(setup, &[(1, &selection)]).unwrap();
             let tiny_leg = u1_leg(&[(0, 2)]);
             let tiny: TensorMap<U1FusionRule, $d> =

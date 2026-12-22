@@ -56,19 +56,18 @@ use super::*;
 /// `zeros`/`isomorphism`/`rand_with_seed`:
 ///
 /// ```
-/// use std::sync::Arc;
-/// use symtn::sector::{U1FusionRule, U1Irrep};
-/// use symtn::typed::{GradedSpace, Runtime, SectorSpectrum, TensorMap};
+/// use symtn::sector::{charge, U1FusionRule};
+/// use symtn::typed::{GradedSpace, Runtime, TensorMap};
 ///
 /// # fn main() -> Result<(), symtn::typed::Error> {
 /// let engine = &mut symtn::typed::CpuEngine::serial();
 /// let runtime = Runtime::new();
-/// let leg = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)])?;
+/// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
 /// // Annotated, so the literals have a type to be.
 /// let t: TensorMap<U1FusionRule, f64> = TensorMap::diagonal(engine,
 ///     &runtime,
 ///     &leg,
-///     [SectorSpectrum { sector: U1Irrep::new(0).unwrap(), values: vec![2.0, 3.0] }],
+///     [(charge(0), vec![2.0, 3.0])],
 /// )?;
 /// assert!((t.tr(engine)?.abs() - 5.0).abs() < 1e-12);
 /// # Ok(())
@@ -523,13 +522,12 @@ where
     /// axis permutation of this array.
     ///
     /// ```
-    /// use std::sync::Arc;
-    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let rt = Runtime::new();
-    /// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [-1, 0, 1].map(|q| (U1Irrep::new(q).unwrap(), 1)))?;
+    /// let v = GradedSpace::new(U1FusionRule, [-1, 0, 1].map(|q| (charge(q), 1)))?;
     /// let id = TensorMap::<U1FusionRule, f64>::isomorphism(engine, &rt, [&v], [&v])?;
     ///
     /// // `V <- V`.

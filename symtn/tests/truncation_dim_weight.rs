@@ -40,13 +40,13 @@ fn su3_quantum_dimension_is_exact() {
     );
     for p in 0..4 {
         for q in 0..4 {
-            let leg = GradedSpace::try_new(Arc::clone(&rule), [(su_irrep(&[p, q]), 2)]).unwrap();
+            let leg = GradedSpace::new(Arc::clone(&rule), [(su_irrep(&[p, q]), 2)]).unwrap();
             assert_eq!(leg.dim().unwrap(), 2.0 * su3_dim(p, q), "({p}, {q})");
         }
     }
 
     // The discarded weight of a unit spectrum is `sqrt(sum_c dim(c))`.
-    let leg = GradedSpace::try_new(Arc::clone(&rule), [(su_irrep(&[1, 1]), 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&rule), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let spectra = [SectorSpectrum {
         sector: su_irrep(&[1, 1]),
         values: vec![1.0],
@@ -71,7 +71,7 @@ fn su3_exact_dimension_tie_breaks_in_tensorkit_order() {
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let (three, three_bar) = (su_irrep(&[1, 0]), su_irrep(&[0, 1]));
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&rule),
         [(three.clone(), 2), (three_bar.clone(), 2)],
     )
@@ -147,17 +147,15 @@ fn boundary_policies(spectra: &[(usize, Vec<f64>)]) -> Vec<Truncation> {
 
 fn assert_modes_agree<V: SpectrumMagnitude + Clone>(to_value: impl Fn(f64) -> V) {
     let spectra = su2_spectra();
-    let mf_leg = GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    let mf_leg = GradedSpace::new(
+        su2_rule(),
         spectra
             .iter()
             .map(|(twice, v)| (su2_irrep(*twice), v.len())),
     )
     .unwrap();
-    let checked_leg = GradedSpace::try_new(
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
-        ),
+    let checked_leg = GradedSpace::new(
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         spectra
             .iter()
             .map(|(twice, v)| (su_irrep(&[*twice as i64]), v.len())),

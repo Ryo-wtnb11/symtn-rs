@@ -47,11 +47,10 @@
 mod su2;
 
 use std::hint::black_box;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use su2::{su2_irrep, su2_rule};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{
     AdRuntime, Complex64, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace,
     HermitianTol, Runtime, TensorMap, Truncation,
@@ -340,9 +339,9 @@ fn main() -> Result<(), Error> {
     let runtime = Runtime::new();
     let ad = AdRuntime::new()?;
     for (name, degeneracy) in [("small", 2), ("medium", 24)] {
-        let leg = GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            (-2..=2).map(|charge| (U1Irrep::new(charge).unwrap(), degeneracy)),
+        let leg = GradedSpace::new(
+            U1FusionRule,
+            (-2..=2).map(|charge| (symtn::sector::charge(charge), degeneracy)),
         )?;
         let x: TensorMap<_, f64> =
             TensorMap::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg], 1)?;
@@ -387,14 +386,11 @@ fn main() -> Result<(), Error> {
         })?;
     }
     for n in [2, 8, 32] {
-        let u1 = GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            (-2..=2).map(|charge| (U1Irrep::new(charge).unwrap(), n)),
+        let u1 = GradedSpace::new(
+            U1FusionRule,
+            (-2..=2).map(|charge| (symtn::sector::charge(charge), n)),
         )?;
-        let su2 = GradedSpace::try_new(
-            Arc::new(su2_rule()),
-            (0..=2).map(|doubled| (su2_irrep(doubled), n)),
-        )?;
+        let su2 = GradedSpace::new(su2_rule(), (0..=2).map(|doubled| (su2_irrep(doubled), n)))?;
         eigh_grad_row!(engine, ad, &format!("eigh,u1,n={n},f64"), &u1, f64);
         eigh_grad_row!(engine, ad, &format!("eigh,u1,n={n},c64"), &u1, Complex64);
         eigh_grad_row!(engine, ad, &format!("eigh,su2,n={n},f64"), &su2, f64);
@@ -402,15 +398,15 @@ fn main() -> Result<(), Error> {
         // The bond of every shape below carries `n` values in each sector of
         // `leg`, so a truncation space of `keep` per sector keeps exactly that.
         let keep_u1 = |keep: usize| {
-            GradedSpace::try_new(
-                Arc::new(U1FusionRule),
-                (-2..=2).map(|charge| (U1Irrep::new(charge).unwrap(), keep)),
+            GradedSpace::new(
+                U1FusionRule,
+                (-2..=2).map(|charge| (symtn::sector::charge(charge), keep)),
             )
             .map(|space| Truncation::space(space.truncspace()))
         };
         let keep_su2 = |keep: usize| {
-            GradedSpace::try_new(
-                Arc::new(su2_rule()),
+            GradedSpace::new(
+                su2_rule(),
                 (0..=2).map(|doubled| (su2_irrep(doubled), keep)),
             )
             .map(|space| Truncation::space(space.truncspace()))

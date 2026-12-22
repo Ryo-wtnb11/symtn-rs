@@ -3,9 +3,10 @@
 //! Every test in this target takes the shared serial guard.
 
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
+use symtn::sector::charge;
 
 use crate::common::structure_cache_info;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
 
 /// Activity between two snapshots: (hits, misses, admissions, evictions, bypasses).
@@ -37,15 +38,10 @@ fn warm_working_sets_never_evict() {
     let _serial = crate::counting_alloc::serial();
     symtn::cache::clear();
     let runtime = Runtime::new();
-    let u1 = |q: i32| U1Irrep::new(q).unwrap();
 
     // E1-style ledger: several ops back to back without a reset, as the E1
     // rows run, so their structures share the cache.
-    let leg = GradedSpace::try_new(
-        std::sync::Arc::new(U1FusionRule),
-        (-1..=1).map(|q| (u1(q), 2)),
-    )
-    .unwrap();
+    let leg = GradedSpace::new(U1FusionRule, (-1..=1).map(|q| (charge(q), 2))).unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg, &leg], 1)
         .unwrap();
     let square =
@@ -83,13 +79,12 @@ fn warm_working_sets_never_evict() {
     // Sweep-like loop: an open chain `[vL, p] <- [vR]` with a distinct space
     // on every bond, contracted pairwise and repartitioned left to right.
     // One sweep touches more structures than the old 5-entry cap held.
-    let physical =
-        GradedSpace::try_new(std::sync::Arc::new(U1FusionRule), [(u1(-1), 1), (u1(1), 1)]).unwrap();
+    let physical = GradedSpace::new(U1FusionRule, [(charge(-1), 1), (charge(1), 1)]).unwrap();
     let bonds: Vec<_> = (0..9)
         .map(|b| {
-            GradedSpace::try_new(
-                std::sync::Arc::new(U1FusionRule),
-                [(u1(-1), b + 1), (u1(0), b + 2), (u1(1), b + 1)],
+            GradedSpace::new(
+                U1FusionRule,
+                [(charge(-1), b + 1), (charge(0), b + 2), (charge(1), b + 1)],
             )
             .unwrap()
         })

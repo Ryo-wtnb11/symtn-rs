@@ -14,7 +14,7 @@ use symtn::sector::{
     U1Irrep,
 };
 use symtn::typed::TensorScalar;
-use symtn::typed::{Complex32, Complex64, GradedSpace, Runtime, SectorSpectrum, TensorMap};
+use symtn::typed::{Complex32, Complex64, GradedSpace, Runtime, TensorMap};
 
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 type Fz2U1Su2Rule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
@@ -42,7 +42,7 @@ fn non_abelian_space() -> GradedSpace<Fz2U1Su2Rule> {
             su2_irrep(twice_spin),
         )
     };
-    GradedSpace::try_new(
+    GradedSpace::new(
         rule,
         [
             (label(0, -2, 0), 4),
@@ -159,24 +159,14 @@ fn warmed_compact_dense_inner_does_not_allocate() {
     let runtime = Runtime::new();
     let spin0 = su2_irrep(0);
     let spin_half = su2_irrep(1);
-    let space = GradedSpace::try_new(
-        Arc::new(su2_rule()),
-        [(spin0.clone(), 3), (spin_half.clone(), 2)],
-    )
-    .unwrap();
+    let space = GradedSpace::new(su2_rule(), [(spin0.clone(), 3), (spin_half.clone(), 2)]).unwrap();
     let compact = TensorMap::diagonal(
         engine,
         &runtime,
         &space,
         [
-            SectorSpectrum {
-                sector: spin0.clone(),
-                values: vec![Complex64::new(1.0, 0.5); 3],
-            },
-            SectorSpectrum {
-                sector: spin_half.clone(),
-                values: vec![Complex64::new(2.0, -0.5); 2],
-            },
+            (spin0.clone(), vec![Complex64::new(1.0, 0.5); 3]),
+            (spin_half.clone(), vec![Complex64::new(2.0, -0.5); 2]),
         ],
     )
     .unwrap();
@@ -241,7 +231,7 @@ fn warmed_checked_generic_reductions_do_not_allocate() {
     // (a std `HashMap`), for owned and lazy-adjoint inputs alike.
     let runtime = Runtime::new();
     let provider = Arc::new(GenericToy);
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(GenericLabel::Vacuum, 1), (GenericLabel::X, 2)],
     )
@@ -343,7 +333,7 @@ fn warmed_su3_checked_inner_and_norm_allocate_only_through_the_provider() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 0]), 2)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 0]), 2)]).unwrap();
     let lhs: TensorMap<LieGroupFusionRule, f64> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -433,7 +423,7 @@ fn checked_generic_single_precision_norm_accumulates_wide() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(GenericToy);
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(GenericLabel::Vacuum, 1), (GenericLabel::X, 2)],
     )
@@ -528,17 +518,17 @@ fn warmed_checked_generic_compact_reductions_do_not_densify() {
     let _serial = crate::counting_alloc::serial();
     const K: usize = 16;
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(Arc::new(GenericToy), [(GenericLabel::X, K)]).unwrap();
+    let leg = GradedSpace::new(GenericToy, [(GenericLabel::X, K)]).unwrap();
     let compact = TensorMap::<_, Complex64>::diagonal(
         engine,
         &runtime,
         &leg,
-        [SectorSpectrum {
-            sector: GenericLabel::X,
-            values: (0..K)
+        [(
+            GenericLabel::X,
+            (0..K)
                 .map(|i| Complex64::new(1.0 + i as f64, -0.5 * i as f64))
                 .collect(),
-        }],
+        )],
     )
     .unwrap();
     let dense: TensorMap<GenericToy, Complex64> =
@@ -624,8 +614,8 @@ fn warmed_complex_symbol_reductions_do_not_allocate() {
 
     use crate::tables::*;
     let runtime = Runtime::new();
-    let space = GradedSpace::try_new(
-        Arc::new(table_ising()),
+    let space = GradedSpace::new(
+        table_ising(),
         [
             (ising_object(1), 3),
             (ising_object(2), 2),

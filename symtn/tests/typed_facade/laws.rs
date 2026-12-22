@@ -7,7 +7,7 @@ use crate::su2::{su2_irrep, su2_rule};
 /// legs either.
 fn u1_oracle(runtime: &Runtime, first_value: f64) -> TensorMap<symtn::sector::U1FusionRule, f64> {
     let rule = Arc::new(symtn::sector::U1FusionRule);
-    let typed_p = GradedSpace::try_new(
+    let typed_p = GradedSpace::new(
         Arc::clone(&rule),
         [
             (symtn::sector::U1Irrep::new(-1).unwrap(), 1),
@@ -17,7 +17,7 @@ fn u1_oracle(runtime: &Runtime, first_value: f64) -> TensorMap<symtn::sector::U1
     )
     .unwrap();
     // Built through `dual` because the dual flips the sector labels too.
-    let typed_q = GradedSpace::try_new(
+    let typed_q = GradedSpace::new(
         Arc::clone(&rule),
         [
             (symtn::sector::U1Irrep::new(0).unwrap(), 1),
@@ -53,8 +53,8 @@ fn u1_fz2_oracle(runtime: &Runtime, first_value: f64) -> TensorMap<U1Fz2Rule, f6
         )
     };
     let typed_p =
-        GradedSpace::try_new(Arc::clone(&rule), [(label(0, 0), 1), (label(1, 1), 2)]).unwrap();
-    let typed_q = GradedSpace::try_new(
+        GradedSpace::new(Arc::clone(&rule), [(label(0, 0), 1), (label(1, 1), 2)]).unwrap();
+    let typed_q = GradedSpace::new(
         Arc::clone(&rule),
         [(label(-1, 1), 1), (label(0, 0), 2), (label(1, 1), 1)],
     )
@@ -670,7 +670,7 @@ fn generic_product_provider_drives_the_typed_facade_without_a_fixed_constructor(
         symtn::sector::ProductSector::new(parity, symtn::sector::U1Irrep::new(charge).unwrap())
     };
 
-    let p = GradedSpace::try_new(
+    let p = GradedSpace::new(
         Arc::clone(&rule),
         [
             (label(symtn::sector::FermionParityIrrep::EVEN, 0), 2),
@@ -682,7 +682,7 @@ fn generic_product_provider_drives_the_typed_facade_without_a_fixed_constructor(
     // layout, composition — runs on a product provider. The identities below
     // are sign-consistent and hold for either flag, so this leg is coverage of
     // that path, not a probe that makes them sign-sensitive.
-    let q = GradedSpace::try_new(
+    let q = GradedSpace::new(
         Arc::clone(&rule),
         [
             (label(symtn::sector::FermionParityIrrep::ODD, -1), 1),
@@ -752,7 +752,7 @@ fn nested_three_factor_product_keeps_its_declared_factor_order() {
         (label(symtn::sector::FermionParityIrrep::ODD, 1, 1), 1),
         (label(symtn::sector::FermionParityIrrep::EVEN, 0, 2), 2),
     ];
-    let v = GradedSpace::try_new(Arc::clone(&left_assoc), declared.clone()).unwrap();
+    let v = GradedSpace::new(Arc::clone(&left_assoc), declared.clone()).unwrap();
 
     // Decoded labels come back nested exactly as declared: parity outermost
     // left, then charge, with the spin as the outer right factor. Compared as

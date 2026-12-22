@@ -3,8 +3,6 @@
 //! `IsingAnyon` on gauge-invariant quantities plus the exact vertex gauge
 //! between AnyonWiki's and TensorKit's Ising data.
 
-use std::sync::Arc;
-
 use crate::tables::*;
 use num_complex::Complex64;
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
@@ -126,7 +124,7 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let tau = GradedSpace::try_new(Arc::new(provider), [(leg, 1)]).unwrap();
+    let tau = GradedSpace::new(provider, [(leg, 1)]).unwrap();
     let dual_tau = tau.dual().unwrap();
 
     for (rank, expected) in [2, 3, 4].into_iter().zip(counts) {
@@ -429,7 +427,7 @@ fn semion_unique_fusion_uses_its_associator() {
     assert_eq!(rule.fusion_style(), FusionStyleKind::Unique);
     let runtime = Runtime::new();
     let s_label = table_object(&rule, 2);
-    let s = GradedSpace::try_new(Arc::new(rule), [(s_label, 1)]).unwrap();
+    let s = GradedSpace::new(rule, [(s_label, 1)]).unwrap();
     let dual_s = s.dual().unwrap();
     let mut ones =
         |leg: &GradedSpace<TableCategoryRule>| -> TensorMap<TableCategoryRule, Complex64> {

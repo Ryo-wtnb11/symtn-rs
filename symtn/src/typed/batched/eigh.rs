@@ -89,8 +89,7 @@ impl<R: SectorCodec, D, S> core::fmt::Debug for EighStackOutput<'_, R, D, S> {
 /// [`EighFullWorkspace::retained_bytes`] and freed on drop.
 ///
 /// ```
-/// use std::sync::Arc;
-/// use symtn::sector::{U1FusionRule, U1Irrep};
+/// use symtn::sector::{charge, U1FusionRule};
 /// use symtn::typed::{
 ///     EighFullPlan, GradedSpace, HermitianTol, Runtime, StackedTensorMap, TensorMap,
 /// };
@@ -98,7 +97,7 @@ impl<R: SectorCodec, D, S> core::fmt::Debug for EighStackOutput<'_, R, D, S> {
 /// # fn main() -> Result<(), symtn::typed::Error> {
 /// let engine = &mut symtn::typed::CpuEngine::serial();
 /// let runtime = Runtime::new();
-/// let leg = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)])?;
+/// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
 /// let stack = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(engine,
 ///     &runtime, [&leg], [&leg],
 /// )?])?;

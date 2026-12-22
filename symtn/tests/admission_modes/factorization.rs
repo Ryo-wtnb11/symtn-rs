@@ -155,7 +155,7 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
+        let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
         let mut salt = 0;
         let tall: TensorMap<_, f64> =
@@ -194,7 +194,7 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
+        let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
         let mut salt = 0;
         let source: TensorMap<_, f64> =
@@ -259,7 +259,7 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let bond = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 3), (M::charged(), 2)])
+        let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 3), (M::charged(), 2)])
             .unwrap();
         let (unit_values, charged_values) = ([-2.0, 5.0, -1.0], [3.0, -4.0]);
         let dense: TensorMap<_, f64> =
@@ -278,8 +278,8 @@ in_both_modes! {
             &runtime,
             &bond,
             [
-                SectorSpectrum { sector: M::unit(), values: unit_values.to_vec() },
-                SectorSpectrum { sector: M::charged(), values: charged_values.to_vec() },
+                (M::unit(), unit_values.to_vec()),
+                (M::charged(), charged_values.to_vec()),
             ],
         )
         .unwrap();
@@ -313,7 +313,7 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
+        let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
         let mut salt = 0;
         let tall: TensorMap<_, f64> =
@@ -400,7 +400,7 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let bond = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 3)])
+        let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 3)])
             .unwrap();
         let real = hermitian_fixture!(engine, &runtime, &bond, M, f64);
         let complex = hermitian_fixture!(engine, &runtime, &bond, M, Complex64);
@@ -409,8 +409,8 @@ in_both_modes! {
             &runtime,
             &bond,
             [
-                SectorSpectrum { sector: M::unit(), values: vec![3.0, 1.0] },
-                SectorSpectrum { sector: M::charged(), values: vec![-3.0, 2.0, 1.0] },
+                (M::unit(), vec![3.0, 1.0]),
+                (M::charged(), vec![-3.0, 2.0, 1.0]),
             ],
         )
         .unwrap();
@@ -486,8 +486,8 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let wide = GradedSpace::try_new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
-        let narrow = GradedSpace::try_new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
+        let wide = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
+        let narrow = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
         let reason = |error: OperationError| match error {
             OperationError::InvalidArgument { message }
             | OperationError::SpaceMismatch { message } => message,
@@ -524,7 +524,7 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let bond = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 3)])
+        let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 3)])
             .unwrap();
         let real: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
@@ -603,7 +603,7 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let bond = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
+        let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
             .unwrap();
         let s = std::f64::consts::FRAC_1_SQRT_2;
         let c = Complex64::new;
@@ -658,7 +658,7 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
+        let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
         let dual = leg.dual().unwrap();
         let mut salt = 0;
@@ -718,14 +718,14 @@ in_both_modes! {
             "left_polar requires rows >= columns in every coupled-sector matrix"
         );
 
-        let domain_only = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1)]).unwrap();
+        let domain_only = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1)]).unwrap();
         let side_only: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&domain_only], |_, _| 0.0)
                 .unwrap();
         assert!(side_only.left_polar(engine, &[0], &[1]).is_ok());
         assert!(message(operation_err(side_only.right_polar(engine, &[0], &[1])))
             .contains("right_polar requires columns >= rows"));
-        let empty = GradedSpace::try_new(Arc::clone(&provider), []).unwrap();
+        let empty = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 0)]).unwrap();
         let empty_map: TensorMap<_, f64> =
             TensorMap::zeros(engine, &runtime, [&empty], [&empty]).unwrap();
         assert!(empty_map.left_polar(engine, &[0], &[1]).unwrap().w.dense_data().unwrap().is_empty());

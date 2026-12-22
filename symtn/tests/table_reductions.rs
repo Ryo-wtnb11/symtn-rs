@@ -10,7 +10,6 @@
 //! equals the real-symbol U(1) exactly.
 
 use crate::su2::su2_rule;
-use std::sync::Arc;
 use symtn::typed::Engine;
 
 use num_complex::Complex64;
@@ -54,8 +53,8 @@ fn check_closed_forms(
 ) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let v = GradedSpace::try_new(
-        Arc::new(rule.clone()),
+    let v = GradedSpace::new(
+        rule.clone(),
         sectors
             .iter()
             .map(|&(label, degeneracy)| (table_object(&rule, label), degeneracy)),
@@ -176,14 +175,11 @@ fn ising_reductions_follow_the_weighted_block_formulas() {
 #[test]
 fn graded_space_dimension_is_the_hand_weighted_sum() {
     let phi = (1.0 + 5.0_f64.sqrt()) / 2.0;
-    let fib = GradedSpace::try_new(
-        Arc::new(table_fibonacci()),
-        [(fib_object(1), 1), (fib_object(2), 2)],
-    )
-    .unwrap();
+    let fib =
+        GradedSpace::new(table_fibonacci(), [(fib_object(1), 1), (fib_object(2), 2)]).unwrap();
     assert!((fib.dim().unwrap() - (1.0 + 2.0 * phi)).abs() <= 4.0 * f64::EPSILON);
-    let ising = GradedSpace::try_new(
-        Arc::new(table_ising()),
+    let ising = GradedSpace::new(
+        table_ising(),
         [
             (ising_object(1), 1),
             (ising_object(2), 1),
@@ -277,8 +273,7 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
     use symtn::typed::{Duality, LegSelection, Side};
     let runtime = Runtime::new();
     let (unit, psi, sigma) = (ising_object(1), ising_object(2), ising_object(3));
-    let v =
-        GradedSpace::try_new(Arc::new(table_ising()), [(unit, 1), (psi, 1), (sigma, 2)]).unwrap();
+    let v = GradedSpace::new(table_ising(), [(unit, 1), (psi, 1), (sigma, 2)]).unwrap();
     let t: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&v, &v], |trees, index| {
             entry(v.provider(), "t", trees, index)
@@ -296,7 +291,7 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
 
     // Keep σ position 1 and the unit on leg 0: every kept entry is the
     // parent's entry at the selected degeneracy position.
-    let selection = LegSelection::try_new(&v, [(sigma, vec![1]), (unit, vec![0])]).unwrap();
+    let selection = LegSelection::new(&v, [(sigma, vec![1]), (unit, vec![0])]).unwrap();
     let restricted = t.restrict_leg(engine, &[(0, &selection)]).unwrap();
     let mut seen = 0;
     for (trees, block) in restricted.subblocks().unwrap() {
@@ -337,28 +332,21 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
 #[test]
 fn ising_compact_diagonal_agrees_with_its_dense_twin() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    use symtn::typed::SectorSpectrum;
+
     let runtime = Runtime::new();
     let (unit, psi, sigma) = (ising_object(1), ising_object(2), ising_object(3));
-    let v =
-        GradedSpace::try_new(Arc::new(table_ising()), [(unit, 1), (psi, 1), (sigma, 2)]).unwrap();
+    let v = GradedSpace::new(table_ising(), [(unit, 1), (psi, 1), (sigma, 2)]).unwrap();
     let compact: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
         &runtime,
         &v,
         [
-            SectorSpectrum {
-                sector: unit,
-                values: vec![Complex64::new(0.5, -0.25)],
-            },
-            SectorSpectrum {
-                sector: psi,
-                values: vec![Complex64::new(-1.5, 0.75)],
-            },
-            SectorSpectrum {
-                sector: sigma,
-                values: vec![Complex64::new(2.0, 0.5), Complex64::new(-0.25, -1.0)],
-            },
+            (unit, vec![Complex64::new(0.5, -0.25)]),
+            (psi, vec![Complex64::new(-1.5, 0.75)]),
+            (
+                sigma,
+                vec![Complex64::new(2.0, 0.5), Complex64::new(-0.25, -1.0)],
+            ),
         ],
     )
     .unwrap();

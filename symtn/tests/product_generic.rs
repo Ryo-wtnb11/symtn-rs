@@ -18,7 +18,7 @@ fn product_braid_moves_unequal_degeneracies_and_multiplicity_vertices() {
     );
     let label = ProductSector::new(su_irrep(&[1, 1]), U1Irrep::new(0).unwrap());
     let legs =
-        [2, 3, 2].map(|n| GradedSpace::try_new(Arc::clone(&rule), [(label.clone(), n)]).unwrap());
+        [2, 3, 2].map(|n| GradedSpace::new(Arc::clone(&rule), [(label.clone(), n)]).unwrap());
     let value = |mu: usize, i: &[usize]| (100 * mu + 10 * i[0] + 3 * i[1] + i[2]) as f64;
     let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
         engine,

@@ -17,8 +17,8 @@ use symtn::typed::ContractSpec;
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
 fn space() -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         [(su2_irrep(0), 3), (su2_irrep(1), 2), (su2_irrep(2), 1)],
     )
     .unwrap()

@@ -1,5 +1,6 @@
 use super::*;
 use crate::su2::{su2_irrep, su2_rule};
+use symtn::sector::charge;
 use symtn::sector::ZNIrrep;
 
 /// [`HostSvdTrunc`] for the Hermitian eigendecomposition.
@@ -192,11 +193,8 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     let runtime = Runtime::new();
 
     let u1_provider = Arc::new(U1FusionRule);
-    let u1_leg = GradedSpace::try_new(
-        Arc::clone(&u1_provider),
-        [(U1Irrep::new(0).unwrap(), 1), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let u1_leg =
+        GradedSpace::new(Arc::clone(&u1_provider), [(charge(0), 1), (charge(1), 1)]).unwrap();
     let u1_lhs: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&u1_leg], [&u1_leg], |trees, _| {
             if trees.coupled() == &U1Irrep::new(0).unwrap() {
@@ -235,7 +233,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     let su2_provider = Arc::new(su2_rule());
     let spin0 = su2_irrep(0);
     let spin_half = su2_irrep(1);
-    let su2_leg = GradedSpace::try_new(
+    let su2_leg = GradedSpace::new(
         Arc::clone(&su2_provider),
         [(spin0.clone(), 1), (spin_half.clone(), 1)],
     )
@@ -281,7 +279,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     assert_reduction_parity(engine, cuda, &su2_rank5_lhs, &su2_rank5_rhs);
 
     let fz2_provider = Arc::new(FermionParityFusionRule);
-    let fz2_leg = GradedSpace::try_new(
+    let fz2_leg = GradedSpace::new(
         Arc::clone(&fz2_provider),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
@@ -301,7 +299,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     let product_provider = Arc::new(
         symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
     );
-    let product_leg = GradedSpace::try_new(
+    let product_leg = GradedSpace::new(
         Arc::clone(&product_provider),
         [
             (
@@ -337,7 +335,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     let probe_provider = Arc::new(ReentrantDimensionRule {
         calls: Arc::clone(&callback_count),
     });
-    let probe_leg = GradedSpace::try_new(Arc::clone(&probe_provider), [(ProbeSector, 1)]).unwrap();
+    let probe_leg = GradedSpace::new(Arc::clone(&probe_provider), [(ProbeSector, 1)]).unwrap();
     let probe_lhs: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&probe_leg], [&probe_leg], |_, _| 2.0)
             .unwrap();
@@ -384,11 +382,8 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
         symtn::typed::Error::RuntimeMismatch
     );
 
-    let wider = GradedSpace::try_new(
-        Arc::clone(&u1_provider),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let wider =
+        GradedSpace::new(Arc::clone(&u1_provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let mismatched = TensorMap::from_subblock_fn(engine, &runtime, [&wider], [&wider], |_, _| 1.0)
         .unwrap()
         .place(cuda)
@@ -408,12 +403,12 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     );
 
     let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());
-    let charge0 = GradedSpace::try_new(
+    let charge0 = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(0, zn3.category().modulus()).unwrap(), 1)],
     )
     .unwrap();
-    let charge1 = GradedSpace::try_new(
+    let charge1 = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(1, zn3.category().modulus()).unwrap(), 1)],
     )
@@ -434,16 +429,8 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     let runtime = Runtime::new();
 
     let u1 = Arc::new(U1FusionRule);
-    let tall = GradedSpace::try_new(
-        Arc::clone(&u1),
-        [(U1Irrep::new(0).unwrap(), 3), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
-    let wide = GradedSpace::try_new(
-        Arc::clone(&u1),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
-    )
-    .unwrap();
+    let tall = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3), (charge(1), 1)]).unwrap();
+    let wide = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
     let mixed = TensorMap::from_subblock_fn(engine, &runtime, [&tall], [&wide], |_, indices| {
         if indices[0] == indices[1] {
             6.0 + indices[0] as f64
@@ -454,8 +441,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     .unwrap();
     assert_typed_cuda_qr_matches_host(engine, cuda, &mixed);
 
-    let charge_zero_only =
-        GradedSpace::try_new(Arc::clone(&u1), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let charge_zero_only = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2)]).unwrap();
     let unmatched = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -484,7 +470,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
 
     let su2 = Arc::new(su2_rule());
     let su2_leg =
-        GradedSpace::try_new(Arc::clone(&su2), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
+        GradedSpace::new(Arc::clone(&su2), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
     let su2_tensor =
         TensorMap::from_subblock_fn(engine, &runtime, [&su2_leg], [&su2_leg], |_, indices| {
             if indices[0] == indices[1] {
@@ -499,7 +485,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     let product = Arc::new(
         symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
     );
-    let product_leg = GradedSpace::try_new(
+    let product_leg = GradedSpace::new(
         Arc::clone(&product),
         [
             (
@@ -600,8 +586,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     );
     assert_finite_r_diagonal_nonnegative(&zero_right);
 
-    let rank_deficient_leg =
-        GradedSpace::try_new(Arc::clone(&u1), [(U1Irrep::new(0).unwrap(), 3)]).unwrap();
+    let rank_deficient_leg = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3)]).unwrap();
     let rank_deficient = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -686,12 +671,12 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     assert_finite_r_diagonal_nonnegative(&tiny_right);
 
     let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());
-    let charge0 = GradedSpace::try_new(
+    let charge0 = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(0, zn3.category().modulus()).unwrap(), 2)],
     )
     .unwrap();
-    let charge1 = GradedSpace::try_new(
+    let charge1 = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(1, zn3.category().modulus()).unwrap(), 3)],
     )
@@ -893,11 +878,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let runtime = Runtime::new();
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 3), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)]).unwrap();
     let host_result = TensorMap::<_, Complex64>::from_subblock_fn(
         engine,
         &runtime,
@@ -936,8 +917,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
         FACTOR_TERMS,
     );
 
-    let su2 =
-        GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
     let host_result = TensorMap::<_, Complex64>::from_subblock_fn(
         engine,
         &runtime,
@@ -999,8 +979,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
 
     // A 2x2 hand case: `[[1, i], [-i, 1]]` is Hermitian, `[[1, i], [i, 1]]` is
     // complex-symmetric and must be rejected.
-    let leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let hand_hermitian = TensorMap::<_, Complex64>::from_subblock_fn(
         engine,
         &runtime,

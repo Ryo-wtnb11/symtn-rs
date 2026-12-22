@@ -9,20 +9,14 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0x60));
     let bond =
-        GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
+        GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
     let input: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![1.0, 2.0, 0.0],
-            },
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![8.0, -4.0],
-            },
+            (Label::X, vec![1.0, 2.0, 0.0]),
+            (Label::Vacuum, vec![8.0, -4.0]),
         ],
     )
     .unwrap();
@@ -76,18 +70,18 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
         &runtime,
         &bond,
         [
-            SectorSpectrum {
-                sector: Label::Vacuum,
-                values: vec![Complex64::new(8.0, 0.0), Complex64::new(2.0, 0.0)],
-            },
-            SectorSpectrum {
-                sector: Label::X,
-                values: vec![
+            (
+                Label::Vacuum,
+                vec![Complex64::new(8.0, 0.0), Complex64::new(2.0, 0.0)],
+            ),
+            (
+                Label::X,
+                vec![
                     Complex64::new(3.0, 4.0),
                     Complex64::new(0.0, 0.0),
                     Complex64::new(1.0, 0.0),
                 ],
-            },
+            ),
         ],
     )
     .unwrap();
@@ -114,7 +108,7 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
     assert_eq!(gemm_calls.of(Kernel::GEMM), 0);
     assert_eq!(gemm_calls.total(), 0);
 
-    let dual_bond = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)])
+    let dual_bond = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)])
         .unwrap()
         .dual()
         .unwrap();
@@ -123,10 +117,7 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
         engine,
         &runtime,
         &dual_bond,
-        [SectorSpectrum {
-            sector: dual_sector,
-            values: vec![-2.0, 0.0],
-        }],
+        [(dual_sector, vec![-2.0, 0.0])],
     )
     .unwrap();
     let dual_result = dual.pinv(engine, &[0], &[1], 0.0).unwrap();
@@ -146,7 +137,7 @@ fn checked_generic_pinv_normalized_empty_skips_dense_execution() {
     let _dense = probe::inject_dense(Box::new(pinv_spy(&svd_calls, None, None)));
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0x61));
-    let empty = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 0)]).unwrap();
+    let empty = GradedSpace::new(Arc::clone(&provider), [(Label::X, 0)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&empty], [&empty]).unwrap();
 
     assert!(source.dense_data().unwrap().is_empty());
@@ -173,8 +164,8 @@ fn checked_generic_pinv_stages_svd_and_gemm_failures_without_publication() {
         let _dense = probe::inject_dense(Box::new(pinv_spy(&svd_calls, fail_svd, fail_gemm)));
         let runtime = Runtime::new();
         let provider = Arc::new(CheckedOnlyToy::new(0x62));
-        let bond = GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 1)])
-            .unwrap();
+        let bond =
+            GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 1)]).unwrap();
         let source: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, _| {
                 if trees.coupled() == &Label::Vacuum {

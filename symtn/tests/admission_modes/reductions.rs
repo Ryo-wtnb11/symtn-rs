@@ -24,7 +24,7 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let bond = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
+        let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
         let source: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
@@ -85,7 +85,7 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let bond = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
+        let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
         let x: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
@@ -165,8 +165,8 @@ in_both_modes! {
         let runtime = Runtime::new();
         let foreign_runtime = Runtime::new();
         let provider = M::provider();
-        let narrow = GradedSpace::try_new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
-        let wide = GradedSpace::try_new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
+        let narrow = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
+        let wide = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
         let mut left: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&narrow], [&narrow], |_, _| 1.0)
                 .unwrap();
@@ -218,7 +218,7 @@ in_both_modes! {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = M::provider();
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
+        let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
         let mut next = 0.0;
         let tall: TensorMap<_, Complex64> =

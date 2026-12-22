@@ -9,12 +9,12 @@
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::num::NonZeroUsize;
-use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Dest;
 
 use crate::tables::*;
 use num_complex::Complex64;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{
     ContractSpec, CpuEngine, GradedSpace, Runtime, TensorMap, TensorRule, TensorScalar,
 };
@@ -52,17 +52,16 @@ fn payload_bytes<R, D>(t: &TensorMap<R, D>) -> usize {
 }
 
 fn u1(base: usize) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(-1, base), (0, base + 1), (1, base)]
-            .map(|(charge, n)| (U1Irrep::new(charge).unwrap(), n)),
+    GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), base), (charge(0), base + 1), (charge(1), base)],
     )
     .unwrap()
 }
 
 fn su2(base: usize) -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         [(0, base), (1, base + 1), (2, 1)].map(|(twice, n)| (su2_irrep(twice), n)),
     )
     .unwrap()
@@ -217,11 +216,7 @@ fn warm_planar_contract_allocates_no_route_scratch() {
     }
     check!("U(1)", u1(3), u1(4), f64);
     let fib = |a, b| {
-        GradedSpace::try_new(
-            Arc::new(table_fibonacci()),
-            [(fib_object(1), a), (fib_object(2), b)],
-        )
-        .unwrap()
+        GradedSpace::new(table_fibonacci(), [(fib_object(1), a), (fib_object(2), b)]).unwrap()
     };
     check!("Fibonacci", fib(3, 4), fib(5, 2), Complex64);
 }
@@ -234,13 +229,11 @@ fn warm_checked_generic_contract_allocates_no_route_scratch() {
     let runtime = Runtime::new();
     let setup = &mut CpuEngine::serial();
     let leg = |n| {
-        GradedSpace::try_new(
-            Arc::new(
-                symtn::sector::LieGroupFusionRule::generic(
-                    fusion_symbols::lie::GroupId::su(3).unwrap(),
-                )
-                .unwrap(),
-            ),
+        GradedSpace::new(
+            symtn::sector::LieGroupFusionRule::generic(
+                fusion_symbols::lie::GroupId::su(3).unwrap(),
+            )
+            .unwrap(),
             [(su_irrep(&[1i64, 1]), n)],
         )
         .unwrap()
@@ -296,13 +289,11 @@ fn refused_contract_into_keeps_the_engine_scratch() {
         let runtime = Runtime::new();
         let engine = &mut CpuEngine::serial();
         let leg = |n| {
-            GradedSpace::try_new(
-                Arc::new(
-                    symtn::sector::LieGroupFusionRule::generic(
-                        fusion_symbols::lie::GroupId::su(3).unwrap(),
-                    )
-                    .unwrap(),
-                ),
+            GradedSpace::new(
+                symtn::sector::LieGroupFusionRule::generic(
+                    fusion_symbols::lie::GroupId::su(3).unwrap(),
+                )
+                .unwrap(),
                 [(su_irrep(&[1i64, 1]), n)],
             )
             .unwrap()
@@ -427,10 +418,7 @@ fn warm_tree_transform_allocates_no_scratch() {
             engine,
             &runtime,
             &su2(base),
-            sectors.map(|(twice, n)| symtn::typed::SectorSpectrum {
-                sector: su2_irrep(twice),
-                values: vec![1.0; n],
-            }),
+            sectors.map(|(twice, n)| (su2_irrep(twice), vec![1.0; n])),
         )
         .unwrap();
         warm_bytes(engine, |e| drop(diagonal.permute(e, &[1], &[0]).unwrap())) - values as u64
@@ -445,13 +433,11 @@ fn warm_tree_transform_allocates_no_scratch() {
     #[cfg(feature = "cgc-gen")]
     {
         let leg = |n| {
-            GradedSpace::try_new(
-                Arc::new(
-                    symtn::sector::LieGroupFusionRule::generic(
-                        fusion_symbols::lie::GroupId::su(3).unwrap(),
-                    )
-                    .unwrap(),
-                ),
+            GradedSpace::new(
+                symtn::sector::LieGroupFusionRule::generic(
+                    fusion_symbols::lie::GroupId::su(3).unwrap(),
+                )
+                .unwrap(),
                 [(su_irrep(&[1i64, 1]), n)],
             )
             .unwrap()
@@ -773,11 +759,9 @@ fn stale_engine_scratch_never_reaches_the_output() {
     let runtime = Runtime::new();
     let engine = &mut CpuEngine::serial();
     let leg = |pairs: &[(i32, usize)]| {
-        GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            pairs
-                .iter()
-                .map(|&(charge, n)| (U1Irrep::new(charge).unwrap(), n)),
+        GradedSpace::new(
+            U1FusionRule,
+            pairs.iter().map(|&(q, n)| (charge(q.into()), n)),
         )
         .unwrap()
     };

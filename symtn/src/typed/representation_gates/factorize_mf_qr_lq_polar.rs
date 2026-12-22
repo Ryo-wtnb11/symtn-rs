@@ -1,4 +1,5 @@
 use super::*;
+use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
 
@@ -7,20 +8,12 @@ fn compact_diagonal_qr_lq_preserves_compact_factors_without_dense_kernels() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _dense = probe::inject_dense(Box::new(polar_spy(&Arc::default())));
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(1).unwrap(), 3)])
+    let leg = GradedSpace::new(U1FusionRule, [(charge(1), 3)])
         .unwrap()
         .dual()
         .unwrap();
-    let input: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(-1).unwrap(),
-            values: vec![-2.0, 0.0, 3.0],
-        }],
-    )
-    .unwrap();
+    let input: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &runtime, &leg, [(charge(-1), vec![-2.0, 0.0, 3.0])]).unwrap();
     for operation in 0..4 {
         let densified = probe::record();
         let (left, right) = match operation {
@@ -51,25 +44,12 @@ fn compact_diagonal_qr_lq_preserves_compact_factors_without_dense_kernels() {
 fn compact_diagonal_qr_lq_rejects_inconsistent_spectra_and_nonbond_spaces() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let input: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
         &runtime,
         &leg,
-        [
-            SectorSpectrum {
-                sector: U1Irrep::new(1).unwrap(),
-                values: vec![2.0],
-            },
-            SectorSpectrum {
-                sector: U1Irrep::new(0).unwrap(),
-                values: vec![-1.0, 0.0],
-            },
-        ],
+        [(charge(1), vec![2.0]), (charge(0), vec![-1.0, 0.0])],
     )
     .unwrap();
     let spectrum = input.spectrum().unwrap();
@@ -134,20 +114,19 @@ fn compact_diagonal_polar_skips_input_materialization_svd_and_gemm() {
     let gemm_calls = Arc::clone(&svd_calls);
     let _dense = probe::inject_dense(Box::new(polar_spy(&svd_calls)));
     let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 3)]).unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
         &runtime,
         &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![
+        [(
+            charge(0),
+            vec![
                 Complex64::new(-2.0, 0.0),
                 Complex64::new(0.0, 0.0),
                 Complex64::new(0.0, 3.0),
             ],
-        }],
+        )],
     )
     .unwrap();
     let densified = probe::record();
@@ -196,20 +175,11 @@ fn compact_diagonal_polar_skips_input_materialization_svd_and_gemm() {
 fn compact_diagonal_qr_lq_matches_hand_phase_and_absolute_value_all_scalars() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 4)]).unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 4)]).unwrap();
     macro_rules! check {
         ($engine:ident, $ty:ty, $values:expr, $phase:expr, $magnitude:expr, $tol:expr) => {{
-            let input: TensorMap<_, $ty> = TensorMap::diagonal(
-                $engine,
-                &runtime,
-                &leg,
-                [SectorSpectrum {
-                    sector: U1Irrep::new(0).unwrap(),
-                    values: $values,
-                }],
-            )
-            .unwrap();
+            let input: TensorMap<_, $ty> =
+                TensorMap::diagonal($engine, &runtime, &leg, [(charge(0), $values)]).unwrap();
             let saved = input.diagview($engine).unwrap();
             for operation in 0..4 {
                 let (w, p) = match operation {
@@ -357,92 +327,49 @@ fn compact_diagonal_qr_lq_preserves_sectors_and_changed_roles() {
             }
         }};
     }
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 3), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap()
-    .dual()
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])
+        .unwrap()
+        .dual()
+        .unwrap();
     check!(
         engine,
         u1,
         [
-            SectorSpectrum {
-                sector: U1Irrep::new(-1).unwrap(),
-                values: vec![-2.0, 0.0]
-            },
-            SectorSpectrum {
-                sector: U1Irrep::new(0).unwrap(),
-                values: vec![1.0, -3.0, 2.0]
-            },
+            (U1Irrep::new(-1).unwrap(), vec![-2.0, 0.0]),
+            (U1Irrep::new(0).unwrap(), vec![1.0, -3.0, 2.0]),
         ]
     );
     let spin0 = su2_irrep(0);
     let half = su2_irrep(1);
-    let su2 = GradedSpace::try_new(
-        Arc::new(su2_rule()),
-        [(spin0.clone(), 2), (half.clone(), 1)],
-    )
-    .unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(spin0.clone(), 2), (half.clone(), 1)]).unwrap();
     check!(
         engine,
         su2,
-        [
-            SectorSpectrum {
-                sector: spin0.clone(),
-                values: vec![2.0, -2.0]
-            },
-            SectorSpectrum {
-                sector: half.clone(),
-                values: vec![0.0]
-            },
-        ]
+        [(spin0.clone(), vec![2.0, -2.0]), (half.clone(), vec![0.0]),]
     );
     let even = ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN);
     let odd = ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD);
-    let fermion = GradedSpace::try_new(
-        Arc::new(ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap()),
+    let fermion = GradedSpace::new(
+        ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
         [(even, 2), (odd, 1)],
     )
     .unwrap();
     check!(
         engine,
         fermion,
-        [
-            SectorSpectrum {
-                sector: even,
-                values: vec![-2.0, 0.0]
-            },
-            SectorSpectrum {
-                sector: odd,
-                values: vec![3.0]
-            },
-        ]
+        [(even, vec![-2.0, 0.0]), (odd, vec![3.0]),]
     );
-    let zero = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 0), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap();
-    check!(
-        engine,
-        zero,
-        [SectorSpectrum {
-            sector: U1Irrep::new(1).unwrap(),
-            values: vec![0.0, -3.0],
-        }]
-    );
-    let empty = GradedSpace::try_new(Arc::new(U1FusionRule), []).unwrap();
-    check!(engine, empty, Vec::<SectorSpectrum<_, f64>>::new());
+    let zero = GradedSpace::new(U1FusionRule, [(charge(0), 0), (charge(1), 2)]).unwrap();
+    check!(engine, zero, [(U1Irrep::new(1).unwrap(), vec![0.0, -3.0])]);
+    let empty = GradedSpace::new(U1FusionRule, Vec::<(U1Irrep, usize)>::new()).unwrap();
+    check!(engine, empty, Vec::<(U1Irrep, Vec<f64>)>::new());
 }
 
 #[test]
 fn compact_diagonal_qr_lq_scales_complex_subnormals_before_normalizing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
     macro_rules! check {
         ($engine:ident, $ty:ty, $tiny:expr, $tol:expr) => {{
             let tiny = $tiny;
@@ -450,10 +377,7 @@ fn compact_diagonal_qr_lq_scales_complex_subnormals_before_normalizing() {
                 $engine,
                 &runtime,
                 &leg,
-                [SectorSpectrum {
-                    sector: U1Irrep::new(0).unwrap(),
-                    values: vec![<$ty>::new(tiny, tiny)],
-                }],
+                [(charge(0), vec![<$ty>::new(tiny, tiny)])],
             )
             .unwrap();
             for operation in 0..4 {
@@ -506,19 +430,10 @@ fn compact_diagonal_qr_lq_are_direct_when_overflowing() {
     // `_diagonal_qr!` / `lq_diagonal!` (`positive = true`): `q` the phase,
     // `r` (`l`) the magnitude. No materialization and no dense QR.
     let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
     let value = Complex64::new(f64::MAX, f64::MAX);
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![value],
-        }],
-    )
-    .unwrap();
+    let input: TensorMap<_, Complex64> =
+        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![value])]).unwrap();
     let first = |engine: &mut dyn Engine, tensor: &TensorMap<U1FusionRule, Complex64>| {
         tensor.diagview(engine).unwrap()[0].values[0]
     };
@@ -540,10 +455,10 @@ fn compact_diagonal_qr_lq_are_direct_when_overflowing() {
         engine,
         &runtime,
         &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![num_complex::Complex32::new(f32::MAX, f32::MAX)],
-        }],
+        [(
+            charge(0),
+            vec![num_complex::Complex32::new(f32::MAX, f32::MAX)],
+        )],
     )
     .unwrap();
     let widen = |engine: &mut dyn Engine,
@@ -571,20 +486,11 @@ fn compact_diagonal_qr_lq_are_direct_when_overflowing() {
 fn compact_diagonal_polar_matches_hand_phase_and_absolute_value_all_scalars() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 4)]).unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 4)]).unwrap();
     macro_rules! check {
         ($engine:ident, $ty:ty, $values:expr, $phase:expr, $magnitude:expr, $tol:expr) => {{
-            let input: TensorMap<_, $ty> = TensorMap::diagonal(
-                $engine,
-                &runtime,
-                &leg,
-                [SectorSpectrum {
-                    sector: U1Irrep::new(0).unwrap(),
-                    values: $values,
-                }],
-            )
-            .unwrap();
+            let input: TensorMap<_, $ty> =
+                TensorMap::diagonal($engine, &runtime, &leg, [(charge(0), $values)]).unwrap();
             let saved = input.diagview($engine).unwrap();
             for left in [true, false] {
                 let (w, p) = if left {
@@ -743,92 +649,49 @@ fn compact_diagonal_polar_preserves_sectors_and_changed_roles() {
             }
         }};
     }
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 3), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap()
-    .dual()
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])
+        .unwrap()
+        .dual()
+        .unwrap();
     check!(
         engine,
         u1,
         [
-            SectorSpectrum {
-                sector: U1Irrep::new(-1).unwrap(),
-                values: vec![-2.0, 0.0]
-            },
-            SectorSpectrum {
-                sector: U1Irrep::new(0).unwrap(),
-                values: vec![1.0, -3.0, 2.0]
-            },
+            (U1Irrep::new(-1).unwrap(), vec![-2.0, 0.0]),
+            (U1Irrep::new(0).unwrap(), vec![1.0, -3.0, 2.0]),
         ]
     );
     let spin0 = su2_irrep(0);
     let half = su2_irrep(1);
-    let su2 = GradedSpace::try_new(
-        Arc::new(su2_rule()),
-        [(spin0.clone(), 2), (half.clone(), 1)],
-    )
-    .unwrap();
+    let su2 = GradedSpace::new(su2_rule(), [(spin0.clone(), 2), (half.clone(), 1)]).unwrap();
     check!(
         engine,
         su2,
-        [
-            SectorSpectrum {
-                sector: spin0.clone(),
-                values: vec![2.0, -2.0]
-            },
-            SectorSpectrum {
-                sector: half.clone(),
-                values: vec![0.0]
-            },
-        ]
+        [(spin0.clone(), vec![2.0, -2.0]), (half.clone(), vec![0.0]),]
     );
     let even = ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN);
     let odd = ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD);
-    let fermion = GradedSpace::try_new(
-        Arc::new(ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap()),
+    let fermion = GradedSpace::new(
+        ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
         [(even, 2), (odd, 1)],
     )
     .unwrap();
     check!(
         engine,
         fermion,
-        [
-            SectorSpectrum {
-                sector: even,
-                values: vec![-2.0, 0.0]
-            },
-            SectorSpectrum {
-                sector: odd,
-                values: vec![3.0]
-            },
-        ]
+        [(even, vec![-2.0, 0.0]), (odd, vec![3.0]),]
     );
-    let zero = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(0).unwrap(), 0), (U1Irrep::new(1).unwrap(), 2)],
-    )
-    .unwrap();
-    check!(
-        engine,
-        zero,
-        [SectorSpectrum {
-            sector: U1Irrep::new(1).unwrap(),
-            values: vec![0.0, -3.0],
-        }]
-    );
-    let empty = GradedSpace::try_new(Arc::new(U1FusionRule), []).unwrap();
-    check!(engine, empty, Vec::<SectorSpectrum<_, f64>>::new());
+    let zero = GradedSpace::new(U1FusionRule, [(charge(0), 0), (charge(1), 2)]).unwrap();
+    check!(engine, zero, [(U1Irrep::new(1).unwrap(), vec![0.0, -3.0])]);
+    let empty = GradedSpace::new(U1FusionRule, Vec::<(U1Irrep, usize)>::new()).unwrap();
+    check!(engine, empty, Vec::<(U1Irrep, Vec<f64>)>::new());
 }
 
 #[test]
 fn compact_diagonal_polar_scales_complex_subnormals_before_normalizing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
     macro_rules! check {
         ($engine:ident, $ty:ty, $tiny:expr, $tol:expr) => {{
             let tiny = $tiny;
@@ -836,10 +699,7 @@ fn compact_diagonal_polar_scales_complex_subnormals_before_normalizing() {
                 $engine,
                 &runtime,
                 &leg,
-                [SectorSpectrum {
-                    sector: U1Irrep::new(0).unwrap(),
-                    values: vec![<$ty>::new(tiny, tiny)],
-                }],
+                [(charge(0), vec![<$ty>::new(tiny, tiny)])],
             )
             .unwrap();
             for left in [true, false] {
@@ -868,19 +728,10 @@ fn compact_diagonal_polar_is_direct_when_overflowing() {
     // A finite overflowing value is MAK's diagonal polar `W = sign_safe(a)`, `P = abs(a)`.
     // No materialization and no dense SVD.
     let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
     let value = Complex64::new(f64::MAX, f64::MAX);
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![value],
-        }],
-    )
-    .unwrap();
+    let input: TensorMap<_, Complex64> =
+        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![value])]).unwrap();
     let first = |engine: &mut dyn Engine, tensor: &TensorMap<U1FusionRule, Complex64>| {
         tensor.diagview(engine).unwrap()[0].values[0]
     };

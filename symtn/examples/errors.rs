@@ -4,16 +4,15 @@
 //!
 //! Run with `cargo run -p symtn --example errors`.
 
-use std::sync::Arc;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::charge;
+use symtn::sector::U1FusionRule;
 use symtn::typed::{Alternative, CpuEngine, Error, GradedSpace, Runtime, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let rt = Runtime::new();
-    let q = |c| U1Irrep::new(c).unwrap();
-    let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(q(0), 2)])?;
-    let w = GradedSpace::try_new(Arc::new(U1FusionRule), [(q(0), 3)])?;
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    let w = GradedSpace::new(U1FusionRule, [(charge(0), 3)])?;
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v], [&v], 1)?;
     let b = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&w], [&w], 2)?;
 

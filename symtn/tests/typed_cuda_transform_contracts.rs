@@ -313,12 +313,12 @@ fn device_into_rejections_happen_before_any_device_work() {
     // Z3, exactly as the Host unit test builds it.
     let z2 = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
     let z3 = Arc::new(symtn::sector::ZNFusionRule::new(3).unwrap());
-    let z2_leg = GradedSpace::try_new(
+    let z2_leg = GradedSpace::new(
         Arc::clone(&z2),
         [(ZNIrrep::new(0, z2.category().modulus()).unwrap(), 2)],
     )
     .unwrap();
-    let z3_leg = GradedSpace::try_new(
+    let z3_leg = GradedSpace::new(
         Arc::clone(&z3),
         [(ZNIrrep::new(0, z3.category().modulus()).unwrap(), 2)],
     )
@@ -547,8 +547,8 @@ fn fermionic_fixture(
     engine: &mut dyn symtn::typed::Engine,
     runtime: &Runtime,
 ) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
-    let leg = GradedSpace::try_new(
-        Arc::new(symtn::sector::FermionParityFusionRule),
+    let leg = GradedSpace::new(
+        symtn::sector::FermionParityFusionRule,
         [
             (symtn::sector::FermionParityIrrep::EVEN, 2),
             (symtn::sector::FermionParityIrrep::ODD, 1),

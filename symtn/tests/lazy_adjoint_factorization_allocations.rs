@@ -194,7 +194,7 @@ fn multiplicity_free_lazy_adjoint_factorizations_add_no_payload_allocation() {
     let runtime = Runtime::new();
     let provider = Arc::new(su2_rule());
     let leg = |scale: usize| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&provider),
             [(0, 2), (1, 2), (2, 1)].map(|(twice, d)| (su2_irrep(twice), d * scale)),
         )
@@ -216,7 +216,7 @@ fn checked_lazy_adjoint_factorizations_add_no_payload_allocation() {
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = |scale: usize| {
-        GradedSpace::try_new(
+        GradedSpace::new(
             Arc::clone(&provider),
             [
                 (su_irrep(&[2i64, 2]), scale),

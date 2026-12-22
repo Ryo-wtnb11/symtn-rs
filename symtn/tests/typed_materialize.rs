@@ -11,7 +11,9 @@
 
 use crate::common::ErrorKind as _;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
+#[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
+use symtn::sector::charge;
 use symtn::typed::Dest;
 
 #[cfg(feature = "cgc-gen")]
@@ -21,7 +23,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::typed::__network::NetworkReuseClass;
-use symtn::typed::{GradedSpace, SectorSpectrum, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 trait Scalar: Copy + std::fmt::Debug + PartialEq {
     fn conjugate(self) -> Self;
@@ -51,20 +53,16 @@ use crate::fixtures;
 use fixtures::host_runtime;
 
 fn u1_leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 1),
-            (U1Irrep::new(1).unwrap(), 3),
-        ],
+    GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
     )
     .unwrap()
 }
 
 fn su2_leg() -> GradedSpace<Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
+    GradedSpace::new(
+        su2_rule(),
         [(su2_irrep(0), 2), (su2_irrep(1), 1), (su2_irrep(2), 2)],
     )
     .unwrap()
@@ -72,11 +70,8 @@ fn su2_leg() -> GradedSpace<Su2Rule> {
 
 macro_rules! fz2_u1_leg {
     () => {
-        GradedSpace::try_new(
-            Arc::new(
-                symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)
-                    .unwrap(),
-            ),
+        GradedSpace::new(
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             [
                 (
                     ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -530,18 +525,9 @@ fn materialize_densifies_a_compact_diagonal() {
             bond,
             Complex64,
             [
-                SectorSpectrum {
-                    sector: q(-1),
-                    values: vec![c(5.0, 1.0), c(6.0, -1.0)]
-                },
-                SectorSpectrum {
-                    sector: q(0),
-                    values: vec![c(1.0, 0.5)]
-                },
-                SectorSpectrum {
-                    sector: q(1),
-                    values: vec![c(2.0, 0.0), c(3.0, 2.0), c(4.0, -3.0)]
-                },
+                (q(-1), vec![c(5.0, 1.0), c(6.0, -1.0)]),
+                (q(0), vec![c(1.0, 0.5)]),
+                (q(1), vec![c(2.0, 0.0), c(3.0, 2.0), c(4.0, -3.0)]),
             ],
             [
                 (vec![c(1.0, 0.5)], 1),
@@ -557,18 +543,9 @@ fn materialize_densifies_a_compact_diagonal() {
         su2_leg(),
         f64,
         [
-            SectorSpectrum {
-                sector: su2_irrep(2),
-                values: vec![4.0, -5.0]
-            },
-            SectorSpectrum {
-                sector: su2_irrep(0),
-                values: vec![1.0, -2.0]
-            },
-            SectorSpectrum {
-                sector: su2_irrep(1),
-                values: vec![3.0]
-            },
+            (su2_irrep(2), vec![4.0, -5.0]),
+            (su2_irrep(0), vec![1.0, -2.0]),
+            (su2_irrep(1), vec![3.0]),
         ],
         [(vec![1.0, -2.0], 1), (vec![3.0], 2), (vec![4.0, -5.0], 3)],
         "SU2 f64 diagonal"
@@ -617,8 +594,8 @@ mod checked_generic {
                 LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
             // The adjoint irrep 8 (Dynkin [1, 1]) couples 8 ⊗ 8 → 8 with multiplicity 2.
-            let a = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
-            let b = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 3)]).unwrap();
+            let a = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
+            let b = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 3)]).unwrap();
             let b_dual = b.dual().unwrap();
             let tensor: TensorMap<_, $dtype> = TensorMap::from_subblock_fn(
                 $engine,

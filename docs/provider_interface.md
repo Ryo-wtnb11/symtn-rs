@@ -111,7 +111,18 @@ label (`U1Irrep::new(charge)`, `SectorId::from(label)`); a U(1) sum outside
 `0`, for `N`. `TrivialFusionRule` is the rule of tensors without
 symmetry: one sector, `TrivialIrrep`, id `0`, every symbol `1`, so a tensor
 is one dense block and its spaces are TensorKit's `ℂ^n`
-(`GradedSpace::try_new(rule, [(TrivialIrrep, n)])`). The other built-in rules
+(`GradedSpace::new(rule, [(TrivialIrrep, n)])`). Space and tensor entries
+that take a label (`GradedSpace::new`, `degeneracy`, `LegSelection::new`,
+`positions`, `TensorMap::block`, `TensorMap::diagonal`) accept any
+`IntoSector` value and convert it through the rule, as TensorKit's
+`GradedSpace{I}` runs `convert(I, c)`: `charge(q)` for U(1) (`q` in the
+`i32` range) and for Z_N (reduced by the rule's modulus), `(HalfInt, s)` for CU(1), a spin,
+Dynkin labels or `(dynkin, charges)` for a Lie group, a pair for a product,
+or the rule's own label. A value the fusion-symbols constructor rejects is
+the rule's label error, naming the value. A bare integer is not a label:
+in a `(label, degeneracy)` pair it would be indistinguishable from the
+degeneracy, so `[(0, 2)]` does not compile; write `[(charge(0), 2)]`. The
+other built-in rules
 keep their own types over the shared
 adapter. `CategoryRule` admits every pinned AnyonWiki `TableCategory`,
 including Fibonacci, Ising and fusion-only Rep(S₃), with labels

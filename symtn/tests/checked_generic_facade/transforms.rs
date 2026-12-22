@@ -14,7 +14,7 @@ fn su3_octet_vertex_moves_preserve_unequal_degeneracy_blocks() {
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let legs = [2, 3, 5]
-        .map(|n| GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), n)]).unwrap());
+        .map(|n| GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), n)]).unwrap());
     let source = TensorMap::<_, f64>::from_subblock_fn(
         engine,
         &runtime,
@@ -103,7 +103,7 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
-    use symtn::sector::{U1FusionRule, U1Irrep};
+    use symtn::sector::{charge, U1FusionRule};
 
     fn bits<R: TypedSectorAdmission>(
         engine: &mut dyn Engine,
@@ -141,7 +141,7 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let leg = GradedSpace::try_new(
+    let leg = GradedSpace::new(
         provider,
         [(su_irrep(&[2i64, 1]), 3), (su_irrep(&[0, 0]), 2)],
     )
@@ -154,14 +154,8 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
             &runtime,
             &leg,
             [
-                SectorSpectrum {
-                    sector: su_irrep(&[2i64, 1]),
-                    values: conj_if(conj, &big),
-                },
-                SectorSpectrum {
-                    sector: su_irrep(&[0, 0]),
-                    values: conj_if(conj, &small),
-                },
+                (su_irrep(&[2i64, 1]), conj_if(conj, &big)),
+                (su_irrep(&[0, 0]), conj_if(conj, &small)),
             ],
         )
         .unwrap()
@@ -225,14 +219,8 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
         &runtime,
         &leg,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[2i64, 1]),
-                values: norms(&big),
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[0, 0]),
-                values: norms(&small),
-            },
+            (su_irrep(&[2i64, 1]), norms(&big)),
+            (su_irrep(&[0, 0]), norms(&small)),
         ],
     )
     .unwrap();
@@ -259,7 +247,7 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let chiral = GradedSpace::try_new(
+    let chiral = GradedSpace::new(
         provider,
         [(su_irrep(&[1i64, 0]), 2), (su_irrep(&[0, 1]), 1)],
     )
@@ -274,14 +262,8 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
             &runtime,
             &chiral,
             [
-                SectorSpectrum {
-                    sector: su_irrep(&[0i64, 1]),
-                    values: conj_if(conj, &triplets),
-                },
-                SectorSpectrum {
-                    sector: su_irrep(&[1, 0]),
-                    values: conj_if(conj, &antitriplet),
-                },
+                (su_irrep(&[0i64, 1]), conj_if(conj, &triplets)),
+                (su_irrep(&[1, 0]), conj_if(conj, &antitriplet)),
             ],
         )
         .unwrap()
@@ -307,14 +289,8 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
         &runtime,
         &chiral,
         [
-            SectorSpectrum {
-                sector: su_irrep(&[0i64, 1]),
-                values: vec![0.5, 2.0],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[1, 0]),
-                values: vec![-1.0],
-            },
+            (su_irrep(&[0i64, 1]), vec![0.5, 2.0]),
+            (su_irrep(&[1, 0]), vec![-1.0]),
         ],
     )
     .unwrap();
@@ -330,25 +306,15 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
     );
 
     // The multiplicity-free path gives the same representation and zeros.
-    let u1 = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(U1Irrep::new(1).unwrap(), 3), (U1Irrep::new(0).unwrap(), 2)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(1), 3), (charge(0), 2)]).unwrap();
     let u1_diagonal = |engine: &mut dyn Engine, conj: bool| {
         TensorMap::<_, Complex64>::diagonal(
             engine,
             &runtime,
             &u1,
             [
-                SectorSpectrum {
-                    sector: U1Irrep::new(1).unwrap(),
-                    values: conj_if(conj, &big),
-                },
-                SectorSpectrum {
-                    sector: U1Irrep::new(0).unwrap(),
-                    values: conj_if(conj, &small),
-                },
+                (charge(1), conj_if(conj, &big)),
+                (charge(0), conj_if(conj, &small)),
             ],
         )
         .unwrap()
@@ -371,7 +337,7 @@ fn checked_only_cold_permute_surfaces_a_provider_algebra_failure() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg, &leg], [], |trees, _| {
             trees.codomain_vertices()[0].get() as f64
@@ -404,7 +370,7 @@ fn sun_checked_generic_unit_insert_remove_preserves_authority_and_payload() {
         } else {
             su_irrep(&[1, 0, 1])
         };
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(label, 1)]).unwrap();
+        let leg = GradedSpace::new(Arc::clone(&provider), [(label, 1)]).unwrap();
         let source: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 2.0).unwrap();
 
@@ -461,7 +427,7 @@ fn checked_unit_insert_correspondence_failure_does_not_publish_destination() {
     }
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(241));
-    let x = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let x = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&x], [&x, &x], |_, _| 3.0).unwrap();
 
@@ -505,8 +471,8 @@ fn checked_unit_remove_correspondence_failure_does_not_publish_destination() {
     }
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(242));
-    let x = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let vacuum = GradedSpace::try_new(Arc::clone(&provider), [(Label::Vacuum, 1)]).unwrap();
+    let x = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let vacuum = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1)]).unwrap();
     let base: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&x, &x], [&vacuum], |_, _| 5.0).unwrap();
     let source = base
@@ -544,7 +510,7 @@ fn checked_unit_final_provider_guard_remains_structure_typed() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(243));
-    let x = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let x = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&x], [&x], |_, _| 7.0).unwrap();
     let payload = source.dense_data().unwrap().as_ptr();
@@ -579,8 +545,8 @@ fn checked_only_contract_and_compose_keep_left_authority() {
     let runtime = Runtime::new();
     let left_provider = Arc::new(CheckedOnlyToy::new(124));
     let right_provider = Arc::new(CheckedOnlyToy::new(124));
-    let left_leg = GradedSpace::try_new(Arc::clone(&left_provider), [(Label::X, 1)]).unwrap();
-    let right_leg = GradedSpace::try_new(Arc::clone(&right_provider), [(Label::X, 1)]).unwrap();
+    let left_leg = GradedSpace::new(Arc::clone(&left_provider), [(Label::X, 1)]).unwrap();
+    let right_leg = GradedSpace::new(Arc::clone(&right_provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&left_leg], [&left_leg], |_, _| 1.0)
             .unwrap();
@@ -653,7 +619,7 @@ fn checked_only_contract_and_compose_keep_left_authority() {
     assert_eq!(right_provider.algebra_queries.load(Ordering::Relaxed), 0);
 
     let wrong_provider = Arc::new(CheckedOnlyToy::new(1));
-    let wrong_leg = GradedSpace::try_new(Arc::clone(&wrong_provider), [(Label::X, 1)]).unwrap();
+    let wrong_leg = GradedSpace::new(Arc::clone(&wrong_provider), [(Label::X, 1)]).unwrap();
     let wrong_identity: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&wrong_leg], [&wrong_leg], |_, _| 1.0)
             .unwrap();
@@ -708,7 +674,7 @@ fn checked_only_identity_transforms_make_no_provider_queries() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, indices| {
             indices.iter().sum::<usize>() as f64 + 1.0
@@ -758,7 +724,7 @@ fn checked_only_otimes_preserves_typed_late_f_failures() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg, &leg], |trees, _| {
             trees.codomain_vertices()[0].get() as f64
@@ -809,8 +775,8 @@ fn checked_only_otimes_rejects_runtime_identity_and_style_before_algebra() {
     let other_runtime = Runtime::new();
     let first = Arc::new(CheckedOnlyToy::new(0));
     let mismatched = Arc::new(CheckedOnlyToy::new(1));
-    let first_leg = GradedSpace::try_new(Arc::clone(&first), [(Label::X, 1)]).unwrap();
-    let mismatched_leg = GradedSpace::try_new(Arc::clone(&mismatched), [(Label::X, 1)]).unwrap();
+    let first_leg = GradedSpace::new(Arc::clone(&first), [(Label::X, 1)]).unwrap();
+    let mismatched_leg = GradedSpace::new(Arc::clone(&mismatched), [(Label::X, 1)]).unwrap();
     let lhs: TensorMap<_, f64> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -878,11 +844,11 @@ fn checked_only_otimes_matches_fixed_heterogeneous_nonunit_oracle() {
     let runtime = Runtime::new();
     let first = Arc::new(CheckedOnlyToy::new_product_probe(9));
     let second = Arc::new(CheckedOnlyToy::new_product_probe(9));
-    let x2 = GradedSpace::try_new(Arc::clone(&first), [(Label::X, 2)]).unwrap();
-    let x1 = GradedSpace::try_new(Arc::clone(&first), [(Label::X, 1)]).unwrap();
-    let y3 = GradedSpace::try_new(Arc::clone(&second), [(Label::One, 3)]).unwrap();
-    let y1 = GradedSpace::try_new(Arc::clone(&second), [(Label::One, 1)]).unwrap();
-    let rhs_x1 = GradedSpace::try_new(Arc::clone(&second), [(Label::X, 1)]).unwrap();
+    let x2 = GradedSpace::new(Arc::clone(&first), [(Label::X, 2)]).unwrap();
+    let x1 = GradedSpace::new(Arc::clone(&first), [(Label::X, 1)]).unwrap();
+    let y3 = GradedSpace::new(Arc::clone(&second), [(Label::One, 3)]).unwrap();
+    let y1 = GradedSpace::new(Arc::clone(&second), [(Label::One, 1)]).unwrap();
+    let rhs_x1 = GradedSpace::new(Arc::clone(&second), [(Label::X, 1)]).unwrap();
     let lhs: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&x2, &x1], [&x1, &x1], |trees, index| {
             100.0 * trees.codomain_vertices()[0].get() as f64
@@ -1047,10 +1013,10 @@ fn checked_generic_cat_admits_once_and_queries_only_left_before_commit() {
     let runtime = Runtime::new();
     let left_provider = Arc::new(CheckedOnlyToy::new(0));
     let right_provider = Arc::new(CheckedOnlyToy::new(0));
-    let left_common = GradedSpace::try_new(Arc::clone(&left_provider), [(Label::X, 1)]).unwrap();
-    let right_common = GradedSpace::try_new(Arc::clone(&right_provider), [(Label::X, 1)]).unwrap();
-    let left_changed = GradedSpace::try_new(Arc::clone(&left_provider), [(Label::X, 1)]).unwrap();
-    let right_changed = GradedSpace::try_new(Arc::clone(&right_provider), [(Label::X, 2)]).unwrap();
+    let left_common = GradedSpace::new(Arc::clone(&left_provider), [(Label::X, 1)]).unwrap();
+    let right_common = GradedSpace::new(Arc::clone(&right_provider), [(Label::X, 1)]).unwrap();
+    let left_changed = GradedSpace::new(Arc::clone(&left_provider), [(Label::X, 1)]).unwrap();
+    let right_changed = GradedSpace::new(Arc::clone(&right_provider), [(Label::X, 2)]).unwrap();
     let lhs: TensorMap<_, f64> = TensorMap::from_subblock_fn(
         engine,
         &runtime,
@@ -1155,9 +1121,9 @@ fn checked_generic_cat_rule_check_and_admission_failure_are_typed_nonpublishing(
     let provider = Arc::new(CheckedOnlyToy::new(123));
     let equal = Arc::new(CheckedOnlyToy::new(123));
     let wrong = Arc::new(CheckedOnlyToy::new(1));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let equal_leg = GradedSpace::try_new(Arc::clone(&equal), [(Label::X, 1)]).unwrap();
-    let wrong_leg = GradedSpace::try_new(Arc::clone(&wrong), [(Label::X, 1)]).unwrap();
+    let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
+    let equal_leg = GradedSpace::new(Arc::clone(&equal), [(Label::X, 1)]).unwrap();
+    let wrong_leg = GradedSpace::new(Arc::clone(&wrong), [(Label::X, 1)]).unwrap();
     let lhs: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, indices| {
             1.0 + indices.iter().sum::<usize>() as f64
@@ -1305,14 +1271,11 @@ fn assert_sun_cat_case<D>(
     let right_provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
-    let left_common =
-        GradedSpace::try_new(Arc::clone(&left_provider), [(label.clone(), 1)]).unwrap();
-    let right_common =
-        GradedSpace::try_new(Arc::clone(&right_provider), [(label.clone(), 1)]).unwrap();
-    let left_changed =
-        GradedSpace::try_new(Arc::clone(&left_provider), [(label.clone(), 1)]).unwrap();
+    let left_common = GradedSpace::new(Arc::clone(&left_provider), [(label.clone(), 1)]).unwrap();
+    let right_common = GradedSpace::new(Arc::clone(&right_provider), [(label.clone(), 1)]).unwrap();
+    let left_changed = GradedSpace::new(Arc::clone(&left_provider), [(label.clone(), 1)]).unwrap();
     let right_changed =
-        GradedSpace::try_new(Arc::clone(&right_provider), [(label.clone(), 2)]).unwrap();
+        GradedSpace::new(Arc::clone(&right_provider), [(label.clone(), 2)]).unwrap();
     let fill = |base, trees: &symtn::typed::BlockFusionTrees<LieIrrep>, indices: &[usize]| {
         value(
             base + sun_cat_marker(trees)
@@ -1429,7 +1392,7 @@ fn sun_adjoint_multiplicity_transforms_round_trip_labels_vertices_and_payload() 
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
         );
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 1)]).unwrap();
+        let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 1)]).unwrap();
         let tensor: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |trees, _| {
                 trees.codomain_vertices()[0].get() as f64
@@ -1614,7 +1577,7 @@ fn sun_checked_generic_transforms_reuse_the_runtime_completed_store() {
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
         );
-        let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
+        let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
         let source: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |trees, _| {
                 trees.codomain_vertices()[0].get() as f64
@@ -1659,9 +1622,9 @@ fn checked_multiplicity_lazy_fixture(
     provider: &Arc<CheckedOnlyToy>,
 ) -> TensorMap<CheckedOnlyToy, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let x = GradedSpace::try_new(Arc::clone(provider), [(Label::X, 2)]).unwrap();
+    let x = GradedSpace::new(Arc::clone(provider), [(Label::X, 2)]).unwrap();
     let mixed =
-        GradedSpace::try_new(Arc::clone(provider), [(Label::Vacuum, 1), (Label::X, 3)]).unwrap();
+        GradedSpace::new(Arc::clone(provider), [(Label::Vacuum, 1), (Label::X, 3)]).unwrap();
     let tensor =
         TensorMap::from_subblock_fn(engine, runtime, [&x, &x], [&x, &mixed], lazy_oracle_value)
             .unwrap();
@@ -1881,7 +1844,7 @@ fn checked_multiplicity_lazy_adjoint_matches_the_literal_kernel_for_real_and_com
         two_sided_ops
     );
 
-    let x = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
+    let x = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let one_sided =
         TensorMap::from_subblock_fn(engine, &runtime, [&x, &x, &x], [], lazy_oracle_value).unwrap();
     assert!((0..one_sided.subblock_count()).any(|index| {
@@ -1924,8 +1887,8 @@ fn sun_lazy_adjoint_matches_the_literal_kernel_under_all_transforms() {
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let adjoint = su_irrep(&[1, 1]);
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
-    let other = GradedSpace::try_new(
+    let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
+    let other = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 1), (adjoint, 1)],
     )

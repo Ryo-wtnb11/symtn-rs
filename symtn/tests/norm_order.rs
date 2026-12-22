@@ -8,11 +8,11 @@
 //! `tk_norm_p.rs` and `tk_norm_range.rs`.
 
 use crate::su2::{su2_irrep, Su2Rule};
-use std::sync::Arc;
+use symtn::sector::charge;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{Complex32, Complex64, Error, Runtime};
-use symtn::typed::{GradedSpace, SectorSpectrum, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::fixtures;
 
@@ -25,10 +25,7 @@ use crate::legs::{su2_norm_legs, u1_norm_legs};
 fn compact_su2(rt: &Runtime) -> TensorMap<Su2Rule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (bond, _) = su2_norm_legs();
-    let spectrum = |twice_spin, values: &[f64]| SectorSpectrum {
-        sector: su2_irrep(twice_spin),
-        values: values.to_vec(),
-    };
+    let spectrum = |twice_spin, values: &[f64]| (su2_irrep(twice_spin), values.to_vec());
     TensorMap::diagonal(
         engine,
         rt,
@@ -170,10 +167,8 @@ fn infinity_arm_is_positive_zero_without_entries() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rt = host_runtime();
     let (uv, uw) = u1_norm_legs();
-    let only_zero =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
-    let only_one =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(1).unwrap(), 3)]).unwrap();
+    let only_zero = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let only_one = GradedSpace::new(U1FusionRule, [(charge(1), 3)]).unwrap();
     let empty: TensorMap<U1FusionRule, f64> =
         TensorMap::zeros(engine, &rt, [&only_zero], [&only_one]).unwrap();
     let zeros: TensorMap<U1FusionRule, f64> = TensorMap::zeros(engine, &rt, [&uv], [&uw]).unwrap();
@@ -280,9 +275,11 @@ fn compact_host_reductions_match_the_device_frobenius_arm() {
         )
     };
     let spectrum = |shift: f64| {
-        [(0, 2), (1, 3), (2, 4)].map(|(twice, degeneracy)| SectorSpectrum {
-            sector: su2_irrep(twice),
-            values: (0..degeneracy).map(|k| value(twice, k, shift)).collect(),
+        [(0, 2), (1, 3), (2, 4)].map(|(twice, degeneracy)| {
+            (
+                su2_irrep(twice),
+                (0..degeneracy).map(|k| value(twice, k, shift)).collect(),
+            )
         })
     };
     let a = TensorMap::<_, Complex64>::diagonal(engine, &rt, &bond, spectrum(0.3)).unwrap();
@@ -359,15 +356,11 @@ fn device_inner_flat_in_sectors() {
         }};
     }
     let u1 = |sectors: i32| {
-        GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            (0..sectors).map(|q| (U1Irrep::new(q).unwrap(), 2)),
-        )
-        .unwrap()
+        GradedSpace::new(U1FusionRule, (0..sectors).map(|q| (charge(q.into()), 2))).unwrap()
     };
     let su2 = |sectors: usize| {
-        GradedSpace::try_new(
-            Arc::new(crate::su2::su2_rule()),
+        GradedSpace::new(
+            crate::su2::su2_rule(),
             (0..sectors).map(|twice| (su2_irrep(twice), 2)),
         )
         .unwrap()

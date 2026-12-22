@@ -7,7 +7,8 @@ use super::*;
 use crate::su2::{su2_irrep, su2_rule};
 use num_complex::Complex64;
 use std::sync::Arc;
-use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
+use symtn::sector::charge;
+use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule};
 use symtn::typed::{ContractSpec, GradedSpace, Runtime};
 
 use crate::numerics;
@@ -29,8 +30,8 @@ on_each_engine! {
         let i = Complex64::new(0.0, 1.0);
 
         for (sectors, seed) in [(0_usize, 1.0_f64), (1, 7.0)] {
-            let su2 = GradedSpace::try_new(
-                Arc::new(su2_rule()),
+            let su2 = GradedSpace::new(
+                su2_rule(),
                 [
                     (su2_irrep(0), 1 + sectors),
                     (su2_irrep(1), 2),
@@ -83,7 +84,7 @@ on_each_engine! {
         let engine = &mut symtn::typed::CpuEngine::serial();
         let runtime = Runtime::new();
         let provider = Arc::new(FermionParityFusionRule);
-        let odd = GradedSpace::try_new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
+        let odd = GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
         let odd_dual = odd.dual().unwrap();
         let lhs = TensorMap::from_subblock_fn(engine, &runtime, [&odd], [&odd_dual], |_, _| 2.0)
             .unwrap();
@@ -108,7 +109,7 @@ on_each_engine! {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
         let runtime = Runtime::new();
-        let u1 = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
+        let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
         let a = TensorMap::<_, Complex64>::from_subblock_fn(
             engine, &runtime, [&u1], [&u1],
             |_, indices| complex_entry(indices, 1.0) * Complex64::new(1.0, indices[1] as f64 + 1.0),
