@@ -5,12 +5,16 @@ use symtn_operations::host_vector;
 // The `re`/`im` gates are law checks (`re(t) + i·im(t)` rebuilds `t`).
 // TensorKit's real-input
 // branches (`real(t) = t`, `imag(t) = zerovector(t)` for a real scalartype)
-// are statically unrepresentable here: these methods exist on the `Complex64`
-// impl only, and `to_c64().real()` covers the round trip.
-impl<R> TensorMap<R, num_complex::Complex64> {
-    /// The element-wise real part, as an f64 tensor map on the same spaces
-    /// (TensorKit `Base.real`: blockwise element-wise, result scalartype
-    /// real).
+// are statically unrepresentable here: these methods exist on complex
+// tensors only, and `to_c64().real()` covers the round trip.
+impl<R, T> TensorMap<R, num_complex::Complex<T>>
+where
+    T: TensorScalar,
+    num_complex::Complex<T>: TensorScalar,
+{
+    /// The element-wise real part, as a real tensor map of the same
+    /// precision on the same spaces (TensorKit `Base.real`: blockwise
+    /// element-wise, result scalartype real).
     ///
     /// A compact spectrum maps spectrum-to-spectrum and stays compact. A cold
     /// lazy adjoint uses an operation-local payload for the `O(stored_len)`
@@ -19,12 +23,12 @@ impl<R> TensorMap<R, num_complex::Complex64> {
     /// # Errors
     ///
     /// The materialization of a lazy adjoint input can fail on the engine.
-    pub fn real(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<TensorMap<R, f64>, Error> {
+    pub fn real(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<TensorMap<R, T>, Error> {
         self.map_parts(&mut cx.engines(), |value| value.re)
     }
 
-    /// The element-wise imaginary part, as an f64 tensor map on the same
-    /// spaces (TensorKit `Base.imag`).
+    /// The element-wise imaginary part, as a real tensor map of the same
+    /// precision on the same spaces (TensorKit `Base.imag`).
     ///
     /// A compact spectrum maps spectrum-to-spectrum and stays compact. A cold
     /// lazy adjoint uses an operation-local payload for the `O(stored_len)`
@@ -33,7 +37,7 @@ impl<R> TensorMap<R, num_complex::Complex64> {
     /// # Errors
     ///
     /// As [`Self::real`].
-    pub fn imag(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<TensorMap<R, f64>, Error> {
+    pub fn imag(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<TensorMap<R, T>, Error> {
         self.map_parts(&mut cx.engines(), |value| value.im)
     }
 
@@ -41,8 +45,8 @@ impl<R> TensorMap<R, num_complex::Complex64> {
     fn map_parts(
         &self,
         engines: &mut Engines<'_>,
-        part: impl Fn(num_complex::Complex64) -> f64,
-    ) -> Result<TensorMap<R, f64>, Error> {
+        part: impl Fn(num_complex::Complex<T>) -> T,
+    ) -> Result<TensorMap<R, T>, Error> {
         admit_host_engine(engines)?;
         let source = self.materialized_body_uncached(engines)?;
         let body = match source.data.as_ref() {

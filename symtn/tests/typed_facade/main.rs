@@ -46,7 +46,7 @@ use symtn::sector::{
 
 use crate::tables::*;
 use symtn::typed::FusionAlgebraError;
-use symtn::typed::{Complex64, Runtime};
+use symtn::typed::{Complex32, Complex64, Runtime};
 use symtn::typed::{GradedSpace, LeftPolar, Lq, Qr, Svd, TensorMap};
 
 use crate::report;

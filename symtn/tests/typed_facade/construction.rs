@@ -882,6 +882,27 @@ fn typed_re_im_reconstruct_the_complex_tensor_byte_exactly() {
     );
 }
 
+/// `real`/`imag` of a `Complex32` tensor are `f32` tensors holding each
+/// element's parts, as for `Complex64`.
+#[test]
+fn complex32_parts() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let _serial = crate::counting_alloc::serial();
+    let runtime = runtime();
+    let complex: TensorMap<symtn::sector::ZNFusionRule, Complex32> =
+        z2_complex_tensor(&runtime).convert(engine).unwrap();
+    let elements = complex.dense_data().unwrap();
+
+    let real: TensorMap<symtn::sector::ZNFusionRule, f32> = complex.real(engine).unwrap();
+    let imag: TensorMap<symtn::sector::ZNFusionRule, f32> = complex.imag(engine).unwrap();
+    assert_same_legs(&real.codomain(), &complex.codomain());
+    assert_same_legs(&imag.domain(), &complex.domain());
+    let expected_re: Vec<f32> = elements.iter().map(|value| value.re).collect();
+    let expected_im: Vec<f32> = elements.iter().map(|value| value.im).collect();
+    assert_eq!(real.dense_data().unwrap(), expected_re);
+    assert_eq!(imag.dense_data().unwrap(), expected_im);
+}
+
 #[test]
 fn typed_re_im_keep_a_compact_spectrum_on_its_bond_space() {
     let engine = &mut symtn_dense::CpuEngine::serial();
