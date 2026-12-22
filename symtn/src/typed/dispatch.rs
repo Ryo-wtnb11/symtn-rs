@@ -243,17 +243,21 @@ where
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
 
-    /// The space [`Self::transform`] publishes for `operation` of a tensor
-    /// on `space`: the same staging, from the same plan cache, committed
-    /// without a replay, for a storage that records the transform and runs
-    /// it later (tracked).
+    /// [`Self::transform`] of an owned dense payload stored on `space`, for a
+    /// storage that records the transform and runs it later (tracked): the
+    /// same staging, from the same plan cache, then, given `payload`, the
+    /// Host replay on that borrowed payload, then the commit. The recording
+    /// passes no payload and keeps the published space; the executor passes
+    /// its input.
     #[cfg(feature = "autodiff")]
-    fn transformed_space(
+    #[allow(clippy::type_complexity)]
+    fn transform_payload(
         _: ExecToken,
         engines: &mut Engines<'_>,
         space: &BoundDynamicFusionMapSpace<R>,
+        payload: Option<&[D]>,
         operation: &TreeTransformOperation,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Self::FacadeError>;
 
     /// `destination = alpha · operation(source) + beta · destination` for a
     /// `source` of any representation (a lazy adjoint read through its
@@ -322,11 +326,13 @@ where
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     #[cfg(feature = "autodiff")]
-    fn transformed_space(
+    #[allow(clippy::type_complexity)]
+    fn transform_payload(
         engines: &mut Engines<'_>,
         space: &BoundDynamicFusionMapSpace<R>,
+        payload: Option<&[Self]>,
         operation: &TreeTransformOperation,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<Self>>), Error>;
 
     #[allow(clippy::too_many_arguments)]
     fn transform_into<S: TransformExec<R, Self>>(
@@ -617,17 +623,21 @@ where
         beta: D,
     ) -> Result<(), Self::FacadeError>;
 
-    /// The space [`Self::trace`] publishes for `axes` of an owned source on
-    /// `space`: the same staging and compile, committed without running a
-    /// kernel, for a storage that records the trace and runs it later
-    /// (tracked).
+    /// [`Self::trace`] of an owned dense payload stored on `space`, for a
+    /// storage that records the trace and runs it later (tracked): the same
+    /// staging and compile, then, given `payload`, the Host kernel on that
+    /// borrowed payload, then the commit. The recording passes no payload
+    /// and keeps the published space; the executor passes its input.
     #[cfg(feature = "autodiff")]
-    fn traced_space(
+    #[allow(clippy::type_complexity)]
+    fn trace_payload(
         _: ExecToken,
+        engines: &mut Engines<'_>,
         space: &BoundDynamicFusionMapSpace<R>,
+        payload: Option<&[D]>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Self::FacadeError>;
 }
 
 mod typed_admission_private {

@@ -144,14 +144,21 @@ where
     Ok(())
 }
 
-/// The owned multiplicity-free transform of either coefficient lane: one
-/// staging, the storage's replay into a fresh payload, and the commit.
+/// The one owned multiplicity-free transform of either coefficient lane:
+/// stage `operation` of a source stored on `source` (`src_len` stored
+/// elements), run `kernel` on the staged replay, then commit. `S` picks the
+/// engine that stages and replays.
 #[allow(private_bounds)]
-fn tree_transform_multiplicity_free_owned<R, D, S>(
+fn tree_transform_multiplicity_free<R, D, S, T>(
     engines: &mut Engines<'_>,
-    tensor: &TensorMap<R, D, S>,
-    operation: TreeTransformOperation,
-) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>
+    source: &BoundDynamicFusionMapSpace<R>,
+    src_len: usize,
+    operation: &TreeTransformOperation,
+    kernel: impl FnOnce(
+        &mut Engines<'_>,
+        TreeReplay<'_, D, <R as MultiplicityFreeFusionSymbols>::Scalar>,
+    ) -> Result<T, TransformExecError>,
+) -> Result<(BoundDynamicFusionMapSpace<R>, T), Error>
 where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     <R as MultiplicityFreeFusionSymbols>::Scalar:
@@ -162,63 +169,20 @@ where
         >,
     S: TransformExec<R, D>,
 {
-    // Why owned: a lazy adjoint input already took the mode's lazy-adjoint
-    // arm (`try_lazy_adjoint`), for every coefficient scalar.
-    let body = tensor
-        .owned_body()
-        .ok_or_else(|| internal_layout_error("multiplicity-free transform input is owned"))?;
-    let src_len = transform_source_len(body);
-    #[cfg(test)]
-    super::probe::hit(super::probe::Event::TreeTransformSeamCall);
     crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         let staged = D::lane(lease.context())?
             .tree_context_mut()
             .stage_tree_transform_multiplicity_free_in(
                 crate::typed::resolve_engine::<S>(engines),
-                symtn_tensors::FusionSource::Direct(&body.space),
+                symtn_tensors::FusionSource::Direct(source),
                 src_len,
-                &operation,
-            )?;
-        let data = S::replay_owned(
-            engines,
-            EXEC,
-            TreeReplay::staged::<MultiplicityFreeTreeLane, _, _>(lease, &staged),
-            tensor,
-            D::from_real(1.0),
-        )?;
-        Ok((staged.commit()?, data))
-    })
-}
-
-/// The multiplicity-free [`TypedTensorTransformDispatch::transformed_space`]
-/// of either coefficient lane: the owned transform's staging and commit,
-/// without its replay.
-#[cfg(feature = "autodiff")]
-#[allow(private_bounds)]
-fn tree_transformed_space_multiplicity_free<R, D>(
-    engines: &mut Engines<'_>,
-    space: &BoundDynamicFusionMapSpace<R>,
-    operation: &TreeTransformOperation,
-) -> Result<BoundDynamicFusionMapSpace<R>, Error>
-where
-    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
-    <R as MultiplicityFreeFusionSymbols>::Scalar:
-        CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
-    D: TensorScalar
-        + crate::runtime::MultiplicityFreeCoefficientLane<
-            <R as MultiplicityFreeFusionSymbols>::Scalar,
-        >,
-{
-    crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
-        let staged = D::lane(lease.context())?
-            .tree_context_mut()
-            .stage_tree_transform_multiplicity_free_in(
-                crate::typed::host_engine(engines),
-                symtn_tensors::FusionSource::Direct(space),
-                space.space().required_len(),
                 operation,
             )?;
-        Ok(staged.commit()?)
+        let value = kernel(
+            engines,
+            TreeReplay::staged::<MultiplicityFreeTreeLane, _, _>(lease, &staged),
+        )?;
+        Ok((staged.commit()?, value))
     })
 }
 
@@ -360,16 +324,46 @@ where
         tensor: &TensorMap<R, Self, S>,
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
-        tree_transform_multiplicity_free_owned(engines, tensor, operation)
+        // Why owned: a lazy adjoint input already took the mode's
+        // lazy-adjoint arm (`try_lazy_adjoint`), for every coefficient scalar.
+        let body = tensor
+            .owned_body()
+            .ok_or_else(|| internal_layout_error("multiplicity-free transform input is owned"))?;
+        tree_transform_multiplicity_free::<R, Self, S, _>(
+            engines,
+            &body.space,
+            transform_source_len(body),
+            &operation,
+            |engines, replay| {
+                #[cfg(test)]
+                super::probe::hit(super::probe::Event::TreeTransformSeamCall);
+                S::replay_owned(engines, EXEC, replay, tensor, Self::from_real(1.0))
+            },
+        )
     }
 
     #[cfg(feature = "autodiff")]
-    fn transformed_space(
+    fn transform_payload(
         engines: &mut Engines<'_>,
         space: &BoundDynamicFusionMapSpace<R>,
+        payload: Option<&[Self]>,
         operation: &TreeTransformOperation,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
-        tree_transformed_space_multiplicity_free::<R, Self>(engines, space, operation)
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<Self>>), Error> {
+        tree_transform_multiplicity_free::<R, Self, Vec<Self>, _>(
+            engines,
+            space,
+            space.space().required_len(),
+            operation,
+            |engines, replay| {
+                payload
+                    .map(|data| {
+                        #[cfg(test)]
+                        super::probe::hit(super::probe::Event::TreeTransformSeamCall);
+                        host_replay_owned(engines, replay, data, Self::from_real(1.0))
+                    })
+                    .transpose()
+            },
+        )
     }
 
     fn transform_into<S: TransformExec<R, Self>>(

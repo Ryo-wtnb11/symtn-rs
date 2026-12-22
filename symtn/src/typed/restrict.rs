@@ -98,13 +98,12 @@ where
             return Ok(self.with_spectrum_on(destination, kept));
         }
         let (source, source_data) = self.fusion_operand_and_data();
-        let data = symtn_tensors::oriented_fusion_restrict_owned(
-            destination.space().structure(),
+        let data = restrict_payload(
+            &destination,
             source,
             &source_data,
             &restriction_runs(self.rank(), legs),
-        )
-        .map_err(Error::from)?;
+        )?;
         Ok(Self {
             runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(destination, data)),
@@ -123,31 +122,68 @@ where
     {
         self.require_selected_leg(axis, selection.subspace(), "embed_leg")?;
         let destination = self.root_with_replaced_leg(axis, selection.parent().leg())?;
-        let len = destination.space().required_len();
-        let mut data = symtn_tensors::zeroed_payload::<D>(len);
-        let mut runs: Vec<symtn_tensors::SectorRunTable<'_>> = vec![None; self.rank()];
-        runs[axis] = Some(selection.entries.as_slice());
         let (source, source_data) = self.fusion_operand_and_data();
-        // Why a serial token: one strided copy per piece into a zero
-        // payload, run on the calling thread as the restriction's copies are.
-        // Stored rather than added, so every value moves bit for bit.
-        symtn_operations::host_pool::admit(crate::typed::host_engine(engines))?;
-        symtn_tensors::fusion_scatter_into(
-            symtn_operations::host_pool::Exec::serial(),
-            destination.space().structure(),
-            &mut data,
-            self.logical_space().space().structure(),
+        let data = embed_payload(
+            engines,
+            &destination,
+            self.logical_space(),
             source,
             &source_data,
-            &runs,
-            false,
-        )
-        .map_err(Error::from)?;
+            &restriction_runs(self.rank(), &[(axis, selection)]),
+        )?;
         Ok(Self {
             runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(destination, data)),
         })
     }
+}
+
+/// The Host `restrict_leg` kernel: the positions `runs` selects per axis of
+/// `data`, read through `source`, into a fresh payload on `destination`.
+///
+/// Why no engine admission here: the network slicing caller has no engine
+/// set; the eager and tracked callers admit the Host engine themselves.
+pub(super) fn restrict_payload<R, D: TensorScalar>(
+    destination: &BoundDynamicFusionMapSpace<R>,
+    source: symtn_tensors::FusionOperand<'_>,
+    data: &[D],
+    runs: &[symtn_tensors::SectorRunTable<'_>],
+) -> Result<Vec<D>, Error> {
+    Ok(symtn_tensors::oriented_fusion_restrict_owned(
+        destination.space().structure(),
+        source,
+        data,
+        runs,
+    )?)
+}
+
+/// The Host `embed_leg` kernel: `data`, read through `source` on `logical`,
+/// stored into a zero payload on `destination` at the positions `runs`
+/// selects per axis, every selected leg in one scatter.
+pub(super) fn embed_payload<R, D: TensorScalar>(
+    engines: &mut Engines<'_>,
+    destination: &BoundDynamicFusionMapSpace<R>,
+    logical: &BoundDynamicFusionMapSpace<R>,
+    source: symtn_tensors::FusionOperand<'_>,
+    data: &[D],
+    runs: &[symtn_tensors::SectorRunTable<'_>],
+) -> Result<Vec<D>, Error> {
+    let mut output = symtn_tensors::zeroed_payload::<D>(destination.space().required_len());
+    // Why a serial token: one strided copy per piece into a zero
+    // payload, run on the calling thread as the restriction's copies are.
+    // Stored rather than added, so every value moves bit for bit.
+    symtn_operations::host_pool::admit(crate::typed::host_engine(engines))?;
+    symtn_tensors::fusion_scatter_into(
+        symtn_operations::host_pool::Exec::serial(),
+        destination.space().structure(),
+        &mut output,
+        logical.space().structure(),
+        source,
+        data,
+        runs,
+        false,
+    )?;
+    Ok(output)
 }
 
 impl<R, D, S> TensorMap<R, D, S>

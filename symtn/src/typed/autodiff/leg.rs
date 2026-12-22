@@ -1,6 +1,6 @@
 //! Tracked `restrict_leg` and `embed_leg`: one extension op whose executor
-//! runs the untracked restriction or embedding, each pulled back through the
-//! other.
+//! runs the untracked restriction or embedding kernel on its input between
+//! the spaces the recording derived, each pulled back through the other.
 
 use super::*;
 
@@ -139,26 +139,21 @@ where
         }
     }
 
-    fn apply(
-        &self,
-        engines: &mut Engines<'_>,
-        mut t: TensorMap<R, D>,
-    ) -> Result<TensorMap<R, D>, FacadeError<R>> {
-        if self.embed {
-            // Embeddings of distinct legs commute, as the restrictions they
-            // invert do, so one leg at a time is the whole embedding.
-            for (axis, selection) in &self.legs {
-                t = t.embed_leg(&mut *engines, *axis, selection)?;
-            }
-            Ok(t)
+    fn apply(&self, engines: &mut Engines<'_>, input: &[D]) -> Result<Vec<D>, FacadeError<R>> {
+        let legs: Vec<_> = self
+            .legs
+            .iter()
+            .map(|(axis, selection)| (*axis, selection))
+            .collect();
+        let runs = restriction_runs(self.parent.space().rank(), &legs);
+        let source = self.input_space();
+        let operand = symtn_tensors::FusionOperand::direct(source.space());
+        Ok(if self.embed {
+            embed_payload(engines, &self.parent, source, operand, input, &runs)?
         } else {
-            let legs: Vec<_> = self
-                .legs
-                .iter()
-                .map(|(axis, selection)| (*axis, selection))
-                .collect();
-            t.restrict_leg(engines, &legs)
-        }
+            admit_host_engine(engines)?;
+            restrict_payload(&self.restricted, operand, input, &runs)?
+        })
     }
 
     fn key(&self, hasher: &mut dyn Hasher) {
