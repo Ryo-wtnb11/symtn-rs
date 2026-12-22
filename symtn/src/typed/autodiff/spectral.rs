@@ -607,7 +607,8 @@ pub(super) struct SpectralScaleOp {
     operation: &'static str,
     tol: FactorizationAdTol,
     /// The bond positions whose gauge the SVD tangent's check judges
-    /// ([`Self::judging`]), every position when absent.
+    /// ([`Self::judging`]), every position when absent; the unchecked ops
+    /// derived from this one drop it.
     judged: Option<BondPositions>,
 }
 
@@ -829,6 +830,7 @@ impl SpectralScaleOp {
                 operands: vec![(0, 1.0)],
             }]),
             inputs: 1,
+            judged: None,
             ..self.clone()
         }
     }
@@ -871,6 +873,7 @@ impl SpectralScaleOp {
         (!terms.is_empty()).then(|| Self {
             terms: terms.into(),
             inputs: present.len(),
+            judged: None,
             ..self.clone()
         })
     }
@@ -897,6 +900,7 @@ impl SpectralScaleOp {
         (!terms.is_empty()).then(|| Self {
             terms: terms.into(),
             inputs: 1,
+            judged: None,
             ..self.clone()
         })
     }
@@ -1139,7 +1143,9 @@ fn columns<D: TensorScalar>(
         .find(|term| (term.spec.kernel, term.spec.check) == (Kernel::BelowRank, Check::Tangent))
         .map(|term| line_of(Part::Hermitian, term.operands[0].0));
     let zero = D::from_real(0.0);
-    // Whether each bond position of the sector is judged.
+    // Whether each bond position of the sector is judged, read only by a
+    // masked SVD tangent check.
+    let masked = hermitian.is_some() && op.judged.is_some();
     let mut judged = Vec::new();
     // `X`'s space is `D`'s when no block is an input.
     let mut out = vec![zero; xs.first().copied().or(d).map_or(0, <[D]>::len)];
@@ -1153,15 +1159,20 @@ fn columns<D: TensorScalar>(
         } = block;
         let tol = op.tol;
         let past = |i: usize| past_rank(values[i], tol);
-        judged.clear();
-        judged.resize(block.k, op.judged.is_none());
-        if let Some(positions) = &op.judged {
-            if let Ok(at) = positions.binary_search_by_key(&block.coupled, |(id, _)| *id) {
-                for position in positions[at].1.iter().cloned().flatten() {
-                    judged[position] = true;
+        let mask = match &op.judged {
+            Some(positions) if masked => {
+                judged.clear();
+                judged.resize(block.k, false);
+                if let Ok(at) = positions.binary_search_by_key(&block.coupled, |(id, _)| *id) {
+                    for position in positions[at].1.iter().cloned().flatten() {
+                        judged[position] = true;
+                    }
                 }
+                Some(&judged[..])
             }
-        }
+            _ => None,
+        };
+        let judged = |l: usize| mask.is_none_or(|mask| mask[l]);
         factors.clear();
         for term in &terms {
             factors.extend((0..rows).map(|i| term.spec.line(values, Along::Rows, i, tol)));
@@ -1229,13 +1240,13 @@ fn columns<D: TensorScalar>(
                     (Kernel::BelowRank, Check::Tangent, Some(h)) => {
                         let h = line(h);
                         for (i, (z, h)) in z.iter().zip(h).enumerate() {
-                            let gauge = |l: usize| judged[l] && past(l);
+                            let gauge = |l: usize| judged(l) && past(l);
                             if past(i) || past(j) {
                                 if gauge(i) || gauge(j) {
                                     finding.gauge_residual =
                                         finding.gauge_residual.max(z.abs_value());
                                 }
-                            } else if judged[i] || judged[j] {
+                            } else if judged(i) || judged(j) {
                                 finding.pair(values, (i, j), || h.abs_value(), tol);
                             }
                         }

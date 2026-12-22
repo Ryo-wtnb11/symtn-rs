@@ -1332,8 +1332,9 @@ where
 /// `Σ = [3, 1, 1]` in the sector of bond 3 and `[3, 0]` in the others, cut
 /// at `2`, the degenerate pair and the zero past the rank lie wholly in
 /// `W̄`, and `jvp` records no caution; `jvp` of `jvp` reads the compact
-/// factors and cautions on every sector, as `svd_compact` does. With `Σ =
-/// [3, 2, 2]` there, cut to one of the `2`s, the pair straddles `W` and
+/// factors and cautions on every sector, as `svd_compact` does. Cut to
+/// rank 6, `W` keeps a zero past the rank, a gauge of its own vector,
+/// cautioned too. With `Σ = [3, 2, 2]` there, cut to one of the `2`s, the pair straddles `W` and
 /// `W̄` and `jvp` cautions on that sector alone, the zeros still in `W̄`.
 #[test]
 fn trunc_forward_judges_kept_gauge() {
@@ -1364,6 +1365,11 @@ fn trunc_forward_judges_kept_gauge() {
         let cut = Truncation::absolute_cutoff(2.0).unwrap();
         assert_eq!(trunc_cautions(engine, &discarded, &cut, false), []);
         assert_eq!(trunc_cautions(engine, &discarded, &cut, true), every);
+        // Every nonzero value and one of the two zeros: the kept zero is a
+        // gauge of `W`, cautioned with the degenerate pair now wholly kept.
+        let with_a_zero = trunc_cautions(engine, &discarded, &Truncation::rank(6), false);
+        assert_eq!(with_a_zero.len(), 2, "{with_a_zero:?}");
+        assert!(with_a_zero.contains(&bond_3[0]), "{with_a_zero:?}");
         // One `3` per sector, then one of the two `2`s.
         let straddling = fixture(engine, 2.0);
         let one_of_two = Truncation::rank(every.len() + 1);
