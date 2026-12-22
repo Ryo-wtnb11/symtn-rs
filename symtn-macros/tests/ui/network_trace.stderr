@@ -1,0 +1,5 @@
+error: label `j` is repeated within one operand (an intra-operand trace), which network! does not take; hint: trace it first with `TensorMap::trace_pairs`
+ --> tests/ui/network_trace.rs:4:37
+  |
+4 |     let _ = network!([i] := a[i, j, j]);
+  |                                     ^

@@ -1,0 +1,5 @@
+error: network! takes no engine and runs nothing; hint: write `network!([i; k] := …)` and pass the engine to `Network::contract`
+ --> tests/ui/network_engine.rs:4:22
+  |
+4 |     let _ = network!(&mut engine, [i; k] := a[i; j] * b[j; k]);
+  |                      ^

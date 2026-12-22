@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 
-//! The `contract!` index-notation macro. Use it through its re-export
-//! `symtn_network::contract!`, which documents the notation; the expansion
-//! names `::symtn_network` by absolute path.
+//! The `contract!` and `network!` index-notation macros. Use them through
+//! their re-exports `symtn_network::contract!` and `symtn_network::network!`,
+//! which document the notation; the expansions name `::symtn_network` by
+//! absolute path. Both share one parser and one lowering of the notation to
+//! its `Network`; `contract!` adds only the engine and the contraction call.
 
 use std::collections::HashMap;
 
@@ -24,6 +26,39 @@ pub fn contract(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
         .into()
 }
 
+/// Builds the `Network` of an index-notation expression and borrows its
+/// operands; see `symtn_network::network!`.
+#[proc_macro]
+pub fn network(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    expand_network(input.into())
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Which macro is parsing, for its error messages.
+#[derive(Clone, Copy)]
+enum Macro {
+    Contract,
+    Network,
+}
+
+impl Macro {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Contract => "contract!",
+            Self::Network => "network!",
+        }
+    }
+
+    /// How to bind the result instead of naming the left-hand side.
+    fn binding_hint(self, name: &TokenStream) -> String {
+        match self {
+            Self::Contract => format!("`let {name} = contract!(&mut engine, [i; k] := …)?`"),
+            Self::Network => "`let (network, operands) = network!([i; k] := …)`".to_owned(),
+        }
+    }
+}
+
 /// A written label list: every label, and the `;` position if one was written.
 struct Labels {
     labels: Vec<Ident>,
@@ -36,11 +71,17 @@ struct Operand {
     labels: Labels,
 }
 
+/// The index-notation expression both macros take: an optional left-hand
+/// side and the product of operands.
+struct Notation {
+    output: Option<Labels>,
+    operands: Vec<Operand>,
+}
+
 struct Contraction {
     /// The caller's engine or execution-context expression, evaluated once.
     engine: Expr,
-    output: Option<Labels>,
-    operands: Vec<Operand>,
+    notation: Notation,
 }
 
 impl Parse for Labels {
@@ -70,18 +111,21 @@ impl Parse for Labels {
     }
 }
 
-fn scalar_factor(span: Span) -> Error {
+fn scalar_factor(span: Span, which: Macro) -> Error {
     Error::new(
         span,
-        "contract! does not take scalar factors; \
-         hint: scale the result with `TensorMap::scale`",
+        format!(
+            "{} does not take scalar factors; \
+             hint: scale the result with `TensorMap::scale`",
+            which.name()
+        ),
     )
 }
 
-impl Parse for Operand {
-    fn parse(input: ParseStream) -> Result<Self> {
+impl Operand {
+    fn parse(input: ParseStream, which: Macro) -> Result<Self> {
         if input.peek(Lit) || input.peek(Token![-]) {
-            return Err(scalar_factor(input.span()));
+            return Err(scalar_factor(input.span(), which));
         }
         let start = input.span();
         let (tensor, conj) = if input.peek(Ident) && input.peek2(token::Paren) && {
@@ -138,7 +182,7 @@ impl Parse for Operand {
             return Err(input.error("expected an operand such as `a[i; j]`"));
         };
         if !input.peek(token::Bracket) {
-            return Err(scalar_factor(start));
+            return Err(scalar_factor(start, which));
         }
         let content;
         bracketed!(content in input);
@@ -173,6 +217,24 @@ impl Parse for Contraction {
             return Err(input.error(missing_engine));
         }
         input.parse::<Token![,]>()?;
+        Ok(Self {
+            engine,
+            notation: Notation::parse(input, Macro::Contract)?,
+        })
+    }
+}
+
+impl Notation {
+    fn parse(input: ParseStream, which: Macro) -> Result<Self> {
+        if matches!(which, Macro::Network) {
+            let fork = input.fork();
+            if fork.parse::<Expr>().is_ok() && fork.peek(Token![,]) {
+                return Err(input.error(
+                    "network! takes no engine and runs nothing; hint: write \
+                     `network!([i; k] := …)` and pass the engine to `Network::contract`",
+                ));
+            }
+        }
         let output = if input.peek(token::Bracket) {
             let content;
             bracketed!(content in input);
@@ -198,34 +260,33 @@ impl Parse for Contraction {
         } else {
             None
         };
-        let mut operands = vec![input.parse::<Operand>()?];
+        let mut operands = vec![Operand::parse(input, which)?];
         if output.is_none()
             && (input.peek(Token![:]) || input.peek(Token![=]) || input.peek(Token![+=]))
         {
-            let name = &operands[0].tensor;
             return Err(input.error(format!(
-                "the output of contract! has no name; hint: write \
-                 `let {name} = contract!(&mut engine, [i; k] := …)?`"
+                "the output of {} has no name; hint: write {}",
+                which.name(),
+                which.binding_hint(&operands[0].tensor)
             )));
         }
         while !input.is_empty() {
             if input.peek(Token![*]) {
                 input.parse::<Token![*]>()?;
-                operands.push(input.parse()?);
+                operands.push(Operand::parse(input, which)?);
             } else if input.peek(Token![+]) || input.peek(Token![-]) {
-                return Err(input.error(
-                    "contract! contracts one product, not a sum; \
+                return Err(input.error(format!(
+                    "{} contracts one product, not a sum; \
                      hint: contract each term and add them with `TensorMap::axpby`",
-                ));
+                    which.name()
+                )));
             } else {
                 return Err(input.error("expected `*` between operands"));
             }
         }
-        Ok(Self {
-            engine,
-            output,
-            operands,
-        })
+        let notation = Self { output, operands };
+        validate(&notation, which)?;
+        Ok(notation)
     }
 }
 
@@ -237,7 +298,8 @@ enum Site {
 
 /// Rejects every label structure `Network::new` rejects, so that the
 /// expansion's runtime construction cannot fail.
-fn validate(contraction: &Contraction) -> Result<()> {
+fn validate(contraction: &Notation, which: Macro) -> Result<()> {
+    let name = which.name();
     // Each label's occurrences, in order of first appearance.
     let mut order: Vec<String> = Vec::new();
     let mut sites = HashMap::<String, Vec<(Site, &Ident)>>::new();
@@ -262,7 +324,7 @@ fn validate(contraction: &Contraction) -> Result<()> {
                     label,
                     format!(
                         "label `{label}` is repeated within one operand (an intra-operand \
-                         trace), which contract! does not take; hint: trace it first with \
+                         trace), which {name} does not take; hint: trace it first with \
                          `TensorMap::trace_pairs`"
                     ),
                 ));
@@ -303,7 +365,7 @@ fn validate(contraction: &Contraction) -> Result<()> {
                 return Err(Error::new_spanned(
                     first,
                     format!(
-                        "label `{first}` is open, but contract! without a left-hand side \
+                        "label `{first}` is open, but {name} without a left-hand side \
                          contracts every label to a scalar; hint: pair the label, or \
                          write the open labels as `[..] :=`"
                     ),
@@ -329,22 +391,20 @@ fn label_strings(labels: &Labels) -> TokenStream {
     quote!(::std::vec::Vec::<&'static str>::from([#(#names),*]))
 }
 
-fn expand(input: TokenStream) -> Result<TokenStream> {
-    let contraction: Contraction = syn::parse2(input)?;
-    validate(&contraction)?;
-    let inputs = contraction
+/// The call site's `Network`, built once into a `static`:
+/// `&'static Network`.
+fn lower_network(notation: &Notation) -> TokenStream {
+    let inputs = notation
         .operands
         .iter()
         .map(|operand| label_strings(&operand.labels));
-    let conj = contraction.operands.iter().map(|operand| operand.conj);
+    let conj = notation.operands.iter().map(|operand| operand.conj);
     // An operand written without `;` has every leg in the codomain.
-    let splits = contraction.operands.iter().map(|operand| {
+    let splits = notation.operands.iter().map(|operand| {
         let labels = &operand.labels;
         labels.split.unwrap_or(labels.labels.len())
     });
-    let tensors = contraction.operands.iter().map(|operand| &operand.tensor);
-    let engine = &contraction.engine;
-    let (output, output_split) = match &contraction.output {
+    let (output, output_split) = match &notation.output {
         Some(labels) => (label_strings(labels), labels.split),
         None => (quote!(::std::vec::Vec::<&'static str>::new()), None),
     };
@@ -352,8 +412,56 @@ fn expand(input: TokenStream) -> Result<TokenStream> {
         Some(split) => quote!(::core::option::Option::Some(#split)),
         None => quote!(::core::option::Option::None),
     };
+    quote! {
+        {
+            static __SYMTN_CONTRACT_NETWORK: ::std::sync::OnceLock<::symtn_network::Network> =
+                ::std::sync::OnceLock::new();
+            __SYMTN_CONTRACT_NETWORK.get_or_init(|| {
+                ::symtn_network::Network::new(
+                    [#(#inputs),*],
+                    [#(#conj),*],
+                    [#(#splits),*],
+                    #output,
+                    #output_split,
+                )
+                // The notation rejected at compile time every label
+                // structure Network::new rejects (traces, hyperedges,
+                // unpaired or unknown labels), and the splits and output
+                // rank are derived from the written lists.
+                .expect("the macro validated its label structure at compile time")
+            })
+        }
+    }
+}
+
+/// The operands in written order, as `[&T; N]`; needs `NetworkOperand` in
+/// scope.
+fn lower_operands(notation: &Notation) -> TokenStream {
+    let tensors = notation.operands.iter().map(|operand| &operand.tensor);
+    quote!([#((#tensors).__contract_operand()),*])
+}
+
+fn expand_network(input: TokenStream) -> Result<TokenStream> {
+    let notation = syn::parse::Parser::parse2(
+        |input: ParseStream| Notation::parse(input, Macro::Network),
+        input,
+    )?;
+    let network = lower_network(&notation);
+    let operands = lower_operands(&notation);
+    Ok(quote! {
+        {
+            use ::symtn_network::NetworkOperand as _;
+            (#network, #operands)
+        }
+    })
+}
+
+fn expand(input: TokenStream) -> Result<TokenStream> {
+    let Contraction { engine, notation } = syn::parse2(input)?;
+    let network = lower_network(&notation);
+    let operands = lower_operands(&notation);
     // No left-hand side: the rank-0 result's single element.
-    let scalar = contraction
+    let scalar = notation
         .output
         .is_none()
         .then(|| quote!(.and_then(|scalar| scalar.scalar(__symtn_engine).map_err(::core::convert::Into::into))));
@@ -364,24 +472,7 @@ fn expand(input: TokenStream) -> Result<TokenStream> {
             // stays usable after the call, and the scalar readback runs on the
             // same context (and its options) as the contraction.
             let __symtn_engine = &mut *(#engine);
-            static __SYMTN_CONTRACT_NETWORK: ::std::sync::OnceLock<::symtn_network::Network> =
-                ::std::sync::OnceLock::new();
-            __SYMTN_CONTRACT_NETWORK
-                .get_or_init(|| {
-                    ::symtn_network::Network::new(
-                        [#(#inputs),*],
-                        [#(#conj),*],
-                        [#(#splits),*],
-                        #output,
-                        #output_split,
-                    )
-                    // contract! rejected at compile time every label
-                    // structure Network::new rejects (traces, hyperedges,
-                    // unpaired or unknown labels), and the splits and
-                    // output rank are derived from the written lists.
-                    .expect("contract! validated its label structure at compile time")
-                })
-                .contract(__symtn_engine, &[#((#tensors).__contract_operand()),*])
+            (#network).contract(__symtn_engine, &#operands)
                 #scalar
         }
     })

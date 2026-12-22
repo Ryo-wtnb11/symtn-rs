@@ -1,5 +1,6 @@
 pub mod symtn_network
 pub use symtn_network::contract
+pub use symtn_network::network
 pub mod symtn_network::omeco
 pub use symtn_network::omeco::DecompositionType
 pub use symtn_network::omeco::Initializer

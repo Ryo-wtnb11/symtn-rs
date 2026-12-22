@@ -99,7 +99,7 @@
 //! - [autodiff](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/autodiff.rs) (feature `autodiff`): `grad`, `jvp`, a Hessian-vector product, and a gradient through `svd_trunc` and `diagonal_pow`.
 //! - [krylov](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/krylov.rs) (feature `krylov`): `eigsolve` and `linsolve` with a closure map.
 //! - [cuda](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/cuda.rs) (feature `cuda`, needs a device): `place`, device `compose` and `svd_trunc`, compared with Host.
-//! - [symtn-network contract](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn-network/examples/contract.rs): an MPS environment update with `contract!`, `Network` and `Network::plan`.
+//! - [symtn-network contract](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn-network/examples/contract.rs): an MPS environment update with `contract!`, `network!` and `Network::plan`.
 
 pub mod cache;
 #[cfg(test)]

@@ -1,13 +1,13 @@
 //! Network contraction: one MPS environment update, `E' = A^dagger (E (x) O) A`,
-//! written with `contract!` (including a `conj` operand), as an explicit
-//! `Network`, and as a `Network::plan` with a chosen optimizer.
+//! written with `contract!` (including a `conj` operand), as a `Network` from
+//! `network!`, and as a `Network::plan` with a chosen optimizer.
 //!
 //! Run with `cargo run -p symtn-network --example contract`.
 
 use std::sync::Arc;
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
-use symtn_network::{contract, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
+use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace};
 
 type T = TensorMap<U1FusionRule, f64>;
 
@@ -34,21 +34,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scale = pairwise.norm(engine, 2.0)?;
     assert!(distance(&next, &pairwise, engine)? < 1e-12 * scale);
 
-    // An explicit Network: labels, conj flags, each operand's codomain rank,
-    // and the output labels with the output's codomain rank.
-    let network = Network::new(
-        [
-            vec!["x", "p", "b"],
-            vec!["x", "y"],
-            vec!["p", "s"],
-            vec!["y", "s", "c"],
-        ],
-        [true, false, false, false],
-        [2, 1, 1, 2],
-        ["b", "c"],
-        Some(1),
-    )?;
-    let operands = [&a, &e, &o, &a];
+    // The same notation as a reusable Network and its operands, in written order.
+    let (network, operands) = network!([b; c] := conj(a)[x, p; b] * e[x; y] * o[p; s] * a[y, s; c]);
     let same = network.contract(engine, &operands)?;
     assert!(distance(&same, &next, engine)? < 1e-12 * scale);
 
@@ -58,11 +45,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let executed = planned.execute(engine, &operands, &mut workspace)?;
     assert!(distance(&executed, &next, engine)? < 1e-12 * scale);
 
-    let steps = planned.plan().steps().len();
-    println!(
-        "plan: {steps} pairwise steps, cost {}",
-        planned.plan().total_cost()
-    );
+    let (steps, cost) = (planned.plan().steps().len(), planned.plan().total_cost());
+    println!("plan: {steps} pairwise steps, cost {cost}");
     println!("contract: assertions passed");
     Ok(())
 }

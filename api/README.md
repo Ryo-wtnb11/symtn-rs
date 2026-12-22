@@ -37,7 +37,8 @@ Not snapshotted:
 
 - `publish = false` packages (`tests/production-contract`).
 - `symtn-macros`: a proc-macro crate, for which rustdoc emits no JSON. Its
-  `contract!` macro is re-exported by `symtn-network` and appears there.
+  `contract!` and `network!` macros are re-exported by `symtn-network` and
+  appear there.
 - `symtn/ledger-roots`: it only switches on a dependency's ledger and adds no
   symtn item.
 

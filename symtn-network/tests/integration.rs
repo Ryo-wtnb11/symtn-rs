@@ -27,6 +27,7 @@ mod itebd_smoke;
 mod mf_provider_conformance;
 mod network_construction_errors;
 mod network_contract;
+mod network_macro;
 #[cfg(feature = "omeco")]
 mod omeco_optimizer;
 mod plan_api_equivalence;
