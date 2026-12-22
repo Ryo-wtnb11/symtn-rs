@@ -349,13 +349,14 @@ where
     }
 
     #[cfg(feature = "autodiff")]
-    fn transformed_space(
+    fn transform_payload(
         _: ExecToken,
         engines: &mut Engines<'_>,
         space: &BoundDynamicFusionMapSpace<R>,
+        payload: Option<&[D]>,
         operation: &TreeTransformOperation,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
-        D::transformed_space(engines, space, operation)
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Error> {
+        D::transform_payload(engines, space, payload, operation)
     }
 
     fn transform_into<S: TransformExec<R, D>>(
@@ -449,50 +450,34 @@ where
         let body = tensor
             .owned_body()
             .ok_or_else(|| internal_layout_error("checked Generic transform input is owned"))?;
-        let src_len = transform_source_len(body);
-        crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
-            let staged = lease
-                .context()
-                .generic_lane::<D>()?
-                .tree_context_mut()
-                .stage_tree_transform_checked_generic_in(
-                    crate::typed::resolve_engine::<S>(engines),
-                    symtn_tensors::FusionSource::Direct(&body.space),
-                    src_len,
-                    &operation,
-                )?;
-            let data = S::replay_owned(
-                engines,
-                EXEC,
-                TreeReplay::staged::<CheckedGenericTreeLane, _, _>(lease, &staged),
-                tensor,
-                D::from_real(1.0),
-            )
-            .map_err(checked_generic_exec_error)?;
-            Ok((staged.commit()?, data))
-        })
+        tree_transform_checked_generic::<R, D, S, _>(
+            engines,
+            &body.space,
+            transform_source_len(body),
+            &operation,
+            |engines, replay| S::replay_owned(engines, EXEC, replay, tensor, D::from_real(1.0)),
+        )
     }
 
     #[cfg(feature = "autodiff")]
-    fn transformed_space(
+    fn transform_payload(
         _: ExecToken,
         engines: &mut Engines<'_>,
         space: &BoundDynamicFusionMapSpace<R>,
+        payload: Option<&[D]>,
         operation: &TreeTransformOperation,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
-        crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
-            let staged = lease
-                .context()
-                .generic_lane::<D>()?
-                .tree_context_mut()
-                .stage_tree_transform_checked_generic_in(
-                    crate::typed::host_engine(engines),
-                    symtn_tensors::FusionSource::Direct(space),
-                    space.space().required_len(),
-                    operation,
-                )?;
-            Ok(staged.commit()?)
-        })
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Self::FacadeError> {
+        tree_transform_checked_generic::<R, D, Vec<D>, _>(
+            engines,
+            space,
+            space.space().required_len(),
+            operation,
+            |engines, replay| {
+                payload
+                    .map(|data| host_replay_owned(engines, replay, data, D::from_real(1.0)))
+                    .transpose()
+            },
+        )
     }
 
     /// No exact-layout probe: its key family is multiplicity-free direct
@@ -539,6 +524,45 @@ where
             Ok(())
         })
     }
+}
+
+/// The one checked Generic owned tree transform: stage `operation` of a
+/// source stored on `source` (`src_len` stored elements), run `kernel` on
+/// the staged replay, then commit. `S` picks the engine that stages and
+/// replays.
+fn tree_transform_checked_generic<R, D, S, T>(
+    engines: &mut Engines<'_>,
+    source: &BoundDynamicFusionMapSpace<R>,
+    src_len: usize,
+    operation: &TreeTransformOperation,
+    kernel: impl FnOnce(&mut Engines<'_>, TreeReplay<'_, D, f64>) -> Result<T, TransformExecError>,
+) -> Result<(BoundDynamicFusionMapSpace<R>, T), FacadeError<R>>
+where
+    R: TypedSectorAdmission<
+            Error = <R as CheckedGenericFusion>::Error,
+            Mode = CheckedGenericAdmissionMode,
+        > + CheckedGenericRigidSymbols<Scalar = f64>,
+    D: TensorScalar,
+    S: TransformExec<R, D>,
+{
+    crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
+        let staged = lease
+            .context()
+            .generic_lane::<D>()?
+            .tree_context_mut()
+            .stage_tree_transform_checked_generic_in(
+                crate::typed::resolve_engine::<S>(engines),
+                symtn_tensors::FusionSource::Direct(source),
+                src_len,
+                operation,
+            )?;
+        let value = kernel(
+            engines,
+            TreeReplay::staged::<CheckedGenericTreeLane, _, _>(lease, &staged),
+        )
+        .map_err(checked_generic_exec_error)?;
+        Ok((staged.commit()?, value))
+    })
 }
 
 impl<R, D> TypedTensorTwistDispatch<R, D> for MultiplicityFreeAdmissionMode

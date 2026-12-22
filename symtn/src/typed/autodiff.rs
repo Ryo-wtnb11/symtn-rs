@@ -1158,7 +1158,7 @@ where
 
 /// Records `operation` of `t` as [`TransformOp`]: the result space is the
 /// one the untracked transform publishes, staged from the same plan cache,
-/// and the executor runs the untracked transform.
+/// and the executor replays that staging on its input.
 fn record_tree_transform<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
@@ -1170,8 +1170,8 @@ where
     D: TensorScalar,
 {
     let source = t.logical_space().clone();
-    let target = <R::Mode as TypedTensorTransformDispatch<R, D>>::transformed_space(
-        EXEC, engines, &source, operation,
+    let (target, _) = <R::Mode as TypedTensorTransformDispatch<R, D>>::transform_payload(
+        EXEC, engines, &source, None, operation,
     )?;
     let map = TreeTransformMap::<R, D> {
         runtime: t.runtime.clone(),
@@ -2014,8 +2014,8 @@ impl MapFamily for TreeTransform {
 type TransformOp = MapOp<TreeTransform>;
 
 /// A rule-typed structural linear map of one payload, from `input_space` to
-/// `output_space`: the untracked kernel, and its adjoint in TensorKit's
-/// metric, a map of the same family.
+/// `output_space`: the untracked kernel on a borrowed payload, and its
+/// adjoint in TensorKit's metric, a map of the same family.
 trait StructuralMap: std::fmt::Debug + Send + Sync + Sized + 'static {
     type Family: MapFamily;
     type Rule: TypedSectorAdmission<Mode: TypedTensorModeDispatch<Self::Rule>>;
@@ -2027,13 +2027,13 @@ trait StructuralMap: std::fmt::Debug + Send + Sync + Sized + 'static {
 
     fn output_space(&self) -> &BoundDynamicFusionMapSpace<Self::Rule>;
 
-    /// The untracked map of `input`.
-    #[allow(clippy::type_complexity)]
+    /// The untracked map of `input`, a payload on [`Self::input_space`],
+    /// as a payload on [`Self::output_space`].
     fn apply(
         &self,
         engines: &mut Engines<'_>,
-        input: TensorMap<Self::Rule, Self::Scalar>,
-    ) -> Result<TensorMap<Self::Rule, Self::Scalar>, FacadeError<Self::Rule>>;
+        input: &[Self::Scalar],
+    ) -> Result<Vec<Self::Scalar>, FacadeError<Self::Rule>>;
 
     fn key(&self, hasher: &mut dyn Hasher);
 
@@ -2088,13 +2088,15 @@ impl<M: StructuralMap> PayloadTransform for M {
         engine: &mut dyn tenferro_tensor::Engine,
         input: &TensorRead<'_>,
     ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let input = host(
-            self.runtime(),
-            self.input_space(),
-            input.as_slice::<M::Scalar>()?.to_vec(),
-        );
-        let output = self.apply(&mut Engines::single(engine), input);
-        finish(M::Family::FAMILY, output, self.output_space())
+        let fail = failure(M::Family::FAMILY);
+        let input = input.as_slice::<M::Scalar>()?;
+        if input.len() != self.input_space().space().required_len() {
+            return Err(fail(&"a structural map's input has its space's length"));
+        }
+        let output = self
+            .apply(&mut Engines::single(engine), input)
+            .map_err(|error| fail(&error))?;
+        payload_output(output)
     }
 
     fn adjoint(&self) -> Arc<dyn PayloadTransform> {
@@ -2111,12 +2113,22 @@ fn finish<R, D: TensorScalar>(
 ) -> tenferro_tensor::Result<Vec<Tensor>> {
     let fail = failure(family);
     let output = output.map_err(|error| fail(&error))?;
-    if output.logical_space().space() != staged.space() {
-        return Err(fail(
-            &"the operation published another space than it staged",
+    require_staged(output.logical_space(), staged).map_err(|error| fail(&error))?;
+    payload_output(into_dense_payload(output).map_err(|error| fail(&error))?)
+}
+
+/// Refuses a result `published` on another space than the one the recording
+/// `staged`.
+fn require_staged<R>(
+    published: &BoundDynamicFusionMapSpace<R>,
+    staged: &BoundDynamicFusionMapSpace<R>,
+) -> Result<(), Error> {
+    if published.space() != staged.space() {
+        return Err(Error::Internal(
+            "the operation published another space than it staged",
         ));
     }
-    payload_output(into_dense_payload(output).map_err(|error| fail(&error))?)
+    Ok(())
 }
 
 /// `operation` of a payload on `source`, publishing on `target`.
@@ -2211,12 +2223,16 @@ where
         &self.target
     }
 
-    fn apply(
-        &self,
-        engines: &mut Engines<'_>,
-        input: TensorMap<R, D>,
-    ) -> Result<TensorMap<R, D>, FacadeError<R>> {
-        input.tree_transform(engines, self.operation.clone())
+    fn apply(&self, engines: &mut Engines<'_>, input: &[D]) -> Result<Vec<D>, FacadeError<R>> {
+        let (space, data) = <R::Mode as TypedTensorTransformDispatch<R, D>>::transform_payload(
+            EXEC,
+            engines,
+            &self.source,
+            Some(input),
+            &self.operation,
+        )?;
+        require_staged(&space, &self.target)?;
+        Ok(data.ok_or(Error::Internal("a transform of a payload replays it"))?)
     }
 
     fn key(&self, hasher: &mut dyn Hasher) {

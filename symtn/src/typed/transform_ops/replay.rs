@@ -349,25 +349,7 @@ impl<R, D: TensorScalar> TransformExec<R, D> for Vec<D> {
             .owned_body()
             .ok_or_else(|| internal_layout_error("owned transform input"))?
             .materialized_dense_data();
-        let TreeReplay {
-            lease,
-            owned,
-            structure,
-            destination,
-            source,
-            nout,
-            ..
-        } = replay;
-        owned(
-            host_engine(engines),
-            lease.context(),
-            structure,
-            destination,
-            source,
-            nout,
-            &data,
-            alpha,
-        )
+        host_replay_owned(engines, replay, &data, alpha)
     }
 
     fn replay_into<C: Copy + Send + Sync + 'static>(
@@ -413,6 +395,35 @@ impl<R, D: TensorScalar> TransformExec<R, D> for Vec<D> {
             beta,
         )
     }
+}
+
+/// The Host replay of a staged owned transform on a borrowed payload of the
+/// staged source: `alpha · structure(data)` into a fresh payload.
+pub(in crate::typed) fn host_replay_owned<D, C>(
+    engines: &mut Engines<'_>,
+    replay: TreeReplay<'_, D, C>,
+    data: &[D],
+    alpha: D,
+) -> Result<Vec<D>, TransformExecError> {
+    let TreeReplay {
+        lease,
+        owned,
+        structure,
+        destination,
+        source,
+        nout,
+        ..
+    } = replay;
+    owned(
+        host_engine(engines),
+        lease.context(),
+        structure,
+        destination,
+        source,
+        nout,
+        data,
+        alpha,
+    )
 }
 
 /// The stored element count a transform stages its source with; a compact

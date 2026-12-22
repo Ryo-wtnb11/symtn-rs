@@ -504,6 +504,8 @@ mod reduction_ops;
 #[doc(hidden)]
 pub use reduction_ops::{ReduceExec, ScalarExec, ScaleByInverse};
 mod restrict;
+#[cfg(feature = "autodiff")]
+use restrict::embed_payload;
 #[doc(hidden)]
 pub use restrict::RestrictExec;
 mod storage;
@@ -521,6 +523,8 @@ mod hetero;
 pub use hetero::{BlockShape, By, HeteroEngine, Mixed, Residency};
 mod transform_ops;
 mod twist_flip;
+#[cfg(feature = "autodiff")]
+use transform_ops::host_replay_owned;
 use transform_ops::{
     checked_generic_exec_error, generic_insert_unit, generic_remove_unit,
     lazy_adjoint_of_transformed_parent, map_spectrum_dtype, scale_by_beta, transform_source_len,

@@ -72,19 +72,27 @@ where
     }
 
     #[cfg(feature = "autodiff")]
-    fn traced_space(
+    fn trace_payload(
         _: ExecToken,
+        engines: &mut Engines<'_>,
         space: &BoundDynamicFusionMapSpace<R>,
+        payload: Option<&[D]>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Error> {
         let stage = symtn_tensors::tensortrace_stage_multiplicity_free(space, axes, dst_nout)?;
-        let (space, ()) = symtn_tensors::tensortrace_multiplicity_free_with(
+        symtn_tensors::tensortrace_multiplicity_free_with(
             stage,
             |_| None::<D>,
-            |_, _, _| Ok::<_, Error>(()),
-        )?;
-        Ok(space)
+            |structure, _, nout| {
+                payload
+                    .map(|data| {
+                        host_trace_owned(engines, structure, nout, space, data, D::from_real(1.0))
+                    })
+                    .transpose()
+                    .map_err(Error::from)
+            },
+        )
     }
 }
 
@@ -156,19 +164,27 @@ where
     }
 
     #[cfg(feature = "autodiff")]
-    fn traced_space(
+    fn trace_payload(
         _: ExecToken,
+        engines: &mut Engines<'_>,
         space: &BoundDynamicFusionMapSpace<R>,
+        payload: Option<&[D]>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Self::FacadeError> {
         let stage = symtn_tensors::tensortrace_stage_checked_generic(space, axes, dst_nout)?;
-        let (space, ()) = symtn_tensors::tensortrace_checked_generic_with(
+        symtn_tensors::tensortrace_checked_generic_with(
             stage,
             |_| None::<D>,
-            |_, _, _| Ok::<_, Self::FacadeError>(()),
-        )?;
-        Ok(space)
+            |structure, _, nout| {
+                payload
+                    .map(|data| {
+                        host_trace_owned(engines, structure, nout, space, data, D::from_real(1.0))
+                    })
+                    .transpose()
+                    .map_err(checked_generic_exec_error)
+            },
+        )
     }
 }
 
@@ -211,15 +227,16 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
     ) -> Result<(), TransformExecError>;
 
     /// The owned trace of a storage that records it to run later (tracked)
-    /// instead of replaying it now, given a validated, non-empty `pairs`;
-    /// `None` for every other storage, whose payload the mode's trace
-    /// replays.
+    /// instead of replaying it now, given the `axes` and destination
+    /// codomain rank `dst_nout` of a validated, non-empty pair list; `None`
+    /// for every other storage, whose payload the mode's trace replays.
     #[cfg(feature = "autodiff")]
     fn record_trace(
         _engines: &mut Engines<'_>,
         _: ExecToken,
         _source: &TensorMap<R, D, Self>,
-        _pairs: &[(usize, usize)],
+        _axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        _dst_nout: usize,
     ) -> Option<Result<TensorMap<R, D, Self>, FacadeError<R>>>
     where
         R: TypedSectorAdmission,
@@ -247,21 +264,14 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
             return Ok(vec![value * alpha]);
         }
         let body = source.storage_body();
-        symtn_operations::host_pool::region(
-            crate::typed::host_engine(engines),
-            symtn_operations::host_pool::HostPoolSite::Strided,
-            |exec| {
-                symtn_tensors::tensortrace_fusion_structure_owned_host(
-                    exec,
-                    structure,
-                    dst_nout,
-                    body.space.space().structure(),
-                    &body.materialized_dense_data(),
-                    alpha,
-                )
-            },
-        )?
-        .map_err(TransformExecError::Replay)
+        host_trace_owned(
+            engines,
+            structure,
+            dst_nout,
+            &body.space,
+            &body.materialized_dense_data(),
+            alpha,
+        )
     }
 
     fn trace_into(
@@ -309,6 +319,34 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
         }
         .map_err(TransformExecError::Replay)
     }
+}
+
+/// The Host trace kernel on a borrowed payload stored on `source`:
+/// `alpha · trace(data)` into a fresh payload of `structure`'s destination
+/// (`dst_nout` its codomain rank), inside the Runtime's Host pool.
+fn host_trace_owned<R, D: TensorScalar>(
+    engines: &mut Engines<'_>,
+    structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
+    dst_nout: usize,
+    source: &BoundDynamicFusionMapSpace<R>,
+    data: &[D],
+    alpha: D,
+) -> Result<Vec<D>, TransformExecError> {
+    symtn_operations::host_pool::region(
+        crate::typed::host_engine(engines),
+        symtn_operations::host_pool::HostPoolSite::Strided,
+        |exec| {
+            symtn_tensors::tensortrace_fusion_structure_owned_host(
+                exec,
+                structure,
+                dst_nout,
+                source.space().structure(),
+                data,
+                alpha,
+            )
+        },
+    )?
+    .map_err(TransformExecError::Replay)
 }
 
 /// The axis lists a validated `trace_pairs` pair list stands for.
@@ -531,7 +569,13 @@ where
             return Ok(self.clone());
         };
         #[cfg(feature = "autodiff")]
-        if let Some(recorded) = S::record_trace(engines, EXEC, self, pairs) {
+        if let Some(recorded) = S::record_trace(
+            engines,
+            EXEC,
+            self,
+            source.spec(),
+            source.axes.destination_codomain_rank,
+        ) {
             return recorded;
         }
         let (space, data) = <R::Mode as TypedTensorTraceDispatch<R, D>>::trace(
