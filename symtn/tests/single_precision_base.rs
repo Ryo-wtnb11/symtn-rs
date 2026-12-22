@@ -388,7 +388,7 @@ mod checked_generic {
     use std::sync::Arc;
 
     use super::*;
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     use symtn::typed::GradedSpace;
 
     macro_rules! checked_generic_suite {
@@ -401,10 +401,8 @@ mod checked_generic {
                     let engine = &mut symtn::typed::CpuEngine::serial();
                     let runtime = runtime();
                     let provider = Arc::new(
-                        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                            fusion_symbols::lie::GroupId::su(3).unwrap(),
-                        )
-                        .unwrap(),
+                        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
+                            .unwrap(),
                     );
                     let adjoint = su_irrep(&[2i64, 2]);
                     let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 2)])

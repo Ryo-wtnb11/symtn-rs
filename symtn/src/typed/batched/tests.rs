@@ -184,15 +184,12 @@ fn checked_generic_rule_instance_alone_separates_signatures() {
     // What: SU(3) and SU(4) trivial legs give the same hom space and
     // block structure content, so the rule identity alone separates them.
     use std::sync::Arc;
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let rule = |rank: usize| {
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(rank).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(rank).unwrap()).unwrap(),
         )
     };
     let (first_su3, second_su3, su4_rule) = (rule(3), rule(3), rule(4));

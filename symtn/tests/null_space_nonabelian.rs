@@ -149,7 +149,7 @@ fn su2_null_spaces_annihilate_and_are_orthonormal_on_inner_lines_and_dual_legs()
 #[test]
 fn su3_null_spaces_annihilate_and_are_orthonormal_with_outer_multiplicity() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     // Dynkin labels: 1 = [0,0], 8 = [1,1], 10 = [3,0], 10bar = [0,3],
     // 27 = [2,2]; `8 (x) 8 = 1 + 8 + 8 + 10 + 10bar + 27`. With
@@ -160,10 +160,7 @@ fn su3_null_spaces_annihilate_and_are_orthonormal_with_outer_multiplicity() {
     // against `b = 1^2 + 8^3` columns `2, 3, 0, 0, 0`.
     let runtime = host_runtime();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let a = GradedSpace::try_new(
         Arc::clone(&provider),

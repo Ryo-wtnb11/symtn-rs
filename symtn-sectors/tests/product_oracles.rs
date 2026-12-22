@@ -20,7 +20,7 @@ fn category_rule_factors_preserve_channels_duals_and_factor_errors() {
     type CG = CheckedGenericAdmissionMode;
 
     let z3 = CategoryRule::try_new(ZN::new(3).unwrap(), EnumeratedCodec::<MF>::new()).unwrap();
-    let mf = ProductFusionRule::<_, _>::try_new(z3, U1FusionRule).unwrap();
+    let mf = ProductFusionRule::new(z3, U1FusionRule).unwrap();
     let x = mf.encode_component_ids(s(1), SectorId::from(U1Irrep::new(2).unwrap()));
     let y = mf.encode_component_ids(s(2), SectorId::from(U1Irrep::new(4).unwrap()));
     let dual = mf.encode_component_ids(s(2), SectorId::from(U1Irrep::new(-2).unwrap()));
@@ -40,13 +40,13 @@ fn category_rule_factors_preserve_channels_duals_and_factor_errors() {
     );
 
     let z3 = CategoryRule::try_new(ZN::new(3).unwrap(), EnumeratedCodec::<CG>::new()).unwrap();
-    let left_cg = ProductFusionRule::<_, _>::try_new(z3.clone(), U1FusionRule).unwrap();
+    let left_cg = ProductFusionRule::new(z3.clone(), U1FusionRule).unwrap();
     assert!(matches!(
         left_cg.try_dual(left_cg.encode_component_ids(s(3), s(0))),
         Err(ProductFusionRuleError::Left(FusionAlgebraError::InvalidSector { sector }))
             if sector == s(3)
     ));
-    let cg = ProductFusionRule::<_, _>::try_new(U1FusionRule, z3).unwrap();
+    let cg = ProductFusionRule::new(U1FusionRule, z3).unwrap();
     assert_eq!(cg.fusion_style(), FusionStyleKind::Generic);
     let x = cg.encode_component_ids(SectorId::from(U1Irrep::new(2).unwrap()), s(1));
     let y = cg.encode_component_ids(SectorId::from(U1Irrep::new(4).unwrap()), s(2));
@@ -214,8 +214,7 @@ fn product_admission_maps_adapter_errors_without_erasing_sources() {
 #[should_panic(expected = "MultiplicityFreeRigidSymbols::inv_dim_scalar")]
 fn mf_product_inverse_dimension_rejects_a_foreign_factor_id() {
     // docs/provider_interface.md: infallible queries may panic outside their domain.
-    let rule =
-        ProductFusionRule::<_, _>::try_new(su2_rule(), ZNFusionRule::new(2).unwrap()).unwrap();
+    let rule = ProductFusionRule::new(su2_rule(), ZNFusionRule::new(2).unwrap()).unwrap();
     assert_eq!(
         rule.inv_dim_scalar(rule.encode_component_ids(s(1), s(1))),
         0.5
@@ -226,7 +225,7 @@ fn mf_product_inverse_dimension_rejects_a_foreign_factor_id() {
 
 #[test]
 fn su2_fermion_product_has_the_independent_spin_and_parity_signs() {
-    let rule = ProductFusionRule::<_, _>::try_new(su2_rule(), FermionParityFusionRule).unwrap();
+    let rule = ProductFusionRule::new(su2_rule(), FermionParityFusionRule).unwrap();
     let half_odd = rule.encode_component_ids(s(1), s(1));
     let singlet = rule.encode_component_ids(s(0), s(0));
     let triplet = rule.encode_component_ids(s(2), s(0));
@@ -249,8 +248,7 @@ fn su2_fermion_product_has_the_independent_spin_and_parity_signs() {
 
 #[test]
 fn fermions_in_different_factors_have_no_cross_braid() {
-    let rule = ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, FermionParityFusionRule)
-        .unwrap();
+    let rule = ProductFusionRule::new(FermionParityFusionRule, FermionParityFusionRule).unwrap();
     let left_odd = rule.encode_component_ids(s(1), s(0));
     let right_odd = rule.encode_component_ids(s(0), s(1));
     let both_odd = rule.encode_component_ids(s(1), s(1));
@@ -266,8 +264,7 @@ fn fermions_in_different_factors_have_no_cross_braid() {
 #[test]
 #[should_panic(expected = "MultiplicityFreeFusionSymbols::r_symbol_scalar")]
 fn zero_left_r_still_rejects_an_invalid_right_mf_sector() {
-    let rule =
-        ProductFusionRule::<_, _>::try_new(su2_rule(), ZNFusionRule::new(2).unwrap()).unwrap();
+    let rule = ProductFusionRule::new(su2_rule(), ZNFusionRule::new(2).unwrap()).unwrap();
     let vacuum = rule.encode_component_ids(s(0), s(0));
     let absent = rule.encode_component_ids(s(2), s(0));
     // Negative control: a valid right factor preserves the absent SU(2) channel.
@@ -295,10 +292,8 @@ mod generated {
 
     #[test]
     fn category_authority_a_b_match_octet_and_asymmetric_product_literals() {
-        let su3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap();
+        let su3 =
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
         let [octet, fifteen, fifteen_bar, twenty_seven] = [[1, 1], [2, 1], [1, 2], [2, 2]]
             .map(|labels| su3.encode_irrep_with_charges(&labels, &[]).unwrap());
         for block in [
@@ -312,7 +307,7 @@ mod generated {
                 CGC_TERMS,
             );
         }
-        let rule = ProductFusionRule::<_, _>::try_new(su3.clone(), su3).unwrap();
+        let rule = ProductFusionRule::new(su3.clone(), su3).unwrap();
         // TensorKitSectors product.jl::_kron: right multiplicity digit fastest.
         let left = rule
             .try_b_symbol_generic(
@@ -522,15 +517,13 @@ mod generated {
 
     #[test]
     fn checked_generic_product_surface_preserves_hand_derived_factor_data() {
-        let su3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap();
+        let su3 =
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
         let three = su3.encode_irrep_with_charges(&[1, 0], &[]).unwrap();
         let anti_three = su3.encode_irrep_with_charges(&[0, 1], &[]).unwrap();
         let six = su3.encode_irrep_with_charges(&[2, 0], &[]).unwrap();
-        let rule = ProductFusionRule::<_, _>::try_new(su2_rule(), su3.clone()).unwrap();
-        let swapped = ProductFusionRule::<_, _>::try_new(su3, su2_rule()).unwrap();
+        let rule = ProductFusionRule::new(su2_rule(), su3.clone()).unwrap();
+        let swapped = ProductFusionRule::new(su3, su2_rule()).unwrap();
         assert_eq!(rule.rule_identity(), rule.clone().rule_identity());
         assert_ne!(rule.rule_identity(), swapped.rule_identity());
         assert_eq!(rule.fusion_style(), FusionStyleKind::Generic);
@@ -602,7 +595,7 @@ mod generated {
             }
         }
 
-        let nested = ProductFusionRule::<_, _>::try_new(rule, FermionParityFusionRule).unwrap();
+        let nested = ProductFusionRule::new(rule, FermionParityFusionRule).unwrap();
         assert_ne!(nested.rule_identity(), nested.left_rule().rule_identity());
         let odd = nested.encode_component_ids(x, s(1));
         let odd_dual = nested.encode_component_ids(dual, s(1));
@@ -675,12 +668,9 @@ mod generated {
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn zero_left_r_still_rejects_an_invalid_right_generic_sector() {
-        let rule = ProductFusionRule::<_, _>::try_new(
+        let rule = ProductFusionRule::new(
             su2_rule(),
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         )
         .unwrap();
         let vacuum = rule.encode_component_ids(s(0), s(0));
@@ -702,13 +692,11 @@ mod generated {
 
     #[test]
     fn su3_u1_keeps_the_full_octet_blocks_and_nonselfdual_phase() {
-        let su3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap();
+        let su3 =
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
         let octet = su3.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
         let three = su3.encode_irrep_with_charges(&[1, 0], &[]).unwrap();
-        let rule = ProductFusionRule::<_, _>::try_new(su3, U1FusionRule).unwrap();
+        let rule = ProductFusionRule::new(su3, U1FusionRule).unwrap();
         let oq = |q| rule.encode_component_ids(octet, SectorId::from(U1Irrep::new(q).unwrap()));
         let f = rule
             .try_f_symbol_generic(oq(1), oq(1), oq(1), oq(3), oq(2), oq(2))
@@ -765,12 +753,10 @@ mod generated {
 
     #[test]
     fn su3_fermion_product_negates_every_octet_r_entry() {
-        let su3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap();
+        let su3 =
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
         let octet = su3.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
-        let rule = ProductFusionRule::<_, _>::try_new(su3, FermionParityFusionRule).unwrap();
+        let rule = ProductFusionRule::new(su3, FermionParityFusionRule).unwrap();
         let odd = rule.encode_component_ids(octet, s(1));
         let even = rule.encode_component_ids(octet, s(0));
         let f = rule
@@ -789,12 +775,10 @@ mod generated {
 
     #[test]
     fn su3_su3_octet_checks_every_entry_of_the_fourfold_multiplicity_blocks() {
-        let su3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap();
+        let su3 =
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
         let octet = su3.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
-        let rule = ProductFusionRule::<_, _>::try_new(su3.clone(), su3).unwrap();
+        let rule = ProductFusionRule::new(su3.clone(), su3).unwrap();
         let x = rule.encode_component_ids(octet, octet);
         assert_eq!(rule.try_nsymbol(x, x, x).unwrap(), 4);
         let f = rule.try_f_symbol_generic(x, x, x, x, x, x).unwrap();
@@ -834,16 +818,14 @@ mod generated {
 
     #[test]
     fn asymmetric_su3_product_pins_unequal_f_and_r_digit_orders() {
-        let su3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap();
+        let su3 =
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
         let octet = su3.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
         let twenty_seven = su3.encode_irrep_with_charges(&[2, 2], &[]).unwrap();
         let anti_three = su3.encode_irrep_with_charges(&[0, 1], &[]).unwrap();
         let twenty_four = su3.encode_irrep_with_charges(&[3, 1], &[]).unwrap();
         let forty_two = su3.encode_irrep_with_charges(&[2, 3], &[]).unwrap();
-        let rule = ProductFusionRule::<_, _>::try_new(su3.clone(), su3).unwrap();
+        let rule = ProductFusionRule::new(su3.clone(), su3).unwrap();
         let pair = |right| rule.encode_component_ids(octet, right);
         // TensorKitSectors Fsymbol(p,p,b,b,o,c), with p=(2,2), b=(0,1),
         // o=(1,1), c=(3,1); exported as F[i,j,k,l] in Rust row-major order.
@@ -908,14 +890,12 @@ mod generated {
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn checked_generic_products_complete_the_left_admission_before_the_right() {
-        let su2 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(2).unwrap(),
-        )
-        .unwrap();
+        let su2 =
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
         let invalid_sun = s(u32::MAX as usize + 1);
         let max_charge = SectorId::from(U1Irrep::new(i32::MAX).unwrap());
         let one_charge = SectorId::from(U1Irrep::new(1).unwrap());
-        let left_mf = ProductFusionRule::<_, _>::try_new(U1FusionRule, su2.clone()).unwrap();
+        let left_mf = ProductFusionRule::new(U1FusionRule, su2.clone()).unwrap();
         let a = left_mf.encode_component_ids(max_charge, s(0));
         let b = left_mf.encode_component_ids(one_charge, invalid_sun);
         assert!(matches!(
@@ -930,7 +910,7 @@ mod generated {
             matches!(left_mf.try_nsymbol(a, b, s(0)), Err(ProductFusionRuleError::Right(LieGroupFusionRuleError::UnrepresentableLabel { labels })) if labels == [u32::MAX as i64 + 1])
         );
 
-        let left_cg = ProductFusionRule::<_, _>::try_new(su2, U1FusionRule).unwrap();
+        let left_cg = ProductFusionRule::new(su2, U1FusionRule).unwrap();
         let a = left_cg.encode_component_ids(s(0), max_charge);
         let b = left_cg.encode_component_ids(invalid_sun, one_charge);
         assert!(
@@ -1066,16 +1046,11 @@ mod generated {
     #[test]
     fn composite_lie_rules_match_the_product_of_their_factor_rules() {
         use fusion_symbols::lie::RootSystem::A;
-        let su2 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(GroupId::su(2).unwrap())
-            .unwrap();
-        let su3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(GroupId::su(3).unwrap())
-            .unwrap();
+        let su2 = LieGroupFusionRule::generic(GroupId::su(2).unwrap()).unwrap();
+        let su3 = LieGroupFusionRule::generic(GroupId::su(3).unwrap()).unwrap();
 
-        let lie = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            GroupId::cover(&[A(1), A(2)], 0).unwrap(),
-        )
-        .unwrap();
-        let product = ProductFusionRule::<_, _>::try_new(su2.clone(), su3.clone()).unwrap();
+        let lie = LieGroupFusionRule::generic(GroupId::cover(&[A(1), A(2)], 0).unwrap()).unwrap();
+        let product = ProductFusionRule::new(su2.clone(), su3.clone()).unwrap();
         assert_ne!(
             CheckedGenericFusion::rule_identity(&lie),
             product.rule_identity()
@@ -1110,11 +1085,8 @@ mod generated {
         assert_eq!(checked, (24, 2400, 14976, 288));
 
         // U1FusionRule and the fs rank-one torus factor share the trivial gauge.
-        let lie = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            GroupId::cover(&[A(1)], 1).unwrap(),
-        )
-        .unwrap();
-        let product = ProductFusionRule::<_, _>::try_new(su2.clone(), U1FusionRule).unwrap();
+        let lie = LieGroupFusionRule::generic(GroupId::cover(&[A(1)], 1).unwrap()).unwrap();
+        let product = ProductFusionRule::new(su2.clone(), U1FusionRule).unwrap();
         let to_product = |id| {
             let (dynkin, charges) = lie
                 .try_decode_label(id)
@@ -1310,8 +1282,8 @@ mod storage {
                 EnumeratedCodec::<CheckedGenericAdmissionMode, UncertifiedUnitAdmission>::new(),
             )
             .unwrap();
-            let left = ProductFusionRule::<_, _>::try_new(factor.clone(), U1FusionRule);
-            let right = ProductFusionRule::<_, _>::try_new(U1FusionRule, factor);
+            let left = ProductFusionRule::new(factor.clone(), U1FusionRule);
+            let right = ProductFusionRule::new(U1FusionRule, factor);
             if canonical {
                 // Negative control: the admission selector alone does not reject a product.
                 assert!(left.is_ok());
@@ -1331,8 +1303,7 @@ mod storage {
 
     #[test]
     fn asymmetric_a_and_b_use_the_right_factor_digit_fastest() {
-        let rule =
-            ProductFusionRule::<_, _>::try_new(cg(Symbols(2, true)), cg(Symbols(3, true))).unwrap();
+        let rule = ProductFusionRule::new(cg(Symbols(2, true)), cg(Symbols(3, true))).unwrap();
         let x = rule.encode_component_ids(s(1), s(1));
         // Explicit factor matrices from the storage probe's F blocks above;
         // exact Kronecker formula M[(i,j),(k,l)] = L[i,k] R[j,l].
@@ -1371,8 +1342,7 @@ mod storage {
     #[test]
     fn product_n_keeps_fs_overflow_and_a_later_zero_annuls_it() {
         let inner =
-            ProductFusionRule::<_, _>::try_new(cg(Symbols(u32::MAX, true)), cg(Symbols(2, true)))
-                .unwrap();
+            ProductFusionRule::new(cg(Symbols(u32::MAX, true)), cg(Symbols(2, true))).unwrap();
         let x = inner.encode_component_ids(s(1), s(1));
         let error = inner.try_nsymbol(x, x, x).unwrap_err();
         let ProductFusionRuleError::Category(failure) = error else {
@@ -1387,8 +1357,7 @@ mod storage {
             ProductError::Overflow
         ));
 
-        let nested =
-            ProductFusionRule::<_, _>::try_new(inner, ZNFusionRule::new(2).unwrap()).unwrap();
+        let nested = ProductFusionRule::new(inner, ZNFusionRule::new(2).unwrap()).unwrap();
         let even = nested.encode_component_ids(x, s(0));
         let odd = nested.encode_component_ids(x, s(1));
         // N_Z2(0,0;1)=0 fixes the product at zero despite the inner overflow.
@@ -1412,7 +1381,7 @@ mod storage {
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn checked_generic_outer_decode_precedes_factor_admission() {
-        let rule = ProductFusionRule::<_, _, ParityProductCodec>::try_new(
+        let rule = ProductFusionRule::<_, _, ParityProductCodec>::with_codec(
             U1FusionRule,
             cg(fusion_symbols::finite::ZN::new(2).unwrap()),
         )
@@ -1522,8 +1491,7 @@ mod storage {
 
     #[test]
     fn malformed_product_f_r_a_b_keep_the_fs_shape_error_and_factor_position() {
-        let rule = ProductFusionRule::<_, _>::try_new(cg(Malformed), ZNFusionRule::new(2).unwrap())
-            .unwrap();
+        let rule = ProductFusionRule::new(cg(Malformed), ZNFusionRule::new(2).unwrap()).unwrap();
         let x = rule.encode_component_ids(s(1), s(0));
         let errors = [
             (
@@ -1584,8 +1552,7 @@ mod storage {
             assert_eq!(block.data(), &[1.0]);
         }
         let reversed =
-            ProductFusionRule::<_, _>::try_new(ZNFusionRule::new(2).unwrap(), cg(Malformed))
-                .unwrap();
+            ProductFusionRule::new(ZNFusionRule::new(2).unwrap(), cg(Malformed)).unwrap();
         let x = reversed.encode_component_ids(s(0), s(1));
         let error = reversed.try_a_symbol_generic(x, x, x).unwrap_err();
         let ProductFusionRuleError::Category(failure) = error else {

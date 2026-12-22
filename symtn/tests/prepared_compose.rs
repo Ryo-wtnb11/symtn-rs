@@ -423,7 +423,7 @@ fn fermionic_composition_is_not_the_contraction_over_the_same_legs() {
     // the composition's up to a sign, and the odd blocks flip.
     let runtime = Runtime::new();
     let rule = Arc::new(
-        Fz2U1Rule::try_new(
+        Fz2U1Rule::new(
             symtn::sector::FermionParityFusionRule,
             symtn::sector::U1FusionRule,
         )

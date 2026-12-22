@@ -996,16 +996,13 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
 #[test]
 fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     use symtn::typed::GenericTensorError;
 
     let rt = Runtime::new();
     let other_rt = Runtime::new();
     let su2 = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(2).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
     );
     let v =
         GradedSpace::try_new(Arc::clone(&su2), [(su_irrep(&[0]), 2), (su_irrep(&[1]), 1)]).unwrap();
@@ -1015,10 +1012,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
     let fresh = |rt: &Runtime| sentinel!(rt, permuted);
     // The same shape under SU(3)'s identity: only the rule differs.
     let su3 = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let su3_leg = |dual: bool| {
         let leg = GradedSpace::try_new(
@@ -1180,16 +1174,13 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
 #[test]
 fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     use symtn::typed::{ContractSpec, GenericTensorError};
 
     let rt = Runtime::new();
     let other_rt = Runtime::new();
     let su2 = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(2).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
     );
     let v =
         GradedSpace::try_new(Arc::clone(&su2), [(su_irrep(&[0]), 2), (su_irrep(&[1]), 1)]).unwrap();
@@ -1206,10 +1197,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
     let contracted = t.contract(engine, &r, &spec).unwrap();
     let fresh = |rt: &Runtime| sentinel!(rt, contracted);
     let su3 = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let su3_leg =
         GradedSpace::try_new(su3, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
@@ -1346,16 +1334,13 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
 #[test]
 fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     use symtn::typed::GenericTensorError;
 
     let rt = Runtime::new();
     let other_rt = Runtime::new();
     let su2 = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(2).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
     );
     let v =
         GradedSpace::try_new(Arc::clone(&su2), [(su_irrep(&[0]), 2), (su_irrep(&[1]), 1)]).unwrap();
@@ -1367,10 +1352,7 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
     let traced = t.trace_pairs(engine, &[(0, 2)]).unwrap();
     let fresh = |rt: &Runtime| sentinel!(rt, traced);
     let su3 = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let su3_leg =
         GradedSpace::try_new(su3, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();

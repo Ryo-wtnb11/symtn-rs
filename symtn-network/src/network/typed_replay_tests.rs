@@ -1448,8 +1448,7 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
     );
 
     let product_rule = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let product_x0 = GradedSpace::try_new(
         Arc::clone(&product_rule),

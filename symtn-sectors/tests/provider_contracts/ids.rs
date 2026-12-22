@@ -131,10 +131,7 @@ fn su2_ids_are_doubled_spins() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn lie_group_ids_are_graded_then_lexicographic_through_the_typed_path() {
-    let su4 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(4).unwrap(),
-    )
-    .unwrap();
+    let su4 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap();
     for (labels, id) in [
         (vec![0, 0, 0], 0),
         (vec![0, 0, 1], 1),
@@ -151,10 +148,7 @@ fn lie_group_ids_are_graded_then_lexicographic_through_the_typed_path() {
         assert_eq!(su4.try_encode_label(&label).unwrap(), s(id), "{labels:?}");
         assert_eq!(su4.try_decode_label(s(id)).unwrap(), label);
     }
-    let su2 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(2).unwrap(),
-    )
-    .unwrap();
+    let su2 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
     for twice_spin in [0, 1, 7] {
         assert_eq!(
             su2.try_encode_label(&su2.category().irrep(&[twice_spin]).unwrap())
@@ -191,16 +185,14 @@ fn table_encode_rejection_names_the_rule() {
 fn cantor_product_ids_nest_through_both_factors() {
     // Cantor(l, r) = (l + r)(l + r + 1) / 2 + l.
     let fz2_u1 =
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap();
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let odd_one = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap());
     // (1, 2) -> 3 * 4 / 2 + 1.
     assert_eq!(fz2_u1.encode_sector(&odd_one), Ok(s(7)));
     assert_eq!(fz2_u1.decode_sector(s(7)), Ok(odd_one));
 
-    let nested = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+    let nested = symtn_sectors::ProductFusionRule::new(
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap();
@@ -216,8 +208,7 @@ fn cantor_product_ids_nest_through_both_factors() {
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn cantor_product_rejects_the_first_unpairable_ids() {
-    let u1_u1 =
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, U1FusionRule).unwrap();
+    let u1_u1 = symtn_sectors::ProductFusionRule::new(U1FusionRule, U1FusionRule).unwrap();
     let widest = ProductSector::new(
         U1Irrep::new(i32::MAX).unwrap(),
         U1Irrep::new(i32::MAX).unwrap(),
@@ -276,7 +267,7 @@ fn cantor_product_rejects_the_first_unpairable_ids() {
 #[test]
 fn multiplicity_free_lie_ids_cover_every_codec_route() {
     use fusion_symbols::lie::GroupId;
-    let mf = |group| LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(group).unwrap();
+    let mf = |group| LieGroupFusionRule::multiplicity_free(group).unwrap();
     let su2 = mf(GroupId::su(2).unwrap());
     for twice_spin in [0, 1, 2, 3, 254, 255, i64::from(u32::MAX)] {
         let label = su2.category().irrep(&[twice_spin]).unwrap();

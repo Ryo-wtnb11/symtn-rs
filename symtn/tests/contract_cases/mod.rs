@@ -70,9 +70,7 @@ pub type U1Su2 = ProductFusionRule<U1FusionRule, Su2Rule>;
 
 pub fn u1_su2() -> GradedSpace<U1Su2> {
     GradedSpace::try_new(
-        Arc::new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, su2_rule()).unwrap(),
-        ),
+        Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap()),
         [
             (
                 ProductSector::new(U1Irrep::new(0).unwrap(), su2_irrep(0)),
@@ -98,11 +96,7 @@ pub type FermionSu2 = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
 pub fn fermion_u1() -> GradedSpace<FermionU1> {
     GradedSpace::try_new(
         Arc::new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule,
-                U1FusionRule,
-            )
-            .unwrap(),
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         ),
         [
             (
@@ -130,8 +124,7 @@ pub fn fermion_u1() -> GradedSpace<FermionU1> {
 pub fn fermion_su2() -> GradedSpace<FermionSu2> {
     GradedSpace::try_new(
         Arc::new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
-                .unwrap(),
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
         ),
         [
             (

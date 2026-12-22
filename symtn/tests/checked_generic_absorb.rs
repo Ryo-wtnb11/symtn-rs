@@ -6,7 +6,7 @@ use symtn::sector::LieIrrep;
 use symtn::typed::Engine;
 
 use crate::common::su_irrep;
-use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+use symtn::sector::LieGroupFusionRule;
 use symtn::typed::{Complex64, Error, Runtime};
 use symtn::typed::{GradedSpace, TensorMap};
 
@@ -58,16 +58,10 @@ fn assert_absorb_case<D>(
 {
     let runtime = Runtime::new();
     let destination_provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let source_provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let destination_legs = [3, 4, 2].map(|degeneracy| {
         GradedSpace::try_new(
@@ -192,22 +186,13 @@ fn checked_generic_absorb_validation_precedence_leaves_inputs_unchanged() {
     let runtime = Runtime::new();
     let other_runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let equal_identity = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let wrong_identity = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(4).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let equal_leg =

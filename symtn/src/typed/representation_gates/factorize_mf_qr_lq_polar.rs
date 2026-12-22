@@ -402,9 +402,7 @@ fn compact_diagonal_qr_lq_preserves_sectors_and_changed_roles() {
     let even = ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN);
     let odd = ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD);
     let fermion = GradedSpace::try_new(
-        Arc::new(
-            ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
-        ),
+        Arc::new(ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap()),
         [(even, 2), (odd, 1)],
     )
     .unwrap();
@@ -790,9 +788,7 @@ fn compact_diagonal_polar_preserves_sectors_and_changed_roles() {
     let even = ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN);
     let odd = ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD);
     let fermion = GradedSpace::try_new(
-        Arc::new(
-            ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
-        ),
+        Arc::new(ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap()),
         [(even, 2), (odd, 1)],
     )
     .unwrap();

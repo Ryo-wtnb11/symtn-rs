@@ -64,8 +64,8 @@ use super::generic_toy_fusion::ToyGenericRule;
 use crate::tests::TestTensor;
 
 fn triple_rule() -> TripleRule {
-    TripleRule::try_new(
-        Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    TripleRule::new(
+        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap()

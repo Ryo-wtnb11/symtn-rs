@@ -455,14 +455,12 @@ where
     >,
     P: crate::ProductSectorCodec + 'static,
 {
-    /// The Deligne product of `left` and `right`.
+    /// The Deligne product of `left` and `right` under the sector-id codec
+    /// `P`; [`ProductFusionRule::new`] is the default-codec form.
     ///
-    /// Fails with `MissingCanonicalUnit` when a factor's category does not
-    /// certify a canonical unit, and with `IncompatibleFusionStyle` or
-    /// `UnsupportedBraidingStyle` when the product reports a style symtn does
-    /// not know. Products of multiplicity-free factors are multiplicity-free,
-    /// so admitted factors already fix the mode's multiplicity check.
-    pub fn try_new(
+    /// Fails as [`ProductFusionRule::new`] does, and with `Codec` when `P`
+    /// cannot encode the product's unit.
+    pub fn with_codec(
         left: L,
         right: R,
     ) -> Result<Self, crate::CategoryAdmissionError<ErrorOf<L, R>>> {
@@ -496,6 +494,29 @@ where
             identity,
             vacuum,
         })
+    }
+}
+
+impl<L, R> ProductFusionRule<L, R>
+where
+    L: CategoryProvider,
+    R: CategoryProvider,
+    (L::Mode, R::Mode): ProductAdmission<L::Error, R::Error>,
+    ProductCategory<L, R>: FusionCategory<
+        Object = (CatObj<L>, CatObj<R>),
+        Error = fusion_symbols::product::ProductError<CatErr<L>, CatErr<R>>,
+    >,
+{
+    /// The Deligne product of `left` and `right` under the default
+    /// [`TensorKitProductCodec`].
+    ///
+    /// Fails with `MissingCanonicalUnit` when a factor's category does not
+    /// certify a canonical unit, and with `IncompatibleFusionStyle` or
+    /// `UnsupportedBraidingStyle` when the product reports a style symtn does
+    /// not know. Products of multiplicity-free factors are multiplicity-free,
+    /// so admitted factors already fix the mode's multiplicity check.
+    pub fn new(left: L, right: R) -> Result<Self, crate::CategoryAdmissionError<ErrorOf<L, R>>> {
+        Self::with_codec(left, right)
     }
 }
 

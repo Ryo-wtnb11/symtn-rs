@@ -145,9 +145,7 @@ fn tsvd_fusion_reconstructs_fermion_parity_tensor() {
 #[test]
 fn tsvd_fusion_reconstructs_product_rule_tensor() {
     // What: direct sector spans are keyed by the encoded product SectorId.
-    let rule =
-        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap();
+    let rule = symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let sectors = [
         rule.encode_component_ids(SectorId::new(0), SectorId::from(U1Irrep::new(0).unwrap())),
         rule.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(1).unwrap())),
@@ -267,8 +265,7 @@ fn lowest_u1_sector_not_relabelled() {
     #[cfg(target_pointer_width = "64")]
     {
         let rule =
-            symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-                .unwrap();
+            symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
         let minimum = rule
             .try_encode_component_ids(SectorId::new(1), minimum)
             .unwrap();

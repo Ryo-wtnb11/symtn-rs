@@ -194,7 +194,7 @@ macro_rules! all_symmetries {
         };
         side_only_case!(
             $engine,
-            Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+            Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             [(f(false, 0), 2), (f(true, 1), 2)],
             [(f(false, 0), 1), (f(true, 1), 1)],
             [(f(false, 0), 2), (f(true, 1), 3), (f(true, 3), 2)],
@@ -357,7 +357,7 @@ macro_rules! multiplicity_free_full_qr_lq_bonds {
 #[cfg(feature = "cgc-gen")]
 mod checked_generic {
     use super::*;
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     /// SU(3), `a = 8^2 + 1`, `b = 8^2 + 1 + 6^2`: `a ⊗ a` holds 8 with
     /// multiplicity two and the codomain-only 10, 10̄, 27; `b` holds the
@@ -366,10 +366,7 @@ mod checked_generic {
         ($engine:ident, $d:ty) => {{
             let rt = Runtime::new();
             let provider = Arc::new(
-                LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                    fusion_symbols::lie::GroupId::su(3).unwrap(),
-                )
-                .unwrap(),
+                LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
             let space = |irreps: Vec<(LieIrrep, usize)>| {
                 GradedSpace::try_new(Arc::clone(&provider), irreps).unwrap()
@@ -544,10 +541,7 @@ mod checked_generic {
         ($engine:ident, $d:ty) => {{
             let rt = Runtime::new();
             let provider = Arc::new(
-                LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                    fusion_symbols::lie::GroupId::su(3).unwrap(),
-                )
-                .unwrap(),
+                LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
             let space = |irreps: Vec<(LieIrrep, usize)>| {
                 GradedSpace::try_new(Arc::clone(&provider), irreps).unwrap()

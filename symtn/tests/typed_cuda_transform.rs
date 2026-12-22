@@ -242,7 +242,7 @@ fn device_permute_braid_and_planar_match_the_host_for_u1_and_su2() {
 
     // The multiplicity-free Lie rule over SU(2) takes the same device path.
     let lie = Arc::new(
-        symtn::sector::LieGroupFusionRule::<symtn::sector::MultiplicityFreeAdmissionMode>::new(
+        symtn::sector::LieGroupFusionRule::multiplicity_free(
             fusion_symbols::lie::GroupId::su(2).unwrap(),
         )
         .unwrap(),
@@ -377,8 +377,7 @@ fn device_product_providers_match_the_host_for_signs_and_recoupling() {
 
     // fZ2 x U(1): fermionic signs on top of a charge grading.
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&rule),
@@ -429,8 +428,7 @@ fn device_product_providers_match_the_host_for_signs_and_recoupling() {
 
     // fZ2 (x) SU(2): fermionic signs *and* recoupling in one provider.
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&rule),
@@ -1030,8 +1028,7 @@ fn device_into_matches_the_host_for_recoupling_and_fermionic_providers() {
 
     // fZ2 x U(1): fermionic signs on a charge grading.
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&rule),
@@ -1103,8 +1100,7 @@ fn device_into_matches_the_host_for_recoupling_and_fermionic_providers() {
 
     // fZ2 (x) SU(2): fermionic signs *and* recoupling, complex payload.
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&rule),

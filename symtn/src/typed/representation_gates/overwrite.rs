@@ -580,9 +580,7 @@ fn typed_contract_overwrite_matches_provider_scalar_and_order_matrix() {
     );
 
     let product_leg = GradedSpace::try_new(
-        Arc::new(
-            ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
-        ),
+        Arc::new(ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap()),
         [
             (
                 ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN),

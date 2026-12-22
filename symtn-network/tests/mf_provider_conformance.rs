@@ -176,8 +176,7 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
     ordinary_network_and_workspace_reuse(engine, &runtime, &cu1, 1004);
 
     let product_rule = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let product = GradedSpace::try_new(
         Arc::clone(&product_rule),
@@ -220,9 +219,8 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
     );
 
     let nested_rule = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(
-            symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-                .unwrap(),
+        symtn_core::ProductFusionRule::new(
+            symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),

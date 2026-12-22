@@ -45,10 +45,7 @@ fn su2_channels_ascend_in_doubled_spin() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn lie_group_channels_are_sorted_by_encoded_id() {
-    let su3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(3).unwrap(),
-    )
-    .unwrap();
+    let su3 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     // 3 = [1,0] (id 2), 3bar = [0,1] (id 1), 6 = [2,0] (id 5), 8 = [1,1] (id 4).
     assert_eq!(ids(su3.try_fusion_channels(s(2), s(2)).unwrap()), [1, 5]);
     assert_eq!(ids(su3.try_fusion_channels(s(2), s(1)).unwrap()), [0, 4]);
@@ -56,10 +53,7 @@ fn lie_group_channels_are_sorted_by_encoded_id() {
         ids(su3.try_fusion_channels_in_table(s(2), s(2)).unwrap()),
         [1, 5]
     );
-    let su2 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(2).unwrap(),
-    )
-    .unwrap();
+    let su2 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
     assert_eq!(ids(su2.try_fusion_channels(s(1), s(1)).unwrap()), [0, 2]);
     assert_eq!(ids(su2.try_fusion_channels(s(2), s(3)).unwrap()), [1, 3, 5]);
 }
@@ -82,8 +76,7 @@ fn table_channels_follow_the_object_order() {
 #[test]
 fn product_channels_enumerate_the_left_factor_fastest() {
     // x = (1/2, 1): left SU(2) channels [0, 2], right [0, 2, 4] (doubled).
-    let su2_su2 =
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(su2_rule(), su2_rule()).unwrap();
+    let su2_su2 = symtn_sectors::ProductFusionRule::new(su2_rule(), su2_rule()).unwrap();
     let x = su2_su2
         .encode_sector(&ProductSector::new(su2_irrep(1), su2_irrep(2)))
         .unwrap();
@@ -107,12 +100,8 @@ fn product_channels_enumerate_the_left_factor_fastest() {
 fn nested_product_channels_enumerate_the_inner_product_fastest() {
     // ((1/2, odd), 1/2): inner channels (0, even), (2, even) = Cantor ids 0, 5;
     // outer right channels 0, 2.
-    let rule = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            su2_rule(),
-            ZNFusionRule::new(2).unwrap(),
-        )
-        .unwrap(),
+    let rule = symtn_sectors::ProductFusionRule::new(
+        symtn_sectors::ProductFusionRule::new(su2_rule(), ZNFusionRule::new(2).unwrap()).unwrap(),
         su2_rule(),
     )
     .unwrap();
@@ -131,7 +120,7 @@ fn nested_product_channels_enumerate_the_inner_product_fastest() {
 #[test]
 fn multiplicity_free_lie_channels_follow_the_codec_order() {
     use fusion_symbols::lie::GroupId;
-    let mf = |group| LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(group).unwrap();
+    let mf = |group| LieGroupFusionRule::multiplicity_free(group).unwrap();
     let su2 = mf(GroupId::su(2).unwrap());
     assert_eq!(ids(su2.fusion_channels(s(2), s(3))), [1, 3, 5]);
     assert_eq!(su2.nsymbol(s(2), s(3), s(3)), 1);

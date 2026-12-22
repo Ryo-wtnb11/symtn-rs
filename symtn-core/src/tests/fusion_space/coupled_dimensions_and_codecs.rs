@@ -174,9 +174,9 @@ fn canonical_coupled_layouts_pass_checked_subset_proof() {
     assert_rule(&table_fibonacci(), SectorId::new(1));
     type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
     type Triple = ProductFusionRule<Fz2U1, Su2Rule>;
-    let pair = Fz2U1::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let pair = Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let pair_sector = pair.encode_component_ids(z2_odd(), u1(2));
-    let triple = Triple::try_new(pair, su2_provider_rule.clone()).unwrap();
+    let triple = Triple::new(pair, su2_provider_rule.clone()).unwrap();
     let triple_sector = triple.encode_component_ids(pair_sector, su2(1));
     assert_rule(&triple, triple_sector);
 }
@@ -299,7 +299,7 @@ fn next_lexicographic_permutation(values: &mut [usize]) -> bool {
 #[test]
 fn product_external_domain_sector_is_dualized_componentwise() {
     type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    let rule = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let a = rule.encode_component_ids(z2_odd(), u1(2));
     let external_domain = rule.dual(a);
     let hom = FusionTreeHomSpace::new(

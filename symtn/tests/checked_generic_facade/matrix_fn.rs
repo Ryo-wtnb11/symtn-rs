@@ -10,14 +10,11 @@ fn assert_sun_checked_generic_inverse_outer_multiplicity<D>(
 ) where
     D: symtn::typed::AdvancedLinalgScalar + fmt::Debug + PartialEq + numerics::Numeric,
 {
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
     let source: TensorMap<_, D> =
@@ -85,14 +82,11 @@ fn checked_generic_inv_sun_outer_multiplicity_satisfies_inverse_laws() {
 
 #[cfg(feature = "cgc-gen")]
 fn assert_sun_checked_generic_left_solve(engine: &mut dyn Engine, n: usize, label: LieIrrep) {
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(label, 2)]).unwrap();
     let divisor: TensorMap<_, f64> = TensorMap::from_subblock_fn(
@@ -246,14 +240,11 @@ fn sun_checked_generic_left_solve_preserves_outer_multiplicity() {
 fn sun_checked_generic_inv_preflight_counts_outer_multiplicity() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let adjoint = su_irrep(&[1, 1]);
     let codomain_leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 1)]).unwrap();
@@ -323,14 +314,11 @@ fn assert_sun_checked_generic_exp_outer_multiplicity(
     n: usize,
     adjoint: LieIrrep,
 ) {
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 1)]).unwrap();
     let source: TensorMap<_, f64> =
@@ -726,15 +714,12 @@ fn sun_checked_generic_map_diagonal_keeps_svd_bond_and_principal_branch() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // Checked compact SVD publishes `s` as a compact diagonal on its bond.
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     for n in [3, 4] {
         let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(n).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
         );
         let label = if n == 3 {
             su_irrep(&[1, 1])

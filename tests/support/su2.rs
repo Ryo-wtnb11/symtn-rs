@@ -9,7 +9,7 @@ pub type Su2Rule = LieGroupFusionRule<MultiplicityFreeAdmissionMode>;
 pub fn su2_rule() -> Su2Rule {
     // Keep value identities alive for spy providers and raw structures.
     static RULE: OnceLock<Su2Rule> = OnceLock::new();
-    RULE.get_or_init(|| LieGroupFusionRule::new(GroupId::su(2).unwrap()).unwrap())
+    RULE.get_or_init(|| LieGroupFusionRule::multiplicity_free(GroupId::su(2).unwrap()).unwrap())
         .clone()
 }
 

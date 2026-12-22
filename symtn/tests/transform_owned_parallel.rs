@@ -125,9 +125,8 @@ fn u1_su2_owned_transforms_are_bit_identical_across_thread_counts() {
     let runtime = Runtime::new();
     let (serial, parallel) = (&runtime, &runtime);
     let parallel_engine = &mut parallel_engine();
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, su2_rule()).unwrap(),
-    );
+    let provider =
+        Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
     let space = u1_su2_space(&provider);
     let real_serial: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, serial, [&space, &space], [&space], 1217).unwrap();
@@ -204,9 +203,8 @@ fn parallel_owned_permute_writes_its_output_without_a_zeroed_payload() {
     let runtime = Runtime::new();
     let (serial, parallel) = (&runtime, &runtime);
     let parallel_engine = &mut parallel_engine();
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, su2_rule()).unwrap(),
-    );
+    let provider =
+        Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
     let space = u1_su2_space(&provider);
     let source_serial: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, serial, [&space, &space], [&space], 1221).unwrap();

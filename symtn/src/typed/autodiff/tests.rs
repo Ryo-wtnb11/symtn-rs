@@ -565,7 +565,7 @@ const SU3_SECTORS: &[([i64; 2], usize)] = &[([1, 1], 2), ([0, 0], 1), ([1, 0], 2
 /// SU(3) through checked Generic fusion, `(dynkin, degeneracy)` sectors.
 #[cfg(feature = "cgc-gen")]
 fn su3_leg(sectors: &[([i64; 2], usize)]) -> GradedSpace<Su3Rule> {
-    let rule = Arc::new(Su3Rule::new(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
+    let rule = Arc::new(Su3Rule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let sectors: Vec<_> = sectors
         .iter()
         .map(|(labels, n)| (rule.category().irrep(labels).unwrap(), *n))

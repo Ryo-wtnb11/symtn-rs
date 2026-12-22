@@ -130,9 +130,9 @@ fn tensorcontract_fusion_parallel_transform_replay_matches_serial() {
         ],
         3,
     );
-    let left_rule = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let product_rule = FpU1Su2Rule::try_new(
-        FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let product_rule = FpU1Su2Rule::new(
+        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_provider_rule.clone(),
     )
     .unwrap();

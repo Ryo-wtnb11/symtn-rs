@@ -133,11 +133,11 @@ fn checked_recursive_product_preserves_channel_order_and_valid_multiplicity() {
     type Pair = ProductFusionRule<TableCategoryRule, TableCategoryRule>;
     type Triple = ProductFusionRule<Pair, TableCategoryRule>;
 
-    let pair = Pair::try_new(table_fibonacci(), table_fibonacci()).unwrap();
+    let pair = Pair::new(table_fibonacci(), table_fibonacci()).unwrap();
     let pair_tau = pair
         .try_encode_component_ids(SectorId::new(1), SectorId::new(1))
         .unwrap();
-    let triple = Triple::try_new(pair, table_fibonacci()).unwrap();
+    let triple = Triple::new(pair, table_fibonacci()).unwrap();
     let input = triple
         .try_encode_component_ids(pair_tau, SectorId::new(1))
         .unwrap();
@@ -187,7 +187,7 @@ fn checked_sector_leg_dual_rejects_a_malformed_id_transactionally() {
     #[cfg(target_pointer_width = "64")]
     {
         type Rule = ProductFusionRule<U1FusionRule, ZNFusionRule, TensorKitProductCodec>;
-        let rule = Rule::try_new(U1FusionRule, ZNFusionRule::new(2).unwrap()).unwrap();
+        let rule = Rule::with_codec(U1FusionRule, ZNFusionRule::new(2).unwrap()).unwrap();
         let min = TensorKitProductCodec::encode(excluded_u1_id(), z2_odd());
         let product = SectorLeg::new([(min, 1)], false);
         assert_eq!(

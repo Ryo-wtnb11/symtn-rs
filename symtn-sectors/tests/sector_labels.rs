@@ -156,7 +156,7 @@ fn builtin_codecs_decode_every_id_their_own_algebra_reaches() {
         2,
     );
     assert_decode_total(
-        &U1Fz2Rule::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
+        &U1Fz2Rule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
         [
             ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD),
             ProductSector::new(U1Irrep::new(-2).unwrap(), FermionParityIrrep::EVEN),
@@ -295,7 +295,7 @@ type U1Fz2Rule = ProductFusionRule<U1FusionRule, FermionParityFusionRule>;
 fn product_codec_round_trips_component_labels() {
     // What: the product label is decoded back component-wise, so the pair
     // survives the product id, not just the id itself.
-    let rule = U1Fz2Rule::try_new(U1FusionRule, FermionParityFusionRule).unwrap();
+    let rule = U1Fz2Rule::new(U1FusionRule, FermionParityFusionRule).unwrap();
     assert_round_trip(
         &rule,
         [
@@ -309,7 +309,7 @@ fn product_codec_round_trips_component_labels() {
 #[test]
 fn product_codec_reports_the_codec_rejection_it_hit() {
     // What: codec rejection stays distinct from a factor's label rejection.
-    let rule = ProductFusionRule::<_, _, ParityProductCodec>::try_new(
+    let rule = ProductFusionRule::<_, _, ParityProductCodec>::with_codec(
         U1FusionRule,
         FermionParityFusionRule,
     )

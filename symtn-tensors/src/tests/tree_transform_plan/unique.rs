@@ -593,7 +593,7 @@ fn unique_production_lowering_matches_generic_across_pointed_rules_and_operation
         TreeTransformOperation::transpose([2, 0], [1]),
     );
 
-    let product = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let product = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let odd_charge =
         product.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(2).unwrap()));
     let even_charge =

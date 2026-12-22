@@ -74,11 +74,8 @@ macro_rules! fz2_u1_leg {
     () => {
         GradedSpace::try_new(
             Arc::new(
-                symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                    FermionParityFusionRule,
-                    U1FusionRule,
-                )
-                .unwrap(),
+                symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)
+                    .unwrap(),
             ),
             [
                 (
@@ -610,17 +607,14 @@ fn materialize_is_the_remedy_for_apis_that_reject_lazy_adjoints() {
 #[cfg(feature = "cgc-gen")]
 mod checked_generic {
     use super::*;
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     macro_rules! su3_case {
         ($engine:ident, $dtype:ty, $value:expr, $what:expr) => {{
             let (value, what): (fn(f64, f64) -> $dtype, &str) = ($value, $what);
             let runtime = host_runtime();
             let provider = Arc::new(
-                LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                    fusion_symbols::lie::GroupId::su(3).unwrap(),
-                )
-                .unwrap(),
+                LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
             // The adjoint irrep 8 (Dynkin [1, 1]) couples 8 ⊗ 8 → 8 with multiplicity 2.
             let a = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();

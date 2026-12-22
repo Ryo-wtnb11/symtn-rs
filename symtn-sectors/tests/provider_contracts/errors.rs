@@ -85,7 +85,7 @@ fn u1_validates_every_label_before_reporting_overflow() {
 #[test]
 fn multiplicity_free_lie_errors_use_the_fusion_algebra_vocabulary() {
     use fusion_symbols::lie::GroupId;
-    let mf = |group| LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(group).unwrap();
+    let mf = |group| LieGroupFusionRule::multiplicity_free(group).unwrap();
     let su2 = mf(GroupId::su(2).unwrap());
     let past = u32::MAX as usize + 1;
     assert_eq!(
@@ -147,10 +147,7 @@ fn lie_group_errors_are_typed_and_checked_left_right_coupled() {
             value: 0
         })
     ));
-    let su3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(3).unwrap(),
-    )
-    .unwrap();
+    let su3 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     assert!(matches!(
         su3.encode_irrep_with_charges(&[1, 0, 0], &[]),
         Err(LieGroupFusionRuleError::LabelLength {
@@ -166,10 +163,7 @@ fn lie_group_errors_are_typed_and_checked_left_right_coupled() {
         })
     ));
 
-    let su2 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(2).unwrap(),
-    )
-    .unwrap();
+    let su2 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
     assert!(matches!(
         su2.try_fusion_channels(s(u32::MAX as usize), s(1)),
         Err(LieGroupFusionRuleError::UnrepresentableLabel { .. })
@@ -177,10 +171,8 @@ fn lie_group_errors_are_typed_and_checked_left_right_coupled() {
 
     #[cfg(target_pointer_width = "64")]
     {
-        let su2 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(2).unwrap(),
-        )
-        .unwrap();
+        let su2 =
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
         let first = u32::MAX as usize + 1;
         let unrepresentable = |result: Result<SectorVec, LieGroupFusionRuleError>, id: usize| matches!(result, Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) if labels == [id as i64]);
         assert!(unrepresentable(
@@ -209,7 +201,7 @@ fn lie_group_errors_are_typed_and_checked_left_right_coupled() {
 #[test]
 fn product_errors_follow_outer_decode_then_left_factor_then_right_factor() {
     // Cantor (2, 3) = 17: both components invalid for Z2; the left factor wins.
-    let z2_z2 = symtn_sectors::ProductFusionRule::<_, _>::try_new(
+    let z2_z2 = symtn_sectors::ProductFusionRule::new(
         ZNFusionRule::new(2).unwrap(),
         ZNFusionRule::new(2).unwrap(),
     )
@@ -234,11 +226,8 @@ fn product_errors_follow_outer_decode_then_left_factor_then_right_factor() {
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn product_left_factor_overflow_beats_right_factor_domain_error() {
-    let u1_z2 = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        U1FusionRule,
-        ZNFusionRule::new(2).unwrap(),
-    )
-    .unwrap();
+    let u1_z2 =
+        symtn_sectors::ProductFusionRule::new(U1FusionRule, ZNFusionRule::new(2).unwrap()).unwrap();
     // Cantor (zigzag(i32::MAX), 3) = 9223372047592194047; Cantor (zigzag(1), 0) = 5.
     assert_eq!(
         u1_z2.try_nsymbol(s(9_223_372_047_592_194_047), s(5), s(0)),
@@ -253,7 +242,7 @@ fn product_left_factor_overflow_beats_right_factor_domain_error() {
 #[test]
 fn product_codec_decode_beats_factor_errors() {
     type U1Fz2 = ProductFusionRule<U1FusionRule, FermionParityFusionRule, ParityProductCodec>;
-    let rule = U1Fz2::try_new(U1FusionRule, FermionParityFusionRule).unwrap();
+    let rule = U1Fz2::with_codec(U1FusionRule, FermionParityFusionRule).unwrap();
     let bad_u1 = ParityProductCodec::encode(s(u32::MAX as usize), s(0));
     assert_eq!(
         rule.try_nsymbol(bad_u1, s(0), s(5)),
@@ -270,8 +259,7 @@ fn product_codec_decode_beats_factor_errors() {
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn product_fusion_reports_an_unpairable_channel_after_both_factors() {
-    let u1_u1 =
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, U1FusionRule).unwrap();
+    let u1_u1 = symtn_sectors::ProductFusionRule::new(U1FusionRule, U1FusionRule).unwrap();
     let q = 3 << 28;
     let x = u1_u1
         .encode_sector(&ProductSector::new(
@@ -292,7 +280,7 @@ fn product_fusion_reports_an_unpairable_channel_after_both_factors() {
 
 #[test]
 fn product_with_a_fusion_only_factor_panics_with_the_table_message() {
-    let rule = symtn_sectors::ProductFusionRule::<_, _>::try_new(
+    let rule = symtn_sectors::ProductFusionRule::new(
         table_by_uuid("37fa4e9c-97c6-11f1-8ce9-19309dfc597c"),
         ZNFusionRule::new(2).unwrap(),
     )

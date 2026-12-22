@@ -582,13 +582,7 @@ fn fermionic_planar_contract_is_twist_free_and_matches_tensorkit() {
 
 fn fermionic_u1_space() -> GradedSpace<ProductFusionRule<FermionParityFusionRule, U1FusionRule>> {
     GradedSpace::try_new(
-        Arc::new(
-            ProductFusionRule::<FermionParityFusionRule, U1FusionRule>::try_new(
-                FermionParityFusionRule,
-                U1FusionRule,
-            )
-            .unwrap(),
-        ),
+        Arc::new(ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap()),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),

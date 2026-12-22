@@ -288,8 +288,8 @@ type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
 
 fn triple_rule() -> TripleRule {
-    ProductFusionRule::try_new(
-        ProductFusionRule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    ProductFusionRule::new(
+        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap()
@@ -362,7 +362,7 @@ fn axioms_su2_exhaustive() {
 
 #[test]
 fn axioms_u1_fz2() {
-    let rule = U1Fz2Rule::try_new(U1FusionRule, FermionParityFusionRule).unwrap();
+    let rule = U1Fz2Rule::new(U1FusionRule, FermionParityFusionRule).unwrap();
     check_all("U1xfZ2", &rule, &u1_fz2_sectors(2));
 }
 

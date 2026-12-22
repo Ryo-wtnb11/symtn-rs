@@ -31,14 +31,14 @@ use crate::{
 /// - multiplicity-free admits a group whose fusion-symbols fusion style is
 ///   `Unique` or `Simple` (tori, rank-one groups, D(2), U(2), and their
 ///   products), with [`FusionAlgebraError`] and the
-///   multiplicity-free provider traits. [`Self::new`] refuses a `Generic`
-///   group such as SU(3) with
+///   multiplicity-free provider traits. [`Self::multiplicity_free`] refuses
+///   a `Generic` group such as SU(3) with
 ///   [`LieGroupFusionRuleError::IncompatibleFusionStyle`].
 ///
 /// ```
-/// use symtn_sectors::{FusionRule, GroupId, LieGroupFusionRule, MultiplicityFreeAdmissionMode, SectorCodec};
+/// use symtn_sectors::{FusionRule, GroupId, LieGroupFusionRule, SectorCodec};
 ///
-/// let su2 = LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(GroupId::su(2)?)?;
+/// let su2 = LieGroupFusionRule::multiplicity_free(GroupId::su(2)?)?;
 /// let half = su2.encode_sector(&su2.category().irrep(&[1])?)?;
 /// assert_eq!(su2.nsymbol(half, half, su2.vacuum()), 1);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -469,21 +469,18 @@ fn provider_error(error: LieError) -> LieGroupFusionRuleError {
     LieGroupFusionRuleError::Provider(error)
 }
 
-impl<M: LieAdmissionMode> LieGroupFusionRule<M> {
-    /// Constructs a rule in mode `M` and eagerly checks provider support for
-    /// the full group.
-    /// Every group that fusion-symbols' [`LieGroup::new`] executes is admitted
-    /// in checked Generic mode: simple groups of every type, A–G (D2
-    /// included), semisimple groups, tori, U(n) and semisimple×torus central
-    /// quotients. A group it rejects returns
+impl LieGroupFusionRule<CheckedGenericAdmissionMode> {
+    /// Constructs a checked Generic rule and eagerly checks provider support
+    /// for the full group.
+    ///
+    /// Every group that fusion-symbols' [`LieGroup::new`] executes is
+    /// admitted: simple groups of every type, A–G (D2 included), semisimple
+    /// groups, tori, U(n) and semisimple×torus central quotients, whatever
+    /// their fusion style. A group it rejects returns
     /// [`LieGroupFusionRuleError::Provider`] with its `LieError`. Without the
     /// `cgc-gen` feature fusion-symbols executes only A1, B1, C1 and D2
     /// factors (with tori), and every other group returns
     /// `Provider(LieError::Unsupported { requires: "lie-generated" })`.
-    ///
-    /// Multiplicity-free mode admits only a group whose fusion-symbols
-    /// fusion style is `Unique` or `Simple`; any other style returns
-    /// [`LieGroupFusionRuleError::IncompatibleFusionStyle`].
     ///
     /// The `RankNotRepresentable` bound covers this rule's label buffers only.
     /// The rule's identity records the canonical [`GroupId`]'s hash input
@@ -491,7 +488,23 @@ impl<M: LieAdmissionMode> LieGroupFusionRule<M> {
     /// compares it in full, without materializing the character lattice; the
     /// fusion-symbols category's own construction cost for a large rank is
     /// fusion-symbols'.
-    pub fn new(group: GroupId) -> Result<Self, LieGroupFusionRuleError> {
+    pub fn generic(group: GroupId) -> Result<Self, LieGroupFusionRuleError> {
+        Self::admit(group)
+    }
+}
+
+impl LieGroupFusionRule<MultiplicityFreeAdmissionMode> {
+    /// Constructs a multiplicity-free rule: as [`LieGroupFusionRule::generic`],
+    /// but admits only a group whose fusion-symbols fusion style is `Unique`
+    /// or `Simple`; any other style returns
+    /// [`LieGroupFusionRuleError::IncompatibleFusionStyle`].
+    pub fn multiplicity_free(group: GroupId) -> Result<Self, LieGroupFusionRuleError> {
+        Self::admit(group)
+    }
+}
+
+impl<M: LieAdmissionMode> LieGroupFusionRule<M> {
+    fn admit(group: GroupId) -> Result<Self, LieGroupFusionRuleError> {
         let rank = group.semisimple_rank().saturating_add(group.torus_rank());
         if rank > isize::MAX as usize / size_of::<i64>() {
             return Err(LieGroupFusionRuleError::RankNotRepresentable { rank });

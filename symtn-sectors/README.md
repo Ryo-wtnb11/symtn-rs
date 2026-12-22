@@ -5,14 +5,15 @@ is a `fusion_symbols` category in `CategoryRule`, with `EnumeratedCodec` or a
 `CategoryCodec` of its own; the provider traits (`FusionRule`, `SectorCodec`,
 `CheckedFusionAlgebra`, and the capability traits) are sealed bounds that
 generic code names. Built-in providers include Trivial (no symmetry), U(1), Z/N, fZ2, SU(2),
-and Fibonacci. `ProductFusionRule::try_new` builds ordered, nested products over
+and Fibonacci. `ProductFusionRule::new` builds ordered, nested products over
 fusion-symbols' `Product`: factor order and association remain part of the
 provider and sector type. Multiplicity-free factors select multiplicity-free
 admission; a checked-Generic factor selects checked-Generic admission.
 
-`LieGroupFusionRule::<M>::new(GroupId)` builds a Lie-group rule in admission
-mode `M`. Checked Generic mode (`CheckedGenericAdmissionMode`, the default)
-builds every group fusion-symbols' `LieGroup` executes: factors of every simple type, A–G, semisimple products,
+`LieGroupFusionRule::generic(GroupId)` and
+`LieGroupFusionRule::multiplicity_free(GroupId)` build a Lie-group rule in
+admission mode `M`. Checked Generic mode (`CheckedGenericAdmissionMode`, the
+type's default) builds every group fusion-symbols' `LieGroup` executes: factors of every simple type, A–G, semisimple products,
 tori, U(n) and their central quotients. Without the `cgc-gen` feature,
 fusion-symbols executes only A1, B1, C1 and D2 factors (with tori), and other
 groups return `Provider(LieError::Unsupported { requires: "lie-generated" })`;
@@ -33,5 +34,5 @@ A group fusion-symbols rejects fails at construction with
 `PhysicalFusionBasis`: rank-one factors in TensorKit's descending-`m` SU(2)
 order, composed as TensorKit's `ProductSector`, tori one-dimensional; a
 doubled spin beyond `i32` returns `PhysicalBasisError::Unsupported`. SU(2) uses
-`LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(GroupId::su(2)?)`.
+`LieGroupFusionRule::multiplicity_free(GroupId::su(2)?)`.
 Raw `SectorId` values remain rule-local rather than stable wire data.

@@ -236,7 +236,7 @@ fn warm_checked_generic_contract_allocates_no_route_scratch() {
     let leg = |n| {
         GradedSpace::try_new(
             Arc::new(
-                symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+                symtn::sector::LieGroupFusionRule::generic(
                     fusion_symbols::lie::GroupId::su(3).unwrap(),
                 )
                 .unwrap(),
@@ -298,9 +298,9 @@ fn refused_contract_into_keeps_the_engine_scratch() {
         let leg = |n| {
             GradedSpace::try_new(
                 Arc::new(
-                    symtn::sector::LieGroupFusionRule::<
-                        symtn::sector::CheckedGenericAdmissionMode,
-                    >::new(fusion_symbols::lie::GroupId::su(3).unwrap())
+                    symtn::sector::LieGroupFusionRule::generic(
+                        fusion_symbols::lie::GroupId::su(3).unwrap(),
+                    )
                     .unwrap(),
                 ),
                 [(su_irrep(&[1i64, 1]), n)],
@@ -447,9 +447,9 @@ fn warm_tree_transform_allocates_no_scratch() {
         let leg = |n| {
             GradedSpace::try_new(
                 Arc::new(
-                    symtn::sector::LieGroupFusionRule::<
-                        symtn::sector::CheckedGenericAdmissionMode,
-                    >::new(fusion_symbols::lie::GroupId::su(3).unwrap())
+                    symtn::sector::LieGroupFusionRule::generic(
+                        fusion_symbols::lie::GroupId::su(3).unwrap(),
+                    )
                     .unwrap(),
                 ),
                 [(su_irrep(&[1i64, 1]), n)],

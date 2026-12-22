@@ -270,15 +270,12 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
 fn sun_checked_generic_diagonal_constructs_standalone_compact_blocks() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     for (n, adjoint) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
         let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(n).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
         );
         let adjoint_id = provider
             .encode_irrep_with_charges(&adjoint.dynkin().collect::<Vec<_>>(), &[])
@@ -793,10 +790,8 @@ fn su3_isomorphism_is_the_equal_tree_identity_with_multiplicity() {
     let runtime = Runtime::new();
     // 8 ⊗ 8 contains 8 twice.
     let provider = Arc::new(
-        symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
+            .unwrap(),
     );
     let leg =
         GradedSpace::try_new(provider, [(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)]).unwrap();
@@ -812,7 +807,7 @@ fn sun_endomorphism_row_and_column_tree_stacking_is_identical() {
     let _serial = crate::counting_alloc::serial();
     use std::collections::BTreeMap;
 
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     use symtn::typed::MultiplicityIndex;
 
     type TreePlacement = (
@@ -826,10 +821,7 @@ fn sun_endomorphism_row_and_column_tree_stacking_is_identical() {
     let runtime = Runtime::new();
     for (n, label) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
         let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(n).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
         );
         let leg = GradedSpace::try_new(Arc::clone(&provider), [(label, 2)]).unwrap();
         let source: TensorMap<_, f64> =

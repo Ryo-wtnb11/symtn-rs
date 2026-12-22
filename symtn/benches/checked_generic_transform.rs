@@ -14,9 +14,7 @@ mod counting_alloc;
 
 use std::sync::Arc;
 
-use symtn::sector::{
-    CheckedGenericAdmissionMode, LieGroupFusionRule, MultiplicityFreeAdmissionMode,
-};
+use symtn::sector::{LieGroupFusionRule, MultiplicityFreeAdmissionMode};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
 #[global_allocator]
@@ -265,10 +263,7 @@ fn main() {
             fixture,
             "contract",
             LieGroupFusionRule,
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap()
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             |index: usize| su_irrep(labels[index])
         );
         return;
@@ -296,7 +291,7 @@ fn main() {
                     fixture,
                     operation,
                     LieGroupFusionRule<MultiplicityFreeAdmissionMode>,
-                    LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(
+                    LieGroupFusionRule::multiplicity_free(
                         fusion_symbols::lie::GroupId::su(2).unwrap()
                     )
                     .unwrap(),
@@ -314,10 +309,8 @@ fn main() {
                     fixture,
                     operation,
                     LieGroupFusionRule,
-                    LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                        fusion_symbols::lie::GroupId::su(2).unwrap()
-                    )
-                    .unwrap(),
+                    LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap())
+                        .unwrap(),
                     |twice: usize| su2.irrep(&[twice as i64]).unwrap()
                 )
             }
@@ -336,10 +329,7 @@ fn main() {
     };
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
     let source: TensorMap<_, f64> =

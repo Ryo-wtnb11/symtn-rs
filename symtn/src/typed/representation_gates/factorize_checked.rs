@@ -10,10 +10,7 @@ fn checked_compact_diagonal_svd_vals_skips_materialization_and_solver() {
     let _dense = probe::inject_dense(Box::new(fail_second_svd(&solver_calls)));
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&provider),
@@ -147,15 +144,12 @@ fn checked_compact_diagonal_svd_vals_skips_materialization_and_solver() {
 #[test]
 fn checked_dual_diagonal_qr_lq_skips_materialization_and_dense_qr() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let _dense = probe::inject_dense(Box::new(polar_spy(&Arc::default())));
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&provider),
@@ -207,10 +201,7 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
     let _dense = probe::inject_dense(Box::new(polar_spy(&svd_calls)));
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let bond = GradedSpace::try_new(
         Arc::clone(&provider),
@@ -409,17 +400,14 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
 #[test]
 fn checked_compact_diagonal_polar_returns_compact_hand_oracle_without_dense_work() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let svd_calls = Arc::new(SpyCounts::default());
     let gemm_calls = Arc::clone(&svd_calls);
     let _dense = probe::inject_dense(Box::new(polar_spy(&svd_calls)));
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let bond = GradedSpace::try_new(
         Arc::clone(&provider),
@@ -527,7 +515,7 @@ fn checked_compact_diagonal_null_is_empty_by_shape_without_dense_work() {
     // both shape-based null spaces are empty whatever its zeros, read with
     // no materialization or dense kernel, keep the provider, and agree with
     // the dense route.
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     macro_rules! check {
         ($engine:ident, $dtype:ty) => {{
@@ -535,10 +523,7 @@ fn checked_compact_diagonal_null_is_empty_by_shape_without_dense_work() {
             let _dense = probe::inject_dense(Box::new(polar_spy(&calls)));
             let runtime = Runtime::new();
             let provider = Arc::new(
-                LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                    fusion_symbols::lie::GroupId::su(3).unwrap(),
-                )
-                .unwrap(),
+                LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
             let bond = GradedSpace::try_new(
                 Arc::clone(&provider),
@@ -595,14 +580,11 @@ fn checked_compact_diagonal_null_is_empty_by_shape_without_dense_work() {
 #[test]
 fn checked_compact_diagonal_svd_vals_rounds_at_payload_precision() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(provider, [(su_irrep(&[1, 0]), 2)]).unwrap();
     let real: TensorMap<_, f32> = TensorMap::diagonal(
@@ -669,10 +651,7 @@ fn checked_compact_diagonal_pinv_does_not_materialize_the_input() {
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let bond = GradedSpace::try_new(
         Arc::clone(&provider),
@@ -739,14 +718,11 @@ fn checked_compact_diagonal_pinv_does_not_materialize_the_input() {
 fn checked_compact_diagonal_inv_exp_solve_stay_compact() {
     let engine = &mut crate::typed::CpuEngine::serial();
     use num_complex::Complex64;
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let bond = GradedSpace::try_new(
         Arc::clone(&provider),
@@ -920,15 +896,12 @@ fn checked_compact_diagonal_inv_exp_solve_stay_compact() {
 #[test]
 fn checked_compact_diagonal_spectrum_maps_match_multiplicity_free() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let su3 = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         ),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
@@ -1027,7 +1000,7 @@ fn checked_compact_diagonal_spectrum_maps_match_multiplicity_free() {
 #[test]
 fn checked_generic_polar_writes_its_factors_in_place() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let within = |inner: &std::ops::Range<usize>, outer: &std::ops::Range<usize>| {
         outer.start <= inner.start && inner.end <= outer.end
@@ -1037,10 +1010,7 @@ fn checked_generic_polar_writes_its_factors_in_place() {
     let counts = Arc::new(SpyCounts::default());
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     // Four coupled sectors, rows >= columns in each.
     let irreps = [

@@ -15,9 +15,8 @@ use num_complex::Complex64;
 use symtn_core::TypedSectorAdmission;
 use symtn_core::{
     generic_braid_tree_pair_checked, generic_permute_tree_pair_checked,
-    generic_transpose_tree_pair_checked, BraidingStyleKind, CategoricalScalar,
-    CheckedGenericAdmissionMode, FusionStyleKind, LieGroupFusionRule, LieGroupFusionRuleError,
-    SectorVec,
+    generic_transpose_tree_pair_checked, BraidingStyleKind, CategoricalScalar, FusionStyleKind,
+    LieGroupFusionRule, LieGroupFusionRuleError, SectorVec,
 };
 
 trait Near: Copy {
@@ -263,10 +262,7 @@ fn all_transposes(codomain_rank: usize, domain_rank: usize) -> Vec<TreeTransform
 }
 
 fn sun3() -> (LieGroupFusionRule, SectorId, SectorId, SectorId) {
-    let rule = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(3).unwrap(),
-    )
-    .unwrap();
+    let rule = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     let vacuum = rule.encode_irrep_with_charges(&[0, 0], &[]).unwrap();
     let three = rule.encode_irrep_with_charges(&[1, 0], &[]).unwrap();
     let adjoint = rule.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
@@ -283,10 +279,7 @@ fn sun3() -> (LieGroupFusionRule, SectorId, SectorId, SectorId) {
 fn checked_composer_matches_original_step_composition_on_sun() {
     let (rule, _, three, adjoint) = sun3();
     let a = (adjoint, false);
-    let su4 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(4).unwrap(),
-    )
-    .unwrap();
+    let su4 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap();
     let su4_adjoint = (
         su4.encode_irrep_with_charges(&[1, 0, 1], &[]).unwrap(),
         false,
@@ -861,10 +854,7 @@ impl CheckedGenericRigidSymbols for GaugedSun {
 fn checked_composer_is_covariant_under_complex_vertex_gauge() {
     let (rule, _, _, adjoint) = sun3();
     let gauged = GaugedSun {
-        inner: LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        inner: LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         adjoint,
         phases: [
             Complex64::from_polar(1.0, 0.7),

@@ -840,9 +840,9 @@ fn crossed_axis_selection_preserves_real_fermion_parity_complex_result() {
 #[test]
 fn crossed_axis_selection_preserves_asymmetric_fz2_u1_su2_result() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let left_rule = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = FpU1Su2Rule::try_new(
-        FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let rule = FpU1Su2Rule::new(
+        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap();

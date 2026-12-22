@@ -2,8 +2,7 @@ use super::*;
 use std::cell::{Cell, RefCell};
 use symtn_core::{
     generic_braid_tree_pair_checked, validate_generic_fusion_tree_pair_checked, BraidingStyleKind,
-    CheckedGenericAdmissionMode, FusionStyleKind, LieGroupFusionRule, LieGroupFusionRuleError,
-    SectorVec,
+    FusionStyleKind, LieGroupFusionRule, LieGroupFusionRuleError, SectorVec,
 };
 
 #[derive(Debug)]
@@ -137,10 +136,7 @@ struct OrderFixture {
 /// basis trees), with source A (`[vac, adj]` inner lines) placed before source
 /// B (`[adj, adj]`), all vertices one.
 fn order_fixture() -> OrderFixture {
-    let inner = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(3).unwrap(),
-    )
-    .unwrap();
+    let inner = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     let v = inner.encode_irrep_with_charges(&[0, 0], &[]).unwrap();
     let a = inner.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
     assert_eq!(inner.try_nsymbol(a, a, v).unwrap(), 1);

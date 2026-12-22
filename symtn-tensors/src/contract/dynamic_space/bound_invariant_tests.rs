@@ -18,8 +18,8 @@ type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
 
 fn lowered_product_rule() -> TripleRule {
-    TripleRule::try_new(
-        Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    TripleRule::new(
+        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap()
@@ -499,14 +499,9 @@ fn staged_checked_root_publishes_its_own_providers_tiling() {
     // What: one raw sector id (SU(3) octet, SU(2) spin 2) staged under each
     // provider commits that provider's tiling and identity; no input pairs
     // one provider's staging with another's identity.
-    use symtn_sectors::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_sectors::LieGroupFusionRule;
     let lie = |n| {
-        Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(n).unwrap(),
-            )
-            .unwrap(),
-        )
+        Arc::new(LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap())
     };
     let (su2, su3) = (lie(2), lie(3));
     let x = su3.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
@@ -799,7 +794,7 @@ fn lowered_bind_preserves_omitted_product_codec_failure() {
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::try_new(
+    let rule = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::with_codec(
         U1FusionRule,
         FermionParityFusionRule,
     )

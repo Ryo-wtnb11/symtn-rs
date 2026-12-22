@@ -882,10 +882,7 @@ fn assert_sun_identity_case<D>(
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let legs = [2, 1, 2].map(|degeneracy| {
         GradedSpace::try_new(Arc::clone(&provider), [(label.clone(), degeneracy)]).unwrap()
@@ -952,10 +949,7 @@ fn assert_sun_flip_case<D>(
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let legs = [2, 1, 2].map(|degeneracy| {
         GradedSpace::try_new(Arc::clone(&provider), [(label.clone(), degeneracy)]).unwrap()

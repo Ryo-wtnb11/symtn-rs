@@ -1648,11 +1648,8 @@ mod device {
         provider_rows!(config, "U1xfZ2", |blocks: usize, degeneracy: usize| {
             GradedSpace::try_new(
                 Arc::new(
-                    symtn_core::ProductFusionRule::<_, _>::try_new(
-                        FermionParityFusionRule,
-                        U1FusionRule,
-                    )
-                    .unwrap(),
+                    symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)
+                        .unwrap(),
                 ),
                 (0..blocks).map(|index| {
                     (

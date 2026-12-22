@@ -14,7 +14,7 @@ use symtn::typed::HermitianTol;
 
 use crate::common::for_each_index;
 use crate::common::su_irrep;
-use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+use symtn::sector::LieGroupFusionRule;
 use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, LegSelection, TensorMap};
 
@@ -23,10 +23,7 @@ fn restrict_and_embed_preserve_su3_multiplicity_vertices() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let adjoint = su_irrep(&[2i64, 2]);
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 3)]).unwrap();
@@ -82,10 +79,7 @@ fn a_multi_axis_restriction_is_the_literal_slice_on_every_axis_at_once() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let adjoint = su_irrep(&[2i64, 2]);
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 3)]).unwrap();
@@ -140,10 +134,7 @@ fn a_compact_eigh_spectrum_restricted_on_both_legs_stays_compact() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&provider),
@@ -213,10 +204,7 @@ fn noncontiguous_positions_are_the_literal_gather_with_su3_multiplicity_vertices
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let adjoint = su_irrep(&[2i64, 2]);
     let wide = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 4)]).unwrap();

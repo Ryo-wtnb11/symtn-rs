@@ -79,8 +79,7 @@ type Fz2U1 = symtn::sector::ProductFusionRule<FermionParityFusionRule, U1FusionR
 
 fn fz2_u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let v = GradedSpace::try_new(
         Arc::clone(&rule),
@@ -393,13 +392,10 @@ fn leg_roles_equal_the_permute_composition() {
 fn checked_generic_leg_roles_equal_the_permute_composition() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     let runtime = host_runtime();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let v = GradedSpace::try_new(
         Arc::clone(&provider),

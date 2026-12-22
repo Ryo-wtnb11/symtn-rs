@@ -149,7 +149,7 @@ fn multiplicity_free_compact_lq_matches_reconstruction_oracle() {
 mod checked_generic {
     use super::*;
     use std::sync::Arc;
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     use symtn::typed::GradedSpace;
     use symtn::typed::{LeftPolar, RightPolar};
 
@@ -253,10 +253,7 @@ mod checked_generic {
     macro_rules! cases {
         ($engine:ident, $d:ty, $runtime:expr) => {{
             let provider = Arc::new(
-                LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                    fusion_symbols::lie::GroupId::su(3).unwrap(),
-                )
-                .unwrap(),
+                LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
             let (rows, cols) = tall_legs(&provider, 1);
             let tall: TensorMap<_, $d> =
@@ -314,10 +311,7 @@ mod checked_generic {
         type Tensor = TensorMap<LieGroupFusionRule, f64>;
         let runtime = Runtime::new();
         let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
         let mut excess = |scale: usize, rank4: bool| {
             let leg = su3_leg(

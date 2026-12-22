@@ -1,9 +1,7 @@
 //! Downstream view of the product API: public bounds, nesting, and execution.
 #![cfg(feature = "cgc-gen")]
 use symtn_sectors::{CategoryProvider, ProductAdmission, ProductFusionRule};
-use symtn_sectors::{
-    CheckedGenericAdmissionMode, CheckedGenericFusion, FusionRule, LieGroupFusionRule, U1FusionRule,
-};
+use symtn_sectors::{CheckedGenericFusion, FusionRule, LieGroupFusionRule, U1FusionRule};
 
 fn channels_mf<T: FusionRule>(rule: &T) -> usize {
     rule.fusion_channels(rule.vacuum(), rule.vacuum()).len()
@@ -26,14 +24,11 @@ where
 
 #[test]
 fn product_type_checks() {
-    let u1u1 = ProductFusionRule::<_, _>::try_new(U1FusionRule, U1FusionRule).unwrap();
+    let u1u1 = ProductFusionRule::new(U1FusionRule, U1FusionRule).unwrap();
     channels_mf(&u1u1);
-    let nested = ProductFusionRule::<_, _>::try_new(
+    let nested = ProductFusionRule::new(
         u1u1,
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     )
     .unwrap();
     channels_cg(&nested);
@@ -43,12 +38,9 @@ fn product_type_checks() {
 #[test]
 fn product_runs_through_fs_product() {
     use symtn_sectors::ProductFusionRuleError;
-    let rule = ProductFusionRule::<_, _>::try_new(
+    let rule = ProductFusionRule::new(
         U1FusionRule,
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     )
     .unwrap();
     let vacuum = rule.vacuum();
@@ -72,7 +64,7 @@ fn product_runs_through_fs_product() {
 #[test]
 fn product_orders_products_as_tensorkit() {
     use symtn_sectors::{ProductSector, TypedSectorAdmission, U1Irrep};
-    let rule = ProductFusionRule::<_, _>::try_new(U1FusionRule, U1FusionRule).unwrap();
+    let rule = ProductFusionRule::new(U1FusionRule, U1FusionRule).unwrap();
     let id = |a, b| {
         rule.try_encode_label(&ProductSector::new(
             U1Irrep::new(a).unwrap(),

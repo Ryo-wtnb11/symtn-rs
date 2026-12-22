@@ -427,10 +427,7 @@ fn multiplicity_free_a_and_b_match_the_hand_values_and_the_builtin_derivation() 
 fn a_and_b_blocks_are_the_category_authority() {
     let su3 = LieGroup::new(GroupId::su(3).unwrap()).unwrap();
     let rule = cg(su3.clone());
-    let sun = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(3).unwrap(),
-    )
-    .unwrap();
+    let sun = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     let octet = su3.irrep(&[1, 1]).unwrap();
     let rule_octet = rule.try_encode_label(&octet).unwrap();
     let lie_group_octet = sun.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
@@ -2259,7 +2256,7 @@ fn admission_expresses_the_product_schedule() {
     // Cantor (2, 0) = 5 as the coupled id: the left factor checks it.
     assert_eq!(rule.try_nsymbol(s(0), s(0), s(5)), invalid(2));
     // The same literals the built-in product is frozen to.
-    let builtin = symtn_sectors::ProductFusionRule::<_, _>::try_new(
+    let builtin = symtn_sectors::ProductFusionRule::new(
         ZNFusionRule::new(2).unwrap(),
         ZNFusionRule::new(2).unwrap(),
     )
@@ -2272,7 +2269,7 @@ fn admission_expresses_the_product_schedule() {
 
 #[test]
 fn checked_generic_r_of_an_absent_channel_is_empty() {
-    let rule = LieGroupFusionRule::new(GroupId::su(2).unwrap()).unwrap();
+    let rule = LieGroupFusionRule::generic(GroupId::su(2).unwrap()).unwrap();
     // Spin 1/2 x 1/2 cannot reach doubled spin 300.
     let r = rule.try_r_symbol_generic(s(1), s(1), s(300)).unwrap();
     assert_eq!(r.shape(), (0, 0));

@@ -16,7 +16,7 @@ use crate::numerics;
 type MfLie = LieGroupFusionRule<MultiplicityFreeAdmissionMode>;
 
 fn rule(group: GroupId) -> MfLie {
-    MfLie::new(group).unwrap()
+    MfLie::multiplicity_free(group).unwrap()
 }
 
 fn su2() -> MfLie {

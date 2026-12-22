@@ -1150,11 +1150,8 @@ fn mixed_signed_fermionic_members_match_literal_tensorkit_steps() {
     let odd_only = || {
         GradedSpace::try_new(
             Arc::new(
-                symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                    FermionParityFusionRule,
-                    U1FusionRule,
-                )
-                .unwrap(),
+                symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)
+                    .unwrap(),
             ),
             [(
                 ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),

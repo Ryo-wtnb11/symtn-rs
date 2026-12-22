@@ -236,7 +236,7 @@ mod u1 {
 #[cfg(feature = "cgc-gen")]
 mod su3 {
     use super::*;
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     use symtn::typed::Engine;
 
     type Matrix = Vec<Vec<Complex64>>;
@@ -273,10 +273,7 @@ mod su3 {
         let engine = &mut symtn::typed::CpuEngine::serial();
         let runtime = Runtime::new();
         let rule = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
         // Dynkin labels: `3 = [1, 0]` and `3̄ = [0, 1]` at different
         // degeneracies, so `V ≠ V'`; `8 = [1, 1]`.

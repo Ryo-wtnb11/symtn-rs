@@ -2,10 +2,7 @@
 
 use crate::common::su_irrep;
 use std::sync::Arc;
-use symtn::sector::{
-    CheckedGenericAdmissionMode, LieGroupFusionRule, ProductFusionRule, ProductSector,
-    U1FusionRule, U1Irrep,
-};
+use symtn::sector::{LieGroupFusionRule, ProductFusionRule, ProductSector, U1FusionRule, U1Irrep};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
 #[test]
@@ -13,11 +10,8 @@ fn product_braid_moves_unequal_degeneracies_and_multiplicity_vertices() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let rule = Arc::new(
-        ProductFusionRule::<_, _>::try_new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+        ProductFusionRule::new(
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             U1FusionRule,
         )
         .unwrap(),

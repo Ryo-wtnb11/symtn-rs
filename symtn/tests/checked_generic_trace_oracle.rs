@@ -16,7 +16,7 @@ use symtn::sector::LieIrrep;
 use symtn::typed::Engine;
 
 use num_complex::Complex64;
-use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+use symtn::sector::LieGroupFusionRule;
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap, TensorScalar};
 
 use crate::common::su_irrep;
@@ -95,10 +95,7 @@ fn assert_trace_matches<D>(
 
 fn spaces(n: usize) -> (Space, Space) {
     let rule = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let (v, w): (Sectors, Sectors) = if n == 2 {
         (

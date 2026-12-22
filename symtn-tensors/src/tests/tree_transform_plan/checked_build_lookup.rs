@@ -3,8 +3,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::hash::Hash;
 use symtn_core::{
-    BraidingStyleKind, CheckedGenericAdmissionMode, FusionStyleKind, LieGroupFusionRule,
-    LieGroupFusionRuleError, SectorVec,
+    BraidingStyleKind, FusionStyleKind, LieGroupFusionRule, LieGroupFusionRuleError, SectorVec,
 };
 
 /// Every provider query of a build, by kind and arguments.
@@ -158,10 +157,7 @@ impl CheckedGenericRigidSymbols for Spy {
 /// `8 ⊗ 8` has multiplicity-two vertices, so rows of one group differ only
 /// in vertex labels and reuse every symbol.
 fn fixture() -> (Spy, Arc<BlockStructure>) {
-    let inner = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(3).unwrap(),
-    )
-    .unwrap();
+    let inner = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     let fundamental = inner.encode_irrep_with_charges(&[1, 0], &[]).unwrap();
     let adjoint = inner.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
     let spy = Spy {

@@ -208,13 +208,10 @@ fn checked_generic_su3_sector_change_rebuilds_only_changed_groups() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = |sectors: &[([i64; 2], usize)]| {
         GradedSpace::try_new(
@@ -244,7 +241,7 @@ fn equal_lie_groups_share_structure_cache_entries() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let totals = || {
         symtn::cache::stats()
@@ -267,16 +264,11 @@ fn equal_lie_groups_share_structure_cache_entries() {
     // constructor.
     let (first, second) = (
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         ),
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su_quotient(3, 1).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su_quotient(3, 1).unwrap())
+                .unwrap(),
         ),
     );
     symtn::cache::clear();
@@ -297,10 +289,7 @@ fn equal_lie_groups_share_structure_cache_entries() {
     // rule over an equal group still reaches their entries.
     drop((first, second));
     let third = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let _ = tensor!(engine, &runtime, &leg(&third))
         .permute(engine, &[2, 0], &[3, 1])

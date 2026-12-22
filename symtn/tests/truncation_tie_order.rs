@@ -136,11 +136,7 @@ fn u1_tie_inside_and_across_sectors_follows_the_flat_order() {
 fn u1_x_z2_opposite_charge_tie_follows_the_product_order() {
     // Product isless over findindex - 1: (+1, 0) -> (3, 0), (-1, 0) -> (4, 0).
     let rule = || {
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            U1FusionRule,
-            ZNFusionRule::new(2).unwrap(),
-        )
-        .unwrap()
+        symtn_sectors::ProductFusionRule::new(U1FusionRule, ZNFusionRule::new(2).unwrap()).unwrap()
     };
     let sector = |charge| ProductSector::new(u1(charge), ZNIrrep::new(0, 2).unwrap());
     let rank = kept!(
@@ -164,7 +160,7 @@ fn u1_x_u1_tie_uses_tensorkit_positions_not_integer_ranks() {
     // charges alone (+1 -> 1, -1 -> 2) would tie the degrees at 2 and put
     // (+1, +1) first.
     let kept = kept!(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, U1FusionRule).unwrap(),
+        symtn_sectors::ProductFusionRule::new(U1FusionRule, U1FusionRule).unwrap(),
         [
             (ProductSector::new(u1(1), u1(1)), [1.0]),
             (ProductSector::new(u1(-1), u1(0)), [1.0]),
@@ -181,9 +177,8 @@ fn nested_product_tie_follows_the_flattened_tensorkit_order() {
     // lexicographically first. Comparing the nested pair ((fP, SU2), fP) would
     // put (odd, 0, odd) first. The spin-1 sector weighs 3, so rank 3 keeps
     // exactly the sector that comes first.
-    let rule = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
-            .unwrap(),
+    let rule = symtn_sectors::ProductFusionRule::new(
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
         FermionParityFusionRule,
     )
     .unwrap();

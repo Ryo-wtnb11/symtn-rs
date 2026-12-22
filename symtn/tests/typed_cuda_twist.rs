@@ -180,8 +180,7 @@ fn device_twist_matches_the_host_for_product_providers() {
 
     // fZ2 x U(1): fermionic signs on top of a charge grading.
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&rule),
@@ -220,8 +219,7 @@ fn device_twist_matches_the_host_for_product_providers() {
 
     // fZ2 (x) SU(2): fermionic signs with non-Abelian degeneracies.
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&rule),

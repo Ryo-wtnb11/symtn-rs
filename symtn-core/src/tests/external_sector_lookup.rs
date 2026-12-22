@@ -70,9 +70,9 @@ fn sector_block_offset<R: MultiplicityFreeFusionRule>(
 fn product_sector_lookup_handles_simple_fusion_channels_without_manual_tree_keys() {
     type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
     type FpU1Su2Rule = ProductFusionRule<FpU1Rule, Su2Rule>;
-    let left_rule = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = FpU1Su2Rule::try_new(
-        FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let rule = FpU1Su2Rule::new(
+        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap();

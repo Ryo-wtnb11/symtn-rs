@@ -373,8 +373,8 @@ fn direct_homspace_derivation_matches_reference_for_supported_rules() {
 
     type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
     type ProductRule = ProductFusionRule<FpU1Rule, Su2Rule>;
-    let product_rule = ProductRule::try_new(
-        FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    let product_rule = ProductRule::new(
+        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_provider_rule.clone(),
     )
     .unwrap();
@@ -756,7 +756,7 @@ fn oriented_composed_leg_membership_is_linear_in_dual_operations() {
     );
 
     let product_rule = DualCountingRule::new(
-        ProductFusionRule::<U1FusionRule, FermionParityFusionRule, TensorKitProductCodec>::try_new(
+        ProductFusionRule::<U1FusionRule, FermionParityFusionRule, TensorKitProductCodec>::with_codec(
             U1FusionRule,
             FermionParityFusionRule,
         )

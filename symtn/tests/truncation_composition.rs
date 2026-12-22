@@ -502,8 +502,7 @@ fn fermionic_svd_composition_matches_the_oracle_for_every_policy() {
 fn fermionic_u1_product_svd_composition_matches_the_oracle_for_every_policy() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&provider),

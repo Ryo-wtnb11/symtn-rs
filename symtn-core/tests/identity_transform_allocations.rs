@@ -419,8 +419,7 @@ fn compact_block_warm_allocations_do_not_grow_with_sources() {
     let _serial = crate::counting_alloc::serial();
     let spin = |twice| symtn_core::SectorId::new(twice);
     let fermionic_su2 =
-        ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_provider_rule.clone())
-            .unwrap();
+        ProductFusionRule::new(FermionParityFusionRule, su2_provider_rule.clone()).unwrap();
     let odd_half =
         fermionic_su2.encode_component_ids(SectorId::from(FermionParityIrrep::ODD), spin(1));
     let even_one =

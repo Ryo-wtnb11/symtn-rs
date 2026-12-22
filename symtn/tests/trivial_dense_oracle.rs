@@ -94,7 +94,7 @@ fn trivial_times_u1_stores_u1_blocks() {
         |trees, x| value(trees.coupled().charge(), x),
     )
     .unwrap();
-    let rule = ProductFusionRule::<_, _>::try_new(TrivialFusionRule, U1FusionRule).unwrap();
+    let rule = ProductFusionRule::new(TrivialFusionRule, U1FusionRule).unwrap();
     let product = GradedSpace::try_new(
         Arc::new(rule),
         charges.map(|(q, n)| {

@@ -197,15 +197,12 @@ fn complex_symbol_zeros_like_keeps_space_and_form() {
 #[cfg(feature = "cgc-gen")]
 mod checked {
     use super::*;
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     fn sun_leg(n: usize, sectors: &[(LieIrrep, usize)]) -> GradedSpace<LieGroupFusionRule> {
         GradedSpace::try_new(
             Arc::new(
-                LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                    fusion_symbols::lie::GroupId::su(n).unwrap(),
-                )
-                .unwrap(),
+                LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
             ),
             sectors.to_vec(),
         )

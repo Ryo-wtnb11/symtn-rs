@@ -382,8 +382,7 @@ where
 /// as ±1 per-job alpha.
 fn fermionic_core_fixture() -> Case<FermionU1> {
     let fu1 = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let case = Case {
         lhs: space(
@@ -411,8 +410,7 @@ fn fermionic_core_fixture() -> Case<FermionU1> {
 /// fermion parity, matched by fusion-tree key and degeneracy index.
 fn fermionic_core_oracle(case: &Case<FermionU1>, lhs: &[f64], rhs: &[f64]) -> Vec<f64> {
     let rule =
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap();
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let odd =
         [1, -1].map(|q| rule.encode_component_ids(ODD, SectorId::from(U1Irrep::new(q).unwrap())));
     let tree = |key: &symtn_core::BlockKey| match key {

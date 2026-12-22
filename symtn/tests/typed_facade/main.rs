@@ -1218,8 +1218,8 @@ fn fz2_u1_su2_oracle(runtime: &Runtime, first_value: f64) -> TensorMap<Fz2U1Su2R
 /// The legs shared with the twist identity test below.
 fn fz2_u1_su2_typed_legs() -> (GradedSpace<Fz2U1Su2Rule>, GradedSpace<Fz2U1Su2Rule>) {
     let rule = Arc::new(
-        Fz2U1Su2Rule::try_new(
-            Fz2U1Rule::try_new(
+        Fz2U1Su2Rule::new(
+            Fz2U1Rule::new(
                 symtn::sector::FermionParityFusionRule,
                 symtn::sector::U1FusionRule,
             )

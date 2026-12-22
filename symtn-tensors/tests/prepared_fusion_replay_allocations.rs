@@ -149,11 +149,7 @@ fn warmed_prepared_rank4_fusion_replay_matches_planned_eager() {
     );
     assert_replay_matches_planned_eager(
         engine,
-        &ProductFusionRule::<U1FusionRule, FermionParityFusionRule>::try_new(
-            U1FusionRule,
-            FermionParityFusionRule,
-        )
-        .unwrap(),
+        &ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
         &product_sectors(),
     );
 }

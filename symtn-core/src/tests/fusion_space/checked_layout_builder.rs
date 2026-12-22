@@ -54,13 +54,13 @@ fn checked_builder_matches_encoded_oracle_for_builtin_ranks_and_products() {
     );
 
     type U1Fz2Rule = ProductFusionRule<U1FusionRule, FermionParityFusionRule>;
-    let pair_rule = U1Fz2Rule::try_new(U1FusionRule, FermionParityFusionRule).unwrap();
+    let pair_rule = U1Fz2Rule::new(U1FusionRule, FermionParityFusionRule).unwrap();
     let pair_sector = TensorKitProductCodec::encode(u1(1), z2_odd());
 
     type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
     type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
-    let triple_rule = TripleRule::try_new(
-        Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    let triple_rule = TripleRule::new(
+        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_provider_rule.clone(),
     )
     .unwrap();
@@ -778,8 +778,8 @@ fn checked_builder_reports_malformed_ids_and_algebra_closure_without_panicking()
     // What: custom decode stays a codec error, while U(1), SU(2), and
     // recursive product closure failures retain exact causes.
     type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    let rule = Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let custom = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::try_new(
+    let rule = Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let custom = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::with_codec(
         U1FusionRule,
         FermionParityFusionRule,
     )
@@ -879,8 +879,8 @@ fn checked_builder_reports_malformed_ids_and_algebra_closure_without_panicking()
     );
     type Fz2Su2Rule = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
     type TripleRule = ProductFusionRule<Fz2Su2Rule, U1FusionRule>;
-    let triple_rule = TripleRule::try_new(
-        Fz2Su2Rule::try_new(FermionParityFusionRule, su2_provider_rule.clone()).unwrap(),
+    let triple_rule = TripleRule::new(
+        Fz2Su2Rule::new(FermionParityFusionRule, su2_provider_rule.clone()).unwrap(),
         U1FusionRule,
     )
     .unwrap();
@@ -968,7 +968,7 @@ fn failed_checked_algebra_builds_publish_no_identity_or_intern_state() {
     );
 
     type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    let product_rule = Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let product_rule = Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let product_overflow = FusionTreeHomSpace::new(
         FusionProductSpace::new([
             SectorLeg::new(

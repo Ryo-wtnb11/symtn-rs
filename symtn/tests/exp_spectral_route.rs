@@ -236,7 +236,7 @@ fn multiplicity_free_exp_route_switches_at_the_predicate_boundary() {
 #[test]
 fn checked_and_multiplicity_free_exp_take_the_same_route() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let mf = GradedSpace::try_new(
@@ -246,10 +246,7 @@ fn checked_and_multiplicity_free_exp_take_the_same_route() {
     .unwrap();
     let checked = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         ),
         [0i64, 1, 2].map(|twice| (su_irrep(&[twice]), N)),
     )

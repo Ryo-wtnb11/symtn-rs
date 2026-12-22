@@ -23,8 +23,8 @@ use crate::counting_alloc;
 
 fn non_abelian_space() -> GradedSpace<Fz2U1Su2Rule> {
     let rule = Arc::new(
-        Fz2U1Su2Rule::try_new(
-            Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Fz2U1Su2Rule::new(
+            Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),
@@ -337,14 +337,11 @@ fn warmed_checked_generic_reductions_do_not_allocate() {
 fn warmed_su3_checked_inner_and_norm_allocate_only_through_the_provider() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 0]), 2)]).unwrap();
     let lhs: TensorMap<LieGroupFusionRule, f64> = TensorMap::from_subblock_fn(

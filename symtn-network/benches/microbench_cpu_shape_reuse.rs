@@ -715,11 +715,7 @@ fn run_child(engine: &mut dyn Engine, case: &str, workspace_mode: &str) {
             engine,
             case,
             Arc::new(
-                symtn_core::ProductFusionRule::<_, _>::try_new(
-                    FermionParityFusionRule,
-                    U1FusionRule,
-                )
-                .unwrap(),
+                symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             ),
             fermion_u1_patterns(),
             Some("same_total_redistribute_appear_disappear"),
@@ -729,11 +725,7 @@ fn run_child(engine: &mut dyn Engine, case: &str, workspace_mode: &str) {
             engine,
             case,
             Arc::new(
-                symtn_core::ProductFusionRule::<_, _>::try_new(
-                    FermionParityFusionRule,
-                    U1FusionRule,
-                )
-                .unwrap(),
+                symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             ),
             fermion_u1_patterns(),
             Some("same_total_redistribute_appear_disappear"),

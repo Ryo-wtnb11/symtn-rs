@@ -152,10 +152,8 @@ fn warm_checked_generic_derived_spaces_skip_the_sector_structure() {
     let _serial = crate::counting_alloc::serial();
     symtn::cache::clear();
     let provider = Arc::new(
-        symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
+            .unwrap(),
     );
     warm_derived!(
         engine,

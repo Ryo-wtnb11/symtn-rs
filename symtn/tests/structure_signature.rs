@@ -126,7 +126,7 @@ fn fixtures_are_equal_iff_structure_is_equal() {
         GradedSpace::try_new(Arc::new(su2_rule()), pairs).unwrap()
     });
     check_fixture!(engine, "fZ2xU1", |variant| {
-        let rule = Arc::new(Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap());
+        let rule = Arc::new(Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap());
         let even =
             |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
         let odd =
@@ -141,7 +141,7 @@ fn fixtures_are_equal_iff_structure_is_equal() {
     #[cfg(feature = "cgc-gen")]
     check_fixture!(engine, "SU3 checked Generic", |variant| {
         let rule = Arc::new(
-            symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+            symtn::sector::LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(3).unwrap(),
             )
             .unwrap(),
@@ -165,7 +165,7 @@ fn checked_generic_rule_instance_separates_signatures() {
     let runtime = Runtime::new();
     let rule = |rank: usize| {
         Arc::new(
-            symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+            symtn::sector::LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(rank).unwrap(),
             )
             .unwrap(),

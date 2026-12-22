@@ -257,12 +257,8 @@ pub type FermionSu2Rule = ProductFusionRule<FermionU1Rule, Su2Rule>;
 
 pub fn fermion_su2_provider() -> Arc<FermionSu2Rule> {
     Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule,
-                U1FusionRule,
-            )
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),

@@ -15,15 +15,15 @@ use std::collections::BTreeMap;
 use fusion_symbols::category::{FusionCategory, SymbolBlock};
 use fusion_symbols::lie::{GroupId, LieError, LieGroup, RootSystem};
 use symtn_sectors::{
-    BraidingStyleKind, CategoryProvider, CheckedGenericAdmissionMode, CheckedGenericFusion,
-    CheckedGenericPivotal, CheckedGenericRigidSymbols, FusionStyleKind, LieGroupFusionRule,
-    LieGroupFusionRuleError, SectorId, TypedSectorAdmission,
+    BraidingStyleKind, CategoryProvider, CheckedGenericFusion, CheckedGenericPivotal,
+    CheckedGenericRigidSymbols, FusionStyleKind, LieGroupFusionRule, LieGroupFusionRuleError,
+    SectorId, TypedSectorAdmission,
 };
 
 use crate::numerics;
 
 fn rule(group: GroupId) -> LieGroupFusionRule {
-    LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(group).unwrap()
+    LieGroupFusionRule::generic(group).unwrap()
 }
 
 #[test]
