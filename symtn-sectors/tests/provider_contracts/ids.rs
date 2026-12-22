@@ -104,10 +104,10 @@ fn u1_small_charges_interleave_by_sign() {
 fn cu1_ids_place_the_two_zero_charge_sectors_first() {
     let rule = CU1FusionRule;
     for (label, id) in [
-        (CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(), 0),
-        (CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(), 1),
-        (CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(), 2),
-        (CU1Irrep::new(HalfInt::from_doubled(2), 2).unwrap(), 3),
+        (CU1Irrep::new(spin(0), 0).unwrap(), 0),
+        (CU1Irrep::new(spin(0), 1).unwrap(), 1),
+        (CU1Irrep::new(spin(1) / 2, 2).unwrap(), 2),
+        (CU1Irrep::new(spin(1), 2).unwrap(), 3),
         (
             CU1Irrep::new(HalfInt::from_doubled(u32::MAX), 2).unwrap(),
             u32::MAX as usize + 1,

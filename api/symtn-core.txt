@@ -75,6 +75,7 @@ pub use symtn_core::ZNError
 pub use symtn_core::ZNFusionRule
 pub use symtn_core::ZNIrrep
 pub use symtn_core::charge
+pub use symtn_core::spin
 pub mod symtn_core::axes
 pub enum symtn_core::axes::AxisError
 pub symtn_core::axes::AxisError::Duplicate

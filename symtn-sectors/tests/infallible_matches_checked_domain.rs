@@ -20,9 +20,9 @@ use std::panic::{self, AssertUnwindSafe};
 
 use crate::tables::*;
 use symtn_sectors::{
-    CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-    FusionRule, HalfInt, MultiplicityFreeRigidSymbols, SectorCodec, SectorId, U1FusionRule,
-    U1Irrep, ZNFusionRule, ZNIrrep,
+    spin, CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule,
+    FermionParityIrrep, FusionRule, HalfInt, MultiplicityFreeRigidSymbols, SectorCodec, SectorId,
+    U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
 };
 
 fn assert_dual_forwards<R: FusionRule + CheckedFusionAlgebra>(rule: &R, ids: &[SectorId]) {
@@ -179,11 +179,11 @@ fn cu1_infallible_entry_points_match_checked_domain() {
     let rule = CU1FusionRule;
     let big = CU1Irrep::new(HalfInt::from_doubled(u32::MAX), 2).unwrap();
     let valid: Vec<SectorId> = [
-        CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(),
-        CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(),
-        CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(),
-        CU1Irrep::new(HalfInt::from_doubled(2), 2).unwrap(),
-        CU1Irrep::new(HalfInt::from_doubled(3), 2).unwrap(),
+        CU1Irrep::new(spin(0), 0).unwrap(),
+        CU1Irrep::new(spin(0), 1).unwrap(),
+        CU1Irrep::new(spin(1) / 2, 2).unwrap(),
+        CU1Irrep::new(spin(1), 2).unwrap(),
+        CU1Irrep::new(spin(3) / 2, 2).unwrap(),
         big,
     ]
     .iter()

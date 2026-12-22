@@ -100,8 +100,8 @@ the object's enumeration index. A Z_N identity is the category value; the
 data-less rules have one identity each. Labels
 come from fusion-symbols' constructors: `ZNIrrep::new(charge, modulus)` (the
 modulus is `rule.category().modulus()`), `FermionParityIrrep::{EVEN, ODD}` and
-`CU1Irrep::new(HalfInt, s)` (`s = 0` for `0+`, `1` for `0-`, `2` for a charge
-`j > 0` given as `HalfInt::from_doubled(2j)`). Checked queries validate
+`CU1Irrep::new(j, s)` (`s = 0` for `0+`, `1` for `0-`, `2` for a charge
+`j > 0`, written `spin(1) / 2`, `spin(1)`, ... with `symtn::sector::spin`). Checked queries validate
 ids in argument order (for `N`: left, right, then coupled). A CU(1) fusion
 channel past fusion-symbols' `u32` twice charge is `FusionNotRepresentable`;
 `N` is the exact category value there, as in TensorKit. `U1FusionRule` keeps
@@ -116,8 +116,8 @@ that take a label (`GradedSpace::new`, `degeneracy`, `LegSelection::new`,
 `positions`, `TensorMap::block`, `TensorMap::diagonal`) accept any
 `IntoSector` value and convert it through the rule, as TensorKit's
 `GradedSpace{I}` runs `convert(I, c)`: `charge(q)` for U(1) (`q` in the
-`i32` range) and for Z_N (reduced by the rule's modulus), `(HalfInt, s)` for CU(1), a spin,
-Dynkin labels or `(dynkin, charges)` for a Lie group, a pair for a product,
+`i32` range) and for Z_N (reduced by the rule's modulus), `(spin(1) / 2, s)` for CU(1), a
+spin such as `spin(0)`, `spin(1) / 2` or `spin(3) / 2`, Dynkin labels or `(dynkin, charges)` for a Lie group, a pair for a product,
 or the rule's own label. A value the fusion-symbols constructor rejects is
 the rule's label error, naming the value. A bare integer is not a label:
 in a `(label, degeneracy)` pair it would be indistinguishable from the

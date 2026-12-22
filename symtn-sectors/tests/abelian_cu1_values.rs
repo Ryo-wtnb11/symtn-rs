@@ -9,8 +9,8 @@
 //! CU(1)'s `N` is the exact category value even there.
 
 use symtn_sectors::{
-    CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-    FusionAlgebraError, FusionRule, HalfInt, MultiplicityFreeFusionSymbols,
+    spin, CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule,
+    FermionParityIrrep, FusionAlgebraError, FusionRule, HalfInt, MultiplicityFreeFusionSymbols,
     MultiplicityFreeRigidSymbols, SectorCodec, SectorId, U1FusionRule, U1Irrep, ZNFusionRule,
     ZNIrrep,
 };
@@ -167,10 +167,10 @@ fn u1_fusion_leaving_the_charge_range_is_an_error() {
 }
 
 fn op() -> CU1Irrep {
-    CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap()
+    CU1Irrep::new(spin(0), 0).unwrap()
 }
 fn om() -> CU1Irrep {
-    CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap()
+    CU1Irrep::new(spin(0), 1).unwrap()
 }
 
 fn j(twice_charge: u32) -> CU1Irrep {

@@ -491,9 +491,9 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "fusion-symbols"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "994c819adb592d3f878e18b92e04366d2dcccd2190a1f27efed6eb87c8f4493f"
+checksum = "72be8b6aa80d5d222a3450d800efc588ff06447cbbed649f9688c203eb4a56f9"
 dependencies = [
  "malachite-base",
  "malachite-nz",

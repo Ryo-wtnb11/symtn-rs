@@ -6,7 +6,7 @@
 //! Run with `cargo run -p symtn --example tensors`.
 
 use symtn::sector::{charge, TrivialFusionRule, TrivialIrrep, U1FusionRule};
-use symtn::sector::{GroupId, LieGroupFusionRule};
+use symtn::sector::{spin, GroupId, LieGroupFusionRule};
 use symtn::typed::{Complex64, CpuEngine, GradedSpace, Runtime, TensorMap};
 
 fn main() -> Result<(), symtn::typed::Error> {
@@ -61,8 +61,7 @@ fn main() -> Result<(), symtn::typed::Error> {
 
     // SU(2): the identity on spin 1/2 expands to the 2 x 2 identity and back.
     let su2 = LieGroupFusionRule::multiplicity_free(GroupId::su(2)?)?;
-    let half = su2.category().irrep(&[1])?;
-    let s = GradedSpace::new(su2, [(half, 1)])?;
+    let s = GradedSpace::new(su2, [(spin(1) / 2, 1)])?;
     let one = TensorMap::<_, f64>::isomorphism(engine, &rt, [&s], [&s])?;
     let dense = one.to_physical_dense(engine)?;
     assert_eq!(dense.shape, [2, 2]);

@@ -1,6 +1,6 @@
 use fusion_symbols::fermion::FermionParityIrrep;
 use fusion_symbols::finite::ZNIrrep;
-use fusion_symbols::lie::{CU1Irrep, GroupId, HalfInt, LieIrrep, U1Irrep};
+use fusion_symbols::lie::{spin, CU1Irrep, GroupId, LieIrrep, U1Irrep};
 
 use crate::{
     charge, CU1FusionRule, FermionParityFusionRule, FusionAlgebraError, IntoSector,
@@ -61,14 +61,11 @@ fn zn_charge_reduced_by_rule_modulus() {
 #[test]
 fn cu1_pair() {
     let rule = CU1FusionRule;
-    let half = HalfInt::from_doubled(1);
     assert_eq!(
-        (half, 2).into_sector(&rule),
-        Ok(CU1Irrep::new(half, 2).unwrap())
+        (spin(1) / 2, 2).into_sector(&rule),
+        Ok(CU1Irrep::new(spin(1) / 2, 2).unwrap())
     );
-    let error = (HalfInt::from_doubled(0), 2)
-        .into_sector(&rule)
-        .unwrap_err();
+    let error = (spin(0), 2).into_sector(&rule).unwrap_err();
     assert!(rejected_label(error).contains(", 2)"));
 }
 
@@ -77,9 +74,9 @@ fn cu1_pair() {
 fn lie_spin() {
     let rule = su2();
     let half = rule.category().irrep(&[1]).unwrap();
-    assert_eq!(HalfInt::from_doubled(1).into_sector(&rule), Ok(half));
+    assert_eq!((spin(1) / 2).into_sector(&rule), Ok(half));
     let so3 = LieGroupFusionRule::multiplicity_free(GroupId::so(3).unwrap()).unwrap();
-    let error = HalfInt::from_doubled(1).into_sector(&so3).unwrap_err();
+    let error = (spin(1) / 2).into_sector(&so3).unwrap_err();
     assert_eq!(rejected_label(error), "[1]");
 }
 

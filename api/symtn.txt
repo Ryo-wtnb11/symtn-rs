@@ -123,6 +123,7 @@ pub use symtn::sector::ZNError
 pub use symtn::sector::ZNFusionRule
 pub use symtn::sector::ZNIrrep
 pub use symtn::sector::charge
+pub use symtn::sector::spin
 pub mod symtn::typed
 pub use symtn::typed::BlockKey
 pub use symtn::typed::BlockKeyKind

@@ -96,7 +96,8 @@ where
     /// Each pair reads label first, degeneracy second: `(charge(1), 3)` is
     /// three copies of the charge-1 sector. A label is any value the rule
     /// accepts as one ([`IntoSector`]): its own label type, `charge(q)` for
-    /// U(1) and Z_N ([`crate::sector::charge`]), a `HalfInt` spin, Dynkin
+    /// U(1) and Z_N ([`crate::sector::charge`]), `spin(1) / 2` for an SU(2)
+    /// spin ([`crate::sector::spin`]), `(spin(1) / 2, 2)` for CU(1), Dynkin
     /// labels, or a pair of these for a product rule. A bare integer is not
     /// a label: write `[(charge(0), 2)]`, not `[(0, 2)]`, which fails to
     /// compile with a type mismatch naming the rule's label type. Input order

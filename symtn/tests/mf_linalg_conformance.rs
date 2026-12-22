@@ -381,15 +381,15 @@ fn public_multiplicity_free_linalg_conformance() {
         symtn::sector::CU1FusionRule,
         [
             (
-                symtn::sector::CU1Irrep::new(symtn::sector::HalfInt::from_doubled(0), 0).unwrap(),
+                symtn::sector::CU1Irrep::new(symtn::sector::spin(0), 0).unwrap(),
                 2
             ),
             (
-                symtn::sector::CU1Irrep::new(symtn::sector::HalfInt::from_doubled(0), 1).unwrap(),
+                symtn::sector::CU1Irrep::new(symtn::sector::spin(0), 1).unwrap(),
                 2
             ),
             (
-                symtn::sector::CU1Irrep::new(symtn::sector::HalfInt::from_doubled(1), 2).unwrap(),
+                symtn::sector::CU1Irrep::new(symtn::sector::spin(1) / 2, 2).unwrap(),
                 2
             ),
         ]

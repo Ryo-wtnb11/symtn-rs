@@ -37,7 +37,7 @@
 //! ```
 
 /// Values the space and tensor entries accept as sector labels.
-pub use symtn_core::{charge, Charge, IntoSector};
+pub use symtn_core::{charge, spin, Charge, IntoSector};
 pub use symtn_core::{
     BraidingStyleKind, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
     SectorOrderKey, SectorVec,
