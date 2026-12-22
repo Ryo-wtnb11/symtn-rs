@@ -46,6 +46,7 @@ impl fmt::Display for PivotalError {
 
 impl std::error::Error for PivotalError {}
 
+#[derive(Debug)]
 struct CheckedPivotalToy {
     identity_tag: u8,
     braiding: BraidingStyleKind,

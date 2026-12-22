@@ -169,6 +169,12 @@ pub struct TreeReplay<'a, D, C> {
     pub(in crate::typed) nout: usize,
 }
 
+impl<D, C> core::fmt::Debug for TreeReplay<'_, D, C> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.debug_struct("TreeReplay").finish_non_exhaustive()
+    }
+}
+
 // A replay borrows its context and stays a few words: a by-value context
 // field fails both checks.
 const _: () = assert!(
@@ -225,6 +231,7 @@ where
 ///
 /// Internal and unstable despite being public for [`TransformExec`].
 #[doc(hidden)]
+#[derive(Debug)]
 pub enum TransformExecError {
     /// The replay failed.
     Replay(OperationError),
@@ -285,6 +292,15 @@ pub enum TransformIntoSource<'s, D, S, C> {
         ) -> Result<bool, Error>,
         dense_source: &'s dyn Fn() -> Result<Vec<D>, OperationError>,
     },
+}
+
+impl<D, S, C> core::fmt::Debug for TransformIntoSource<'_, D, S, C> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str(match self {
+            Self::Stored(_) => "TransformIntoSource::Stored(..)",
+            Self::Bond { .. } => "TransformIntoSource::Bond { .. }",
+        })
+    }
 }
 
 /// The storage kernels of the one tree-transform body: everything before

@@ -319,12 +319,16 @@ pub fn symtn_network::Network::contract<T: symtn_network::NetworkOperand>(&self,
 impl symtn_network::Network
 pub fn symtn_network::Network::new<I, L>(I, impl core::iter::traits::collect::IntoIterator<Item = bool>, impl core::iter::traits::collect::IntoIterator<Item = usize>, impl core::iter::traits::collect::IntoIterator<Item = L>, core::option::Option<usize>) -> core::result::Result<Self, symtn_network::ContractError> where I: core::iter::traits::collect::IntoIterator, <I as core::iter::traits::collect::IntoIterator>::Item: core::iter::traits::collect::IntoIterator<Item = L>, L: core::convert::Into<symtn_network::TemporaryLabel>
 pub fn symtn_network::Network::plan<R, D, S>(&self, &[&symtn::typed::tensor_repr::TensorMap<R, D, S>], &impl symtn_network::DenseContractionOptimizer + ?core::marker::Sized) -> core::result::Result<symtn_network::PlannedNetwork, symtn::typed::dispatch::FacadeError<R>> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn_network::network::dispatch::NetworkModeDispatch<R, D>, D: symtn::typed::scalar::TensorScalar, S: symtn_core::storage::TensorStorage<D>
+impl core::fmt::Debug for symtn_network::Network
+pub fn symtn_network::Network::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_network::NetworkExecutionWorkspace<R, D, S> where S: symtn::typed::tensor_repr::NetworkPayloadStorage<D>
 impl<R, D, S> symtn_network::NetworkExecutionWorkspace<R, D, S> where S: symtn::typed::tensor_repr::NetworkPayloadStorage<D>
 pub fn symtn_network::NetworkExecutionWorkspace<R, D, S>::last_slice_stats(&self) -> core::option::Option<symtn_network::SymmetricSliceStats>
 pub fn symtn_network::NetworkExecutionWorkspace<R, D, S>::with_payload_ceiling(usize) -> Self
 impl<R, D, S> core::default::Default for symtn_network::NetworkExecutionWorkspace<R, D, S> where S: symtn::typed::tensor_repr::NetworkPayloadStorage<D>
 pub fn symtn_network::NetworkExecutionWorkspace<R, D, S>::default() -> Self
+impl<R, D, S> core::fmt::Debug for symtn_network::NetworkExecutionWorkspace<R, D, S> where S: symtn::typed::tensor_repr::NetworkPayloadStorage<D>
+pub fn symtn_network::NetworkExecutionWorkspace<R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_network::NetworkIR
 impl symtn_network::NetworkIR
 pub fn symtn_network::NetworkIR::edge(&self, &symtn_network::TemporaryLabel) -> core::option::Option<&symtn_network::HyperEdge>
@@ -390,6 +394,8 @@ pub fn symtn_network::PlannedNetwork::execute<R, D, S>(&self, &mut impl symtn::t
 impl symtn_network::PlannedNetwork
 pub fn symtn_network::PlannedNetwork::plan(&self) -> &symtn_network::ContractionPlan
 pub fn symtn_network::PlannedNetwork::slices(&self) -> core::option::Option<&symtn_network::SymmetricSlicePlan>
+impl core::fmt::Debug for symtn_network::PlannedNetwork
+pub fn symtn_network::PlannedNetwork::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_network::SectorSlice
 impl symtn_network::SectorSlice
 pub fn symtn_network::SectorSlice::range(&self) -> symtn_network::DegeneracyRange

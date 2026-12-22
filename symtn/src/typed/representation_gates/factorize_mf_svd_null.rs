@@ -186,7 +186,7 @@ fn assert_empty_null_spaces<R, D>(
     rows: &[usize],
     cols: &[usize],
 ) where
-    R: TypedSectorAdmission,
+    R: TypedSectorAdmission + std::fmt::Debug,
     R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
 {

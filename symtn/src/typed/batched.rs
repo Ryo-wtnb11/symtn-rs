@@ -256,6 +256,17 @@ pub struct StackedTensorMap<R, D, S = Vec<D>> {
     _payload: PhantomData<D>,
 }
 
+impl<R, D, S> core::fmt::Debug for StackedTensorMap<R, D, S> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("StackedTensorMap")
+            .field("signature", &self.signature)
+            .field("members", &self.members)
+            .field("member_len", &self.member_len)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<R, D, S> StackedTensorMap<R, D, S> {
     /// The signature every member shares, with the stack's placement.
     pub fn signature(&self) -> &StructureSignature {

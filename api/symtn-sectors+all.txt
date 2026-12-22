@@ -365,6 +365,8 @@ pub fn symtn_sectors::CU1FusionRule::try_encode_label(&self, &fusion_symbols::li
 pub fn symtn_sectors::CU1FusionRule::typed_rule_identity(&self) -> symtn_sectors::RuleIdentity
 impl symtn_sectors::testing::Provider for symtn_sectors::CU1FusionRule
 pub struct symtn_sectors::CanonicalUnitAdmission
+impl core::fmt::Debug for symtn_sectors::CanonicalUnitAdmission
+pub fn symtn_sectors::CanonicalUnitAdmission::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_sectors::CategoryFailure(_)
 impl symtn_sectors::CategoryFailure
 pub fn symtn_sectors::CategoryFailure::new<E>(E) -> Self where E: core::error::Error + core::marker::Send + core::marker::Sync + 'static
@@ -471,6 +473,8 @@ pub fn symtn_sectors::CategoryRule<C, K>::clone(&self) -> symtn_sectors::Categor
 impl<C: core::fmt::Debug, K: core::fmt::Debug> core::fmt::Debug for symtn_sectors::CategoryRule<C, K>
 pub fn symtn_sectors::CategoryRule<C, K>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_sectors::CheckedGenericAdmissionMode
+impl core::fmt::Debug for symtn_sectors::CheckedGenericAdmissionMode
+pub fn symtn_sectors::CheckedGenericAdmissionMode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_sectors::CoupledSectorFoldBuilder
 impl symtn_sectors::CoupledSectorFoldBuilder
 pub fn symtn_sectors::CoupledSectorFoldBuilder::absorb(&mut self, symtn_sectors::CoupledSectorFold)
@@ -737,6 +741,8 @@ pub fn symtn_sectors::LieGroupFusionRule<M>::fmt(&self, &mut core::fmt::Formatte
 impl<M> core::hash::Hash for symtn_sectors::LieGroupFusionRule<M>
 pub fn symtn_sectors::LieGroupFusionRule<M>::hash<H: core::hash::Hasher>(&self, &mut H)
 pub struct symtn_sectors::MultiplicityFreeAdmissionMode
+impl core::fmt::Debug for symtn_sectors::MultiplicityFreeAdmissionMode
+pub fn symtn_sectors::MultiplicityFreeAdmissionMode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_sectors::ProductFusionRule<L, R, P> where L: symtn_sectors::CategoryProvider, R: symtn_sectors::CategoryProvider
 impl<L, R, P> symtn_sectors::ProductFusionRule<L, R, P> where L: symtn_sectors::CategoryProvider, R: symtn_sectors::CategoryProvider, (<L as symtn_sectors::TypedSectorAdmission>::Mode, <R as symtn_sectors::TypedSectorAdmission>::Mode): symtn_sectors::ProductAdmission<<L as symtn_sectors::TypedSectorAdmission>::Error, <R as symtn_sectors::TypedSectorAdmission>::Error>, P: symtn_sectors::ProductSectorCodec + 'static
 pub fn symtn_sectors::ProductFusionRule<L, R, P>::encode_component_ids(&self, symtn_sectors::SectorId, symtn_sectors::SectorId) -> symtn_sectors::SectorId
@@ -1127,6 +1133,8 @@ pub fn symtn_sectors::U1FusionRule::try_encode_label(&self, &fusion_symbols::lie
 pub fn symtn_sectors::U1FusionRule::typed_rule_identity(&self) -> symtn_sectors::RuleIdentity
 impl symtn_sectors::testing::Provider for symtn_sectors::U1FusionRule
 pub struct symtn_sectors::UncertifiedUnitAdmission
+impl core::fmt::Debug for symtn_sectors::UncertifiedUnitAdmission
+pub fn symtn_sectors::UncertifiedUnitAdmission::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub trait symtn_sectors::CanonicalUnitFusionRule: symtn_sectors::FusionRule
 impl symtn_sectors::CanonicalUnitFusionRule for symtn_sectors::CU1FusionRule
 impl symtn_sectors::CanonicalUnitFusionRule for symtn_sectors::FermionParityFusionRule

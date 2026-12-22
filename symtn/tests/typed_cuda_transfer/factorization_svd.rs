@@ -52,7 +52,8 @@ fn assert_typed_cuda_svd_trunc_matches_host<R>(
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
 {
     let provider = source.provider() as *const R;
     let runtime = symtn::typed::__network::runtime_identity(source.runtime());
@@ -538,7 +539,8 @@ fn assert_c64_svd_trunc_matches_host<R>(
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
 {
     let source_data = source.dense_data().unwrap().to_vec();
     let expected = host_svd_trunc(engine, source, truncation, |value: Complex64| value.re);

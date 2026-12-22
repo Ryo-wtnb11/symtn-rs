@@ -141,7 +141,7 @@ fn block_product_case<R>(
     check_steps: bool,
 ) -> usize
 where
-    R: TypedSectorAdmission,
+    R: TypedSectorAdmission + std::fmt::Debug,
     R::Mode: Mode<R>,
     R::Sector: Debug,
 {
@@ -471,7 +471,7 @@ pub(crate) mod fermionic {
         want: &TensorMap<R, D>,
         terms: usize,
     ) where
-        R: TypedSectorAdmission,
+        R: TypedSectorAdmission + std::fmt::Debug,
         R::Mode: Mode<R, D>,
         D: TensorScalar + numerics::Numeric,
     {
@@ -576,7 +576,7 @@ pub(crate) mod fermionic {
         value: impl Fn(f64, f64) -> D + Copy,
     ) -> Vec<(TensorMap<R, D>, usize)>
     where
-        R: TypedSectorAdmission,
+        R: TypedSectorAdmission + std::fmt::Debug,
         R::Mode: FermionMode<R, D> + symtn::typed::TypedAdjointSpace<R>,
         D: TensorScalar + numerics::Numeric,
     {

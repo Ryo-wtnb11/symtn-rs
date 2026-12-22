@@ -47,7 +47,8 @@ where
             Mode = MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
     D: TensorScalar + numerics::Numeric,
 {
     let runtime = Runtime::new();
@@ -92,7 +93,8 @@ where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
     D: OracleScalar,
 {
     assert_eq!(actual.codomain(), expected.codomain());
@@ -190,7 +192,8 @@ fn assert_chain_oracle<R, D>(
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
     D: OracleScalar,
 {
     assert_eq!(actual.codomain(), a.codomain());
@@ -262,7 +265,8 @@ where
             Mode = MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
     D: OracleScalar,
 {
     let reused = plan.execute(engine, &tensors, workspace).unwrap();
@@ -286,7 +290,8 @@ fn run_shape_reuse_sequence<R, D>(
             Mode = MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
     D: OracleScalar,
 {
     let runtime = Runtime::new();
@@ -553,7 +558,8 @@ fn planning_conjugation_uses_checked_effective_duals_without_reading_storage() {
                 Mode = MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
-            + SectorCodec,
+            + SectorCodec
+            + std::fmt::Debug,
     {
         let engine = &mut symtn::typed::CpuEngine::serial();
         let a = TensorMap::<R, f64>::rand_with_seed(engine, runtime, [x0, x1], [y], seed).unwrap();

@@ -20,6 +20,7 @@ use symtn::sector::{
 use symtn::typed::FusionAlgebraError;
 
 /// `ANYONIC` selects `Anyonic`, otherwise `NoBraiding`.
+#[derive(Debug)]
 pub struct RealBraidingProbe<const ANYONIC: bool, const R_SCALE: u8 = 0>;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

@@ -769,7 +769,7 @@ mod checked_fermionic {
         value: impl Fn(f64, f64) -> D + Copy,
     ) -> (TensorMap<R, D>, usize)
     where
-        R: TypedSectorAdmission,
+        R: TypedSectorAdmission + std::fmt::Debug,
         R::Mode: FermionMode<R, D> + symtn::typed::TypedAdjointSpace<R>,
         D: TensorScalar + numerics::Numeric,
     {

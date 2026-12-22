@@ -92,7 +92,7 @@ where
 /// under `tol`.
 pub(super) fn check<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>, tol: FactorizationAdTol)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     fixture.check_loss(
@@ -157,7 +157,7 @@ pub(super) fn check_forward<R, D>(
     fixture: &Fixture<R, D>,
     tol: FactorizationAdTol,
 ) where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     fixture.check_jvp(
@@ -248,7 +248,7 @@ pub(super) fn check_forward<R, D>(
 /// losses in forward mode only: their cotangents are gauge-dependent).
 pub(super) fn check_second<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (a, delta) = (&fixture.a, &fixture.delta);
@@ -323,7 +323,7 @@ fn check_second_trace<R, D>(
     fixture: &Fixture<R, D>,
     tol: FactorizationAdTol,
 ) where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let f = SvdOp::untracked(engine, &fixture.a).unwrap();
@@ -897,7 +897,7 @@ impl<const K: usize> Factorization for TruncOp<K> {
         a: &TensorMap<R, D, Tracked>,
     ) -> Result<Svd<TensorMap<R, D, Tracked>>, FacadeError<R>>
     where
-        R: TensorRule<D> + Send + Sync,
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
     {
         let value = s.value(a)?;
@@ -938,7 +938,7 @@ fn check_truncated<R, D, const K: usize>(
     engine: &mut CpuEngine,
     fixture: &FactorFixture<R, D, TruncOp<K>>,
 ) where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let product: TrackedLoss<'_, R, D, TruncOp<K>> = &|s, f| {
@@ -1019,7 +1019,7 @@ where
 /// of the compact spectrum to the truncated loss adds its gradient.
 fn check_kept_matches_full<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let truncation = Truncation::absolute_cutoff(2.0).unwrap();
@@ -1164,7 +1164,7 @@ fn check_tangent_frame<R, D>(
     fixture: &Fixture<R, D>,
     f: &Svd<TensorMap<R, D>>,
 ) where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let [delta_u, delta_vh] = AdRuntime::new()
@@ -1302,7 +1302,7 @@ fn trunc_cautions<R, D>(
     second: bool,
 ) -> Vec<crate::sector::SectorId>
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let cautions = AdRuntime::new()
@@ -1427,7 +1427,7 @@ where
 /// through `inner` alone.
 fn jvp_contractions<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>) -> usize
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let f = SvdOp::untracked(engine, &fixture.a).unwrap();
@@ -1486,7 +1486,7 @@ fn grad_contractions<R, D>(
     truncation: Option<&Truncation>,
 ) -> usize
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));
@@ -1546,7 +1546,7 @@ fn pullback_contractions() {
         cut: &Truncation,
         want: &dyn Fn([bool; 3], bool) -> usize,
     ) where
-        R: TensorRule<D> + Send + Sync,
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude + Numeric,
     {
         let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));

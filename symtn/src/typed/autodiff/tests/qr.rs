@@ -42,7 +42,7 @@ fn product<R, D, const LQ: bool>(
     fixture: &Fixture<R, D, LQ>,
 ) -> impl Fn(&mut AdSession<'_>, &[TensorMap<R, D, Tracked>; 2]) -> AdScalar + '_
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude,
 {
     |s, [left, right]| {
@@ -58,7 +58,7 @@ where
 /// off the triangle must not reach the gradient).
 fn check<R, D, const LQ: bool>(engine: &mut CpuEngine, fixture: &Fixture<R, D, LQ>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (grad, cautions) = fixture.grad(engine, STRICT, &product(fixture)).unwrap();
@@ -92,7 +92,7 @@ fn check_both<R, D>(
     shape: (usize, usize),
     dim: fn(&R::Sector) -> f64,
 ) where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let qr = factor_fixture::<QrOp<false>, _, D>(engine, leg, shape, dim, None);
@@ -136,7 +136,7 @@ fn check_rank_deficient<R, D, const LQ: bool>(
     shape: (usize, usize),
     dim: fn(&R::Sector) -> f64,
 ) where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let fixture = factor_fixture::<QrOp<LQ>, _, D>(engine, leg, shape, dim, Some(&deficient));
@@ -222,7 +222,7 @@ where
 /// triangular factor's Gram matrix.
 fn check_forward<R, D, const LQ: bool>(engine: &mut CpuEngine, fixture: &Fixture<R, D, LQ>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     fixture.check_jvp(engine, STRICT, &product(fixture), &|e, [left, right]| {
@@ -271,7 +271,7 @@ where
 /// gauge-invariant).
 fn check_second<R, D, const LQ: bool>(engine: &mut CpuEngine, fixture: &Fixture<R, D, LQ>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (mut b, mut delta) = (fixture.a.clone(), fixture.delta.clone());
@@ -361,7 +361,7 @@ fn check_deficient_forward<R, D, const LQ: bool>(
     shape: (usize, usize),
     dim: fn(&R::Sector) -> f64,
 ) where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let fixture = factor_fixture::<QrOp<LQ>, _, D>(engine, leg, shape, dim, Some(&deficient));
@@ -409,7 +409,7 @@ fn check_out_of_span<R, D, const LQ: bool>(
     shape: (usize, usize),
     dim: fn(&R::Sector) -> f64,
 ) where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let fixture = factor_fixture::<QrOp<LQ>, _, D>(engine, leg, shape, dim, Some(&deficient));
@@ -454,7 +454,7 @@ fn check_along_past_rank<R, D>(
     shape: (usize, usize),
     dim: fn(&R::Sector) -> f64,
 ) where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let fixture = factor_fixture::<QrOp<false>, _, D>(engine, leg, shape, dim, Some(&deficient));
@@ -491,7 +491,7 @@ fn check_in_span<R, D, const LQ: bool>(
     shape: (usize, usize),
     dim: fn(&R::Sector) -> f64,
 ) where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let fixture = factor_fixture::<QrOp<LQ>, _, D>(engine, leg, shape, dim, Some(&deficient));
@@ -597,7 +597,7 @@ struct Solve<R: TypedSectorAdmission, D> {
 
 impl<R, D> Solve<R, D>
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric + AdTangent<AdScalar>,
 {
     fn new(engine: &mut CpuEngine, fixture: &Fixture<R, D, false>, adjoint: bool) -> Self {
@@ -804,7 +804,7 @@ fn triangular_solve_op() {
 /// both factors through `inner` alone.
 fn products<R, D, const LQ: bool>(engine: &mut CpuEngine, fixture: &Fixture<R, D, LQ>) -> [usize; 2]
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let f = QrOp::<LQ>::untracked(engine, &fixture.a).unwrap();

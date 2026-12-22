@@ -806,7 +806,8 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
 {
     let source_data = source.dense_data().unwrap().to_vec();
     let expected = host_eigh_trunc(engine, source, truncation, |value: Complex64| value.re);

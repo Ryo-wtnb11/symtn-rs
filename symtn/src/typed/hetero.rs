@@ -67,6 +67,15 @@ pub struct HeteroEngine {
     ordinals: SmallVec<[usize; 1]>,
 }
 
+impl core::fmt::Debug for HeteroEngine {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("HeteroEngine")
+            .field("cuda_ordinals", &self.ordinals)
+            .finish_non_exhaustive()
+    }
+}
+
 impl HeteroEngine {
     /// Owns `cpu` and every engine of `cuda`. An engine holds execution
     /// resources only; it takes no description of the work it will run.
@@ -157,6 +166,15 @@ pub struct BlockShape {
 pub struct By<'h, F> {
     hx: &'h mut HeteroEngine,
     rule: F,
+}
+
+impl<F> core::fmt::Debug for By<'_, F> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("By")
+            .field("hetero", &self.hx)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Where each coupled-sector block of a [`Mixed`] payload lives.
@@ -363,6 +381,16 @@ pub struct Mixed<D: CudaPayload> {
     /// One per resident CUDA ordinal, ascending.
     devices: SmallVec<[Arc<CudaStorage<D>>; 1]>,
     residency: Arc<Residency>,
+}
+
+impl<D: CudaPayload> core::fmt::Debug for Mixed<D> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Mixed")
+            .field("len", &TensorStorage::len(self))
+            .field("residency", &self.residency)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<D: CudaPayload> Mixed<D> {

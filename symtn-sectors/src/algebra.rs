@@ -986,9 +986,11 @@ pub trait TypedSectorAdmission: crate::seal::Provider + 'static {
 }
 
 /// Admission selector for multiplicity-free category rules.
+#[derive(Debug)]
 pub struct MultiplicityFreeAdmissionMode;
 
 /// Admission selector for checked Generic category rules.
+#[derive(Debug)]
 pub struct CheckedGenericAdmissionMode;
 
 /// Fallible categorical symbol access for Generic-fusion plan lowering.

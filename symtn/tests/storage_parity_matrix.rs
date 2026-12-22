@@ -458,7 +458,8 @@ fn cuda_rows_match_host() {
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
-            + SectorCodec,
+            + SectorCodec
+            + std::fmt::Debug,
         D: CudaFactorizationPayload + Into<Complex64> + std::fmt::Debug,
     {
         let (a_dev, b_dev) = (a.place(cuda).unwrap(), b.place(cuda).unwrap());
@@ -1292,7 +1293,8 @@ fn transform_cuda_rows_match_host() {
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
-            + SectorCodec,
+            + SectorCodec
+            + std::fmt::Debug,
         D: symtn::typed::CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
         let agree = |device: &[D], host: &[D], what: &str| {
@@ -1520,7 +1522,8 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
-            + SectorCodec,
+            + SectorCodec
+            + std::fmt::Debug,
         D: CudaPayload + Into<Complex64>,
     {
         let device = device
@@ -1553,7 +1556,8 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
-            + SectorCodec,
+            + SectorCodec
+            + std::fmt::Debug,
         D: CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
         let lazy = a.adjoint(engine).unwrap();
@@ -1913,7 +1917,8 @@ fn contract_cuda_rows_match_host() {
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
-            + SectorCodec,
+            + SectorCodec
+            + std::fmt::Debug,
         D: symtn::typed::CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
         let agree = |engine: &mut dyn symtn::typed::Engine,
@@ -2320,7 +2325,8 @@ fn trace_cuda_rows_match_host() {
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
-            + SectorCodec,
+            + SectorCodec
+            + std::fmt::Debug,
         D: symtn::typed::CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
         let agree = |engine: &mut dyn symtn::typed::Engine,

@@ -49,7 +49,7 @@ pub(super) trait Factorization {
         a: &TensorMap<R, D, Tracked>,
     ) -> Result<TrackedFactors<Self, R, D>, FacadeError<R>>
     where
-        R: TensorRule<D> + Send + Sync,
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude;
 
     fn untracked<R, D>(
@@ -109,7 +109,7 @@ impl Factorization for EighOp {
         a: &TensorMap<R, D, Tracked>,
     ) -> Result<Eigh<TensorMap<R, D, Tracked>>, FacadeError<R>>
     where
-        R: TensorRule<D> + Send + Sync,
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = (codomain_axes(a), domain_axes(a));
@@ -176,7 +176,7 @@ impl Factorization for SvdOp {
         a: &TensorMap<R, D, Tracked>,
     ) -> Result<Svd<TensorMap<R, D, Tracked>>, FacadeError<R>>
     where
-        R: TensorRule<D> + Send + Sync,
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = (codomain_axes(a), domain_axes(a));
@@ -214,7 +214,7 @@ impl<const LQ: bool> Factorization for QrOp<LQ> {
         a: &TensorMap<R, D, Tracked>,
     ) -> Result<[TensorMap<R, D, Tracked>; 2], FacadeError<R>>
     where
-        R: TensorRule<D> + Send + Sync,
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = (codomain_axes(a), domain_axes(a));
@@ -263,7 +263,7 @@ impl<const RIGHT: bool> Factorization for PolarOp<RIGHT> {
         a: &TensorMap<R, D, Tracked>,
     ) -> Result<[TensorMap<R, D, Tracked>; 2], FacadeError<R>>
     where
-        R: TensorRule<D> + Send + Sync,
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = (codomain_axes(a), domain_axes(a));
@@ -362,7 +362,7 @@ pub(super) fn gauge_dependent<F, R, D>(
 ) -> AdScalar
 where
     F: Gauged,
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude,
 {
     let g = F::gauge_factor(f);
@@ -542,7 +542,7 @@ pub(super) fn c_on<R, D: TensorScalar>(t: &TensorMap<R, D>) -> TensorMap<R, D> {
 /// `Re inner(C, y)` for the constant `C = c_on(y)` of `y`'s value.
 pub(super) fn against_c<R, D>(s: &mut AdSession<'_>, y: &TensorMap<R, D, Tracked>) -> AdScalar
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude,
 {
     let value = s.value(y).unwrap();
@@ -725,7 +725,7 @@ where
 
 impl<R, D, F> FactorFixture<R, D, F>
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
     F: Factorization,
 {
@@ -970,7 +970,7 @@ where
 
 impl<R, D, F> FactorFixture<R, D, F>
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
     F: Gauged,
 {
@@ -1023,7 +1023,7 @@ pub(super) fn check_third<F, R, D>(
     positive: impl Fn(&TrackedFactors<F, R, D>) -> &TensorMap<R, D, Tracked>,
 ) where
     F: Factorization,
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (a, delta) = (&fixture.a, &fixture.delta);
@@ -1089,7 +1089,7 @@ pub(super) type OracleOp<'a, R, D> = &'a dyn Fn(&[TensorMap<R, D>]) -> TensorMap
 
 impl<R, D> Operator<'_, R, D>
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + Numeric,
 {
     /// The inputs moved by `t` along the directions.
@@ -1247,7 +1247,7 @@ where
 pub(super) fn check_values<F, R, D>(engine: &mut CpuEngine, fixture: &FactorFixture<R, D, F>)
 where
     F: Factorization,
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let untracked = F::untracked(engine, &fixture.a).unwrap();
@@ -1294,7 +1294,7 @@ fn factor_values_match_untracked() {
 pub(super) fn check_bad_input<F, R, D>(engine: &mut CpuEngine, bad: &TensorMap<R, D>)
 where
     F: Factorization,
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude,
     FacadeError<R>: PartialEq,
 {

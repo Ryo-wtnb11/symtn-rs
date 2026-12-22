@@ -144,7 +144,7 @@ fn tracked<R, D>(
     tol: FactorizationAdTol,
 ) -> Result<TensorMap<R, D, Tracked>, Error>
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: TensorScalar,
 {
     let d = (spec.kernel != Kernel::DiagRe).then_some(d);
@@ -232,7 +232,7 @@ where
 
 impl<R, D> Fixture<R, D>
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + Numeric,
 {
     fn operator(&self) -> Operator<'_, R, D> {
@@ -311,7 +311,7 @@ fn all_specs() -> Vec<Spectral> {
 
 fn check_all<R, D>(engine: &mut CpuEngine, f: &Fixture<R, D>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + Numeric + AdTangent<AdScalar>,
 {
     for spec in all_specs() {
@@ -404,7 +404,7 @@ fn check_specs<R, D>(
     specs: &[Spectral],
     tol: FactorizationAdTol,
 ) where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + Numeric + AdTangent<AdScalar>,
 {
     for &spec in specs {
@@ -593,7 +593,7 @@ where
 /// derivative call a checked op does not run.
 fn check_policies<R, D>(engine: &mut CpuEngine, f: &Fixture<R, D>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + Numeric,
 {
     let terms = f.x.dense_data().unwrap().len();
@@ -677,7 +677,7 @@ fn run_checked<R, D>(
     active: bool,
 ) -> Result<(TensorMap<R, D>, Vec<Caution>), Error>
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar,
 {
     AdRuntime::new()
@@ -883,7 +883,7 @@ fn spectral_scale_rank_cotangent_checked() {
 /// dot-product test. Real and complex, U(1) and SU(2).
 fn check_sum<R, D>(engine: &mut CpuEngine, f: &Fixture<R, D>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + Numeric,
 {
     let terms = || {
@@ -1065,7 +1065,7 @@ fn compositions<R, D>(
     loss: PowLoss<'_, R, D>,
 ) -> ([f64; 7], Vec<Caution>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar,
 {
     let (first, second, third, tensors, cautions) = AdRuntime::new()
@@ -1106,7 +1106,7 @@ fn power_loss<'a, R, D>(
     p: f64,
 ) -> impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar + 'a
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar,
 {
     move |s, d| {
@@ -1157,7 +1157,7 @@ where
 fn diagonal_pow_value() {
     fn check<R, D>(engine: &mut CpuEngine, leg: &GradedSpace<R>)
     where
-        R: TensorRule<D> + Send + Sync,
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + Numeric,
     {
         let [d, c, _] = power_fixture::<R, D>(engine, leg);
@@ -1220,7 +1220,7 @@ fn diagonal_pow_value() {
 fn diagonal_pow_derivatives() {
     fn check<R, D>(engine: &mut CpuEngine, leg: &GradedSpace<R>, dim: fn(&R::Sector) -> f64)
     where
-        R: TensorRule<D> + Send + Sync,
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + Numeric,
     {
         let [d, c, delta] = power_fixture::<R, D>(engine, leg);

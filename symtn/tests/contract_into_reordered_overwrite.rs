@@ -22,7 +22,8 @@ where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
     D: OracleScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -124,7 +125,8 @@ fn assert_reordered_overwrite<R, D>(
             Mode = MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
     D: OracleScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();

@@ -43,6 +43,16 @@ pub struct ContractPlan<R, D, S = Vec<D>> {
     _payload: PhantomData<(D, S)>,
 }
 
+impl<R, D, S> core::fmt::Debug for ContractPlan<R, D, S> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("ContractPlan")
+            .field("output_signature", &self.output_signature)
+            .field("member_len", &self.member_len)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Caller-owned output and execution resources for a [`ContractPlan`].
 ///
 /// The workspace-owned output's inactive blocks (those no core GEMM writes)
@@ -87,6 +97,15 @@ pub struct ContractWorkspace<R, D, S = Vec<D>> {
     /// state above belongs to; `None` while it holds none.
     #[cfg(feature = "cuda")]
     pub(in crate::typed) cuda_engine: Option<u64>,
+}
+
+impl<R, D, S: PreparedExec<R, D>> core::fmt::Debug for ContractWorkspace<R, D, S> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("ContractWorkspace")
+            .field("retained_bytes", &self.retained_bytes())
+            .finish_non_exhaustive()
+    }
 }
 
 #[cfg(feature = "cuda")]
@@ -541,6 +560,16 @@ where
 /// # }
 /// ```
 pub struct ComposePlan<R, D, S = Vec<D>>(ContractPlan<R, D, S>);
+
+impl<R, D, S> core::fmt::Debug for ComposePlan<R, D, S> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("ComposePlan")
+            .field("output_signature", &self.0.output_signature)
+            .field("member_len", &self.0.member_len)
+            .finish_non_exhaustive()
+    }
+}
 
 impl<R, D, S> ComposePlan<R, D, S>
 where

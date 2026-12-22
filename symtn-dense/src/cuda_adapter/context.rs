@@ -91,6 +91,15 @@ pub struct CudaDenseContext<'e> {
     identity: u64,
     operands: CudaScalarOperands,
 }
+
+impl std::fmt::Debug for CudaDenseContext<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CudaDenseContext")
+            .field("device", &self.device)
+            .finish_non_exhaustive()
+    }
+}
 /// The process-unique `u64` of an engine allocation domain, so state keyed by
 /// [`CudaDenseContext::identity`] is shared by every operation on one engine
 /// and never by two engines (a domain id is never reused).

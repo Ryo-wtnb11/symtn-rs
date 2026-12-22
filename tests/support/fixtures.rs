@@ -43,7 +43,7 @@ pub fn full_rotation<R, D, S>(t: &TensorMap<R, D, S>) -> (Vec<usize>, Vec<usize>
 #[track_caller]
 pub fn assert_same<R, D>(what: &str, got: &TensorMap<R, D>, want: &TensorMap<R, D>, terms: usize)
 where
-    R: symtn::sector::TypedSectorAdmission,
+    R: symtn::sector::TypedSectorAdmission + std::fmt::Debug,
     D: crate::numerics::Numeric,
 {
     assert_eq!(got.codomain(), want.codomain(), "{what}: codomain");

@@ -103,7 +103,14 @@ struct LegMap<R, D> {
 impl<R, D> std::fmt::Debug for LegMap<R, D> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LegMap")
-            .field("legs", &self.legs)
+            .field(
+                "legs",
+                &self
+                    .legs
+                    .iter()
+                    .map(|(axis, selection)| (axis, &selection.entries))
+                    .collect::<Vec<_>>(),
+            )
             .field("embed", &self.embed)
             .finish_non_exhaustive()
     }

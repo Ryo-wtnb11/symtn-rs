@@ -58,7 +58,8 @@ where
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
     D: Payload,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -153,7 +154,8 @@ where
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
     D: Payload,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -200,7 +202,8 @@ where
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();

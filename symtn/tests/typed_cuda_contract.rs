@@ -366,7 +366,7 @@ fn rejections_happen_before_any_device_work_and_match_the_host() {
 /// reversed: the device result is the Host one, which
 /// `contract_spec_split.rs` pins against contract-then-permute. The returning
 /// and the overwrite forms both run.
-fn check_splits<R: DeviceRule, D: DevicePayload>(
+fn check_splits<R: DeviceRule + std::fmt::Debug, D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
     case: Case<R, D>,

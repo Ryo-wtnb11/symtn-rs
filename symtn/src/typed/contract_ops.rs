@@ -1202,6 +1202,14 @@ pub struct ContractReplay<'a, D, C> {
     pub(super) rhs: &'a Arc<BlockStructure>,
 }
 
+impl<D, C> core::fmt::Debug for ContractReplay<'_, D, C> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("ContractReplay")
+            .finish_non_exhaustive()
+    }
+}
+
 impl<'a, D, C> ContractReplay<'a, D, C>
 where
     D: symtn_tensors::DenseRecouplingScalar

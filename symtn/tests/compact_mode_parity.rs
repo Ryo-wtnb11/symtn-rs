@@ -71,6 +71,7 @@ const ODD: SectorId = SectorId::new(1);
 /// and odd-sector twist are parameters: fermionic with `θ(odd) = -1` is the
 /// checked counterpart of [`FermionParityFusionRule`]; anyonic with a
 /// non-unit `θ(odd)` makes the twist a non-sign rescaling.
+#[derive(Debug)]
 struct CheckedZ2 {
     braiding: BraidingStyleKind,
     odd_twist: f64,
@@ -836,7 +837,7 @@ fn pick<R: TypedSectorAdmission, D: TensorScalar>(
 /// marks a case both storages reject with the same error.
 fn bond_rows<R, D>(fixture: &BondFixture<R, D>, cases: &[BondCase]) -> Vec<Option<Vec<Complex64>>>
 where
-    R: TypedSectorAdmission,
+    R: TypedSectorAdmission + std::fmt::Debug,
     R::Mode: TypedTensorContractDispatch<R, D> + TypedTensorConstructionDispatch<R, D>,
     D: TensorScalar + std::fmt::Debug,
     Complex64: From<D>,
@@ -1188,7 +1189,7 @@ fn declined_compact_arms_report_the_dense_route_error() {
 /// on materialized `D`: `[(compact, dense); 2]` error messages.
 fn non_composable_errors<R>(rule: impl Fn() -> R) -> [(String, String); 2]
 where
-    R: TypedSectorAdmission<Sector: Parity>,
+    R: TypedSectorAdmission<Sector: Parity> + std::fmt::Debug,
     R::Mode: TypedTensorContractDispatch<R, f64> + TypedTensorConstructionDispatch<R, f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -1437,7 +1438,7 @@ where
 /// each result's dense image.
 fn transform_rows<R, D>(d: &TensorMap<R, D>, leg: &GradedSpace<R>, ops: &[&str]) -> Vec<Vec<D>>
 where
-    R: TypedSectorAdmission,
+    R: TypedSectorAdmission + std::fmt::Debug,
     R::Mode: TypedTensorTransformDispatch<R, D>,
     <R::Mode as TypedTensorModeDispatch<R>>::FacadeError: std::fmt::Debug,
     D: TensorScalar + std::fmt::Debug,

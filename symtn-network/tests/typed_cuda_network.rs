@@ -45,7 +45,8 @@ fn cuda_pair<R>(
         + CheckedFusionAlgebra
         + SectorCodec
         + Send
-        + Sync,
+        + Sync
+        + std::fmt::Debug,
 {
     let lhs = TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space], [space], seed).unwrap();
     let rhs =
@@ -1883,7 +1884,8 @@ fn assert_general_networks_match_host<R, D>(
         + CheckedFusionAlgebra
         + SectorCodec
         + Send
-        + Sync,
+        + Sync
+        + std::fmt::Debug,
     D: symtn::typed::CudaPayload + Send + Sync + 'static + std::fmt::Debug,
 {
     let operands = general_operands::<R, D>(engine, runtime, spaces, seed);

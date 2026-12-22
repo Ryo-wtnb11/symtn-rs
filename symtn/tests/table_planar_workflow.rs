@@ -120,7 +120,8 @@ where
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = Complex64>
         + CheckedFusionAlgebra
-        + SectorCodec,
+        + SectorCodec
+        + std::fmt::Debug,
     <R as SectorCodec>::Sector: Copy,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();

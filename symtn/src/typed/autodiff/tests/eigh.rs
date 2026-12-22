@@ -19,7 +19,7 @@ pub(super) fn separated(n: usize) -> Vec<f64> {
 /// V₀ V₀†)` against central differences under `tol`, with no caution.
 pub(super) fn check<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>, tol: FactorizationAdTol)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     fixture.check_loss(
@@ -54,7 +54,7 @@ pub(super) fn check_forward<R, D>(
     fixture: &Fixture<R, D>,
     tol: FactorizationAdTol,
 ) where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     fixture.check_jvp(
@@ -109,7 +109,7 @@ const GAUGED_STEP: f64 = 0.1;
 /// loss in forward mode only: its cotangent is gauge-dependent).
 pub(super) fn check_second<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (a, delta) = (&fixture.a, &fixture.delta);
@@ -160,7 +160,7 @@ where
 /// factors.
 fn check_second_broadened<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>, epsilon: f64)
 where
-    R: TensorRule<D> + Send + Sync,
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let f = EighOp::untracked(engine, &fixture.a).unwrap();

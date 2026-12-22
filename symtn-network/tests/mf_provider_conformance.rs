@@ -40,7 +40,8 @@ fn assert_same<R>(
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
-        + Send,
+        + Send
+        + std::fmt::Debug,
 {
     assert!(std::ptr::eq(actual.provider(), provider));
     assert!(std::ptr::eq(expected.provider(), provider));
@@ -75,7 +76,8 @@ fn ordinary_network_and_workspace_reuse<R>(
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
-        + Send,
+        + Send
+        + std::fmt::Debug,
 {
     let lhs = TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space], [space], seed).unwrap();
     let rhs =

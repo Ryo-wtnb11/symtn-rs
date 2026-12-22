@@ -74,7 +74,7 @@ pub fn assert_close(what: &str, got: Complex64, want: Complex64) {
 /// A real-symbol rule with every symbol embedded in `Complex64`; `TILTED`
 /// adds `i/1024` to the quantum dimension of every non-unit sector, which no
 /// unitary category has.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Embedded<B, const TILTED: bool>(pub B);
 
 pub trait Base:

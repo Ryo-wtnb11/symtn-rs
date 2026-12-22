@@ -158,12 +158,10 @@ macro_rules! malformed {
         for (axis, selection) in [(4, on_a), (0, on_dual), (1, on_a), (2, on_other)] {
             let expected = members[0]
                 .restrict_leg($engine, &[(axis, selection)])
-                .err()
-                .unwrap();
+                .unwrap_err();
             let actual = stack
                 .restrict_leg($engine, &[(axis, selection)])
-                .err()
-                .unwrap();
+                .unwrap_err();
             assert_eq!(
                 format!("{actual:?}"),
                 format!("{expected:?}"),
@@ -173,20 +171,18 @@ macro_rules! malformed {
         }
         // An empty set and a repeated axis: eager's errors, word for word.
         for set in [vec![], vec![(0, on_a), (2, on_a), (0, on_a)]] {
-            let expected = members[0].restrict_leg($engine, &set).err().unwrap();
-            let actual = stack.restrict_leg($engine, &set).err().unwrap();
+            let expected = members[0].restrict_leg($engine, &set).unwrap_err();
+            let actual = stack.restrict_leg($engine, &set).unwrap_err();
             assert_eq!(format!("{actual:?}"), format!("{expected:?}"), "{}", $label);
         }
         assert!(
-            format!("{:?}", stack.restrict_leg($engine, &[]).err().unwrap())
-                .contains("at least one")
+            format!("{:?}", stack.restrict_leg($engine, &[]).unwrap_err()).contains("at least one")
         );
         assert!(format!(
             "{:?}",
             stack
                 .restrict_leg($engine, &[(0, on_a), (2, on_a), (0, on_a)])
-                .err()
-                .unwrap()
+                .unwrap_err()
         )
         .contains("axis 0 appears twice"));
     }};
@@ -224,8 +220,8 @@ fn a_selection_of_another_rule_instance_is_a_rule_mismatch() {
     .unwrap();
     let stack = StackedTensorMap::pack(&[&member, &member]).unwrap();
     let foreign = LegSelection::try_new(&su4, [(su_irrep(&[0i64, 0, 0]), 0..1)]).unwrap();
-    let expected = member.restrict_leg(engine, &[(0, &foreign)]).err().unwrap();
-    let actual = stack.restrict_leg(engine, &[(0, &foreign)]).err().unwrap();
+    let expected = member.restrict_leg(engine, &[(0, &foreign)]).unwrap_err();
+    let actual = stack.restrict_leg(engine, &[(0, &foreign)]).unwrap_err();
     assert!(
         matches!(
             expected,
