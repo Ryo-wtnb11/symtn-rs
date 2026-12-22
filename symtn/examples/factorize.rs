@@ -4,8 +4,7 @@
 //!
 //! Run with `cargo run -p symtn --example factorize`.
 
-use symtn::sector::charge;
-use symtn::sector::U1FusionRule;
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{Complex64, CpuEngine, Eig, Eigh, Error, GradedSpace, HermitianTol};
 use symtn::typed::{LeftPolar, Lq, Qr, Runtime, Svd, TensorMap};
 
@@ -48,11 +47,8 @@ fn main() -> Result<(), Error> {
     let Eig { d, v: vecs } = g.eig_full(engine, &[0], &[1])?;
     let gv = g.convert::<Complex64>(engine)?.compose(engine, &vecs)?;
     let vd = vecs.compose(engine, &d)?;
-    assert!(
-        gv.axpby(engine, 1.0.into(), &vd, (-1.0).into())?
-            .norm(engine, 2.0)?
-            < 1e-12
-    );
+    let residual = gv.axpby(engine, 1.0.into(), &vd, (-1.0).into())?;
+    assert!(residual.norm(engine, 2.0)? < 1e-12);
 
     for spectrum in h.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)? {
         println!(

@@ -19,29 +19,28 @@
 //!
 //! A product symmetry needs no new constructor here, and no new type in the
 //! engine. A product of providers *is* a provider — build it with
-//! [`crate::sector::ProductFusionRule::new`] and label it with
-//! [`crate::sector::ProductSector`] — so this facade drives `fZ2 ⊠ U(1)`, or any
+//! [`crate::sector::ProductFusionRule::new`] and write its labels as pairs
+//! (stored as [`crate::sector::ProductSector`]) — so this facade drives `fZ2 ⊠ U(1)`, or any
 //! other ordered product of admitted components, through the same
 //! [`GradedSpace::new`] and [`TensorMap::zeros`] as a single symmetry:
 //!
 //! ```
-//! use symtn::sector::{
-//!     ProductSector, FermionParityFusionRule, ProductFusionRule, U1FusionRule, U1Irrep, FermionParityIrrep,
-//! };
+//! use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep};
+//! use symtn::sector::{ProductFusionRule, U1FusionRule};
 //! use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
 //!
 //! # fn main() -> Result<(), Error> {
 //! let engine = &mut symtn::typed::CpuEngine::serial();
 //! let runtime = Runtime::new();
-//! let rule = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+//! let rule = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)?;
 //!
-//! let even = ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap());
-//! let odd = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap());
+//! let even = (FermionParityIrrep::EVEN, charge(0));
+//! let odd = (FermionParityIrrep::ODD, charge(1));
 //! let v = GradedSpace::new(rule, [(even, 2), (odd, 1)])?;
+//! assert_eq!(v.degeneracy(even)?, 2);
 //!
 //! let t: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&v], [&v])?;
 //! assert_eq!(t.subblock_count(), 2);
-//! assert_eq!(t.subblock_fusion_trees(0)?.coupled(), &even);
 //! # Ok(())
 //! # }
 //! ```

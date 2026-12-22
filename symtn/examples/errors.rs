@@ -4,8 +4,7 @@
 //!
 //! Run with `cargo run -p symtn --example errors`.
 
-use symtn::sector::charge;
-use symtn::sector::U1FusionRule;
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{Alternative, CpuEngine, Error, GradedSpace, Runtime, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {

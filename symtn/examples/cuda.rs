@@ -4,12 +4,11 @@
 //!
 //! Run with `cargo run -p symtn --features cuda --example cuda`.
 
-use symtn::sector::charge;
-use symtn::sector::U1FusionRule;
-use symtn::typed::Truncation;
-use symtn::typed::{CpuEngine, CudaDeviceId, CudaEngine, GradedSpace, Runtime, Svd, TensorMap};
+use symtn::sector::{charge, U1FusionRule};
+use symtn::typed::{CpuEngine, CudaDeviceId, CudaEngine, Error, GradedSpace, Runtime};
+use symtn::typed::{Svd, TensorMap, Truncation};
 
-fn main() -> Result<(), symtn::typed::Error> {
+fn main() -> Result<(), Error> {
     let cpu = &mut CpuEngine::serial();
     // Opening compiles the device kernels: hold one engine per device.
     let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0))?;

@@ -4,8 +4,7 @@
 //!
 //! Run with `cargo run -p symtn --example rearrange`.
 
-use symtn::sector::charge;
-use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule};
+use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep, U1FusionRule};
 use symtn::typed::{CpuEngine, Direction, Error, GradedSpace, Runtime, TensorMap};
 
 type T = TensorMap<U1FusionRule, f64>;
@@ -41,8 +40,7 @@ fn main() -> Result<(), Error> {
     assert!(distance(&unflipped, &t, engine)? < 1e-12);
 
     // Two odd fermions: exchanging them, or twisting one, gives a minus sign.
-    let odd = FermionParityIrrep::ODD;
-    let f = GradedSpace::new(FermionParityFusionRule, [(odd, 1)])?;
+    let f = GradedSpace::new(FermionParityFusionRule, [(FermionParityIrrep::ODD, 1)])?;
     let pair = TensorMap::<_, f64>::from_subblock_fn(engine, &rt, [&f, &f], [], |_, _| 1.0)?;
     let permuted = pair.permute(engine, &[1, 0], &[])?;
     let braided = pair.braid(engine, &[1, 0], &[], &[0, 1])?;

@@ -4,8 +4,7 @@
 //!
 //! Run with `cargo run -p symtn --example contract`.
 
-use symtn::sector::charge;
-use symtn::sector::U1FusionRule;
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{ContractSpec, CpuEngine, Dest, Error, GradedSpace, Runtime, TensorMap};
 
 fn main() -> Result<(), Error> {

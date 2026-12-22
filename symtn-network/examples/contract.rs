@@ -1,20 +1,21 @@
 //! Network contraction: one MPS environment update, `E' = A^dagger (E (x) O) A`,
 //! written with `contract!` (including a `conj` operand), as a `Network` from
-//! `network!`, and as a `Network::plan` with a chosen optimizer.
+//! `network!`, as a `Network::plan` with a chosen optimizer, and as a plan
+//! `Sliced` over one bond label.
 //!
 //! Run with `cargo run -p symtn-network --example contract`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
-use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace};
+use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, TensorMap};
+use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace, Sliced};
 
 type T = TensorMap<U1FusionRule, f64>;
 
-fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, symtn::typed::Error> {
+fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
     a.axpby(engine, 1.0, b, -1.0)?.norm(engine, 2.0)
 }
 
-fn main() -> Result<(), symtn::typed::Error> {
+fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let rt = Runtime::new();
     let bond = GradedSpace::new(
@@ -46,8 +47,14 @@ fn main() -> Result<(), symtn::typed::Error> {
     let executed = planned.execute(engine, &operands, &mut workspace)?;
     assert!(distance(&executed, &next, engine)? < 1e-12 * scale);
 
+    // Slicing the bond label `x` runs the plan once per piece of `x` and sums.
+    let sliced = network.plan(&operands, &Sliced::labels(GreedyDenseOptimizer, ["x"]))?;
+    let pieces = sliced.slices().map_or(1, |slices| slices.nslices());
+    let summed = sliced.execute(engine, &operands, &mut workspace)?;
+    assert!(pieces > 1 && distance(&summed, &next, engine)? < 1e-12 * scale);
+
     let (steps, cost) = (planned.plan().steps().len(), planned.plan().total_cost());
-    println!("plan: {steps} pairwise steps, cost {cost}");
+    println!("plan: {steps} pairwise steps, cost {cost}; sliced into {pieces} pieces");
     println!("contract: assertions passed");
     Ok(())
 }
