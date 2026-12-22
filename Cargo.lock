@@ -655,9 +655,9 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
 name = "krylov"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "530cb6129cc66664ece4704a9ccc75b03a106c0f39d75493b4a63768a54ed5ad"
+checksum = "f8abb5272ade799557c677bc97e60949db273d7255afe94c6b014cee6a5046d0"
 dependencies = [
  "colmat 0.34.0",
  "num-complex",

@@ -57,7 +57,7 @@ name = "krylov"
 required-features = ["krylov"]
 
 [dependencies]
-krylov = { version = "0.4", optional = true, default-features = false }
+krylov = { version = "0.5", optional = true, default-features = false }
 tenferro-cpu = { version = "0.14.0", optional = true, features = ["ledger"] }
 # The eager AD engine of the `autodiff` feature; only the dtypes symtn tracks.
 tenferro-ad = { version = "0.14.0", optional = true, default-features = false, features = ["autodiff", "dtype-f32", "dtype-f64", "dtype-c32", "dtype-c64"] }

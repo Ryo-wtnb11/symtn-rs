@@ -32,8 +32,9 @@ operation.
 
 The vector context (`Vector::Context`) is `dyn ExecContext`: the caller's
 execution context, the same one every symtn operation takes (its engine).
-Pass `&mut engine` as the first argument of each solver and of
-`Workspace::with_capacity`; krylov forwards that one borrow to every vector
+Pass `&mut engine` as the last argument of each solver and of
+`Workspace::with_capacity`, where a concrete engine such as `&mut CpuEngine`
+coerces to the context; krylov forwards that one borrow to every vector
 operation and to the linear map, so the operations the map composes run on
 the caller's engine. symtn neither creates nor stores an engine, so
 the solver runs on the caller's engine and threads.
@@ -44,8 +45,7 @@ is a closure
 that runs on the context it receives rather than capturing one. A closure
 annotates that argument as `&mut (dyn ExecContext + 'static)`, the type
 krylov passes; a plain `&mut dyn ExecContext` annotation does not satisfy the
-solver's bound. Bind the context as `&mut dyn ExecContext` before the call,
-since a `&mut CpuEngine` is not coerced into a generic solver argument.
+solver's bound.
 `svdsolve` also needs an adjoint and uses a caller-defined `AdjointMap`.
 See the [adapter and example](../symtn/src/krylov.rs) and
 [vector tests](../symtn/tests/krylov_vector.rs); solver theory belongs in the

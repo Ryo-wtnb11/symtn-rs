@@ -127,7 +127,7 @@ fn wide<D: Numeric>(v: &[D]) -> Vec<Complex64> {
 /// against their physical dense expansions.
 macro_rules! vector_contract {
     ($engine:ident, $what:expr, $rt:expr, $legs:expr, $d:ty, $a:expr, $b:expr) => {{
-        let engine: &mut dyn ExecContext = &mut *$engine;
+        let engine = &mut *$engine;
         let (v, w) = $legs;
         let what = $what;
         let x = filled!(engine, $rt, [&v, &w], [&v], $d, 1);
@@ -199,7 +199,7 @@ macro_rules! vector_contract {
 fn vector_operations_match_the_dense_expansion() {
     let _serial = crate::counting_alloc::serial();
     let rt = Runtime::new();
-    let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
+    let engine = &mut CpuEngine::serial();
     let (a, b) = (0.75, -2.5);
     let (ca, cb) = (Complex64::new(0.5, -2.0), Complex64::new(-1.5, 0.25));
     vector_contract!(engine, "u1 f64", &rt, u1_legs(), f64, a, b);
@@ -217,7 +217,7 @@ fn vector_operations_match_the_dense_expansion() {
 fn lazy_and_compact_receivers_are_refused_by_similar() {
     let _serial = crate::counting_alloc::serial();
     let rt = Runtime::new();
-    let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
+    let engine = &mut CpuEngine::serial();
     let (v, _) = su2_legs();
     let x = filled!(engine, &rt, [&v], [&v], Complex64, 4);
     let lazy = x.adjoint(engine).unwrap();
@@ -266,18 +266,17 @@ fn lazy_and_compact_receivers_are_refused_by_similar() {
 fn krylov_reports_operation_errors_as_vector_errors() {
     let _serial = crate::counting_alloc::serial();
     let rt = Runtime::new();
-    let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
+    let engine = &mut CpuEngine::serial();
     let (v, w) = u1_legs();
     let b = filled!(engine, &rt, [&v, &w], [&v], f64, 5);
     let x0 = filled!(engine, &rt, [&v], [&v], f64, 6);
-    let mut ws = Workspace::with_capacity(engine, &b, 5).unwrap();
+    let mut ws = Workspace::with_capacity(&b, 5, engine).unwrap();
     let mut op = |engine: &mut (dyn ExecContext + 'static),
                   x: &TensorMap<U1FusionRule, f64>,
                   y: &mut TensorMap<U1FusionRule, f64>| {
         x.axpby_into(engine, Dest::scaled(y, 2.0, 0.0))
     };
     let result = krylov::linsolve(
-        engine,
         &mut op,
         &b,
         &x0,
@@ -285,6 +284,7 @@ fn krylov_reports_operation_errors_as_vector_errors() {
         0.0,
         1.0,
         &mut ws,
+        engine,
     );
     match result {
         Err(krylov::Error::Vector(e)) => assert!(is_space_mismatch(&e), "{e:?}"),
@@ -379,7 +379,7 @@ const APPLY: ContractSpec<'static> = ContractSpec {
 /// eigen-residuals and the eigenvector norms in the dense expansion.
 macro_rules! eigsolve_case {
     ($engine:expr, $what:expr, $rt:expr, $h:expr, $x0:expr, $want:expr, $alg:expr, $tol:expr) => {{
-        let engine: &mut dyn ExecContext = $engine;
+        let engine = &mut *$engine;
         let (h, x0, want): (_, _, Vec<f64>) = (&$h, &$x0, $want);
         let mut op = |engine: &mut (dyn ExecContext + 'static), x: &_, y: &mut _| {
             h.contract_into(
@@ -390,15 +390,15 @@ macro_rules! eigsolve_case {
             )
         };
         let (alg, tol): (Lanczos, f64) = ($alg, $tol);
-        let mut ws = Workspace::with_capacity(engine, x0, 10).unwrap();
+        let mut ws = Workspace::with_capacity(x0, 10, engine).unwrap();
         let (vals, vecs, info) = krylov::eigsolve(
-            engine,
             &mut op,
             x0,
             want.len(),
             Which::SmallestReal,
             &alg,
             &mut ws,
+            engine,
         )
         .unwrap();
         assert_eq!(info.converged, want.len(), "{}: {info:?}", $what);
@@ -431,7 +431,7 @@ fn eigsolve_in_single_precision() {
     // SU(2) spin 1: [-2, -1, 1], to single precision (Lanczos tolerance
     // above the f32 rounding of the residual).
     let rt = Runtime::new();
-    let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
+    let engine = &mut CpuEngine::serial();
     let v = GradedSpace::new(su2_rule(), [(su2_irrep(2), 2)]).unwrap();
     let w = GradedSpace::new(
         su2_rule(),
@@ -461,7 +461,7 @@ fn eigsolve_in_single_precision() {
 fn eigsolve_finds_the_two_site_heisenberg_spectrum() {
     let _serial = crate::counting_alloc::serial();
     let rt = Runtime::new();
-    let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
+    let engine = &mut CpuEngine::serial();
     for twice in [1usize, 2] {
         let want = heisenberg_eigenvalues(twice);
         // SU(2): spin `s` with degeneracy 2, and W carrying every total spin.
@@ -539,7 +539,7 @@ fn eigsolve_finds_the_two_site_heisenberg_spectrum() {
 /// distinct eigenvalues `λ` of `H`, compared with `exponentiate`.
 macro_rules! exponentiate_case {
     ($engine:expr, $what:expr, $h:expr, $x:expr, $t:expr, $lambda:expr) => {{
-        let engine: &mut dyn ExecContext = $engine;
+        let engine = &mut *$engine;
         let (h, x, lambda): (_, _, Vec<f64>) = (&$h, &$x, $lambda);
         let t = $t;
         let mut op = |engine: &mut (dyn ExecContext + 'static), x: &_, y: &mut _| {
@@ -551,8 +551,8 @@ macro_rules! exponentiate_case {
             )
         };
         let alg = Lanczos::new(10, 100, 1e-13);
-        let mut ws = Workspace::with_capacity(engine, x, 10).unwrap();
-        let (y, info) = krylov::exponentiate(engine, &mut op, t, x, &alg, &mut ws).unwrap();
+        let mut ws = Workspace::with_capacity(x, 10, engine).unwrap();
+        let (y, info) = krylov::exponentiate(&mut op, t, x, &alg, &mut ws, engine).unwrap();
         assert_eq!(info.converged, 1, "{}", $what);
         let tw = t.wide();
         for (sector, xb) in x.blocks().unwrap() {
@@ -607,7 +607,7 @@ fn symtn_get<R, D: Numeric + TensorScalar>(
 fn exponentiate_matches_the_block_exponential() {
     let _serial = crate::counting_alloc::serial();
     let rt = Runtime::new();
-    let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
+    let engine = &mut CpuEngine::serial();
     for twice in [1usize, 2] {
         let lambda = heisenberg_eigenvalues(twice);
         let v = GradedSpace::new(su2_rule(), [(su2_irrep(twice), 2)]).unwrap();
@@ -671,7 +671,7 @@ fn exponentiate_matches_the_block_exponential() {
 fn fibonacci_vectors_carry_the_golden_ratio_weight() {
     let _serial = crate::counting_alloc::serial();
     let rt = Runtime::new();
-    let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
+    let engine = &mut CpuEngine::serial();
     let rule = Arc::new(table_fibonacci());
     let (one, tau) = (fib_object(1), fib_object(2));
     let t = GradedSpace::new(Arc::clone(&rule), [(tau, 1)]).unwrap();
@@ -717,10 +717,10 @@ fn fibonacci_vectors_carry_the_golden_ratio_weight() {
                   y: &mut TensorMap<TableCategoryRule, Complex64>| {
         h.compose(engine, x)?.axpby_into(engine, Dest::overwrite(y))
     };
-    let mut ws = Workspace::with_capacity(engine, &x, 6).unwrap();
+    let mut ws = Workspace::with_capacity(&x, 6, engine).unwrap();
     let alg = Lanczos::new(6, 100, 1e-12);
     let (vals, _, info) =
-        krylov::eigsolve(engine, &mut op, &x, 2, Which::SmallestReal, &alg, &mut ws).unwrap();
+        krylov::eigsolve(&mut op, &x, 2, Which::SmallestReal, &alg, &mut ws, engine).unwrap();
     assert_eq!(info.converged, 2);
     assert!(
         (vals[0] + 1.0).abs() < 1e-12 && vals[1].abs() < 1e-12,
@@ -734,7 +734,7 @@ fn warm_eigsolve_allocates_only_its_results() {
     // A random Hermitian H with many distinct eigenvalues, so Lanczos
     // restarts; the map writes in place (`contract_into`).
     let rt = Runtime::new();
-    let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
+    let engine = &mut CpuEngine::serial();
     let v = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 4), (charge(0), 3), (charge(1), 4)],
@@ -758,7 +758,7 @@ fn warm_eigsolve_allocates_only_its_results() {
     let payload = std::mem::size_of_val(x0.dense_data().unwrap());
     let howmany = 2;
     let alg = Lanczos::new(12, 20, 1e-12);
-    let mut ws = Workspace::with_capacity(engine, &x0, 12).unwrap();
+    let mut ws = Workspace::with_capacity(&x0, 12, engine).unwrap();
     let mut op = |engine: &mut (dyn ExecContext + 'static),
                   x: &TensorMap<U1FusionRule, f64>,
                   y: &mut TensorMap<U1FusionRule, f64>| {
@@ -766,24 +766,24 @@ fn warm_eigsolve_allocates_only_its_results() {
     };
     // Warm the contraction plan and the dense backend.
     krylov::eigsolve(
-        engine,
         &mut op,
         &x0,
         howmany,
         Which::SmallestReal,
         &alg,
         &mut ws,
+        engine,
     )
     .unwrap();
     let ((vals, vecs, info), allocs) = counting_alloc::measure(|| {
         krylov::eigsolve(
-            engine,
             &mut op,
             &x0,
             howmany,
             Which::SmallestReal,
             &alg,
             &mut ws,
+            engine,
         )
         .unwrap()
     });
@@ -831,7 +831,7 @@ fn eigsolve_runs_on_the_callers_engine() {
         (0..=2 * twice).map(|k| (charge(2 * k as i64 - 2 * twice as i64), 16)),
     )
     .unwrap();
-    let serial: &mut dyn ExecContext = &mut CpuEngine::serial();
+    let serial = &mut CpuEngine::serial();
     let h = u1_heisenberg::<f64>(serial, &rt, &v, twice);
     let x0 = filled!(serial, &rt, [&v, &v], [&w], f64, 14);
     let want = heisenberg_eigenvalues(twice);
@@ -841,15 +841,15 @@ fn eigsolve_runs_on_the_callers_engine() {
                       y: &mut TensorMap<U1FusionRule, f64>| {
             h.contract_into(engine, x, &APPLY, Dest::overwrite(y))
         };
-        let mut ws = Workspace::with_capacity(engine, &x0, 10).map_err(krylov::Error::Vector)?;
+        let mut ws = Workspace::with_capacity(&x0, 10, engine).map_err(krylov::Error::Vector)?;
         krylov::eigsolve(
-            engine,
             &mut op,
             &x0,
             want.len(),
             Which::SmallestReal,
             &f64_alg(),
             &mut ws,
+            engine,
         )
     };
     let (vals1, vecs1, _) = solve(serial).unwrap();
@@ -917,16 +917,15 @@ fn identity<V: Vector>(
 #[cfg(feature = "cuda")]
 macro_rules! davidson {
     ($engine:expr, $h:expr, $x0:expr) => {{
-        let engine: &mut dyn ExecContext = $engine;
+        let engine = &mut *$engine;
         let (h, x0) = (&$h, &$x0);
         let mut op = |engine: &mut (dyn ExecContext + 'static), x: &_, y: &mut _| {
             h.contract_into(engine, x, &APPLY, Dest::scaled(y, 1.0, 0.0))
         };
         let alg = krylov::Davidson::new(8, 3, 1, 100, 1e-12, 1e-10);
-        let mut ws = Workspace::with_capacity(engine, x0, alg.get_krylovdim()).unwrap();
-        let mut ws_av = Workspace::with_capacity(engine, x0, alg.get_krylovdim()).unwrap();
+        let mut ws = Workspace::with_capacity(x0, alg.get_krylovdim(), engine).unwrap();
+        let mut ws_av = Workspace::with_capacity(x0, alg.get_krylovdim(), engine).unwrap();
         let (values, mut vectors, _) = krylov::davidson_eigsolve(
-            engine,
             &mut op,
             &mut identity,
             std::slice::from_ref(x0),
@@ -935,6 +934,7 @@ macro_rules! davidson {
             &alg,
             &mut ws,
             &mut ws_av,
+            engine,
         )
         .unwrap();
         (values[0], vectors.remove(0), ws, ws_av)
@@ -954,7 +954,7 @@ fn mixed_davidson_finds_the_ground_state() {
     let mut hx = HeteroEngine::new(CpuEngine::serial(), []).unwrap();
     let h = h.place(&mut hx.by(|_| Device::Host)).unwrap();
     let x0 = x0.place(&mut hx.by(|_| Device::Host)).unwrap();
-    let engine: &mut dyn ExecContext = &mut hx;
+    let engine = &mut hx;
     let (theta, x, _, _) = davidson!(engine, h, x0);
     assert!((theta + 1.0).abs() < 1e-10, "{theta}");
     let residual = h

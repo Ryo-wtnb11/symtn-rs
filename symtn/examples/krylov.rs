@@ -13,7 +13,7 @@ use symtn::typed::{ContractSpec, CpuEngine, Dest, ExecContext, GradedSpace, Runt
 type T = TensorMap<U1FusionRule, f64>;
 
 fn main() -> Result<(), symtn::typed::Error> {
-    let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
+    let engine = &mut CpuEngine::serial();
     let rt = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])?;
     // h = diag(2, 3, 4) on charge 0 and diag(1.5, 2.5) on charge 1.
@@ -41,18 +41,18 @@ fn main() -> Result<(), symtn::typed::Error> {
         h.contract_into(engine, x, &spec, Dest::scaled(y, 1.0, 0.0))
     };
 
-    let mut ws = Workspace::with_capacity(engine, &x0, 5)?;
+    let mut ws = Workspace::with_capacity(&x0, 5, engine)?;
     let alg = Lanczos::new(5, 100, 1e-12);
     let (values, vectors, _) =
-        krylov::eigsolve(engine, &mut op, &x0, 1, Which::SmallestReal, &alg, &mut ws)?;
+        krylov::eigsolve(&mut op, &x0, 1, Which::SmallestReal, &alg, &mut ws, engine)?;
     assert!((values[0] - 2.0).abs() < 1e-10);
     assert!((vectors[0].norm(engine, 2.0)? - 1.0).abs() < 1e-10);
 
     // h is positive definite, so CG solves (0 + 1 h) x = b.
     let b = x0;
-    let mut cg_ws = Workspace::with_capacity(engine, &b, 0)?;
+    let mut cg_ws = Workspace::with_capacity(&b, 0, engine)?;
     let cg = Cg::new(100, 1e-12);
-    let (x, info) = krylov::linsolve(engine, &mut op, &b, &b, &cg, 0.0, 1.0, &mut cg_ws)?;
+    let (x, info) = krylov::linsolve(&mut op, &b, &b, &cg, 0.0, 1.0, &mut cg_ws, engine)?;
     assert_eq!(info.converged, 1);
     let hx = h.contract(engine, &x, &spec)?;
     assert!(hx.axpby(engine, 1.0, &b, -1.0)?.norm(engine, 2.0)? < 1e-10);
