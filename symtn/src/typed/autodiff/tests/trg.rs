@@ -103,9 +103,11 @@ fn onsager(beta: f64) -> [f64; 2] {
 /// also cuts values below `1e-12` of the largest (steps 1 and 3 are exactly
 /// rank-deficient, and `√σ` has no derivative at zero; the kept values are
 /// `O(1e-2)` or larger), and `n` is used without `norm` since it is positive.
-/// Forward mode cautions on the compact spectrum the cut then discards
-/// (zeros past the rank, near-degenerate discarded values); oracle (a)
-/// checks the kept factors' derivatives, so cautions are not asserted.
+/// The first-order `jvp` records no caution: its check judges only the
+/// gauge reaching the kept vectors. The second-order passes read the compact
+/// factors and caution on the spectrum the cut discards (zeros past the
+/// rank, near-degenerate discarded values); oracle (a) checks the kept
+/// factors' derivatives, so those cautions are not asserted.
 ///
 /// `∂²lnZ/∂β²` by `jvp(jvp)`, `jvp(grad)` and `grad(grad)` at `β = 0.3` and
 /// `0.6` (`β_c ≈ 0.4407`) against two oracles. (a) The Richardson central
@@ -142,6 +144,7 @@ fn trg_specific_heat() {
                 let beta = s.scalar_variable(beta_value)?;
                 let (ln_z, kept) = trg_ln_z(s, &beta, &weights)?;
                 let forward = s.jvp(&ln_z, &beta, &1.0)?;
+                assert_eq!(s.cautions(), [], "jvp at β = {beta_value}");
                 let reverse = s.grad(&ln_z, &beta)?;
                 let seconds = [
                     s.jvp(&forward, &beta, &1.0)?,

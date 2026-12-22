@@ -1291,6 +1291,98 @@ fn deficient_and_degenerate_forward_cautioned() {
     }
 }
 
+/// The sectors `svd_trunc` by `truncation` cautions under `Strict` in
+/// forward mode on `Re inner(C, U_W S_W Vᴴ_W)`: by `jvp` along `δ`, which
+/// reads the kept factors alone, or by `jvp` of that `jvp`, whose first
+/// derivative reads the compact factors.
+fn trunc_cautions<R, D>(
+    engine: &mut CpuEngine,
+    fixture: &Fixture<R, D>,
+    truncation: &Truncation,
+    second: bool,
+) -> Vec<crate::sector::SectorId>
+where
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
+{
+    let cautions = AdRuntime::new()
+        .unwrap()
+        .session(engine, |s| {
+            s.set_factorization_tol(STRICT)?;
+            let a = s.variable(&fixture.a)?;
+            let (rows, cols) = (codomain_axes(&a), domain_axes(&a));
+            let (f, _) = a.svd_trunc(s, &rows, &cols, truncation).unwrap();
+            let y = rebuilt(s, &f);
+            let loss = against_c(s, &y);
+            let mut dl = s.jvp(&loss, &a, &fixture.delta)?;
+            if second {
+                dl = s.jvp(&dl, &a, &fixture.delta)?;
+            }
+            assert!(s.value(&dl)?.re.is_finite());
+            Ok::<_, Error>(s.cautions())
+        })
+        .unwrap();
+    let mut sectors: Vec<_> = cautions.iter().map(|caution| caution.sector).collect();
+    sectors.sort();
+    sectors
+}
+
+/// `svd_trunc`'s forward check judges only the gauge reaching the kept
+/// vectors while no compact factor carries a tangent. On `U Σ Vᴴ` with
+/// `Σ = [3, 1, 1]` in the sector of bond 3 and `[3, 0]` in the others, cut
+/// at `2`, the degenerate pair and the zero past the rank lie wholly in
+/// `W̄`, and `jvp` records no caution; `jvp` of `jvp` reads the compact
+/// factors and cautions on every sector, as `svd_compact` does. Cut to
+/// rank 6, `W` keeps a zero past the rank, a gauge of its own vector,
+/// cautioned too. With `Σ = [3, 2, 2]` there, cut to one of the `2`s, the pair straddles `W` and
+/// `W̄` and `jvp` cautions on that sector alone, the zeros still in `W̄`.
+#[test]
+fn trunc_forward_judges_kept_gauge() {
+    fn with_bond_3(middle: f64) -> impl Fn(usize) -> Vec<f64> {
+        move |k| match k {
+            3 => vec![3.0, middle, middle],
+            _ => vec![3.0, 0.0],
+        }
+    }
+    fn check<D>(engine: &mut CpuEngine)
+    where
+        D: FactorizationScalar + SpectrumMagnitude + Numeric,
+    {
+        let leg = u1_leg_2_3_2();
+        let fixture = |engine: &mut CpuEngine, middle| {
+            factor_fixture::<SvdOp, _, D>(engine, &leg, (2, 1), |_| 1.0, Some(&with_bond_3(middle)))
+        };
+        let discarded = fixture(engine, 1.0);
+        let f = SvdOp::untracked(engine, &discarded.a).unwrap();
+        let regions = regions(&f.s);
+        let bond_3: Vec<_> = (regions.iter())
+            .filter(|region| region.rows() == 3)
+            .map(|region| region.coupled())
+            .collect();
+        let mut every: Vec<_> = regions.iter().map(|region| region.coupled()).collect();
+        every.sort();
+        assert_eq!((bond_3.len(), every.len()), (1, 3));
+        let cut = Truncation::absolute_cutoff(2.0).unwrap();
+        assert_eq!(trunc_cautions(engine, &discarded, &cut, false), []);
+        assert_eq!(trunc_cautions(engine, &discarded, &cut, true), every);
+        // Every nonzero value and one of the two zeros: the kept zero is a
+        // gauge of `W`, cautioned with the degenerate pair now wholly kept.
+        let with_a_zero = trunc_cautions(engine, &discarded, &Truncation::rank(6), false);
+        assert_eq!(with_a_zero.len(), 2, "{with_a_zero:?}");
+        assert!(with_a_zero.contains(&bond_3[0]), "{with_a_zero:?}");
+        // One `3` per sector, then one of the two `2`s.
+        let straddling = fixture(engine, 2.0);
+        let one_of_two = Truncation::rank(every.len() + 1);
+        assert_eq!(
+            trunc_cautions(engine, &straddling, &one_of_two, false),
+            bond_3
+        );
+    }
+    let engine = &mut CpuEngine::serial();
+    check::<f64>(engine);
+    check::<Complex64>(engine);
+}
+
 /// Nested pushforwards reach any order, and one `grad` over them: `Re
 /// tr(S⁴) = tr(B²)`, `B(t) = (A + tδ)ᴴ(A + tδ) = B + tB' + t²δᴴδ`, has the
 /// third derivative `12 Re tr(B' δᴴδ)`, by `jvp` of `jvp` of `jvp` and by
