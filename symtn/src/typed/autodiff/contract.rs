@@ -244,8 +244,8 @@ impl ContractOp {
 
     /// Emits this contraction's transpose toward operand `slot` of the
     /// output cotangent `delta`, given the other operand `other`: for
-    /// `compose` of plain operands, `Δ·B†` (slot 0) or `A†·Δ` (slot 1), and
-    /// for flagged ones the same with the adjoint flags read through.
+    /// `compose` of plain operands, `Δ·B†` (slot 0) or `A†·Δ` (slot 1); for
+    /// flagged operands see [`ContractMap::pullback`].
     pub(super) fn transpose(
         &self,
         slot: usize,
@@ -587,32 +587,36 @@ where
         delta: ProgramValue,
         other: ProgramValue,
     ) -> (Arc<dyn PayloadContract>, [ProgramValue; 2]) {
-        let Some(spec) = self.kind.spec() else {
-            let flagged = self.operands[slot].adjoint;
-            let delta_operand = ContractOperand {
-                space: self.target.clone(),
-                twist: Vec::new(),
-                adjoint: flagged,
-            };
-            let other_operand = ContractOperand {
-                space: self.operands[1 - slot].space.clone(),
-                twist: Vec::new(),
-                adjoint: self.operands[1 - slot].adjoint == flagged,
-            };
-            let (operands, inputs) = if (slot == 0) != flagged {
-                ([delta_operand, other_operand], [delta, other])
-            } else {
-                ([other_operand, delta_operand], [other, delta])
-            };
-            let map = self.with(operands, &self.operands[slot].space, ContractKind::Compose);
-            return (map, inputs);
-        };
-        let inputs = if slot == 0 {
-            [delta, other]
-        } else {
-            [other, delta]
-        };
-        (self.contract_pullback(slot, spec), inputs)
+        match self.kind.spec() {
+            Some(spec) => {
+                let inputs = if slot == 0 {
+                    [delta, other]
+                } else {
+                    [other, delta]
+                };
+                (self.contract_pullback(slot, spec), inputs)
+            }
+            None => {
+                let flagged = self.operands[slot].adjoint;
+                let delta_operand = ContractOperand {
+                    space: self.target.clone(),
+                    twist: Vec::new(),
+                    adjoint: flagged,
+                };
+                let other_operand = ContractOperand {
+                    space: self.operands[1 - slot].space.clone(),
+                    twist: Vec::new(),
+                    adjoint: self.operands[1 - slot].adjoint == flagged,
+                };
+                let (operands, inputs) = if (slot == 0) != flagged {
+                    ([delta_operand, other_operand], [delta, other])
+                } else {
+                    ([other_operand, delta_operand], [other, delta])
+                };
+                let map = self.with(operands, &self.operands[slot].space, ContractKind::Compose);
+                (map, inputs)
+            }
+        }
     }
 
     /// Each operand's [`Prepared`] form.
@@ -734,7 +738,7 @@ pub(super) fn execute_contract(
 
 /// A contraction is bilinear: its tangent is `contract(δA, B) + contract(A,
 /// δB)`, and its transpose toward each operand is
-/// [`PayloadContract::pullback`], TensorKit's rule.
+/// [`ContractMap::pullback`], TensorKit's rule.
 #[derive(Debug)]
 pub(super) struct ContractRule;
 
