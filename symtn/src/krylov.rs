@@ -15,10 +15,11 @@
 //!
 //! [`Vector::Context`] is [`dyn ExecContext`](crate::typed::ExecContext), the
 //! execution context every other symtn operation takes: the caller's engine.
-//! The caller passes `&mut engine` to each solver and workspace constructor;
-//! krylov forwards that one borrow to every vector operation and to the
-//! linear map, which therefore receives the context as its first argument
-//! instead of capturing it. symtn creates and stores no engine of its own: the solver runs on the
+//! The caller passes `&mut engine` as the last argument of each solver and
+//! workspace constructor, where a concrete engine coerces to the context
+//! without a `dyn` binding; krylov forwards that one borrow to every vector
+//! operation and to the linear map, which therefore receives the context as
+//! its first argument instead of capturing it. symtn creates and stores no engine of its own: the solver runs on the
 //! caller's threads, and an engine that cannot run the vectors' operations
 //! (a CUDA engine for Host vectors, a broken pool, a `HeteroEngine` without
 //! the engine of one of a `Mixed` vector's devices) is refused with the same
@@ -97,7 +98,7 @@
 //! use symtn::sector::{charge, U1FusionRule};
 //! use symtn::typed::{Dest, ExecContext, GradedSpace, Runtime, TensorMap};
 //!
-//! let engine: &mut dyn ExecContext = &mut symtn::typed::CpuEngine::serial();
+//! let engine = &mut symtn::typed::CpuEngine::serial();
 //! let rt = Runtime::new();
 //! let v = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])?;
 //! // H = diag(1, 2, 3) on charge 0 and diag(1, 2) on charge 1.
@@ -110,9 +111,9 @@
 //!               y: &mut TensorMap<U1FusionRule, f64>| {
 //!     h.compose(engine, x)?.axpby_into(engine, Dest::overwrite(y))
 //! };
-//! let mut ws = Workspace::with_capacity(engine, &x0, 5)?;
+//! let mut ws = Workspace::with_capacity(&x0, 5, engine)?;
 //! let alg = Lanczos::new(5, 100, 1e-12);
-//! let (values, _, _) = krylov::eigsolve(engine, &mut op, &x0, 1, Which::LargestReal, &alg, &mut ws)?;
+//! let (values, _, _) = krylov::eigsolve(&mut op, &x0, 1, Which::LargestReal, &alg, &mut ws, engine)?;
 //! assert!((values[0] - 3.0).abs() < 1e-10);
 //! # Ok::<(), symtn::typed::Error>(())
 //! ```
