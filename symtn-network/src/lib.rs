@@ -28,8 +28,9 @@
 //!
 //! There is **no einsum-string parser**: labels are per-operand
 //! identifier lists given to [`Network::new`] and lower directly to
-//! [`NetworkIR`]. [`contract!`] writes the same network in index notation
-//! and checks its label structure at compile time.
+//! [`NetworkIR`]. [`network!`] writes the same network in index notation,
+//! checks its label structure at compile time, and returns it with its
+//! operands; [`contract!`] also contracts it.
 //!
 //! ## Path search and slicing
 //!
@@ -113,10 +114,12 @@ pub use tree::ContractionTree;
 ///
 /// The first argument is the caller's execution context (any `&mut`
 /// expression that [`Network::contract`] accepts, such as an engine), evaluated
-/// once; the contraction and any scalar readback run on it. It is [`Network::new`] plus [`Network::contract`], nothing more: each call
-/// site builds its `Network` once (in a `static`), and every call contracts
-/// the operands through the Runtime's plan cache, on Host and CUDA operands
-/// alike. Call [`Network::plan`] to choose the optimizer.
+/// once; the contraction and any scalar readback run on it. It is
+/// [`network!`] plus [`Network::contract`], nothing more: each call site
+/// builds its `Network` once (in a `static`), and every call contracts the
+/// operands through the Runtime's plan cache, on Host and CUDA operands
+/// alike. To choose the optimizer, take the network from [`network!`] and
+/// call [`Network::plan`].
 ///
 /// | Written | Meaning |
 /// |---|---|
@@ -172,6 +175,50 @@ pub use tree::ContractionTree;
 /// # }
 /// ```
 pub use symtn_macros::contract;
+
+/// The [`Network`] of an index-notation expression, with its operands:
+/// `let (network, operands) = network!([i; k] := a[i; j] * b[j; k]);`.
+///
+/// It takes exactly the notation of [`contract!`] (without the engine), with
+/// the same compile-time checks, and builds the same `Network` once per call
+/// site (in a `static`). It returns `(&'static Network, [&T; N])`, the
+/// operands borrowed in written order, and runs nothing: pass both to
+/// [`Network::contract`], or plan them with [`Network::plan`] (an optimizer
+/// or a [`SlicedPlan`]) and run [`PlannedNetwork::execute`] repeatedly.
+/// `contract!(engine, …)` is `network!(…)` followed by
+/// `network.contract(engine, &operands)`. Without a left-hand side the
+/// network's output is rank 0, as for `[] :=`; read the scalar with
+/// [`symtn::typed::TensorMap::scalar`].
+///
+/// The operands are borrowed past the macro call, so each must be a place
+/// that outlives the borrow (a binding or a field chain); a parenthesized
+/// operand that creates a temporary is for [`contract!`].
+///
+/// ```
+/// use std::sync::Arc;
+/// use symtn::sector::{U1FusionRule, U1Irrep};
+/// use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, TensorMap};
+/// use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace};
+///
+/// # fn main() -> Result<(), Error> {
+/// let mut engine = CpuEngine::serial();
+/// let runtime = Runtime::new();
+/// let v = GradedSpace::try_new(
+///     Arc::new(U1FusionRule),
+///     [(U1Irrep::new(-1).unwrap(), 1), (U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
+/// )?;
+/// let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 1)?;
+/// let b = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 2)?;
+/// let (network, operands) = network!([i; k] := a[i; j] * conj(b)[k; j]);
+/// let planned = network.plan(&operands, &GreedyDenseOptimizer)?;
+/// let mut workspace = NetworkExecutionWorkspace::default();
+/// let c = planned.execute(&mut engine, &operands, &mut workspace)?;
+/// let expected = contract!(&mut engine, [i; k] := a[i; j] * conj(b)[k; j])?;
+/// assert_eq!(c.dense_data()?, expected.dense_data()?);
+/// # Ok(())
+/// # }
+/// ```
+pub use symtn_macros::network;
 
 /// The workspace tolerance rule for arithmetic test comparisons
 /// (`docs/testing_numerics.md`).

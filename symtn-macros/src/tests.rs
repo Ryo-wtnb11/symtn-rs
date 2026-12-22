@@ -132,3 +132,61 @@ fn rejected_forms_name_their_hint() {
         assert!(message.contains(hint), "{input}: {message}");
     }
 }
+
+/// `network!` builds exactly the `Network` `contract!` builds from the same
+/// notation, and returns it with the operands in written order.
+#[test]
+fn network_lowers_like_contract() {
+    let forms = [
+        quote!([i; k] := a[i; j] * b[j; k]),
+        quote!([a b c] := x[a i] * y[i; b, c]),
+        quote!(conj(psi)[p; l, r] * h[p; q] * psi[q; l, r]),
+        quote!([] := (svd.u)[i; s] * conj(w.get(0)?)[i; s]),
+    ];
+    for form in forms {
+        let network = expand_network(form.clone()).unwrap().to_string();
+        let contract = network_args(quote!(&mut engine, #form));
+        assert!(network.replace(' ', "").contains(&contract), "{form}");
+        assert!(!network.contains("__symtn_engine"), "{form}");
+    }
+    let operands = expand_network(quote!([i; k] := (svd.u)[i; s] * conj(w.get(0)?)[k; s]))
+        .unwrap()
+        .to_string()
+        .replace(' ', "");
+    assert!(
+        operands.ends_with(",[(svd.u).__contract_operand(),(w.get(0)?).__contract_operand()])}")
+    );
+}
+
+#[test]
+fn network_rejected_forms_name_network() {
+    let cases = [
+        (
+            quote!(&mut engine, [i; k] := a[i; j] * b[j; k]),
+            "network! takes no engine",
+        ),
+        (
+            quote!(engine, [i; k] := a[i; j] * b[j; k]),
+            "network! takes no engine",
+        ),
+        (quote!([i] := a[i, j, j]), "which network! does not take"),
+        (quote!([i] := a[i] + b[i]), "network! contracts one product"),
+        (
+            quote!([i] := 2.0 * a[i]),
+            "network! does not take scalar factors",
+        ),
+        (quote!(a[i, j] * b[j]), "network! without a left-hand side"),
+        (quote!([i] += a[i]), "destination"),
+        (
+            quote!(c[i; k] := a[i; j] * b[j; k]),
+            "`let (network, operands) = network!([i; k] := …)`",
+        ),
+    ];
+    for (input, hint) in cases {
+        let message = match expand_network(input.clone()) {
+            Ok(_) => panic!("expected a compile error: {input}"),
+            Err(error) => error.to_string(),
+        };
+        assert!(message.contains(hint), "{input}: {message}");
+    }
+}

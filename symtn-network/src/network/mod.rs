@@ -81,7 +81,8 @@ pub use execute::{NetworkExecutionWorkspace, PlannedNetwork};
 ///
 /// Labels are caller-supplied strings, one list per operand; there is no
 /// public einsum-string parser. Build with
-/// [`Network::new`], then either contract eagerly through the Runtime's plan
+/// [`Network::new`], or from index notation with
+/// [`network!`](crate::network!), then either contract eagerly through the Runtime's plan
 /// cache with [`Network::contract`], or plan explicitly with
 /// [`Network::plan`] (a searched or a given order) and run
 /// [`PlannedNetwork::execute`] (Host or device) with a caller-owned

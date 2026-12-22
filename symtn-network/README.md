@@ -4,7 +4,9 @@ The user-facing home of labeled tensor networks: build a `Network` from
 per-operand labels and contract it with `Network::contract`, which plans
 through the Runtime's cache, on the caller's engine.
 `contract!(&mut engine, [i; k] := a[i; j] * b[j; k])` writes the same network
-in index notation. `NetworkIR`, `PlannedNetwork`,
+in index notation, and `let (network, operands) = network!([i; k] := a[i; j] * b[j; k]);`
+returns that network with its operands, for `Network::plan` and
+`PlannedNetwork::execute`. `NetworkIR`, `PlannedNetwork`,
 `ContractionPlan`, `Network::plan`,
 optimizer traits, and slicing types let expert users inspect or reuse structural plans;
 symtn executes the resulting plan locally.

@@ -1,5 +1,6 @@
 pub mod symtn_network
 pub use symtn_network::contract
+pub use symtn_network::network
 #[non_exhaustive] pub enum symtn_network::ContractError
 pub symtn_network::ContractError::DimensionMismatch
 pub symtn_network::ContractError::DimensionMismatch::actual: usize
