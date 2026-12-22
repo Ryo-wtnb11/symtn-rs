@@ -1,5 +1,6 @@
 pub mod symtn_core
 pub use symtn_core::BraidingStyleKind
+pub use symtn_core::CU1Error
 pub use symtn_core::CU1FusionRule
 pub use symtn_core::CU1Irrep
 pub use symtn_core::CanonicalUnitAdmission
@@ -30,9 +31,12 @@ pub use symtn_core::GenericFArray
 pub use symtn_core::GenericFusionSymbols
 pub use symtn_core::GenericRMatrix
 pub use symtn_core::GenericRigidSymbols
+pub use symtn_core::GroupError
 pub use symtn_core::GroupId
 pub use symtn_core::HalfInt
+pub use symtn_core::HalfIntError
 pub use symtn_core::InfallibleGeneric
+pub use symtn_core::LieError
 pub use symtn_core::LieGroupFusionRule
 pub use symtn_core::LieGroupFusionRuleError
 pub use symtn_core::LieIrrep
@@ -63,9 +67,11 @@ pub use symtn_core::TensorKitProductCodec
 pub use symtn_core::TrivialFusionRule
 pub use symtn_core::TrivialIrrep
 pub use symtn_core::TypedSectorAdmission
+pub use symtn_core::U1Error
 pub use symtn_core::U1FusionRule
 pub use symtn_core::U1Irrep
 pub use symtn_core::UncertifiedUnitAdmission
+pub use symtn_core::ZNError
 pub use symtn_core::ZNFusionRule
 pub use symtn_core::ZNIrrep
 pub mod symtn_core::axes

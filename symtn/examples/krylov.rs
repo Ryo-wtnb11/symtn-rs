@@ -12,7 +12,7 @@ use symtn::typed::{SectorSpectrum, TensorMap};
 
 type T = TensorMap<U1FusionRule, f64>;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), symtn::typed::Error> {
     let engine: &mut dyn ExecContext = &mut CpuEngine::serial();
     let rt = Runtime::new();
     let q = |c| U1Irrep::new(c).unwrap();

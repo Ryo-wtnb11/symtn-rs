@@ -62,4 +62,6 @@ See the [adapter and example](../symtn/src/krylov.rs) and
   Materialize the initial vector explicitly. They remain valid copy/axpby
   sources.
 - Operation errors become `krylov::Error::Vector`; krylov checks nonfinite
-  values.
+  values. `?` converts a `krylov::Error<symtn::typed::Error>` back into
+  `symtn::typed::Error`: `Vector(e)` to `e`, any other failure to
+  `Error::External` with the krylov error as its source.

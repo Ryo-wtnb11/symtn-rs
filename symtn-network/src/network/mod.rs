@@ -102,7 +102,7 @@ pub use execute::{NetworkExecutionWorkspace, PlannedNetwork};
 /// use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
 /// use symtn_network::Network;
 ///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # fn main() -> Result<(), symtn::typed::Error> {
 /// let mut engine = CpuEngine::serial();
 /// let runtime = Runtime::new();
 /// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)])?;

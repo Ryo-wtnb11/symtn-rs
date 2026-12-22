@@ -48,6 +48,8 @@ impl core::cmp::Eq for symtn_network::ContractError
 pub fn symtn_network::ContractError::assert_fields_are_eq(&self)
 impl core::cmp::PartialEq for symtn_network::ContractError
 pub fn symtn_network::ContractError::eq(&self, &symtn_network::ContractError) -> bool
+impl core::convert::From<symtn_network::ContractError> for symtn::error::Error
+pub fn symtn::error::Error::from(symtn_network::ContractError) -> Self
 impl core::error::Error for symtn_network::ContractError
 impl core::fmt::Debug for symtn_network::ContractError
 pub fn symtn_network::ContractError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result

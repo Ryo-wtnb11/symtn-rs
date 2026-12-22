@@ -1033,3 +1033,19 @@ fn device_davidson_equals_the_host_solve() {
     });
     assert_eq!(uploads, (0, 0), "all-device warm solve");
 }
+
+/// `?` from a solver: a vector error comes back as itself; any other solver
+/// error is `External`, with the krylov error as its source.
+#[test]
+fn solver_error_converts() {
+    use symtn::typed::Error;
+    let vector = Error::from(krylov::Error::Vector(Error::RuleMismatch));
+    assert_eq!(vector, Error::RuleMismatch);
+    let solver = Error::from(krylov::Error::<Error>::ZeroStartVector);
+    assert!(matches!(solver, Error::External(_)));
+    let source = std::error::Error::source(&solver).unwrap();
+    assert!(matches!(
+        source.downcast_ref::<krylov::Error<Error>>(),
+        Some(krylov::Error::ZeroStartVector)
+    ));
+}

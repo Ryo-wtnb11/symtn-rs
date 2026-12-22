@@ -1754,7 +1754,7 @@ where
     ///     }
     /// }
     ///
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # fn main() -> Result<(), symtn::typed::Error> {
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
     /// let provider = Arc::new(U1FusionRule);

@@ -45,9 +45,12 @@ pub use symtn_sectors::{
     TensorKitProductCodec, TrivialFusionRule, TrivialIrrep, TypedSectorAdmission, U1FusionRule,
     U1Irrep, UncertifiedUnitAdmission, ZNFusionRule, ZNIrrep,
 };
+pub use symtn_sectors::{
+    CU1Error, GroupError, GroupId, HalfIntError, LieError, LieGroupFusionRule,
+    LieGroupFusionRuleError, LieIrrep, U1Error, ZNError,
+};
 #[cfg(any(test, feature = "testing"))]
 pub use symtn_sectors::{GenericFusionSymbols, GenericRigidSymbols};
-pub use symtn_sectors::{GroupId, LieGroupFusionRule, LieGroupFusionRuleError, LieIrrep};
 
 pub mod axes;
 mod storage;

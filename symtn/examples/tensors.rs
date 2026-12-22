@@ -10,7 +10,7 @@ use symtn::sector::{GroupId, LieGroupFusionRule, MultiplicityFreeAdmissionMode};
 use symtn::sector::{TrivialFusionRule, TrivialIrrep, U1FusionRule, U1Irrep};
 use symtn::typed::{Complex64, CpuEngine, GradedSpace, Runtime, TensorMap};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), symtn::typed::Error> {
     let engine = &mut CpuEngine::serial();
     let rt = Runtime::new();
     let q = |c| U1Irrep::new(c).unwrap();

@@ -20,7 +20,7 @@
 //! };
 //! use symtn::typed::{Complex64, GradedSpace, Runtime, TensorMap};
 //!
-//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! # fn main() -> Result<(), symtn::typed::Error> {
 //! let engine = &mut symtn::typed::CpuEngine::serial();
 //! let category = TableCategory::fibonacci();
 //! let rule = CategoryRule::try_new(
@@ -41,6 +41,8 @@ pub use symtn_core::{
     BraidingStyleKind, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
     SectorOrderKey, SectorVec,
 };
+/// The errors of the label and group constructors above.
+pub use symtn_core::{CU1Error, GroupError, HalfIntError, LieError, U1Error, ZNError};
 /// Built-in fusion rules, their sector labels, and product constructors.
 pub use symtn_core::{
     CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, HalfInt,

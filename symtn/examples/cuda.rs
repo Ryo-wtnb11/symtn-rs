@@ -9,7 +9,7 @@ use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::Truncation;
 use symtn::typed::{CpuEngine, CudaDeviceId, CudaEngine, GradedSpace, Runtime, Svd, TensorMap};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), symtn::typed::Error> {
     let cpu = &mut CpuEngine::serial();
     // Opening compiles the device kernels: hold one engine per device.
     let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0))?;
