@@ -70,8 +70,8 @@ pub use checked_generic::CheckedContractStage;
 #[cfg(test)]
 pub use context::tensorcontract_fusion_dyn_prelowered_direct_on_storage;
 pub use context::{
-    plan_compose, resident_contract_route_or, try_compile_storage_contract_core_route,
-    TensorContractFusionExecutionContext,
+    plan_compose, resident_contract_route, try_compile_storage_contract_core_route, ResidentRoute,
+    ResidentRouteMiss, TensorContractFusionExecutionContext,
 };
 pub use context::{MultiplicityFreeContractStage, StagedContract};
 #[cfg(test)]

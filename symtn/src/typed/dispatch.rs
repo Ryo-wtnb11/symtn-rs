@@ -243,21 +243,31 @@ where
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
 
-    /// [`Self::transform`] of an owned dense payload stored on `space`, for a
-    /// storage that records the transform and runs it later (tracked): the
-    /// same staging, from the same plan cache, then, given `payload`, the
-    /// Host replay on that borrowed payload, then the commit. The recording
-    /// passes no payload and keeps the published space; the executor passes
-    /// its input.
+    /// The space [`Self::transform`] publishes for `operation` of an owned
+    /// dense payload stored on `source`: the same staging, from the same
+    /// plan cache, committed without a replay, for a storage that records
+    /// the transform and runs it later (tracked).
     #[cfg(feature = "autodiff")]
-    #[allow(clippy::type_complexity)]
+    fn transformed_space(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        operation: &TreeTransformOperation,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+
+    /// The Host payload `operation` writes for `payload`, stored on
+    /// `source`, onto `target`, the space [`Self::transformed_space`]
+    /// published: as [`Self::transform_into`] does it, so a transformer
+    /// resident for the three replays without staging.
+    #[cfg(feature = "autodiff")]
     fn transform_payload(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        space: &BoundDynamicFusionMapSpace<R>,
-        payload: Option<&[D]>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        target: &BoundDynamicFusionMapSpace<R>,
+        payload: &[D],
         operation: &TreeTransformOperation,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Self::FacadeError>;
+    ) -> Result<Vec<D>, Self::FacadeError>;
 
     /// `destination = alpha · operation(source) + beta · destination` for a
     /// `source` of any representation (a lazy adjoint read through its
@@ -335,13 +345,20 @@ where
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     #[cfg(feature = "autodiff")]
-    #[allow(clippy::type_complexity)]
+    fn transformed_space(
+        engines: &mut Engines<'_>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        operation: &TreeTransformOperation,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
+
+    #[cfg(feature = "autodiff")]
     fn transform_payload(
         engines: &mut Engines<'_>,
-        space: &BoundDynamicFusionMapSpace<R>,
-        payload: Option<&[Self]>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        target: &BoundDynamicFusionMapSpace<R>,
+        payload: &[Self],
         operation: &TreeTransformOperation,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<Self>>), Error>;
+    ) -> Result<Vec<Self>, Error>;
 
     #[allow(clippy::too_many_arguments)]
     fn transform_into<S: TransformExec<R, Self>>(
@@ -537,10 +554,11 @@ where
     /// `destination = alpha · contract(lhs, rhs) + beta · destination` on
     /// the dense route (a lazy adjoint read through its parent's payload, a
     /// compact operand densified) for a `destination` that passed
-    /// [`destination_precheck`]: [`Self::contract`]'s staging, the
-    /// staged space against the destination's, [`destination_storage_mut`],
-    /// planning and the storage's write on the engine's context, then the
-    /// same commit.
+    /// [`destination_precheck`]: a multiplicity-free route resident for the
+    /// destination's space is replayed without staging; otherwise
+    /// [`Self::contract`]'s staging and the staged space against the
+    /// destination's. Then [`destination_storage_mut`], planning and the
+    /// storage's write on the engine's context, and the same commit.
     #[allow(clippy::too_many_arguments)]
     fn contract_into<S: ContractExec<R, D>>(
         _: ExecToken,
@@ -563,25 +581,34 @@ where
         rhs: &TensorMap<R, D, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
 
-    /// The space [`Self::contract`] or [`Self::compose`] publishes for
-    /// `request` of owned operands on `lhs` and `rhs`: the same staging and
-    /// planning, from the same plan cache, committed without a replay, for a
-    /// storage that records the contraction and runs it later (tracked).
+    /// What a recorded contraction keeps for its executor: the checked
+    /// Generic route, which no cache keeps, so the executor replays it
+    /// without staging or planning; nothing in multiplicity-free mode, whose
+    /// executor probes the resident route cache.
     #[cfg(feature = "autodiff")]
+    type ContractRoute: Clone + Send + Sync + 'static;
+
+    /// The space [`Self::contract`] or [`Self::compose`] publishes for
+    /// `request` of owned operands on `lhs` and `rhs`, and the route it
+    /// planned: the same staging and planning, from the same plan cache,
+    /// committed without a replay, for a storage that records the
+    /// contraction and runs it later (tracked).
+    #[cfg(feature = "autodiff")]
+    #[allow(clippy::type_complexity)]
     fn contracted_space(
         _: ExecToken,
         engines: &mut Engines<'_>,
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Self::ContractRoute), Self::FacadeError>;
 
     /// The Host payload [`Self::contract`] (with `spec`) or [`Self::compose`]
     /// (without) writes for two stored payloads on `target`, the space
-    /// [`Self::contracted_space`] published for the request: a resident
-    /// route is replayed on the borrowed payloads without staging; on a
-    /// miss the request is staged, checked against `target` and planned as
-    /// those entries do it.
+    /// [`Self::contracted_space`] published for the request: a checked
+    /// Generic `route`, the one that call planned, is replayed on the
+    /// borrowed payloads; otherwise the contraction runs as `contract_into`
+    /// does into `target`.
     #[cfg(feature = "autodiff")]
     fn contract_payloads(
         _: ExecToken,
@@ -589,6 +616,7 @@ where
         operands: [PayloadOperand<'_, R, D>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
+        route: Option<&Self::ContractRoute>,
     ) -> Result<Vec<D>, Self::FacadeError>;
 }
 
@@ -632,21 +660,33 @@ where
         beta: D,
     ) -> Result<(), Self::FacadeError>;
 
-    /// [`Self::trace`] of an owned dense payload stored on `space`, for a
-    /// storage that records the trace and runs it later (tracked): the same
-    /// staging and compile, then, given `payload`, the Host kernel on that
-    /// borrowed payload, then the commit. The recording passes no payload
-    /// and keeps the published space; the executor passes its input.
+    /// The space [`Self::trace`] publishes for an owned dense payload
+    /// stored on `source`: the same staging and compile, committed without
+    /// a replay, for a storage that records the trace and runs it later
+    /// (tracked).
     #[cfg(feature = "autodiff")]
-    #[allow(clippy::type_complexity)]
+    fn traced_space(
+        _: ExecToken,
+        source: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+
+    /// The Host payload the trace writes for `payload`, stored on `source`,
+    /// onto `target`, the space [`Self::traced_space`] published: the
+    /// compiled trace resident for the three replays without staging;
+    /// otherwise as [`Self::trace_into`] stages it against `target`.
+    #[cfg(feature = "autodiff")]
+    #[allow(clippy::too_many_arguments)]
     fn trace_payload(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        space: &BoundDynamicFusionMapSpace<R>,
-        payload: Option<&[D]>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        target: &BoundDynamicFusionMapSpace<R>,
+        payload: &[D],
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Self::FacadeError>;
+    ) -> Result<Vec<D>, Self::FacadeError>;
 }
 
 mod typed_admission_private {

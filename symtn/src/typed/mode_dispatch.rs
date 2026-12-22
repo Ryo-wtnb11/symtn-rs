@@ -349,14 +349,25 @@ where
     }
 
     #[cfg(feature = "autodiff")]
+    fn transformed_space(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        operation: &TreeTransformOperation,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
+        D::transformed_space(engines, source, operation)
+    }
+
+    #[cfg(feature = "autodiff")]
     fn transform_payload(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        space: &BoundDynamicFusionMapSpace<R>,
-        payload: Option<&[D]>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        target: &BoundDynamicFusionMapSpace<R>,
+        payload: &[D],
         operation: &TreeTransformOperation,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Error> {
-        D::transform_payload(engines, space, payload, operation)
+    ) -> Result<Vec<D>, Error> {
+        D::transform_payload(engines, source, target, payload, operation)
     }
 
     fn transform_into<S: TransformExec<R, D>>(
@@ -460,23 +471,40 @@ where
     }
 
     #[cfg(feature = "autodiff")]
+    fn transformed_space(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        operation: &TreeTransformOperation,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+        tree_transform_checked_generic::<R, D, Vec<D>, _>(
+            engines,
+            source,
+            source.space().required_len(),
+            operation,
+            |_, _| Ok(()),
+        )
+        .map(|(space, ())| space)
+    }
+
+    /// [`tree_transform_onto_checked_generic`]; no resident probe, as for
+    /// [`Self::transform_into`].
+    #[cfg(feature = "autodiff")]
     fn transform_payload(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        space: &BoundDynamicFusionMapSpace<R>,
-        payload: Option<&[D]>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        target: &BoundDynamicFusionMapSpace<R>,
+        payload: &[D],
         operation: &TreeTransformOperation,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<D>>), Self::FacadeError> {
-        tree_transform_checked_generic::<R, D, Vec<D>, _>(
+    ) -> Result<Vec<D>, Self::FacadeError> {
+        tree_transform_onto_checked_generic::<R, D, Vec<D>, _, _>(
             engines,
-            space,
-            space.space().required_len(),
+            (symtn_tensors::FusionSource::Direct(source), payload.len()),
+            target,
             operation,
-            |engines, replay| {
-                payload
-                    .map(|data| host_replay_owned(engines, replay, data, D::from_real(1.0)))
-                    .transpose()
-            },
+            || Ok(()),
+            |engines, replay, ()| host_replay_owned(engines, replay, payload, D::from_real(1.0)),
         )
     }
 
@@ -493,37 +521,67 @@ where
         _exact_layout_probe: impl FnOnce(&mut dyn FnMut(symtn_tensors::TreeTransformOperationView<'_>)),
     ) -> Result<(), Self::FacadeError> {
         let operation = operation()?;
-        let destination_space = destination.logical_space().space().clone();
-        let source_len = transform_source_len(source.storage_body());
-        crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
-            let staged = lease
-                .context()
-                .generic_lane::<D>()?
-                .tree_context_mut()
-                .stage_tree_transform_into_checked_generic_in::<R, Self::FacadeError>(
-                crate::typed::resolve_engine::<S>(engines),
+        // Why a clone: the destination's storage is borrowed mutably below.
+        let target = destination.logical_space().clone();
+        tree_transform_onto_checked_generic::<R, D, S, _, _>(
+            engines,
+            (
                 source.fusion_source(),
-                source_len,
-                &operation,
-                &destination_space,
-            )?;
-            let destination_data = destination_storage_mut(destination)?;
-            with_transform_into_source(source, &operation, alpha, beta, |input| {
-                S::replay_into(
-                    engines,
-                    EXEC,
-                    TreeReplay::staged::<CheckedGenericTreeLane, _, _>(lease, &staged),
-                    input,
-                    destination_data,
-                    alpha,
-                    beta,
-                )
-            })
-            .map_err(checked_generic_exec_error)?;
-            staged.commit()?;
-            Ok(())
-        })
+                transform_source_len(source.storage_body()),
+            ),
+            &target,
+            &operation,
+            || destination_storage_mut(destination),
+            |engines, replay, destination| {
+                with_transform_into_source(source, &operation, alpha, beta, |input| {
+                    S::replay_into(engines, EXEC, replay, input, destination, alpha, beta)
+                })
+            },
+        )
     }
+}
+
+/// The one checked Generic transform onto an existing space `target`:
+/// `operation` staged against `target`, then `admit`, the storage's
+/// `kernel` on the staged replay, and the commit.
+fn tree_transform_onto_checked_generic<R, D, S, X, T>(
+    engines: &mut Engines<'_>,
+    (source, source_len): (symtn_tensors::FusionSource<'_, R>, usize),
+    target: &BoundDynamicFusionMapSpace<R>,
+    operation: &TreeTransformOperation,
+    admit: impl FnOnce() -> Result<X, Error>,
+    kernel: impl FnOnce(&mut Engines<'_>, TreeReplay<'_, D, f64>, X) -> Result<T, TransformExecError>,
+) -> Result<T, FacadeError<R>>
+where
+    R: TypedSectorAdmission<
+            Error = <R as CheckedGenericFusion>::Error,
+            Mode = CheckedGenericAdmissionMode,
+        > + CheckedGenericRigidSymbols<Scalar = f64>,
+    D: TensorScalar,
+    S: TransformExec<R, D>,
+{
+    crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
+        let staged = lease
+            .context()
+            .generic_lane::<D>()?
+            .tree_context_mut()
+            .stage_tree_transform_into_checked_generic_in::<R, FacadeError<R>>(
+                crate::typed::resolve_engine::<S>(engines),
+                source,
+                source_len,
+                operation,
+                target.space(),
+            )?;
+        let admitted = admit()?;
+        let value = kernel(
+            engines,
+            TreeReplay::staged::<CheckedGenericTreeLane, _, _>(lease, &staged),
+            admitted,
+        )
+        .map_err(checked_generic_exec_error)?;
+        staged.commit()?;
+        Ok(value)
+    })
 }
 
 /// The one checked Generic owned tree transform: stage `operation` of a
@@ -828,14 +886,17 @@ where
     }
 
     #[cfg(feature = "autodiff")]
+    type ContractRoute = ();
+
+    #[cfg(feature = "autodiff")]
     fn contracted_space(
         _: ExecToken,
         engines: &mut Engines<'_>,
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
-        D::contracted_space(engines, lhs, rhs, spec)
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Self::ContractRoute), Error> {
+        Ok((D::contracted_space(engines, lhs, rhs, spec)?, ()))
     }
 
     #[cfg(feature = "autodiff")]
@@ -845,6 +906,7 @@ where
         operands: [PayloadOperand<'_, R, D>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
+        _: Option<&Self::ContractRoute>,
     ) -> Result<Vec<D>, Error> {
         D::contract_payloads(engines, operands, target, spec)
     }
@@ -885,8 +947,7 @@ where
         let output_axes = spec.output_axes();
         contract_staged_checked_generic::<R, D, S, _, _>(
             engines,
-            lhs.contract_side(),
-            rhs.contract_side(),
+            [lhs.contract_side(), rhs.contract_side()],
             contract_request(spec, &output_axes, planar),
             move |staged| {
                 staged.require_destination(destination.logical_space().space())?;
@@ -909,33 +970,29 @@ where
     }
 
     #[cfg(feature = "autodiff")]
+    type ContractRoute = PlannedRoute<f64>;
+
+    /// [`contract_staged_checked_generic`] with the route as its replay.
+    #[cfg(feature = "autodiff")]
     fn contracted_space(
         _: ExecToken,
         engines: &mut Engines<'_>,
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Self::ContractRoute), Self::FacadeError> {
         let output_axes = spec.map(ContractSpec::output_axes);
-        let request = crate::typed::contract_or_compose_request(spec, &output_axes);
-        let mut staged = symtn_tensors::StagedContract::checked_generic(
-            (
-                symtn_tensors::FusionSource::Direct(lhs),
-                lhs.space().required_len(),
-            ),
-            (
-                symtn_tensors::FusionSource::Direct(rhs),
-                rhs.space().required_len(),
-            ),
-            request,
-        )?;
-        // Why not `contract_staged_checked_generic`: it takes a context
-        // lease for its replay, which a space alone does not need.
-        let resolution = staged.route(crate::typed::host_engine(engines))?;
-        Ok(staged.commit(&resolution)?)
+        contract_staged_checked_generic::<R, D, Vec<D>, _, _>(
+            engines,
+            [ContractInput::direct(lhs), ContractInput::direct(rhs)],
+            crate::typed::contract_or_compose_request(spec, &output_axes),
+            |_| Ok(()),
+            |_, replay, ()| Ok(PlannedRoute(replay.resolution.clone())),
+        )
     }
 
-    /// [`contract_staged_checked_generic`] on borrowed payloads. Why no
+    /// The recorded `route` replayed on the Host into `target`, else
+    /// [`contract_staged_checked_generic`] checked against `target`. Why no
     /// resident-route probe: checked Generic routes are planned under the
     /// call's transaction and published only by its commit, so none is
     /// resident to replay.
@@ -946,45 +1003,38 @@ where
         [lhs, rhs]: [PayloadOperand<'_, R, D>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
+        route: Option<&Self::ContractRoute>,
     ) -> Result<Vec<D>, Self::FacadeError> {
-        if [lhs, rhs]
-            .iter()
-            .any(|(space, _, data)| data.len() != space.space().required_len())
-        {
-            return Err(Error::Internal("a contraction operand has its space's length").into());
-        }
-        let output_axes = spec.map(ContractSpec::output_axes);
-        let request = crate::typed::contract_or_compose_request(spec, &output_axes);
-        let adjoint = |(space, adjoint, _): PayloadOperand<'_, R, D>| {
-            adjoint
-                .then(|| <Self as TypedAdjointSpace<R>>::lazy_adjoint(EXEC, space))
-                .transpose()
-        };
-        let (lhs_adjoint, rhs_adjoint) = (adjoint(lhs)?, adjoint(rhs)?);
-        let (_, data) = contract_staged_checked_generic::<R, D, Vec<D>, _, _>(
-            engines,
-            super::contract_ops::payload_source(lhs, &lhs_adjoint),
-            super::contract_ops::payload_source(rhs, &rhs_adjoint),
-            request,
-            |staged| Ok(staged.require_destination(target.space())?),
-            |engines, replay, ()| {
-                let ContractReplay {
-                    lease,
-                    resolution,
-                    destination,
-                    ..
-                } = replay;
+        let inputs = [ContractInput::payload(lhs), ContractInput::payload(rhs)];
+        let replay =
+            |engines: &mut Engines<'_>,
+             lease: &mut crate::runtime::ContextLease,
+             resolution: &symtn_tensors::StorageContractResolution<f64>| {
                 super::contract_ops::host_route_replay_owned::<CheckedGenericTreeLane, D, f64>(
                     crate::typed::host_engine(engines),
                     lease.context(),
                     resolution,
-                    destination,
+                    target.space().structure(),
                     (lhs.0.space().structure(), lhs.2),
                     (rhs.0.space().structure(), rhs.2),
                 )
-            },
-        )?;
-        Ok(data)
+            };
+        if let Some(route) = route.filter(|_| inputs.iter().all(|input| input.stored_len_matches()))
+        {
+            return crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
+                replay(engines, lease, &route.0)
+            })
+            .map_err(checked_generic_exec_error);
+        }
+        let output_axes = spec.map(ContractSpec::output_axes);
+        contract_staged_checked_generic::<R, D, Vec<D>, _, _>(
+            engines,
+            inputs,
+            crate::typed::contract_or_compose_request(spec, &output_axes),
+            |staged| Ok(staged.require_destination(target.space())?),
+            |engines, staged, ()| replay(engines, staged.lease, staged.resolution),
+        )
+        .map(|(_, data)| data)
     }
 }
 
@@ -1002,10 +1052,9 @@ type CheckedGenericStaged<'a, R> =
 #[allow(clippy::type_complexity)]
 fn contract_staged_checked_generic<'a, R, D, S, X, T>(
     engines: &mut Engines<'_>,
-    lhs: (symtn_tensors::FusionSource<'a, R>, usize),
-    rhs: (symtn_tensors::FusionSource<'a, R>, usize),
+    [lhs, rhs]: [ContractInput<'a, R>; 2],
     request: symtn_tensors::ContractRequest<'a>,
-    admit: impl FnOnce(&CheckedGenericStaged<'a, R>) -> Result<X, FacadeError<R>>,
+    admit: impl FnOnce(&CheckedGenericStaged<'_, R>) -> Result<X, FacadeError<R>>,
     kernel: impl FnOnce(
         &mut Engines<'_>,
         ContractReplay<'_, D, f64>,
@@ -1020,7 +1069,17 @@ where
     D: TensorScalar,
     S: ContractExec<R, D>,
 {
-    let mut staged = symtn_tensors::StagedContract::checked_generic(lhs, rhs, request)?;
+    #[cfg(test)]
+    super::probe::hit(super::probe::Event::CheckedContractStaged);
+    let adjoints = [
+        lhs.lazy_adjoint::<CheckedGenericAdmissionMode>()?,
+        rhs.lazy_adjoint::<CheckedGenericAdmissionMode>()?,
+    ];
+    let mut staged = symtn_tensors::StagedContract::checked_generic(
+        lhs.staged(&adjoints[0]),
+        rhs.staged(&adjoints[1]),
+        request,
+    )?;
     let admitted = admit(&staged)?;
     let resolution = staged.route(crate::typed::resolve_engine::<S>(engines))?;
     let value = crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
@@ -1030,7 +1089,7 @@ where
                 lease,
                 &resolution,
                 (staged.destination(), staged.destination_len()),
-                (lhs.0.operand(), rhs.0.operand()),
+                (lhs.operand(), rhs.operand()),
             ),
             admitted,
         )
@@ -1056,8 +1115,7 @@ where
 {
     contract_staged_checked_generic::<R, D, S, _, _>(
         engines,
-        lhs.contract_side(),
-        rhs.contract_side(),
+        [lhs.contract_side(), rhs.contract_side()],
         request,
         |_| Ok(()),
         |engines, replay, ()| S::contract_owned(engines, EXEC, replay, lhs, rhs),

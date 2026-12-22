@@ -467,10 +467,12 @@ mod construction;
 mod contract_ops;
 #[doc(hidden)]
 pub use checked_generic_contract::TraceExec;
-use contract_ops::contract_request;
 pub use contract_ops::ContractSpec;
 #[cfg(feature = "autodiff")]
+pub use contract_ops::PlannedRoute;
+#[cfg(feature = "autodiff")]
 use contract_ops::{contract_or_compose_request, Contraction};
+use contract_ops::{contract_request, ContractInput};
 pub use contract_ops::{ContractExec, ContractReplay, PreparedExec};
 /// The seam `symtn-network` drives; not part of the facade.
 #[doc(hidden)]

@@ -28,11 +28,124 @@ pub(super) fn axpby_bond_diagonal<D: TensorScalar>(
     Ok(())
 }
 
-/// The multiplicity-free [`TypedTensorTransformDispatch::transform_into`] of
-/// either coefficient lane: the exact-layout hit replays its proved
-/// transformer; a miss stages the owned transform against the caller's
-/// destination, the storage replays into it, and the proof is recorded for
-/// the next call.
+/// What a transform onto an existing space replays: the stored payload
+/// handle of a source whose result space was proved, or, staged, the owned
+/// operation.
+enum OntoSource<'o, P> {
+    Proved(P),
+    Staged(&'o TreeTransformOperation),
+}
+
+/// The one multiplicity-free transform of either coefficient lane onto an
+/// existing space `target`. A direct dense source (`proved`: its space and
+/// stored payload handle) whose `target` was proved once to be the
+/// operation's result space replays the proved transformer: one
+/// borrowed-key lookup (`probe` lends the borrowed operation), no owned
+/// operation and no staging. Otherwise the owned `operation` is staged
+/// against `target`, and the proof is recorded for the next call after the
+/// commit. `admit` runs after the space check, before `kernel` replays.
+///
+/// Why the proof keys a hit: the exact-layout memo lives on the resident
+/// completed transformer of (rule, coefficient, operation, destination and
+/// source structures), and the proof adds both spaces' HomSpace and layout
+/// identities, so a hit is exactly a request the staging accepted before.
+#[allow(private_bounds)]
+#[allow(clippy::too_many_arguments)]
+fn tree_transform_onto_multiplicity_free<R, D, S, O, P, X, T>(
+    engines: &mut Engines<'_>,
+    (source, source_len): (symtn_tensors::FusionSource<'_, R>, usize),
+    proved: Option<(&BoundDynamicFusionMapSpace<R>, P)>,
+    target: &BoundDynamicFusionMapSpace<R>,
+    probe: impl FnOnce(&mut dyn FnMut(symtn_tensors::TreeTransformOperationView<'_>)),
+    operation: impl FnOnce() -> Result<O, Error>,
+    admit: impl FnOnce() -> Result<X, Error>,
+    kernel: impl FnOnce(
+        &mut Engines<'_>,
+        TreeReplay<'_, D, <R as MultiplicityFreeFusionSymbols>::Scalar>,
+        X,
+        OntoSource<'_, P>,
+    ) -> Result<T, TransformExecError>,
+) -> Result<T, Error>
+where
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    <R as MultiplicityFreeFusionSymbols>::Scalar:
+        CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
+    D: TensorScalar
+        + crate::runtime::MultiplicityFreeCoefficientLane<
+            <R as MultiplicityFreeFusionSymbols>::Scalar,
+        >,
+    S: TransformExec<R, D>,
+    O: core::borrow::Borrow<TreeTransformOperation>,
+{
+    let mut hit = None;
+    if let Some((space, _)) = &proved {
+        probe(&mut |view| {
+            hit = crate::runtime::Runtime::exact_layout_tree_pair_hit_of(
+                space.space().rule_identity(),
+                view,
+                space,
+                target,
+            );
+        });
+    }
+    let proved = match (hit, proved) {
+        (Some(structure), Some((space, stored))) => {
+            let admitted = admit()?;
+            return crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
+                let replay = TreeReplay::new::<MultiplicityFreeTreeLane>(
+                    lease,
+                    &structure,
+                    target.space().structure(),
+                    space.space().structure(),
+                    target.space().nout(),
+                );
+                Ok(kernel(
+                    engines,
+                    replay,
+                    admitted,
+                    OntoSource::Proved(stored),
+                )?)
+            });
+        }
+        (_, proved) => proved.map(|(space, _)| space),
+    };
+    #[cfg(all(test, feature = "autodiff"))]
+    super::probe::hit(super::probe::Event::TreeTransformStaged);
+    let operation = operation()?;
+    let operation = operation.borrow();
+    let value = crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
+        let staged = D::lane(lease.context())?
+            .tree_context_mut()
+            .stage_tree_transform_into_multiplicity_free_in(
+                crate::typed::resolve_engine::<S>(engines),
+                source,
+                source_len,
+                operation,
+                target.space(),
+            )?;
+        let admitted = admit()?;
+        let value = kernel(
+            engines,
+            TreeReplay::staged::<MultiplicityFreeTreeLane, _, _>(lease, &staged),
+            admitted,
+            OntoSource::Staged(operation),
+        )?;
+        staged.commit()?;
+        Ok::<_, Error>(value)
+    })?;
+    if let Some(space) = proved {
+        // Retention is an optimization: a lookup-only key keeps no proof.
+        let _ = crate::runtime::Runtime::admit_exact_tree_pair_layout_of::<
+            R,
+            <R as MultiplicityFreeFusionSymbols>::Scalar,
+        >(space.space().rule_identity(), operation, space, target);
+    }
+    Ok(value)
+}
+
+/// The multiplicity-free [`TypedTensorTransformDispatch::transform_into`]
+/// of either coefficient lane: [`tree_transform_onto_multiplicity_free`]
+/// onto the destination's space, the storage replaying into it.
 #[allow(private_bounds)]
 #[allow(clippy::too_many_arguments)]
 fn tree_transform_into_multiplicity_free<R, D, S>(
@@ -57,91 +170,43 @@ where
     // Only an owned dense source keys the exact-layout proof: its key is a
     // direct, unconjugated source content, which neither a lazy adjoint's
     // parent nor a compact payload is.
-    let direct = match &source.repr {
+    let proved = match &source.repr {
         TypedTensorRepr::Owned(body) => match body.data.as_ref() {
-            TypedData::Dense(data) => Some((body.space.space().rule_identity(), body, data)),
+            TypedData::Dense(data) => Some((&body.space, data)),
             TypedData::Diagonal(_) => None,
         },
         TypedTensorRepr::Adjoint(_) => None,
     };
-    // A destination proved once to be this operation's result space of
-    // this source hits the completed transformer directly: the owned
-    // operation and the result space are not rebuilt.
-    let mut exact_layout_hit = None;
-    if let Some((identity, body, _)) = direct {
-        exact_layout_probe(&mut |view| {
-            exact_layout_hit = crate::runtime::Runtime::exact_layout_tree_pair_hit_of(
-                identity,
-                view,
-                &body.space,
-                destination.logical_space(),
-            );
-        });
-    }
-    if let (Some(structure), Some((_, body, data))) = (exact_layout_hit, direct) {
-        let destination_structure = Arc::clone(destination.logical_space().space().structure());
-        let nout = destination.codomain_rank();
-        let destination_data = destination_storage_mut(destination)?;
-        return crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
-            let replay = TreeReplay::new::<MultiplicityFreeTreeLane>(
-                lease,
-                &structure,
-                &destination_structure,
-                body.space.space().structure(),
-                nout,
-            );
-            Ok(S::replay_into(
+    // Why a clone: the destination's storage is borrowed mutably below.
+    let target = destination.logical_space().clone();
+    tree_transform_onto_multiplicity_free::<R, D, S, _, _, _, _>(
+        engines,
+        (
+            source.fusion_source(),
+            transform_source_len(source.storage_body()),
+        ),
+        proved,
+        &target,
+        exact_layout_probe,
+        operation,
+        || destination_storage_mut(destination),
+        |engines, replay, destination, input| match input {
+            OntoSource::Proved(data) => S::replay_into(
                 engines,
                 EXEC,
                 replay,
                 TransformIntoSource::Stored(data),
-                destination_data,
+                destination,
                 alpha,
                 beta,
-            )?)
-        });
-    }
-    let operation = operation()?;
-    let destination_space = destination.logical_space().space().clone();
-    let source_len = transform_source_len(source.storage_body());
-    crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
-        let staged = D::lane(lease.context())?
-            .tree_context_mut()
-            .stage_tree_transform_into_multiplicity_free_in(
-                crate::typed::resolve_engine::<S>(engines),
-                source.fusion_source(),
-                source_len,
-                &operation,
-                &destination_space,
-            )?;
-        let destination_data = destination_storage_mut(destination)?;
-        with_transform_into_source(source, &operation, alpha, beta, |input| {
-            S::replay_into(
-                engines,
-                EXEC,
-                TreeReplay::staged::<MultiplicityFreeTreeLane, _, _>(lease, &staged),
-                input,
-                destination_data,
-                alpha,
-                beta,
-            )
-        })?;
-        staged.commit()?;
-        Ok::<_, Error>(())
-    })?;
-    if let Some((identity, body, _)) = direct {
-        // Retention is an optimization: a lookup-only key keeps no proof.
-        let _ = crate::runtime::Runtime::admit_exact_tree_pair_layout_of::<
-            R,
-            <R as MultiplicityFreeFusionSymbols>::Scalar,
-        >(
-            identity,
-            &operation,
-            &body.space,
-            destination.logical_space(),
-        );
-    }
-    Ok(())
+            ),
+            OntoSource::Staged(operation) => {
+                with_transform_into_source(source, operation, alpha, beta, |input| {
+                    S::replay_into(engines, EXEC, replay, input, destination, alpha, beta)
+                })
+            }
+        },
+    )
 }
 
 /// The one owned multiplicity-free transform of either coefficient lane:
@@ -343,25 +408,41 @@ where
     }
 
     #[cfg(feature = "autodiff")]
-    fn transform_payload(
+    fn transformed_space(
         engines: &mut Engines<'_>,
-        space: &BoundDynamicFusionMapSpace<R>,
-        payload: Option<&[Self]>,
+        source: &BoundDynamicFusionMapSpace<R>,
         operation: &TreeTransformOperation,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Option<Vec<Self>>), Error> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         tree_transform_multiplicity_free::<R, Self, Vec<Self>, _>(
             engines,
-            space,
-            space.space().required_len(),
+            source,
+            source.space().required_len(),
             operation,
-            |engines, replay| {
-                payload
-                    .map(|data| {
-                        #[cfg(test)]
-                        super::probe::hit(super::probe::Event::TreeTransformSeamCall);
-                        host_replay_owned(engines, replay, data, Self::from_real(1.0))
-                    })
-                    .transpose()
+            |_, _| Ok(()),
+        )
+        .map(|(space, ())| space)
+    }
+
+    #[cfg(feature = "autodiff")]
+    fn transform_payload(
+        engines: &mut Engines<'_>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        target: &BoundDynamicFusionMapSpace<R>,
+        payload: &[Self],
+        operation: &TreeTransformOperation,
+    ) -> Result<Vec<Self>, Error> {
+        tree_transform_onto_multiplicity_free::<R, Self, Vec<Self>, _, _, _, _>(
+            engines,
+            (symtn_tensors::FusionSource::Direct(source), payload.len()),
+            Some((source, ())),
+            target,
+            |probe| probe(symtn_tensors::TreeTransformOperationView::of(operation)),
+            || Ok(operation),
+            || Ok(()),
+            |engines, replay, (), _| {
+                #[cfg(test)]
+                super::probe::hit(super::probe::Event::TreeTransformSeamCall);
+                host_replay_owned(engines, replay, payload, Self::from_real(1.0))
             },
         )
     }

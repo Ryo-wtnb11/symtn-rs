@@ -199,8 +199,11 @@ impl<'a> ContractRouteProbe<'a> {
         C: DenseBlockScalar,
     {
         // A route keeps its transformers alive: one the cache refused (too
-        // large, or built across a reset) must not be held past the cache's
-        // own bound, as the subset and contribution entries require too.
+        // large, or built across a reset) must not be held by the cache past
+        // its own bound, as the subset and contribution entries require too.
+        // Multiplicity-free routes live only here; the only route held
+        // elsewhere is a recorded checked Generic contraction's, bounded by
+        // its op's lifetime (symtn's `ContractMap`).
         if !self.publishable || !resolution.transformers_cached() {
             return;
         }

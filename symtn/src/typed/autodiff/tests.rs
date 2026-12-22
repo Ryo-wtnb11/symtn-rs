@@ -1475,6 +1475,28 @@ fn transform_one_seam_call() {
     .unwrap();
 }
 
+/// A recorded transform's executor replays the transformer proved for its
+/// source, operation and result space: once the inverse transform of the
+/// VJP has run, a second VJP stages nothing.
+#[test]
+fn warm_transform_executor_stages_nothing() {
+    use crate::typed::probe::{record, Event};
+    let engine = &mut CpuEngine::serial();
+    let fixture = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
+    let ad = AdRuntime::new().unwrap();
+    ad.session(engine, |s| {
+        let x = s.variable(&fixture.x)?;
+        let y = x.permute(s, &[2, 0], &[1])?;
+        let cotangent = fixture.cotangent.permute(&mut *s.engine, &[2, 0], &[1])?;
+        s.vjp(&y, &x, &cotangent)?;
+        let warm = record();
+        s.vjp(&y, &x, &cotangent)?;
+        assert_eq!(warm.get(Event::TreeTransformStaged), 0);
+        Ok::<_, Error>(())
+    })
+    .unwrap();
+}
+
 /// [`case`] on the given codomain and domain legs of `runtime`, with
 /// random tensors of seeds `seed + 1`, `seed + 2` and `seed + 3`.
 fn case_spaces<R, D>(
@@ -1919,6 +1941,28 @@ fn contract_one_seam_call() {
     .unwrap();
 }
 
+/// A recorded checked Generic contraction's executor replays the route the
+/// recording kept: the JVP, whose tangent contractions are the recorded op,
+/// stages nothing.
+#[cfg(feature = "cgc-gen")]
+#[test]
+fn recorded_checked_contract_stages_nothing() {
+    use crate::typed::probe::{record, Event};
+    let engine = &mut CpuEngine::serial();
+    let leg = su3_leg(&[([1, 1], 1), ([1, 0], 2), ([0, 1], 1)]);
+    let fixture = contract_fixture(engine, &leg, REAL_ALPHA, vec![1.0], su3_dim);
+    let ad = AdRuntime::new().unwrap();
+    ad.session(engine, |s| {
+        let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
+        let c = a.contract(s, &b, &SPEC_TWO).unwrap();
+        let calls = record();
+        s.jvp(&c, &a, &fixture.a.delta)?;
+        assert_eq!(calls.get(Event::CheckedContractStaged), 0);
+        Ok::<_, Error>(())
+    })
+    .unwrap();
+}
+
 /// The VJP toward `A` of `A·M` (`compose`, whose pullback `Δ·M†` reads a
 /// lazy adjoint) or of `contract(A, B)` over [`SPEC_TWO`] (whose pullback
 /// reads `B` twisted, then as its adjoint), run twice in one session: each
@@ -2261,6 +2305,47 @@ where
             },
         );
     }
+}
+
+/// A recorded trace's executor replays the compiled trace its recording
+/// published, through the resident probe: its JVP stages nothing.
+#[test]
+fn recorded_trace_stages_nothing() {
+    use crate::typed::probe::{record, Event};
+    let engine = &mut CpuEngine::serial();
+    let [(case, spec), _, _] =
+        trace_cases(engine, &su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
+    let ad = AdRuntime::new().unwrap();
+    ad.session(engine, |s| {
+        let x = s.variable(&case.x)?;
+        let y = x.trace_pairs(s, spec.pairs)?;
+        let calls = record();
+        s.jvp(&y, &x, &case.delta)?;
+        assert_eq!(calls.get(Event::TraceStaged), 0);
+        Ok::<_, Error>(())
+    })
+    .unwrap();
+}
+
+/// [`recorded_trace_stages_nothing`] in checked Generic, whose compiled
+/// trace is resident once the recording committed its space.
+#[cfg(feature = "cgc-gen")]
+#[test]
+fn recorded_checked_trace_stages_nothing() {
+    use crate::typed::probe::{record, Event};
+    let engine = &mut CpuEngine::serial();
+    let leg = su3_leg(&[([1, 1], 1), ([1, 0], 1), ([0, 1], 1)]);
+    let [(case, spec), _, _] = trace_cases(engine, &leg, REAL_ALPHA, vec![1.0], su3_dim);
+    let ad = AdRuntime::new().unwrap();
+    ad.session(engine, |s| {
+        let x = s.variable(&case.x)?;
+        let y = x.trace_pairs(s, spec.pairs).unwrap();
+        let calls = record();
+        s.jvp(&y, &x, &case.delta)?;
+        assert_eq!(calls.get(Event::TraceStaged), 0);
+        Ok::<_, Error>(())
+    })
+    .unwrap();
 }
 
 /// `trace_pairs` on the [`trace_cases`] sources. SU(2): the trace weights

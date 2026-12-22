@@ -1,8 +1,9 @@
-//! Tracked `contract` and `compose`: one extension op whose executor replays
-//! the untracked contraction's resident route (staging and planning it on a
-//! miss), and TensorKit's pullback, which contracts the output cotangent
-//! against the twisted adjoint of the other operand. A `compose` transposes
-//! to one `compose` whatever its operands' adjoint flags.
+//! Tracked `contract` and `compose`: one extension op whose executor runs
+//! the untracked contraction into the recorded space (replaying the route a
+//! checked Generic recording kept), and TensorKit's pullback, which
+//! contracts the output cotangent against the twisted adjoint of the other
+//! operand. A `compose` transposes to one `compose` whatever its operands'
+//! adjoint flags.
 
 use super::*;
 
@@ -69,9 +70,10 @@ where
     }
 }
 
-/// Records `kind` of `lhs` and `rhs` as [`ContractOp`]: the result space is
-/// the one the untracked contraction publishes, staged and planned through
-/// the same caches, and the executor replays that contraction's route.
+/// Records `kind` of `lhs` and `rhs` as [`ContractOp`]: the result space and
+/// the route are the ones the untracked contraction publishes and plans,
+/// through the same caches, and the executor contracts into that space (see
+/// [`ContractMap`] for which route it keeps).
 fn record_contraction<R, D>(
     engines: &mut Engines<'_>,
     lhs: &TensorMap<R, D, Tracked>,
@@ -83,7 +85,7 @@ where
     R::Mode: TypedTensorContractDispatch<R, D>,
     D: TensorScalar,
 {
-    let target = <R::Mode as TypedTensorContractDispatch<R, D>>::contracted_space(
+    let (target, route) = <R::Mode as TypedTensorContractDispatch<R, D>>::contracted_space(
         EXEC,
         engines,
         lhs.logical_space(),
@@ -98,7 +100,7 @@ where
         ],
         target: target.clone(),
         kind,
-        dtype: std::marker::PhantomData,
+        route: Some(route),
     };
     let value = record(
         engines,
@@ -175,14 +177,15 @@ impl ContractKind {
 }
 
 /// One operand of a recorded contraction: the stored payload's space, and
-/// what the executor applies to it first, TensorKit's `twist(t, legs)` and
-/// then the conjugation flag of `tensorcontract!` (the adjoint, with
-/// TensorKit's `adjointtensorindices` already applied to the axes of the
+/// what the executor applies to it first, TensorKit's `twist(t, legs)` (the
+/// op the rule emits for it, `None` when every factor is one) and then the
+/// conjugation flag of `tensorcontract!` (the adjoint, with TensorKit's
+/// `adjointtensorindices` already applied to the axes of the
 /// [`ContractKind`]).
 #[derive(Clone, Debug)]
 struct ContractOperand<R> {
     space: BoundDynamicFusionMapSpace<R>,
-    twist: Vec<usize>,
+    twist: Option<ScaleBlocksOp>,
     adjoint: bool,
 }
 
@@ -190,21 +193,27 @@ impl<R> ContractOperand<R> {
     fn plain(space: BoundDynamicFusionMapSpace<R>) -> Self {
         Self {
             space,
-            twist: Vec::new(),
+            twist: None,
             adjoint: false,
         }
     }
 
     fn same(&self, other: &Self) -> bool {
         self.space.space() == other.space.space()
-            && self.twist == other.twist
+            && match (&self.twist, &other.twist) {
+                (Some(lhs), Some(rhs)) => SymtnOp::same(lhs, rhs),
+                (lhs, rhs) => lhs.is_none() && rhs.is_none(),
+            }
             && self.adjoint == other.adjoint
     }
 
     fn key(&self, hasher: &mut dyn Hasher) {
         hasher.write_usize(self.space.space().required_len());
         hasher.write_usize(self.space.space().nout());
-        std::hash::Hash::hash(&self.twist, &mut HasherRef(hasher));
+        match &self.twist {
+            Some(twist) => SymtnOp::key(twist, hasher),
+            None => hasher.write_u8(0),
+        }
         hasher.write_u8(u8::from(self.adjoint));
     }
 }
@@ -230,7 +239,7 @@ impl ContractOp {
     {
         let operand = |(space, adjoint): (&BoundDynamicFusionMapSpace<R>, bool)| ContractOperand {
             space: space.clone(),
-            twist: Vec::new(),
+            twist: None,
             adjoint,
         };
         Self(Arc::new(ContractMap::<R, D> {
@@ -238,7 +247,7 @@ impl ContractOp {
             operands: operands.map(operand),
             target: target.clone(),
             kind: ContractKind::Compose,
-            dtype: std::marker::PhantomData,
+            route: None,
         }))
     }
 
@@ -287,16 +296,37 @@ trait PayloadContract: std::fmt::Debug + Send + Sync {
 }
 
 /// `kind` of `operands` (each as [`ContractOperand`] prepares it),
-/// publishing on `target`.
-struct ContractMap<R, D> {
+/// publishing on `target`, by `route` when the recording kept one.
+///
+/// Only a checked Generic recording keeps its route: no cache holds a
+/// checked route, so without it every execution would stage and plan
+/// again. A multiplicity-free executor probes the resident route cache
+/// instead, and a map a rule builds keeps nothing and runs as
+/// `contract_into` does. A kept route lives as long as its op: on the
+/// session's tape, and in each compiled program of tenferro's extension
+/// cache, which keeps at most its `max_entries` programs. The memory is
+/// therefore bounded by the recorded checked contractions of the tape and
+/// of those programs, each retaining its route's `charged_bytes`
+/// (transformers shared with the structure caches counted once more).
+struct ContractMap<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorContractDispatch<R, D>,
+    D: TensorScalar,
+{
     runtime: Runtime,
     operands: [ContractOperand<R>; 2],
     target: BoundDynamicFusionMapSpace<R>,
     kind: ContractKind,
-    dtype: std::marker::PhantomData<fn() -> D>,
+    route: Option<<R::Mode as TypedTensorContractDispatch<R, D>>::ContractRoute>,
 }
 
-impl<R, D> std::fmt::Debug for ContractMap<R, D> {
+impl<R, D> std::fmt::Debug for ContractMap<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorContractDispatch<R, D>,
+    D: TensorScalar,
+{
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ContractMap")
             .field("kind", &self.kind)
@@ -338,7 +368,7 @@ where
             operands,
             target: target.clone(),
             kind,
-            dtype: std::marker::PhantomData,
+            route: None,
         })
     }
 
@@ -362,7 +392,11 @@ where
     /// applies its own supertrace twist to the adjoint's dual contracted
     /// legs, as `blas_contract!` does in TensorKit's call. The twists vanish
     /// for bosonic rules (`twist` returns its input).
-    fn contract_pullback(&self, slot: usize, spec: ContractSpec<'_>) -> Arc<dyn PayloadContract> {
+    fn contract_pullback(
+        &self,
+        slot: usize,
+        spec: ContractSpec<'_>,
+    ) -> Result<Arc<dyn PayloadContract>, FacadeError<R>> {
         let [a, b] = [&self.operands[0].space, &self.operands[1].space];
         let open = |rank: usize, contracted: &[usize]| -> Vec<usize> {
             (0..rank)
@@ -378,7 +412,7 @@ where
         let (delta_open_a, delta_open_b) = ipab.split_at(oa.len());
         let delta = ContractOperand::plain(self.target.clone());
         if slot == 0 {
-            let twist = cb
+            let twist: Vec<usize> = cb
                 .iter()
                 .copied()
                 .filter(|&i| !Self::is_dual(b, i))
@@ -396,12 +430,12 @@ where
             );
             let b = ContractOperand {
                 space: b.clone(),
-                twist,
+                twist: twist_op::<R, D>(b, &twist)?,
                 adjoint: true,
             };
-            self.with([delta, b], a, kind)
+            Ok(self.with([delta, b], a, kind))
         } else {
-            let twist = oa
+            let twist: Vec<usize> = oa
                 .iter()
                 .copied()
                 .filter(|&i| Self::is_dual(a, i))
@@ -419,31 +453,11 @@ where
             );
             let a = ContractOperand {
                 space: a.clone(),
-                twist,
+                twist: twist_op::<R, D>(a, &twist)?,
                 adjoint: true,
             };
-            self.with([a, delta], b, kind)
+            Ok(self.with([a, delta], b, kind))
         }
-    }
-
-    /// `operand`'s stored payload `input` twisted, TensorKit's `twist(t,
-    /// legs)` into one fresh buffer, or `None` without a twist: the
-    /// contraction then reads `input` in place, the adjoint lazily.
-    fn twisted(
-        &self,
-        engines: &mut Engines<'_>,
-        operand: &ContractOperand<R>,
-        input: &[D],
-    ) -> Result<Option<Vec<D>>, FacadeError<R>> {
-        if operand.twist.is_empty() {
-            return Ok(None);
-        }
-        let t = host(&self.runtime, &operand.space, input.to_vec()).twist(
-            &mut *engines,
-            &operand.twist,
-            Direction::Forward,
-        )?;
-        Ok(Some(into_dense_payload(t)?))
     }
 
     fn contract(
@@ -455,10 +469,16 @@ where
         let [lhs, rhs] = [lhs, rhs].map(|input| input.as_slice::<D>().map_err(ad_error));
         let (lhs, rhs) = (lhs?, rhs?);
         let [a, b] = &self.operands;
-        let (lhs_twisted, rhs_twisted) = (
-            self.twisted(engines, a, lhs)?,
-            self.twisted(engines, b, rhs)?,
-        );
+        // A twisted operand is one fresh buffer; otherwise the contraction
+        // reads the input in place, the adjoint lazily.
+        let twisted = |operand: &ContractOperand<R>, input: &[D]| {
+            operand
+                .twist
+                .as_ref()
+                .map(|twist| twist.apply(input))
+                .transpose()
+        };
+        let (lhs_twisted, rhs_twisted) = (twisted(a, lhs)?, twisted(b, rhs)?);
         <R::Mode as TypedTensorContractDispatch<R, D>>::contract_payloads(
             EXEC,
             engines,
@@ -468,6 +488,7 @@ where
             ],
             &self.target,
             self.kind.spec().as_ref(),
+            self.route.as_ref(),
         )
     }
 }
@@ -542,9 +563,9 @@ where
             || self
                 .operands
                 .iter()
-                .all(|operand| operand.twist.is_empty() && !operand.adjoint)
+                .all(|operand| operand.twist.is_none() && !operand.adjoint)
         {
-            let (map, inputs) = self.pullback(slot, delta, other);
+            let (map, inputs) = self.pullback(slot, delta, other).map_err(rule_error)?;
             return emit(builder, ContractOp(map), &inputs);
         }
         let prepared = self.prepared().map_err(rule_error)?;
@@ -581,12 +602,13 @@ where
     /// flag lazily, so no `adjoint` op is emitted. No operand of a `compose`
     /// carries a twist (`mul!` has none, and [`ContractOp::compose`] and
     /// this arm build none).
+    #[allow(clippy::type_complexity)]
     fn pullback(
         &self,
         slot: usize,
         delta: ProgramValue,
         other: ProgramValue,
-    ) -> (Arc<dyn PayloadContract>, [ProgramValue; 2]) {
+    ) -> Result<(Arc<dyn PayloadContract>, [ProgramValue; 2]), FacadeError<R>> {
         match self.kind.spec() {
             Some(spec) => {
                 let inputs = if slot == 0 {
@@ -594,18 +616,18 @@ where
                 } else {
                     [other, delta]
                 };
-                (self.contract_pullback(slot, spec), inputs)
+                Ok((self.contract_pullback(slot, spec)?, inputs))
             }
             None => {
                 let flagged = self.operands[slot].adjoint;
                 let delta_operand = ContractOperand {
                     space: self.target.clone(),
-                    twist: Vec::new(),
+                    twist: None,
                     adjoint: flagged,
                 };
                 let other_operand = ContractOperand {
                     space: self.operands[1 - slot].space.clone(),
-                    twist: Vec::new(),
+                    twist: None,
                     adjoint: self.operands[1 - slot].adjoint == flagged,
                 };
                 let (operands, inputs) = if (slot == 0) != flagged {
@@ -614,7 +636,7 @@ where
                     ([other_operand, delta_operand], [other, delta])
                 };
                 let map = self.with(operands, &self.operands[slot].space, ContractKind::Compose);
-                (map, inputs)
+                Ok((map, inputs))
             }
         }
     }
@@ -622,7 +644,7 @@ where
     /// Each operand's [`Prepared`] form.
     fn prepared(&self) -> Result<[Prepared<R>; 2], FacadeError<R>> {
         let prepare = |operand: &ContractOperand<R>| -> Result<Prepared<R>, FacadeError<R>> {
-            let twist = twist_op::<R, D>(&operand.space, &operand.twist)?;
+            let twist = operand.twist.clone();
             let adjoint = if operand.adjoint {
                 Some(<R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(
                     EXEC,
@@ -720,8 +742,7 @@ impl SymtnOp for ContractOp {
 
 extension_op!(ContractOp);
 
-/// The executor of [`ContractOp`]: the replay of the untracked
-/// contraction's resident route (staged and planned on a miss), which
+/// The executor of [`ContractOp`]: [`ContractMap`]'s contraction, which
 /// leases its context from the engine's store, so the store tenferro lent
 /// the executor goes back into the engine for it.
 pub(super) fn execute_contract(

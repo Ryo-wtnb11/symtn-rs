@@ -1167,8 +1167,8 @@ where
 
 /// Records `operation` of `t` as [`TransformOp`]: the result space is the
 /// one the untracked transform publishes, staged from the same plan cache,
-/// and the executor re-stages it from the plan cache and replays it on its
-/// input.
+/// and the executor transforms its input onto that space as
+/// `transform_into` does.
 fn record_tree_transform<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
@@ -1180,8 +1180,8 @@ where
     D: TensorScalar,
 {
     let source = t.logical_space().clone();
-    let (target, _) = <R::Mode as TypedTensorTransformDispatch<R, D>>::transform_payload(
-        EXEC, engines, &source, None, operation,
+    let target = <R::Mode as TypedTensorTransformDispatch<R, D>>::transformed_space(
+        EXEC, engines, &source, operation,
     )?;
     let map = TreeTransformMap::<R, D> {
         runtime: t.runtime.clone(),
@@ -2234,15 +2234,14 @@ where
     }
 
     fn apply(&self, engines: &mut Engines<'_>, input: &[D]) -> Result<Vec<D>, FacadeError<R>> {
-        let (space, data) = <R::Mode as TypedTensorTransformDispatch<R, D>>::transform_payload(
+        <R::Mode as TypedTensorTransformDispatch<R, D>>::transform_payload(
             EXEC,
             engines,
             &self.source,
-            Some(input),
+            &self.target,
+            input,
             &self.operation,
-        )?;
-        require_staged(&space, &self.target)?;
-        Ok(data.ok_or(Error::Internal("a transform of a payload replays it"))?)
+        )
     }
 
     fn key(&self, hasher: &mut dyn Hasher) {
@@ -2914,16 +2913,10 @@ fn execute_scale_blocks(
 ) -> tenferro_tensor::Result<Vec<Tensor>> {
     let [input] = exact(SCALE_BLOCKS_FAMILY, inputs)?;
     with_dtype!(input.dtype(), SCALE_BLOCKS_FAMILY, |D| {
-        let mut data = input.as_slice::<D>()?.to_vec();
-        scale_blocks_impl(&op.target, symtn_core::AllRegions, &mut data, |index, _| {
-            op.factors
-                .get(index)
-                .copied()
-                .flatten()
-                .map(<D as FactorScalar>::from_complex64)
-        })
-        .map_err(failed(SCALE_BLOCKS_FAMILY))?;
-        payload_output(data)
+        payload_output(
+            op.apply(input.as_slice::<D>()?)
+                .map_err(failed(SCALE_BLOCKS_FAMILY))?,
+        )
     })
 }
 
@@ -3398,6 +3391,24 @@ impl LinearOp for ScaleBlocksOp {
 }
 
 impl ScaleBlocksOp {
+    /// `input` with every block scaled by its factor, in one fresh buffer.
+    fn apply<D: TensorScalar>(&self, input: &[D]) -> Result<Vec<D>, Error> {
+        let mut data = input.to_vec();
+        scale_blocks_impl(
+            &self.target,
+            symtn_core::AllRegions,
+            &mut data,
+            |index, _| {
+                self.factors
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .map(<D as FactorScalar>::from_complex64)
+            },
+        )?;
+        Ok(data)
+    }
+
     /// The transpose: the conjugate factors back onto the source space.
     fn back(&self) -> Self {
         Self {
