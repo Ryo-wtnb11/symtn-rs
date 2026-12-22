@@ -606,7 +606,14 @@ pub(super) struct SpectralScaleOp {
     inputs: usize,
     operation: &'static str,
     tol: FactorizationAdTol,
+    /// The bond positions whose gauge the SVD tangent's check judges
+    /// ([`Self::judging`]), every position when absent.
+    judged: Option<BondPositions>,
 }
+
+/// Positions of the bond per coupled sector, sorted by sector: a
+/// [`LegSelection`]'s runs.
+pub(super) type BondPositions = Arc<[(crate::sector::SectorId, symtn_tensors::SelectedRuns)]>;
 
 /// `spec` with its order normalized, or why no op takes it.
 fn admitted(spec: Spectral, on_bond: bool) -> Result<Spectral, Error> {
@@ -684,6 +691,7 @@ impl SpectralScaleOp {
             inputs: 1,
             operation,
             tol,
+            judged: None,
         })
     }
 
@@ -755,6 +763,7 @@ impl SpectralScaleOp {
             inputs,
             operation,
             tol,
+            judged: None,
         })
     }
 
@@ -782,7 +791,20 @@ impl SpectralScaleOp {
             inputs: 0,
             operation: "diagonal_pow",
             tol,
+            judged: None,
         })
+    }
+
+    /// The op with the check of the SVD tangent ([`Kernel::BelowRank`],
+    /// [`Check::Tangent`]) judging only the entries whose gauge reaches the
+    /// singular vectors at `judged`: a pair inside the rank with either
+    /// index there, an entry past the rank whose index past it is. Why not
+    /// a mixed entry with only its index inside the rank judged: the
+    /// tangent of that index's vector reads the entries past the rank
+    /// summed over all of them, `U₂U₂ᴴ δA v_j / σ_j` (`u_iᴴ δA V₂V₂ᴴ / σ_i`),
+    /// which no basis of the vectors past the rank changes.
+    pub(super) fn judging(self, judged: Option<BondPositions>) -> Self {
+        Self { judged, ..self }
     }
 
     /// The one term's spec when the op is `S(X) ∘ G` of one block.
@@ -959,6 +981,10 @@ impl SymtnOp for SpectralScaleOp {
         }
         hasher.write(self.operation.as_bytes());
         hash_tol(hasher, self.tol);
+        hasher.write_u8(u8::from(self.judged.is_some()));
+        if let Some(judged) = &self.judged {
+            std::hash::Hash::hash(&judged[..], &mut HasherRef(hasher));
+        }
     }
 
     fn same(&self, other: &Self) -> bool {
@@ -968,6 +994,7 @@ impl SymtnOp for SpectralScaleOp {
             && self.terms == other.terms
             && self.operation == other.operation
             && self.tol == other.tol
+            && self.judged == other.judged
     }
 
     fn output_meta(
@@ -1112,6 +1139,8 @@ fn columns<D: TensorScalar>(
         .find(|term| (term.spec.kernel, term.spec.check) == (Kernel::BelowRank, Check::Tangent))
         .map(|term| line_of(Part::Hermitian, term.operands[0].0));
     let zero = D::from_real(0.0);
+    // Whether each bond position of the sector is judged.
+    let mut judged = Vec::new();
     // `X`'s space is `D`'s when no block is an input.
     let mut out = vec![zero; xs.first().copied().or(d).map_or(0, <[D]>::len)];
     // Scratch, one buffer per scalar: the column terms' row and column
@@ -1124,6 +1153,15 @@ fn columns<D: TensorScalar>(
         } = block;
         let tol = op.tol;
         let past = |i: usize| past_rank(values[i], tol);
+        judged.clear();
+        judged.resize(block.k, op.judged.is_none());
+        if let Some(positions) = &op.judged {
+            if let Ok(at) = positions.binary_search_by_key(&block.coupled, |(id, _)| *id) {
+                for position in positions[at].1.iter().cloned().flatten() {
+                    judged[position] = true;
+                }
+            }
+        }
         factors.clear();
         for term in &terms {
             factors.extend((0..rows).map(|i| term.spec.line(values, Along::Rows, i, tol)));
@@ -1191,9 +1229,13 @@ fn columns<D: TensorScalar>(
                     (Kernel::BelowRank, Check::Tangent, Some(h)) => {
                         let h = line(h);
                         for (i, (z, h)) in z.iter().zip(h).enumerate() {
+                            let gauge = |l: usize| judged[l] && past(l);
                             if past(i) || past(j) {
-                                finding.gauge_residual = finding.gauge_residual.max(z.abs_value());
-                            } else {
+                                if gauge(i) || gauge(j) {
+                                    finding.gauge_residual =
+                                        finding.gauge_residual.max(z.abs_value());
+                                }
+                            } else if judged[i] || judged[j] {
                                 finding.pair(values, (i, j), || h.abs_value(), tol);
                             }
                         }

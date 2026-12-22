@@ -425,6 +425,12 @@ impl FactorizationAdTol {
 /// the rank on both sides and reads the mixed blocks, but those depend on
 /// the vectors the decomposition chose), so such a sector is cautioned. A
 /// tangent of `s` alone is zero past the rank and is not cautioned. A
+/// tangent through `svd_trunc` reaching its kept set `W` alone is judged on
+/// the gauge that reaches `W`'s vectors: a degenerate pair inside the rank
+/// with an index in `W`, and an entry past the rank whose index past it is
+/// in `W`; a mixed entry whose index inside the rank is in `W` enters `W`'s
+/// tangent only through the projector onto all the vectors past the rank,
+/// which no basis choice there changes. A
 /// tangent through `qr_compact` or `lq_compact` is judged on a
 /// rank-deficient sector, where the factors are not differentiable: with
 /// `𝒴 = δA R̂⁻¹`, the pushforward drops the rank-raising part of `𝒴`'s

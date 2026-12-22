@@ -33,7 +33,7 @@ use super::factor::{
 };
 use super::leg::{leg_op, LegOp};
 use super::phase::infinitesimal_phases;
-use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp, Term};
+use super::spectral::{BondPositions, Check, Kernel, Part, Spectral, SpectralScaleOp, Term};
 use super::*;
 
 pub(super) const KEPT_SVD_FAMILY: &str = "symtn.kept_svd.v1";
@@ -73,12 +73,19 @@ where
         plan.bond_space::<R::Mode, R>(source).map_err(map_error)?,
         plan.right_space(source).map_err(Error::from)?,
     ];
-    let [u, s, vh] = record_factor(engines, t, outputs, SvdKind, tol)?;
+    let [u, s, vh] = record_factor(engines, t, outputs, SvdKind::default(), tol)?;
     Ok(Svd { u, s, vh })
 }
 
 /// `svd_compact`: outputs `u`, `s` (dense) and `vh`.
-struct SvdKind;
+#[derive(Default)]
+struct SvdKind {
+    /// The bond positions whose vectors' tangents are read: all when
+    /// absent; the kept set `W` when only `svd_trunc`'s kept factors carry
+    /// a tangent, whose pushforward then judges only the gauge reaching
+    /// them ([`SpectralScaleOp::judging`]).
+    judged: Option<BondPositions>,
+}
 
 impl<R, D> FactorKind<R, D> for SvdKind
 where
@@ -93,8 +100,8 @@ where
         FactorOperation::SvdCompact
     }
 
-    fn same(&self, _: &Self) -> bool {
-        true
+    fn same(&self, other: &Self) -> bool {
+        self.judged == other.judged
     }
 
     fn factorize(
@@ -153,9 +160,10 @@ where
     /// the rank, or an entry in a row or column past it (a rank-deficient
     /// sector's vectors past the rank are a gauge), records a [`Caution`]
     /// under either policy and is never refused (forward mode cannot know
-    /// whether the gauge-dependent part reaches anything downstream). A
-    /// tangent of `s` alone is zero past the rank and is not checked, as
-    /// for `eigh_full`.
+    /// whether the gauge-dependent part reaches anything downstream). With
+    /// [`Self::judged`] set, only the entries whose gauge reaches the
+    /// vectors at those positions are checked. A tangent of `s` alone is
+    /// zero past the rank and is not checked, as for `eigh_full`.
     ///
     /// Every factor keeps the source's coupled sectors, so TensorKit's
     /// `dim(c)` weights cancel and the rule applies blockwise.
@@ -222,7 +230,8 @@ where
             check: if vectors { Check::Tangent } else { Check::None },
             ..Spectral::plain(Kernel::BelowRank)
         };
-        let k = emit(builder, ops.spectral(Space::S, mask)?, &[full, s])?;
+        let mask = ops.spectral(Space::S, mask)?.judging(self.judged.clone());
+        let k = emit(builder, mask, &[full, s])?;
         if s_active {
             let diag = ops.spectral(Space::S, Spectral::diag_re())?;
             tangents[1] = AdValue::Value(emit(builder, diag, &[k])?);
@@ -587,7 +596,7 @@ where
             t.runtime.clone(),
             t.logical_space().clone(),
             spaces.to_vec(),
-            SvdKind,
+            SvdKind::default(),
         ),
         kept: Kept {
             selection: selection.clone(),
@@ -787,7 +796,10 @@ where
     }
 
     /// `svd_compact`'s pushforward from `δA` on the compact outputs, then
-    /// restricted for the kept ones.
+    /// restricted for the kept ones. When no compact output is active, its
+    /// check judges only the gauge reaching the kept vectors: a degenerate
+    /// pair or a zero value wholly in `W̄` never reaches `U_W`, `S_W` or
+    /// `Vᴴ_W`, as the pullback on the kept positions never reads it.
     fn linearize(
         &self,
         builder: &mut SemanticProgramBuilder,
@@ -805,8 +817,11 @@ where
             ));
         };
         let needed = [k0 || c0, k1 || c1, k2 || c2];
+        let kept = SvdKind {
+            judged: (!(c0 || c1 || c2)).then(|| self.kept.selection.entries.as_slice().into()),
+        };
         let compact = <SvdKind as FactorKind<R, D>>::linearize(
-            &SvdKind,
+            &kept,
             &self.compact,
             builder,
             &[u, s, vh],
@@ -876,7 +891,7 @@ where
             total[slot] = sum(builder, terms)?;
         }
         <SvdKind as FactorKind<R, D>>::vjp(
-            &SvdKind,
+            &SvdKind::default(),
             &self.compact,
             builder,
             &[u, s, vh],
