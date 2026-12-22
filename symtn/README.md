@@ -6,18 +6,20 @@ Ordinary applications import `Runtime`, `GradedSpace`,
 built-in symmetries such as `U1FusionRule` from `symtn::sector`. Every public
 item has exactly one path.
 
-Start with the primitive examples below. The main
+Start with the examples below. The main
 `TensorMap` operations are:
 
 | Task | Methods |
 | --- | --- |
-| Construct | `from_subblock_fn`, `zeros`, `isomorphism`, `rand_with_seed` |
-| Reorder and orient legs | `permute`, `braid`, `repartition`, `adjoint` |
-| Combine | `compose`, `contract` with `ContractSpec` |
-| Reduce and inspect | `trace_pairs`, `inner`, `norm`, `blocks`, `subblocks` |
-| Factorize | `qr_compact`, `svd_compact`, `svd_trunc`, `eigh_full` |
+| Construct | `from_subblock_fn`, `zeros`, `isomorphism`, `isometry`, `rand_with_seed`, `diagonal` |
+| Reorder and orient legs | `permute`, `transpose`, `repartition`, `braid`, `twist`, `flip`, `adjoint` |
+| Combine | `compose`, `contract` with `ContractSpec`, `otimes`, `axpby`, `scale` |
+| Reduce and inspect | `trace_pairs`, `tr`, `inner`, `norm`, `blocks`, `subblocks`, `diagview` |
+| Factorize | `qr_compact`, `lq_compact`, `svd_compact`, `svd_trunc`, `left_polar`, `left_null`, `eigh_full`, `eig_full` |
+| Matrix functions | `exp`, `map_diagonal`, `inv`, `pinv`, `solve` |
 
-Every numerical operation takes the caller's engine first.
+Every numerical operation takes the caller's engine first; each `_into`
+variant writes into an existing tensor through a `Dest`.
 
 For index notation and network planning, add `symtn-network` and run its
 [contract example](../symtn-network/examples/contract.rs). Mathematical conventions
@@ -25,15 +27,17 @@ are in [tensor-map mathematics](src/mathematics.md).
 
 The host provider is Tenferro's faer-backed CPU stack (`cpu-faer`); see the
 [backend policy](../docs/backend_policy.md). `cuda` adds the typed CUDA surface. `LieGroupFusionRule` uses
-fusion-symbols categories of every simple type, A–G, their products, tori and U(n) with checked
-Generic Host execution; without `cgc-gen` it serves A1/B1/C1/D2 factors and
-tori, and other groups return `LieError::Unsupported { requires: "lie-generated" }`.
-It uses fusion-symbols' `LieIrrep` labels and explicit `GroupId` global
-forms, both re-exported from `symtn::sector`.
+fusion-symbols categories of every simple type, A–G, their products, tori and U(n),
+labelled by fusion-symbols' `LieIrrep` with explicit `GroupId` global forms, both
+re-exported from `symtn::sector`. Without `cgc-gen` it serves groups whose simple
+factors are A1, B1, C1 or D2; constructing another group then fails with
+`LieGroupFusionRuleError::Provider` wrapping fusion-symbols'
+`LieError::Unsupported { requires: "lie-generated" }`.
 `LieGroupFusionRule::<MultiplicityFreeAdmissionMode>` serves multiplicity-free groups (SU(2), U(2), tori, D2 and their products) on the
 multiplicity-free tensor pipeline, CUDA included, with a physical carrier
 basis for dense conversion (TensorKit's descending-`m` SU(2) order per
-rank-one factor).
+rank-one factor). The [provider interface](../docs/provider_interface.md) lists
+the supported groups.
 Contraction-order planners (`GreedyDenseOptimizer`, the `omeco` feature) belong to `symtn-network`.
 
 The `krylov` feature makes `TensorMap` on every storage (Host, CUDA, `Mixed`) a vector of the
@@ -44,14 +48,21 @@ caller's execution context (`dyn ExecContext`, krylov's vector context), with cl
 cost, and the `symtn::krylov` module documentation records the TensorKit
 counterpart of each vector operation.
 
-## Primitive examples
+## Examples
 
-- [spaces_and_tensors](examples/spaces_and_tensors.rs): U(1) and SU(2) spaces, dual legs, construction, and blocks.
-- [permute_braid_twist](examples/permute_braid_twist.rs): fermionic exchange and twist signs.
-- [factorize_and_truncate](examples/factorize_and_truncate.rs): SVD reconstruction and spectrum-based bond restriction.
-- [eigh_and_matrix_functions](examples/eigh_and_matrix_functions.rs): Hermitian eigendecomposition, exponential, and a spectral square root.
-- [trace_inner_norm](examples/trace_inner_norm.rs): trace, inner product, and norm.
-- [dense_roundtrip](examples/dense_roundtrip.rs): physical dense expansion and projection.
-- [cuda_transfer](examples/cuda_transfer.rs): explicit Host/CUDA roundtrip (requires `cuda` and a device).
+Each example covers one topic, prints its results and asserts its key
+invariants. Run a Host example with `cargo run -p symtn --example NAME`.
 
-Run a Host example with `cargo run -p symtn --example NAME`.
+- [spaces](examples/spaces.rs): U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
+- [tensors](examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, physical dense expansion and projection.
+- [rearrange](examples/rearrange.rs): `permute`, `transpose`, `repartition`, `adjoint`, `flip`, and fermionic `braid` and `twist` signs.
+- [contract](examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` with `Dest`, traces, inner products and norms.
+- [factorize](examples/factorize.rs): QR, LQ, SVD, polar, null space, Hermitian and general eigendecompositions.
+- [truncate](examples/truncate.rs): `svd_trunc` under rank and error policies, `find_truncated` + `restrict_leg`, `embed_leg`.
+- [matrix_functions](examples/matrix_functions.rs): `exp`, a square root by `map_diagonal`, `inv`, `pinv`, `solve`.
+- [threads](examples/threads.rs): a `CpuEngine` over a `Pool` with a `PinStrategy` and a `CpuBatchPolicy`, and one engine per thread.
+- [errors](examples/errors.rs): matching typed errors, including `Unsupported` with `Alternative::Materialize`.
+- [autodiff](examples/autodiff.rs) (`--features autodiff`): `grad`, `jvp`, a Hessian-vector product, and a gradient through `svd_trunc` and `diagonal_pow`.
+- [krylov](examples/krylov.rs) (`--features krylov`): `eigsolve` and `linsolve` with a closure map.
+- [cuda](examples/cuda.rs) (`--features cuda`, needs a device): `place`, device `compose` and `svd_trunc`, compared with Host.
+- [symtn-network contract](../symtn-network/examples/contract.rs): an MPS environment update with `contract!`, `Network` and `Network::plan`.

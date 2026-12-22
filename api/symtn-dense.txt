@@ -1,4 +1,6 @@
 pub mod symtn_dense
+pub use symtn_dense::CpuBatchPolicy
+pub use symtn_dense::CpuBatchStrategy
 pub use symtn_dense::CpuEngine
 pub use symtn_dense::Engine
 pub use symtn_dense::PinStrategy

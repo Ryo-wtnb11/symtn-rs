@@ -1,6 +1,6 @@
 # Documentation
 
-The [crate guide](../symtn/README.md#primitive-examples) and generated rustdoc
+The [crate guide](../symtn/README.md#examples) and generated rustdoc
 contain operation examples and method-level bounds.
 
 | Read for | Document |

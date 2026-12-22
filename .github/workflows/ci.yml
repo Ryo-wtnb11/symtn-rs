@@ -187,6 +187,10 @@ jobs:
           cargo test --locked -p symtn --no-default-features --features "krylov,cpu-faer" --test serial krylov_vector::
           cargo test --locked -p symtn --no-default-features --features "krylov,cpu-faer" --doc krylov
         working-directory: symtn
+      - name: Run the krylov example
+        if: ${{ !cancelled() }}
+        run: cargo run --locked -p symtn --no-default-features --features "krylov,cpu-faer" --example krylov
+        working-directory: symtn
 
   feature-autodiff:
     name: feature contract (autodiff)
@@ -222,6 +226,10 @@ jobs:
           cargo test --locked -p symtn --features autodiff --doc AdRuntime
           cargo test --locked -p symtn-network --features autodiff --lib network::autodiff_tests::
           cargo test --locked -p symtn-network --features autodiff,cgc-gen --lib network::autodiff_tests::
+        working-directory: symtn
+      - name: Run the autodiff example
+        if: ${{ !cancelled() }}
+        run: cargo run --locked -p symtn --features autodiff --example autodiff
         working-directory: symtn
       - name: Build symtn docs with warnings denied (autodiff)
         if: ${{ !cancelled() }}
@@ -507,9 +515,9 @@ jobs:
       - name: Run the engine ledger-root tests
         run: cargo test --locked -p symtn --features ledger-roots --test integration engine_admission_roots
         working-directory: symtn
-      - name: Run primitive examples
+      - name: Run Host examples
         run: |
-          for example in spaces_and_tensors permute_braid_twist factorize_and_truncate eigh_and_matrix_functions trace_inner_norm dense_roundtrip; do
+          for example in spaces tensors rearrange contract factorize truncate matrix_functions threads errors; do
             cargo run --locked -p symtn --example "$example"
           done
           cargo run --locked -p symtn-network --example contract

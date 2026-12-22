@@ -66,7 +66,7 @@ fn main() -> Result<(), Error> {
 
 ## Documentation
 
-- [Crate guide and runnable examples](symtn/README.md#primitive-examples).
+- [Crate guide and runnable examples](symtn/README.md#examples).
 - [Labeled contraction example](symtn-network/examples/contract.rs).
 - [Design and contracts](docs/README.md): ownership, providers, storage,
   backends and numerical testing.

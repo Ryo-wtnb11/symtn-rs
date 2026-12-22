@@ -45,8 +45,16 @@ harness = false
 required-features = ["autodiff"]
 
 [[example]]
-name = "cuda_transfer"
+name = "cuda"
 required-features = ["cuda"]
+
+[[example]]
+name = "autodiff"
+required-features = ["autodiff"]
+
+[[example]]
+name = "krylov"
+required-features = ["krylov"]
 
 [dependencies]
 krylov = { version = "0.4", optional = true, default-features = false }

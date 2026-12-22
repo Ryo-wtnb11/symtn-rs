@@ -129,6 +129,8 @@ pub use symtn::typed::CheckedGenericStructureError
 pub use symtn::typed::Complex32
 pub use symtn::typed::Complex64
 pub use symtn::typed::CoreError
+pub use symtn::typed::CpuBatchPolicy
+pub use symtn::typed::CpuBatchStrategy
 pub use symtn::typed::CpuEngine
 pub use symtn::typed::CudaDeviceId
 pub use symtn::typed::CudaEngine

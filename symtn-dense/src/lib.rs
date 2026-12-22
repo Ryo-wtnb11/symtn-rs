@@ -131,9 +131,12 @@ pub use tenferro_adapter::DefaultDenseExecutor;
 pub use tenferro_tensor::Engine;
 
 /// The caller-owned CPU engine ([`CpuEngine::serial`], or
-/// [`CpuEngine::new`] over a [`Pool`]), its thread pool and the pool's thread
-/// placement ([`PinStrategy`]), re-exported from tenferro.
-pub use tenferro_cpu::{threadteam::PinStrategy, CpuEngine, Pool};
+/// [`CpuEngine::new`] over a [`Pool`]), its thread pool, the pool's thread
+/// placement ([`PinStrategy`]) and the engine's batch policy
+/// ([`CpuBatchPolicy`], [`CpuBatchStrategy`]), re-exported from tenferro.
+pub use tenferro_cpu::{
+    threadteam::PinStrategy, CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Pool,
+};
 
 #[cfg(all(feature = "cuda", any(test, feature = "testing")))]
 #[doc(hidden)]
