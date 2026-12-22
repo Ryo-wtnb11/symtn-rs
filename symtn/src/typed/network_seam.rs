@@ -164,13 +164,7 @@ where
             runs[axis] = Some(table.as_slice());
         }
         let (source, source_data) = self.fusion_operand_and_data();
-        let data = symtn_tensors::oriented_fusion_restrict_owned(
-            destination.space().structure(),
-            source,
-            &source_data,
-            &runs,
-        )
-        .map_err(Error::from)?;
+        let data = restrict_payload(&destination, source, &source_data, &runs)?;
         Ok(Self {
             runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(destination, data)),

@@ -152,13 +152,7 @@ where
             embed_payload(engines, &self.parent, source, operand, input, &runs)?
         } else {
             admit_host_engine(engines)?;
-            symtn_tensors::oriented_fusion_restrict_owned(
-                self.restricted.space().structure(),
-                operand,
-                input,
-                &runs,
-            )
-            .map_err(Error::from)?
+            restrict_payload(&self.restricted, operand, input, &runs)?
         })
     }
 

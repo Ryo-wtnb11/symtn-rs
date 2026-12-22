@@ -1,5 +1,6 @@
-//! Tracked `trace_pairs`: one extension op whose executor replays the
-//! untracked trace's staging on its input, and TensorKit's pullback, the output cotangent tensored with the
+//! Tracked `trace_pairs`: one extension op whose executor re-stages the
+//! untracked trace from the plan cache and runs it on its input, and
+//! TensorKit's pullback, the output cotangent tensored with the
 //! twisted identity on the traced legs.
 
 use super::*;
@@ -68,7 +69,8 @@ where
 
 /// Records the trace over `axes` of `t` as [`TraceOp`]: the result space is
 /// the one the untracked trace publishes, staged and compiled through the
-/// same caches, and the executor replays that staging on its input. The
+/// same caches, and the executor re-stages it from the plan cache and runs
+/// it on its input. The
 /// facade validated the pairs and gated the braiding once, for both.
 fn record_trace<R, D>(
     engines: &mut Engines<'_>,

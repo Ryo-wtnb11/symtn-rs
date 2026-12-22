@@ -506,6 +506,7 @@ pub use reduction_ops::{ReduceExec, ScalarExec, ScaleByInverse};
 mod restrict;
 #[cfg(feature = "autodiff")]
 use restrict::embed_payload;
+use restrict::restrict_payload;
 #[doc(hidden)]
 pub use restrict::RestrictExec;
 mod storage;

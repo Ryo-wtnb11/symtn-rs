@@ -98,13 +98,12 @@ where
             return Ok(self.with_spectrum_on(destination, kept));
         }
         let (source, source_data) = self.fusion_operand_and_data();
-        let data = symtn_tensors::oriented_fusion_restrict_owned(
-            destination.space().structure(),
+        let data = restrict_payload(
+            &destination,
             source,
             &source_data,
             &restriction_runs(self.rank(), legs),
-        )
-        .map_err(Error::from)?;
+        )?;
         Ok(Self {
             runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(destination, data)),
@@ -137,6 +136,25 @@ where
             repr: owned_repr(TypedTensorBody::dense(destination, data)),
         })
     }
+}
+
+/// The Host `restrict_leg` kernel: the positions `runs` selects per axis of
+/// `data`, read through `source`, into a fresh payload on `destination`.
+///
+/// Why no engine admission here: the network slicing caller has no engine
+/// set; the eager and tracked callers admit the Host engine themselves.
+pub(super) fn restrict_payload<R, D: TensorScalar>(
+    destination: &BoundDynamicFusionMapSpace<R>,
+    source: symtn_tensors::FusionOperand<'_>,
+    data: &[D],
+    runs: &[symtn_tensors::SectorRunTable<'_>],
+) -> Result<Vec<D>, Error> {
+    Ok(symtn_tensors::oriented_fusion_restrict_owned(
+        destination.space().structure(),
+        source,
+        data,
+        runs,
+    )?)
 }
 
 /// The Host `embed_leg` kernel: `data`, read through `source` on `logical`,

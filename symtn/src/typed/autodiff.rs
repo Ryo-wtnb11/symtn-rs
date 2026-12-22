@@ -1158,7 +1158,8 @@ where
 
 /// Records `operation` of `t` as [`TransformOp`]: the result space is the
 /// one the untracked transform publishes, staged from the same plan cache,
-/// and the executor replays that staging on its input.
+/// and the executor re-stages it from the plan cache and replays it on its
+/// input.
 fn record_tree_transform<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
