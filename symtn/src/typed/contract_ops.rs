@@ -120,20 +120,45 @@ where
 /// operation performs it without that separate permute.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ContractSpec<'a> {
-    /// Contracted axes of the left operand, paired in order with `rhs`.
-    pub lhs: &'a [usize],
-    /// Contracted axes of the right operand.
-    pub rhs: &'a [usize],
-    /// Open legs forming the result's codomain, in order.
-    pub codomain: &'a [usize],
-    /// Open legs forming the result's domain, in order.
-    pub domain: &'a [usize],
+    pub(crate) lhs: &'a [usize],
+    pub(crate) rhs: &'a [usize],
+    pub(crate) codomain: &'a [usize],
+    pub(crate) domain: &'a [usize],
+}
+
+impl<'a> ContractSpec<'a> {
+    /// The contraction of `lhs`'s axes with `rhs`'s, paired in order, whose
+    /// open legs `codomain` and `domain` form the result's codomain and
+    /// domain, in order.
+    ///
+    /// Nothing is validated here; the contraction reports malformed axes.
+    ///
+    /// ```
+    /// use symtn::typed::ContractSpec;
+    ///
+    /// const BOND: ContractSpec<'static> = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]);
+    /// let matvec = ContractSpec::new(&[1], &[0], &[0], &[]);
+    /// # let _ = (BOND, matvec);
+    /// ```
+    pub const fn new(
+        lhs: &'a [usize],
+        rhs: &'a [usize],
+        codomain: &'a [usize],
+        domain: &'a [usize],
+    ) -> Self {
+        Self {
+            lhs,
+            rhs,
+            codomain,
+            domain,
+        }
+    }
 }
 
 impl ContractSpec<'_> {
     /// `codomain ++ domain`, the single output order the engine takes with
-    /// [`Self::codomain`]'s length as the split.
-    pub(super) fn output_axes(&self) -> SmallVec<[usize; 8]> {
+    /// `codomain`'s length as the split.
+    pub(super) fn output_axes(self) -> SmallVec<[usize; 8]> {
         self.codomain.iter().chain(self.domain).copied().collect()
     }
 }
@@ -143,7 +168,7 @@ impl ContractSpec<'_> {
 /// planar one over those admitted orders. Operand conjugation is the staged
 /// operands' own.
 pub(super) fn contract_request<'a>(
-    spec: &ContractSpec<'a>,
+    spec: ContractSpec<'a>,
     output_axes: &'a [usize],
     planar: Option<&'a symtn_tensors::PlanarContractOrders>,
 ) -> symtn_tensors::ContractRequest<'a> {
@@ -170,7 +195,7 @@ pub(super) fn contract_request<'a>(
 /// `output_axes` is `spec`'s.
 #[cfg(feature = "autodiff")]
 pub(super) fn contract_or_compose_request<'a>(
-    spec: Option<&'a ContractSpec<'a>>,
+    spec: Option<ContractSpec<'a>>,
     output_axes: &'a Option<SmallVec<[usize; 8]>>,
 ) -> symtn_tensors::ContractRequest<'a> {
     match (spec, output_axes) {
@@ -479,20 +504,20 @@ where
     ///
     /// // Contracting the domain leg with the identity's codomain leg is a
     /// // no-op on the payload; `[0] ← [1]` keeps the open axes in place.
-    /// let spec = ContractSpec { lhs: &[1], rhs: &[0], codomain: &[0], domain: &[1] };
-    /// let out = t.contract(engine, &id, &spec)?;
+    /// let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
+    /// let out = t.contract(engine, &id, spec)?;
     /// assert_eq!(out.dense_data()?, t.dense_data()?);
     ///
     /// // Both open legs in the codomain: the same as permuting afterwards.
-    /// let spec = ContractSpec { lhs: &[1], rhs: &[0], codomain: &[0, 1], domain: &[] };
-    /// assert_eq!(out.permute(engine, &[0, 1], &[])?.dense_data()?, t.contract(engine, &id, &spec)?.dense_data()?);
+    /// let spec = ContractSpec::new(&[1], &[0], &[0, 1], &[]);
+    /// assert_eq!(out.permute(engine, &[0, 1], &[])?.dense_data()?, t.contract(engine, &id, spec)?.dense_data()?);
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
     pub fn contract(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
     ) -> Result<Self, FacadeError<R>> {
         let engines = &mut cx.engines();
         self.contract_impl(engines, other, spec)
@@ -502,7 +527,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
     ) -> Result<Self, FacadeError<R>> {
         // The one check the expert layer cannot make: it never sees the two
         // runtimes, and mixing execution state across them is a trust-boundary
@@ -622,7 +647,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         destination: Dest<'_, Self, D>,
     ) -> Result<(), FacadeError<R>> {
         let (destination, alpha, beta) = destination.into_parts();
@@ -655,7 +680,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         destination: &mut Self,
         alpha: D,
         beta: D,
@@ -697,7 +722,7 @@ where
     fn planar_orders(
         &self,
         other: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
     ) -> Result<symtn_tensors::PlanarContractOrders, Error> {
         if S::as_host(EXEC, self).is_none() || S::as_host(EXEC, other).is_none() {
             return Err(Error::UnsupportedOnDevice(
@@ -818,8 +843,8 @@ where
     /// let theta: TensorMap<_, Complex64> =
     ///     TensorMap::rand_with_seed(engine, &runtime, [&b, &v, &v], [&b], 2)?;
     /// // Open legs: s1 = 0, s2 = 1 (of h), l = 2, r = 3 (of θ).
-    /// let spec = ContractSpec { lhs: &[2, 3], rhs: &[1, 2], codomain: &[2, 0, 1], domain: &[3] };
-    /// let out = h.planar_contract(engine, &theta, &spec)?;
+    /// let spec = ContractSpec::new(&[2, 3], &[1, 2], &[2, 0, 1], &[3]);
+    /// let out = h.planar_contract(engine, &theta, spec)?;
     /// assert_eq!(out.codomain_rank(), 3);
     ///
     /// // The same as transposing θ by hand and composing, then transposing.
@@ -833,7 +858,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
     ) -> Result<Self, FacadeError<R>> {
         let engines = &mut cx.engines();
         self.planar_contract_impl(engines, other, spec)
@@ -843,7 +868,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
     ) -> Result<Self, FacadeError<R>> {
         if !self.runtime.same_runtime(&other.runtime) {
             return Err(Error::RuntimeMismatch.into());
@@ -901,7 +926,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         destination: Dest<'_, Self, D>,
     ) -> Result<(), FacadeError<R>> {
         let (destination, alpha, beta) = destination.into_parts();
@@ -914,7 +939,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         destination: &mut Self,
         alpha: D,
         beta: D,
@@ -1399,7 +1424,7 @@ pub trait ContractExec<R, D>: TypedStorage<R, D> {
 #[derive(Clone, Copy, Debug)]
 pub enum Contraction<'a> {
     /// [`TensorMap::contract`] with this spec.
-    Contract(&'a ContractSpec<'a>),
+    Contract(ContractSpec<'a>),
     /// [`TensorMap::compose`].
     Compose,
     /// [`TensorMap::planar_contract`] or [`TensorMap::planar_contract_into`].

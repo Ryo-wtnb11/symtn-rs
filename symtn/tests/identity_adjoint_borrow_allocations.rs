@@ -41,23 +41,13 @@ macro_rules! fixture {
     ($engine:ident, permuted, $runtime:expr, $v:expr, $x:expr, $value:expr) => {
         (
             TensorMap::from_subblock_fn($engine, $runtime, [$v, $x, $v], [], $value).unwrap(),
-            ContractSpec {
-                lhs: &[1, 2],
-                rhs: &[0, 2],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1, 2], &[0, 2], &[0], &[1]),
         )
     };
     ($engine:ident, reversed, $runtime:expr, $v:expr, $x:expr, $value:expr) => {
         (
             TensorMap::from_subblock_fn($engine, $runtime, [$v, $v], [$x], $value).unwrap(),
-            ContractSpec {
-                lhs: &[1, 2],
-                rhs: &[1, 0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1, 2], &[1, 0], &[0], &[1]),
         )
     };
 }
@@ -125,13 +115,13 @@ macro_rules! assert_borrowed {
             }
             let a = p.adjoint($engine).unwrap();
             let call = |$engine: &mut dyn Engine| {
-                black_box(a.contract($engine, &u, &spec).unwrap());
+                black_box(a.contract($engine, &u, spec).unwrap());
             };
-            let got = a.contract($engine, &u, &spec).unwrap();
+            let got = a.contract($engine, &u, spec).unwrap();
             let want = a
                 .materialize($engine)
                 .unwrap()
-                .contract($engine, &u, &spec)
+                .contract($engine, &u, spec)
                 .unwrap();
             assert_close!($engine, &got, &want);
             call($engine);

@@ -658,9 +658,5 @@ pub fn fz2_leg(dual: bool) -> symtn::typed::GradedSpace<symtn::sector::FermionPa
 
 /// `lhs[1]` with `rhs[0]`: the composition `x ∘ y` of two maps, as a planar
 /// contraction.
-pub const COMPOSE: symtn::typed::ContractSpec<'static> = symtn::typed::ContractSpec {
-    lhs: &[1],
-    rhs: &[0],
-    codomain: &[0],
-    domain: &[1],
-};
+pub const COMPOSE: symtn::typed::ContractSpec<'static> =
+    symtn::typed::ContractSpec::new(&[1], &[0], &[0], &[1]);

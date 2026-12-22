@@ -436,12 +436,7 @@ fn fermionic_composition_is_not_the_contraction_over_the_same_legs() {
         .unwrap()
         .dual()
         .unwrap();
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
+    let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
     for count in MEMBER_COUNTS {
         let label = format!("fZ2xU1 dual leg B={count}");
         let a = members::<_, f64>(&runtime, &[&v], &[&wd], count, 7);
@@ -451,7 +446,7 @@ fn fermionic_composition_is_not_the_contraction_over_the_same_legs() {
             StackedTensorMap::pack(&b).unwrap(),
         );
         let compose = ComposePlan::new(engine, &lhs, &rhs).unwrap();
-        let contract = ContractPlan::new(engine, &lhs, &rhs, &spec).unwrap();
+        let contract = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
         assert!(*compose.output_signature() == *contract.output_signature());
         let mut compose_ws = compose.workspace().unwrap();
         let mut contract_ws = contract.workspace().unwrap();
@@ -464,7 +459,7 @@ fn fermionic_composition_is_not_the_contraction_over_the_same_legs() {
             .unwrap();
         for (index, (x, y)) in a.iter().zip(&b).enumerate() {
             let mut flipped = 0;
-            let expected = x.contract(engine, y, &spec).unwrap();
+            let expected = x.contract(engine, y, spec).unwrap();
             let member = contracted.member(engine, index).unwrap();
             numerics::assert_nonzero_slices_close(
                 &format!("{label}: contract plan, member {index}"),
@@ -527,15 +522,10 @@ fn non_symmetric_composition<const ANYONIC: bool>() {
         )
         .unwrap();
         assert_members_compose(&format!("{label} execute_into"), &dst, &a, &b);
-        let spec = ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain: &[0, 1],
-            domain: &[2],
-        };
+        let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
         assert!(
             matches!(
-                ContractPlan::new(engine, &lhs, &rhs, &spec),
+                ContractPlan::new(engine, &lhs, &rhs, spec),
                 Err(Error::Operation(error)) if matches!(
                     *error,
                     symtn::typed::OperationError::UnsupportedContractionBraiding {

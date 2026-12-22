@@ -549,12 +549,7 @@ use crate::test_numerics::numerics;
 const GATE_TERMS: usize = 16;
 
 /// A rank-(1, 1) domain leg against a rank-(1, 1) codomain leg, default split.
-const RANK_TWO_COMPOSE: ContractSpec<'static> = ContractSpec {
-    lhs: &[1],
-    rhs: &[0],
-    codomain: &[0],
-    domain: &[1],
-};
+const RANK_TWO_COMPOSE: ContractSpec<'static> = ContractSpec::new(&[1], &[0], &[0], &[1]);
 
 fn fixture(engine: &mut dyn Engine) -> TensorMap<ZNFusionRule, f64> {
     let runtime = Runtime::new();

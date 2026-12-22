@@ -2553,12 +2553,7 @@ macro_rules! run_provider {
             let contracted = lhs.contract(
                 $engine,
                 &rhs,
-                &ContractSpec {
-                    lhs: &[2, 3],
-                    rhs: &[0, 1],
-                    codomain: &[0, 1],
-                    domain: &[2, 3],
-                },
+                ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]),
             )?;
             assert_same_tensor!($engine, composed, contracted, lhs);
         }
@@ -2588,12 +2583,7 @@ macro_rules! run_provider {
             }
             // Both operands are rank (2, 2) and contract two legs.
             let (codomain, domain) = output_axes.split_at(2);
-            let spec = ContractSpec {
-                lhs: lhs_axes,
-                rhs: rhs_axes,
-                codomain,
-                domain,
-            };
+            let spec = ContractSpec::new(lhs_axes, rhs_axes, codomain, domain);
             for form in ["owned", "destination"] {
                 if !form_enabled(form) {
                     continue;
@@ -2622,13 +2612,13 @@ macro_rules! run_provider {
                         "cold",
                         "warm",
                         $min_time,
-                        || lhs.contract($engine, &rhs, &spec),
+                        || lhs.contract($engine, &rhs, spec),
                     )?;
                     assert!(cold.norm($engine, 2.0)?.is_finite());
-                    let expected = lhs.contract($engine, &rhs, &spec)?;
+                    let expected = lhs.contract($engine, &rhs, spec)?;
                     assert_same_tensor!($engine, cold, expected, lhs);
                 } else {
-                    let expected = lhs.contract($engine, &rhs, &spec)?;
+                    let expected = lhs.contract($engine, &rhs, spec)?;
                     let mut destination = expected.zeros_like($engine).unwrap();
                     bench(
                         &runtime,
@@ -2642,7 +2632,7 @@ macro_rules! run_provider {
                             lhs.contract_into(
                                 $engine,
                                 &rhs,
-                                &spec,
+                                spec,
                                 Dest::overwrite(&mut destination),
                             )
                         },
@@ -2875,12 +2865,7 @@ fn run_checked_sun(
                     lhs.contract(
                         engine,
                         &rhs,
-                        &ContractSpec {
-                            lhs: &[2, 3],
-                            rhs: &[0, 1],
-                            codomain: &[0, 1],
-                            domain: &[2, 3]
-                        }
+                        ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3])
                     )?,
                     lhs
                 );
@@ -2906,12 +2891,7 @@ fn run_checked_sun(
                     _ => unreachable!(),
                 };
                 let (codomain, domain) = output_axes.split_at(2);
-                let spec = ContractSpec {
-                    lhs: lhs_axes,
-                    rhs: &[0, 1],
-                    codomain,
-                    domain,
-                };
+                let spec = ContractSpec::new(lhs_axes, &[0, 1], codomain, domain);
                 let output = bench(
                     &runtime,
                     symmetry,
@@ -2920,9 +2900,9 @@ fn run_checked_sun(
                     "cold",
                     "warm",
                     min_time,
-                    || lhs.contract(engine, &rhs, &spec),
+                    || lhs.contract(engine, &rhs, spec),
                 )?;
-                assert_same_tensor!(engine, output, lhs.contract(engine, &rhs, &spec)?, lhs);
+                assert_same_tensor!(engine, output, lhs.contract(engine, &rhs, spec)?, lhs);
             }
         }
     }
@@ -3074,12 +3054,7 @@ macro_rules! preflight_public {
         let contracted = $fixture.lhs_adjoint.contract(
             $engine,
             &$fixture.rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
         )?;
         assert_public_fixture(&contracted, &$fixture.expected_adjoint)?;
     }};
@@ -3140,12 +3115,7 @@ macro_rules! run_public_dtype {
                         Ok::<_, Error>(observe_owned(fixture.lhs_adjoint.contract(
                             $engine,
                             &fixture.rhs,
-                            &ContractSpec {
-                                lhs: &[1],
-                                rhs: &[0],
-                                codomain: &[0],
-                                domain: &[1],
-                            },
+                            ContractSpec::new(&[1], &[0], &[0], &[1]),
                         )?))
                     },
                 )?,

@@ -122,27 +122,13 @@ fn u1_case<D: Bits>(seed: u64) {
 
     // contract
     let output = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let mut expected = output.zeros_like(engine).unwrap();
     lhs.contract_into(
         engine,
         &rhs,
-        &ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[0],
-            domain: &[1],
-        },
+        ContractSpec::new(&[1], &[0], &[0], &[1]),
         Dest::scaled(&mut expected, D::from_real(1.0), D::from_real(0.0)),
     )
     .unwrap();
@@ -158,27 +144,13 @@ fn u1_case<D: Bits>(seed: u64) {
         TensorMap::rand_with_seed(engine, &runtime, [&bond], [&open], seed + 2).unwrap();
     let lazy = parent.adjoint(engine).unwrap();
     let output = lazy
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let mut expected = output.zeros_like(engine).unwrap();
     lazy.contract_into(
         engine,
         &rhs,
-        &ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[0],
-            domain: &[1],
-        },
+        ContractSpec::new(&[1], &[0], &[0], &[1]),
         Dest::scaled(&mut expected, D::from_real(1.0), D::from_real(0.0)),
     )
     .unwrap();
@@ -215,24 +187,14 @@ fn su2_case<D: Bits>(seed: u64) {
         .contract(
             engine,
             &rhs,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]),
         )
         .unwrap();
     let mut expected = output.zeros_like(engine).unwrap();
     lhs.contract_into(
         engine,
         &rhs,
-        &ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain: &[0, 1],
-            domain: &[2, 3],
-        },
+        ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]),
         Dest::scaled(&mut expected, D::from_real(1.0), D::from_real(0.0)),
     )
     .unwrap();
@@ -249,12 +211,7 @@ fn su2_case<D: Bits>(seed: u64) {
     lazy.contract_into(
         engine,
         &rhs,
-        &ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain: &[0, 1],
-            domain: &[2, 3],
-        },
+        ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]),
         Dest::scaled(&mut expected, D::from_real(1.0), D::from_real(0.0)),
     )
     .unwrap();

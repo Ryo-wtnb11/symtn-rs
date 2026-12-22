@@ -529,12 +529,7 @@ fn compact_arms_refuse_a_broken_engine_before_any_write() {
     }));
     assert!(panicked.is_err() && engine.is_broken());
     let engine = &mut engine;
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
+    let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
     assert!(
         s.permute(engine, &[0], &[1]).is_backend_failure(),
         "identity permute"
@@ -551,7 +546,7 @@ fn compact_arms_refuse_a_broken_engine_before_any_write() {
         "compact compose"
     );
     assert!(
-        s.contract(engine, &s, &spec).is_backend_failure(),
+        s.contract(engine, &s, spec).is_backend_failure(),
         "compact contract"
     );
     assert!(s
@@ -566,7 +561,7 @@ fn compact_arms_refuse_a_broken_engine_before_any_write() {
     for (lhs, rhs, what) in [(&s, &s, "D·D"), (&s, &a, "D·t"), (&a, &s, "t·D")] {
         for alpha in [1.0, 0.0] {
             assert!(
-                lhs.contract_into(engine, rhs, &spec, Dest::scaled(&mut target, alpha, 0.0))
+                lhs.contract_into(engine, rhs, spec, Dest::scaled(&mut target, alpha, 0.0))
                     .is_backend_failure(),
                 "compact contract_into {what}, alpha {alpha}"
             );

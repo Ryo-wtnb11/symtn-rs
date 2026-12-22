@@ -38,12 +38,7 @@ fn work(rt: &Runtime, seed: u64) -> (f64, f64) {
         .contract(
             engine,
             &b,
-            &ContractSpec {
-                lhs: &[2, 3],
-                rhs: &[0, 1],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]),
         )
         .unwrap(); // ContextPool
     let p = c.permute(engine, &[1, 0], &[3, 2]).unwrap(); // ContextPool

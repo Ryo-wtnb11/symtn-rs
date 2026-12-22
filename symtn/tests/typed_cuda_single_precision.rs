@@ -962,29 +962,11 @@ fn assert_contract_and_compose_match_host<R, D>(
     let device_b = b.place(cuda).unwrap();
 
     let host_contract = a
-        .contract(
-            engine,
-            &b,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &b, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert_matches_host(
         device_a
-            .contract(
-                cuda,
-                &device_b,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
+            .contract(cuda, &device_b, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap()
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
@@ -1028,16 +1010,7 @@ fn assert_contract_and_compose_match_host<R, D>(
 
     // `contract_into` writes the same values the returning form does.
     let mut destination = device_a
-        .contract(
-            cuda,
-            &device_b,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cuda, &device_b, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
         .zeros_like(cuda)
         .unwrap();
@@ -1045,12 +1018,7 @@ fn assert_contract_and_compose_match_host<R, D>(
         .contract_into(
             cuda,
             &device_b,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
             Dest::scaled(&mut destination, D::entry(1.0, 0.0), D::entry(0.0, 0.0)),
         )
         .unwrap();
@@ -1071,12 +1039,7 @@ fn assert_contract_and_compose_match_host<R, D>(
         .contract_into(
             cuda,
             &device_b,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
             Dest::scaled(&mut destination, D::entry(1.0, 0.0), D::entry(0.0, 0.0)),
         )
         .unwrap();
@@ -1157,16 +1120,7 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
 
         assert_bit_exact(
             device_lhs
-                .contract(
-                    cuda,
-                    &device_rhs,
-                    &ContractSpec {
-                        lhs: &[1],
-                        rhs: &[0],
-                        codomain: &[0],
-                        domain: &[1],
-                    },
-                )
+                .contract(cuda, &device_rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
                 .unwrap()
                 .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap()
@@ -1188,19 +1142,10 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
         );
         // The host agrees, at this dtype, with the same hand value.
         assert_bit_exact(
-            lhs.contract(
-                engine,
-                &rhs,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
-            .unwrap()
-            .dense_data()
-            .unwrap(),
+            lhs.contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
+                .unwrap()
+                .dense_data()
+                .unwrap(),
             &[D::entry(-6.0, 0.0)],
             "fermionic contract, host",
         );
@@ -1595,16 +1540,7 @@ fn single_precision_costs_the_same_device_calls_and_half_the_bytes() {
         let device_a = a.place(cuda).unwrap();
         let device_b = b.place(cuda).unwrap();
         let product = device_a
-            .contract(
-                cuda,
-                &device_b,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
+            .contract(cuda, &device_b, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap();
         let _ = product
             .place(&mut symtn::typed::CpuEngine::serial())

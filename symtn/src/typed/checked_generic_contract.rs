@@ -961,7 +961,7 @@ fn contract_multiplicity_free<R, D, S>(
     engines: &mut Engines<'_>,
     lhs: &TensorMap<R, D, S>,
     rhs: &TensorMap<R, D, S>,
-    spec: &ContractSpec<'_>,
+    spec: ContractSpec<'_>,
     planar: Option<&symtn_tensors::PlanarContractOrders>,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>
 where
@@ -987,7 +987,7 @@ fn contract_into_multiplicity_free<R, D, S>(
     engines: &mut Engines<'_>,
     lhs: &TensorMap<R, D, S>,
     rhs: &TensorMap<R, D, S>,
-    spec: &ContractSpec<'_>,
+    spec: ContractSpec<'_>,
     planar: Option<&symtn_tensors::PlanarContractOrders>,
     destination: &mut TensorMap<R, D, S>,
     alpha: D,
@@ -1037,7 +1037,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &TensorMap<R, Self, S>,
         rhs: &TensorMap<R, Self, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         contract_multiplicity_free(engines, lhs, rhs, spec, planar)
@@ -1047,7 +1047,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &TensorMap<R, Self, S>,
         rhs: &TensorMap<R, Self, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
         destination: &mut TensorMap<R, Self, S>,
         alpha: Self,
@@ -1071,7 +1071,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
-        spec: Option<&ContractSpec<'_>>,
+        spec: Option<ContractSpec<'_>>,
     ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         let output_axes = spec.map(ContractSpec::output_axes);
         contract_multiplicity_free_in::<R, Self, Vec<Self>, _, _>(
@@ -1092,7 +1092,7 @@ where
         engines: &mut Engines<'_>,
         [lhs, rhs]: [PayloadOperand<'_, R, Self>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
-        spec: Option<&ContractSpec<'_>>,
+        spec: Option<ContractSpec<'_>>,
     ) -> Result<Vec<Self>, Error> {
         #[cfg(test)]
         super::probe::hit(super::probe::Event::ContractSeamCall);

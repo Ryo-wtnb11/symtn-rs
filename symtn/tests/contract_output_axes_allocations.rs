@@ -37,21 +37,12 @@ macro_rules! assert_no_costlier_than_permute {
         let (codomain, domain): (&[usize], &[usize]) = ($codomain, $domain);
         let identity: Vec<usize> = (0..codomain.len() + domain.len()).collect();
         let (default_codomain, default_domain) = identity.split_at($a.rank() - lhs_axes.len());
-        let spec = ContractSpec {
-            lhs: lhs_axes,
-            rhs: rhs_axes,
-            codomain,
-            domain,
-        };
-        let default = ContractSpec {
-            codomain: default_codomain,
-            domain: default_domain,
-            ..spec
-        };
-        let fused = |$engine: &mut dyn Engine| black_box($a).contract($engine, $b, &spec).unwrap();
+        let spec = ContractSpec::new(lhs_axes, rhs_axes, codomain, domain);
+        let default = ContractSpec::new(lhs_axes, rhs_axes, default_codomain, default_domain);
+        let fused = |$engine: &mut dyn Engine| black_box($a).contract($engine, $b, spec).unwrap();
         let separate = |$engine: &mut dyn Engine| {
             black_box($a)
-                .contract($engine, $b, &default)
+                .contract($engine, $b, default)
                 .unwrap()
                 .permute($engine, codomain, domain)
                 .unwrap()
@@ -120,12 +111,7 @@ macro_rules! assert_output_axes_cost {
                     .contract(
                         $engine,
                         &b,
-                        &ContractSpec {
-                            lhs: &[2, 3],
-                            rhs: &[0, 1],
-                            codomain: &[0, 2],
-                            domain: &[1],
-                        },
+                        ContractSpec::new(&[2, 3], &[0, 1], &[0, 2], &[1]),
                     )
                     .unwrap();
                 let want = lhs
@@ -134,12 +120,7 @@ macro_rules! assert_output_axes_cost {
                     .contract(
                         $engine,
                         &b,
-                        &ContractSpec {
-                            lhs: &[1, 3],
-                            rhs: &[0, 1],
-                            codomain: &[0, 2],
-                            domain: &[1],
-                        },
+                        ContractSpec::new(&[1, 3], &[0, 1], &[0, 2], &[1]),
                     )
                     .unwrap();
                 assert_eq!(got.codomain_rank(), want.codomain_rank());

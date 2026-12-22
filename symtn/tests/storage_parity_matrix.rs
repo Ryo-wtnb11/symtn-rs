@@ -1718,15 +1718,15 @@ macro_rules! contract_rows {
         ] {
             let composed = x.compose($engine, &b).unwrap();
             assert!(close_c(composed.tr($engine).unwrap().into(), ab), "{name}: compose");
-            let contracted = x.contract($engine, &twisted_b, &CANONICAL).unwrap();
+            let contracted = x.contract($engine, &twisted_b, CANONICAL).unwrap();
             assert!(close_c(contracted.tr($engine).unwrap().into(), ab), "{name}: contract");
-            let flat = x.contract($engine, &twisted_b, &FLAT).unwrap();
-            let permuted = contracted.permute($engine, FLAT.codomain, FLAT.domain).unwrap();
+            let flat = x.contract($engine, &twisted_b, FLAT).unwrap();
+            let permuted = contracted.permute($engine, &[1, 0], &[]).unwrap();
             assert_eq!(flat.codomain(), permuted.codomain(), "{name}: flat");
             assert!(agree($engine, &flat, &permuted), "{name}: flat = contract then permute");
 
             let mut destination = x.compose($engine, &a).unwrap();
-            x.contract_into($engine, &twisted_b, &CANONICAL, Dest::scaled(&mut destination, alpha, beta))
+            x.contract_into($engine, &twisted_b, CANONICAL, Dest::scaled(&mut destination, alpha, beta))
                 .unwrap();
             let expected = alpha_c * ab + beta_c * aa;
             assert!(close_c(destination.tr($engine).unwrap().into(), expected), "{name}: contract_into");
@@ -1745,14 +1745,14 @@ macro_rules! contract_rows {
             .collect();
         let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
         let dense = compact.materialize($engine).unwrap();
-        let scaled = b.contract($engine, &dense, &SCALE).unwrap();
-        let b_contract = b.contract($engine, &compact, &SCALE).unwrap();
+        let scaled = b.contract($engine, &dense, SCALE).unwrap();
+        let b_contract = b.contract($engine, &compact, SCALE).unwrap();
         assert!(agree($engine, &b_contract, &scaled), "compact contract");
         let b_compose = b.compose($engine, &compact).unwrap();
         let b_dense_compose = b.compose($engine, &dense).unwrap();
         assert!(agree($engine, &b_compose, &b_dense_compose), "compact compose");
-        let mut destination = b.contract($engine, &dense, &SCALE).unwrap();
-        b.contract_into($engine, &compact, &SCALE, Dest::scaled(&mut destination, alpha, beta))
+        let mut destination = b.contract($engine, &dense, SCALE).unwrap();
+        b.contract_into($engine, &compact, SCALE, Dest::scaled(&mut destination, alpha, beta))
             .unwrap();
         let expected = scaled.scale($engine, conv(alpha_c + beta_c)).unwrap();
         assert!(agree($engine, &destination, &expected), "compact contract_into");
@@ -1760,31 +1760,31 @@ macro_rules! contract_rows {
         // Admission: malformed axes, an aliasing, a lazy, a mismatched and a
         // shared destination, each leaving the destination untouched.
         let x = a.adjoint($engine).unwrap().materialize($engine).unwrap();
-        let malformed = ContractSpec { lhs: &[1, 1], ..CANONICAL };
+        let malformed = ContractSpec::new(&[1, 1], &[0, 1], &[0], &[1]);
         assert!(matches!(
-            x.contract($engine, &b, &malformed),
+            x.contract($engine, &b, malformed),
             Err(Error::Operation(op)) if matches!(*op, OperationError::InvalidAxisSet { .. })
         ));
         let mut alias = b.clone();
         assert!(matches!(
-            x.contract_into($engine, &b, &CANONICAL, Dest::scaled(&mut alias, alpha, beta)),
+            x.contract_into($engine, &b, CANONICAL, Dest::scaled(&mut alias, alpha, beta)),
             Err(Error::DestinationShared)
         ));
         let mut lazy = x.compose($engine, &a).unwrap().adjoint($engine).unwrap();
         assert!(matches!(
-            x.contract_into($engine, &b, &CANONICAL, Dest::scaled(&mut lazy, alpha, beta)),
+            x.contract_into($engine, &b, CANONICAL, Dest::scaled(&mut lazy, alpha, beta)),
             Err(Error::UnsupportedDestination { representation: PayloadRepresentation::LazyAdjoint })
         ));
         let mut mismatched = a.scale($engine, one).unwrap();
         assert!(matches!(
-            x.contract_into($engine, &b, &CANONICAL, Dest::scaled(&mut mismatched, alpha, beta)),
+            x.contract_into($engine, &b, CANONICAL, Dest::scaled(&mut mismatched, alpha, beta)),
             Err(Error::Operation(op)) if matches!(*op, OperationError::SpaceMismatch { .. })
         ));
         assert!(agree($engine, &mismatched, &a), "a rejected destination is untouched");
         let mut shared = x.compose($engine, &a).unwrap();
         let keep = shared.clone();
         assert!(matches!(
-            x.contract_into($engine, &b, &CANONICAL, Dest::scaled(&mut shared, alpha, beta)),
+            x.contract_into($engine, &b, CANONICAL, Dest::scaled(&mut shared, alpha, beta)),
             Err(Error::DestinationShared)
         ));
         let x_compose = x.compose($engine, &a).unwrap();
@@ -1795,28 +1795,13 @@ macro_rules! contract_rows {
 }
 
 /// `x[1, 2]` against `y[0, 1]`: the canonical composition geometry.
-const CANONICAL: ContractSpec<'static> = ContractSpec {
-    lhs: &[1, 2],
-    rhs: &[0, 1],
-    codomain: &[0],
-    domain: &[1],
-};
+const CANONICAL: ContractSpec<'static> = ContractSpec::new(&[1, 2], &[0, 1], &[0], &[1]);
 
 /// [`CANONICAL`] with both open legs in the codomain, reversed.
-const FLAT: ContractSpec<'static> = ContractSpec {
-    lhs: &[1, 2],
-    rhs: &[0, 1],
-    codomain: &[1, 0],
-    domain: &[],
-};
+const FLAT: ContractSpec<'static> = ContractSpec::new(&[1, 2], &[0, 1], &[1, 0], &[]);
 
 /// `t[2]` against a rank-(1,1) bond operand's codomain leg.
-const SCALE: ContractSpec<'static> = ContractSpec {
-    lhs: &[2],
-    rhs: &[0],
-    codomain: &[0, 1],
-    domain: &[2],
-};
+const SCALE: ContractSpec<'static> = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
 
 fn no_cuda_contract<T, D>(_: &T, _: &T, _: D, _: D) {}
 
@@ -1955,8 +1940,8 @@ fn contract_cuda_rows_match_host() {
             let host_result = host.compose(engine, b).unwrap();
             agree(engine, &device_result, &host_result, "compose");
             for spec in [CANONICAL, FLAT] {
-                let device_result = device.contract(cuda, &tb_dev, &spec).unwrap();
-                let host_result = host.contract(engine, &tb, &spec).unwrap();
+                let device_result = device.contract(cuda, &tb_dev, spec).unwrap();
+                let host_result = host.contract(engine, &tb, spec).unwrap();
                 agree(engine, &device_result, &host_result, "contract");
             }
             let mut host_destination = host.compose(engine, a).unwrap();
@@ -1964,7 +1949,7 @@ fn contract_cuda_rows_match_host() {
             host.contract_into(
                 engine,
                 &tb,
-                &CANONICAL,
+                CANONICAL,
                 Dest::scaled(&mut host_destination, alpha, beta),
             )
             .unwrap();
@@ -1972,7 +1957,7 @@ fn contract_cuda_rows_match_host() {
                 .contract_into(
                     cuda,
                     &tb_dev,
-                    &CANONICAL,
+                    CANONICAL,
                     Dest::scaled(&mut device_destination, alpha, beta),
                 )
                 .unwrap();
@@ -1990,7 +1975,7 @@ fn contract_cuda_rows_match_host() {
             x.contract_into(
                 cuda,
                 &b_dev,
-                &CANONICAL,
+                CANONICAL,
                 Dest::scaled(&mut alias, alpha, beta)
             ),
             Err(Error::DestinationShared)
@@ -2000,7 +1985,7 @@ fn contract_cuda_rows_match_host() {
             x.contract_into(
                 cuda,
                 &b_dev,
-                &CANONICAL,
+                CANONICAL,
                 Dest::scaled(&mut lazy, alpha, beta)
             ),
             Err(Error::UnsupportedDestination {
@@ -2014,7 +1999,7 @@ fn contract_cuda_rows_match_host() {
             .place(cuda)
             .unwrap();
         assert!(matches!(
-            x.contract_into(cuda, &b_dev, &CANONICAL, Dest::scaled(&mut mismatched, alpha, beta)),
+            x.contract_into(cuda, &b_dev, CANONICAL, Dest::scaled(&mut mismatched, alpha, beta)),
             Err(Error::Operation(op)) if matches!(*op, OperationError::SpaceMismatch { .. })
         ));
     }

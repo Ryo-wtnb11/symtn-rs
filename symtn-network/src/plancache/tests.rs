@@ -346,12 +346,7 @@ fn host_metadata_rejections_leave_the_plan_cache_untouched_on_every_path() {
         .contract(
             engine,
             &o.probe_b,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
         )
         .unwrap_err()
         .to_string();

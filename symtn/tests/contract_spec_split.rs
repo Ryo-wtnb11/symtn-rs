@@ -66,13 +66,13 @@ where
     let lhs_open = lhs.rank() - lhs_axes.len();
     let open = lhs_open + rhs.rank() - rhs_axes.len();
     let identity: Vec<usize> = (0..open).collect();
-    let default = ContractSpec {
-        lhs: lhs_axes,
-        rhs: rhs_axes,
-        codomain: &identity[..lhs_open],
-        domain: &identity[lhs_open..],
-    };
-    let contracted = lhs.contract(engine, rhs, &default).unwrap();
+    let default = ContractSpec::new(
+        lhs_axes,
+        rhs_axes,
+        &identity[..lhs_open],
+        &identity[lhs_open..],
+    );
+    let contracted = lhs.contract(engine, rhs, default).unwrap();
     // An entry is bilinear in the operands, so their lengths bound its terms.
     let mut len = |t: &TensorMap<R, D>| t.materialize(engine).unwrap().dense_data().unwrap().len();
     let terms = len(lhs) * len(rhs);
@@ -82,12 +82,8 @@ where
             let (codomain, domain) = order.split_at(split);
             let label = format!("{what} {} {codomain:?} <- {domain:?}", D::NAME);
             let expected = contracted.permute(engine, codomain, domain).unwrap();
-            let spec = ContractSpec {
-                codomain,
-                domain,
-                ..default
-            };
-            let got = lhs.contract(engine, rhs, &spec).unwrap();
+            let spec = ContractSpec::new(lhs_axes, rhs_axes, codomain, domain);
+            let got = lhs.contract(engine, rhs, spec).unwrap();
             assert_eq!(got.codomain(), expected.codomain(), "{label}: codomain");
             assert_eq!(got.domain(), expected.domain(), "{label}: domain");
             numerics::assert_nonzero_slices_close(
@@ -100,7 +96,7 @@ where
             lhs.contract_into(
                 engine,
                 rhs,
-                &spec,
+                spec,
                 Dest::scaled(&mut destination, D::entry(1.0, 0.0), D::entry(0.0, 0.0)),
             )
             .unwrap();
@@ -118,17 +114,18 @@ where
     // The default-split destination under a spec that moves the split.
     let mut mismatched = contracted.scale(engine, D::entry(7.5, 0.0)).unwrap();
     let before = mismatched.dense_data().unwrap().to_vec();
-    let moved = ContractSpec {
-        codomain: &identity[..lhs_open + 1],
-        domain: &identity[lhs_open + 1..],
-        ..default
-    };
+    let moved = ContractSpec::new(
+        lhs_axes,
+        rhs_axes,
+        &identity[..lhs_open + 1],
+        &identity[lhs_open + 1..],
+    );
     assert!(
         matches!(
             lhs.contract_into(
                 engine,
                 rhs,
-                &moved,
+                moved,
                 Dest::scaled(&mut mismatched, D::entry(1.0, 0.0), D::entry(0.0, 0.0))),
             Err(symtn::typed::Error::Operation(operation))
                 if matches!(*operation, symtn::typed::OperationError::SpaceMismatch { .. })
@@ -222,24 +219,20 @@ where
     ] {
         let lhs_open = lhs.rank() - 1;
         let identity = [0, 1, 2];
-        let default = ContractSpec {
-            lhs: &lhs_axes,
-            rhs: &rhs_axes,
-            codomain: &identity[..lhs_open],
-            domain: &identity[lhs_open..],
-        };
-        let contracted = dense_lhs.contract(engine, dense_rhs, &default).unwrap();
+        let default = ContractSpec::new(
+            &lhs_axes,
+            &rhs_axes,
+            &identity[..lhs_open],
+            &identity[lhs_open..],
+        );
+        let contracted = dense_lhs.contract(engine, dense_rhs, default).unwrap();
         for order in permutations(3) {
             for split in 0..=3 {
                 let (codomain, domain) = order.split_at(split);
                 let label = format!("{symmetry} {what} {codomain:?} <- {domain:?}");
                 let expected = contracted.permute(engine, codomain, domain).unwrap();
-                let spec = ContractSpec {
-                    codomain,
-                    domain,
-                    ..default
-                };
-                let got = lhs.contract(engine, rhs, &spec).unwrap();
+                let spec = ContractSpec::new(&lhs_axes, &rhs_axes, codomain, domain);
+                let got = lhs.contract(engine, rhs, spec).unwrap();
                 assert_eq!(got.codomain(), expected.codomain(), "{label}");
                 assert_eq!(got.domain(), expected.domain(), "{label}");
                 numerics::assert_nonzero_slices_close(
@@ -280,13 +273,8 @@ fn non_symmetric_braiding_is_unsupported_for_every_split() {
         (&[0, 1][..], &[][..]),
         (&[][..], &[1, 0][..]),
     ] {
-        let spec = ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain,
-            domain,
-        };
-        let error = a.contract(engine, &a, &spec).unwrap_err();
+        let spec = ContractSpec::new(&[1], &[0], codomain, domain);
+        let error = a.contract(engine, &a, spec).unwrap_err();
         assert!(
             matches!(
                 &error,
@@ -329,23 +317,14 @@ fn checked_generic_split_matches_contract_then_permute() {
         TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&leg], [&leg, &leg], &mut value)
             .unwrap();
     let identity = [0, 1, 2, 3];
-    let default = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &identity[..2],
-        domain: &identity[2..],
-    };
-    let contracted = a.contract(engine, &b, &default).unwrap();
+    let default = ContractSpec::new(&[2], &[0], &identity[..2], &identity[2..]);
+    let contracted = a.contract(engine, &b, default).unwrap();
     for order in permutations(4) {
         for split in 0..=4 {
             let (codomain, domain) = order.split_at(split);
             let expected = contracted.permute(engine, codomain, domain).unwrap();
-            let spec = ContractSpec {
-                codomain,
-                domain,
-                ..default
-            };
-            let got = a.contract(engine, &b, &spec).unwrap();
+            let spec = ContractSpec::new(&[2], &[0], codomain, domain);
+            let got = a.contract(engine, &b, spec).unwrap();
             assert_eq!(got.codomain(), expected.codomain());
             assert_eq!(got.domain(), expected.domain());
             let scale = expected

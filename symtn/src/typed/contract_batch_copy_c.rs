@@ -68,12 +68,7 @@ mod tests {
         let w = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
         let a = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&v, &v], [&w], 55).unwrap();
         let b = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&w], [&v], 56).unwrap();
-        let spec = ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain: &[1, 0],
-            domain: &[2],
-        };
+        let spec = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
         let pack = |cuda: &mut crate::typed::CudaEngine, tensors: &[TensorMap<_, f64>]| {
             StackedTensorMap::pack(&tensors.iter().collect::<Vec<_>>())
                 .unwrap()
@@ -84,7 +79,7 @@ mod tests {
             pack(cuda, std::slice::from_ref(&a)),
             pack(cuda, std::slice::from_ref(&b)),
         );
-        let plan = ContractPlan::new(cuda, &a_stack, &b_stack, &spec).unwrap();
+        let plan = ContractPlan::new(cuda, &a_stack, &b_stack, spec).unwrap();
         assert!(plan.copy_c().is_some());
         assert_eq!(
             plan.resolution
@@ -105,7 +100,7 @@ mod tests {
             let expected: Vec<_> = lhs
                 .iter()
                 .zip(&rhs)
-                .map(|(l, r)| l.contract(cpu, r, &spec).unwrap())
+                .map(|(l, r)| l.contract(cpu, r, spec).unwrap())
                 .collect();
             let (lhs, rhs) = (pack(cuda, &lhs), pack(cuda, &rhs));
             let before = symtn_dense::cuda_transfer_stats();
@@ -185,16 +180,11 @@ mod tests {
                     ),
                 ];
                 for (name, lhs, rhs, lhs_axes, rhs_axes, output) in cases {
-                    let spec = ContractSpec {
-                        lhs: &lhs_axes,
-                        rhs: &rhs_axes,
-                        codomain: &output[..2],
-                        domain: &output[2..],
-                    };
+                    let spec = ContractSpec::new(&lhs_axes, &rhs_axes, &output[..2], &output[2..]);
                     for members in [1, 2, 17] {
                         let left = StackedTensorMap::pack(&vec![&lhs; members]).unwrap();
                         let right = StackedTensorMap::pack(&vec![&rhs; members]).unwrap();
-                        let plan = ContractPlan::new(engine, &left, &right, &spec).unwrap();
+                        let plan = ContractPlan::new(engine, &left, &right, spec).unwrap();
                         plan.copy_c()
                             .unwrap_or_else(|| panic!("{name} did not choose CopyC"));
                         let mut workspace = plan.workspace().unwrap();
@@ -242,15 +232,10 @@ mod tests {
             ([3, 2], [1, 0], [1, 0], [3, 2]),
             ([0, 1], [2, 3], [3, 2], [1, 0]),
         ] {
-            let spec = ContractSpec {
-                lhs: &lhs_axes,
-                rhs: &rhs_axes,
-                codomain: &codomain,
-                domain: &domain,
-            };
+            let spec = ContractSpec::new(&lhs_axes, &rhs_axes, &codomain, &domain);
             let lhs = StackedTensorMap::pack(&[&a]).unwrap();
             let rhs = StackedTensorMap::pack(&[&b]).unwrap();
-            let plan = ContractPlan::new(engine, &lhs, &rhs, &spec).unwrap();
+            let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
             let transform = plan.copy_c().expect("route must choose CopyC").transform();
             assert!(!transform.storage_conjugate());
             let coefficients: Vec<_> = transform
@@ -292,18 +277,13 @@ mod tests {
             TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 61).unwrap();
         let b =
             TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 62).unwrap();
-        let spec = ContractSpec {
-            lhs: &[3, 2],
-            rhs: &[1, 0],
-            codomain: &[1, 0],
-            domain: &[3, 2],
-        };
+        let spec = ContractSpec::new(&[3, 2], &[1, 0], &[1, 0], &[3, 2]);
         let mut core_jobs_per_member = 0;
         let mut transform_jobs_per_member = 0;
         for members in [1, 2, 17] {
             let lhs = StackedTensorMap::pack(&vec![&a; members]).unwrap();
             let rhs = StackedTensorMap::pack(&vec![&b; members]).unwrap();
-            let plan = ContractPlan::new(engine, &lhs, &rhs, &spec).unwrap();
+            let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
             let copy = plan.copy_c().expect("C1p must choose CopyC");
             assert!(
                 copy.transform().blocks().iter().any(|block| match *block {

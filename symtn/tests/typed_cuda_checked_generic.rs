@@ -499,15 +499,10 @@ fn fermion_twist_and_braid<D: Payload>(
     // A fermionic contraction: its source moves carry the folded twist over
     // recoupling (Multi) blocks.
     let y = TensorMap::<FermionSu3, D>::rand_with_seed(cpu, &runtime, [&v], [&v, &v], 6).unwrap();
-    let spec = ContractSpec {
-        lhs: &[0],
-        rhs: &[1],
-        codomain: &[0, 2],
-        domain: &[1, 3],
-    };
-    let host = t.contract(cpu, &y, &spec).unwrap();
+    let spec = ContractSpec::new(&[0], &[1], &[0, 2], &[1, 3]);
+    let host = t.contract(cpu, &y, spec).unwrap();
     let dy = y.place(cuda).unwrap();
-    let got = on_device(what, || device.contract(cuda, &dy, &spec).unwrap());
+    let got = on_device(what, || device.contract(cuda, &dy, spec).unwrap());
     let got = got.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
     assert_eq!(got.codomain(), host.codomain(), "{what}: contract codomain");
     assert_eq!(got.domain(), host.domain(), "{what}: contract domain");
@@ -605,19 +600,14 @@ fn contractions<D: Payload>(
     // A contraction whose operands need source transforms with Multi blocks.
     let t = rank4::<D>(cpu, &runtime, &g.leg, 9);
     let dt = t.place(cuda).unwrap();
-    let spec = ContractSpec {
-        lhs: &[0, 3],
-        rhs: &[2, 0],
-        codomain: &[0, 2],
-        domain: &[1, 3],
-    };
-    let host = t.contract(cpu, &a, &spec).unwrap();
-    let got = on_device(what, || dt.contract(cuda, &da, &spec).unwrap());
+    let spec = ContractSpec::new(&[0, 3], &[2, 0], &[0, 2], &[1, 3]);
+    let host = t.contract(cpu, &a, spec).unwrap();
+    let got = on_device(what, || dt.contract(cuda, &da, spec).unwrap());
     assert_same(&format!("{what}: contract"), &download(&got), &host, inner);
 
     let a_adjoint = a.adjoint(cpu).unwrap();
-    let host_lazy = t.contract(cpu, &a_adjoint, &spec).unwrap();
-    let got = on_device(what, || dt.contract(cuda, &lazy, &spec).unwrap());
+    let host_lazy = t.contract(cpu, &a_adjoint, spec).unwrap();
+    let got = on_device(what, || dt.contract(cuda, &lazy, spec).unwrap());
     assert_same(
         &format!("{what}: lazy-adjoint contract"),
         &download(&got),
@@ -642,11 +632,11 @@ fn contractions<D: Payload>(
         ),
     ] {
         let mut want = start.scale(cpu, D::from_real(1.0)).unwrap();
-        t.contract_into(cpu, &a, &spec, Dest::scaled(&mut want, alpha, beta))
+        t.contract_into(cpu, &a, spec, Dest::scaled(&mut want, alpha, beta))
             .unwrap();
         let mut got = start.place(cuda).unwrap();
         on_device(what, || {
-            dt.contract_into(cuda, &da, &spec, Dest::scaled(&mut got, alpha, beta))
+            dt.contract_into(cuda, &da, spec, Dest::scaled(&mut got, alpha, beta))
                 .unwrap()
         });
         assert_same(
@@ -697,12 +687,7 @@ fn traces<D: Payload>(
         .contract(
             cuda,
             &id,
-            &ContractSpec {
-                lhs: &[0, 3],
-                rhs: &[1, 0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
+            ContractSpec::new(&[0, 3], &[1, 0], &[0, 1], &[2]),
         )
         .unwrap();
     assert_same(

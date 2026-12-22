@@ -96,12 +96,7 @@ where
         x.contract(
             engine,
             &y,
-            &ContractSpec {
-                lhs: &[2, 3],
-                rhs: &[0, 1],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]),
         )
         .unwrap()
         .dense_data()

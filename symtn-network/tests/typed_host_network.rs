@@ -57,16 +57,7 @@ where
         .contract(engine, &[a, b])
         .unwrap();
     let expected = a
-        .contract(
-            engine,
-            b,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, b, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     numerics::assert_slices_close(
         "cached vs direct contract",
@@ -197,12 +188,7 @@ where
         .contract(
             engine,
             &rhs,
-            &ContractSpec {
-                lhs: &[2, 3],
-                rhs: &[0, 1],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]),
         )
         .unwrap();
     assert_close(
@@ -250,12 +236,7 @@ where
         .contract(
             engine,
             &rhs,
-            &ContractSpec {
-                lhs: &[2, 3],
-                rhs: &[0, 1],
-                codomain: &[1, 0],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[2, 3], &[0, 1], &[1, 0], &[2, 3]),
         )
         .unwrap();
     assert_close(
@@ -371,16 +352,7 @@ where
     .scalar(engine)
     .unwrap();
     let h_psi = h
-        .contract(
-            engine,
-            &psi,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1, 2],
-            },
-        )
+        .contract(engine, &psi, ContractSpec::new(&[1], &[0], &[0], &[1, 2]))
         .unwrap();
     let manual = psi
         .adjoint(engine)
@@ -388,12 +360,7 @@ where
         .contract(
             engine,
             &h_psi,
-            &ContractSpec {
-                lhs: &[2, 0, 1],
-                rhs: &[0, 1, 2],
-                codomain: &[],
-                domain: &[],
-            },
+            ContractSpec::new(&[2, 0, 1], &[0, 1, 2], &[], &[]),
         )
         .unwrap()
         .scalar(engine)
@@ -535,18 +502,9 @@ fn assert_host_network_contraction_rejects_non_symmetric<const ANYONIC: bool>(
     );
     assert_eq!(
         error.to_string(),
-        lhs.contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
-        )
-        .unwrap_err()
-        .to_string()
+        lhs.contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
+            .unwrap_err()
+            .to_string()
     );
     assert!(lhs.compose(engine, &rhs).is_ok());
 }

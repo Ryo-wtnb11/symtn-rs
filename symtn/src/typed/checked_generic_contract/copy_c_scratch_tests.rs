@@ -16,10 +16,10 @@ fn warm_contract_into_plans_no_route() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let (a, b) = partial_copy_c_fixture(engine, &runtime);
-    let expected = a.contract(engine, &b, &MOVED).unwrap();
+    let expected = a.contract(engine, &b, MOVED).unwrap();
     let mut destination = expected.scale(engine, 0.0).unwrap();
     let calls = probe::record();
-    a.contract_into(engine, &b, &MOVED, Dest::scaled(&mut destination, 1.0, 0.0))
+    a.contract_into(engine, &b, MOVED, Dest::scaled(&mut destination, 1.0, 0.0))
         .unwrap();
     assert_eq!(
         (
@@ -53,20 +53,15 @@ fn cold_contract_into_publishes_its_route() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let (a, b) = partial_copy_c_fixture(engine, &runtime);
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 1],
-        domain: &[2],
-    };
-    let legs = a.contract(engine, &b, &spec).unwrap();
+    let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
+    let legs = a.contract(engine, &b, spec).unwrap();
     let (codomain, domain) = (legs.codomain(), legs.domain());
     crate::cache::clear();
     let mut destination =
         TensorMap::<U1FusionRule, f64>::zeros(engine, &runtime, &codomain, &domain).unwrap();
     let mut into = |destination: &mut TensorMap<U1FusionRule, f64>| {
         let calls = probe::record();
-        a.contract_into(engine, &b, &spec, Dest::scaled(destination, 1.0, 0.0))
+        a.contract_into(engine, &b, spec, Dest::scaled(destination, 1.0, 0.0))
             .unwrap();
         calls.get(Event::ContractRoutePlanned)
     };
@@ -83,21 +78,12 @@ fn copy_c_route_equals_contract_then_permute() {
     let runtime = Runtime::new();
     let (a, b) = partial_copy_c_fixture(engine, &runtime);
     let expected = a
-        .contract(
-            engine,
-            &b,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
-        )
+        .contract(engine, &b, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
         .unwrap()
         .permute(engine, &[0, 2], &[1])
         .unwrap();
     let copy_c = probe::record();
-    let actual = a.contract(engine, &b, &MOVED).unwrap();
+    let actual = a.contract(engine, &b, MOVED).unwrap();
     // What: the copyC route ran.
     assert_eq!(copy_c.get(Event::CopyCReplay), 1);
     assert_eq!(actual.codomain(), expected.codomain());
@@ -121,12 +107,7 @@ fn partial_copy_c_fixture(
     )
 }
 
-const MOVED: ContractSpec<'static> = ContractSpec {
-    lhs: &[2],
-    rhs: &[0],
-    codomain: &[0, 2],
-    domain: &[1],
-};
+const MOVED: ContractSpec<'static> = ContractSpec::new(&[2], &[0], &[0, 2], &[1]);
 
 /// On the copyC route the output transform writes every element,
 /// so an unreached one becomes `alpha * (+0) + beta * dst` — a `-0.0`
@@ -138,7 +119,7 @@ fn copy_c_contract_into_writes_unreached_elements_through_the_transform() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let (a, b) = partial_copy_c_fixture(engine, &runtime);
-    let result = a.contract(engine, &b, &MOVED).unwrap();
+    let result = a.contract(engine, &b, MOVED).unwrap();
     let unreached: Vec<usize> = result
         .dense_data()
         .unwrap()
@@ -169,7 +150,7 @@ fn copy_c_contract_into_writes_unreached_elements_through_the_transform() {
             .contract_into(
                 engine,
                 operands.1,
-                &MOVED,
+                MOVED,
                 Dest::scaled(&mut destination, alpha, beta),
             )
             .unwrap();
@@ -222,17 +203,17 @@ fn reordered_compact_contract_into_scales_without_densifying() {
         .collect::<Vec<_>>();
     let d = TensorMap::diagonal(engine, &runtime, &c, spectra).unwrap();
     let mut destination = t
-        .contract(engine, &d, &MOVED)
+        .contract(engine, &d, MOVED)
         .unwrap()
         .scale(engine, 1.0)
         .unwrap();
     let densified = probe::record();
-    t.contract_into(engine, &d, &MOVED, Dest::overwrite(&mut destination))
+    t.contract_into(engine, &d, MOVED, Dest::overwrite(&mut destination))
         .unwrap();
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(densified.get(Event::CopyCReplay), 0, "no contraction ran");
     let dense_d = d.materialize(engine).unwrap();
-    let expected = t.contract(engine, &dense_d, &MOVED).unwrap();
+    let expected = t.contract(engine, &dense_d, MOVED).unwrap();
     assert_eq!(
         destination.dense_data().unwrap(),
         expected.dense_data().unwrap()

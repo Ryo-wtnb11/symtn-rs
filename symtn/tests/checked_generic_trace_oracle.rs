@@ -50,12 +50,7 @@ where
     x.contract(
         engine,
         &id,
-        &ContractSpec {
-            lhs: &[lhs, rhs],
-            rhs: &[1, 0],
-            codomain: &codomain,
-            domain: &domain,
-        },
+        ContractSpec::new(&[lhs, rhs], &[1, 0], &codomain, &domain),
     )
     .unwrap()
 }

@@ -313,19 +313,14 @@ fn warmed_member1_workspace_builds_no_grouped_core_plan() {
     let runtime = Runtime::new();
     let legs = u1_legs();
     let (v, w) = (&legs.0, &legs.1);
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 1],
-        domain: &[2],
-    };
+    let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
     let lhs = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[v, v], &[w], 1, 0)).unwrap();
     let rhs = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[w], &[v], 1, 1)).unwrap();
-    let warmup = ContractPlan::new(&mut engine, &lhs, &rhs, &spec).unwrap();
+    let warmup = ContractPlan::new(&mut engine, &lhs, &rhs, spec).unwrap();
     warmup
         .execute(&mut engine, &lhs, &rhs, &mut warmup.workspace().unwrap())
         .unwrap();
-    let plan = ContractPlan::new(&mut engine, &lhs, &rhs, &spec).unwrap();
+    let plan = ContractPlan::new(&mut engine, &lhs, &rhs, spec).unwrap();
     check(
         "contract U1 f64 core",
         &Contract {

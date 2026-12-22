@@ -702,15 +702,10 @@ fn typed_ordered_contract_is_one_fused_seam_call_and_no_permute_transform() {
     // A contract followed by a public permute is one fused call plus one
     // transform, which is what a regressed contract-then-permute alias
     // would look like.
-    let default = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 1],
-        domain: &[2, 3],
-    };
+    let default = ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]);
     let (fused, transforms) = seam_calls(|| {
         tensor
-            .contract(engine, &tensor, &default)
+            .contract(engine, &tensor, default)
             .unwrap()
             .permute(engine, &[1, 0], &[3, 2])
             .unwrap()
@@ -718,12 +713,8 @@ fn typed_ordered_contract_is_one_fused_seam_call_and_no_permute_transform() {
     assert_eq!((fused, transforms), (1, 1));
 
     // The gate: the non-identity order is folded into the one fused call.
-    let ordered = ContractSpec {
-        codomain: &[1, 0],
-        domain: &[3, 2],
-        ..default
-    };
-    let (fused, transforms) = seam_calls(|| tensor.contract(engine, &tensor, &ordered).unwrap());
+    let ordered = ContractSpec::new(&[2], &[0], &[1, 0], &[3, 2]);
+    let (fused, transforms) = seam_calls(|| tensor.contract(engine, &tensor, ordered).unwrap());
     assert_eq!(
         (fused, transforms),
         (1, 0),
@@ -739,12 +730,7 @@ fn typed_split_moving_contract_is_one_fused_seam_call_and_no_permute_transform()
     // no separate permute transform, where the composition it is defined
     // by (default-split contract, then permute) runs one of each.
     let (_runtime, tensor) = typed_z2_facade_tensor(engine);
-    let default = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 1],
-        domain: &[2, 3],
-    };
+    let default = ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]);
     for (codomain, domain) in [
         (&[0, 2, 1][..], &[3][..]),
         (&[3][..], &[1, 0, 2][..]),
@@ -752,18 +738,14 @@ fn typed_split_moving_contract_is_one_fused_seam_call_and_no_permute_transform()
     ] {
         let (fused, transforms) = seam_calls(|| {
             tensor
-                .contract(engine, &tensor, &default)
+                .contract(engine, &tensor, default)
                 .unwrap()
                 .permute(engine, codomain, domain)
                 .unwrap()
         });
         assert_eq!((fused, transforms), (1, 1), "{codomain:?} <- {domain:?}");
-        let spec = ContractSpec {
-            codomain,
-            domain,
-            ..default
-        };
-        let (fused, transforms) = seam_calls(|| tensor.contract(engine, &tensor, &spec).unwrap());
+        let spec = ContractSpec::new(&[2], &[0], codomain, domain);
+        let (fused, transforms) = seam_calls(|| tensor.contract(engine, &tensor, spec).unwrap());
         assert_eq!(
             (fused, transforms),
             (1, 0),

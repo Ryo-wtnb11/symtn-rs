@@ -1236,27 +1236,13 @@ fn assert_parent_native_contract_and_compose<R, D>(
         (&lazy, &lazy, &eager, &eager),
     ] {
         let actual = lhs
-            .contract(
-                engine,
-                rhs,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[1],
-                    domain: &[0],
-                },
-            )
+            .contract(engine, rhs, ContractSpec::new(&[1], &[0], &[1], &[0]))
             .unwrap();
         let expected = expected_lhs
             .contract(
                 engine,
                 expected_rhs,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[1],
-                    domain: &[0],
-                },
+                ContractSpec::new(&[1], &[0], &[1], &[0]),
             )
             .unwrap();
         assert_eq!(
@@ -1298,12 +1284,7 @@ fn assert_parent_native_contract_and_compose<R, D>(
     assert!(matches!(lazy
         .contract(engine,
             &eager,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
+            ContractSpec::new(&[2], &[0], &[0], &[1])
         ), Err(Error::Operation(e)) if matches!(*e, OperationError::InvalidAxisSet { tensor: "lhs", .. })));
 }
 
@@ -1362,34 +1343,28 @@ fn assert_checked_adjoint_contract_and_compose<D>(
     let eager = lazy
         .materialized_tensor_uncached(&mut engine.engines())
         .unwrap();
-    let spec = |lhs, rhs, codomain, domain| ContractSpec {
-        lhs,
-        rhs,
-        codomain,
-        domain,
-    };
     let (core, flip, both) = (
-        spec(&[1, 2], &[0, 1], &[0], &[1]),
-        spec(&[2], &[0], &[0, 1], &[2, 3]),
-        spec(&[1], &[0], &[0, 1], &[2, 3]),
+        ContractSpec::new(&[1, 2], &[0, 1], &[0], &[1]),
+        ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]),
+        ContractSpec::new(&[1], &[0], &[0, 1], &[2, 3]),
     );
     let adjoint = probe::record();
     let outputs = [
         (
-            lazy.contract(engine, source, &core).unwrap(),
-            eager.contract(engine, source, &core).unwrap(),
+            lazy.contract(engine, source, core).unwrap(),
+            eager.contract(engine, source, core).unwrap(),
         ),
         (
             lazy.compose(engine, source).unwrap(),
             eager.compose(engine, source).unwrap(),
         ),
         (
-            source.contract(engine, &lazy, &flip).unwrap(),
-            source.contract(engine, &eager, &flip).unwrap(),
+            source.contract(engine, &lazy, flip).unwrap(),
+            source.contract(engine, &eager, flip).unwrap(),
         ),
         (
-            lazy.contract(engine, &lazy, &both).unwrap(),
-            eager.contract(engine, &eager, &both).unwrap(),
+            lazy.contract(engine, &lazy, both).unwrap(),
+            eager.contract(engine, &eager, both).unwrap(),
         ),
     ];
     assert_eq!(adjoint.get(Event::AdjointMaterialization), 0);
@@ -1477,24 +1452,14 @@ fn assert_rank_three_su2_contract_and_compose<D>(
         .contract(
             engine,
             source,
-            &ContractSpec {
-                lhs: &[2, 1],
-                rhs: &[1, 0],
-                codomain: &[1],
-                domain: &[0],
-            },
+            ContractSpec::new(&[2, 1], &[1, 0], &[1], &[0]),
         )
         .unwrap();
     let expected = eager
         .contract(
             engine,
             source,
-            &ContractSpec {
-                lhs: &[2, 1],
-                rhs: &[1, 0],
-                codomain: &[1],
-                domain: &[0],
-            },
+            ContractSpec::new(&[2, 1], &[1, 0], &[1], &[0]),
         )
         .unwrap();
     assert!(actual.subblock_count() > 1);
@@ -1558,28 +1523,10 @@ fn assert_fermionic_contract_and_compose_semantics<D>(
     let lazy = source.adjoint(engine).unwrap();
     let eager = eager_adjoint_oracle(source);
     let contract = lazy
-        .contract(
-            engine,
-            source,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, source, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let expected_contract = eager
-        .contract(
-            engine,
-            source,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, source, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let compose = lazy.compose(engine, source).unwrap();
     let expected_compose = eager.compose(engine, source).unwrap();
@@ -1668,23 +1615,13 @@ fn lazy_contract_preserves_validation_precedence_without_materializing() {
     };
     let eager = eager_adjoint_oracle(&source);
     for spec in [
-        ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain: &[0],
-            domain: &[1],
-        },
-        ContractSpec {
-            lhs: &[1, 1],
-            rhs: &[0, 0],
-            codomain: &[],
-            domain: &[],
-        },
+        ContractSpec::new(&[2], &[0], &[0], &[1]),
+        ContractSpec::new(&[1, 1], &[0, 0], &[], &[]),
     ] {
         let lazy = source.adjoint(engine).unwrap();
         assert_same_error(
-            lazy.contract(engine, &eager, &spec).unwrap_err(),
-            eager.contract(engine, &eager, &spec).unwrap_err(),
+            lazy.contract(engine, &eager, spec).unwrap_err(),
+            eager.contract(engine, &eager, spec).unwrap_err(),
         );
     }
 
@@ -1698,28 +1635,10 @@ fn lazy_contract_preserves_validation_precedence_without_materializing() {
             .unwrap();
     let lazy = source.adjoint(engine).unwrap();
     assert_same_error(
-        lazy.contract(
-            engine,
-            &bad,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[0],
-            },
-        )
-        .unwrap_err(),
+        lazy.contract(engine, &bad, ContractSpec::new(&[1], &[0], &[0], &[0]))
+            .unwrap_err(),
         eager
-            .contract(
-                engine,
-                &bad,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[0],
-                },
-            )
+            .contract(engine, &bad, ContractSpec::new(&[1], &[0], &[0], &[0]))
             .unwrap_err(),
     );
 
@@ -1735,28 +1654,10 @@ fn lazy_contract_preserves_validation_precedence_without_materializing() {
     .unwrap();
     let lazy = source.adjoint(engine).unwrap();
     assert_same_error(
-        lazy.contract(
-            engine,
-            &other,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
-        .unwrap_err(),
+        lazy.contract(engine, &other, ContractSpec::new(&[1], &[0], &[0], &[1]))
+            .unwrap_err(),
         eager
-            .contract(
-                engine,
-                &other,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
+            .contract(engine, &other, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap_err(),
     );
 
@@ -1780,10 +1681,10 @@ fn lazy_contract_preserves_validation_precedence_without_materializing() {
     let eager = eager_adjoint_oracle(&z2_tensor);
     let lazy = z2_tensor.adjoint(engine).unwrap();
     assert_same_error(
-        lazy.contract(engine, &z3_tensor, &RANK_TWO_COMPOSE)
+        lazy.contract(engine, &z3_tensor, RANK_TWO_COMPOSE)
             .unwrap_err(),
         eager
-            .contract(engine, &z3_tensor, &RANK_TWO_COMPOSE)
+            .contract(engine, &z3_tensor, RANK_TWO_COMPOSE)
             .unwrap_err(),
     );
 }
@@ -1815,19 +1716,10 @@ fn lazy_binary_outputs_keep_the_lhs_provider_allocation() {
     let rhs_eager = eager_adjoint_oracle(&rhs);
     for (actual, expected) in [
         (
-            lazy.contract(
-                engine,
-                &rhs_lazy,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
-            .unwrap(),
+            lazy.contract(engine, &rhs_lazy, ContractSpec::new(&[1], &[0], &[0], &[1]))
+                .unwrap(),
             eager
-                .contract(engine, &rhs_eager, &RANK_TWO_COMPOSE)
+                .contract(engine, &rhs_eager, RANK_TWO_COMPOSE)
                 .unwrap(),
         ),
         (

@@ -24,16 +24,7 @@ fn contract_matches_a_hand_computed_product_with_a_reordered_output() {
     assert_eq!(rhs.dense_data().unwrap().len(), 12);
 
     let contracted = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[1],
-                domain: &[0],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[1], &[0]))
         .unwrap();
 
     assert_eq!(
@@ -61,16 +52,7 @@ fn contract_with_the_default_output_order_keeps_the_open_axes_in_place() {
     let rhs = counting_z3(&runtime, &shared, &columns, 7.0);
 
     let contracted = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
 
     assert_eq!(
@@ -108,12 +90,7 @@ fn contract_carries_a_simple_fusion_provider_with_a_complex_payload() {
         .contract(
             engine,
             &rhs,
-            &ContractSpec {
-                lhs: &[2, 3],
-                rhs: &[0, 1],
-                codomain: &[2, 0],
-                domain: &[3, 1],
-            },
+            ContractSpec::new(&[2, 3], &[0, 1], &[2, 0], &[3, 1]),
         )
         .unwrap();
 
@@ -143,16 +120,7 @@ fn contract_rejects_operands_from_different_runtimes() {
     let rhs = counting_z3(&second, &shared, &columns, 1.0);
 
     let error = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap_err();
 
     assert!(matches!(error, symtn::typed::Error::RuntimeMismatch));
@@ -184,16 +152,7 @@ fn contract_accepts_separately_allocated_equal_identity_providers() {
     );
 
     let contracted = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[1],
-                domain: &[0],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[1], &[0]))
         .unwrap();
 
     assert_eq!(
@@ -226,16 +185,7 @@ fn contract_rejects_operands_with_distinct_rule_identities() {
     );
 
     assert!(lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .err()
         .unwrap()
         .report()
@@ -323,16 +273,7 @@ fn otimes_matches_tensorkit_planar_trivial_without_requesting_braiding() {
     // contraction plus this interleaving output permutation. NoBraiding still
     // rejects that braid-requiring route.
     assert!(lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[],
-                rhs: &[],
-                codomain: &[0, 2],
-                domain: &[1, 3]
-            }
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[], &[], &[0, 2], &[1, 3]))
         .err()
         .unwrap()
         .report()
@@ -825,28 +766,10 @@ fn contract_ordered_delegates_with_a_nonidentity_output_order() {
         TensorMap::rand_with_seed(engine, &runtime, [&leg], [&leg, &leg], 224_304).unwrap();
 
     let actual = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[0],
-                rhs: &[0],
-                codomain: &[],
-                domain: &[1, 0],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[0], &[0], &[], &[1, 0]))
         .unwrap();
     let expected = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[0],
-                rhs: &[0],
-                codomain: &[],
-                domain: &[0, 1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[0], &[0], &[], &[0, 1]))
         .unwrap()
         .permute(engine, &[], &[1, 0])
         .unwrap();
@@ -879,12 +802,7 @@ fn typed_contract_parallel_su2_replay_matches_serial() {
         lhs.contract(
             engine,
             &rhs,
-            &ContractSpec {
-                lhs: &[3, 2],
-                rhs: &[0, 1],
-                codomain: &[2, 0],
-                domain: &[3, 1],
-            },
+            ContractSpec::new(&[3, 2], &[0, 1], &[2, 0], &[3, 1]),
         )
         .unwrap()
         .dense_data()
@@ -965,13 +883,8 @@ fn contract_error_classes_and_their_both_defect_precedence() {
         // `typed` is rank (2, 1) and every case contracts one of its legs, so
         // two open legs of it form the default codomain.
         let (codomain, domain) = output_axes.split_at(2.min(output_axes.len()));
-        let spec = ContractSpec {
-            lhs: lhs_axes,
-            rhs: rhs_axes,
-            codomain,
-            domain,
-        };
-        let typed_error = typed.contract(engine, &typed, &spec).unwrap_err();
+        let spec = ContractSpec::new(lhs_axes, rhs_axes, codomain, domain);
+        let typed_error = typed.contract(engine, &typed, spec).unwrap_err();
         assert!(class(operation(&typed_error)), "{name}: {typed_error:?}");
     }
 
@@ -996,12 +909,7 @@ fn contract_error_classes_and_their_both_defect_precedence() {
         .contract(
             engine,
             &typed_narrow,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]),
         )
         .unwrap_err();
     assert!(
@@ -1017,12 +925,7 @@ fn contract_error_classes_and_their_both_defect_precedence() {
         .contract(
             engine,
             &typed_narrow,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 0],
-                domain: &[1, 2],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 0], &[1, 2]),
         )
         .unwrap_err();
     assert!(
@@ -1037,12 +940,7 @@ fn contract_error_classes_and_their_both_defect_precedence() {
             .contract(
                 engine,
                 &typed_second,
-                &ContractSpec {
-                    lhs: &[2],
-                    rhs: &[0],
-                    codomain: &[0, 1],
-                    domain: &[2, 3]
-                }
+                ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3])
             )
             .unwrap_err(),
         symtn::typed::Error::RuntimeMismatch
@@ -1065,16 +963,7 @@ fn contract_error_classes_and_their_both_defect_precedence() {
         1.0,
     );
     let identity_error = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap_err();
     assert!(
         matches!(
@@ -1155,28 +1044,14 @@ fn assert_host_contract_entries_reject_but_compose_admits<const ANYONIC: bool>()
     let before = destination.dense_data().unwrap().to_vec();
 
     let contract = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap_err();
     assert!(is_non_symmetric_contraction(&contract), "{contract:?}");
     let overwrite = lhs
         .contract_into(
             engine,
             &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
             Dest::overwrite(&mut destination),
         )
         .unwrap_err();
@@ -1230,16 +1105,7 @@ fn symmetric_canonical_contract_is_admitted_as_the_negative_control() {
         .unwrap();
     let operand = &matrix(engine, 5.0);
     let contracted = matrix(engine, 1.0)
-        .contract(
-            engine,
-            operand,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, operand, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert_eq!(
         contracted.dense_data().unwrap(),
@@ -1296,27 +1162,13 @@ fn assert_device_contract_entries_reject_but_compose_admits<const ANYONIC: bool>
 
     let transfers = symtn::expert::cuda_transfer_stats();
     let contract = lhs
-        .contract(
-            cuda,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cuda, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap_err();
     let overwrite = lhs
         .contract_into(
             cuda,
             &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
             Dest::overwrite(&mut destination),
         )
         .unwrap_err();

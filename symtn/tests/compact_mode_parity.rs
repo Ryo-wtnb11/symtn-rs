@@ -710,20 +710,6 @@ where
     }
 }
 
-const fn spec<'a>(
-    lhs: &'a [usize],
-    rhs: &'a [usize],
-    codomain: &'a [usize],
-    domain: &'a [usize],
-) -> ContractSpec<'a> {
-    ContractSpec {
-        lhs,
-        rhs,
-        codomain,
-        domain,
-    }
-}
-
 /// `(what, stays compact, lhs, rhs, spec)`; `None` spec is `compose`. Operand
 /// codes: `d`/`e` compact, `a`/`b` dense. Every one-leg contraction is listed
 /// in its default output order and in at least one reordered one.
@@ -747,56 +733,56 @@ const CONTRACT_CASES: [BondCase; 10] = [
         true,
         'd',
         'e',
-        Some(spec(&[1], &[0], &[0], &[1])),
+        Some(ContractSpec::new(&[1], &[0], &[0], &[1])),
     ),
     (
         "contract D . D bent",
         false,
         'd',
         'e',
-        Some(spec(&[1], &[0], &[0, 1], &[])),
+        Some(ContractSpec::new(&[1], &[0], &[0, 1], &[])),
     ),
     (
         "contract t . D",
         false,
         'a',
         'd',
-        Some(spec(&[2], &[0], &[0, 1], &[2])),
+        Some(ContractSpec::new(&[2], &[0], &[0, 1], &[2])),
     ),
     (
         "contract t . D swapped",
         false,
         'a',
         'd',
-        Some(spec(&[2], &[0], &[1, 0], &[2])),
+        Some(ContractSpec::new(&[2], &[0], &[1, 0], &[2])),
     ),
     (
         "contract t . D bent",
         false,
         'a',
         'd',
-        Some(spec(&[2], &[0], &[0], &[1, 2])),
+        Some(ContractSpec::new(&[2], &[0], &[0], &[1, 2])),
     ),
     (
         "contract D . t",
         false,
         'd',
         'b',
-        Some(spec(&[1], &[0], &[0], &[1, 2])),
+        Some(ContractSpec::new(&[1], &[0], &[0], &[1, 2])),
     ),
     (
         "contract D . t swapped",
         false,
         'd',
         'b',
-        Some(spec(&[1], &[0], &[0], &[2, 1])),
+        Some(ContractSpec::new(&[1], &[0], &[0], &[2, 1])),
     ),
     (
         "contract D . t bent",
         false,
         'd',
         'b',
-        Some(spec(&[1], &[0], &[0, 1], &[2])),
+        Some(ContractSpec::new(&[1], &[0], &[0, 1], &[2])),
     ),
     // Reordered `D . D` is the product spectrum and one permute:
     // a swap stays compact (TensorKit `diagonal.jl:291`), a bend is dense.
@@ -805,14 +791,14 @@ const CONTRACT_CASES: [BondCase; 10] = [
         true,
         'd',
         'e',
-        Some(spec(&[1], &[0], &[1], &[0])),
+        Some(ContractSpec::new(&[1], &[0], &[1], &[0])),
     ),
     (
         "contract D . D bent to the domain",
         false,
         'd',
         'e',
-        Some(spec(&[1], &[0], &[], &[1, 0])),
+        Some(ContractSpec::new(&[1], &[0], &[], &[1, 0])),
     ),
 ];
 
@@ -854,7 +840,7 @@ where
         let (lhs, rhs) = (pick(operands, lhs), pick(operands, rhs));
         match spec {
             None => lhs.compose(engine, rhs),
-            Some(spec) => lhs.contract(engine, rhs, spec),
+            Some(spec) => lhs.contract(engine, rhs, *spec),
         }
     };
     let image = |engine: &mut dyn Engine, tensor: &TensorMap<R, D>| -> Vec<Complex64> {
@@ -1034,7 +1020,7 @@ fn fibonacci_complex_symbol_compact_compose_takes_the_arms() {
     let dense = fixture.d.materialize(engine).unwrap();
     for (what, _, lhs, rhs, spec) in CONTRACT_CASES {
         let spec = spec.unwrap();
-        let compact = pick(&fixture, lhs).contract(engine, pick(&fixture, rhs), &spec);
+        let compact = pick(&fixture, lhs).contract(engine, pick(&fixture, rhs), spec);
         let swap = |code| {
             if code == 'd' {
                 &dense
@@ -1042,7 +1028,7 @@ fn fibonacci_complex_symbol_compact_compose_takes_the_arms() {
                 pick(&fixture, code)
             }
         };
-        let materialized = swap(lhs).contract(engine, swap(rhs), &spec);
+        let materialized = swap(lhs).contract(engine, swap(rhs), spec);
         assert_eq!(
             format!("{}", compact.unwrap_err()),
             format!("{}", materialized.unwrap_err()),
@@ -1132,7 +1118,11 @@ fn declined_compact_arms_report_the_dense_route_error() {
     );
     assert!(
         matches!(
-            d.contract(engine, &foreign.b, &spec(&[1], &[0], &[0], &[1, 2])),
+            d.contract(
+                engine,
+                &foreign.b,
+                ContractSpec::new(&[1], &[0], &[0], &[1, 2])
+            ),
             Err(symtn::typed::GenericTensorError::Plan(
                 symtn::typed::CheckedGenericPlanError::Core(
                     symtn_core::CoreError::FusionRuleMismatch { .. }
@@ -1142,8 +1132,16 @@ fn declined_compact_arms_report_the_dense_route_error() {
         "D . t' must reach the dense route's rule-identity check"
     );
     assert_same_error!(
-        d.contract(engine, &foreign.b, &spec(&[1], &[0], &[0], &[1, 2])),
-        dense_d.contract(engine, &foreign.b, &spec(&[1], &[0], &[0], &[1, 2])),
+        d.contract(
+            engine,
+            &foreign.b,
+            ContractSpec::new(&[1], &[0], &[0], &[1, 2])
+        ),
+        dense_d.contract(
+            engine,
+            &foreign.b,
+            ContractSpec::new(&[1], &[0], &[0], &[1, 2])
+        ),
         "D . t'"
     );
 
@@ -1199,15 +1197,15 @@ where
         );
         format!("{error}")
     };
-    let one_leg = spec(&[1], &[0], &[0], &[1]);
+    let one_leg = ContractSpec::new(&[1], &[0], &[0], &[1]);
     [
         (
             message(t.compose(engine, &fixture.d)),
             message(t.compose(engine, &dense)),
         ),
         (
-            message(fixture.d.contract(engine, &t, &one_leg)),
-            message(dense.contract(engine, &t, &one_leg)),
+            message(fixture.d.contract(engine, &t, one_leg)),
+            message(dense.contract(engine, &t, one_leg)),
         ),
     ]
 }
@@ -1227,7 +1225,7 @@ fn checked_compose_arms_query_no_provider() {
         let (lhs, rhs) = (pick(&fixture, lhs), pick(&fixture, rhs));
         let result = match spec {
             None => lhs.compose(engine, rhs),
-            Some(spec) => lhs.contract(engine, rhs, &spec),
+            Some(spec) => lhs.contract(engine, rhs, spec),
         };
         let result = result.unwrap_or_else(|error| panic!("{what}: {error}"));
         assert_eq!(result.dense_data().is_err(), compact, "{what}");
@@ -1277,9 +1275,11 @@ fn checked_reordered_contract_arm_failure_is_typed_and_nonpublishing() {
         .provider()
         .fail_queries
         .store(true, Ordering::Relaxed);
-    let result = fixture
-        .a
-        .contract(engine, &fixture.d, &spec(&[2], &[0], &[0], &[1, 2]));
+    let result = fixture.a.contract(
+        engine,
+        &fixture.d,
+        ContractSpec::new(&[2], &[0], &[0], &[1, 2]),
+    );
     fixture
         .d
         .provider()
@@ -2272,8 +2272,8 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
                         device_lhs.compose(cuda, device_rhs),
                     ),
                     Some(spec) => (
-                        host_lhs.contract(engine, host_rhs, &spec),
-                        device_lhs.contract(cuda, device_rhs, &spec),
+                        host_lhs.contract(engine, host_rhs, spec),
+                        device_lhs.contract(cuda, device_rhs, spec),
                     ),
                 };
                 match (expected, actual) {
@@ -2771,7 +2771,7 @@ fn contract_destination(
         |x: f64| x,
     );
     let shape = pick(&scratch, lhs)
-        .contract(engine, pick(&scratch, rhs), &spec.unwrap())
+        .contract(engine, pick(&scratch, rhs), spec.unwrap())
         .unwrap();
     let leg = &fixture.d.codomain()[0];
     let on = |legs: Vec<GradedSpace<CheckedZ2>>| {
@@ -2814,10 +2814,10 @@ fn checked_contract_into_queries_the_provider_like_eager() {
             .map(|_| {
                 provider.queries.store(0, Ordering::Relaxed);
                 if into {
-                    lhs.contract_into(engine, rhs, &spec, Dest::scaled(&mut destination, 1.0, 0.5))
+                    lhs.contract_into(engine, rhs, spec, Dest::scaled(&mut destination, 1.0, 0.5))
                         .unwrap_or_else(|error| panic!("{what}: {error}"));
                 } else {
-                    drop(black_box(lhs.contract(engine, rhs, &spec).unwrap()));
+                    drop(black_box(lhs.contract(engine, rhs, spec).unwrap()));
                 }
                 provider.queries.load(Ordering::Relaxed)
             })
@@ -2847,14 +2847,14 @@ const DENSE_AND_ARM_CASES: [BondCase; 12] = [
         false,
         'a',
         'b',
-        Some(spec(&[2], &[0], &[0, 1], &[2, 3])),
+        Some(ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3])),
     ),
     (
         "contract a . b reordered",
         false,
         'a',
         'b',
-        Some(spec(&[2], &[0], &[0, 2], &[1, 3])),
+        Some(ContractSpec::new(&[2], &[0], &[0, 2], &[1, 3])),
     ),
     CONTRACT_CASES[0],
     CONTRACT_CASES[2],
@@ -2915,8 +2915,7 @@ fn checked_contract_into_failure_is_typed_and_nonpublishing() {
         let (before, original) = (published(), bits(&destination));
 
         provider.fail_queries.store(true, Ordering::Relaxed);
-        let result =
-            lhs.contract_into(engine, rhs, &spec, Dest::scaled(&mut destination, 1.0, 0.5));
+        let result = lhs.contract_into(engine, rhs, spec, Dest::scaled(&mut destination, 1.0, 0.5));
         provider.fail_queries.store(false, Ordering::Relaxed);
         assert!(
             matches!(
@@ -2931,8 +2930,7 @@ fn checked_contract_into_failure_is_typed_and_nonpublishing() {
         assert_eq!(published(), before, "{what}: the failure published");
 
         let shared = destination.clone();
-        let result =
-            lhs.contract_into(engine, rhs, &spec, Dest::scaled(&mut destination, 1.0, 0.5));
+        let result = lhs.contract_into(engine, rhs, spec, Dest::scaled(&mut destination, 1.0, 0.5));
         assert!(
             matches!(
                 result,
@@ -2944,7 +2942,7 @@ fn checked_contract_into_failure_is_typed_and_nonpublishing() {
         assert_eq!(bits(&destination), original, "{what}: shared");
         assert_eq!(published(), before, "{what}: the shared call published");
 
-        lhs.contract_into(engine, rhs, &spec, Dest::scaled(&mut destination, 1.0, 0.5))
+        lhs.contract_into(engine, rhs, spec, Dest::scaled(&mut destination, 1.0, 0.5))
             .unwrap();
         assert_ne!(published(), before, "{what}: the success published nothing");
     }
@@ -2963,7 +2961,7 @@ fn checked_contract_into_reports_the_same_error_cold_and_warm() {
     let case = DENSE_AND_ARM_CASES[1];
     let (_, _, lhs, rhs, spec) = case;
     let (lhs, rhs, spec) = (pick(&fixture, lhs), pick(&fixture, rhs), spec.unwrap());
-    let eager = lhs.contract(engine, rhs, &spec).unwrap_err().to_string();
+    let eager = lhs.contract(engine, rhs, spec).unwrap_err().to_string();
     let mut right = contract_destination(&fixture, case);
     let mut wrong = TensorMap::from_subblock_fn(
         engine,
@@ -2976,11 +2974,11 @@ fn checked_contract_into_reports_the_same_error_cold_and_warm() {
     for pass in ["cold", "warm"] {
         for destination in [&mut right, &mut wrong] {
             let error = lhs
-                .contract_into(engine, rhs, &spec, Dest::scaled(destination, 1.0, 0.5))
+                .contract_into(engine, rhs, spec, Dest::scaled(destination, 1.0, 0.5))
                 .unwrap_err();
             assert_eq!(error.to_string(), eager, "{pass}");
         }
-        drop(black_box(lhs.contract(engine, rhs, &spec)));
+        drop(black_box(lhs.contract(engine, rhs, spec)));
     }
 }
 
@@ -2998,7 +2996,7 @@ where
     for (what, _, lhs, rhs, spec) in CONTRACT_CASES {
         let (lhs, rhs, spec) = (pick(fixture, lhs), pick(fixture, rhs), spec.unwrap());
         let eager = lhs
-            .contract(engine, rhs, &spec)
+            .contract(engine, rhs, spec)
             .unwrap()
             .materialize(engine)
             .unwrap();
@@ -3024,7 +3022,7 @@ where
             lhs.contract_into(
                 engine,
                 rhs,
-                &spec,
+                spec,
                 Dest::scaled(&mut destination, alpha, D::from_real(beta)),
             )
             .unwrap();

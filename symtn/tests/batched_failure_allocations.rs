@@ -78,13 +78,8 @@ fn the_first_call_after_a_failure_allocates_no_more_than_a_warm_call() {
         ),
     );
 
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 1],
-        domain: &[2],
-    };
-    let contract = ContractPlan::new(engine, &lhs, &rhs, &spec).unwrap();
+    let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
+    let contract = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
     let mut workspace = contract.workspace().unwrap();
     let workspace = std::cell::RefCell::new(&mut workspace);
     check(

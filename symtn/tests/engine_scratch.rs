@@ -81,23 +81,13 @@ macro_rules! cases {
             "3x3",
             TensorMap::<_, $d>::rand_with_seed($engine, $runtime, [&c, &q], [&p], 1).unwrap(),
             TensorMap::<_, $d>::rand_with_seed($engine, $runtime, [&r], [&c, &s], 2).unwrap(),
-            ContractSpec {
-                lhs: &[0],
-                rhs: &[1],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[0], &[1], &[0, 1], &[2, 3]),
         );
         let four = (
             "4x2",
             TensorMap::<_, $d>::rand_with_seed($engine, $runtime, [&p, &q], [&c, &r], 3).unwrap(),
             TensorMap::<_, $d>::rand_with_seed($engine, $runtime, [&c], [&s], 4).unwrap(),
-            ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 3],
-                domain: &[1, 2],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]),
         );
         [three, four]
     }};
@@ -117,7 +107,7 @@ macro_rules! for_each_case {
     (@rule $setup:expr, $runtime:expr, $leg:ident, $d:ty, $name:ident, $a:ident, $b:ident, $spec:ident, $op:ident, $out:ident, $one:ident, $zero:ident, $body:block) => {
         for (shape, $a, $b, $spec) in cases!($setup, $runtime, $leg, $d) {
             let $name = format!("{} {} {shape}", stringify!($leg), stringify!($d));
-            let reference = $a.contract($setup, &$b, &$spec).unwrap();
+            let reference = $a.contract($setup, &$b, $spec).unwrap();
             let $op = [payload_bytes(&$a), payload_bytes(&$b)];
             let $out = payload_bytes(&reference);
             assert!($op[0] != $op[1] && !$op.contains(&$out), "{}: sizes coincide", $name);
@@ -132,9 +122,9 @@ macro_rules! for_each_case {
 fn cold_plain_contract_into_allocates_route_scratch() {
     let _serial = counting_alloc::serial();
     for_each_case!(|name, a, b, spec, op, out, one, zero| {
-        let mut dst = a.contract(&mut CpuEngine::serial(), &b, &spec).unwrap();
+        let mut dst = a.contract(&mut CpuEngine::serial(), &b, spec).unwrap();
         let mut into = |engine: &mut CpuEngine| {
-            a.contract_into(engine, &b, &spec, Dest::scaled(&mut dst, one, zero))
+            a.contract_into(engine, &b, spec, Dest::scaled(&mut dst, one, zero))
                 .unwrap()
         };
         // What: a fresh engine keeps nothing, so the transformed operand (and,
@@ -152,12 +142,12 @@ fn warm_plain_contract_allocates_no_operand_or_core_scratch() {
     let _serial = counting_alloc::serial();
     for_each_case!(|name, a, b, spec, op, out, one, zero| {
         let engine = &mut CpuEngine::serial();
-        let mut dst = a.contract(engine, &b, &spec).unwrap();
+        let mut dst = a.contract(engine, &b, spec).unwrap();
         let sizes = [op[0], op[1], out];
-        let mut owned = |engine: &mut CpuEngine| drop(a.contract(engine, &b, &spec).unwrap());
+        let mut owned = |engine: &mut CpuEngine| drop(a.contract(engine, &b, spec).unwrap());
         // What: cold, an owned call allocates more than its one output.
         assert!(sized_allocs(&sizes, None, &mut owned) >= 2, "{name}: cold");
-        a.contract_into(engine, &b, &spec, Dest::scaled(&mut dst, one, zero))
+        a.contract_into(engine, &b, spec, Dest::scaled(&mut dst, one, zero))
             .unwrap();
         // What: warm, an owned call allocates its output alone, and a
         // destination call nothing of these sizes.
@@ -167,7 +157,7 @@ fn warm_plain_contract_allocates_no_operand_or_core_scratch() {
             "{name}: owned"
         );
         let into = |engine: &mut CpuEngine| {
-            a.contract_into(engine, &b, &spec, Dest::scaled(&mut dst, one, zero))
+            a.contract_into(engine, &b, spec, Dest::scaled(&mut dst, one, zero))
                 .unwrap()
         };
         assert_eq!(sized_allocs(&sizes, Some(engine), into), 0, "{name}: into");
@@ -181,12 +171,7 @@ fn warm_planar_contract_allocates_no_route_scratch() {
     let _serial = counting_alloc::serial();
     let runtime = Runtime::new();
     let setup = &mut CpuEngine::serial();
-    let spec = ContractSpec {
-        lhs: &[0, 2],
-        rhs: &[2, 0],
-        codomain: &[0, 1],
-        domain: &[3, 2],
-    };
+    let spec = ContractSpec::new(&[0, 2], &[2, 0], &[0, 1], &[3, 2]);
     macro_rules! check {
         ($name:expr, $v:expr, $w:expr, $d:ty) => {{
             let (v, w) = ($v, $w);
@@ -195,10 +180,10 @@ fn warm_planar_contract_allocates_no_route_scratch() {
             let b =
                 TensorMap::<_, $d>::rand_with_seed(setup, &runtime, [&v, &w], [&v, &w], 2).unwrap();
             let sizes = [payload_bytes(&a)];
-            let out = a.planar_contract(setup, &b, &spec).unwrap();
+            let out = a.planar_contract(setup, &b, spec).unwrap();
             assert_ne!(payload_bytes(&out), sizes[0], "{}: sizes coincide", $name);
             let mut call =
-                |engine: &mut CpuEngine| drop(a.planar_contract(engine, &b, &spec).unwrap());
+                |engine: &mut CpuEngine| drop(a.planar_contract(engine, &b, spec).unwrap());
             assert!(
                 sized_allocs(&sizes, None, &mut call) >= 1,
                 "{}: cold",
@@ -241,16 +226,11 @@ fn warm_checked_generic_contract_allocates_no_route_scratch() {
     let (c, p, q, r, s) = (leg(3), leg(5), leg(7), leg(4), leg(6));
     let a = TensorMap::<_, f64>::rand_with_seed(setup, &runtime, [&c, &q], [&p], 1).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(setup, &runtime, [&r], [&c, &s], 2).unwrap();
-    let spec = ContractSpec {
-        lhs: &[0],
-        rhs: &[1],
-        codomain: &[0, 1],
-        domain: &[2, 3],
-    };
-    let out = a.contract(setup, &b, &spec).unwrap();
+    let spec = ContractSpec::new(&[0], &[1], &[0, 1], &[2, 3]);
+    let out = a.contract(setup, &b, spec).unwrap();
     let sizes = [payload_bytes(&a), payload_bytes(&b)];
     assert!(sizes[0] != sizes[1] && !sizes.contains(&payload_bytes(&out)));
-    let mut call = |engine: &mut CpuEngine| drop(a.contract(engine, &b, &spec).unwrap());
+    let mut call = |engine: &mut CpuEngine| drop(a.contract(engine, &b, spec).unwrap());
     assert!(sized_allocs(&sizes, None, &mut call) >= 1, "cold");
     let engine = &mut CpuEngine::serial();
     call(engine);
@@ -264,9 +244,9 @@ fn refused_contract_into_keeps_the_engine_scratch() {
     // kept scratch as it was, so the next call is as warm as the last one.
     for_each_case!(|name, a, b, spec, op, out, one, zero| {
         let engine = &mut CpuEngine::serial();
-        let mut dst = a.contract(engine, &b, &spec).unwrap();
+        let mut dst = a.contract(engine, &b, spec).unwrap();
         let into = |engine: &mut CpuEngine, dst: &mut _| {
-            a.contract_into(engine, &b, &spec, Dest::scaled(dst, one, zero))
+            a.contract_into(engine, &b, spec, Dest::scaled(dst, one, zero))
         };
         into(engine, &mut dst).unwrap();
         let kept = symtn::scratch::engine_stats(engine).retained_bytes;
@@ -301,19 +281,14 @@ fn refused_contract_into_keeps_the_engine_scratch() {
         let (c, p, q, r, s) = (leg(3), leg(5), leg(7), leg(4), leg(6));
         let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&c, &q], [&p], 1).unwrap();
         let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&r], [&c, &s], 2).unwrap();
-        let spec = ContractSpec {
-            lhs: &[0],
-            rhs: &[1],
-            codomain: &[0, 1],
-            domain: &[2, 3],
-        };
-        let mut dst = a.contract(engine, &b, &spec).unwrap();
-        a.contract_into(engine, &b, &spec, Dest::overwrite(&mut dst))
+        let spec = ContractSpec::new(&[0], &[1], &[0, 1], &[2, 3]);
+        let mut dst = a.contract(engine, &b, spec).unwrap();
+        a.contract_into(engine, &b, spec, Dest::overwrite(&mut dst))
             .unwrap();
         let kept = symtn::scratch::engine_stats(engine).retained_bytes;
         let mut other = a.materialize(engine).unwrap();
         assert!(a
-            .contract_into(engine, &b, &spec, Dest::overwrite(&mut other))
+            .contract_into(engine, &b, spec, Dest::overwrite(&mut other))
             .is_err());
         assert_eq!(
             symtn::scratch::engine_stats(engine).retained_bytes,
@@ -478,23 +453,13 @@ fn engine_scratch_is_bounded_across_route_switching_and_trim_releases_it() {
         let y = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&c], [&s], 6).unwrap();
         (a, b, x, y)
     };
-    let dynamic_tree = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 3],
-        domain: &[1, 2],
-    };
-    let copy_c = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[1, 0],
-        domain: &[2],
-    };
+    let dynamic_tree = ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]);
+    let copy_c = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
     let (large, small) = (shapes(engine, 4), shapes(engine, 1));
     type U1 = TensorMap<U1FusionRule, f64>;
     let run = |engine: &mut CpuEngine, (a, b, x, y): &(U1, U1, U1, U1)| {
-        let first = a.contract(engine, b, &dynamic_tree).unwrap();
-        let second = x.contract(engine, y, &copy_c).unwrap();
+        let first = a.contract(engine, b, dynamic_tree).unwrap();
+        let second = x.contract(engine, y, copy_c).unwrap();
         (payload_bytes(&first), payload_bytes(&second))
     };
     let (dynamic_out, copy_c_out) = run(engine, &large);
@@ -520,7 +485,7 @@ fn engine_scratch_is_bounded_across_route_switching_and_trim_releases_it() {
     assert_eq!(symtn::scratch::engine_stats(engine).retained_bytes, 0);
     // What: the next call is cold again.
     let ((), cold) = counting_alloc::measure_matching(dynamic_out..=dynamic_out, || {
-        drop(large.0.contract(engine, &large.1, &dynamic_tree).unwrap())
+        drop(large.0.contract(engine, &large.1, dynamic_tree).unwrap())
     });
     assert!(
         cold.matched_calls >= 2,
@@ -555,22 +520,12 @@ where
     let (c, p, q, r, s) = (u1(2), u1(3), u1(4), u1(5), u1(6));
     let a = TensorMap::<_, D>::rand_with_seed(setup, runtime, [&p, &q], [&c, &r], 1).unwrap();
     let b = TensorMap::<_, D>::rand_with_seed(setup, runtime, [&c], [&s], 2).unwrap();
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 3],
-        domain: &[1, 2],
-    };
-    let out = payload_bytes(&a.contract(setup, &b, &spec).unwrap());
+    let spec = ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]);
+    let out = payload_bytes(&a.contract(setup, &b, spec).unwrap());
     let payload = [payload_bytes(&a), payload_bytes(&b), out];
     let call = move |engine: &mut CpuEngine| {
-        let spec = ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain: &[0, 3],
-            domain: &[1, 2],
-        };
-        drop(a.contract(engine, &b, &spec).unwrap());
+        let spec = ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]);
+        drop(a.contract(engine, &b, spec).unwrap());
     };
     (call, payload)
 }
@@ -793,27 +748,9 @@ fn stale_engine_scratch_never_reaches_the_output() {
     // temporary, then one permute. DynamicTree: `a[v, v | w, v] b[w | v] ->
     // [v1, v4 | v2, v3]`, `a` transformed into core form, the core writing a
     // destination that one output transform moves into the result.
-    let routes: [(&str, bool, ContractSpec<'static>); 2] = [
-        (
-            "copyC",
-            false,
-            ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[1, 0],
-                domain: &[2],
-            },
-        ),
-        (
-            "DynamicTree",
-            true,
-            ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 3],
-                domain: &[1, 2],
-            },
-        ),
+    let routes: [(&str, bool, &[usize], &[usize]); 2] = [
+        ("copyC", false, &[1, 0], &[2]),
+        ("DynamicTree", true, &[0, 3], &[1, 2]),
     ];
     let large = leg(&[(-1, 3), (0, 2), (1, 3)]);
     let small = leg(&[(-1, 1), (0, 2), (1, 1)]);
@@ -832,21 +769,23 @@ fn stale_engine_scratch_never_reaches_the_output() {
         };
         (a, filled(&[w], &[v], value))
     };
-    let poisoned = routes.map(|(_, wide, _)| operands(wide, &large, &w, &poison));
-    for (checked, &(route, wide, ref spec)) in routes.iter().enumerate() {
+    let poisoned = routes.map(|(_, wide, _, _)| operands(wide, &large, &w, &poison));
+    for (checked, &(route, wide, codomain, domain)) in routes.iter().enumerate() {
+        let spec = ContractSpec::new(&[2], &[0], codomain, domain);
         // The routes share the lane's core destination, so the other route's
         // poisoned run comes last: a CopyC read follows a DynamicTree write
         // and the reverse.
         let poison_scratch = |engine: &mut CpuEngine| {
             for poisoner in [checked, 1 - checked] {
                 let (a, b) = &poisoned[poisoner];
-                let spec = &routes[poisoner].2;
+                let (_, _, codomain, domain) = routes[poisoner];
+                let spec = ContractSpec::new(&[2], &[0], codomain, domain);
                 let mut dst = a.contract(engine, b, spec).unwrap();
                 a.contract_into(engine, b, spec, Dest::overwrite(&mut dst))
                     .unwrap();
             }
         };
-        let order: Vec<usize> = spec.codomain.iter().chain(spec.domain).copied().collect();
+        let order = [codomain, domain].concat();
         for (case, v, w) in [
             ("same shapes", &large, &w),
             ("smaller prefix", &small, &w),
@@ -857,7 +796,7 @@ fn stale_engine_scratch_never_reaches_the_output() {
             let want = dense_contract(
                 &a.to_physical_dense(&mut CpuEngine::serial()).unwrap(),
                 &b.to_physical_dense(&mut CpuEngine::serial()).unwrap(),
-                (spec.lhs, spec.rhs),
+                (&[2], &[0]),
                 &order,
             );
             let dense = |t: &U1Map| t.to_physical_dense(&mut CpuEngine::serial()).unwrap().data;

@@ -496,16 +496,7 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
     symtn::cache::clear();
     let before = crate::typed_facade::completed_transformers();
     let error = a
-        .contract(
-            engine,
-            &b,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &b, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap_err();
     assert!(matches!(
         error,
@@ -528,17 +519,8 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
         symtn::typed::Error::RuntimeMismatch
     ));
     assert!(matches!(
-        a.contract(
-            engine,
-            &other,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
-        )
-        .unwrap_err(),
+        a.contract(engine, &other, ContractSpec::new(&[1], &[0], &[0], &[1]))
+            .unwrap_err(),
         symtn::typed::Error::RuntimeMismatch
     ));
 }

@@ -115,12 +115,7 @@ fn assert_contract_compose_compact_laws_hold<R>(
         .contract(
             engine,
             typed.1,
-            &ContractSpec {
-                lhs: &lhs_axes,
-                rhs: &rhs_axes,
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&lhs_axes, &rhs_axes, &[0, 1], &[2, 3]),
         )
         .unwrap();
     let ordered_contract = typed
@@ -128,12 +123,7 @@ fn assert_contract_compose_compact_laws_hold<R>(
         .contract(
             engine,
             typed.1,
-            &ContractSpec {
-                lhs: &lhs_axes,
-                rhs: &rhs_axes,
-                codomain: &output_axes[..2],
-                domain: &output_axes[2..],
-            },
+            ContractSpec::new(&lhs_axes, &rhs_axes, &output_axes[..2], &output_axes[2..]),
         )
         .unwrap();
     let permuted_default = default_contract.permute(engine, &[1, 3], &[0, 2]).unwrap();
@@ -183,12 +173,7 @@ fn assert_contract_compose_compact_laws_hold<R>(
         .contract(
             engine,
             &twisted_right,
-            &ContractSpec {
-                lhs: &lhs_axes,
-                rhs: &rhs_axes,
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&lhs_axes, &rhs_axes, &[0, 1], &[2, 3]),
         )
         .unwrap();
     assert_same_legs(&composed.codomain(), &typed.0.codomain());
@@ -235,12 +220,7 @@ fn assert_contract_compose_compact_laws_hold<R>(
         .contract(
             engine,
             &typed_s,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2]),
         )
         .unwrap();
     assert_same_legs(&typed_absorbed.codomain(), &typed_u.codomain());
@@ -259,12 +239,7 @@ fn assert_contract_compose_compact_laws_hold<R>(
         .contract(
             engine,
             &typed_vh,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]),
         )
         .unwrap();
     assert_same_legs(&reconstructed.codomain(), &typed.0.codomain());
@@ -369,12 +344,7 @@ fn the_fermionic_product_compose_is_contract_against_a_twisted_right_operand() {
             .contract(
                 engine,
                 &twisted_b,
-                &ContractSpec {
-                    lhs: &[2, 3],
-                    rhs: &[0, 1],
-                    codomain: &[0, 1],
-                    domain: &[2, 3],
-                },
+                ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]),
             )
             .unwrap()
             .dense_data()
@@ -387,12 +357,7 @@ fn the_fermionic_product_compose_is_contract_against_a_twisted_right_operand() {
             .contract(
                 engine,
                 &fermionic_b,
-                &ContractSpec {
-                    lhs: &[2, 3],
-                    rhs: &[0, 1],
-                    codomain: &[0, 1],
-                    domain: &[2, 3]
-                }
+                ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3])
             )
             .unwrap()
             .dense_data()
@@ -413,12 +378,7 @@ fn the_fermionic_product_compose_is_contract_against_a_twisted_right_operand() {
             .contract(
                 engine,
                 &bosonic_b,
-                &ContractSpec {
-                    lhs: &[2, 3],
-                    rhs: &[0, 1],
-                    codomain: &[0, 1],
-                    domain: &[2, 3],
-                },
+                ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]),
             )
             .unwrap()
             .dense_data()

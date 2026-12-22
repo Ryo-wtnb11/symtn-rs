@@ -50,34 +50,29 @@ fn public_copy_c_batch_measurement() {
     let v = u1(&[(0, 2), (1, 2)]);
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 3).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 4).unwrap();
-    let spec = ContractSpec {
-        lhs: &[2, 3],
-        rhs: &[0, 1],
-        codomain: &[1, 0],
-        domain: &[2, 3],
-    };
+    let spec = ContractSpec::new(&[2, 3], &[0, 1], &[1, 0], &[2, 3]);
     let (_, eager_cold, calls, bytes) =
-        measure(|| black_box(a.contract(engine, &b, &spec).unwrap()));
+        measure(|| black_box(a.contract(engine, &b, spec).unwrap()));
     eprintln!("copyC eager B=1 cold: {eager_cold:?}, {calls} calls, {bytes} bytes");
-    a.contract(engine, &b, &spec).unwrap();
+    a.contract(engine, &b, spec).unwrap();
     let (_, eager_warm, eager_warm_calls, eager_warm_bytes) =
-        measure(|| black_box(a.contract(engine, &b, &spec).unwrap()));
+        measure(|| black_box(a.contract(engine, &b, spec).unwrap()));
     eprintln!(
         "copyC eager B=1 warm: {eager_warm:?}, {eager_warm_calls} calls, {eager_warm_bytes} bytes"
     );
     for count in [1, 2, 17] {
         let (_, eager_batch_time, eager_batch_calls, eager_batch_bytes) = measure(|| {
             let results: Vec<_> = (0..count)
-                .map(|_| a.contract(engine, &b, &spec).unwrap())
+                .map(|_| a.contract(engine, &b, spec).unwrap())
                 .collect();
             black_box(results)
         });
         let mut eager_destinations: Vec<_> = (0..count)
-            .map(|_| a.contract(engine, &b, &spec).unwrap())
+            .map(|_| a.contract(engine, &b, spec).unwrap())
             .collect();
         let (_, eager_into_time, eager_into_calls, eager_into_bytes) = measure(|| {
             for dst in &mut eager_destinations {
-                a.contract_into(engine, &b, &spec, Dest::overwrite(dst))
+                a.contract_into(engine, &b, spec, Dest::overwrite(dst))
                     .unwrap();
             }
         });
@@ -90,7 +85,7 @@ fn public_copy_c_batch_measurement() {
             )
         });
         let (plan, plan_time, plan_calls, plan_bytes) =
-            measure(|| ContractPlan::new(engine, &lhs, &rhs, &spec).unwrap());
+            measure(|| ContractPlan::new(engine, &lhs, &rhs, spec).unwrap());
         let (mut workspace, ws_time, ws_calls, ws_bytes) = measure(|| plan.workspace().unwrap());
         let (_, cold_time, cold_calls, cold_bytes) =
             measure(|| black_box(plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap()));
@@ -105,7 +100,7 @@ fn public_host_batch_cold_warm_measurement() {
     let runtime = Runtime::new();
     let case = su2_reordered::<f64>(engine, &runtime);
     let (_, eager_time, eager_calls, eager_bytes) =
-        measure(|| black_box(case.lhs.contract(engine, &case.rhs, &case.spec()).unwrap()));
+        measure(|| black_box(case.lhs.contract(engine, &case.rhs, case.spec()).unwrap()));
     eprintln!("eager B=1 cold: {eager_time:?}, {eager_calls} calls, {eager_bytes} bytes");
     for count in [1, 2, 17] {
         let left = vec![&case.lhs; count];
@@ -113,7 +108,7 @@ fn public_host_batch_cold_warm_measurement() {
         let lhs = StackedTensorMap::pack(&left).unwrap();
         let rhs = StackedTensorMap::pack(&right).unwrap();
         let ((plan, mut workspace), cold_time, cold_calls, cold_bytes) = measure(|| {
-            let plan = ContractPlan::new(engine, &lhs, &rhs, &case.spec()).unwrap();
+            let plan = ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap();
             let mut workspace = plan.workspace().unwrap();
             black_box(plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap());
             (plan, workspace)
@@ -132,7 +127,7 @@ fn public_host_batch_cold_warm_measurement() {
     let mut eager = Vec::new();
     for _ in 0..31 {
         let (_, elapsed, calls, bytes) = measure(|| {
-            black_box(case.lhs.contract(engine, &case.rhs, &case.spec()).unwrap());
+            black_box(case.lhs.contract(engine, &case.rhs, case.spec()).unwrap());
         });
         eager.push((elapsed, calls, bytes));
     }
@@ -161,7 +156,7 @@ fn public_host_swapped_core_release_measurement() {
             )
         });
         let (plan, plan_time, plan_calls, plan_bytes) =
-            measure(|| ContractPlan::new(engine, &lhs, &rhs, &case.spec()).unwrap());
+            measure(|| ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap());
         let (mut workspace, workspace_time, workspace_calls, workspace_bytes) =
             measure(|| plan.workspace().unwrap());
         let (_, cold_time, cold_calls, cold_bytes) = measure(|| {
@@ -221,7 +216,7 @@ fn public_signed_direct_release_measurement() {
         });
         let (lhs, rhs) = pair;
         let (plan, plan_time, plan_calls, plan_bytes) =
-            measure(|| ContractPlan::new(engine, &lhs, &rhs, &case.spec()).unwrap());
+            measure(|| ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap());
         let (mut workspace, workspace_time, workspace_calls, workspace_bytes) =
             measure(|| plan.workspace().unwrap());
         let (_, cold_time, cold_calls, cold_bytes) = measure(|| {
@@ -291,7 +286,7 @@ fn public_dynamic_source_twist_release_measurement() {
             )
         });
         let (plan, plan_time, plan_calls, plan_bytes) =
-            measure(|| ContractPlan::new(engine, &lhs, &rhs, &case.spec()).unwrap());
+            measure(|| ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap());
         let (mut workspace, workspace_time, workspace_calls, workspace_bytes) =
             measure(|| plan.workspace().unwrap());
         let (_, cold_time, cold_calls, cold_bytes) = measure(|| {

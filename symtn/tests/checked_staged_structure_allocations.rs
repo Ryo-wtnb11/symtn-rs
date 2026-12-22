@@ -114,25 +114,20 @@ where
     let codomain_open: Vec<usize> = (0..open / 2).rev().collect();
     let domain_open: Vec<usize> = (open / 2..open).collect();
     let (lhs_axes, rhs_axes) = ([rank - 1], [0]);
-    let spec = ContractSpec {
-        lhs: &lhs_axes,
-        rhs: &rhs_axes,
-        codomain: &codomain_open,
-        domain: &domain_open,
-    };
+    let spec = ContractSpec::new(&lhs_axes, &rhs_axes, &codomain_open, &domain_open);
 
     use symtn::cache::StructureCacheKind::{CompletedTreeTransformer, TreeTransformCoefficients};
     let fresh = lookups(TreeTransformCoefficients);
     drop(lhs.permute(engine, codomain, domain).unwrap());
     let cold = lookups(TreeTransformCoefficients);
     let permute_groups = cold - fresh;
-    let out_blocks = lhs.contract(engine, &rhs, &spec).unwrap().subblock_count();
+    let out_blocks = lhs.contract(engine, &rhs, spec).unwrap().subblock_count();
     let groups = lookups(TreeTransformCoefficients) - cold;
     let (out, permute) = counting_alloc::measure(|| lhs.permute(engine, codomain, domain).unwrap());
     drop(out);
     let warm_lookups = lookups(TreeTransformCoefficients);
     let warm_hits = hits(CompletedTreeTransformer);
-    let (out, contract) = counting_alloc::measure(|| lhs.contract(engine, &rhs, &spec).unwrap());
+    let (out, contract) = counting_alloc::measure(|| lhs.contract(engine, &rhs, spec).unwrap());
     assert_eq!(lookups(TreeTransformCoefficients), warm_lookups);
     let transformer_hits = hits(CompletedTreeTransformer) - warm_hits;
     drop(out);

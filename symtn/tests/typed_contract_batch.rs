@@ -60,7 +60,7 @@ where
         let right: Vec<_> = members.iter().map(|member| &member.rhs).collect();
         let lhs = StackedTensorMap::pack(&left).unwrap();
         let rhs = StackedTensorMap::pack(&right).unwrap();
-        let plan = ContractPlan::new(engine, &lhs, &rhs, &case.spec()).unwrap();
+        let plan = ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap();
         let mut workspace = plan.workspace().unwrap();
         let result = plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
         for (i, member_case) in members.iter().enumerate() {
@@ -200,13 +200,8 @@ fn swapped_core_uses_rhs_member_length_and_nondefault_output_split() {
         TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&v], [&w], fill(171)).unwrap();
     let rhs =
         TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&x, &x], [&v], fill(172)).unwrap();
-    let spec = ContractSpec {
-        lhs: &[0],
-        rhs: &[2],
-        codomain: &[1, 2],
-        domain: &[0],
-    };
-    let eager = lhs.contract(engine, &rhs, &spec).unwrap();
+    let spec = ContractSpec::new(&[0], &[2], &[1, 2], &[0]);
+    let eager = lhs.contract(engine, &rhs, spec).unwrap();
     let reference = rhs.compose(engine, &lhs).unwrap();
     numerics::assert_nonzero_slices_close(
         "swapped eager",
@@ -220,7 +215,7 @@ fn swapped_core_uses_rhs_member_length_and_nondefault_output_split() {
         lhs.dense_data().unwrap().len(),
         rhs.dense_data().unwrap().len()
     );
-    let plan = ContractPlan::new(engine, &left, &right, &spec).unwrap();
+    let plan = ContractPlan::new(engine, &left, &right, spec).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let actual = plan.execute(engine, &left, &right, &mut workspace).unwrap();
     for i in 0..2 {
@@ -266,8 +261,8 @@ fn binding_errors_case(runtime: &Runtime, case: Case<symtn::sector::U1FusionRule
     let engine = &mut symtn_dense::CpuEngine::serial();
     let lhs = StackedTensorMap::pack(&[&case.lhs, &case.lhs]).unwrap();
     let rhs = StackedTensorMap::pack(&[&case.rhs, &case.rhs]).unwrap();
-    let plan = ContractPlan::new(engine, &lhs, &rhs, &case.spec()).unwrap();
-    let other_plan = ContractPlan::new(engine, &lhs, &rhs, &case.spec()).unwrap();
+    let plan = ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap();
+    let other_plan = ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let mut second = plan.workspace().unwrap();
     let mut foreign = other_plan.workspace().unwrap();
@@ -293,7 +288,7 @@ fn binding_errors_case(runtime: &Runtime, case: Case<symtn::sector::U1FusionRule
     let before = bits(engine, &destination);
     let wrong_count = lhs.select(engine, &[0]).unwrap();
     assert!(
-        matches!(ContractPlan::new(engine, &wrong_count, &rhs, &case.spec()), Err(Error::InvalidArgument(m)) if m.contains("operand stacks have different member counts"))
+        matches!(ContractPlan::new(engine, &wrong_count, &rhs, case.spec()), Err(Error::InvalidArgument(m)) if m.contains("operand stacks have different member counts"))
     );
     assert!(plan
         .execute_into(
@@ -395,14 +390,9 @@ fn public_copy_c_matches_eager() {
     for split in [1, 2, 3] {
         let output = [1, 0, 2, 3];
         let (codomain, domain) = output.split_at(split);
-        let spec = ContractSpec {
-            lhs: &[2, 3],
-            rhs: &[0, 1],
-            codomain,
-            domain,
-        };
-        let expected = a.contract(engine, &b, &spec).unwrap();
-        let plan = ContractPlan::new(engine, &lhs, &rhs, &spec).unwrap();
+        let spec = ContractSpec::new(&[2, 3], &[0, 1], codomain, domain);
+        let expected = a.contract(engine, &b, spec).unwrap();
+        let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
         let plan_workspace = &mut plan.workspace().unwrap();
         let result = plan
             .execute(engine, &lhs, &rhs, plan_workspace)
@@ -611,7 +601,7 @@ fn check_twisted_members<R, D>(
     }
     let first_lhs = StackedTensorMap::pack(&[&case.lhs]).unwrap();
     let first_rhs = StackedTensorMap::pack(&[&case.rhs]).unwrap();
-    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, &case.spec()).unwrap();
+    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, case.spec()).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let mut independent = plan.workspace().unwrap();
     for count in [1, 2, 17] {
@@ -768,13 +758,13 @@ fn check_fermionic_unit_batch<R, D>(
         let right: Vec<_> = members.iter().map(|member| &member.rhs).collect();
         let lhs = StackedTensorMap::pack(&left).unwrap();
         let rhs = StackedTensorMap::pack(&right).unwrap();
-        let spec = ContractSpec {
-            lhs: &case.lhs_axes,
-            rhs: &case.rhs_axes,
-            codomain: &case.output_axes[..split],
-            domain: &case.output_axes[split..],
-        };
-        let plan = ContractPlan::new(engine, &lhs, &rhs, &spec).unwrap();
+        let spec = ContractSpec::new(
+            &case.lhs_axes,
+            &case.rhs_axes,
+            &case.output_axes[..split],
+            &case.output_axes[split..],
+        );
+        let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
         let mut workspace = plan.workspace().unwrap();
         let result = plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
         for (index, member) in members.iter().enumerate() {
@@ -809,7 +799,7 @@ fn check_fermionic_unit_batch<R, D>(
                     .zip(untwisted.dense_data().unwrap())
                     .any(|(&a, &b)| a.distance(b) > 1e-3 * scale));
             }
-            let eager = member.lhs.contract(engine, &member.rhs, &spec).unwrap();
+            let eager = member.lhs.contract(engine, &member.rhs, spec).unwrap();
             assert_eq!(actual.codomain_rank(), split);
             assert_eq!(
                 result.signature(),
@@ -833,7 +823,7 @@ fn check_fermionic_unit_batch<R, D>(
         if count == 2 {
             let outputs: Vec<_> = members
                 .iter()
-                .map(|member| member.lhs.contract(engine, &member.rhs, &spec).unwrap())
+                .map(|member| member.lhs.contract(engine, &member.rhs, spec).unwrap())
                 .collect();
             let refs: Vec<_> = outputs.iter().collect();
             let mut destination = StackedTensorMap::pack(&refs).unwrap();
@@ -959,7 +949,7 @@ fn check_mixed_signed_members<R, D>(
     };
     let first_lhs = StackedTensorMap::pack(&[&base.lhs]).unwrap();
     let first_rhs = StackedTensorMap::pack(&[&base.rhs]).unwrap();
-    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, &base.spec()).unwrap();
+    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, base.spec()).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let mut other_workspace = plan.workspace().unwrap();
     for count in [1, 2, 17] {
@@ -1175,16 +1165,11 @@ fn partitioned_output_uses_requested_codomain_rank() {
     let mut admitted = 0;
     for split in [0, 1, 3] {
         let (codomain, domain) = case.output_axes.split_at(split);
-        let spec = ContractSpec {
-            lhs: &case.lhs_axes,
-            rhs: &case.rhs_axes,
-            codomain,
-            domain,
-        };
-        let Ok(plan) = ContractPlan::new(engine, &lhs, &rhs, &spec) else {
+        let spec = ContractSpec::new(&case.lhs_axes, &case.rhs_axes, codomain, domain);
+        let Ok(plan) = ContractPlan::new(engine, &lhs, &rhs, spec) else {
             continue;
         };
-        let expected = case.lhs.contract(engine, &case.rhs, &spec).unwrap();
+        let expected = case.lhs.contract(engine, &case.rhs, spec).unwrap();
         let plan_workspace = &mut plan.workspace().unwrap();
         let actual = plan
             .execute(engine, &lhs, &rhs, plan_workspace)
@@ -1201,14 +1186,9 @@ fn partitioned_output_uses_requested_codomain_rank() {
         admitted += 1;
     }
     assert!(admitted > 0, "no non-default output split was admitted");
-    let malformed = ContractSpec {
-        lhs: &case.lhs_axes,
-        rhs: &case.rhs_axes,
-        codomain: &[0, 0],
-        domain: &[2],
-    };
+    let malformed = ContractSpec::new(&case.lhs_axes, &case.rhs_axes, &[0, 0], &[2]);
     assert!(
-        matches!(ContractPlan::new(engine, &lhs, &rhs, &malformed), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 3, .. }))
+        matches!(ContractPlan::new(engine, &lhs, &rhs, malformed), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 3, .. }))
     );
 }
 
@@ -1269,7 +1249,7 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     let spec = case.spec();
     let one = |tensor: &TensorMap<R, D>| StackedTensorMap::pack(&[tensor]).unwrap();
-    let plan = ContractPlan::new(engine, &one(&case.lhs), &one(&case.rhs), &spec).unwrap();
+    let plan = ContractPlan::new(engine, &one(&case.lhs), &one(&case.rhs), spec).unwrap();
     let stack = |members: &[Case<R, D>], pick: fn(&Case<R, D>) -> &TensorMap<R, D>| {
         StackedTensorMap::pack(&members.iter().map(pick).collect::<Vec<_>>()).unwrap()
     };
@@ -1368,13 +1348,8 @@ fn reject_braiding<const ANYONIC: bool>(runtime: &Runtime) -> bool {
     let leg = GradedSpace::new(RealBraidingProbe::<ANYONIC>, [(ProbeSector, 2)]).unwrap();
     let tensor = TensorMap::<_, f64>::zeros(engine, runtime, [&leg], [&leg]).unwrap();
     let stack = StackedTensorMap::pack(&[tensor]).unwrap();
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
-    matches!(ContractPlan::new(engine, &stack, &stack, &spec), Err(Error::Operation(error)) if matches!(*error, symtn::typed::OperationError::UnsupportedContractionBraiding { operation: symtn::typed::BraidingOp::Contraction, style, } if !style.is_symmetric()))
+    let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
+    matches!(ContractPlan::new(engine, &stack, &stack, spec), Err(Error::Operation(error)) if matches!(*error, symtn::typed::OperationError::UnsupportedContractionBraiding { operation: symtn::typed::BraidingOp::Contraction, style, } if !style.is_symmetric()))
 }
 
 /// Runs `execute_into` once per `(alpha, beta)` over the member stacks and
@@ -1391,7 +1366,7 @@ fn assert_dest_modes<R, D>(
     what: &str,
     lhs: &[TensorMap<R, D>],
     rhs: &[TensorMap<R, D>],
-    spec: Option<&ContractSpec<'_>>,
+    spec: Option<ContractSpec<'_>>,
     modes: &[(D, D)],
 ) where
     R: symtn::sector::TypedSectorAdmission<
@@ -1526,7 +1501,7 @@ fn prepared_execute_into_applies_every_dest_mode_per_member() {
             let lhs = members(engine, &case.lhs, 0.0, count);
             let rhs = members(engine, &case.rhs, 0.5, count);
             let spec = (!compose).then(|| case.spec());
-            assert_dest_modes(engine, runtime, case.name, &lhs, &rhs, spec.as_ref(), modes);
+            assert_dest_modes(engine, runtime, case.name, &lhs, &rhs, spec, modes);
             // `alpha = 0` never reads the operands.
             let poisoned: Vec<_> = lhs.iter().map(|t| t.scale(engine, nan).unwrap()).collect();
             let zero_alpha: Vec<_> = modes
@@ -1541,7 +1516,7 @@ fn prepared_execute_into_applies_every_dest_mode_per_member() {
                 case.name,
                 &poisoned,
                 &rhs,
-                spec.as_ref(),
+                spec,
                 &zero_alpha,
             );
         }

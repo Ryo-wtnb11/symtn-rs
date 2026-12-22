@@ -47,21 +47,16 @@ macro_rules! assert_warm_lazy_adjoint {
         let matrix =
             TensorMap::<_, f64>::rand_with_seed($engine, &runtime, [&leg], [&leg], 4).unwrap();
         let lazy = a.adjoint($engine).unwrap();
-        let one_leg = ContractSpec {
-            lhs: &[0],
-            rhs: &[1],
-            codomain: &[0, 1, 2],
-            domain: &[3],
-        };
+        let one_leg = ContractSpec::new(&[0], &[1], &[0, 1, 2], &[3]);
         let contract_conj = |$engine: &mut dyn Engine| {
             black_box(&lazy)
-                .contract($engine, &matrix, &one_leg)
+                .contract($engine, &matrix, one_leg)
                 .unwrap()
         };
         let compose_conj =
             |$engine: &mut dyn Engine| black_box(&lazy).compose($engine, &a2).unwrap();
         let contract =
-            |$engine: &mut dyn Engine| black_box(&a).contract($engine, &matrix, &one_leg).unwrap();
+            |$engine: &mut dyn Engine| black_box(&a).contract($engine, &matrix, one_leg).unwrap();
 
         let cold_contract = contract_conj($engine);
         let cold_compose = compose_conj($engine);
@@ -81,7 +76,7 @@ macro_rules! assert_warm_lazy_adjoint {
         let fresh = a.adjoint($engine).unwrap();
         assert_eq!(
             allocations(|| black_box(&fresh)
-                .contract($engine, &matrix, &one_leg)
+                .contract($engine, &matrix, one_leg)
                 .unwrap())
             .0,
             contract_conj_calls

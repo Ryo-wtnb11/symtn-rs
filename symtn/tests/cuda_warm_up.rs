@@ -30,16 +30,7 @@ fn a_first_contract_on_a_fresh_runtime_does_no_backend_initialization_work() {
     })
     .unwrap();
     let expected = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let lhs_device = lhs.place(cuda).unwrap();
     let rhs_device = rhs.place(cuda).unwrap();
@@ -50,16 +41,7 @@ fn a_first_contract_on_a_fresh_runtime_does_no_backend_initialization_work() {
     // device's split, not this contract.
     let before = cuda_transfer_stats();
     let product = lhs_device
-        .contract(
-            cuda,
-            &rhs_device,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cuda, &rhs_device, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let after = cuda_transfer_stats();
     assert_eq!(

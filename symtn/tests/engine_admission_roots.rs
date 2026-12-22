@@ -263,7 +263,7 @@ fn forking_contraction_creates_one_root() {
     for beta in [0.0, 1.0] {
         assert!(
             forks_on_one_root(&mut engine, "planar_contract_into", |e| {
-                x.planar_contract_into(e, &y, &COMPOSE, Dest::scaled(&mut out, 1.0, beta))
+                x.planar_contract_into(e, &y, COMPOSE, Dest::scaled(&mut out, 1.0, beta))
                     .unwrap()
             }),
             "the GEMMs fork at beta = {beta}"
@@ -331,7 +331,7 @@ macro_rules! non_forking_ops_create_no_root {
             let stacked =
                 |t: &TensorMap<U1FusionRule, $d>| StackedTensorMap::pack(&[t, t]).unwrap();
             let (left, right) = (stacked(&lhs), stacked(&rhs));
-            let plan = ContractPlan::new(setup, &left, &right, &COMPOSE).unwrap();
+            let plan = ContractPlan::new(setup, &left, &right, COMPOSE).unwrap();
             let mut workspace = plan.workspace().unwrap();
             let mut stacked_out = stacked(&out);
 
@@ -398,7 +398,7 @@ macro_rules! non_forking_ops_create_no_root {
                             lhs.planar_contract_into(
                                 e,
                                 &rhs,
-                                &COMPOSE,
+                                COMPOSE,
                                 Dest::scaled(&mut out, one, beta),
                             )
                             .unwrap()

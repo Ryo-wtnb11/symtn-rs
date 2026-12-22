@@ -101,17 +101,12 @@ fn fermionic_compose_is_contract_against_a_twisted_right_operand() {
     )
     .unwrap();
 
-    let spec = ContractSpec {
-        lhs: &[1, 2],
-        rhs: &[0, 1],
-        codomain: &[0],
-        domain: &[1],
-    };
+    let spec = ContractSpec::new(&[1, 2], &[0, 1], &[0], &[1]);
     let composed = typed_a.compose(engine, &typed_b).unwrap();
     assert_eq!(
         composed.dense_data().unwrap(),
         typed_a
-            .contract(engine, &twisted_b, &spec)
+            .contract(engine, &twisted_b, spec)
             .unwrap()
             .dense_data()
             .unwrap()
@@ -121,7 +116,7 @@ fn fermionic_compose_is_contract_against_a_twisted_right_operand() {
     assert_ne!(
         composed.dense_data().unwrap(),
         typed_a
-            .contract(engine, &typed_b, &spec)
+            .contract(engine, &typed_b, spec)
             .unwrap()
             .dense_data()
             .unwrap()
@@ -142,16 +137,7 @@ fn bosonic_compose_is_contract_with_the_identity_output_order() {
     assert_eq!(
         composed.dense_data().unwrap(),
         typed
-            .contract(
-                engine,
-                &typed,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1]
-                }
-            )
+            .contract(engine, &typed, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap()
             .dense_data()
             .unwrap()
@@ -179,12 +165,7 @@ fn compose_contracts_the_whole_domain_against_the_whole_codomain() {
         tall.contract(
             engine,
             &wide,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2, 3]
-            }
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3])
         )
         .unwrap()
         .dense_data()
@@ -276,7 +257,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     // `contract` reports the axes the caller named.
     let tall = z2_tensor_split(&runtime, 2);
     assert!(tall
-        .contract(engine, &dual_endo, &ContractSpec { lhs: &[2], rhs: &[0], codomain: &[0, 1], domain: &[2] })
+        .contract(engine, &dual_endo, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
         .unwrap_err()
         .report()
         .ends_with("lhs axis 2 (is_dual = true) and rhs axis 0 (is_dual = true) must have opposite duality flags"));

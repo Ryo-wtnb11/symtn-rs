@@ -80,19 +80,14 @@ fn permute(
 /// The eager contraction under test: a codomain leg of `lhs` against a domain
 /// leg of `rhs`, with the free legs interleaved, so both operands and the
 /// output need a transform.
-const CONTRACT: ContractSpec<'static> = ContractSpec {
-    lhs: &[1],
-    rhs: &[2],
-    codomain: &[3, 0, 1],
-    domain: &[5, 2, 4],
-};
+const CONTRACT: ContractSpec<'static> = ContractSpec::new(&[1], &[2], &[3, 0, 1], &[5, 2, 4]);
 
 fn contract(
     cuda: &mut CudaEngine,
     lhs: &TensorMap<Su2, f64, Device>,
     rhs: &TensorMap<Su2, f64, Device>,
 ) -> TensorMap<Su2, f64, Device> {
-    lhs.contract(cuda, rhs, &CONTRACT).unwrap()
+    lhs.contract(cuda, rhs, CONTRACT).unwrap()
 }
 
 fn set_byte_limit(cuda: &mut CudaEngine, bytes: usize) {

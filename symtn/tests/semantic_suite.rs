@@ -681,12 +681,7 @@ fn contraction_order_independence() {
                 .contract(
                     $engine,
                     &b,
-                    &ContractSpec {
-                        lhs: &[1, 2],
-                        rhs: &[2, 1],
-                        codomain: &[0, 1],
-                        domain: &[2, 3],
-                    },
+                    ContractSpec::new(&[1, 2], &[2, 1], &[0, 1], &[2, 3]),
                 )
                 .unwrap()
                 // default open order [p, s, q, r] with codomain split after 2
@@ -696,12 +691,7 @@ fn contraction_order_independence() {
                 .contract(
                     $engine,
                     &a,
-                    &ContractSpec {
-                        lhs: &[2, 1],
-                        rhs: &[1, 2],
-                        codomain: &[0, 1],
-                        domain: &[2, 3],
-                    },
+                    ContractSpec::new(&[2, 1], &[1, 2], &[0, 1], &[2, 3]),
                 )
                 .unwrap()
                 // default open order [q, r, p, s]
@@ -745,12 +735,7 @@ fn su2_nonuniform_degeneracy_crossed_contract() {
         .contract(
             engine,
             &b,
-            &ContractSpec {
-                lhs: &[1, 2],
-                rhs: &[2, 1],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[1, 2], &[2, 1], &[0, 1], &[2, 3]),
         )
         .unwrap()
         .permute(engine, &[0, 2], &[3, 1])
@@ -759,12 +744,7 @@ fn su2_nonuniform_degeneracy_crossed_contract() {
         .contract(
             engine,
             &a,
-            &ContractSpec {
-                lhs: &[2, 1],
-                rhs: &[1, 2],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[2, 1], &[1, 2], &[0, 1], &[2, 3]),
         )
         .unwrap()
         .permute(engine, &[2, 0], &[1, 3])
@@ -802,12 +782,7 @@ fn fz2_decreasing_degeneracy_boundary_crossing_contract() {
         .contract(
             engine,
             &b,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1, 2],
-                domain: &[3, 4, 5],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 1, 2], &[3, 4, 5]),
         )
         .unwrap();
     let b_permute = b.permute(engine, &[0], &[1, 2, 3]).unwrap();
@@ -861,12 +836,7 @@ fn triple_product_nonuniform_degeneracy_crossed_contract() {
         .contract(
             engine,
             &b,
-            &ContractSpec {
-                lhs: &[1, 2],
-                rhs: &[2, 1],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[1, 2], &[2, 1], &[0, 1], &[2, 3]),
         )
         .unwrap()
         .permute(engine, &[0, 2], &[3, 1])
@@ -875,12 +845,7 @@ fn triple_product_nonuniform_degeneracy_crossed_contract() {
         .contract(
             engine,
             &a,
-            &ContractSpec {
-                lhs: &[2, 1],
-                rhs: &[1, 2],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[2, 1], &[1, 2], &[0, 1], &[2, 3]),
         )
         .unwrap()
         .permute(engine, &[2, 0], &[1, 3])

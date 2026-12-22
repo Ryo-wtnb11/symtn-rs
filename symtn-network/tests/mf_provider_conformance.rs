@@ -84,16 +84,7 @@ fn ordinary_network_and_workspace_reuse<R>(
         TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space], [space], seed + 1).unwrap();
     let terms = space.dim().unwrap().ceil() as usize;
     let expected = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
         .permute(engine, &[1], &[0])
         .unwrap();

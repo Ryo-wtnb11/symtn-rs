@@ -217,12 +217,12 @@ macro_rules! contract_cell {
      $spec:expr, $key:expr, $d:ty, $name:expr) => {{
         let spec = $spec;
         let cold = ($lhs.dense_data().is_err(), $rhs.dense_data().is_err());
-        let eager = $lhs.$eager($engine, $rhs_arg, &spec).unwrap();
+        let eager = $lhs.$eager($engine, $rhs_arg, spec).unwrap();
         let dense_rhs = $rhs.materialize($engine).unwrap();
         let oracle = $lhs
             .materialize($engine)
             .unwrap()
-            .$eager($engine, &dense_rhs, &spec)
+            .$eager($engine, &dense_rhs, spec)
             .unwrap();
         beta_cells!(
             $engine,
@@ -234,7 +234,7 @@ macro_rules! contract_cell {
             $key,
             $d,
             $name,
-            |d, a, b| $lhs.$into($engine, $rhs_arg, &spec, Dest::scaled(d, a, b)),
+            |d, a, b| $lhs.$into($engine, $rhs_arg, spec, Dest::scaled(d, a, b)),
             || assert_eq!(
                 ($lhs.dense_data().is_err(), $rhs.dense_data().is_err()),
                 cold,
@@ -1374,12 +1374,7 @@ macro_rules! contract_cells {
         let mut rows: Rows = Vec::new();
         let lazy_rhs = $rhs_parent.adjoint($engine).unwrap();
         for (order, codomain, domain) in CONTRACT_ORDERS {
-            let spec = ContractSpec {
-                lhs: &[2, 3],
-                rhs: &[0, 1],
-                codomain,
-                domain,
-            };
+            let spec = ContractSpec::new(&[2, 3], &[0, 1], codomain, domain);
             contract_cell!(
                 $engine,
                 rows,
@@ -1523,12 +1518,7 @@ macro_rules! compact_contract_cells {
             ("own order", &[0usize, 1][..], &[2usize][..]),
             ("reordered", &[2, 0][..], &[1][..]),
         ] {
-            let spec = ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain,
-                domain,
-            };
+            let spec = ContractSpec::new(&[2], &[0], codomain, domain);
             contract_cell!(
                 $engine,
                 rows,
@@ -1553,12 +1543,7 @@ macro_rules! compact_contract_cells {
                 $d,
                 format!("compact L(t)·D {pattern}")
             );
-            let spec = ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain,
-                domain,
-            };
+            let spec = ContractSpec::new(&[1], &[0], codomain, domain);
             contract_cell!(
                 $engine,
                 rows,
@@ -1590,12 +1575,7 @@ macro_rules! compact_contract_cells {
             ("(2, 0)", &[0, 1][..], &[][..]),
             ("(0, 2)", &[][..], &[1, 0][..]),
         ] {
-            let spec = ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain,
-                domain,
-            };
+            let spec = ContractSpec::new(&[1], &[0], codomain, domain);
             contract_cell!(
                 $engine,
                 rows,
@@ -1613,12 +1593,7 @@ macro_rules! compact_contract_cells {
         // the arm declines and `D` is densified (TensorKit copies it too).
         let x: TensorMap<_, $d> =
             TensorMap::from_subblock_fn($engine, $runtime, [&$v, &$b], [&$b], fill("x")).unwrap();
-        let spec = ContractSpec {
-            lhs: &[2, 1],
-            rhs: &[0, 1],
-            codomain: &[0],
-            domain: &[],
-        };
+        let spec = ContractSpec::new(&[2, 1], &[0, 1], &[0], &[]);
         contract_cell!(
             $engine,
             rows,
@@ -1954,34 +1929,19 @@ macro_rules! compact_contract_allocations {
             ),
         ];
         for (name, lhs, rhs, (lhs_axes, rhs_axes), (codomain, domain), direct, declines) in cases {
-            let spec = ContractSpec {
-                lhs: lhs_axes,
-                rhs: rhs_axes,
-                codomain,
-                domain,
-            };
+            let spec = ContractSpec::new(lhs_axes, rhs_axes, codomain, domain);
             let mut destination = lhs
-                .contract($engine, rhs, &spec)
+                .contract($engine, rhs, spec)
                 .unwrap()
                 .materialize($engine)
                 .unwrap();
             for _ in 0..2 {
-                lhs.contract_into(
-                    $engine,
-                    rhs,
-                    &spec,
-                    Dest::scaled(&mut destination, 1.0, 0.5),
-                )
-                .unwrap();
+                lhs.contract_into($engine, rhs, spec, Dest::scaled(&mut destination, 1.0, 0.5))
+                    .unwrap();
             }
             let (_, large) = counting_alloc::measure_matching(p_bytes..=usize::MAX, || {
-                lhs.contract_into(
-                    $engine,
-                    rhs,
-                    &spec,
-                    Dest::scaled(&mut destination, 1.0, 0.5),
-                )
-                .unwrap()
+                lhs.contract_into($engine, rhs, spec, Dest::scaled(&mut destination, 1.0, 0.5))
+                    .unwrap()
             });
             if declines {
                 assert!(large.matched_calls > 0, "{name}: the control densifies D");
@@ -1993,13 +1953,8 @@ macro_rules! compact_contract_allocations {
             assert!((large.bytes as usize) < p_bytes, "{name}: {large:?}");
             if direct {
                 let (_, result) = counting_alloc::measure_matching(n_c_bytes..=usize::MAX, || {
-                    lhs.contract_into(
-                        $engine,
-                        rhs,
-                        &spec,
-                        Dest::scaled(&mut destination, 1.0, 0.5),
-                    )
-                    .unwrap()
+                    lhs.contract_into($engine, rhs, spec, Dest::scaled(&mut destination, 1.0, 0.5))
+                        .unwrap()
                 });
                 assert_eq!(result.matched_calls, 0, "{name}: {result:?}");
             }
@@ -2432,16 +2387,11 @@ fn symmetric_complex_symbol_contraction_equals_the_real_symbol_lane() {
     let key = debug_key::<U1Irrep>;
     let mut rows: Rows = Vec::new();
     for (order, codomain, domain) in CONTRACT_ORDERS {
-        let spec = ContractSpec {
-            lhs: &[2, 3],
-            rhs: &[0, 1],
-            codomain,
-            domain,
-        };
+        let spec = ContractSpec::new(&[2, 3], &[0, 1], codomain, domain);
         assert_eq!(
-            fold_zero(entries!(lhs.contract(engine, &rhs, &spec).unwrap(), key)),
+            fold_zero(entries!(lhs.contract(engine, &rhs, spec).unwrap(), key)),
             fold_zero(entries!(
-                real_lhs.contract(engine, &real_rhs, &spec).unwrap(),
+                real_lhs.contract(engine, &real_rhs, spec).unwrap(),
                 key
             )),
             "{order}"
@@ -2501,12 +2451,7 @@ fn symmetric_complex_symbol_contraction_equals_the_real_symbol_lane() {
         ("own order", &[0usize, 1][..], &[2usize][..]),
         ("reordered", &[2, 0][..], &[1][..]),
     ] {
-        let spec = ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain,
-            domain,
-        };
+        let spec = ContractSpec::new(&[2], &[0], codomain, domain);
         contract_cell!(
             engine,
             rows,
@@ -2519,12 +2464,7 @@ fn symmetric_complex_symbol_contraction_equals_the_real_symbol_lane() {
             Complex64,
             format!("complex U(1) compact t·D {pattern}")
         );
-        let spec = ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain,
-            domain,
-        };
+        let spec = ContractSpec::new(&[1], &[0], codomain, domain);
         contract_cell!(
             engine,
             rows,
@@ -2543,12 +2483,7 @@ fn symmetric_complex_symbol_contraction_equals_the_real_symbol_lane() {
         ("swapped", &[1][..], &[0][..]),
         ("(2, 0)", &[0, 1][..], &[][..]),
     ] {
-        let spec = ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain,
-            domain,
-        };
+        let spec = ContractSpec::new(&[1], &[0], codomain, domain);
         contract_cell!(
             engine,
             rows,
@@ -2562,12 +2497,7 @@ fn symmetric_complex_symbol_contraction_equals_the_real_symbol_lane() {
             format!("complex U(1) compact D·D {pattern}")
         );
     }
-    let spec = ContractSpec {
-        lhs: &[2, 1],
-        rhs: &[0, 1],
-        codomain: &[0],
-        domain: &[],
-    };
+    let spec = ContractSpec::new(&[2, 1], &[0, 1], &[0], &[]);
     contract_cell!(
         engine,
         rows,
@@ -2633,13 +2563,8 @@ fn alternating_z3_squared_contraction_carries_the_braiding_phase() {
             ("core", &[0usize, 1][..], false),
             ("swapped", &[1, 0][..], true),
         ] {
-            let spec = ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain,
-                domain: &[2],
-            };
-            let c = a.contract(engine, &b, &spec).unwrap();
+            let spec = ContractSpec::new(&[2], &[0], codomain, &[2]);
+            let c = a.contract(engine, &b, spec).unwrap();
             let mut blocks = 0;
             for (trees, view) in c.subblocks().unwrap() {
                 let cod = trees.codomain_uncoupled();
@@ -2709,13 +2634,8 @@ fn anyonic_complex_symbol_contract_into_is_refused_like_eager() {
             complex_value(&key(trees), index)
         })
         .unwrap();
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
-    let eager = a.contract(engine, &a, &spec).unwrap_err();
+    let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
+    let eager = a.contract(engine, &a, spec).unwrap_err();
     let mut destination: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, index| {
             complex_value(&format!("dst{}", key(trees)), index)
@@ -2726,7 +2646,7 @@ fn anyonic_complex_symbol_contract_into_is_refused_like_eager() {
         .contract_into(
             engine,
             &a,
-            &spec,
+            spec,
             Dest::scaled(&mut destination, Complex64::alpha(), Complex64::lift(0.5)),
         )
         .unwrap_err();
@@ -2747,12 +2667,7 @@ fn into_keeps_a_destination_on_its_own_equal_provider_instance() {
     let (v, w) = u1_legs();
     let twin = source!(engine, &runtime, v, w, key);
     assert!(!std::ptr::eq(source.provider(), twin.provider()));
-    let spec = ContractSpec {
-        lhs: &[2, 3],
-        rhs: &[0, 1],
-        codomain: &[0, 1],
-        domain: &[2, 3],
-    };
+    let spec = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]);
     let check = |what: &str, destination: &TensorMap<U1FusionRule, f64>, eager: Vec<Complex64>| {
         let got = dense(destination);
         assert_eq!(got.len(), eager.len(), "{what}");
@@ -2778,13 +2693,13 @@ fn into_keeps_a_destination_on_its_own_equal_provider_instance() {
         dense(&source.permute(engine, &[2, 0], &[1, 3]).unwrap()),
     );
 
-    let mut destination = twin.contract(engine, &twin, &spec).unwrap();
+    let mut destination = twin.contract(engine, &twin, spec).unwrap();
     let provider = destination.provider() as *const _;
     source
         .contract_into(
             engine,
             &source,
-            &spec,
+            spec,
             Dest::scaled(&mut destination, 1.5, 0.0),
         )
         .unwrap();
@@ -2792,6 +2707,6 @@ fn into_keeps_a_destination_on_its_own_equal_provider_instance() {
     check(
         "contract",
         &destination,
-        dense(&source.contract(engine, &source, &spec).unwrap()),
+        dense(&source.contract(engine, &source, spec).unwrap()),
     );
 }

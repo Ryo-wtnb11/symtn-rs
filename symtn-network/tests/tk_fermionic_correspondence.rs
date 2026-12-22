@@ -171,16 +171,7 @@ fn fz2_contractions_match_tensorkit() {
     // whatever order the planner picks): A[i;j] · S[j;k] goes through scale+permute
     // + the fermionic twist fold, and closing with B must still give TK's -6.
     let as_ = a
-        .contract(
-            engine,
-            &s,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &s, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let operand = net(&[op(&["i"], &["k"]), op(&["k"], &["i"])], &[], &[])
         .contract(engine, &[&as_, &b])
@@ -189,16 +180,7 @@ fn fz2_contractions_match_tensorkit() {
     assert!((s3_fast - (-6.0)).abs() < 1e-12, "s3_fast = {s3_fast}");
     // And the leading (D * A) order on `s`.
     let sa = s
-        .contract(
-            engine,
-            &a,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &a, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let operand = net(&[op(&["i"], &["k"]), op(&["k"], &["i"])], &[], &[])
         .contract(engine, &[&sa, &b])

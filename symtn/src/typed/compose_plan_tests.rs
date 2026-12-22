@@ -95,13 +95,8 @@ fn composition_resolves_to_the_unswapped_unit_core() {
         .core_plan()
         .inactive_destination_regions()
         .is_empty());
-    let spec = super::super::super::ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
-    let contract = ContractPlan::new(engine, &left, &right, &spec).unwrap();
+    let spec = super::super::super::ContractSpec::new(&[1], &[0], &[0], &[1]);
+    let contract = ContractPlan::new(engine, &left, &right, spec).unwrap();
     let (core, swapped) = contract.resolution.direct_core().unwrap();
     assert!(!swapped);
     core.require_identity_signed_direct_replay().unwrap();

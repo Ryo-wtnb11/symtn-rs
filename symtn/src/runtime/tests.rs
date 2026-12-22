@@ -651,15 +651,10 @@ fn unique_planning_scratch_is_charged_and_released() {
             TensorMap::rand_with_seed(engine, &runtime, [&leg], [&leg], 2).unwrap();
         (a, b)
     };
-    let spec = crate::typed::ContractSpec {
-        lhs: &[0],
-        rhs: &[1],
-        codomain: &[0, 1, 2],
-        domain: &[3, 4, 5],
-    };
+    let spec = crate::typed::ContractSpec::new(&[0], &[1], &[0, 1, 2], &[3, 4, 5]);
     let run = |engine: &mut symtn_dense::CpuEngine,
                (a, b): &(TensorMap<_, f64>, TensorMap<_, f64>)| {
-        drop(a.contract(engine, b, &spec).unwrap());
+        drop(a.contract(engine, b, spec).unwrap());
     };
     let operands = fixture(7_311);
     let misses = crate::test_cache::completed().misses();

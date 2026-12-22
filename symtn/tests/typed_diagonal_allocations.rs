@@ -438,50 +438,23 @@ fn contracting_a_spectrum_scales_instead_of_densifying() {
     // `t · s`: the spectrum scales `t`'s contracted domain leg (`rmul!`).
     black_box(
         dense
-            .contract(
-                engine,
-                &d,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
+            .contract(engine, &d, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap(),
     );
 
     // `s · t`: the mirror image, scaling `t`'s leading codomain leg (`lmul!`).
     let e = spectrum(0x5eed_0033);
     black_box(
-        e.contract(
-            engine,
-            &dense,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
-        .unwrap(),
+        e.contract(engine, &dense, ContractSpec::new(&[1], &[0], &[0], &[1]))
+            .unwrap(),
     );
 
     // `s · s` stays compact end to end, so here the ceiling *is* decisive: the
     // whole contraction must cost less than a single dense payload.
     let f = spectrum(0x5eed_0034);
     let bytes = warmed_bytes(|| {
-        f.contract(
-            engine,
-            &f,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
-        .unwrap()
+        f.contract(engine, &f, ContractSpec::new(&[1], &[0], &[0], &[1]))
+            .unwrap()
     });
     assert!(
         bytes < dense_payload_bytes(),
@@ -731,33 +704,15 @@ fn contract_keeps_the_compact_storage_outcomes() {
     // compact.
     let d = spectrum(0x5eed_0061);
     let bytes = warmed_bytes(|| {
-        d.contract(
-            engine,
-            &d,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
-        .unwrap()
+        d.contract(engine, &d, ContractSpec::new(&[1], &[0], &[0], &[1]))
+            .unwrap()
     });
     assert!(
         bytes < dense_payload_bytes(),
         "ordered s * s allocated at least one dense payload: {bytes} bytes"
     );
     let product = d
-        .contract(
-            engine,
-            &d,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &d, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert!(
         product.dense_data().is_err(),
@@ -769,18 +724,13 @@ fn contract_keeps_the_compact_storage_outcomes() {
     // compact, as TensorKit's `DiagonalTensorMap` result (`diagonal.jl:291`),
     // and the whole contraction costs less than one dense payload.
     let e = spectrum(0x5eed_0062);
-    let swapped_spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[1],
-        domain: &[0],
-    };
-    let bytes = warmed_bytes(|| e.contract(engine, &e, &swapped_spec).unwrap());
+    let swapped_spec = ContractSpec::new(&[1], &[0], &[1], &[0]);
+    let bytes = warmed_bytes(|| e.contract(engine, &e, swapped_spec).unwrap());
     assert!(
         bytes < dense_payload_bytes(),
         "swapped s * s allocated at least one dense payload: {bytes} bytes"
     );
-    let swapped = e.contract(engine, &e, &swapped_spec).unwrap();
+    let swapped = e.contract(engine, &e, swapped_spec).unwrap();
     assert!(
         swapped.dense_data().is_err(),
         "swapped s * s densified its result"
@@ -792,16 +742,7 @@ fn contract_keeps_the_compact_storage_outcomes() {
     let dense = source(0x5eed_0064);
     black_box(
         dense
-            .contract(
-                engine,
-                &f,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[1],
-                    domain: &[0],
-                },
-            )
+            .contract(engine, &f, ContractSpec::new(&[1], &[0], &[1], &[0]))
             .unwrap(),
     );
 }

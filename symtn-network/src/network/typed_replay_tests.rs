@@ -1560,27 +1560,9 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
     let mut workspace = NetworkExecutionWorkspace::default();
     let refs = [&a, &b, &c];
     let oracle = a
-        .contract(
-            engine,
-            &b,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[1],
-                domain: &[0],
-            },
-        )
+        .contract(engine, &b, ContractSpec::new(&[1], &[0], &[1], &[0]))
         .unwrap()
-        .contract(
-            engine,
-            &c,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &c, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     drop(planned.execute(engine, &refs, &mut workspace).unwrap());
     let before = workspace.intermediates[0]
@@ -1888,30 +1870,12 @@ fn typed_split_moving_step_is_one_contract_equal_to_contract_then_permute() {
     // The separate-permute lowering, spelled out: default-split contract, then the
     // orientation permute, per step.
     let ab = a
-        .contract(
-            engine,
-            &b,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1, 2],
-            },
-        )
+        .contract(engine, &b, ContractSpec::new(&[1], &[0], &[0], &[1, 2]))
         .unwrap()
         .permute(engine, &[1, 2], &[0])
         .unwrap();
     let oracle = c
-        .contract(
-            engine,
-            &ab,
-            &ContractSpec {
-                lhs: &[0, 1],
-                rhs: &[0, 1],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &ab, ContractSpec::new(&[0, 1], &[0, 1], &[0], &[1]))
         .unwrap();
     let mut workspace = NetworkExecutionWorkspace::default();
     for _ in 0..2 {

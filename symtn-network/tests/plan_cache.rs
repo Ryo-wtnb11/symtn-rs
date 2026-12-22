@@ -284,16 +284,7 @@ fn concurrent_cached_calls_share_one_plan_and_bound_idle_pool() {
     let space = space(Arc::new(U1FusionRule), 8);
     let (a, b) = pair(engine, &runtime, &space, 90);
     let expected = a
-        .contract(
-            engine,
-            &b,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &b, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let barrier = Arc::new(Barrier::new(8));
     std::thread::scope(|scope| {
@@ -672,16 +663,7 @@ fn output_order_and_split_key_separate_cached_step_specs() {
         .unwrap();
     let b = TensorMap::rand_with_seed(engine, &runtime, [&c], [&r], 72).unwrap();
     let chain = a
-        .contract(
-            engine,
-            &b,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
-        )
+        .contract(engine, &b, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
         .unwrap();
     let run = |engine: &mut dyn Engine, which: usize| match which {
         0 => net(

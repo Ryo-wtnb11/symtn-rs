@@ -160,24 +160,10 @@ fn assert_sun_network<D: OracleScalar + Send + Sync + 'static>(
         .contract(
             engine,
             &middle,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2]),
         )
         .unwrap()
-        .contract(
-            engine,
-            &tail,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
-        )
+        .contract(engine, &tail, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
         .unwrap();
     let expected = chain.permute(engine, &[1, 0], &[2]).unwrap();
     let network = Network::new(
@@ -512,12 +498,7 @@ fn checked_generic_fermionic_network_forwards_to_facade_contract() {
             .contract(
                 engine,
                 &tensors[1],
-                &ContractSpec {
-                    lhs: &[2],
-                    rhs: &[0],
-                    codomain: &[0, 1],
-                    domain: &[2],
-                },
+                ContractSpec::new(&[2], &[0], &[0, 1], &[2]),
             )
             .unwrap();
         assert_ne!(
@@ -636,16 +617,7 @@ fn checked_generic_scalar_empty_outer_product_and_single_permute_follow_ordinary
     let rhs: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [], [&leg], |_, _| 5.0).unwrap();
     let scalar = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[0],
-                rhs: &[0],
-                codomain: &[],
-                domain: &[],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[0], &[0], &[], &[]))
         .unwrap();
     let scalar_plan = Network::new([Vec::<&str>::new()], [false], [0], [], Some(0))
         .unwrap()
@@ -672,16 +644,7 @@ fn checked_generic_scalar_empty_outer_product_and_single_permute_follow_ordinary
     .execute(engine, &[&lhs, &rhs], &mut Default::default())
     .unwrap();
     let expected_outer = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[],
-                rhs: &[],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[], &[], &[0], &[1]))
         .unwrap();
     assert_eq!(
         outer.dense_data().unwrap(),
@@ -768,19 +731,10 @@ fn checked_generic_cache_modes_dtype_pools_and_lazy_operands_match_direct_author
     assert_eq!(first.dense_data().unwrap(), second.dense_data().unwrap());
     assert_eq!(
         complex.dense_data().unwrap(),
-        ac.contract(
-            engine,
-            &bc,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
-        )
-        .unwrap()
-        .dense_data()
-        .unwrap()
+        ac.contract(engine, &bc, ContractSpec::new(&[1], &[0], &[0], &[1]))
+            .unwrap()
+            .dense_data()
+            .unwrap()
     );
     let stats = plan_cache_stats(&runtime);
     assert!(stats.hits >= 2);
@@ -809,16 +763,7 @@ fn checked_generic_cache_modes_dtype_pools_and_lazy_operands_match_direct_author
     )
     .unwrap();
     let planned = network.plan(&[&lazy, &b64], &GreedyDenseOptimizer).unwrap();
-    let direct = lazy.contract(
-        engine,
-        &b64,
-        &ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[0],
-            domain: &[1],
-        },
-    );
+    let direct = lazy.contract(engine, &b64, ContractSpec::new(&[1], &[0], &[0], &[1]));
     let replay = planned.execute(engine, &[&lazy, &b64], &mut Default::default());
     // A checked lazy adjoint is a storage-conjugate operand: the
     // replay and a conjugated network leg agree with the direct contraction
@@ -827,16 +772,7 @@ fn checked_generic_cache_modes_dtype_pools_and_lazy_operands_match_direct_author
     let expected = lazy
         .materialize(engine)
         .unwrap()
-        .contract(
-            engine,
-            &b64,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &b64, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert_eq!(direct.dense_data().unwrap(), expected.dense_data().unwrap());
     assert_eq!(
@@ -882,18 +818,8 @@ fn checked_warm_replay_matches_eager_chain_and_multiplicity_free_su2() {
         &["c"],
         &["d"],
     );
-    let first = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[1],
-        domain: &[0],
-    };
-    let second = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
+    let first = ContractSpec::new(&[1], &[0], &[1], &[0]);
+    let second = ContractSpec::new(&[1], &[0], &[0], &[1]);
     let degeneracies = [(5, 4), (4, 6), (5, 6)];
 
     let checked = Arc::new(symtn_core::testing::su_lie_rule(2));
@@ -930,9 +856,9 @@ fn checked_warm_replay_matches_eager_chain_and_multiplicity_free_su2() {
         &checked_tensors[2],
     ];
     let expected = checked_tensors[0]
-        .contract(engine, &checked_tensors[1], &first)
+        .contract(engine, &checked_tensors[1], first)
         .unwrap()
-        .contract(engine, &checked_tensors[2], &second)
+        .contract(engine, &checked_tensors[2], second)
         .unwrap();
     let checked_plan = network.plan(&checked_refs, &GreedyDenseOptimizer).unwrap();
     let mut workspace = NetworkExecutionWorkspace::default();
@@ -1120,23 +1046,13 @@ fn parked_checked_workspace_releases_provider_and_reattaches_only_to_its_runtime
         .contract(
             engine,
             &current[1],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
         )
         .unwrap()
         .contract(
             engine,
             &current[2],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
         )
         .unwrap();
     assert_same(&output, &expected);

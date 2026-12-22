@@ -84,18 +84,13 @@ fn unified_methods_resolve_in_path_form() {
     );
 
     // L8 contract. `t` is the identity, so `t · t = t ∘ t = t`.
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
-    let product = TensorMap::contract(&t, engine, &t, &spec).unwrap();
+    let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
+    let product = TensorMap::contract(&t, engine, &t, spec).unwrap();
     assert_eq!(product.dense_data().unwrap(), t.dense_data().unwrap());
     let composed = TensorMap::compose(&t, engine, &t).unwrap();
     assert_eq!(composed.dense_data().unwrap(), t.dense_data().unwrap());
     let mut into = TensorMap::zeros_like(&t, engine).unwrap();
-    TensorMap::contract_into(&t, engine, &t, &spec, Dest::scaled(&mut into, 2.0, 0.0)).unwrap();
+    TensorMap::contract_into(&t, engine, &t, spec, Dest::scaled(&mut into, 2.0, 0.0)).unwrap();
     assert_eq!(into.dense_data().unwrap(), twice.dense_data().unwrap());
 
     // L9 trace. The trace of the rank-2 identity is its dimension.
@@ -108,7 +103,7 @@ fn unified_methods_resolve_in_path_form() {
     // L10 prepared contract over a one-member stack of `t`.
     let stack = StackedTensorMap::pack(&[&t]).unwrap();
     let mut dst = StackedTensorMap::pack(&[&zero]).unwrap();
-    let plan = ContractPlan::new(engine, &stack, &stack, &spec).unwrap();
+    let plan = ContractPlan::new(engine, &stack, &stack, spec).unwrap();
     let mut workspace = ContractPlan::workspace(&plan).unwrap();
     let out = ContractPlan::execute(&plan, engine, &stack, &stack, &mut workspace).unwrap();
     assert_eq!(

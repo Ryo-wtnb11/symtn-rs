@@ -368,12 +368,7 @@ fn u1_heisenberg<D: Sample>(
 }
 
 /// `y ← H·x` for `H: V⊗V <- V⊗V`, `x: V⊗V <- W`, written in place.
-const APPLY: ContractSpec<'static> = ContractSpec {
-    lhs: &[2, 3],
-    rhs: &[0, 1],
-    codomain: &[0, 1],
-    domain: &[2],
-};
+const APPLY: ContractSpec<'static> = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2]);
 
 /// Distinct eigenvalues of the operator found by Lanczos on `x0`, plus the
 /// eigen-residuals and the eigenvector norms in the dense expansion.
@@ -385,7 +380,7 @@ macro_rules! eigsolve_case {
             h.contract_into(
                 engine,
                 x,
-                &APPLY,
+                APPLY,
                 Dest::scaled(y, Sample::real(1.0), Sample::real(0.0)),
             )
         };
@@ -408,7 +403,7 @@ macro_rules! eigsolve_case {
             let dense = wide(&x.to_physical_dense(engine).unwrap().data);
             let n = dense.iter().map(|p| p.norm_sqr()).sum::<f64>().sqrt();
             assert!((n - 1.0).abs() < tol, "{}: |x| = {n}", $what);
-            let hx = h.contract(engine, x, &APPLY).unwrap();
+            let hx = h.contract(engine, x, APPLY).unwrap();
             let r = hx
                 .axpby(engine, Sample::real(1.0), x, Sample::real(-got))
                 .unwrap();
@@ -546,7 +541,7 @@ macro_rules! exponentiate_case {
             h.contract_into(
                 engine,
                 x,
-                &APPLY,
+                APPLY,
                 Dest::scaled(y, Sample::real(1.0), Sample::real(0.0)),
             )
         };
@@ -762,7 +757,7 @@ fn warm_eigsolve_allocates_only_its_results() {
     let mut op = |engine: &mut (dyn ExecContext + 'static),
                   x: &TensorMap<U1FusionRule, f64>,
                   y: &mut TensorMap<U1FusionRule, f64>| {
-        h.contract_into(engine, x, &APPLY, Dest::overwrite(y))
+        h.contract_into(engine, x, APPLY, Dest::overwrite(y))
     };
     // Warm the contraction plan and the dense backend.
     krylov::eigsolve(
@@ -839,7 +834,7 @@ fn eigsolve_runs_on_the_callers_engine() {
         let mut op = |engine: &mut (dyn ExecContext + 'static),
                       x: &TensorMap<U1FusionRule, f64>,
                       y: &mut TensorMap<U1FusionRule, f64>| {
-            h.contract_into(engine, x, &APPLY, Dest::overwrite(y))
+            h.contract_into(engine, x, APPLY, Dest::overwrite(y))
         };
         let mut ws = Workspace::with_capacity(&x0, 10, engine).map_err(krylov::Error::Vector)?;
         krylov::eigsolve(
@@ -920,7 +915,7 @@ macro_rules! davidson {
         let engine = &mut *$engine;
         let (h, x0) = (&$h, &$x0);
         let mut op = |engine: &mut (dyn ExecContext + 'static), x: &_, y: &mut _| {
-            h.contract_into(engine, x, &APPLY, Dest::scaled(y, 1.0, 0.0))
+            h.contract_into(engine, x, APPLY, Dest::scaled(y, 1.0, 0.0))
         };
         let alg = krylov::Davidson::new(8, 3, 1, 100, 1e-12, 1e-10);
         let mut ws = Workspace::with_capacity(x0, alg.get_krylovdim(), engine).unwrap();
@@ -958,7 +953,7 @@ fn mixed_davidson_finds_the_ground_state() {
     let (theta, x, _, _) = davidson!(engine, h, x0);
     assert!((theta + 1.0).abs() < 1e-10, "{theta}");
     let residual = h
-        .contract(engine, &x, &APPLY)
+        .contract(engine, &x, APPLY)
         .unwrap()
         .axpby(engine, 1.0, &x, -theta)
         .unwrap()

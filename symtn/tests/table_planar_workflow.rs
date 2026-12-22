@@ -148,12 +148,7 @@ where
         .contract(
             engine,
             &basis[0],
-            &ContractSpec {
-                lhs: &[3],
-                rhs: &[0],
-                codomain: &[0, 1, 2],
-                domain: &[3, 4, 5],
-            },
+            ContractSpec::new(&[3], &[0], &[0, 1, 2], &[3, 4, 5]),
         )
         .unwrap_err();
     assert!(matches!(

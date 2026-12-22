@@ -835,13 +835,8 @@ fn planar_contraction(case: &Case) -> Table {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let a = case.filled("a", 2, 2);
     let b = case.filled("b", 2, 2);
-    let spec = ContractSpec {
-        lhs: &[0, 2],
-        rhs: &[2, 0],
-        codomain: &[0, 1],
-        domain: &[3, 2],
-    };
-    let c = a.planar_contract(engine, &b, &spec).unwrap();
+    let spec = ContractSpec::new(&[0, 2], &[2, 0], &[0, 1], &[3, 2]);
+    let c = a.planar_contract(engine, &b, spec).unwrap();
     let b_transpose = b.transpose(engine, &[2, 0], &[3, 1]).unwrap();
     let steps = a
         .transpose(engine, &[1, 3], &[0, 2])

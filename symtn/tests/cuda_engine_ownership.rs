@@ -33,12 +33,7 @@ use crate::prepared::{members, u1_legs};
 type Host = TensorMap<U1FusionRule, f64>;
 type Device = TensorMap<U1FusionRule, f64, CudaStorage<f64>>;
 
-const SPEC: ContractSpec<'static> = ContractSpec {
-    lhs: &[1],
-    rhs: &[0],
-    codomain: &[0],
-    domain: &[1],
-};
+const SPEC: ContractSpec<'static> = ContractSpec::new(&[1], &[0], &[0], &[1]);
 
 fn fixture(engine: &mut dyn Engine, runtime: &Runtime, salt: f64) -> Host {
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
@@ -81,9 +76,9 @@ fn a_cpu_engine_is_refused_on_device_tensors_before_any_transfer() {
     let before = bits(&destination);
 
     let stats = cuda_transfer_stats();
-    assert!(lhs.contract(engine, &rhs, &SPEC).is_err());
+    assert!(lhs.contract(engine, &rhs, SPEC).is_err());
     assert!(lhs
-        .contract_into(engine, &rhs, &SPEC, Dest::overwrite(&mut destination))
+        .contract_into(engine, &rhs, SPEC, Dest::overwrite(&mut destination))
         .is_err());
     assert!(lhs.norm(engine, 2.0).is_err());
     assert_shortcuts_refused(engine, &lhs);
@@ -105,7 +100,7 @@ fn a_tensor_of_another_engine_on_the_same_device_is_refused_before_any_transfer(
 
     let stats = cuda_transfer_stats();
     // Every returning entry is refused before it uploads its output.
-    assert!(lhs.contract(second, &rhs, &SPEC).is_err());
+    assert!(lhs.contract(second, &rhs, SPEC).is_err());
     assert!(lhs.compose(second, &rhs).is_err());
     assert!(lhs.zeros_like(second).is_err());
     assert!(lhs.scale(second, 2.0).is_err());
@@ -116,7 +111,7 @@ fn a_tensor_of_another_engine_on_the_same_device_is_refused_before_any_transfer(
     assert!(lhs.norm(second, 2.0).is_err());
     assert!(lhs.inner(second, &rhs).is_err());
     assert!(lhs
-        .contract_into(second, &rhs, &SPEC, Dest::overwrite(&mut destination))
+        .contract_into(second, &rhs, SPEC, Dest::overwrite(&mut destination))
         .is_err());
     assert!(lhs
         .axpby_into(second, Dest::accumulate(&mut destination))
@@ -129,7 +124,7 @@ fn a_tensor_of_another_engine_on_the_same_device_is_refused_before_any_transfer(
     );
     assert_eq!(bits(&destination), before);
     // The owning engine still runs the same call.
-    assert!(lhs.contract(first, &rhs, &SPEC).is_ok());
+    assert!(lhs.contract(first, &rhs, SPEC).is_ok());
 }
 
 #[test]
@@ -142,9 +137,9 @@ fn a_cuda_engine_is_refused_on_host_contractions() {
     let rhs = fixture(engine, &runtime, 2.0);
     let mut destination = fixture(engine, &runtime, 3.0);
     let before = destination.dense_data().unwrap().to_vec();
-    assert!(lhs.contract(cuda, &rhs, &SPEC).is_err());
+    assert!(lhs.contract(cuda, &rhs, SPEC).is_err());
     assert!(lhs
-        .contract_into(cuda, &rhs, &SPEC, Dest::overwrite(&mut destination))
+        .contract_into(cuda, &rhs, SPEC, Dest::overwrite(&mut destination))
         .is_err());
     assert_eq!(destination.dense_data().unwrap(), before.as_slice());
 }
@@ -212,12 +207,7 @@ fn a_prepared_contraction_follows_the_engine_of_each_call() {
         StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], MEMBERS, 1)).unwrap();
     let rhs =
         StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], MEMBERS, 2)).unwrap();
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 1],
-        domain: &[2],
-    };
+    let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
     let expected = {
         let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
         let mut workspace = plan.workspace().unwrap();
@@ -246,7 +236,7 @@ fn a_prepared_contraction_follows_the_engine_of_each_call() {
         assert_close(what, &stack_values(engine, &host), &expected);
     }
 
-    let contract = ContractPlan::new(first, &lhs_a, &rhs_a, &spec).unwrap();
+    let contract = ContractPlan::new(first, &lhs_a, &rhs_a, spec).unwrap();
     let mut workspace = contract.workspace().unwrap();
     for (what, on_b) in [
         ("contract A", false),
@@ -335,15 +325,10 @@ fn a_failed_call_on_another_engine_keeps_no_device_state() {
         StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], MEMBERS, 1)).unwrap();
     let rhs =
         StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], MEMBERS, 2)).unwrap();
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 1],
-        domain: &[2],
-    };
+    let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
     let (lhs_a, rhs_a) = (lhs.place(first).unwrap(), rhs.place(first).unwrap());
     let (lhs_b, rhs_b) = (lhs.place(second).unwrap(), rhs.place(second).unwrap());
-    let plan = ContractPlan::new(first, &lhs_a, &rhs_a, &spec).unwrap();
+    let plan = ContractPlan::new(first, &lhs_a, &rhs_a, spec).unwrap();
     let fresh = plan.workspace().unwrap().retained_bytes();
     let mut workspace = plan.workspace().unwrap();
     for (what, call_on_b) in [

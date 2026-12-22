@@ -807,12 +807,7 @@ mod device {
                     lhs_device.contract(
                         engine,
                         rhs_device,
-                        &ContractSpec {
-                            lhs: &[1],
-                            rhs: &[0],
-                            codomain: &[0],
-                            domain: &[1],
-                        },
+                        ContractSpec::new(&[1], &[0], &[0], &[1]),
                     )
                 },
                 barrier,
@@ -828,12 +823,7 @@ mod device {
                                 lhs.contract(
                                     engine,
                                     rhs,
-                                    &ContractSpec {
-                                        lhs: &[1],
-                                        rhs: &[0],
-                                        codomain: &[0],
-                                        domain: &[1],
-                                    },
+                                    ContractSpec::new(&[1], &[0], &[0], &[1]),
                                 )
                                 .expect("Host contract"),
                             )
@@ -880,12 +870,7 @@ mod device {
                             lhs_adjoint.contract(
                                 engine,
                                 rhs_device,
-                                &ContractSpec {
-                                    lhs: &[1],
-                                    rhs: &[0],
-                                    codomain: &[0],
-                                    domain: &[1],
-                                },
+                                ContractSpec::new(&[1], &[0], &[0], &[1]),
                             )
                         },
                         barrier,
@@ -902,12 +887,7 @@ mod device {
                                             .contract(
                                                 engine,
                                                 rhs,
-                                                &ContractSpec {
-                                                    lhs: &[1],
-                                                    rhs: &[0],
-                                                    codomain: &[0],
-                                                    domain: &[1],
-                                                },
+                                                ContractSpec::new(&[1], &[0], &[0], &[1]),
                                             )
                                             .expect("Host adjoint contract"),
                                     )

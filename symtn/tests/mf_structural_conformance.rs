@@ -152,16 +152,7 @@ fn fermionic_product_contract_otimes_and_reductions_keep_provider_and_signs() {
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 3.0).unwrap();
 
     let contracted = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert!(std::ptr::eq(contracted.provider(), provider.as_ref()));
     assert!(std::ptr::eq(
@@ -554,16 +545,7 @@ fn zn3_and_cu1_arithmetic_contraction_and_reductions_have_scalar_oracles() {
             let b: TensorMap<_, f64> =
                 TensorMap::from_subblock_fn($engine, &runtime, [&leg], [&leg], |_, _| 3.0).unwrap();
             let ordered = a
-                .contract(
-                    $engine,
-                    &b,
-                    &ContractSpec {
-                        lhs: &[1],
-                        rhs: &[0],
-                        codomain: &[1],
-                        domain: &[0],
-                    },
-                )
+                .contract($engine, &b, ContractSpec::new(&[1], &[0], &[1], &[0]))
                 .unwrap();
             let composed = a.compose($engine, &b).unwrap();
             let tensor_product = a.otimes($engine, &b).unwrap();

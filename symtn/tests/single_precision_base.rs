@@ -208,8 +208,8 @@ let a_adjoint = &a.adjoint(engine).unwrap();
                 for (what, got, expected) in [
                     (
                         "contract",
-                        a.contract(engine, &b, &ContractSpec { lhs: &[1], rhs: &[0], codomain: &[0], domain: &[1] }).unwrap(),
-                        wa.contract(engine, &wb, &ContractSpec { lhs: &[1], rhs: &[0], codomain: &[0], domain: &[1] }).unwrap(),
+                        a.contract(engine, &b, ContractSpec::new(&[1], &[0], &[0], &[1])).unwrap(),
+                        wa.contract(engine, &wb, ContractSpec::new(&[1], &[0], &[0], &[1])).unwrap(),
                     ),
                     ("compose", a.compose(engine, &b).unwrap(), wa.compose(engine, &wb).unwrap()),
                     ("otimes", a.otimes(engine, &b).unwrap(), wa.otimes(engine, &wb).unwrap()),
@@ -248,10 +248,10 @@ let a_adjoint = &a.adjoint(engine).unwrap();
 
                 assert_payloads_agree(
                     "rank-5 contract",
-                    a.contract(engine, &b, &ContractSpec { lhs: &[3, 4], rhs: &[0, 1], codomain: &[0, 1, 2], domain: &[3] })
+                    a.contract(engine, &b, ContractSpec::new(&[3, 4], &[0, 1], &[0, 1, 2], &[3]))
                         .unwrap()
                         .dense_data().unwrap(),
-                    wa.contract(engine, &wb, &ContractSpec { lhs: &[3, 4], rhs: &[0, 1], codomain: &[0, 1, 2], domain: &[3] })
+                    wa.contract(engine, &wb, ContractSpec::new(&[3, 4], &[0, 1], &[0, 1, 2], &[3]))
                         .unwrap()
                         .dense_data().unwrap(),
                     terms,

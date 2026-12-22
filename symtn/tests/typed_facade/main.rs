@@ -844,12 +844,7 @@ fn a_failing_typed_operation_publishes_no_cache_state() {
         tensor.contract(
             engine,
             &tensor,
-            &ContractSpec {
-                lhs: &[3],
-                rhs: &[9],
-                codomain: &[0, 1, 2],
-                domain: &[3, 4, 5]
-            }
+            ContractSpec::new(&[3], &[9], &[0, 1, 2], &[3, 4, 5])
         ),
         Err(symtn::typed::Error::Operation(operation))
             if matches!(*operation, symtn::typed::OperationError::InvalidAxisSet { .. })

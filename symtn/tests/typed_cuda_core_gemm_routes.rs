@@ -109,9 +109,9 @@ fn eager<R: DeviceRule, D: DevicePayload>(
     {
         let what = format!("{} {} {route}", case.name, D::NAME);
         let (lhs, rhs) = (case.lhs.place(cuda).unwrap(), case.rhs.place(cuda).unwrap());
-        let first = lhs.contract(cuda, &rhs, &spec).unwrap();
+        let first = lhs.contract(cuda, &rhs, spec).unwrap();
         let (second, (grouped, gemms, uploads)) =
-            core_submissions(|| lhs.contract(cuda, &rhs, &spec).unwrap());
+            core_submissions(|| lhs.contract(cuda, &rhs, spec).unwrap());
         assert_route(&what, route, (grouped, gemms));
         count_mixed(route, false, (grouped, gemms));
         assert_eq!(uploads, 0, "{what}: a warm call uploads nothing");
@@ -157,7 +157,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
                 .contract_into(
                     engine,
                     &case.rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(&mut expected, alpha, beta),
                 )
                 .unwrap();
@@ -165,7 +165,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
             lhs.contract_into(
                 cuda,
                 &rhs,
-                &spec,
+                spec,
                 Dest::scaled(&mut destination, alpha, beta),
             )
             .unwrap();
@@ -209,7 +209,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
                 .collect();
             let lhs_stack = StackedTensorMap::pack(&lhs).unwrap().place(cuda).unwrap();
             let rhs_stack = StackedTensorMap::pack(&rhs).unwrap().place(cuda).unwrap();
-            let plan = ContractPlan::new(engine, &lhs_stack, &rhs_stack, &spec).unwrap();
+            let plan = ContractPlan::new(engine, &lhs_stack, &rhs_stack, spec).unwrap();
             let mut workspace = plan.workspace().unwrap();
             plan.execute(cuda, &lhs_stack, &rhs_stack, &mut workspace)
                 .unwrap();
@@ -223,7 +223,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
             count_mixed(route, true, (grouped, gemms));
             assert_eq!(uploads, 0, "{what}: a warm call uploads nothing");
             for (i, (l, r)) in lhs.iter().zip(&rhs).enumerate() {
-                let expected = l.contract(engine, r, &spec).unwrap();
+                let expected = l.contract(engine, r, spec).unwrap();
                 numerics::assert_nonzero_slices_close(
                     &format!("{what} member {i}"),
                     output.member(engine, i).unwrap().dense_data().unwrap(),
@@ -304,7 +304,7 @@ fn trim_releases_the_core_gemm_tables() {
     let (lhs, rhs) = (case.lhs.place(cuda).unwrap(), case.rhs.place(cuda).unwrap());
     let uploads = |cuda: &mut dyn symtn::typed::Engine| {
         let before = cuda_transfer_stats();
-        drop(lhs.contract(cuda, &rhs, &case.spec()).unwrap());
+        drop(lhs.contract(cuda, &rhs, case.spec()).unwrap());
         let after = cuda_transfer_stats();
         (
             after.h2d_calls - before.h2d_calls,

@@ -565,16 +565,7 @@ fn checked_only_contract_and_compose_keep_left_authority() {
 
     for output in [
         source
-            .contract(
-                engine,
-                &identity,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
+            .contract(engine, &identity, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap(),
         source.compose(engine, &identity).unwrap(),
     ] {
@@ -604,12 +595,7 @@ fn checked_only_contract_and_compose_keep_left_authority() {
         source.contract(
             engine,
             &foreign_runtime_identity,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
+            ContractSpec::new(&[1], &[0], &[0], &[1])
         ),
         Err(GenericTensorError::Facade(
             symtn::typed::Error::RuntimeMismatch
@@ -629,12 +615,7 @@ fn checked_only_contract_and_compose_keep_left_authority() {
         source.contract(
             engine,
             &wrong_identity,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
+            ContractSpec::new(&[1], &[0], &[0], &[1])
         ),
         Err(GenericTensorError::Plan(
             symtn::typed::CheckedGenericPlanError::Core(
@@ -652,12 +633,7 @@ fn checked_only_contract_and_compose_keep_left_authority() {
         .contract(
             engine,
             &identity,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2]),
         )
         .unwrap_err();
     assert!(matches!(
@@ -1419,12 +1395,7 @@ fn sun_adjoint_multiplicity_transforms_round_trip_labels_vertices_and_payload() 
                 .contract(
                     engine,
                     &identity,
-                    &ContractSpec {
-                        lhs: &[2],
-                        rhs: &[0],
-                        codomain: &[0, 1],
-                        domain: &[2],
-                    },
+                    ContractSpec::new(&[2], &[0], &[0, 1], &[2]),
                 )
                 .unwrap(),
             tensor.compose(engine, &identity).unwrap(),
