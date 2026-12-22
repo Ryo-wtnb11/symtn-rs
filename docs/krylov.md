@@ -25,7 +25,7 @@ dominates for small payloads: keep a small vector on one device.
 All workspace and returned vectors are `similar` to the vector they are
 built from. To keep a solve free of transfers between devices, build every
 workspace (Davidson's `ws` and `ws_av`) from `x0`, and write the map's result
-into `y` with an `_into` operation (`contract_into(.., Dest::scaled(y, 1, 0))`),
+into `y` with an `_into` operation (`contract_into(.., Dest::overwrite(y))`),
 which keeps `y`'s residency. A map that replaces `y` by an owned result gives
 `y` that result's residency; the solve stays correct but stages on every
 operation.

@@ -7,9 +7,9 @@
 
 use symtn::sector::{charge, TrivialFusionRule, TrivialIrrep, U1FusionRule};
 use symtn::sector::{spin, GroupId, LieGroupFusionRule};
-use symtn::typed::{Complex64, CpuEngine, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{Complex64, CpuEngine, Error, GradedSpace, Runtime, TensorMap};
 
-fn main() -> Result<(), symtn::typed::Error> {
+fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let rt = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;

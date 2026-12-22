@@ -67,4 +67,4 @@ invariants. Run a Host example with `cargo run -p symtn --example NAME`.
 - [autodiff](examples/autodiff.rs) (`--features autodiff`): `grad`, `jvp`, a Hessian-vector product, and a gradient through `svd_trunc` and `diagonal_pow`.
 - [krylov](examples/krylov.rs) (`--features krylov`): `eigsolve` and `linsolve` with a closure map.
 - [cuda](examples/cuda.rs) (`--features cuda`, needs a device): `place`, device `compose` and `svd_trunc`, compared with Host.
-- [symtn-network contract](../symtn-network/examples/contract.rs): an MPS environment update with `contract!`, `network!` and `Network::plan`.
+- [symtn-network contract](../symtn-network/examples/contract.rs): an MPS environment update with `contract!`, `network!`, `Network::plan` and a `Sliced` plan.

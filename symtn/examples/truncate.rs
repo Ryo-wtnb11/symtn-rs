@@ -5,21 +5,15 @@
 //!
 //! Run with `cargo run -p symtn --example truncate`.
 
-use symtn::sector::charge;
-use symtn::sector::U1FusionRule;
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, Svd, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let rt = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
-    let a = TensorMap::<_, f64>::from_subblock_fn(engine, &rt, [&v], [&v], |trees, ij| {
-        match (trees.coupled().charge(), ij[0] == ij[1]) {
-            (0, true) => [3.0, 1.0][ij[0]],
-            (1, true) => 0.5,
-            _ => 0.0,
-        }
-    })?;
+    let spectrum = [(charge(0), vec![3.0, 1.0]), (charge(1), vec![0.5])];
+    let a = TensorMap::<_, f64>::diagonal(engine, &rt, &v, spectrum)?.materialize(engine)?;
 
     // Keep the two largest values; the error is the discarded norm, 0.5.
     let (Svd { s, .. }, kept) = a.svd_trunc(engine, &[0], &[1], &Truncation::rank(2))?;

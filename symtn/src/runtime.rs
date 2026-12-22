@@ -103,15 +103,12 @@ struct RuntimeInner {
 /// # Examples
 ///
 /// ```
-/// use symtn::sector::{ZNFusionRule, ZNIrrep};
+/// use symtn::sector::{charge, ZNFusionRule};
 /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
 ///
 /// let engine = &mut symtn::typed::CpuEngine::serial();
 /// let rt = Runtime::new();
-/// let v = GradedSpace::new(
-///     ZNFusionRule::new(2).unwrap(),
-///     [(ZNIrrep::new(0, 2).unwrap(), 1), (ZNIrrep::new(1, 2).unwrap(), 1)],
-/// )?;
+/// let v = GradedSpace::new(ZNFusionRule::new(2)?, [(charge(0), 1), (charge(1), 1)])?;
 /// let a: TensorMap<_, f64> = TensorMap::zeros(engine, &rt, [&v], [&v])?;
 /// assert_eq!(a.norm(engine, 2.0)?, 0.0);
 /// # Ok::<(), symtn::typed::Error>(())

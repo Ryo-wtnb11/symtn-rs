@@ -4,8 +4,7 @@
 //!
 //! Run with `cargo run -p symtn --features autodiff --example autodiff`.
 
-use symtn::sector::charge;
-use symtn::sector::U1FusionRule;
+use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{AdRuntime, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol};
 use symtn::typed::{GradedSpace, Runtime, Svd, TensorMap, Truncation};
 
