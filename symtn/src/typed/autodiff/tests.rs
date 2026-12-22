@@ -1941,21 +1941,23 @@ fn contract_one_seam_call() {
     .unwrap();
 }
 
-/// A recorded contraction's executor replays the route the recording
-/// planned: the JVP, whose tangent contractions are the recorded op, probes
-/// no route cache.
+/// A recorded checked Generic contraction's executor replays the route the
+/// recording kept: the JVP, whose tangent contractions are the recorded op,
+/// stages nothing.
+#[cfg(feature = "cgc-gen")]
 #[test]
-fn recorded_contract_probes_no_route() {
+fn recorded_checked_contract_stages_nothing() {
     use crate::typed::probe::{record, Event};
     let engine = &mut CpuEngine::serial();
-    let fixture = contract_fixture(engine, &su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
+    let leg = su3_leg(&[([1, 1], 1), ([1, 0], 2), ([0, 1], 1)]);
+    let fixture = contract_fixture(engine, &leg, REAL_ALPHA, vec![1.0], su3_dim);
     let ad = AdRuntime::new().unwrap();
     ad.session(engine, |s| {
         let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
-        let c = a.contract(s, &b, &SPEC_TWO)?;
+        let c = a.contract(s, &b, &SPEC_TWO).unwrap();
         let calls = record();
         s.jvp(&c, &a, &fixture.a.delta)?;
-        assert_eq!(calls.get(Event::ContractRouteProbe), 0);
+        assert_eq!(calls.get(Event::CheckedContractStaged), 0);
         Ok::<_, Error>(())
     })
     .unwrap();
@@ -2317,6 +2319,27 @@ fn recorded_trace_stages_nothing() {
     ad.session(engine, |s| {
         let x = s.variable(&case.x)?;
         let y = x.trace_pairs(s, spec.pairs)?;
+        let calls = record();
+        s.jvp(&y, &x, &case.delta)?;
+        assert_eq!(calls.get(Event::TraceStaged), 0);
+        Ok::<_, Error>(())
+    })
+    .unwrap();
+}
+
+/// [`recorded_trace_stages_nothing`] in checked Generic, whose compiled
+/// trace is resident once the recording committed its space.
+#[cfg(feature = "cgc-gen")]
+#[test]
+fn recorded_checked_trace_stages_nothing() {
+    use crate::typed::probe::{record, Event};
+    let engine = &mut CpuEngine::serial();
+    let leg = su3_leg(&[([1, 1], 1), ([1, 0], 1), ([0, 1], 1)]);
+    let [(case, spec), _, _] = trace_cases(engine, &leg, REAL_ALPHA, vec![1.0], su3_dim);
+    let ad = AdRuntime::new().unwrap();
+    ad.session(engine, |s| {
+        let x = s.variable(&case.x)?;
+        let y = x.trace_pairs(s, spec.pairs).unwrap();
         let calls = record();
         s.jvp(&y, &x, &case.delta)?;
         assert_eq!(calls.get(Event::TraceStaged), 0);

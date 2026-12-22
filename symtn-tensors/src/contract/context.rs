@@ -1312,6 +1312,24 @@ where
         Ok(route)
     }
 
+    /// [`Self::try_core`] after `miss`, the caller's probe of its own
+    /// destination, missed: when the staged destination is the probed one
+    /// the staged key is the missed key, so it is not looked up again, and
+    /// a core route is published under it.
+    pub fn try_core_after(
+        &self,
+        miss: &ResidentRouteMiss<'_>,
+    ) -> Result<CoreRoute<R::Scalar>, OperationError> {
+        if !miss.probed(self.destination()) {
+            return self.try_core();
+        }
+        let route = staged_try_core::<R, MultiplicityFreeContractStage<R>>(self)?;
+        if let CoreRoute::Hit(resolution) = &route {
+            miss.probe.publish(resolution);
+        }
+        Ok(route)
+    }
+
     /// The route-cache key of this request ([`request_route_probe`]).
     pub(crate) fn route_probe(&self) -> Result<Option<ContractRouteProbe<'_>>, OperationError> {
         let parts = self.stage.parts();
@@ -1405,8 +1423,9 @@ where
 
 /// The resident route of a multiplicity-free `request` from `lhs` and `rhs`
 /// into the existing space `dst`, read without staging, else the miss that
-/// republishes the route the caller then stages and plans. A planar request
-/// always misses.
+/// the caller's staging continues from; `None` for a request that is never
+/// resident for `dst` (planar, or splitting the output at another rank than
+/// `dst`'s), which the caller stages without a probe.
 ///
 /// Why no staging on a hit: the key fixes every structure, `nout`/`nin`
 /// split, orientation, axis and the request kind the staging reads, so the
@@ -1422,37 +1441,43 @@ pub fn resident_contract_route<'a, R>(
     lhs: FusionOperand<'a>,
     rhs: FusionOperand<'a>,
     request: ContractRequest<'a>,
-) -> Result<ResidentRoute<'a, R::Scalar>, OperationError>
+) -> Result<Option<ResidentRoute<'a, R::Scalar>>, OperationError>
 where
     R: MultiplicityFreeRigidSymbols,
     R::Scalar: DenseBlockScalar,
 {
-    let probe = request_route_probe(PlanTarget::bound(dst), lhs, rhs, request)?;
-    if let Some(resolution) = probe.as_ref().and_then(ContractRouteProbe::lookup) {
-        return Ok(ResidentRoute::Hit(resolution));
-    }
-    Ok(ResidentRoute::Miss(Box::new(ResidentRouteMiss {
-        probe,
-        dst: dst.space().structure().content_id(),
-    })))
+    let Some(probe) = request_route_probe(PlanTarget::bound(dst), lhs, rhs, request)? else {
+        return Ok(None);
+    };
+    Ok(Some(match probe.lookup() {
+        Some(resolution) => ResidentRoute::Hit(resolution),
+        None => ResidentRoute::Miss(ResidentRouteMiss {
+            probe,
+            dst: dst.space().structure().content_id(),
+        }),
+    }))
 }
 
 /// What [`resident_contract_route`] found.
 ///
 /// Internal and unstable despite being public for `symtn`.
 #[doc(hidden)]
+// Why not boxed: the value is a stack temporary, and a box would cost a
+// heap allocation on every miss.
+#[allow(clippy::large_enum_variant)]
 pub enum ResidentRoute<'a, C> {
     Hit(StorageContractResolution<C>),
-    Miss(Box<ResidentRouteMiss<'a>>),
+    Miss(ResidentRouteMiss<'a>),
 }
 
 /// A [`resident_contract_route`] miss: the probe of the caller's
-/// destination.
+/// destination, which the staging continues from
+/// ([`StagedContract::try_core_after`]).
 ///
 /// Internal and unstable despite being public for `symtn`.
 #[doc(hidden)]
 pub struct ResidentRouteMiss<'a> {
-    probe: Option<ContractRouteProbe<'a>>,
+    probe: ContractRouteProbe<'a>,
     dst: usize,
 }
 
@@ -1468,12 +1493,15 @@ impl ResidentRouteMiss<'_> {
         staged: &DynamicFusionMapSpace,
         resolution: &StorageContractResolution<C>,
     ) {
-        if let Some(probe) = self
-            .probe
-            .filter(|_| staged.structure().content_id() != self.dst)
-        {
-            probe.publish(resolution);
+        if !self.probed(staged) {
+            self.probe.publish(resolution);
         }
+    }
+
+    /// Whether `staged` is the probed destination, so the staged request
+    /// has the missed key.
+    fn probed(&self, staged: &DynamicFusionMapSpace) -> bool {
+        staged.structure().content_id() == self.dst
     }
 }
 

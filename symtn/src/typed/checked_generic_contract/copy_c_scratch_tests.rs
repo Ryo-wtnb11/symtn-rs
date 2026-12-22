@@ -8,6 +8,72 @@ use symtn_core::{U1FusionRule, U1Irrep};
 
 use crate::typed::{ContractSpec, GradedSpace, Runtime, TensorMap, TypedData, TypedTensorRepr};
 
+/// A warm `contract_into` replays the route resident for its destination
+/// without staging, and writes what the staged `contract` writes, bit for
+/// bit.
+#[test]
+fn warm_contract_into_plans_no_route() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let runtime = Runtime::new();
+    let (a, b) = partial_copy_c_fixture(engine, &runtime);
+    let expected = a.contract(engine, &b, &MOVED).unwrap();
+    let mut destination = expected.scale(engine, 0.0).unwrap();
+    let calls = probe::record();
+    a.contract_into(engine, &b, &MOVED, Dest::scaled(&mut destination, 1.0, 0.0))
+        .unwrap();
+    assert_eq!(
+        (
+            calls.get(Event::ContractRouteProbe),
+            calls.get(Event::ContractRoutePlanned)
+        ),
+        (1, 0)
+    );
+    let bits = |t: &TensorMap<U1FusionRule, f64>| -> Vec<u64> {
+        t.dense_data()
+            .unwrap()
+            .iter()
+            .map(|x| x.to_bits())
+            .collect()
+    };
+    assert_eq!(bits(&destination), bits(&expected));
+}
+
+/// A cold `contract_into` into a destination whose content is the staged
+/// one publishes the route it compiles under that key, so the next call
+/// replays it without staging. Isolated: the first call must start from an
+/// empty route cache.
+#[test]
+fn cold_contract_into_publishes_its_route() {
+    if crate::test_cache::run_isolated_or_return(
+        "SYMTN_COLD_CONTRACT_INTO_PUBLISHES_ITS_ROUTE",
+        "typed::checked_generic_contract::copy_c_scratch_tests::cold_contract_into_publishes_its_route",
+    ) {
+        return;
+    }
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let runtime = Runtime::new();
+    let (a, b) = partial_copy_c_fixture(engine, &runtime);
+    let spec = ContractSpec {
+        lhs: &[2],
+        rhs: &[0],
+        codomain: &[0, 1],
+        domain: &[2],
+    };
+    let legs = a.contract(engine, &b, &spec).unwrap();
+    let (codomain, domain) = (legs.codomain(), legs.domain());
+    crate::cache::clear();
+    let mut destination =
+        TensorMap::<U1FusionRule, f64>::zeros(engine, &runtime, &codomain, &domain).unwrap();
+    let mut into = |destination: &mut TensorMap<U1FusionRule, f64>| {
+        let calls = probe::record();
+        a.contract_into(engine, &b, &spec, Dest::scaled(destination, 1.0, 0.0))
+            .unwrap();
+        calls.get(Event::ContractRoutePlanned)
+    };
+    assert_eq!(into(&mut destination), 1, "premise: the cold call plans");
+    assert_eq!(into(&mut destination), 0);
+}
+
 /// The copyC route (contract into a temporary, then one transform into
 /// the result) equals the contraction followed by the explicit permute,
 /// including the temporary's inactive block.

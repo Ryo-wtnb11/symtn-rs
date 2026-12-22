@@ -886,7 +886,7 @@ where
     }
 
     #[cfg(feature = "autodiff")]
-    type ContractRoute = PlannedRoute<<R as MultiplicityFreeFusionSymbols>::Scalar>;
+    type ContractRoute = ();
 
     #[cfg(feature = "autodiff")]
     fn contracted_space(
@@ -896,7 +896,7 @@ where
         rhs: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, Self::ContractRoute), Error> {
-        D::contracted_space(engines, lhs, rhs, spec)
+        Ok((D::contracted_space(engines, lhs, rhs, spec)?, ()))
     }
 
     #[cfg(feature = "autodiff")]
@@ -906,9 +906,9 @@ where
         operands: [PayloadOperand<'_, R, D>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
-        route: Option<&Self::ContractRoute>,
+        _: Option<&Self::ContractRoute>,
     ) -> Result<Vec<D>, Error> {
-        D::contract_payloads(engines, operands, target, spec, route)
+        D::contract_payloads(engines, operands, target, spec)
     }
 }
 
@@ -1069,6 +1069,8 @@ where
     D: TensorScalar,
     S: ContractExec<R, D>,
 {
+    #[cfg(test)]
+    super::probe::hit(super::probe::Event::CheckedContractStaged);
     let adjoints = [
         lhs.lazy_adjoint::<CheckedGenericAdmissionMode>()?,
         rhs.lazy_adjoint::<CheckedGenericAdmissionMode>()?,

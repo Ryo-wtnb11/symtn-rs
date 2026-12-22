@@ -1201,15 +1201,15 @@ where
 /// the caller's `SpaceMismatch` in every mode), then `dst` for the buffer,
 /// then [`trace_staged_in`] with `execute` writing into it — so the checked
 /// commit follows the write.
-fn trace_into_staged_in<M, R, D, X, E>(
+fn trace_into_staged_in<M, R, D, X, T, E>(
     src: &BoundDynamicFusionMapSpace<R>,
     read: impl FnOnce(&TensorTraceFusionStructure<M::Coeff>) -> Option<D>,
     axes: TensorTraceAxisSpec<'_>,
     dst_nout: usize,
     dst_space: &DynamicFusionMapSpace,
     dst: impl FnOnce() -> Result<X, E>,
-    execute: impl FnOnce(&TensorTraceFusionStructure<M::Coeff>, Option<D>, X) -> Result<(), E>,
-) -> Result<(), E>
+    execute: impl FnOnce(&TensorTraceFusionStructure<M::Coeff>, Option<D>, X) -> Result<T, E>,
+) -> Result<T, E>
 where
     M: TraceStaging<R>,
     E: From<M::Error> + From<OperationError>,
@@ -1230,10 +1230,10 @@ where
         return Err(mismatch());
     }
     let dst = dst()?;
-    trace_staged_in::<M, R, D, (), E>(stage, read, |structure, value, _| {
+    trace_staged_in::<M, R, D, T, E>(stage, read, |structure, value, _| {
         execute(structure, value, dst)
-    })?;
-    Ok(())
+    })
+    .map(|(_, value)| value)
 }
 
 /// A trace destination (`S`: derived and published for multiplicity-free,
@@ -1411,20 +1411,20 @@ where
 /// `execute` writes `alpha · trace + beta · dst` into it.
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
-pub fn tensortrace_into_multiplicity_free_with<R, D, X, E>(
+pub fn tensortrace_into_multiplicity_free_with<R, D, X, T, E>(
     src: &BoundDynamicFusionMapSpace<R>,
     read: impl FnOnce(&TensorTraceFusionStructure<f64>) -> Option<D>,
     axes: TensorTraceAxisSpec<'_>,
     dst_nout: usize,
     dst_space: &DynamicFusionMapSpace,
     dst: impl FnOnce() -> Result<X, E>,
-    execute: impl FnOnce(&TensorTraceFusionStructure<f64>, Option<D>, X) -> Result<(), E>,
-) -> Result<(), E>
+    execute: impl FnOnce(&TensorTraceFusionStructure<f64>, Option<D>, X) -> Result<T, E>,
+) -> Result<T, E>
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
     E: From<OperationError>,
 {
-    trace_into_staged_in::<MultiplicityFreeAdmissionMode, R, D, X, E>(
+    trace_into_staged_in::<MultiplicityFreeAdmissionMode, R, D, X, T, E>(
         src, read, axes, dst_nout, dst_space, dst, execute,
     )
 }
@@ -1433,20 +1433,20 @@ where
 /// commit and publication after the write.
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
-pub fn tensortrace_into_checked_generic_with<R, D, X, E>(
+pub fn tensortrace_into_checked_generic_with<R, D, X, T, E>(
     src: &BoundDynamicFusionMapSpace<R>,
     read: impl FnOnce(&TensorTraceFusionStructure<f64>) -> Option<D>,
     axes: TensorTraceAxisSpec<'_>,
     dst_nout: usize,
     dst_space: &DynamicFusionMapSpace,
     dst: impl FnOnce() -> Result<X, E>,
-    execute: impl FnOnce(&TensorTraceFusionStructure<f64>, Option<D>, X) -> Result<(), E>,
-) -> Result<(), E>
+    execute: impl FnOnce(&TensorTraceFusionStructure<f64>, Option<D>, X) -> Result<T, E>,
+) -> Result<T, E>
 where
     R: CheckedGenericPivotal<Scalar = f64>,
     E: From<CheckedGenericPlanError<R::Error>> + From<OperationError>,
 {
-    trace_into_staged_in::<CheckedGenericAdmissionMode, R, D, X, E>(
+    trace_into_staged_in::<CheckedGenericAdmissionMode, R, D, X, T, E>(
         src, read, axes, dst_nout, dst_space, dst, execute,
     )
 }

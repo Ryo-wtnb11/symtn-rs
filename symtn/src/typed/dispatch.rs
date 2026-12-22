@@ -402,15 +402,12 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     #[cfg(feature = "autodiff")]
-    #[allow(clippy::type_complexity)]
     fn contracted_space(
         engines: &mut Engines<'_>,
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, PlannedRoute<R::Scalar>), Error>
-    where
-        R: MultiplicityFreeFusionSymbols;
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
 
     #[cfg(feature = "autodiff")]
     fn contract_payloads(
@@ -418,10 +415,7 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
         operands: [PayloadOperand<'_, R, Self>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
         spec: Option<&ContractSpec<'_>>,
-        route: Option<&PlannedRoute<R::Scalar>>,
-    ) -> Result<Vec<Self>, Error>
-    where
-        R: MultiplicityFreeFusionSymbols;
+    ) -> Result<Vec<Self>, Error>;
 }
 
 /// One stored payload a recorded contraction reads: its space, whether it
@@ -587,8 +581,10 @@ where
         rhs: &TensorMap<R, D, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
 
-    /// The planned route of a recorded contraction, which its executor
-    /// replays.
+    /// What a recorded contraction keeps for its executor: the checked
+    /// Generic route, which no cache keeps, so the executor replays it
+    /// without staging or planning; nothing in multiplicity-free mode, whose
+    /// executor probes the resident route cache.
     #[cfg(feature = "autodiff")]
     type ContractRoute: Clone + Send + Sync + 'static;
 
@@ -609,9 +605,10 @@ where
 
     /// The Host payload [`Self::contract`] (with `spec`) or [`Self::compose`]
     /// (without) writes for two stored payloads on `target`, the space
-    /// [`Self::contracted_space`] published for the request: `route`, the
-    /// one that call planned, is replayed on the borrowed payloads; without
-    /// it, the contraction runs as `contract_into` does into `target`.
+    /// [`Self::contracted_space`] published for the request: a checked
+    /// Generic `route`, the one that call planned, is replayed on the
+    /// borrowed payloads; otherwise the contraction runs as `contract_into`
+    /// does into `target`.
     #[cfg(feature = "autodiff")]
     fn contract_payloads(
         _: ExecToken,
@@ -678,8 +675,7 @@ where
     /// The Host payload the trace writes for `payload`, stored on `source`,
     /// onto `target`, the space [`Self::traced_space`] published: the
     /// compiled trace resident for the three replays without staging;
-    /// otherwise [`Self::trace`]'s staging and compile, whose space must be
-    /// `target`.
+    /// otherwise as [`Self::trace_into`] stages it against `target`.
     #[cfg(feature = "autodiff")]
     #[allow(clippy::too_many_arguments)]
     fn trace_payload(

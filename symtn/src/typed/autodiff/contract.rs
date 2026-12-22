@@ -1,6 +1,6 @@
-//! Tracked `contract` and `compose`: one extension op whose executor replays
-//! the route the recording planned (a rule's contraction, which has none,
-//! runs as the untracked `contract_into`), and TensorKit's pullback, which
+//! Tracked `contract` and `compose`: one extension op whose executor runs
+//! the untracked contraction into the recorded space (replaying the route a
+//! checked Generic recording kept), and TensorKit's pullback, which
 //! contracts the output cotangent against the twisted adjoint of the other
 //! operand. A `compose` transposes to one `compose` whatever its operands'
 //! adjoint flags.
@@ -72,7 +72,8 @@ where
 
 /// Records `kind` of `lhs` and `rhs` as [`ContractOp`]: the result space and
 /// the route are the ones the untracked contraction publishes and plans,
-/// through the same caches, and the executor replays that route.
+/// through the same caches, and the executor contracts into that space (see
+/// [`ContractMap`] for which route it keeps).
 fn record_contraction<R, D>(
     engines: &mut Engines<'_>,
     lhs: &TensorMap<R, D, Tracked>,
@@ -295,12 +296,18 @@ trait PayloadContract: std::fmt::Debug + Send + Sync {
 }
 
 /// `kind` of `operands` (each as [`ContractOperand`] prepares it),
-/// publishing on `target`, by `route` when the recording planned it.
+/// publishing on `target`, by `route` when the recording kept one.
 ///
-/// Why the recorded route is kept rather than probed again: the executor of
-/// a recorded contraction replays exactly what the recording resolved, so
-/// it neither probes the route cache nor stages on an eviction. A map a
-/// rule builds has no recorded route and runs as `contract_into` does.
+/// Only a checked Generic recording keeps its route: no cache holds a
+/// checked route, so without it every execution would stage and plan
+/// again. A multiplicity-free executor probes the resident route cache
+/// instead, and a map a rule builds keeps nothing and runs as
+/// `contract_into` does. A kept route lives as long as its op: on the
+/// session's tape, and in each compiled program of tenferro's extension
+/// cache, which keeps at most its `max_entries` programs. The memory is
+/// therefore bounded by the recorded checked contractions of the tape and
+/// of those programs, each retaining its route's `charged_bytes`
+/// (transformers shared with the structure caches counted once more).
 struct ContractMap<R, D>
 where
     R: TypedSectorAdmission,
