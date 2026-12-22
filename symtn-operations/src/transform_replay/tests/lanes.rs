@@ -198,7 +198,7 @@ pub(super) fn cases() -> Vec<Case> {
         )
     };
     let fz2u1 = ProductFusionRule::<FermionParityFusionRule, U1FusionRule>::try_new(
-        FermionParityFusionRule::new(),
+        FermionParityFusionRule,
         U1FusionRule,
     )
     .unwrap();

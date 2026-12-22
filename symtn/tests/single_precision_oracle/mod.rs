@@ -259,7 +259,7 @@ pub fn fermion_su2_provider() -> Arc<FermionSu2Rule> {
     Arc::new(
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
             symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
+                FermionParityFusionRule,
                 U1FusionRule,
             )
             .unwrap(),

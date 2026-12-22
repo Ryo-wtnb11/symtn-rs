@@ -49,7 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!((complex.norm(engine, 2.0)? - a.norm(engine, 2.0)?).abs() < 1e-12);
 
     // No symmetry: the physical array of a ℂ^2 <- ℂ^3 map is its one block.
-    let c = |n| GradedSpace::try_new(Arc::new(TrivialFusionRule::new()), [(TrivialIrrep, n)]);
+    let c = |n| GradedSpace::try_new(Arc::new(TrivialFusionRule), [(TrivialIrrep, n)]);
     let m = TensorMap::<_, f64>::from_subblock_fn(engine, &rt, [&c(2)?], [&c(3)?], |_, ij| {
         (10 * ij[0] + ij[1]) as f64
     })?;

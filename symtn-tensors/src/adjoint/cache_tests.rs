@@ -65,7 +65,7 @@ use crate::tests::TestTensor;
 
 fn triple_rule() -> TripleRule {
     TripleRule::try_new(
-        Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+        Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap()
@@ -275,7 +275,7 @@ fn final_homspace_is_the_adjoint_layout_authority_for_rank_one_rules() {
         true,
     );
     assert_rank_one_final_layout(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         SectorId::from(FermionParityIrrep::ODD),
         2,
         3,

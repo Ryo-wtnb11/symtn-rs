@@ -1147,7 +1147,7 @@ fn compact_rank_one_swaps_match_the_dense_route_for_dual_and_fermionic_legs() {
         }
 
         let leg = GradedSpace::try_new(
-            Arc::new(symtn::sector::FermionParityFusionRule::new()),
+            Arc::new(symtn::sector::FermionParityFusionRule),
             [
                 (symtn::sector::FermionParityIrrep::EVEN, 2),
                 (symtn::sector::FermionParityIrrep::ODD, 3),
@@ -1490,7 +1490,7 @@ fn compact_full_trace_matches_the_forced_dense_route() {
         // supertrace coefficient and its orientation live.
         let mut typed_leg: GradedSpace<symtn::sector::FermionParityFusionRule> =
             GradedSpace::try_new(
-                Arc::new(symtn::sector::FermionParityFusionRule::new()),
+                Arc::new(symtn::sector::FermionParityFusionRule),
                 [
                     (symtn::sector::FermionParityIrrep::EVEN, 2),
                     (symtn::sector::FermionParityIrrep::ODD, 3),
@@ -1518,7 +1518,7 @@ fn compact_full_trace_matches_the_forced_dense_route() {
             Arc::new(
                 U1Fz2Rule::try_new(
                     symtn::sector::U1FusionRule,
-                    symtn::sector::FermionParityFusionRule::new(),
+                    symtn::sector::FermionParityFusionRule,
                 )
                 .unwrap(),
             ),
@@ -1543,7 +1543,7 @@ fn compact_full_trace_matches_the_forced_dense_route() {
     // compact, and the forced-dense oracle covers it on the rule where the
     // twist could interact with the phase.
     let typed_leg: GradedSpace<symtn::sector::FermionParityFusionRule> = GradedSpace::try_new(
-        Arc::new(symtn::sector::FermionParityFusionRule::new()),
+        Arc::new(symtn::sector::FermionParityFusionRule),
         [
             (symtn::sector::FermionParityIrrep::EVEN, 2),
             (symtn::sector::FermionParityIrrep::ODD, 3),
@@ -1603,7 +1603,7 @@ fn compact_full_trace_is_the_supertrace_and_the_transpose_flips_it() {
         ("fz2 odd", symtn::sector::FermionParityIrrep::ODD, -1.0),
     ] {
         let leg: GradedSpace<symtn::sector::FermionParityFusionRule> = GradedSpace::try_new(
-            Arc::new(symtn::sector::FermionParityFusionRule::new()),
+            Arc::new(symtn::sector::FermionParityFusionRule),
             [(parity, 3)],
         )
         .unwrap();

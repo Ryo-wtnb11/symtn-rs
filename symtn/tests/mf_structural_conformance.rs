@@ -154,11 +154,8 @@ fn fermionic_product_contract_otimes_and_reductions_keep_provider_and_signs() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
     let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let odd = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap());
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(odd, 1)]).unwrap();
@@ -200,7 +197,7 @@ fn nested_fermionic_su2_product_and_complex_adjoint_are_publicly_conformant() {
     let provider = Arc::new(
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
             symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
+                FermionParityFusionRule,
                 U1FusionRule,
             )
             .unwrap(),
@@ -324,7 +321,7 @@ fn zn3_extended_structural_paths_execute_on_the_original_arc() {
 fn cu1_charged_structural_paths_keep_the_original_arc() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
-    let provider = Arc::new(CU1FusionRule::new());
+    let provider = Arc::new(CU1FusionRule);
     let charged = CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap();
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(charged, 1)]).unwrap();
     let source: TensorMap<_, Complex64> =
@@ -428,18 +425,15 @@ fn su2_and_exact_products_keep_their_provider_through_flip_and_units() {
     check!(engine, su2_rule(), su2_irrep(1));
     check!(
         engine,
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
         ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap())
     );
     check!(
         engine,
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
             symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
+                FermionParityFusionRule,
                 U1FusionRule
             )
             .unwrap(),
@@ -486,7 +480,7 @@ fn dual_nonabelian_flip_pins_the_pivotal_phase() {
         engine,
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
             symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
+                FermionParityFusionRule,
                 U1FusionRule
             )
             .unwrap(),
@@ -550,21 +544,14 @@ fn covered_builtin_multiplicity_free_providers_have_cat_and_absorb_execution() {
     );
     check!(
         engine,
-        CU1FusionRule::new(),
+        CU1FusionRule,
         CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap()
     );
+    check!(engine, FermionParityFusionRule, FermionParityIrrep::ODD);
     check!(
         engine,
-        FermionParityFusionRule::new(),
-        FermionParityIrrep::ODD
-    );
-    check!(
-        engine,
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
         ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap())
     );
     check!(engine, su2_rule(), su2_irrep(1));
@@ -572,7 +559,7 @@ fn covered_builtin_multiplicity_free_providers_have_cat_and_absorb_execution() {
         engine,
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
             symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
+                FermionParityFusionRule,
                 U1FusionRule
             )
             .unwrap(),
@@ -648,12 +635,12 @@ fn zn3_and_cu1_arithmetic_contraction_and_reductions_have_scalar_oracles() {
     );
     check!(
         engine,
-        CU1FusionRule::new(),
+        CU1FusionRule,
         CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(),
         2.0
     );
 
-    let provider = Arc::new(FermionParityFusionRule::new());
+    let provider = Arc::new(FermionParityFusionRule);
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
     let a: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 2.0).unwrap();

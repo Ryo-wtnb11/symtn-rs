@@ -207,7 +207,7 @@ fn checked_tree_distinguishes_absent_channels_from_algebra_failure() {
     #[cfg(target_pointer_width = "64")]
     {
         type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-        let rule = Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+        let rule = Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
         let left = TensorKitProductCodec::encode(z2_even(), u1(i32::MAX));
         let right = TensorKitProductCodec::encode(z2_odd(), u1(1));
         let coupled = TensorKitProductCodec::encode(z2_odd(), u1(0));
@@ -254,7 +254,7 @@ fn checked_tree_matches_closed_builtin_and_nested_product_rules() {
         ),
     );
     assert_checked_tree_matches_infallible(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         FusionTreeKey::new(
             [z2_odd(); 2],
             z2_even(),
@@ -299,7 +299,7 @@ fn checked_tree_matches_closed_builtin_and_nested_product_rules() {
         type InnerRule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
         type Rule = ProductFusionRule<InnerRule, Su2Rule>;
         let rule = Rule::try_new(
-            InnerRule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+            InnerRule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_provider_rule.clone(),
         )
         .unwrap();
@@ -521,9 +521,9 @@ fn rule_validation_preserves_builtin_multiplicity_free_keys() {
         .unwrap(),
     );
     assert_preserved(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         FusionTreeKey::try_new_for_rule(
-            &FermionParityFusionRule::new(),
+            &FermionParityFusionRule,
             [z2_odd(); 3],
             z2_odd(),
             [false, true, false],

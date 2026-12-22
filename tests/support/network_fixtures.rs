@@ -175,7 +175,7 @@ pub fn peps_fz2u1(
     chi: usize,
     unit: bool,
 ) -> Vec<TensorMap<Fz2U1, f64>> {
-    let rule = Arc::new(Fz2U1::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap());
+    let rule = Arc::new(Fz2U1::try_new(FermionParityFusionRule, U1FusionRule).unwrap());
     let s = |x: i32| {
         ProductSector::new(
             if x.rem_euclid(2) == 1 {

@@ -168,11 +168,9 @@ fn su2_leg() -> GradedSpace<Su2Rule> {
 }
 
 fn fz2_u1_leg() -> GradedSpace<ProductFusionRule<FermionParityFusionRule, U1FusionRule>> {
-    let rule = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        FermionParityFusionRule::new(),
-        U1FusionRule,
-    )
-    .unwrap();
+    let rule =
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap();
     GradedSpace::try_new(
         Arc::new(rule),
         [

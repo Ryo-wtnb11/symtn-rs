@@ -66,14 +66,15 @@ unit the codec cannot encode or round-trip; an invalid mode, error, or marker
 combination does not compile.
 
 The provider traits are sealed: they are the bounds generic code names, not
-an extension point. Z_N, fermion parity, CU(1) and the AnyonWiki tables are `CategoryRule`s
-(`ZNFusionRule`, `FermionParityFusionRule` and `CU1FusionRule` name the
-multiplicity-free `EnumeratedCodec` instantiations; a table is
-`CategoryRule<TableCategory, EnumeratedCodec<_>>`). U(1) and
-`LieGroupFusionRule` implement the traits through the same
-category adapter, with private codecs that keep their labels, ids, identities
-and checked errors; so does `TrivialFusionRule`, fusion-symbols' `ZN::new(1)`
-(Rep(Z_1), TensorKit's `Trivial`) labelled by symtn's `TrivialIrrep`.
+an extension point. Z_N and the AnyonWiki tables are `CategoryRule`s
+(`ZNFusionRule` names the multiplicity-free `EnumeratedCodec` instantiation;
+a table is `CategoryRule<TableCategory, EnumeratedCodec<_>>`). Fermion parity
+and CU(1) carry no data, so `FermionParityFusionRule` and `CU1FusionRule` are
+unit structs that implement the traits through the same category adapter and
+the same codec. U(1) and `LieGroupFusionRule` do so with private codecs that
+keep their labels, ids, identities and checked errors; so does the unit
+struct `TrivialFusionRule`, fusion-symbols' `ZN::new(1)` (Rep(Z_1),
+TensorKit's `Trivial`) labelled by symtn's `TrivialIrrep`.
 `ProductFusionRule` uses the same adapter over
 fusion-symbols' `Product`. Native implementations remain under `testing` for
 fixtures that implement
@@ -92,10 +93,11 @@ fixtures that implement
 Each operation adds its coefficient and payload bounds. Outer multiplicity
 (`N_ab^c > 1`) requires the checked Generic path.
 
-Z_N, fermion parity and CU(1) are
-[`CategoryRule` aliases](../symtn-sectors/src/enumerated.rs): their labels are
-fusion-symbols' `ZNIrrep`, `FermionParityIrrep` and `CU1Irrep`, an id is the
-object's enumeration index, and the identity is the category value. Labels
+Z_N, fermion parity and CU(1) use the
+[enumerated codec](../symtn-sectors/src/enumerated.rs): their labels are
+fusion-symbols' `ZNIrrep`, `FermionParityIrrep` and `CU1Irrep`, and an id is
+the object's enumeration index. A Z_N identity is the category value; the
+data-less rules have one identity each. Labels
 come from fusion-symbols' constructors: `ZNIrrep::new(charge, modulus)` (the
 modulus is `rule.category().modulus()`), `FermionParityIrrep::{EVEN, ODD}` and
 `CU1Irrep::new(HalfInt, s)` (`s = 0` for `0+`, `1` for `0-`, `2` for a charge
@@ -106,7 +108,7 @@ channel past fusion-symbols' `u32` twice charge is `FusionNotRepresentable`;
 its own type over the shared adapter, with fusion-symbols' `U1Irrep` as the
 label (`U1Irrep::new(charge)`, `SectorId::from(label)`); a U(1) sum outside
 `i32` is `FusionNotRepresentable` for fusion and, stricter than TensorKit's
-`0`, for `N`. `TrivialFusionRule::new()` is the rule of tensors without
+`0`, for `N`. `TrivialFusionRule` is the rule of tensors without
 symmetry: one sector, `TrivialIrrep`, id `0`, every symbol `1`, so a tensor
 is one dense block and its spaces are TensorKit's `ℂ^n`
 (`GradedSpace::try_new(rule, [(TrivialIrrep, n)])`). The other built-in rules

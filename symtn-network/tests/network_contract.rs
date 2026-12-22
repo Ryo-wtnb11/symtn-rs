@@ -204,7 +204,7 @@ paths!(
 paths!(
     fermionic_paths_agree,
     GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap()

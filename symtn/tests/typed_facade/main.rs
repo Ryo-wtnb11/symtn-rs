@@ -946,7 +946,7 @@ mod typed_is_self_sufficient {
 /// A fermionic leg carrying both parities, degeneracy one each.
 fn fermionic_leg() -> GradedSpace<symtn::sector::FermionParityFusionRule> {
     GradedSpace::try_new(
-        Arc::new(symtn::sector::FermionParityFusionRule::new()),
+        Arc::new(symtn::sector::FermionParityFusionRule),
         [
             (symtn::sector::FermionParityIrrep::EVEN, 1),
             (symtn::sector::FermionParityIrrep::ODD, 1),
@@ -1220,7 +1220,7 @@ fn fz2_u1_su2_typed_legs() -> (GradedSpace<Fz2U1Su2Rule>, GradedSpace<Fz2U1Su2Ru
     let rule = Arc::new(
         Fz2U1Su2Rule::try_new(
             Fz2U1Rule::try_new(
-                symtn::sector::FermionParityFusionRule::new(),
+                symtn::sector::FermionParityFusionRule,
                 symtn::sector::U1FusionRule,
             )
             .unwrap(),
@@ -1267,7 +1267,7 @@ fn fz2_u1_su2_typed_legs() -> (GradedSpace<Fz2U1Su2Rule>, GradedSpace<Fz2U1Su2Ru
 
 fn fz2_typed_leg() -> GradedSpace<symtn::sector::FermionParityFusionRule> {
     GradedSpace::try_new(
-        Arc::new(symtn::sector::FermionParityFusionRule::new()),
+        Arc::new(symtn::sector::FermionParityFusionRule),
         [
             (symtn::sector::FermionParityIrrep::EVEN, 2),
             (symtn::sector::FermionParityIrrep::ODD, 3),

@@ -146,7 +146,7 @@ fn warm_lazy_adjoint_fz2_u1_allocates_like_owned_contract() {
     assert_warm_lazy_adjoint!(
         engine,
         ProductFusionRule::<FermionParityFusionRule, U1FusionRule>::try_new(
-            FermionParityFusionRule::new(),
+            FermionParityFusionRule,
             U1FusionRule
         )
         .unwrap(),

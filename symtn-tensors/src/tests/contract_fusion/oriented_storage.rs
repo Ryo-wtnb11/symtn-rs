@@ -329,8 +329,8 @@ fn oriented_storage_contract_and_compose_use_parent_rectangular_views() {
 
 #[test]
 fn oriented_fermionic_storage_keeps_contract_and_compose_signs_distinct() {
-    let rule = FermionParityFusionRule::new();
-    let provider = Arc::new(rule.clone());
+    let rule = FermionParityFusionRule;
+    let provider = Arc::new(rule);
     let odd = SectorId::new(1);
     let space = |codomain_dual, domain_dual| {
         DynamicFusionMapSpace::from_final_homspace(

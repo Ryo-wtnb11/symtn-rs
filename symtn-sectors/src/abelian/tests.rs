@@ -36,10 +36,7 @@ fn abelian_providers_have_canonical_unit_channels_and_associators() {
     // What: certified abelian providers keep the vacuum as a unique,
     // self-dual identity with an exact unit F-symbol.
     assert_canonical_unit(&ZNFusionRule::new(2).unwrap(), SectorId::new(1));
-    assert_canonical_unit(
-        &FermionParityFusionRule::new(),
-        FermionParityIrrep::ODD.into(),
-    );
+    assert_canonical_unit(&FermionParityFusionRule, FermionParityIrrep::ODD.into());
     assert_canonical_unit(&U1FusionRule, U1Irrep::new(-17).unwrap().into());
     let u1_boundary: SectorId = U1Irrep::new(i32::MAX).unwrap().into();
     let u1_vacuum = U1FusionRule.vacuum();

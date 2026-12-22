@@ -702,7 +702,7 @@ fn cuda_rows_match_host() {
 
 fn fz2_leg() -> GradedSpace<FermionParityFusionRule> {
     GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
     )
     .unwrap()

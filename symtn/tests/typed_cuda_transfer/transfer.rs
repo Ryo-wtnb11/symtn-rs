@@ -53,7 +53,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
         .unwrap(),
     );
 
-    let fz2_rule = Arc::new(FermionParityFusionRule::new());
+    let fz2_rule = Arc::new(FermionParityFusionRule);
     let fz2 = GradedSpace::try_new(
         Arc::clone(&fz2_rule),
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 2)],
@@ -82,11 +82,8 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     );
 
     let product_rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            U1FusionRule,
-            FermionParityFusionRule::new(),
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule)
+            .unwrap(),
     );
     let product = GradedSpace::try_new(
         Arc::clone(&product_rule),
@@ -171,7 +168,7 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
     );
 
     let fz2 = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 2)],
     )
     .unwrap();
@@ -205,7 +202,7 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
         Arc::new(
             symtn_sectors::ProductFusionRule::<_, _>::try_new(
                 U1FusionRule,
-                FermionParityFusionRule::new(),
+                FermionParityFusionRule,
             )
             .unwrap(),
         ),

@@ -252,8 +252,7 @@ fn unique_artin_braid_first_uses_r_symbol_for_first_crossing() {
     let tree = FusionTreeKey::try_from_sector_ids([1, 1], 0, [false, true], [], [1]).unwrap();
 
     let terms =
-        multiplicity_free_braid_tree(&FermionParityFusionRule::new(), &tree, &[1, 0], &[0, 1])
-            .unwrap();
+        multiplicity_free_braid_tree(&FermionParityFusionRule, &tree, &[1, 0], &[0, 1]).unwrap();
     assert_eq!(terms.len(), 1);
     let (braided, coefficient) = terms.into_iter().next().unwrap();
 
@@ -270,13 +269,9 @@ fn unique_artin_braid_first_uses_first_innerline_for_rank_three() {
     let tree = FusionTreeKey::try_from_sector_ids([1, 1, 1], 1, [false, false, false], [0], [1, 1])
         .unwrap();
 
-    let terms = multiplicity_free_braid_tree(
-        &FermionParityFusionRule::new(),
-        &tree,
-        &[1, 0, 2],
-        &[0, 1, 2],
-    )
-    .unwrap();
+    let terms =
+        multiplicity_free_braid_tree(&FermionParityFusionRule, &tree, &[1, 0, 2], &[0, 1, 2])
+            .unwrap();
     assert_eq!(terms.len(), 1);
     let (braided, coefficient) = terms.into_iter().next().unwrap();
 
@@ -319,13 +314,9 @@ fn unique_artin_braid_at_uses_f_and_r_symbols_for_later_crossing() {
     let tree = FusionTreeKey::try_from_sector_ids([1, 1, 1], 1, [false, true, false], [0], [1, 1])
         .unwrap();
 
-    let terms = multiplicity_free_braid_tree(
-        &FermionParityFusionRule::new(),
-        &tree,
-        &[0, 2, 1],
-        &[0, 1, 2],
-    )
-    .unwrap();
+    let terms =
+        multiplicity_free_braid_tree(&FermionParityFusionRule, &tree, &[0, 2, 1], &[0, 1, 2])
+            .unwrap();
     assert_eq!(terms.len(), 1);
     let (braided, coefficient) = terms.into_iter().next().unwrap();
 
@@ -448,13 +439,9 @@ fn unique_braid_tree_replays_tensorkit_swap_order_and_level_updates() {
     let tree = FusionTreeKey::try_from_sector_ids([1, 1, 1], 1, [false, false, false], [0], [1, 1])
         .unwrap();
 
-    let terms = multiplicity_free_braid_tree(
-        &FermionParityFusionRule::new(),
-        &tree,
-        &[2, 0, 1],
-        &[0, 1, 2],
-    )
-    .unwrap();
+    let terms =
+        multiplicity_free_braid_tree(&FermionParityFusionRule, &tree, &[2, 0, 1], &[0, 1, 2])
+            .unwrap();
     assert_eq!(terms.len(), 1);
     let (braided, coefficient) = terms.into_iter().next().unwrap();
 
@@ -537,13 +524,9 @@ fn symmetric_unique_direct_braid_matches_artin_replay_exactly() {
     let levels = [0, 1, 2, 3];
     let mut permutation = [0usize, 1, 2, 3];
     loop {
-        let direct_terms = multiplicity_free_braid_tree(
-            &FermionParityFusionRule::new(),
-            &tree,
-            &permutation,
-            &levels,
-        )
-        .unwrap();
+        let direct_terms =
+            multiplicity_free_braid_tree(&FermionParityFusionRule, &tree, &permutation, &levels)
+                .unwrap();
         assert_eq!(direct_terms.len(), 1);
         let direct = direct_terms.into_iter().next().unwrap();
 
@@ -553,7 +536,7 @@ fn symmetric_unique_direct_braid_matches_artin_replay_exactly() {
         for swap in tensorkit_permutation2swaps(&permutation) {
             let inverse = replay_levels[swap] > replay_levels[swap + 1];
             let coefficient = apply_unique_artin_braid_at_with_inverse(
-                &FermionParityFusionRule::new(),
+                &FermionParityFusionRule,
                 &mut replay_tree,
                 swap,
                 inverse,
@@ -806,7 +789,7 @@ fn table_rule_never_takes_the_direct_unique_braid() {
     );
     // Positive control: fZ2 (symmetric, trivial gauge) takes it.
     assert!(unique_direct_braid(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         &UnhashedFusionTree::from(tree),
         |position| swap[position],
         &mut out,

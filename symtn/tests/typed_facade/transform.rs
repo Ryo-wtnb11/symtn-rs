@@ -155,7 +155,7 @@ fn typed_cat_preserves_a_dual_changed_leg_and_its_slabs() {
     // What: the typed direct sum preserves the changed leg's duality, sector
     // union, degeneracies, and lhs-then-rhs slab order directly.
     let runtime = runtime();
-    let provider = Arc::new(symtn::sector::FermionParityFusionRule::new());
+    let provider = Arc::new(symtn::sector::FermionParityFusionRule);
     let lw = GradedSpace::try_new(
         Arc::clone(&provider),
         [

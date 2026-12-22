@@ -85,7 +85,7 @@ fn braided_fusion_tree_key_carries_a_fresh_hash() {
         },
     ];
     let (braided, _) =
-        execute_unique_tree_braid_steps(&FermionParityFusionRule::new(), &tree, steps).unwrap();
+        execute_unique_tree_braid_steps(&FermionParityFusionRule, &tree, steps).unwrap();
     assert_ne!(braided, tree);
     let recomputed = fusion_tree_key_hash(
         braided.uncoupled(),

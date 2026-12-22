@@ -277,7 +277,7 @@ fn compact_diagonal_null_is_empty_by_shape_without_dense_work() {
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
 
     let provider = Arc::new(
-        ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule::new()).unwrap(),
+        ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
     );
     let even = ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN);
     let odd = ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD);
@@ -886,8 +886,7 @@ fn compact_diagonal_svd_other_host_scalars_and_sectors() {
         let odd = ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD);
         check!(
             engine,
-            ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule::new())
-                .unwrap(),
+            ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
             [(even, 2), (odd, 1)],
             [
                 SectorSpectrum {

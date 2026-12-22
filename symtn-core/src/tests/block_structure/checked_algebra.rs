@@ -103,7 +103,7 @@ fn checked_products_preserve_child_u1_errors_and_distinguish_codec_errors() {
     type Fz2Su2Rule = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
     type TripleRule = ProductFusionRule<Fz2Su2Rule, U1FusionRule>;
 
-    let pair = Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+    let pair = Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
     let pair_min = pair
         .try_encode_component_ids(z2_odd(), excluded_u1_id())
         .unwrap();
@@ -127,7 +127,7 @@ fn checked_products_preserve_child_u1_errors_and_distinguish_codec_errors() {
 
     // Keep the large U1 ID at the outer pairing so the fixture is representable.
     let triple = TripleRule::try_new(
-        Fz2Su2Rule::try_new(FermionParityFusionRule::new(), su2_rule()).unwrap(),
+        Fz2Su2Rule::try_new(FermionParityFusionRule, su2_rule()).unwrap(),
         U1FusionRule,
     )
     .unwrap();
@@ -145,7 +145,7 @@ fn checked_products_preserve_child_u1_errors_and_distinguish_codec_errors() {
     );
     let custom = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::try_new(
         U1FusionRule,
-        FermionParityFusionRule::new(),
+        FermionParityFusionRule,
     )
     .unwrap();
     assert_eq!(
@@ -165,7 +165,7 @@ fn checked_fusion_algebra_is_object_safe_and_matches_closed_builtins() {
     assert_eq!(checked.try_dual_sector(u1(7)), Ok(u1(-7)));
     for rule in [
         &ZNFusionRule::new(2).unwrap() as &dyn CheckedFusionAlgebra,
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         &su2_provider_rule,
     ] {
         let left = rule.vacuum();

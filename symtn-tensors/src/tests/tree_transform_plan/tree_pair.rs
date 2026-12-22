@@ -234,7 +234,7 @@ fn unique_tree_pair_reuses_completed_transformers_with_complete_storage_keys() {
 
 #[test]
 fn fermionic_storage_conjugation_uses_distinct_reusable_structures() {
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let odd = SectorId::new(1);
     let tree = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(&rule, [odd], odd, [false], [], []).unwrap(),
@@ -1387,7 +1387,7 @@ fn product_resolution_compiles_distinct_degeneracy_shapes() {
 fn tree_transform_execution_context_replays_product_tree_pair_transforms() {
     let (rule, src_space, dst_space, _) = fz2_u1_su2_tree_pair_fixture();
     let equivalent_rule = FpU1Su2Rule::try_new(
-        FpU1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+        FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap();

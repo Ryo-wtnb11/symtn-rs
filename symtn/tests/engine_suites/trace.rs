@@ -133,7 +133,7 @@ on_each_engine! {
 macro_rules! supertrace {
     ($backend:ty, $device:ident, $engine:ident, $runtime:expr, $d:ty) => {{
         let space = GradedSpace::try_new(
-            Arc::new(FermionParityFusionRule::new()),
+            Arc::new(FermionParityFusionRule),
             [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
         )
         .unwrap();

@@ -333,18 +333,15 @@ fn rule_identity_seals_numeric_sector_meaning_without_coefficients() {
     };
     let z2 = ZNFusionRule::new(2).unwrap();
     let bosonic = SymmetricSlicePlan::try_new(&ir, z2.rule_identity(), shared_spec()).unwrap();
-    let fermionic = SymmetricSlicePlan::try_new(
-        &ir,
-        FermionParityFusionRule::new().rule_identity(),
-        shared_spec(),
-    )
-    .unwrap();
+    let fermionic =
+        SymmetricSlicePlan::try_new(&ir, FermionParityFusionRule.rule_identity(), shared_spec())
+            .unwrap();
 
     assert_ne!(bosonic, fermionic);
     assert_eq!(bosonic.rule_identity(), &z2.rule_identity());
     assert_eq!(
         fermionic.rule_identity(),
-        &FermionParityFusionRule::new().rule_identity()
+        &FermionParityFusionRule.rule_identity()
     );
     // Both plans enumerate the same coordinate piece. The identity seal is the
     // only categorical distinction: no sign or fusion-tree field is introduced.

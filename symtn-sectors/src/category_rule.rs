@@ -1046,17 +1046,19 @@ macro_rules! category_provider_via_adapter {
             }
             fn map_error(&self, inputs: &[SectorId],
                 error: crate::CategoryAdapterError<<Self::Category as FusionCategory>::Error>) -> Self::Error {
-                AdapterAccess::codec(self).map_error(inputs, error)
+                CategoryCodec::<$cat>::map_error(AdapterAccess::codec(self), inputs, error)
             }
             fn sector_order_key(&self, id: SectorId) -> crate::SectorOrderKey {
-                AdapterAccess::codec(self).sector_order_key(id)
+                CategoryCodec::<$cat>::sector_order_key(AdapterAccess::codec(self), id)
             }
         }
     )+};
 }
 category_provider_via_adapter!(
     crate::U1FusionRule => fusion_symbols::lie::U1,
-    crate::TrivialFusionRule => fusion_symbols::finite::ZN
+    crate::TrivialFusionRule => fusion_symbols::finite::ZN,
+    crate::FermionParityFusionRule => fusion_symbols::fermion::FermionParity,
+    crate::CU1FusionRule => fusion_symbols::lie::CU1
 );
 
 category_provider_via_adapter!(
@@ -2007,7 +2009,10 @@ macro_rules! multiplicity_free_adapter_impls {
                     self.nsymbol_or_panic(left, right, coupled)
                 }
                 fn sector_order_key(&self, sector: SectorId) -> SectorOrderKey {
-                    self.codec().sector_order_key(sector)
+                    CategoryCodec::<<$rule as AdapterAccess>::Category>::sector_order_key(
+                        self.codec(),
+                        sector,
+                    )
                 }
             }
 

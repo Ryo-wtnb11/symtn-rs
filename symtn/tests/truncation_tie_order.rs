@@ -182,12 +182,9 @@ fn nested_product_tie_follows_the_flattened_tensorkit_order() {
     // put (odd, 0, odd) first. The spin-1 sector weighs 3, so rank 3 keeps
     // exactly the sector that comes first.
     let rule = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            su2_rule(),
-        )
-        .unwrap(),
-        FermionParityFusionRule::new(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
+            .unwrap(),
+        FermionParityFusionRule,
     )
     .unwrap();
     let kept = kept!(

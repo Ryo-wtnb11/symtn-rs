@@ -359,7 +359,7 @@ fn otimes_fz2_complex_oracle_has_no_crossing_phase() {
     // Built-in TensorKit-equivalent FermionParity semantics: complex payload
     // multiplication is sign-free because otimes performs no leg crossing.
     let runtime = runtime();
-    let rule = Arc::new(symtn::sector::FermionParityFusionRule::new());
+    let rule = Arc::new(symtn::sector::FermionParityFusionRule);
     let leg = GradedSpace::try_new(
         Arc::clone(&rule),
         [
@@ -424,7 +424,7 @@ fn typed_deligne_product_uses_the_explicit_component_order() {
     let _serial = crate::counting_alloc::serial();
     let runtime = runtime();
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
-    let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule::new());
+    let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
     let charge = GradedSpace::try_new(
         Arc::clone(&u1_rule),
         [(symtn::sector::U1Irrep::new(1).unwrap(), 1)],
@@ -442,7 +442,7 @@ fn typed_deligne_product_uses_the_explicit_component_order() {
     let product = Arc::new(
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
             symtn::sector::U1FusionRule,
-            symtn::sector::FermionParityFusionRule::new(),
+            symtn::sector::FermionParityFusionRule,
         )
         .unwrap(),
     );
@@ -559,7 +559,7 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
     let _serial = crate::counting_alloc::serial();
     let runtime = runtime();
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
-    let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule::new());
+    let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
     let charge_cod = GradedSpace::try_new(
         Arc::clone(&u1_rule),
         [
@@ -619,7 +619,7 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
     let product = Arc::new(
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
             symtn::sector::U1FusionRule,
-            symtn::sector::FermionParityFusionRule::new(),
+            symtn::sector::FermionParityFusionRule,
         )
         .unwrap(),
     );
@@ -669,7 +669,7 @@ fn typed_deligne_product_accepts_a_nondefault_product_codec() {
     type Codec = crate::product_codec::ParityProductCodec;
     let runtime = runtime();
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
-    let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule::new());
+    let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
     let charge = GradedSpace::try_new(
         Arc::clone(&u1_rule),
         [(symtn::sector::U1Irrep::new(2).unwrap(), 1)],
@@ -687,7 +687,7 @@ fn typed_deligne_product_accepts_a_nondefault_product_codec() {
     let product = Arc::new(
         symtn::sector::ProductFusionRule::<_, _, Codec>::try_new(
             symtn::sector::U1FusionRule,
-            symtn::sector::FermionParityFusionRule::new(),
+            symtn::sector::FermionParityFusionRule,
         )
         .unwrap(),
     );
@@ -710,7 +710,7 @@ fn typed_deligne_product_maps_component_innerlines_into_the_product_tree() {
     let _serial = crate::counting_alloc::serial();
     let runtime = runtime();
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
-    let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule::new());
+    let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
     let charges = [1, 2, 3].map(|charge| {
         GradedSpace::try_new(
             Arc::clone(&u1_rule),
@@ -738,7 +738,7 @@ fn typed_deligne_product_maps_component_innerlines_into_the_product_tree() {
     let product = Arc::new(
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
             symtn::sector::U1FusionRule,
-            symtn::sector::FermionParityFusionRule::new(),
+            symtn::sector::FermionParityFusionRule,
         )
         .unwrap(),
     );

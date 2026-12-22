@@ -408,7 +408,7 @@ fn compact_twist_stays_compact_and_agrees_across_modes() {
     // including the checked Generic fZ2 twin, keep the spectrum and give
     // identical values.
     let real = |x: f64| x;
-    let mf = twist_rows!(engine, FermionParityFusionRule::new(), -1.0, f64, real);
+    let mf = twist_rows!(engine, FermionParityFusionRule, -1.0, f64, real);
     let checked = twist_rows!(
         engine,
         CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0),
@@ -419,13 +419,7 @@ fn compact_twist_stays_compact_and_agrees_across_modes() {
     assert_eq!(mf, checked);
 
     let complex = |x: f64| Complex64::new(x, 0.5 * x - 0.25);
-    let mf = twist_rows!(
-        engine,
-        FermionParityFusionRule::new(),
-        -1.0,
-        Complex64,
-        complex
-    );
+    let mf = twist_rows!(engine, FermionParityFusionRule, -1.0, Complex64, complex);
     let checked = twist_rows!(
         engine,
         CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0),
@@ -615,8 +609,8 @@ fn compact_twist_allocates_linear_in_the_spectrum_in_both_modes() {
     let rows = [
         (
             "multiplicity-free",
-            warmed_twist_bytes(&odd_diagonal(FermionParityFusionRule::new(), K)),
-            warmed_twist_bytes(&odd_diagonal(FermionParityFusionRule::new(), 2 * K)),
+            warmed_twist_bytes(&odd_diagonal(FermionParityFusionRule, K)),
+            warmed_twist_bytes(&odd_diagonal(FermionParityFusionRule, 2 * K)),
         ),
         (
             "checked",
@@ -994,7 +988,7 @@ fn fermionic_compact_compose_and_contract_agree_across_modes() {
             }
         };
         let mf = bond_rows(
-            &bond_fixture(&z2_leg(FermionParityFusionRule::new()), parity, conv),
+            &bond_fixture(&z2_leg(FermionParityFusionRule), parity, conv),
             &cases,
         );
         let checked = bond_fixture(
@@ -1177,7 +1171,7 @@ fn declined_compact_arms_report_the_dense_route_error() {
     for (mode, errors) in [
         (
             "multiplicity-free",
-            non_composable_errors(FermionParityFusionRule::new),
+            non_composable_errors(|| FermionParityFusionRule),
         ),
         (
             "checked",
@@ -1357,8 +1351,8 @@ fn compact_square_allocates_linear_in_the_spectrum_in_both_modes() {
     let rows = [
         (
             "multiplicity-free",
-            warmed_square_bytes(&odd_diagonal(FermionParityFusionRule::new(), K)),
-            warmed_square_bytes(&odd_diagonal(FermionParityFusionRule::new(), 2 * K)),
+            warmed_square_bytes(&odd_diagonal(FermionParityFusionRule, K)),
+            warmed_square_bytes(&odd_diagonal(FermionParityFusionRule, 2 * K)),
         ),
         (
             "checked",
@@ -1402,7 +1396,7 @@ fn fermionic_dual_open_leg_compact_compose_and_contract_agree_across_modes() {
             Complex64::new(x, 0.25 - x)
         })
     }
-    let mf = bond_rows(&fixture(z2_leg(FermionParityFusionRule::new())), &cases);
+    let mf = bond_rows(&fixture(z2_leg(FermionParityFusionRule)), &cases);
     let checked = fixture(z2_leg(CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0)));
     assert_rows_close(&mf, &bond_rows(&checked, &cases));
 }
@@ -1580,7 +1574,7 @@ fn compact_swap_and_braid_agree_across_modes() {
     let fermionic = || CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0);
     for checked in [
         rows!(false, ZNFusionRule::new(2).unwrap(), bosonic(), real),
-        rows!(true, FermionParityFusionRule::new(), fermionic(), real),
+        rows!(true, FermionParityFusionRule, fermionic(), real),
     ] {
         let swapped = checked.permute(engine, &[1], &[0]).unwrap();
         let root = swapped
@@ -1589,7 +1583,7 @@ fn compact_swap_and_braid_agree_across_modes() {
         assert!(root.dense_data().is_err());
     }
     rows!(false, ZNFusionRule::new(2).unwrap(), bosonic(), complex);
-    rows!(true, FermionParityFusionRule::new(), fermionic(), complex);
+    rows!(true, FermionParityFusionRule, fermionic(), complex);
 }
 
 #[test]
@@ -1918,8 +1912,8 @@ fn compact_swap_allocates_linear_in_the_spectrum_in_both_modes() {
     let rows = [
         (
             "multiplicity-free",
-            warmed_swap_bytes(&odd_diagonal(FermionParityFusionRule::new(), K)),
-            warmed_swap_bytes(&odd_diagonal(FermionParityFusionRule::new(), 2 * K)),
+            warmed_swap_bytes(&odd_diagonal(FermionParityFusionRule, K)),
+            warmed_swap_bytes(&odd_diagonal(FermionParityFusionRule, 2 * K)),
         ),
         (
             "checked",
@@ -2021,9 +2015,9 @@ fn compact_full_trace_agrees_across_modes() {
     let bosonic = || CheckedZ2::new(BraidingStyleKind::Bosonic, 1.0);
     let fermionic = || CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0);
     rows!(ZNFusionRule::new(2).unwrap(), bosonic(), 1.0, real);
-    rows!(FermionParityFusionRule::new(), fermionic(), -1.0, real);
+    rows!(FermionParityFusionRule, fermionic(), -1.0, real);
     rows!(ZNFusionRule::new(2).unwrap(), bosonic(), 1.0, complex);
-    rows!(FermionParityFusionRule::new(), fermionic(), -1.0, complex);
+    rows!(FermionParityFusionRule, fermionic(), -1.0, complex);
 }
 
 #[test]
@@ -2228,8 +2222,8 @@ fn compact_full_trace_allocates_no_spectrum_sized_buffer_in_both_modes() {
     let rows = [
         (
             "multiplicity-free",
-            warmed_trace_bytes(&odd_diagonal(FermionParityFusionRule::new(), K)),
-            warmed_trace_bytes(&odd_diagonal(FermionParityFusionRule::new(), 2 * K)),
+            warmed_trace_bytes(&odd_diagonal(FermionParityFusionRule, K)),
+            warmed_trace_bytes(&odd_diagonal(FermionParityFusionRule, 2 * K)),
         ),
         (
             "checked",
@@ -2388,18 +2382,8 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
         parity,
         complex
     );
-    cuda_rows!(
-        "fZ2 f64",
-        z2_leg(FermionParityFusionRule::new()),
-        parity,
-        real
-    );
-    cuda_rows!(
-        "fZ2 c64",
-        z2_leg(FermionParityFusionRule::new()),
-        parity,
-        complex
-    );
+    cuda_rows!("fZ2 f64", z2_leg(FermionParityFusionRule), parity, real);
+    cuda_rows!("fZ2 c64", z2_leg(FermionParityFusionRule), parity, complex);
     cuda_rows!("U(1) f64", u1(), charge, real);
     cuda_rows!("U(1) c64", u1(), charge, complex);
 }
@@ -2565,7 +2549,7 @@ fn compact_transform_into_allocates_no_dense_source_in_both_modes() {
     // structure into the caller's destination: no allocation as large as the
     // `k²` dense image the decline route would build, in either mode.
     let dense_payload = K * K * std::mem::size_of::<f64>();
-    let mf = odd_diagonal(FermionParityFusionRule::new(), K);
+    let mf = odd_diagonal(FermionParityFusionRule, K);
     let checked = odd_diagonal(CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0), K);
     for op in BOND_INTO_OPS {
         for (mode, allocs) in [
@@ -3155,11 +3139,11 @@ fn compact_contract_into_is_alpha_eager_plus_beta_destination_in_every_mode() {
         alpha,
     );
     contract_into_rows(
-        &bond_fixture(&z2_leg(FermionParityFusionRule::new()), parity, |x: f64| x),
+        &bond_fixture(&z2_leg(FermionParityFusionRule), parity, |x: f64| x),
         1.5,
     );
     contract_into_rows(
-        &bond_fixture(&z2_leg(FermionParityFusionRule::new()), parity, complex),
+        &bond_fixture(&z2_leg(FermionParityFusionRule), parity, complex),
         alpha,
     );
     let rule = || CheckedZ2::new(BraidingStyleKind::Bosonic, 1.0);

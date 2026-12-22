@@ -150,7 +150,7 @@ fn main() {
                 "U1xF",
                 symtn::sector::ProductFusionRule::<_, _>::try_new(
                     U1FusionRule,
-                    FermionParityFusionRule::new()
+                    FermionParityFusionRule
                 )
                 .unwrap(),
                 |c: i32, dual| ProductSector::new(

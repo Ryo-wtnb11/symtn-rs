@@ -792,15 +792,13 @@ fn inv_uses_sector_local_scale_for_su2_fz2_and_product_rules() {
         [symtn_core::SectorId::new(0), symtn_core::SectorId::new(1)],
     );
     assert_scale_separated_inverse(
-        FermionParityFusionRule::new(),
+        FermionParityFusionRule,
         [SectorId::new(0), SectorId::new(1)],
     );
 
-    let fz2_u1 = symtn_core::ProductFusionRule::<_, _>::try_new(
-        FermionParityFusionRule::new(),
-        U1FusionRule,
-    )
-    .unwrap();
+    let fz2_u1 =
+        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap();
     let product_sectors = [
         fz2_u1.encode_component_ids(SectorId::new(0), SectorId::from(U1Irrep::new(0).unwrap())),
         fz2_u1.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(1).unwrap())),

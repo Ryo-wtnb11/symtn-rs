@@ -137,11 +137,7 @@ fn builtin_codecs_decode_every_id_their_own_algebra_reaches() {
         [ZNIrrep::new(1, 2).unwrap()],
         2,
     );
-    assert_decode_total(
-        &FermionParityFusionRule::new(),
-        [FermionParityIrrep::ODD],
-        2,
-    );
+    assert_decode_total(&FermionParityFusionRule, [FermionParityIrrep::ODD], 2);
     assert_decode_total(&table_fibonacci(), [fib_object(2)], 2);
     assert_decode_total(&table_ising(), [ising_object(3)], 2);
     assert_decode_total(
@@ -150,7 +146,7 @@ fn builtin_codecs_decode_every_id_their_own_algebra_reaches() {
         2,
     );
     assert_decode_total(
-        &CU1FusionRule::new(),
+        &CU1FusionRule,
         [
             CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(),
             CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(),
@@ -160,7 +156,7 @@ fn builtin_codecs_decode_every_id_their_own_algebra_reaches() {
         2,
     );
     assert_decode_total(
-        &U1Fz2Rule::try_new(U1FusionRule, FermionParityFusionRule::new()).unwrap(),
+        &U1Fz2Rule::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
         [
             ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD),
             ProductSector::new(U1Irrep::new(-2).unwrap(), FermionParityIrrep::EVEN),
@@ -180,7 +176,7 @@ fn builtin_codecs_decode_every_id_their_own_algebra_reaches() {
 
 #[test]
 fn cu1_codec_and_checked_overflow_preserve_the_tensor_kit_boundary() {
-    let rule = CU1FusionRule::new();
+    let rule = CU1FusionRule;
     assert_round_trip(
         &rule,
         [
@@ -213,7 +209,7 @@ fn cu1_checked_validation_follows_argument_order() {
     // What: checked fusion and checked nsymbol validate their inputs in
     // argument order, the enumerated codec's order, so diagnostics are
     // deterministic when more than one input is invalid.
-    let rule = CU1FusionRule::new();
+    let rule = CU1FusionRule;
     let invalid = SectorId::new(u32::MAX as usize + 2);
     let later_invalid = SectorId::new(u32::MAX as usize + 3);
     let op = rule.vacuum();
@@ -264,7 +260,7 @@ fn parity_codecs_round_trip_and_reject_non_parity_ids() {
         [0, 1].map(|p| ZNIrrep::new(p, 2).unwrap()),
     );
     assert_round_trip(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         [FermionParityIrrep::EVEN, FermionParityIrrep::ODD],
     );
 
@@ -274,7 +270,7 @@ fn parity_codecs_round_trip_and_reject_non_parity_ids() {
         Err(FusionAlgebraError::InvalidSector { sector })
     );
     assert_eq!(
-        SectorCodec::decode_sector(&FermionParityFusionRule::new(), sector),
+        SectorCodec::decode_sector(&FermionParityFusionRule, sector),
         Err(FusionAlgebraError::InvalidSector { sector })
     );
 }
@@ -299,7 +295,7 @@ type U1Fz2Rule = ProductFusionRule<U1FusionRule, FermionParityFusionRule>;
 fn product_codec_round_trips_component_labels() {
     // What: the product label is decoded back component-wise, so the pair
     // survives the product id, not just the id itself.
-    let rule = U1Fz2Rule::try_new(U1FusionRule, FermionParityFusionRule::new()).unwrap();
+    let rule = U1Fz2Rule::try_new(U1FusionRule, FermionParityFusionRule).unwrap();
     assert_round_trip(
         &rule,
         [
@@ -315,7 +311,7 @@ fn product_codec_reports_the_codec_rejection_it_hit() {
     // What: codec rejection stays distinct from a factor's label rejection.
     let rule = ProductFusionRule::<_, _, ParityProductCodec>::try_new(
         U1FusionRule,
-        FermionParityFusionRule::new(),
+        FermionParityFusionRule,
     )
     .unwrap();
     assert_eq!(

@@ -252,7 +252,7 @@ fn checked_tensorcontract_matches_all_closed_rules_and_leg_orientations() {
         &[(z2_even(), 3), (z2_odd(), 1)],
     );
     assert_checked_contract_all_orientations(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         fz2,
         fz2_bad,
         SectorLeg::new([(z2_even(), 1)], false),
@@ -381,14 +381,8 @@ fn direct_leg_degeneracy_layout_matches_reference_for_supported_rules() {
     assert_coupled_grid_layout_matches_key_reconstruction(&U1FusionRule, &u1_hom);
 
     let parity_hom = build(&[(SectorId::new(0), 3), (SectorId::new(1), 2)]);
-    assert_direct_leg_degeneracy_structure_matches_reference(
-        &FermionParityFusionRule::new(),
-        &parity_hom,
-    );
-    assert_coupled_grid_layout_matches_key_reconstruction(
-        &FermionParityFusionRule::new(),
-        &parity_hom,
-    );
+    assert_direct_leg_degeneracy_structure_matches_reference(&FermionParityFusionRule, &parity_hom);
+    assert_coupled_grid_layout_matches_key_reconstruction(&FermionParityFusionRule, &parity_hom);
 
     let su2_hom = build(&[
         (symtn_core::SectorId::new(0), 2),
@@ -397,11 +391,9 @@ fn direct_leg_degeneracy_layout_matches_reference_for_supported_rules() {
     assert_direct_leg_degeneracy_structure_matches_reference(&su2_provider_rule, &su2_hom);
     assert_coupled_grid_layout_matches_key_reconstruction(&su2_provider_rule, &su2_hom);
 
-    let product_rule = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        FermionParityFusionRule::new(),
-        U1FusionRule,
-    )
-    .unwrap();
+    let product_rule =
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap();
     let product_hom = build(&[
         (
             product_rule.encode_component_ids(SectorId::new(0), u1(-1)),
@@ -569,7 +561,7 @@ fn sector_leg_dual_is_shared_for_non_self_dual_self_dual_and_product_rules() {
         assert_shared_dual(&su2_provider_rule, &su2_leg, &su2_expected);
 
         type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-        let product = Fz2U1::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+        let product = Fz2U1::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
         let sector = |parity, charge| product.encode_component_ids(parity, u1(charge));
         let product_leg = SectorLeg::new(
             [

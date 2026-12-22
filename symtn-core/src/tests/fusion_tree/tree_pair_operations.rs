@@ -622,7 +622,7 @@ fn unique_braid_tree_pair_matches_single_tree_when_domain_is_empty() {
         FusionTreeKey::try_from_sector_ids([1, 1], 0, [false, true], [], [1]).unwrap(),
         FusionTreeKey::new(
             Vec::<SectorId>::new(),
-            FermionParityFusionRule::new().vacuum(),
+            FermionParityFusionRule.vacuum(),
             Vec::<bool>::new(),
             Vec::<SectorId>::new(),
             Vec::<MultiplicityIndex>::new(),
@@ -630,7 +630,7 @@ fn unique_braid_tree_pair_matches_single_tree_when_domain_is_empty() {
     );
 
     let terms = multiplicity_free_braid_tree_pair(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         &source,
         &[1, 0],
         &[],
@@ -650,7 +650,7 @@ fn unique_braid_tree_pair_matches_single_tree_when_domain_is_empty() {
     assert!(braided.domain_uncoupled().is_empty());
     assert_eq!(
         braided.domain_tree().coupled(),
-        FermionParityFusionRule::new().vacuum()
+        FermionParityFusionRule.vacuum()
     );
 }
 
@@ -692,8 +692,7 @@ fn unique_permute_tree_pair_includes_codomain_domain_crossing() {
             .unwrap();
 
     let terms =
-        multiplicity_free_permute_tree_pair(&FermionParityFusionRule::new(), &source, &[1], &[0])
-            .unwrap();
+        multiplicity_free_permute_tree_pair(&FermionParityFusionRule, &source, &[1], &[0]).unwrap();
     assert_eq!(terms.len(), 1);
     let (permuted, coefficient) = terms.into_iter().next().unwrap();
 
@@ -711,17 +710,12 @@ fn prepared_fermionic_domain_crossing_is_exactly_negative_one() {
     let source =
         FusionTreePairKey::try_pair_from_sector_ids([1], [1], 1, [false], [true], [], [], [], [])
             .unwrap();
-    let prepared = PreparedTreePairOperation::prepare_permute(
-        &FermionParityFusionRule::new(),
-        1,
-        1,
-        &[1],
-        &[0],
-    )
-    .unwrap();
+    let prepared =
+        PreparedTreePairOperation::prepare_permute(&FermionParityFusionRule, 1, 1, &[1], &[0])
+            .unwrap();
 
     let (destination, coefficient) = prepared
-        .execute_unique_rigid(&FermionParityFusionRule::new(), &source)
+        .execute_unique_rigid(&FermionParityFusionRule, &source)
         .unwrap();
 
     assert_eq!(coefficient, -1.0);

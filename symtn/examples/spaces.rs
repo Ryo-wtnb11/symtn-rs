@@ -14,7 +14,7 @@ use symtn::typed::GradedSpace;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // No symmetry: TensorKit's ℂ^3, one sector of degeneracy 3.
-    let c3 = GradedSpace::try_new(Arc::new(TrivialFusionRule::new()), [(TrivialIrrep, 3)])?;
+    let c3 = GradedSpace::try_new(Arc::new(TrivialFusionRule), [(TrivialIrrep, 3)])?;
     assert_eq!(c3.dim()?, 3.0);
     assert_ne!(c3.dual()?, c3); // ℂ^3 and its dual are distinct, as in TensorKit
     assert_eq!(c3.fuse(&c3)?.degeneracy(&TrivialIrrep)?, 9);
@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Fermion parity: odd x odd is even.
     let odd = FermionParityIrrep::ODD;
-    let f = GradedSpace::try_new(Arc::new(FermionParityFusionRule::new()), [(odd, 1)])?;
+    let f = GradedSpace::try_new(Arc::new(FermionParityFusionRule), [(odd, 1)])?;
     assert_eq!(f.fuse(&f)?.sectors()?, [FermionParityIrrep::EVEN]);
 
     // SU(2): spin 0 plus spin 1/2 has dimension 1 + 2.
@@ -48,11 +48,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // CU(1): a nonzero charge is a two-dimensional irrep.
     let half = CU1Irrep::new(HalfInt::new(1, 2)?, 2)?;
-    let cu1 = GradedSpace::try_new(Arc::new(CU1FusionRule::new()), [(half, 1)])?;
+    let cu1 = GradedSpace::try_new(Arc::new(CU1FusionRule), [(half, 1)])?;
     assert_eq!(cu1.dim()?, 2.0);
 
     // fZ2 x U(1): a product rule is a rule, labelled by `ProductSector`.
-    let rule = ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule)?;
+    let rule = ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)?;
     let electron = ProductSector::new(odd, q(1));
     let p = GradedSpace::try_new(Arc::new(rule), [(electron, 1)])?;
     assert_eq!(

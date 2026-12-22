@@ -168,11 +168,8 @@ fn nonabelian_and_fermionic_dual_roles_match_composition() {
     check!(engine, v, w);
 
     let fermion = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
     );
     let sector = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap());
     let v = GradedSpace::try_new(Arc::clone(&fermion), [(sector, 2)]).unwrap();

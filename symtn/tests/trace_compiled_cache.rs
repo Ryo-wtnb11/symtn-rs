@@ -102,7 +102,7 @@ fn fz2u1_leg(leg: usize, sectors: usize) -> GradedSpace<Fz2U1> {
         ProductSector::new(parity, U1Irrep::new(q).unwrap())
     };
     GradedSpace::try_new(
-        Arc::new(Fz2U1::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap()),
+        Arc::new(Fz2U1::try_new(FermionParityFusionRule, U1FusionRule).unwrap()),
         (0..sectors).map(|s| (sector(low + s as i32), 2 + (leg + s) % 3)),
     )
     .unwrap()

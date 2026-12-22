@@ -48,7 +48,7 @@ fn assert_no_allocation<R: MultiplicityFreeRigidSymbols<Scalar = f64>>(rule: &R,
 fn symbols_do_not_allocate() {
     let _serial = crate::counting_alloc::serial();
     let parity = [FermionParityIrrep::EVEN, FermionParityIrrep::ODD].map(SectorId::from);
-    assert_no_allocation(&FermionParityFusionRule::new(), &parity);
+    assert_no_allocation(&FermionParityFusionRule, &parity);
     let zn = ZNFusionRule::new(3).unwrap();
     let zn_ids: Vec<SectorId> = (0..3)
         .map(|q| SectorId::from(ZNIrrep::new(q, 3).unwrap()))
@@ -58,7 +58,7 @@ fn symbols_do_not_allocate() {
         .map(|q| SectorId::from(U1Irrep::new(q).unwrap()))
         .collect();
     assert_no_allocation(&U1FusionRule, &u1);
-    let cu1_rule = CU1FusionRule::new();
+    let cu1_rule = CU1FusionRule;
     let cu1: Vec<SectorId> = [
         CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(),
         CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(),

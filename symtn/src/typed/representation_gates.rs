@@ -613,7 +613,7 @@ fn clone_copies_no_payload_bytes() {
 /// answers.
 fn fz2_fixture(engine: &mut dyn Engine) -> TensorMap<symtn_core::FermionParityFusionRule, f64> {
     let runtime = Runtime::new();
-    let provider = Arc::new(symtn_core::FermionParityFusionRule::new());
+    let provider = Arc::new(symtn_core::FermionParityFusionRule);
     let even_only =
         GradedSpace::try_new(Arc::clone(&provider), [(FermionParityIrrep::EVEN, 2)]).unwrap();
     let mixed = GradedSpace::try_new(

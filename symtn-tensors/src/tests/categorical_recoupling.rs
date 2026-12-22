@@ -174,8 +174,7 @@ pub fn su2_space(legs: &[usize], inners: &[Vec<usize>], degeneracy: usize) -> Ar
 pub type FermionicSu2Rule = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
 
 pub fn fermionic_su2_rule() -> FermionicSu2Rule {
-    symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), su2_rule())
-        .unwrap()
+    symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule()).unwrap()
 }
 
 /// The fZ2 x SU(2) counterpart of [`su2_space`]: every leg is an odd-parity
@@ -261,10 +260,10 @@ pub fn six_leg_channels() -> Vec<Vec<usize>> {
 /// [`fermionic_space`]) instead.
 pub fn fermion_parity_structure(degeneracy: usize) -> Arc<BlockStructure> {
     let odd = SectorId::new(1);
-    let even = FermionParityFusionRule::new().vacuum();
+    let even = FermionParityFusionRule.vacuum();
     let keys = [BlockKey::from(FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(
-            &FermionParityFusionRule::new(),
+            &FermionParityFusionRule,
             [odd; 4],
             even,
             [false; 4],
@@ -272,8 +271,7 @@ pub fn fermion_parity_structure(degeneracy: usize) -> Arc<BlockStructure> {
             [MultiplicityIndex::ONE; 3],
         )
         .unwrap(),
-        FusionTreeKey::try_new_for_rule(&FermionParityFusionRule::new(), [], even, [], [], [])
-            .unwrap(),
+        FusionTreeKey::try_new_for_rule(&FermionParityFusionRule, [], even, [], [], []).unwrap(),
     ))];
     Arc::new(
         BlockStructure::from_parts(

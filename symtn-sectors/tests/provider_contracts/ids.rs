@@ -31,21 +31,15 @@ use super::s;
 #[test]
 fn parity_ids_are_the_parity() {
     for (label, id) in [(FermionParityIrrep::EVEN, 0), (FermionParityIrrep::ODD, 1)] {
-        assert_eq!(
-            FermionParityFusionRule::new().encode_sector(&label),
-            Ok(s(id))
-        );
-        assert_eq!(
-            FermionParityFusionRule::new().decode_sector(s(id)),
-            Ok(label)
-        );
+        assert_eq!(FermionParityFusionRule.encode_sector(&label), Ok(s(id)));
+        assert_eq!(FermionParityFusionRule.decode_sector(s(id)), Ok(label));
     }
 }
 
 /// The one trivial sector is id 0; no other id names a sector.
 #[test]
 fn trivial_id_is_zero() {
-    let rule = TrivialFusionRule::new();
+    let rule = TrivialFusionRule;
     assert_eq!(SectorId::from(TrivialIrrep), s(0));
     assert_eq!(rule.encode_sector(&TrivialIrrep), Ok(s(0)));
     assert_eq!(rule.decode_sector(s(0)), Ok(TrivialIrrep));
@@ -108,7 +102,7 @@ fn u1_small_charges_interleave_by_sign() {
 
 #[test]
 fn cu1_ids_place_the_two_zero_charge_sectors_first() {
-    let rule = CU1FusionRule::new();
+    let rule = CU1FusionRule;
     for (label, id) in [
         (CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(), 0),
         (CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(), 1),
@@ -196,22 +190,17 @@ fn table_encode_rejection_names_the_rule() {
 #[test]
 fn cantor_product_ids_nest_through_both_factors() {
     // Cantor(l, r) = (l + r)(l + r + 1) / 2 + l.
-    let fz2_u1 = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        FermionParityFusionRule::new(),
-        U1FusionRule,
-    )
-    .unwrap();
+    let fz2_u1 =
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap();
     let odd_one = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap());
     // (1, 2) -> 3 * 4 / 2 + 1.
     assert_eq!(fz2_u1.encode_sector(&odd_one), Ok(s(7)));
     assert_eq!(fz2_u1.decode_sector(s(7)), Ok(odd_one));
 
     let nested = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap(),
         su2_rule(),
     )
     .unwrap();

@@ -82,7 +82,7 @@ on_each_engine! {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
         let runtime = Runtime::new();
-        let provider = Arc::new(FermionParityFusionRule::new());
+        let provider = Arc::new(FermionParityFusionRule);
         let odd = GradedSpace::try_new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
         let odd_dual = odd.dual().unwrap();
         let lhs = TensorMap::from_subblock_fn(engine, &runtime, [&odd], [&odd_dual], |_, _| 2.0)

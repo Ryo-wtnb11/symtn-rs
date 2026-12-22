@@ -716,7 +716,7 @@ fn run_child(engine: &mut dyn Engine, case: &str, workspace_mode: &str) {
             case,
             Arc::new(
                 symtn_core::ProductFusionRule::<_, _>::try_new(
-                    FermionParityFusionRule::new(),
+                    FermionParityFusionRule,
                     U1FusionRule,
                 )
                 .unwrap(),
@@ -730,7 +730,7 @@ fn run_child(engine: &mut dyn Engine, case: &str, workspace_mode: &str) {
             case,
             Arc::new(
                 symtn_core::ProductFusionRule::<_, _>::try_new(
-                    FermionParityFusionRule::new(),
+                    FermionParityFusionRule,
                     U1FusionRule,
                 )
                 .unwrap(),

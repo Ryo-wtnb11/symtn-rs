@@ -24,9 +24,9 @@ fn multiplicity_free_rule_styles() {
     let rep_s3 = table_by_uuid("37fa4e9c-97c6-11f1-8ce9-19309dfc597c");
     assert_eq!(styles(&ZNFusionRule::new(2).unwrap()), (Unique, Bosonic));
     assert_eq!(styles(&ZNFusionRule::new(7).unwrap()), (Unique, Bosonic));
-    assert_eq!(styles(&FermionParityFusionRule::new()), (Unique, Fermionic));
+    assert_eq!(styles(&FermionParityFusionRule), (Unique, Fermionic));
     assert_eq!(styles(&U1FusionRule), (Unique, Bosonic));
-    assert_eq!(styles(&CU1FusionRule::new()), (Simple, Bosonic));
+    assert_eq!(styles(&CU1FusionRule), (Simple, Bosonic));
     assert_eq!(styles(&su2_rule()), (Simple, Bosonic));
     assert_eq!(styles(&table_fibonacci()), (Simple, Anyonic));
     assert_eq!(styles(&rep_s3), (Simple, NoBraiding));
@@ -43,11 +43,8 @@ fn multiplicity_free_rule_styles() {
     );
     assert_eq!(
         styles(
-            &symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
-                su2_rule()
-            )
-            .unwrap()
+            &symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
+                .unwrap()
         ),
         (Simple, Fermionic)
     );
@@ -55,7 +52,7 @@ fn multiplicity_free_rule_styles() {
         styles(
             &symtn_sectors::ProductFusionRule::<_, _>::try_new(
                 table_fibonacci(),
-                FermionParityFusionRule::new()
+                FermionParityFusionRule
             )
             .unwrap()
         ),
@@ -76,7 +73,7 @@ fn multiplicity_free_rule_styles() {
             &symtn_sectors::ProductFusionRule::<_, _>::try_new(
                 symtn_sectors::ProductFusionRule::<_, _>::try_new(
                     U1FusionRule,
-                    FermionParityFusionRule::new()
+                    FermionParityFusionRule
                 )
                 .unwrap(),
                 ZNFusionRule::new(2).unwrap()
@@ -134,9 +131,9 @@ fn multiplicity_free_lie_rule_refuses_generic_fusion() {
 fn trivial_associator_gauge_is_certified_only_by_the_abelian_group_rules() {
     assert!(ZNFusionRule::new(2).unwrap().has_trivial_associator_gauge());
     assert!(ZNFusionRule::new(7).unwrap().has_trivial_associator_gauge());
-    assert!(FermionParityFusionRule::new().has_trivial_associator_gauge());
+    assert!(FermionParityFusionRule.has_trivial_associator_gauge());
     assert!(U1FusionRule.has_trivial_associator_gauge());
-    assert!(!CU1FusionRule::new().has_trivial_associator_gauge());
+    assert!(!CU1FusionRule.has_trivial_associator_gauge());
     assert!(!su2_rule().has_trivial_associator_gauge());
     assert!(!table_fibonacci().has_trivial_associator_gauge());
     // Products: conjunction of the factors.
@@ -153,7 +150,7 @@ fn trivial_associator_gauge_is_certified_only_by_the_abelian_group_rules() {
     .unwrap()
     .has_trivial_associator_gauge());
     assert!(
-        !symtn_sectors::ProductFusionRule::<_, _>::try_new(CU1FusionRule::new(), U1FusionRule)
+        !symtn_sectors::ProductFusionRule::<_, _>::try_new(CU1FusionRule, U1FusionRule)
             .unwrap()
             .has_trivial_associator_gauge()
     );
@@ -180,9 +177,9 @@ fn multiplicity_free_providers_carry_their_markers() {
     mf!(f64:
         ZNFusionRule::new(2).unwrap(),
         ZNFusionRule::new(3).unwrap(),
-        FermionParityFusionRule::new(),
+        FermionParityFusionRule,
         U1FusionRule,
-        CU1FusionRule::new(),
+        CU1FusionRule,
         su2_rule(),
         symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(fusion_symbols::lie::GroupId::u(2).unwrap()).unwrap()).unwrap(),
         symtn_sectors::ProductFusionRule::<_, _>::try_new(ZNFusionRule::new(2).unwrap(), su2_rule()).unwrap(),

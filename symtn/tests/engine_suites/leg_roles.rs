@@ -121,7 +121,7 @@ on_each_engine! {
         let u1 = || (u1_leg(&[(-1, 1), (0, 2), (1, 2)]), u1_leg(&[(0, 1), (1, 2), (2, 1)]).dual().unwrap());
         let su2 = || (su2_leg(&[(0, 2), (1, 2), (2, 1)]), su2_leg(&[(1, 1), (2, 2)]).dual().unwrap());
         let rule = Arc::new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule)
+            symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
                 .unwrap(),
         );
         let fz2u1 = |sectors: &[(bool, i32, usize)]| {

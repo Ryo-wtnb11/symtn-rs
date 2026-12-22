@@ -75,7 +75,7 @@ macro_rules! fz2_u1_leg {
         GradedSpace::try_new(
             Arc::new(
                 symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                    FermionParityFusionRule::new(),
+                    FermionParityFusionRule,
                     U1FusionRule,
                 )
                 .unwrap(),

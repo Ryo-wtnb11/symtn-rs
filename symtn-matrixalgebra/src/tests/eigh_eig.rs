@@ -799,14 +799,12 @@ fn eigh_reconstructs_u1_fermion_parity_and_product_rules() {
         ],
     );
     assert_eigh_reconstructs_rule(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         &[SectorId::new(0), SectorId::new(1)],
     );
-    let product = symtn_core::ProductFusionRule::<_, _>::try_new(
-        FermionParityFusionRule::new(),
-        U1FusionRule,
-    )
-    .unwrap();
+    let product =
+        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap();
     let product_sectors = [
         product.encode_component_ids(SectorId::new(0), SectorId::from(U1Irrep::new(0).unwrap())),
         product.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(1).unwrap())),

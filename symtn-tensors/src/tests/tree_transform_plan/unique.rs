@@ -372,7 +372,7 @@ fn assert_complex_oracle(actual: Complex64, expected: Complex64) {
 
 #[test]
 fn unique_production_domain_fermion_crossing_matches_tensorkit_oracle() {
-    let rule = FermionParityFusionRule::new();
+    let rule = FermionParityFusionRule;
     let odd = SectorId::new(1);
     let source = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(&rule, [odd], odd, [false], [], []).unwrap(),
@@ -585,18 +585,15 @@ fn unique_production_lowering_matches_generic_across_pointed_rules_and_operation
         TreeTransformOperation::braid([2, 0], [1], [0, 2], [1]),
     );
 
-    let fz2_source = unique_rank_three_tree_pair(
-        &FermionParityFusionRule::new(),
-        SectorId::new(1),
-        SectorId::new(1),
-    );
+    let fz2_source =
+        unique_rank_three_tree_pair(&FermionParityFusionRule, SectorId::new(1), SectorId::new(1));
     assert_unique_and_generic_plan_are_identical(
-        &FermionParityFusionRule::new(),
+        &FermionParityFusionRule,
         fz2_source,
         TreeTransformOperation::transpose([2, 0], [1]),
     );
 
-    let product = FpU1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+    let product = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
     let odd_charge =
         product.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(2).unwrap()));
     let even_charge =

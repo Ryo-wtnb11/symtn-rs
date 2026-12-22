@@ -24,8 +24,7 @@ fn label_codec_resolves_by_method_syntax_and_component_ids_round_trip() {
     // `SectorCodec` methods; component ids use the `*_component_ids` pair.
     use crate::{ProductSector, SectorCodec};
 
-    let rule =
-        ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+    let rule = ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
     let label = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(-3).unwrap());
     let id = rule.encode_sector(&label).unwrap();
     assert_eq!(rule.decode_sector(id).unwrap(), label);
@@ -55,8 +54,7 @@ fn product_of_canonical_unit_rules_has_canonical_unit() {
     // What: product construction preserves the unit law componentwise.
     fn accepts_canonical_unit<R: CanonicalUnitFusionRule>(_rule: &R) {}
 
-    let rule =
-        ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+    let rule = ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
     let vacuum = rule.vacuum();
     let sector = rule.encode_component_ids(
         FermionParityIrrep::ODD.into(),
@@ -86,8 +84,7 @@ fn product_of_canonical_unit_rules_has_canonical_unit() {
 
 #[test]
 fn product_rule_composes_checked_symbols_rigidity_and_ordered_identity() {
-    let rule =
-        ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+    let rule = ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
     let odd_zero = rule.encode_component_ids(
         FermionParityIrrep::ODD.into(),
         U1Irrep::new(0).unwrap().into(),
@@ -108,7 +105,7 @@ fn product_rule_composes_checked_symbols_rigidity_and_ordered_identity() {
     assert_eq!(first, rule.rule_identity());
     assert_ne!(
         rule.rule_identity(),
-        ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule::new())
+        ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule)
             .unwrap()
             .rule_identity()
     );

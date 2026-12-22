@@ -35,7 +35,7 @@ fn checked_builder_matches_encoded_oracle_for_builtin_ranks_and_products() {
             &singleton_rank_hom(z2_odd(), rank),
         );
         assert_checked_keys_match_encoded_oracle(
-            &FermionParityFusionRule::new(),
+            &FermionParityFusionRule,
             &singleton_rank_hom(z2_odd(), rank),
         );
         assert_checked_keys_match_encoded_oracle(
@@ -54,13 +54,13 @@ fn checked_builder_matches_encoded_oracle_for_builtin_ranks_and_products() {
     );
 
     type U1Fz2Rule = ProductFusionRule<U1FusionRule, FermionParityFusionRule>;
-    let pair_rule = U1Fz2Rule::try_new(U1FusionRule, FermionParityFusionRule::new()).unwrap();
+    let pair_rule = U1Fz2Rule::try_new(U1FusionRule, FermionParityFusionRule).unwrap();
     let pair_sector = TensorKitProductCodec::encode(u1(1), z2_odd());
 
     type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
     type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
     let triple_rule = TripleRule::try_new(
-        Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
+        Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_provider_rule.clone(),
     )
     .unwrap();
@@ -585,7 +585,7 @@ fn complete_structure_split_and_fermionic_rule_force_misses() {
     let bosonic = finalize_complete(&ZNFusionRule::new(2).unwrap(), &parity_hom).unwrap();
     let before = structure_cache_info(StructureCacheKind::DegeneracyStructure);
     let recording = crate::probe::record();
-    let fermionic = finalize_complete(&FermionParityFusionRule::new(), &parity_hom).unwrap();
+    let fermionic = finalize_complete(&FermionParityFusionRule, &parity_hom).unwrap();
     let after = structure_cache_info(StructureCacheKind::DegeneracyStructure);
     // The geometry is equal, but distinct rule keys own distinct complete
     // entries and therefore distinct monotonic operation ids.
@@ -778,10 +778,10 @@ fn checked_builder_reports_malformed_ids_and_algebra_closure_without_panicking()
     // What: custom decode stays a codec error, while U(1), SU(2), and
     // recursive product closure failures retain exact causes.
     type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    let rule = Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+    let rule = Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
     let custom = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::try_new(
         U1FusionRule,
-        FermionParityFusionRule::new(),
+        FermionParityFusionRule,
     )
     .unwrap();
     let malformed = singleton_rank_hom(SectorId::new(5), 1);
@@ -880,7 +880,7 @@ fn checked_builder_reports_malformed_ids_and_algebra_closure_without_panicking()
     type Fz2Su2Rule = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
     type TripleRule = ProductFusionRule<Fz2Su2Rule, U1FusionRule>;
     let triple_rule = TripleRule::try_new(
-        Fz2Su2Rule::try_new(FermionParityFusionRule::new(), su2_provider_rule.clone()).unwrap(),
+        Fz2Su2Rule::try_new(FermionParityFusionRule, su2_provider_rule.clone()).unwrap(),
         U1FusionRule,
     )
     .unwrap();
@@ -968,7 +968,7 @@ fn failed_checked_algebra_builds_publish_no_identity_or_intern_state() {
     );
 
     type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    let product_rule = Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap();
+    let product_rule = Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
     let product_overflow = FusionTreeHomSpace::new(
         FusionProductSpace::new([
             SectorLeg::new(

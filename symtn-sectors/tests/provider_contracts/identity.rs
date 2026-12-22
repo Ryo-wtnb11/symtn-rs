@@ -27,8 +27,8 @@ fn stateless_rules_are_identified_by_their_type() {
 #[test]
 fn enumerated_rules_are_identified_by_their_category_value() {
     let z2 = ZNFusionRule::new(2).unwrap();
-    let fz2 = FermionParityFusionRule::new();
-    let cu1 = CU1FusionRule::new();
+    let fz2 = FermionParityFusionRule;
+    let cu1 = CU1FusionRule;
     assert_eq!(
         z2.rule_identity(),
         ZNFusionRule::new(2).unwrap().rule_identity()
@@ -37,11 +37,8 @@ fn enumerated_rules_are_identified_by_their_category_value() {
         z2.rule_identity(),
         ZNFusionRule::new(3).unwrap().rule_identity()
     );
-    assert_eq!(
-        fz2.rule_identity(),
-        FermionParityFusionRule::new().rule_identity()
-    );
-    assert_eq!(cu1.rule_identity(), CU1FusionRule::new().rule_identity());
+    assert_eq!(fz2.rule_identity(), FermionParityFusionRule.rule_identity());
+    assert_eq!(cu1.rule_identity(), CU1FusionRule.rule_identity());
     // Equal groups under different categories stay distinct.
     assert_ne!(z2.rule_identity(), fz2.rule_identity());
     assert_ne!(z2.rule_identity(), U1FusionRule.rule_identity());
@@ -116,12 +113,9 @@ fn product_identity_composes_factor_identities_under_the_codec() {
     // Factor rule, not only factor group.
     assert_ne!(
         z2_u1.rule_identity(),
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule
-        )
-        .unwrap()
-        .rule_identity()
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            .unwrap()
+            .rule_identity()
     );
     // Codec.
     let custom = ProductFusionRule::<ZNFusionRule, U1FusionRule, ParityProductCodec>::try_new(

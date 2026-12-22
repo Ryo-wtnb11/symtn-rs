@@ -642,7 +642,7 @@ pub fn column_major_strides(shape: &[usize]) -> Vec<usize> {
 /// The fermion-parity leg `even^2 + odd`, or its dual.
 pub fn fz2_leg(dual: bool) -> symtn::typed::GradedSpace<symtn::sector::FermionParityFusionRule> {
     let space = symtn::typed::GradedSpace::try_new(
-        std::sync::Arc::new(symtn::sector::FermionParityFusionRule::new()),
+        std::sync::Arc::new(symtn::sector::FermionParityFusionRule),
         [
             (symtn::sector::FermionParityIrrep::EVEN, 2),
             (symtn::sector::FermionParityIrrep::ODD, 1),

@@ -38,7 +38,7 @@ fn u1_fz2_oracle(runtime: &Runtime, first_value: f64) -> TensorMap<U1Fz2Rule, f6
     let rule = Arc::new(
         U1Fz2Rule::try_new(
             symtn::sector::U1FusionRule,
-            symtn::sector::FermionParityFusionRule::new(),
+            symtn::sector::FermionParityFusionRule,
         )
         .unwrap(),
     );
@@ -661,7 +661,7 @@ fn generic_product_provider_drives_the_typed_facade_without_a_fixed_constructor(
 
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            symtn::sector::FermionParityFusionRule::new(),
+            symtn::sector::FermionParityFusionRule,
             symtn::sector::U1FusionRule,
         )
         .unwrap(),
@@ -733,7 +733,7 @@ fn nested_three_factor_product_keeps_its_declared_factor_order() {
     let left_assoc = Arc::new(
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
             symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                symtn::sector::FermionParityFusionRule::new(),
+                symtn::sector::FermionParityFusionRule,
                 symtn::sector::U1FusionRule,
             )
             .unwrap(),
@@ -782,7 +782,7 @@ fn nested_three_factor_product_keeps_its_declared_factor_order() {
     // equal. The label type difference is what makes the line below compile
     // only when written for the right association.
     let right_assoc = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        symtn::sector::FermionParityFusionRule::new(),
+        symtn::sector::FermionParityFusionRule,
         symtn_sectors::ProductFusionRule::<_, _>::try_new(symtn::sector::U1FusionRule, su2_rule())
             .unwrap(),
     )
@@ -803,7 +803,7 @@ fn nested_three_factor_product_keeps_its_declared_factor_order() {
     let swapped = symtn_sectors::ProductFusionRule::<_, _>::try_new(
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
             symtn::sector::U1FusionRule,
-            symtn::sector::FermionParityFusionRule::new(),
+            symtn::sector::FermionParityFusionRule,
         )
         .unwrap(),
         su2_rule(),

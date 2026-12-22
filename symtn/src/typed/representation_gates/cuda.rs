@@ -560,7 +560,7 @@ fn typed_cuda_lazy_adjoint_preserves_fermionic_contract_sign() {
     let cuda =
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
     let runtime = Runtime::new();
-    let provider = Arc::new(FermionParityFusionRule::new());
+    let provider = Arc::new(FermionParityFusionRule);
     let odd = |is_dual| {
         GradedSpace::try_new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)])
             .and_then(|space| if is_dual { space.dual() } else { Ok(space) })
@@ -643,7 +643,7 @@ fn typed_cuda_lazy_adjoint_covers_su2_rank_five_and_simple_product() {
     assert_cuda_lazy_contract_orientations(&su2_lhs, &su2_rhs);
 
     let product_provider = Arc::new(
-        ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule::new()).unwrap(),
+        ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
     );
     let product = GradedSpace::try_new(
         Arc::clone(&product_provider),
@@ -1022,7 +1022,7 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
 
     // fZ2 with a dual codomain leg: both sides, both dualities, repeated legs.
     let fz2 = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
@@ -1067,8 +1067,7 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
     // degeneracies.
     let fu1 = GradedSpace::try_new(
         Arc::new(
-            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), U1FusionRule)
-                .unwrap(),
+            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
         ),
         [
             (
@@ -1094,9 +1093,7 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
         }
     }
     let fsu2 = GradedSpace::try_new(
-        Arc::new(
-            ProductFusionRule::<_, _>::try_new(FermionParityFusionRule::new(), su2_rule()).unwrap(),
-        ),
+        Arc::new(ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule()).unwrap()),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, su2_irrep(0)),
@@ -1303,7 +1300,7 @@ fn adjoint_move_items_match_hand() {
 
     // Fermion parity with a dual leg.
     let fz2 = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
+        Arc::new(FermionParityFusionRule),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
     )
     .unwrap();

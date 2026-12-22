@@ -226,8 +226,7 @@ fn mf_product_inverse_dimension_rejects_a_foreign_factor_id() {
 
 #[test]
 fn su2_fermion_product_has_the_independent_spin_and_parity_signs() {
-    let rule =
-        ProductFusionRule::<_, _>::try_new(su2_rule(), FermionParityFusionRule::new()).unwrap();
+    let rule = ProductFusionRule::<_, _>::try_new(su2_rule(), FermionParityFusionRule).unwrap();
     let half_odd = rule.encode_component_ids(s(1), s(1));
     let singlet = rule.encode_component_ids(s(0), s(0));
     let triplet = rule.encode_component_ids(s(2), s(0));
@@ -250,11 +249,8 @@ fn su2_fermion_product_has_the_independent_spin_and_parity_signs() {
 
 #[test]
 fn fermions_in_different_factors_have_no_cross_braid() {
-    let rule = ProductFusionRule::<_, _>::try_new(
-        FermionParityFusionRule::new(),
-        FermionParityFusionRule::new(),
-    )
-    .unwrap();
+    let rule = ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, FermionParityFusionRule)
+        .unwrap();
     let left_odd = rule.encode_component_ids(s(1), s(0));
     let right_odd = rule.encode_component_ids(s(0), s(1));
     let both_odd = rule.encode_component_ids(s(1), s(1));
@@ -606,8 +602,7 @@ mod generated {
             }
         }
 
-        let nested =
-            ProductFusionRule::<_, _>::try_new(rule, FermionParityFusionRule::new()).unwrap();
+        let nested = ProductFusionRule::<_, _>::try_new(rule, FermionParityFusionRule).unwrap();
         assert_ne!(nested.rule_identity(), nested.left_rule().rule_identity());
         let odd = nested.encode_component_ids(x, s(1));
         let odd_dual = nested.encode_component_ids(dual, s(1));
@@ -775,7 +770,7 @@ mod generated {
         )
         .unwrap();
         let octet = su3.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
-        let rule = ProductFusionRule::<_, _>::try_new(su3, FermionParityFusionRule::new()).unwrap();
+        let rule = ProductFusionRule::<_, _>::try_new(su3, FermionParityFusionRule).unwrap();
         let odd = rule.encode_component_ids(octet, s(1));
         let even = rule.encode_component_ids(octet, s(0));
         let f = rule

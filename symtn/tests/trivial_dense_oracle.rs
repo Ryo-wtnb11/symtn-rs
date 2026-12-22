@@ -30,7 +30,7 @@ impl Entry for Complex64 {
 }
 
 fn space(dim: usize) -> GradedSpace<TrivialFusionRule> {
-    GradedSpace::try_new(Arc::new(TrivialFusionRule::new()), [(TrivialIrrep, dim)]).unwrap()
+    GradedSpace::try_new(Arc::new(TrivialFusionRule), [(TrivialIrrep, dim)]).unwrap()
 }
 
 /// `a(i, j, k) = 1 + i + 10 j + 100 k + i (i j - k)`.
@@ -94,7 +94,7 @@ fn trivial_times_u1_stores_u1_blocks() {
         |trees, x| value(trees.coupled().charge(), x),
     )
     .unwrap();
-    let rule = ProductFusionRule::<_, _>::try_new(TrivialFusionRule::new(), U1FusionRule).unwrap();
+    let rule = ProductFusionRule::<_, _>::try_new(TrivialFusionRule, U1FusionRule).unwrap();
     let product = GradedSpace::try_new(
         Arc::new(rule),
         charges.map(|(q, n)| {

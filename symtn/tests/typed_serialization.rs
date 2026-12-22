@@ -1510,7 +1510,7 @@ macro_rules! single_precision_roundtrip {
             );
 
             // Fermion parity: odd sectors carry fermionic twists.
-            let provider = Arc::new(FermionParityFusionRule::new());
+            let provider = Arc::new(FermionParityFusionRule);
             let codec = FermionCodec {
                 provider: Arc::clone(&provider),
             };
