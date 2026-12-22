@@ -10,6 +10,7 @@ contain operation examples and method-level bounds.
 | Intentional differences from TensorKit | [Differences](tensorkit-differences.md) |
 | Adding a category and provider contracts | [Provider interface](provider_interface.md) |
 | Sector labels, ordering and compatibility | [Sector IDs](sector_id_compatibility.md) |
+| Byte format of saved spaces and tensors | [Persistence](persistence.md) |
 | Host/CUDA selection, resources and device checks | [Backend policy](backend_policy.md) |
 | Structured FLOP and storage obligations | [Complexity policy](complexity_parity_policy.md) |
 | Oracles, exactness and tolerances | [Numerical testing](testing_numerics.md) |

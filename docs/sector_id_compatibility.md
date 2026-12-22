@@ -2,7 +2,7 @@
 
 `SectorId` is an opaque, rule-local `usize`, not a physical label or a
 cross-version wire format. Persist semantic labels such as `(charge, parity)`
-instead. Equal numeric IDs from different rules need not mean the same sector.
+instead, as the [persistence format](persistence.md) does. Equal numeric IDs from different rules need not mean the same sector.
 
 ## Product-sector codecs
 

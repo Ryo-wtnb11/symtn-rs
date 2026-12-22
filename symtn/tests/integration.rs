@@ -11,6 +11,7 @@ use symtn_core as sector_types;
 mod tables;
 
 mod braiding_probe;
+mod builtin_persistence;
 #[macro_use]
 mod common;
 #[macro_use]

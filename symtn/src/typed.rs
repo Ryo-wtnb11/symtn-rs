@@ -184,6 +184,17 @@
 //! destination under the same single-term bijection proof. Other transform and
 //! contraction geometries use the documented dense route.
 //!
+//! # Persistence
+//!
+//! [`GradedSpace::to_bytes`] and [`TensorMap::to_bytes`] write a versioned
+//! snapshot of a Host `Vec` space or tensor over a built-in rule (the
+//! [`PersistedRule`] implementors); `from_bytes` rebuilds the rule from the
+//! file and validates every label, layout and resource count against
+//! [`DecodeLimits`] before allocating. The snapshot stores semantic labels and
+//! reduced blocks, never a [`crate::sector::SectorId`]. A rule defined outside
+//! symtn persists through the `_with` forms and a [`TypedPersistenceCodec`].
+//! The byte layout is in `docs/persistence.md` of the repository.
+//!
 //! # Deliberately absent
 //!
 //! - The rest of the matrix-function family (trigonometric and hyperbolic
@@ -363,6 +374,7 @@ mod spectrum_match_tests;
 pub use serialization::{
     DecodeError, DecodeLimits, EncodeError, PersistedScalar, TypedPersistenceCodec,
 };
+pub use symtn_core::{PersistedRule, PersistedRuleError};
 
 mod scalar;
 use linear_ops::{

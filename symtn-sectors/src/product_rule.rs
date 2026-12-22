@@ -164,13 +164,13 @@ type ErrorOf<L, R> = <(
     <L as TypedSectorAdmission>::Error,
     <R as TypedSectorAdmission>::Error,
 >>::Error;
-type CatObj<T> = <<T as CategoryProvider>::Category as FusionCategory>::Object;
-type CatErr<T> = <<T as CategoryProvider>::Category as FusionCategory>::Error;
+pub(crate) type CatObj<T> = <<T as CategoryProvider>::Category as FusionCategory>::Object;
+pub(crate) type CatErr<T> = <<T as CategoryProvider>::Category as FusionCategory>::Error;
 type Pair<L, R> = (
     <L as TypedSectorAdmission>::Mode,
     <R as TypedSectorAdmission>::Mode,
 );
-type ProductCategory<L, R> = Product<(
+pub(crate) type ProductCategory<L, R> = Product<(
     <L as CategoryProvider>::Category,
     <R as CategoryProvider>::Category,
 )>;

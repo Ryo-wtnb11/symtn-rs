@@ -151,6 +151,8 @@ pub use symtn::typed::Lq
 pub use symtn::typed::MultiplicityIndex
 pub use symtn::typed::OpaqueBlockKey
 pub use symtn::typed::OperationError
+pub use symtn::typed::PersistedRule
+pub use symtn::typed::PersistedRuleError
 pub use symtn::typed::PinStrategy
 pub use symtn::typed::Pool
 pub use symtn::typed::PoolError
@@ -779,6 +781,10 @@ pub fn symtn::typed::GradedSpace<R>::extend_spectrum<V>(&self, &[symtn::typed::S
 pub fn symtn::typed::GradedSpace<R>::find_truncated<V>(&self, &[symtn::typed::SectorSpectrum<<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector, V>], &symtn_matrixalgebra::truncation::Truncation) -> core::result::Result<symtn::typed::TruncatedSelection<R>, symtn::typed::FacadeError<R>> where V: symtn_matrixalgebra::factorize::scalar::SpectrumMagnitude
 impl<R> symtn::typed::GradedSpace<R> where R: symtn_sectors::algebra::TypedSectorAdmission
 pub fn symtn::typed::GradedSpace<R>::to_bytes_with<C>(&self, &C) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
+impl<R> symtn::typed::GradedSpace<R> where R: symtn_sectors::persisted::PersistedRule, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R>
+pub fn symtn::typed::GradedSpace<R>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::FacadeError<R>>>
+impl<R> symtn::typed::GradedSpace<R> where R: symtn_sectors::persisted::PersistedRule
+pub fn symtn::typed::GradedSpace<R>::to_bytes(&self) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<symtn_sectors::persisted::PersistedRuleError, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>>
 impl<R> symtn::typed::GradedSpace<R>
 pub fn symtn::typed::GradedSpace<R>::degeneracies(&self) -> &[usize]
 pub fn symtn::typed::GradedSpace<R>::is_dual(&self) -> bool
@@ -1001,18 +1007,34 @@ impl<R> symtn::typed::TensorMap<R, f32> where R: symtn_sectors::algebra::TypedSe
 pub fn symtn::typed::TensorMap<R, f32>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::FacadeError<R>>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, f32> where R: symtn_sectors::algebra::TypedSectorAdmission
 pub fn symtn::typed::TensorMap<R, f32>::to_bytes_with<C>(&self, &C) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
+impl<R> symtn::typed::TensorMap<R, f32> where R: symtn_sectors::persisted::PersistedRule, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
+pub fn symtn::typed::TensorMap<R, f32>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::FacadeError<R>>>
+impl<R> symtn::typed::TensorMap<R, f32> where R: symtn_sectors::persisted::PersistedRule
+pub fn symtn::typed::TensorMap<R, f32>::to_bytes(&self) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<symtn_sectors::persisted::PersistedRuleError, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>>
 impl<R> symtn::typed::TensorMap<R, f64> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
 pub fn symtn::typed::TensorMap<R, f64>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::FacadeError<R>>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, f64> where R: symtn_sectors::algebra::TypedSectorAdmission
 pub fn symtn::typed::TensorMap<R, f64>::to_bytes_with<C>(&self, &C) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
+impl<R> symtn::typed::TensorMap<R, f64> where R: symtn_sectors::persisted::PersistedRule, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
+pub fn symtn::typed::TensorMap<R, f64>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::FacadeError<R>>>
+impl<R> symtn::typed::TensorMap<R, f64> where R: symtn_sectors::persisted::PersistedRule
+pub fn symtn::typed::TensorMap<R, f64>::to_bytes(&self) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<symtn_sectors::persisted::PersistedRuleError, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex32> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
 pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::FacadeError<R>>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex32> where R: symtn_sectors::algebra::TypedSectorAdmission
 pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::to_bytes_with<C>(&self, &C) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
+impl<R> symtn::typed::TensorMap<R, num_complex::Complex32> where R: symtn_sectors::persisted::PersistedRule, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::FacadeError<R>>>
+impl<R> symtn::typed::TensorMap<R, num_complex::Complex32> where R: symtn_sectors::persisted::PersistedRule
+pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::to_bytes(&self) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<symtn_sectors::persisted::PersistedRuleError, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex64> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
 pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::FacadeError<R>>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex64> where R: symtn_sectors::algebra::TypedSectorAdmission
 pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::to_bytes_with<C>(&self, &C) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
+impl<R> symtn::typed::TensorMap<R, num_complex::Complex64> where R: symtn_sectors::persisted::PersistedRule, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::FacadeError<R>>>
+impl<R> symtn::typed::TensorMap<R, num_complex::Complex64> where R: symtn_sectors::persisted::PersistedRule
+pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::to_bytes(&self) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<symtn_sectors::persisted::PersistedRuleError, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>>
 impl<R, D, S> core::clone::Clone for symtn::typed::TensorMap<R, D, S>
 pub fn symtn::typed::TensorMap<R, D, S>::clone(&self) -> Self
 impl<R, D, S> core::convert::AsRef<symtn::typed::TensorMap<R, D, S>> for symtn::typed::TensorMap<R, D, S>

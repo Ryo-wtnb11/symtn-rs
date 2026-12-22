@@ -52,6 +52,7 @@ pub use symtn_sectors::{
 };
 #[cfg(any(test, feature = "testing"))]
 pub use symtn_sectors::{GenericFusionSymbols, GenericRigidSymbols};
+pub use symtn_sectors::{PersistedRule, PersistedRuleError};
 
 pub mod axes;
 mod storage;
