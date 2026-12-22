@@ -499,8 +499,7 @@ type FermionicRule =
 fn fermionic_legs() -> (GradedSpace<FermionicRule>, GradedSpace<FermionicRule>) {
     use crate::sector::{FermionParityFusionRule, FermionParityIrrep, ProductSector};
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
     let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
@@ -1576,7 +1575,7 @@ fn contractions_of_a_host_part() {
 
     #[cfg(feature = "cgc-gen")]
     {
-        use crate::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+        use crate::sector::LieGroupFusionRule;
         let su3 = |labels: &[i64]| {
             fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(3).unwrap())
                 .unwrap()
@@ -1584,10 +1583,7 @@ fn contractions_of_a_host_part() {
                 .unwrap()
         };
         let rule = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
         let octet = GradedSpace::try_new(Arc::clone(&rule), [(su3(&[1, 1]), 2), (su3(&[0, 0]), 1)])
             .unwrap();

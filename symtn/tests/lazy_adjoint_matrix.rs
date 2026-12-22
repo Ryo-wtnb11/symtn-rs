@@ -396,8 +396,7 @@ fn lazy_adjoint_materialization_and_add_are_exact_on_su2_legs() {
 fn lazy_adjoint_materialization_and_add_are_exact_on_fz2_u1_legs() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
@@ -440,13 +439,10 @@ fn lazy_adjoint_materialization_and_add_are_exact_on_fz2_u1_legs() {
 #[test]
 fn lazy_adjoint_materialization_and_add_are_exact_on_su3_multiplicity_legs() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let adjoint = su_irrep(&[2i64, 2]);
     let trivial = su_irrep(&[0i64, 0]);
@@ -797,13 +793,8 @@ mod factorizations {
     fn fermionic_u1_lazy_adjoint_factorizations_match_the_materialized_adjoint() {
         let engine = &mut symtn::typed::CpuEngine::serial();
         let runtime = Runtime::new();
-        let provider = Arc::new(
-            ProductFusionRule::<FermionParityFusionRule, U1FusionRule>::try_new(
-                FermionParityFusionRule,
-                U1FusionRule,
-            )
-            .unwrap(),
-        );
+        let provider =
+            Arc::new(ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap());
         let leg = |pairs: &[(i32, usize)]| {
             GradedSpace::try_new(
                 Arc::clone(&provider),
@@ -846,14 +837,11 @@ mod factorizations {
     #[test]
     fn checked_su2_lazy_adjoint_factorizations_match_the_materialized_adjoint() {
         let engine = &mut symtn::typed::CpuEngine::serial();
-        use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+        use symtn::sector::LieGroupFusionRule;
 
         let runtime = Runtime::new();
         let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         );
         let a = GradedSpace::try_new(
             Arc::clone(&provider),
@@ -879,14 +867,11 @@ mod factorizations {
     #[test]
     fn checked_su3_multiplicity_lazy_adjoint_factorizations_match_the_materialized_adjoint() {
         let engine = &mut symtn::typed::CpuEngine::serial();
-        use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+        use symtn::sector::LieGroupFusionRule;
 
         let runtime = Runtime::new();
         let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
         let a = GradedSpace::try_new(
             Arc::clone(&provider),
@@ -926,14 +911,11 @@ mod factorizations {
     #[test]
     fn checked_su3_seams_keep_non_self_dual_sectors_and_dual_legs() {
         let engine = &mut symtn::typed::CpuEngine::serial();
-        use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+        use symtn::sector::LieGroupFusionRule;
 
         let runtime = Runtime::new();
         let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
         let three = GradedSpace::try_new(
             Arc::clone(&provider),

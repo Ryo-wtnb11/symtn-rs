@@ -73,11 +73,7 @@ fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
 
     let product = GradedSpace::try_new(
         std::sync::Arc::new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule,
-                U1FusionRule,
-            )
-            .unwrap(),
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         ),
         [
             (

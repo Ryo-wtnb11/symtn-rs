@@ -21,7 +21,7 @@
 //!    source the reference-step oracle (`materialize`, then eager) is eager
 //!    itself;
 //! 2. multiplicity-free SU(2) (`MF Lie SU(2)`) == checked Generic SU(2)
-//!    (`LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(fusion_symbols::lie::GroupId::su(2).unwrap())`), two adapters to the same exact A1 provider on one input;
+//!    (`LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap())`), two adapters to the same exact A1 provider on one input;
 //! 3. the destination keeps its payload allocation and provider.
 //!
 //! 4. the reference-step oracle: eager on the materialized source equals
@@ -551,7 +551,7 @@ fn su2_leg() -> GradedSpace<Su2Rule> {
 fn sun2_leg() -> GradedSpace<symtn::sector::LieGroupFusionRule> {
     GradedSpace::try_new(
         Arc::new(
-            symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+            symtn::sector::LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(2).unwrap(),
             )
             .unwrap(),
@@ -909,7 +909,7 @@ fn checked_generic_transform_into_is_alpha_eager_plus_beta_destination_and_match
     // SU(3): `8 ⊗ 8 → 8` carries outer multiplicity two.
     let v = GradedSpace::try_new(
         Arc::new(
-            symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+            symtn::sector::LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(3).unwrap(),
             )
             .unwrap(),
@@ -925,7 +925,7 @@ fn checked_generic_transform_into_is_alpha_eager_plus_beta_destination_and_match
     // A non-self-dual SU(3) bond on a dual leg.
     let leg = GradedSpace::try_new(
         Arc::new(
-            symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+            symtn::sector::LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(3).unwrap(),
             )
             .unwrap(),
@@ -1244,7 +1244,7 @@ fn checked_trace_pairs_into_alpha_beta() {
     // SU(3): `8 ⊗ 8 → 8` carries outer multiplicity two.
     let v = GradedSpace::try_new(
         Arc::new(
-            symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+            symtn::sector::LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(3).unwrap(),
             )
             .unwrap(),
@@ -1360,12 +1360,16 @@ fn trace_pairs_into_allocates_no_result_parent_or_dense_compact_buffer() {
         // A large untraced leg, so the result payload dominates the staging.
         let w = GradedSpace::try_new(
             Arc::new(
-                symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+                symtn::sector::LieGroupFusionRule::generic(
                     fusion_symbols::lie::GroupId::su(2).unwrap(),
                 )
                 .unwrap(),
             ),
-            [(su_irrep(&[0i64]), 24), (su_irrep(&[1]), 24), (su_irrep(&[2]), 24)],
+            [
+                (su_irrep(&[0i64]), 24),
+                (su_irrep(&[1]), 24),
+                (su_irrep(&[2]), 24),
+            ],
         )
         .unwrap();
         let source = source!(engine, &runtime, v, w, key);
@@ -1825,7 +1829,7 @@ fn checked_generic_contract_into_is_alpha_eager_plus_beta_destination_and_matche
     // SU(3): `8 ⊗ 8 → 8` carries outer multiplicity two.
     let v = GradedSpace::try_new(
         Arc::new(
-            symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+            symtn::sector::LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(3).unwrap(),
             )
             .unwrap(),
@@ -2060,7 +2064,7 @@ fn compact_contract_into_allocates_no_dense_compact_operand_in_both_modes() {
     #[cfg(feature = "cgc-gen")]
     {
         let rule = Arc::new(
-            symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+            symtn::sector::LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(2).unwrap(),
             )
             .unwrap(),

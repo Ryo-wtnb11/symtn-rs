@@ -7,14 +7,11 @@ use symtn::sector::LieIrrep;
 fn su3_octet_vertex_moves_preserve_unequal_degeneracy_blocks() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let legs = [2, 3, 5]
         .map(|n| GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), n)]).unwrap());
@@ -105,7 +102,7 @@ fn su3_octet_vertex_moves_preserve_unequal_degeneracy_blocks() {
 fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     use symtn::sector::{U1FusionRule, U1Irrep};
 
     fn bits<R: TypedSectorAdmission>(
@@ -142,10 +139,7 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(
         provider,
@@ -263,10 +257,7 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
     // `[0,1]^2 + [1,0]`): the adjoint keeps the space, not its dual, and
     // conjugates the values.
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let chiral = GradedSpace::try_new(
         provider,
@@ -401,15 +392,12 @@ fn checked_only_cold_permute_surfaces_a_provider_algebra_failure() {
 fn sun_checked_generic_unit_insert_remove_preserves_authority_and_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     for n in [3, 4] {
         let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(n).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
         );
         let label = if n == 3 {
             su_irrep(&[1, 1])
@@ -1308,20 +1296,14 @@ fn assert_sun_cat_case<D>(
 ) where
     D: Copy + fmt::Debug + PartialEq + symtn::typed::TensorScalar,
 {
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let left_provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let right_provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let left_common =
         GradedSpace::try_new(Arc::clone(&left_provider), [(label.clone(), 1)]).unwrap();
@@ -1440,15 +1422,12 @@ fn sun_checked_generic_cat_covers_both_directions_dtypes_and_mu_two_keys() {
 fn sun_adjoint_multiplicity_transforms_round_trip_labels_vertices_and_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     for (n, adjoint) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
         let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(n).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
         );
         let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 1)]).unwrap();
         let tensor: TensorMap<_, f64> =
@@ -1622,7 +1601,7 @@ fn sun_adjoint_multiplicity_transforms_round_trip_labels_vertices_and_payload() 
 fn sun_checked_generic_transforms_reuse_the_runtime_completed_store() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     if crate::checked_generic_facade::run_isolated_or_return(
         "SYMTN_CHECKED_FACADE_COMPLETED_STORE",
         "checked_generic_facade::transforms::sun_checked_generic_transforms_reuse_the_runtime_completed_store",
@@ -1633,10 +1612,7 @@ fn sun_checked_generic_transforms_reuse_the_runtime_completed_store() {
     let runtime = Runtime::new();
     for (n, adjoint) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
         let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(n).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
         );
         let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
         let source: TensorMap<_, f64> =
@@ -1941,14 +1917,11 @@ fn checked_multiplicity_lazy_adjoint_matches_the_literal_kernel_for_real_and_com
 fn sun_lazy_adjoint_matches_the_literal_kernel_under_all_transforms() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let adjoint = su_irrep(&[1, 1]);
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();

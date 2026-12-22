@@ -439,10 +439,10 @@ fn owned_trace_matches_initialized_across_supported_multiplicity_free_rules() {
         TensorTraceAxisSpec::new(&[], &[0], &[1]),
     );
 
-    let left_rule = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let product_provider = std::sync::Arc::new(
-        FpU1Su2Rule::try_new(
-            FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        FpU1Su2Rule::new(
+            FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),
@@ -1298,9 +1298,9 @@ fn tensortrace_fusion_recouples_once_per_simple_fusion_group() {
 
 #[test]
 fn tensortrace_fusion_product_block_matches_scalar_trace_terms() {
-    let left_rule = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = FpU1Su2Rule::try_new(
-        FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let rule = FpU1Su2Rule::new(
+        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap();
@@ -1398,8 +1398,8 @@ fn tensortrace_fusion_product_block_matches_scalar_trace_terms() {
         "odd-sector conjugate trace fixture must retain a negative structural coefficient"
     );
     let provider = std::sync::Arc::new(
-        FpU1Su2Rule::try_new(
-            FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        FpU1Su2Rule::new(
+            FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),

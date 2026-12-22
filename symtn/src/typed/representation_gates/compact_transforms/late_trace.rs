@@ -118,10 +118,7 @@ where
 {
     let runtime = Runtime::new();
     let provider = Arc::new(RejectingTraceTwist {
-        inner: LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        inner: LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         twist_calls: AtomicUsize::new(0),
     });
     let leg = GradedSpace::try_new(

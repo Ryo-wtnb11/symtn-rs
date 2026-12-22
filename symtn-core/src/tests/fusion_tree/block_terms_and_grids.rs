@@ -350,8 +350,8 @@ fn canonical_coupled_grid_has_literal_nonabelian_and_product_metadata() {
     type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
     type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
 
-    let triple_rule = TripleRule::try_new(
-        Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    let triple_rule = TripleRule::new(
+        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_provider_rule.clone(),
     )
     .unwrap();

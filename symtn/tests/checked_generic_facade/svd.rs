@@ -5,14 +5,11 @@ use super::*;
 fn sun_checked_generic_compact_svd_preserves_provider_and_reconstructs() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
@@ -323,14 +320,11 @@ fn checked_generic_full_svd_keeps_dense_s_for_equal_total_but_unequal_sector_bon
 fn sun_checked_generic_full_svd_preserves_provider_reconstructs_and_accepts_lazy() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
@@ -407,14 +401,11 @@ fn sun_checked_generic_full_svd_preserves_provider_reconstructs_and_accepts_lazy
 fn sun_checked_generic_svd_vals_matches_compact_spectrum() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
@@ -692,14 +683,11 @@ macro_rules! assert_sun_compact_laws {
 fn sun_checked_generic_compact_factors_and_spectra_on_facade_layouts() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&provider),

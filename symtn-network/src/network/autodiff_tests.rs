@@ -488,8 +488,7 @@ fn u1_leg() -> GradedSpace<U1FusionRule> {
 }
 
 fn su2_leg() -> GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>> {
-    let rule =
-        LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(GroupId::su(2).unwrap()).unwrap();
+    let rule = LieGroupFusionRule::multiplicity_free(GroupId::su(2).unwrap()).unwrap();
     let irrep = |doubled: i64| rule.category().irrep(&[doubled]).unwrap();
     let sectors = [(irrep(0), 2), (irrep(1), 2), (irrep(2), 1)];
     GradedSpace::try_new(Arc::new(rule.clone()), sectors).unwrap()
@@ -504,7 +503,7 @@ type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 /// `ℤ₂ᶠ × U(1)` with odd charged sectors: fermionic signs in every step's
 /// supertrace twist and in the adjoint of a `conj` operand.
 fn fermion_leg() -> GradedSpace<Fz2U1> {
-    let rule = Arc::new(Fz2U1::try_new(FermionParityFusionRule, U1FusionRule).unwrap());
+    let rule = Arc::new(Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap());
     let sector = |odd: bool, charge| {
         let parity = if odd {
             FermionParityIrrep::ODD
@@ -570,8 +569,7 @@ fn network_derivatives_fermionic() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn network_derivatives_su3() {
-    let rule =
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(GroupId::su(3).unwrap()).unwrap();
+    let rule = LieGroupFusionRule::generic(GroupId::su(3).unwrap()).unwrap();
     let irrep = |labels: &[i64]| rule.category().irrep(labels).unwrap();
     let sectors = [
         (irrep(&[1, 1]), 1),

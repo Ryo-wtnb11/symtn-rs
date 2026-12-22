@@ -150,10 +150,11 @@ overflows `usize`, return `LieGroupFusionRuleError::UnrepresentableLabel`, both
 on encoding and when a fusion produces them; a fusion overflow names the
 coordinate-wise sum of its inputs, the product's highest weight.
 
-Construct it with `LieGroupFusionRule::<M>::new(group)`, where `group` is a
-fusion-symbols `GroupId` (re-exported by `symtn_sectors`, `symtn_core` and
-`symtn::sector`) and `M` is `CheckedGenericAdmissionMode` or
-`MultiplicityFreeAdmissionMode`; `group_id()` borrows that complete metadata
+Construct it with `LieGroupFusionRule::generic(group)` (mode
+`CheckedGenericAdmissionMode`) or `LieGroupFusionRule::multiplicity_free(group)`
+(mode `MultiplicityFreeAdmissionMode`), where `group` is a fusion-symbols
+`GroupId` (re-exported by `symtn_sectors`, `symtn_core` and `symtn::sector`);
+`group_id()` borrows that complete metadata
 and `category()` the `LieGroup`. Checked Generic mode reports `Generic`
 fusion and `LieGroupFusionRuleError`. Multiplicity-free mode admits a group
 whose fusion-symbols `fusion_style()` is `Unique` or `Simple` (tori, SU(2),
@@ -422,7 +423,9 @@ contraction; their prepared plans are Host-only. See
 
 `ProductFusionRule<Left, Right, Codec>` adapts
 `fusion_symbols::product::Product<(Left::Category, Right::Category)>`.
-Construct it with `ProductFusionRule::try_new(left, right)`; construction
+Construct it with `ProductFusionRule::new(left, right)`, or
+`ProductFusionRule::<_, _, Codec>::with_codec(left, right)` for a custom
+`ProductSectorCodec`; construction
 requires the category's canonical-unit certificate and fusion and braiding
 styles symtn knows. Every built-in rule,
 `CategoryRule` and product implements the sealed `CategoryProvider` interface,

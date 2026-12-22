@@ -174,7 +174,7 @@ pub fn su2_space(legs: &[usize], inners: &[Vec<usize>], degeneracy: usize) -> Ar
 pub type FermionicSu2Rule = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
 
 pub fn fermionic_su2_rule() -> FermionicSu2Rule {
-    symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule()).unwrap()
+    symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap()
 }
 
 /// The fZ2 x SU(2) counterpart of [`su2_space`]: every leg is an odd-parity

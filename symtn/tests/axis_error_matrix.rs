@@ -310,16 +310,13 @@ fn multiplicity_free_device_axis_errors_match_the_host() {
 #[test]
 fn checked_generic_axis_errors_are_the_multiplicity_free_facade_errors() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     use symtn::typed::GenericTensorError;
 
     let rt = Runtime::new();
     let v = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         ),
         [
             (su_irrep(&[0i64, 0]), 2),

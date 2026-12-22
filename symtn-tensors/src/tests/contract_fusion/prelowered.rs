@@ -295,8 +295,8 @@ fn nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles(
     type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
     type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
 
-    let rule = TripleRule::try_new(
-        Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    let rule = TripleRule::new(
+        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap();

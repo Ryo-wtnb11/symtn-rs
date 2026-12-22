@@ -1516,7 +1516,7 @@ fn compact_full_trace_matches_the_forced_dense_route() {
         };
         let mut typed_leg: GradedSpace<U1Fz2Rule> = GradedSpace::try_new(
             Arc::new(
-                U1Fz2Rule::try_new(
+                U1Fz2Rule::new(
                     symtn::sector::U1FusionRule,
                     symtn::sector::FermionParityFusionRule,
                 )

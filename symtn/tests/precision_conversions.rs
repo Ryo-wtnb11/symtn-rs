@@ -973,13 +973,10 @@ fn converted_lazy_adjoints_are_owned() {
 fn checked_generic_su3_conversions_are_exact_and_keep_structure() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(provider, [(su_irrep(&[2i64, 2]), 2)]).unwrap();
     let source = filled!(engine, [&leg, &leg], [&leg, &leg]);
@@ -1021,13 +1018,10 @@ fn checked_generic_su3_conversions_are_exact_and_keep_structure() {
 fn checked_generic_diagonal_adjoint_converts_to_an_owned_compact_diagonal() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(
         provider,

@@ -6,14 +6,11 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 #[test]
 fn checked_generic_lazy_transforms_do_not_materialize_uncached_input() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let fundamental =
         GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 0]), 2)]).unwrap();
@@ -264,14 +261,11 @@ fn lazy_adjoint_metadata_is_logical_and_cold() {
 #[test]
 fn checked_generic_inv_lazy_is_detached_and_keeps_receiver_cold() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
@@ -300,14 +294,11 @@ fn checked_generic_null_lazy_redirects_are_owned_and_keep_receiver_cold() {
     let engine = &mut crate::typed::CpuEngine::serial();
     // What: both null directions use the opposite operation on the owned
     // parent, detach the final adjoint, and never publish the lazy cache.
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
@@ -380,14 +371,11 @@ fn checked_generic_null_lazy_redirects_are_owned_and_keep_receiver_cold() {
 #[test]
 fn checked_generic_lazy_adjoint_factorizations_follow_the_rule_table() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
@@ -455,14 +443,11 @@ fn checked_generic_lazy_adjoint_factorizations_follow_the_rule_table() {
 #[test]
 fn checked_generic_exp_lazy_is_owned_and_stays_cold() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
@@ -492,14 +477,11 @@ fn checked_generic_exp_lazy_is_owned_and_stays_cold() {
 #[test]
 fn checked_generic_lazy_flip_stays_cold_and_keeps_logical_duality() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[2, 2]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
@@ -773,7 +755,7 @@ fn lazy_otimes_orientations_and_deligne_inputs_stay_cold() {
     let eager_deligne_rhs = eager_adjoint_oracle(&deligne_rhs);
     let lazy_deligne_lhs = deligne_lhs.adjoint(engine).unwrap();
     let lazy_deligne_rhs = deligne_rhs.adjoint(engine).unwrap();
-    let product = Arc::new(ProductFusionRule::<_, _>::try_new(U1FusionRule, U1FusionRule).unwrap());
+    let product = Arc::new(ProductFusionRule::new(U1FusionRule, U1FusionRule).unwrap());
     let actual = lazy_deligne_lhs
         .deligne_product(engine, &lazy_deligne_rhs, Arc::clone(&product))
         .unwrap();
@@ -894,15 +876,12 @@ fn nonidentity_adjoint_transforms_stay_parent_native_for_unique_simple_and_both_
 #[test]
 fn nonidentity_adjoint_transforms_stay_parent_native_for_checked_generic_and_both_dtypes() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     let su2 = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         ),
         [
             (su_irrep(&[0]), 2),
@@ -914,10 +893,7 @@ fn nonidentity_adjoint_transforms_stay_parent_native_for_checked_generic_and_bot
     // `8 ⊗ 8 → 8` has outer multiplicity two.
     let su3 = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         ),
         [
             (su_irrep(&[0, 0]), 2),
@@ -1476,16 +1452,13 @@ fn assert_checked_adjoint_contract_and_compose<D>(
 #[test]
 fn checked_generic_su3_adjoint_contract_and_compose_read_the_parent() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let runtime = Runtime::new();
     // `8 ⊗ 8 → 8` has outer multiplicity two.
     let leg = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         ),
         [
             (su_irrep(&[0, 0]), 2),
@@ -2111,10 +2084,8 @@ fn checked_trace_nonselfdual_multiblock_lazy_matches_hand_weighted_trace() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(
-        symtn_core::LieGroupFusionRule::<symtn_core::CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        symtn_core::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
+            .unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&provider),
@@ -2157,10 +2128,8 @@ fn checked_trace_nonselfdual_multiblock_real_matches_hand_weighted_trace() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(
-        symtn_core::LieGroupFusionRule::<symtn_core::CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        symtn_core::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
+            .unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&provider),

@@ -685,7 +685,7 @@ fn single_precision_norm_stays_finite_where_a_narrow_accumulator_overflows() {
 #[cfg(feature = "cgc-gen")]
 mod checked_generic {
     use super::*;
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     use symtn::typed::Engine;
 
     use crate::su3::su3_dim;
@@ -693,10 +693,7 @@ mod checked_generic {
     fn measurements(engine: &mut dyn Engine) -> Vec<Measurement> {
         let runtime = host_runtime();
         let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
         let adjoint = su_irrep(&[2i64, 2]);
         let leg = GradedSpace::try_new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();

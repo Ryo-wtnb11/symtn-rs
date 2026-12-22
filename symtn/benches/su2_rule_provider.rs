@@ -13,9 +13,9 @@
 mod counting_alloc;
 
 use symtn::sector::{
-    CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericRigidSymbols, FusionRule,
-    LieGroupFusionRule, MultiplicityFreeAdmissionMode, MultiplicityFreeFusionSymbols, SectorCodec,
-    SectorId, TypedSectorAdmission,
+    CheckedGenericFusion, CheckedGenericRigidSymbols, FusionRule, LieGroupFusionRule,
+    MultiplicityFreeAdmissionMode, MultiplicityFreeFusionSymbols, SectorCodec, SectorId,
+    TypedSectorAdmission,
 };
 
 #[global_allocator]
@@ -198,16 +198,11 @@ fn main() {
     println!("case={case} max_twice_spin={max} allocation_scope=caller_thread_requested");
     match rule {
         "su2" => run(case, query, max, || {
-            LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap()
+            LieGroupFusionRule::multiplicity_free(fusion_symbols::lie::GroupId::su(2).unwrap())
+                .unwrap()
         }),
         "su2cg" => run(case, query, max, || {
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap()
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap()
         }),
         _ => panic!("unknown rule: {rule}"),
     }

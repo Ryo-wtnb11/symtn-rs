@@ -64,12 +64,12 @@ mod lie {
     use super::{positions, s};
     use fusion_symbols::lie::{GroupId, RootSystem};
     use symtn_sectors::{
-        CheckedGenericAdmissionMode, CheckedGenericFusion, LieGroupFusionRule, ProductFusionRule,
-        SectorId, U1FusionRule, U1Irrep,
+        CheckedGenericFusion, LieGroupFusionRule, ProductFusionRule, SectorId, U1FusionRule,
+        U1Irrep,
     };
 
     fn rule(group: GroupId) -> LieGroupFusionRule {
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(group).unwrap()
+        LieGroupFusionRule::generic(group).unwrap()
     }
 
     fn key(rule: &LieGroupFusionRule, dynkin: &[i64], charges: &[i64]) -> Vec<u64> {
@@ -161,7 +161,7 @@ mod lie {
     fn su2_su3_keys_equal_the_product_rule_keys() {
         let su2 = rule(GroupId::su(2).unwrap());
         let su3 = rule(GroupId::su(3).unwrap());
-        let product = ProductFusionRule::<_, _>::try_new(su2.clone(), su3.clone()).unwrap();
+        let product = ProductFusionRule::new(su2.clone(), su3.clone()).unwrap();
         let lie = rule(GroupId::cover(&[RootSystem::A(1), RootSystem::A(2)], 0).unwrap());
         for p in 0..4 {
             for b in [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [0, 3]] {
@@ -241,7 +241,7 @@ mod lie {
             ],
         );
         let su2 = self::rule(GroupId::su(2).unwrap());
-        let product = ProductFusionRule::<_, _>::try_new(su2.clone(), U1FusionRule).unwrap();
+        let product = ProductFusionRule::new(su2.clone(), U1FusionRule).unwrap();
         for (p, q) in [(0, 0), (1, -1), (2, 1), (3, -2)] {
             let id = product.encode_component_ids(
                 su2.encode_irrep_with_charges(&[p], &[]).unwrap(),
@@ -346,7 +346,7 @@ mod lie {
                 (&[], &[-1, -1]),
             ],
         );
-        let u1u1 = ProductFusionRule::<_, _>::try_new(U1FusionRule, U1FusionRule).unwrap();
+        let u1u1 = ProductFusionRule::new(U1FusionRule, U1FusionRule).unwrap();
         for (q1, q2) in [(0, 0), (1, -1), (-2, 1), (2, 2)] {
             let id = u1u1.encode_component_ids(
                 SectorId::from(U1Irrep::new(q1).unwrap()),
@@ -363,10 +363,9 @@ mod lie {
 #[test]
 fn product_keys_concatenate_factors_and_order_by_degree_then_lex() {
     let cantor =
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule)
-            .unwrap();
+        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap();
     let custom =
-        ProductFusionRule::<U1FusionRule, FermionParityFusionRule, ParityProductCodec>::try_new(
+        ProductFusionRule::<U1FusionRule, FermionParityFusionRule, ParityProductCodec>::with_codec(
             U1FusionRule,
             FermionParityFusionRule,
         )
@@ -408,9 +407,8 @@ fn product_keys_concatenate_factors_and_order_by_degree_then_lex() {
         ]
     );
 
-    let nested = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule)
-            .unwrap(),
+    let nested = symtn_sectors::ProductFusionRule::new(
+        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap();
@@ -430,8 +428,8 @@ fn product_keys_concatenate_factors_and_order_by_degree_then_lex() {
 #[test]
 fn multiplicity_free_lie_keys_are_tensorkit_positions_per_factor() {
     use fusion_symbols::lie::GroupId;
-    use symtn_sectors::{LieGroupFusionRule, MultiplicityFreeAdmissionMode};
-    let mf = |group| LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(group).unwrap();
+    use symtn_sectors::LieGroupFusionRule;
+    let mf = |group| LieGroupFusionRule::multiplicity_free(group).unwrap();
     let su2 = mf(GroupId::su(2).unwrap());
     for id in [0, 1, 2, 254] {
         assert_eq!(positions(su2.sector_order_key(s(id))), [id as u64]);

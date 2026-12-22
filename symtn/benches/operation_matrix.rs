@@ -3489,12 +3489,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "cgc-gen")]
     {
         use std::sync::Arc;
-        use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+        use symtn::sector::LieGroupFusionRule;
 
         run_checked_sun(
             engine,
             "SU3[0;0]",
-            Arc::new(LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
+            Arc::new(LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(3).unwrap(),
             )?),
             su_irrep(&[0, 0]),
@@ -3505,7 +3505,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         run_checked_sun(
             engine,
             "SU3[1;1]",
-            Arc::new(LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
+            Arc::new(LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(3).unwrap(),
             )?),
             su_irrep(&[1, 1]),
@@ -3516,7 +3516,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         run_checked_sun(
             engine,
             "SU4[1;0;1]",
-            Arc::new(LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
+            Arc::new(LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(4).unwrap(),
             )?),
             su_irrep(&[1, 0, 1]),

@@ -154,8 +154,7 @@ fn fermionic_product_contract_otimes_and_reductions_keep_provider_and_signs() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
     let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let odd = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap());
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(odd, 1)]).unwrap();
@@ -195,12 +194,8 @@ fn nested_fermionic_su2_product_and_complex_adjoint_are_publicly_conformant() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
     let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule,
-                U1FusionRule,
-            )
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),
@@ -425,18 +420,13 @@ fn su2_and_exact_products_keep_their_provider_through_flip_and_units() {
     check!(engine, su2_rule(), su2_irrep(1));
     check!(
         engine,
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap())
     );
     check!(
         engine,
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule,
-                U1FusionRule
-            )
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule()
         )
         .unwrap(),
@@ -478,12 +468,8 @@ fn dual_nonabelian_flip_pins_the_pivotal_phase() {
     check!(engine, su2_rule(), su2_irrep(1), 0, false, false);
     check!(
         engine,
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule,
-                U1FusionRule
-            )
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule()
         )
         .unwrap(),
@@ -550,19 +536,14 @@ fn covered_builtin_multiplicity_free_providers_have_cat_and_absorb_execution() {
     check!(engine, FermionParityFusionRule, FermionParityIrrep::ODD);
     check!(
         engine,
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap())
     );
     check!(engine, su2_rule(), su2_irrep(1));
     check!(
         engine,
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule,
-                U1FusionRule
-            )
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule()
         )
         .unwrap(),

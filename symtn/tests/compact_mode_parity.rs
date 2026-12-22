@@ -505,10 +505,7 @@ fn bosonic_su2_compact_twist_is_the_identity_in_both_modes() {
     .unwrap();
     let checked_leg = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         ),
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
@@ -1083,10 +1080,7 @@ fn su2_compact_compose_and_contract_agree_across_modes() {
     .unwrap();
     let checked_leg = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         ),
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
@@ -1674,10 +1668,7 @@ fn su2_compact_swap_and_braid_agree_across_modes() {
     .unwrap();
     let checked_leg = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         ),
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
@@ -1744,10 +1735,7 @@ fn su3_dual_leg_checked_compact_swap_and_braid_match_the_dense_route() {
     use symtn::sector::LieGroupFusionRule;
     let leg = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         ),
         [(su_irrep(&[1i64, 0]), 2), (su_irrep(&[0, 1]), 1)],
     )
@@ -2076,10 +2064,7 @@ fn su2_compact_full_trace_agrees_across_modes() {
     .unwrap();
     let checked_leg = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         ),
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )

@@ -461,8 +461,7 @@ fn u1_workspace_reuse_tracks_chain_values_and_sector_shapes() {
 fn fermion_u1_workspace_reuse_tracks_chain_values_and_sector_shapes() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let provider = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let make_space = |provider: &Arc<_>, spec: &[(i32, usize)]| {
         GradedSpace::try_new(
@@ -520,8 +519,7 @@ fn provider_and_dtype_matrix_matches_direct_contract() {
     pair_case::<_, Complex64>(engine, &fz2);
 
     let product_rule = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let product = GradedSpace::try_new(
         product_rule,
@@ -611,8 +609,7 @@ fn planning_conjugation_uses_checked_effective_duals_without_reading_storage() {
     run(&runtime, &x0, &x1, &y, &z0, &z1, 748_001);
 
     let product_rule = Arc::new(
-        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let product_x0 = GradedSpace::try_new(
         Arc::clone(&product_rule),

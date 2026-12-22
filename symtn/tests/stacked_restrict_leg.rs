@@ -201,7 +201,7 @@ fn a_selection_of_another_rule_instance_is_a_rule_mismatch() {
     let runtime = host_runtime();
     let leg = |rank: usize, trivial: LieIrrep| {
         let rule = Arc::new(
-            symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+            symtn::sector::LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(rank).unwrap(),
             )
             .unwrap(),

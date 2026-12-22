@@ -8,9 +8,9 @@ use crate::su2::su2_rule;
 use std::cell::{Cell, RefCell};
 use symtn_core::TypedSectorAdmission;
 use symtn_core::{
-    BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
-    CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, LieGroupFusionRule,
-    LieGroupFusionRuleError, RuleIdentity, SectorVec,
+    BraidingStyleKind, CheckedGenericFusion, CheckedGenericPivotal, CheckedGenericRigidSymbols,
+    FusionStyleKind, GenericFArray, GenericRMatrix, LieGroupFusionRule, LieGroupFusionRuleError,
+    RuleIdentity, SectorVec,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -191,10 +191,7 @@ fn axes() -> TensorTraceAxisSpec<'static> {
 /// its own.
 #[allow(clippy::arc_with_non_send_sync)]
 fn fixture() -> Fixture {
-    let inner = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(3).unwrap(),
-    )
-    .unwrap();
+    let inner = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     let vacuum = inner.encode_irrep_with_charges(&[0, 0], &[]).unwrap();
     let adjoint = inner.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
     let fundamental = inner.encode_irrep_with_charges(&[1, 0], &[]).unwrap();
@@ -743,10 +740,7 @@ fn owned_checked_trace_preflights_once() {
 #[test]
 #[allow(clippy::arc_with_non_send_sync)]
 fn checked_trace_channel_factor_is_the_exact_dimension_quotient() {
-    let rule = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(3).unwrap(),
-    )
-    .unwrap();
+    let rule = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     // Hand Weyl formula for SU(3) `(p, q)`, independent of the provider.
     let weyl = |sector: SectorId| {
         let label = rule
@@ -800,7 +794,7 @@ fn checked_trace_channel_factor_is_the_exact_dimension_quotient() {
 
 /// SU(2) `V ⊗ V ← V ⊗ V`, `V = 1 ⊕ 2²` (dims 3, 5), traced over the second
 /// leg pair, once through the multiplicity-free `MF Lie SU(2)` and once
-/// through the checked `LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(fusion_symbols::lie::GroupId::su(2).unwrap())`. The permutation is the
+/// through the checked `LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap())`. The permutation is the
 /// identity and SU(2) twists are 1, so each term is the bare factor of its
 /// source tree `(a, b) → c`, and both modes must return the hand quotient
 /// `(2j_c+1)/(2j_a+1)` bit for bit. The previous MF `dim · inv_dim` missed
@@ -825,10 +819,7 @@ fn multiplicity_free_and_checked_trace_factors_agree_bitwise() {
     .unwrap();
     let (_, mf) = staged_trace_structure(&mf_src, axes, 1).unwrap();
 
-    let sun = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(2).unwrap(),
-    )
-    .unwrap();
+    let sun = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
     let checked_src = BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(
         Arc::new(sun.clone()),
         homspace(

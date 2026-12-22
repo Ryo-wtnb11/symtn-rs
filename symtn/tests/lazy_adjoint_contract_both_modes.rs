@@ -18,7 +18,7 @@
 //! - (i) reference steps: `copy(t')` (the uncached `materialize`), then the
 //!   same operation on owned operands;
 //! - (ii) cross-mode agreement: SU(2) admitted multiplicity-free
-//!   (`MF Lie SU(2)`) against checked Generic (`LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(fusion_symbols::lie::GroupId::su(2).unwrap())`), two
+//!   (`MF Lie SU(2)`) against checked Generic (`LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap())`), two
 //!   adapters to the same exact A1 provider on one input;
 //! - SU(3) (checked only) with outer multiplicity two (`8 ⊗ 8 → 8`) and a
 //!   dual leg against (i).
@@ -35,7 +35,7 @@ use std::sync::Arc;
 use symtn::sector::LieIrrep;
 use symtn::typed::Engine;
 
-use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+use symtn::sector::LieGroupFusionRule;
 use symtn::typed::__network::{network_reuse_class, NetworkReuseClass};
 use symtn::typed::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
 
@@ -283,10 +283,7 @@ fn su2_sources(
     .unwrap();
     let checked = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         ),
         SECTORS.map(|(s, k)| (su_irrep(&[s as i64]), k)),
     )
@@ -362,10 +359,7 @@ fn su3_adjoint_transforms_with_outer_multiplicity_stay_lazy() {
     let runtime = host_runtime();
     let v = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         ),
         [
             (su_irrep(&[0i64, 0]), 2),
@@ -435,10 +429,7 @@ fn su3_adjoint_operands_with_outer_multiplicity_contract() {
     let runtime = host_runtime();
     let v = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         ),
         [
             (su_irrep(&[0i64, 0]), 2),
@@ -469,10 +460,7 @@ fn su3_adjoint_transforms_with_a_dual_leg_stay_lazy() {
     let runtime = host_runtime();
     let v = GradedSpace::try_new(
         Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         ),
         [
             (su_irrep(&[0i64, 0]), 2),

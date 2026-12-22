@@ -6,7 +6,7 @@
 //! Run with `cargo run -p symtn --example tensors`.
 
 use std::sync::Arc;
-use symtn::sector::{GroupId, LieGroupFusionRule, MultiplicityFreeAdmissionMode};
+use symtn::sector::{GroupId, LieGroupFusionRule};
 use symtn::sector::{TrivialFusionRule, TrivialIrrep, U1FusionRule, U1Irrep};
 use symtn::typed::{Complex64, CpuEngine, GradedSpace, Runtime, TensorMap};
 
@@ -62,7 +62,7 @@ fn main() -> Result<(), symtn::typed::Error> {
     );
 
     // SU(2): the identity on spin 1/2 expands to the 2 x 2 identity and back.
-    let su2 = LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(GroupId::su(2)?)?;
+    let su2 = LieGroupFusionRule::multiplicity_free(GroupId::su(2)?)?;
     let half = su2.category().irrep(&[1])?;
     let s = GradedSpace::try_new(Arc::new(su2), [(half, 1)])?;
     let one = TensorMap::<_, f64>::isomorphism(engine, &rt, [&s], [&s])?;

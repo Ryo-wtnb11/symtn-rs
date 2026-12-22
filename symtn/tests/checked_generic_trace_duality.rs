@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::common::su_irrep;
 use report::cause;
-use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+use symtn::sector::LieGroupFusionRule;
 use symtn::typed::{GradedSpace, OperationError, Runtime, TensorMap};
 
 #[test]
@@ -18,10 +18,7 @@ fn checked_generic_trace_rejects_legs_that_are_not_mutually_dual() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let rt = Runtime::new();
     let rule = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let v = GradedSpace::try_new(
         Arc::clone(&rule),

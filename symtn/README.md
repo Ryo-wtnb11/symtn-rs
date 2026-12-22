@@ -35,7 +35,7 @@ re-exported from `symtn::sector`. Without `cgc-gen` it serves groups whose simpl
 factors are A1, B1, C1 or D2; constructing another group then fails with
 `LieGroupFusionRuleError::Provider` wrapping fusion-symbols'
 `LieError::Unsupported { requires: "lie-generated" }`.
-`LieGroupFusionRule::<MultiplicityFreeAdmissionMode>` serves multiplicity-free groups (SU(2), U(2), tori, D2 and their products) on the
+A rule from `LieGroupFusionRule::multiplicity_free` serves multiplicity-free groups (SU(2), U(2), tori, D2 and their products) on the
 multiplicity-free tensor pipeline, CUDA included, with a physical carrier
 basis for dense conversion (TensorKit's descending-`m` SU(2) order per
 rank-one factor). The [provider interface](../docs/provider_interface.md) lists

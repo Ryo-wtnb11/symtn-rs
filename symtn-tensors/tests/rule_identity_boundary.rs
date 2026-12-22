@@ -247,7 +247,7 @@ fn a_space_binds_to_an_equal_rule_after_its_producer_drops() {
         || table(TableCategory::fibonacci()),
         table(TableCategory::ising()),
     );
-    let lie = |group| LieGroupFusionRule::<Mf>::new(group).unwrap();
+    let lie = |group| LieGroupFusionRule::multiplicity_free(group).unwrap();
     binds_after_its_producer_drops(
         || lie(GroupId::su(2).unwrap()),
         lie(GroupId::so(3).unwrap()),
@@ -261,10 +261,10 @@ fn a_space_binds_to_an_equal_rule_after_its_producer_drops() {
 
 #[test]
 fn a_validated_layout_rebinds_to_an_equal_rule_after_its_binding_drops() {
-    use symtn_core::{CheckedGenericAdmissionMode, GroupId, LieGroupFusionRule};
+    use symtn_core::{GroupId, LieGroupFusionRule};
     let bound = |group| {
         BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(
-            Arc::new(LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(group).unwrap()),
+            Arc::new(LieGroupFusionRule::generic(group).unwrap()),
             FusionTreeHomSpace::from_sector_ids([], []),
         )
         .unwrap()

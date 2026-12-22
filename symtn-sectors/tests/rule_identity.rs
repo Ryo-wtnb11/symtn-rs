@@ -111,12 +111,12 @@ fn canonical_identity_keeps_prehash_and_provider_type_as_determinants() {
 
 #[test]
 fn product_rule_identity_includes_stateful_child_identity() {
-    let first = symtn_sectors::ProductFusionRule::<_, _>::try_new(
+    let first = symtn_sectors::ProductFusionRule::new(
         symtn_sectors::ZNFusionRule::new(3).unwrap(),
         ZNFusionRule::new(2).unwrap(),
     )
     .unwrap();
-    let second = symtn_sectors::ProductFusionRule::<_, _>::try_new(
+    let second = symtn_sectors::ProductFusionRule::new(
         symtn_sectors::ZNFusionRule::new(4).unwrap(),
         ZNFusionRule::new(2).unwrap(),
     )

@@ -340,9 +340,7 @@ fn compact_diagonal_eigh_full_preserves_sector_spaces_and_zero_regions() {
     let even = ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN);
     let odd = ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD);
     let fermion = GradedSpace::try_new(
-        Arc::new(
-            ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
-        ),
+        Arc::new(ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap()),
         [(even, 2), (odd, 1)],
     )
     .unwrap();
@@ -819,9 +817,7 @@ fn compact_diagonal_eig_full_preserves_sector_spaces_and_zero_regions() {
     let even = ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN);
     let odd = ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD);
     let fermion = GradedSpace::try_new(
-        Arc::new(
-            ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
-        ),
+        Arc::new(ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap()),
         [(even, 2), (odd, 1)],
     )
     .unwrap();
@@ -1271,9 +1267,7 @@ fn compact_diagonal_eig_vals_match_hand_spectra_across_scalars_and_sectors() {
     let even = ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN);
     let odd = ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD);
     let fermion = GradedSpace::try_new(
-        Arc::new(
-            ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
-        ),
+        Arc::new(ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap()),
         [(even, 2), (odd, 1)],
     )
     .unwrap();
@@ -1537,9 +1531,7 @@ fn compact_diagonal_eigh_vals_match_hand_spectra_across_scalars_and_sectors() {
     let even = ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN);
     let odd = ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD);
     let fermion = GradedSpace::try_new(
-        Arc::new(
-            ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule).unwrap(),
-        ),
+        Arc::new(ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap()),
         [(even, 2), (odd, 1)],
     )
     .unwrap();

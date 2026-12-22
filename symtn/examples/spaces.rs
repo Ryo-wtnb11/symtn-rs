@@ -7,8 +7,8 @@
 use std::sync::Arc;
 use symtn::sector::{
     CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, GroupId, HalfInt,
-    LieGroupFusionRule, MultiplicityFreeAdmissionMode, ProductFusionRule, ProductSector,
-    TrivialFusionRule, TrivialIrrep, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
+    LieGroupFusionRule, ProductFusionRule, ProductSector, TrivialFusionRule, TrivialIrrep,
+    U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
 };
 use symtn::typed::GradedSpace;
 
@@ -38,9 +38,7 @@ fn main() -> Result<(), symtn::typed::Error> {
     assert_eq!(f.fuse(&f)?.sectors()?, [FermionParityIrrep::EVEN]);
 
     // SU(2): spin 0 plus spin 1/2 has dimension 1 + 2.
-    let su2 = Arc::new(LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(
-        GroupId::su(2)?,
-    )?);
+    let su2 = Arc::new(LieGroupFusionRule::multiplicity_free(GroupId::su(2)?)?);
     let (j0, j_half) = (su2.category().irrep(&[0])?, su2.category().irrep(&[1])?);
     let spin = GradedSpace::try_new(Arc::clone(&su2), [(j0.clone(), 1), (j_half, 1)])?;
     assert_eq!(spin.dim()?, 3.0);
@@ -52,7 +50,7 @@ fn main() -> Result<(), symtn::typed::Error> {
     assert_eq!(cu1.dim()?, 2.0);
 
     // fZ2 x U(1): a product rule is a rule, labelled by `ProductSector`.
-    let rule = ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)?;
+    let rule = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)?;
     let electron = ProductSector::new(odd, q(1));
     let p = GradedSpace::try_new(Arc::new(rule), [(electron, 1)])?;
     assert_eq!(

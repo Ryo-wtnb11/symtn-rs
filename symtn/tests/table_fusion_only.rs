@@ -82,11 +82,9 @@ fn seeded(
 fn rep_s3_reports_no_braiding_and_products_inherit_it() {
     let rule = rep_s3();
     assert_eq!(rule.braiding_style(), BraidingStyleKind::NoBraiding);
-    let product = symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        table_by_uuid(REP_S3),
-        ZNFusionRule::new(2).unwrap(),
-    )
-    .unwrap();
+    let product =
+        symtn_sectors::ProductFusionRule::new(table_by_uuid(REP_S3), ZNFusionRule::new(2).unwrap())
+            .unwrap();
     assert_eq!(product.braiding_style(), BraidingStyleKind::NoBraiding);
 }
 
@@ -283,11 +281,8 @@ fn product_with_a_fusion_only_factor_rejects_braid_into_untouched() {
     use symtn_sectors::{ProductSector, ZNIrrep};
     let runtime = Runtime::new();
     let product = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            table_by_uuid(REP_S3),
-            ZNFusionRule::new(2).unwrap(),
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::new(table_by_uuid(REP_S3), ZNFusionRule::new(2).unwrap())
+            .unwrap(),
     );
     assert_eq!(product.braiding_style(), BraidingStyleKind::NoBraiding);
     let leg = GradedSpace::try_new(

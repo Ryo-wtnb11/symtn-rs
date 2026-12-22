@@ -38,8 +38,8 @@ use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::TypedSectorAdmission;
 use symtn::sector::{
-    CheckedGenericAdmissionMode, FermionParityFusionRule, FermionParityIrrep, GroupId,
-    LieGroupFusionRule, LieIrrep, ProductFusionRule, ProductSector,
+    FermionParityFusionRule, FermionParityIrrep, GroupId, LieGroupFusionRule, LieIrrep,
+    ProductFusionRule, ProductSector,
 };
 use symtn::typed::{
     CheckedGenericPlanError, ContractSpec, CudaFactorizationPayload, CudaPayload, CudaStorage,
@@ -257,7 +257,7 @@ fn recoupling_routes<D: Payload>(cpu: &mut dyn Engine, t: &Host<D>, what: &str) 
 
 /// `V ⊗ V ← V ⊗ V` over the irreps `dynkin` of `group`, degeneracy one.
 fn square<D: Payload>(cpu: &mut dyn Engine, group: GroupId, dynkin: &[&[i64]]) -> Host<D> {
-    let rule = Arc::new(Lie::new(group).unwrap());
+    let rule = Arc::new(Lie::generic(group).unwrap());
     let sectors: Vec<_> = dynkin
         .iter()
         .map(|labels| (rule.category().irrep(labels).unwrap(), 1))
@@ -320,7 +320,7 @@ fn wide_recoupling<D: Payload>(cpu: &mut dyn Engine, what: &str) {
     // `(4 4̄)(4̄ 4)`, a two-tree block on each side, and reversing the
     // trivial legs leaves seventeen axes no neighbour fuses with: more than
     // the move kernel indexes, so the block is buffered on every route.
-    let rule = Arc::new(Lie::new(GroupId::su(4).unwrap()).unwrap());
+    let rule = Arc::new(Lie::generic(GroupId::su(4).unwrap()).unwrap());
     let space = |labels: &[i64], degeneracy| {
         let irrep = rule.category().irrep(labels).unwrap();
         GradedSpace::try_new(Arc::clone(&rule), [(irrep, degeneracy)]).unwrap()
@@ -401,12 +401,9 @@ fn device_checked_su3_operations_refuse_a_cpu_engine() {
 type FermionSu3 = ProductFusionRule<LieGroupFusionRule, FermionParityFusionRule>;
 
 fn fermion_leg() -> GradedSpace<FermionSu3> {
-    let su3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(3).unwrap(),
-    )
-    .unwrap();
+    let su3 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     GradedSpace::try_new(
-        Arc::new(ProductFusionRule::try_new(su3, FermionParityFusionRule).unwrap()),
+        Arc::new(ProductFusionRule::new(su3, FermionParityFusionRule).unwrap()),
         [
             (
                 ProductSector::new(crate::common::su_irrep(&[0, 0]), FermionParityIrrep::EVEN),

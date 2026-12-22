@@ -149,7 +149,7 @@ fn main() {
                 $name,
                 $value,
                 "U1xF",
-                symtn::sector::ProductFusionRule::<_, _>::try_new(
+                symtn::sector::ProductFusionRule::new(
                     U1FusionRule,
                     FermionParityFusionRule
                 )

@@ -18,8 +18,8 @@ thread_local! {
 }
 
 fn rule() -> TripleRule {
-    TripleRule::try_new(
-        Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    TripleRule::new(
+        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap()
@@ -509,7 +509,7 @@ fn metadata_error_maps_to_the_exact_codec_cause() {
     // its codec cause intact rather than as a static message: the checked
     // enumerator preserves the typed cause instead of flattening it to
     // InvalidArgument.
-    let rule = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::try_new(
+    let rule = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::with_codec(
         U1FusionRule,
         FermionParityFusionRule,
     )
@@ -613,7 +613,7 @@ fn failed_lowered_roots_build_and_admit_no_scratch() {
         },
     );
 
-    let product_rule = Arc::new(Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap());
+    let product_rule = Arc::new(Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap());
     let product_overflow = FusionTreeHomSpace::new(
         FusionProductSpace::new([
             SectorLeg::new(
@@ -865,7 +865,7 @@ fn admission_rejects_a_product_containing_the_excluded_u1_id_without_publication
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     symtn_core::clear_structure_caches();
     symtn_core::clear_structure_caches();
-    let provider = Arc::new(Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap());
+    let provider = Arc::new(Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap());
     let scalar = FusionTreeHomSpace::new(FusionProductSpace::new([]), FusionProductSpace::new([]));
     let lhs = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
         Arc::clone(&provider),

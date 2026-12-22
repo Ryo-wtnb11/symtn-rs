@@ -114,13 +114,7 @@ fn warm_conjugated_contract_allocations_do_not_grow_with_degeneracy() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     symtn_core::clear_structure_caches();
-    let fz2_u1_rule = || {
-        ProductFusionRule::<FermionParityFusionRule, U1FusionRule>::try_new(
-            FermionParityFusionRule,
-            U1FusionRule,
-        )
-        .unwrap()
-    };
+    let fz2_u1_rule = || ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let mut rows = |deg| {
         [
             (

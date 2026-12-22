@@ -1049,16 +1049,13 @@ fn assert_checked_generic_solve_acceptance<D>(engine: &mut dyn Engine)
 where
     D: AdvancedLinalgScalar + core::fmt::Debug,
 {
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(solve_spy(&calls, None)));
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let divisor: TensorMap<_, D> =
@@ -1151,7 +1148,7 @@ fn checked_generic_solves_are_owned_uncached_and_one_call_per_route() {
 #[test]
 fn checked_generic_left_solve_preserves_injected_backend_provenance() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::LieGroupFusionRule;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(solve_spy(
@@ -1160,10 +1157,7 @@ fn checked_generic_left_solve_preserves_injected_backend_provenance() {
     )));
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let lhs: TensorMap<_, f64> =

@@ -10,7 +10,7 @@ use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
-use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+use symtn::sector::LieGroupFusionRule;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -28,9 +28,8 @@ fn cached_permute_overwrite_does_not_allocate_on_the_caller_thread() {
     // What: a warmed multiplicity-free non-Abelian permutation reuses its
     // compiled plan and replay workspace without allocating on the caller.
     let runtime = Runtime::new();
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, su2_rule()).unwrap(),
-    );
+    let provider =
+        Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
     let space = GradedSpace::try_new(
         Arc::clone(&provider),
         [
@@ -169,10 +168,7 @@ fn warm_checked_generic_permute_into_allocations_do_not_grow_with_block_count() 
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let mut warm = |labels: &[LieIrrep]| {
         let space = GradedSpace::try_new(
@@ -211,10 +207,7 @@ fn warm_checked_generic_permute_of_an_evicted_source_does_not_readmit_its_trees(
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let mut warm = |labels: &[LieIrrep]| {
         let space = GradedSpace::try_new(

@@ -7,16 +7,13 @@
 
 use std::sync::Arc;
 
-use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+use symtn::sector::LieGroupFusionRule;
 use symtn::typed::GradedSpace;
 
 /// SU(3) leg with the single irrep `[2, 2]` at the given degeneracy.
 pub fn su3_leg(degeneracy: usize) -> GradedSpace<LieGroupFusionRule> {
     let rule = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let irrep = rule.category().irrep(&[2, 2]).unwrap();
     GradedSpace::try_new(rule, [(irrep, degeneracy)]).unwrap()

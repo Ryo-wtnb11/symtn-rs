@@ -634,8 +634,7 @@ fn multiplicity_free_full_null_eigen_ops_borrow_canonical_input() {
     let u1 = [-1, 0, 1].map(|charge| SectorId::from(U1Irrep::new(charge).unwrap()));
     let su2 = [0, 1].map(symtn_core::SectorId::new);
     let product =
-        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap();
+        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let product_sectors = [
         product.encode_component_ids(SectorId::new(0), SectorId::from(U1Irrep::new(0).unwrap())),
         product.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(1).unwrap())),

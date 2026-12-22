@@ -757,7 +757,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     assert!(z2_dual.is_dual());
 
     let product_provider = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
+        symtn_sectors::ProductFusionRule::new(
             symtn::sector::U1FusionRule,
             symtn::sector::FermionParityFusionRule,
         )

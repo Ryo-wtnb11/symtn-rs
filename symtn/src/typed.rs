@@ -19,7 +19,7 @@
 //!
 //! A product symmetry needs no new constructor here, and no new type in the
 //! engine. A product of providers *is* a provider — build it with
-//! [`crate::sector::ProductFusionRule::try_new`] and label it with
+//! [`crate::sector::ProductFusionRule::new`] and label it with
 //! [`crate::sector::ProductSector`] — so this facade drives `fZ2 ⊠ U(1)`, or any
 //! other ordered product of admitted components, through the same
 //! [`GradedSpace::try_new`] and [`TensorMap::zeros`] as a single symmetry:
@@ -34,7 +34,7 @@
 //! # fn main() -> Result<(), Error> {
 //! let engine = &mut symtn::typed::CpuEngine::serial();
 //! let runtime = Runtime::new();
-//! let rule = ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
+//! let rule = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
 //!
 //! let even = ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap());
 //! let odd = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap());
@@ -51,7 +51,7 @@
 //! itself a provider. The spelling
 //!
 //! ```text
-//! ProductFusionRule::try_new(ProductFusionRule::try_new(FermionParityFusionRule, U1FusionRule)?, LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(GroupId::su(2)?)?)?
+//! ProductFusionRule::new(ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)?, LieGroupFusionRule::multiplicity_free(GroupId::su(2)?)?)?
 //! ```
 //!
 //! is the left-associated `(fZ2 ⊠ U(1)) ⊠ SU(2)`, whose labels are

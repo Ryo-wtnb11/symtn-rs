@@ -11,7 +11,7 @@ use symtn::typed::Engine;
 
 use fusion_symbols::lie::{GroupId, LieError, LieGroup};
 use num_complex::Complex64;
-use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule, LieGroupFusionRuleError};
+use symtn::sector::{LieGroupFusionRule, LieGroupFusionRuleError};
 use symtn::typed::{
     CheckedGenericStructureError, GenericTensorError, GradedSpace, Runtime, TensorMap, TensorScalar,
 };
@@ -98,9 +98,7 @@ fn graded_space_preserves_typed_global_form_rejections() {
         ),
     ];
     for (group, accepted, rejected) in cases {
-        let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(group.clone()).unwrap(),
-        );
+        let provider = Arc::new(LieGroupFusionRule::generic(group.clone()).unwrap());
         let accepted = provider.category().irrep(&accepted).unwrap();
         GradedSpace::try_new(Arc::clone(&provider), [(accepted, 2)]).unwrap();
         // An excluded label exists only as an irrep of another global form
@@ -136,7 +134,7 @@ fn host_round_trips<D>(
     D: TensorScalar + numerics::Numeric,
 {
     let runtime = Runtime::new();
-    let provider = Arc::new(LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(group).unwrap());
+    let provider = Arc::new(LieGroupFusionRule::generic(group).unwrap());
     let left = GradedSpace::try_new(
         Arc::clone(&provider),
         [(provider.category().irrep(label).unwrap(), 2)],

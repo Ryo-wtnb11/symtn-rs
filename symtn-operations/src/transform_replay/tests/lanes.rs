@@ -187,8 +187,7 @@ pub(super) fn cases() -> Vec<Case> {
     let su2_leg = |spins: &[(usize, usize)]| {
         SectorLeg::new(spins.iter().map(|&(twice, dim)| (su2(twice), dim)), false)
     };
-    let u1su2 = ProductFusionRule::<U1FusionRule, _>::try_new(U1FusionRule, crate::su2::su2_rule())
-        .unwrap();
+    let u1su2 = ProductFusionRule::new(U1FusionRule, crate::su2::su2_rule()).unwrap();
     let u1su2_leg = |pairs: &[(i32, usize, usize)], dual: bool| {
         SectorLeg::new(
             pairs
@@ -197,11 +196,7 @@ pub(super) fn cases() -> Vec<Case> {
             dual,
         )
     };
-    let fz2u1 = ProductFusionRule::<FermionParityFusionRule, U1FusionRule>::try_new(
-        FermionParityFusionRule,
-        U1FusionRule,
-    )
-    .unwrap();
+    let fz2u1 = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let fz2u1_leg = |charges: core::ops::RangeInclusive<i32>, dim: usize, dual: bool| {
         SectorLeg::new(
             charges.map(|q| {

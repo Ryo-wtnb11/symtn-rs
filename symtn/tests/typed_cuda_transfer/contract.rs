@@ -104,8 +104,7 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
     assert_direct_contract_and_compose(engine, cuda, &su2_lhs, &su2_rhs);
 
     let product_rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, FermionParityFusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
     );
     let product = GradedSpace::try_new(
         Arc::clone(&product_rule),

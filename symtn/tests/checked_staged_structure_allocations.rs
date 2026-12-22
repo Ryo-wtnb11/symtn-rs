@@ -227,19 +227,13 @@ fn warm_staged_checked_plans_lend_the_canonical_structure() {
 #[test]
 fn warm_racah_checked_contraction_is_bounded_by_sectors_and_groups() {
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     let su2 = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(2).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
     );
     let su2 = GradedSpace::try_new(su2, [(su_irrep(&[0i64]), 1), (su_irrep(&[1]), 2)]).unwrap();
     let su3 = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let su3 =
         GradedSpace::try_new(su3, [(su_irrep(&[0i64, 0]), 1), (su_irrep(&[1, 1]), 1)]).unwrap();

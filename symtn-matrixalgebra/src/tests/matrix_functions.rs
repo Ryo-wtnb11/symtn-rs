@@ -796,14 +796,12 @@ fn inv_uses_sector_local_scale_for_su2_fz2_and_product_rules() {
         [SectorId::new(0), SectorId::new(1)],
     );
 
-    let fz2_u1 =
-        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap();
+    let fz2_u1 = symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let product_sectors = [
         fz2_u1.encode_component_ids(SectorId::new(0), SectorId::from(U1Irrep::new(0).unwrap())),
         fz2_u1.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(1).unwrap())),
     ];
-    let fz2_u1_su2 = symtn_core::ProductFusionRule::<_, _>::try_new(fz2_u1, su2_rule()).unwrap();
+    let fz2_u1_su2 = symtn_core::ProductFusionRule::new(fz2_u1, su2_rule()).unwrap();
     let nested_sectors = [
         fz2_u1_su2.encode_component_ids(product_sectors[0], symtn_core::SectorId::new(0)),
         fz2_u1_su2.encode_component_ids(product_sectors[1], symtn_core::SectorId::new(1)),

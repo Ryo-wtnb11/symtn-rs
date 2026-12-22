@@ -33,49 +33,35 @@ fn multiplicity_free_rule_styles() {
 
     assert_eq!(
         styles(
-            &symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                ZNFusionRule::new(2).unwrap(),
-                U1FusionRule
-            )
-            .unwrap()
+            &symtn_sectors::ProductFusionRule::new(ZNFusionRule::new(2).unwrap(), U1FusionRule)
+                .unwrap()
         ),
         (Unique, Bosonic)
     );
     assert_eq!(
         styles(
-            &symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
-                .unwrap()
+            &symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap()
         ),
         (Simple, Fermionic)
     );
     assert_eq!(
         styles(
-            &symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                table_fibonacci(),
-                FermionParityFusionRule
-            )
-            .unwrap()
+            &symtn_sectors::ProductFusionRule::new(table_fibonacci(), FermionParityFusionRule)
+                .unwrap()
         ),
         (Simple, Anyonic)
     );
     assert_eq!(
         styles(
-            &symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                rep_s3,
-                ZNFusionRule::new(2).unwrap()
-            )
-            .unwrap()
+            &symtn_sectors::ProductFusionRule::new(rep_s3, ZNFusionRule::new(2).unwrap()).unwrap()
         ),
         (Simple, NoBraiding)
     );
     assert_eq!(
         styles(
-            &symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                    U1FusionRule,
-                    FermionParityFusionRule
-                )
-                .unwrap(),
+            &symtn_sectors::ProductFusionRule::new(
+                symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule)
+                    .unwrap(),
                 ZNFusionRule::new(2).unwrap()
             )
             .unwrap()
@@ -88,10 +74,8 @@ fn multiplicity_free_rule_styles() {
 #[test]
 fn lie_group_reports_generic_bosonic_for_every_rank_including_two() {
     for n in [2, 3, 4] {
-        let rule = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap();
+        let rule =
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap();
         assert_eq!(rule.fusion_style(), FusionStyleKind::Generic, "SU({n})");
         assert_eq!(rule.braiding_style(), Bosonic, "SU({n})");
         assert_eq!(rule.vacuum(), SectorId::new(0));
@@ -102,7 +86,7 @@ fn lie_group_reports_generic_bosonic_for_every_rank_including_two() {
 #[test]
 fn multiplicity_free_lie_rule_styles() {
     use fusion_symbols::lie::GroupId;
-    let mf = |group| LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(group).unwrap();
+    let mf = |group| LieGroupFusionRule::multiplicity_free(group).unwrap();
     assert_eq!(styles(&mf(GroupId::su(2).unwrap())), (Simple, Bosonic));
     assert_eq!(styles(&mf(GroupId::so(3).unwrap())), (Simple, Bosonic));
     assert_eq!(styles(&mf(GroupId::u(1).unwrap())), (Unique, Bosonic));
@@ -118,13 +102,34 @@ fn multiplicity_free_lie_rule_refuses_generic_fusion() {
     use fusion_symbols::{category::FusionStyle, lie::GroupId};
     for group in [GroupId::su(3).unwrap(), GroupId::so(5).unwrap()] {
         assert!(matches!(
-            LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(group.clone()),
+            LieGroupFusionRule::multiplicity_free(group.clone()),
             Err(LieGroupFusionRuleError::IncompatibleFusionStyle {
                 actual: FusionStyle::Generic
             })
         ));
-        assert!(LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(group).is_ok());
+        assert!(LieGroupFusionRule::generic(group).is_ok());
     }
+}
+
+/// Each constructor fixes the admission mode without a turbofish, and
+/// `ProductFusionRule::new` takes the default codec.
+#[test]
+fn constructors_fix_mode() {
+    use std::any::TypeId;
+    fn mode<R: TypedSectorAdmission>(_: &R) -> TypeId {
+        TypeId::of::<R::Mode>()
+    }
+    let su2 = GroupId::su(2).unwrap();
+    let mf = LieGroupFusionRule::multiplicity_free(su2.clone()).unwrap();
+    let generic = LieGroupFusionRule::generic(su2).unwrap();
+    let product = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let _: &ProductFusionRule<_, _, TensorKitProductCodec> = &product;
+    assert_eq!(mode(&mf), TypeId::of::<MultiplicityFreeAdmissionMode>());
+    assert_eq!(mode(&generic), TypeId::of::<CheckedGenericAdmissionMode>());
+    assert_eq!(
+        mode(&product),
+        TypeId::of::<MultiplicityFreeAdmissionMode>()
+    );
 }
 
 #[test]
@@ -137,20 +142,18 @@ fn trivial_associator_gauge_is_certified_only_by_the_abelian_group_rules() {
     assert!(!su2_rule().has_trivial_associator_gauge());
     assert!(!table_fibonacci().has_trivial_associator_gauge());
     // Products: conjunction of the factors.
-    assert!(symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        ZNFusionRule::new(2).unwrap(),
-        U1FusionRule
-    )
-    .unwrap()
-    .has_trivial_associator_gauge());
-    assert!(!symtn_sectors::ProductFusionRule::<_, _>::try_new(
-        ZNFusionRule::new(2).unwrap(),
-        su2_rule()
-    )
-    .unwrap()
-    .has_trivial_associator_gauge());
     assert!(
-        !symtn_sectors::ProductFusionRule::<_, _>::try_new(CU1FusionRule, U1FusionRule)
+        symtn_sectors::ProductFusionRule::new(ZNFusionRule::new(2).unwrap(), U1FusionRule)
+            .unwrap()
+            .has_trivial_associator_gauge()
+    );
+    assert!(
+        !symtn_sectors::ProductFusionRule::new(ZNFusionRule::new(2).unwrap(), su2_rule())
+            .unwrap()
+            .has_trivial_associator_gauge()
+    );
+    assert!(
+        !symtn_sectors::ProductFusionRule::new(CU1FusionRule, U1FusionRule)
             .unwrap()
             .has_trivial_associator_gauge()
     );
@@ -181,14 +184,14 @@ fn multiplicity_free_providers_carry_their_markers() {
         U1FusionRule,
         CU1FusionRule,
         su2_rule(),
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(fusion_symbols::lie::GroupId::u(2).unwrap()).unwrap()).unwrap(),
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(ZNFusionRule::new(2).unwrap(), su2_rule()).unwrap(),
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, ZNFusionRule::new(2).unwrap()).unwrap(), su2_rule()).unwrap(),
+        symtn_sectors::ProductFusionRule::new(U1FusionRule, LieGroupFusionRule::multiplicity_free(fusion_symbols::lie::GroupId::u(2).unwrap()).unwrap()).unwrap(),
+        symtn_sectors::ProductFusionRule::new(ZNFusionRule::new(2).unwrap(), su2_rule()).unwrap(),
+        symtn_sectors::ProductFusionRule::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, ZNFusionRule::new(2).unwrap()).unwrap(), su2_rule()).unwrap(),
     );
     mf!(Complex64:
         table_fibonacci(),
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(table_fibonacci(), ZNFusionRule::new(2).unwrap()).unwrap(),
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(ZNFusionRule::new(2).unwrap(), table_ising()).unwrap(),
+        symtn_sectors::ProductFusionRule::new(table_fibonacci(), ZNFusionRule::new(2).unwrap()).unwrap(),
+        symtn_sectors::ProductFusionRule::new(ZNFusionRule::new(2).unwrap(), table_ising()).unwrap(),
     );
     physical(&U1FusionRule);
     physical(&su2_rule());
@@ -202,10 +205,8 @@ fn lie_group_carries_the_checked_generic_markers_for_every_rank() {
     fn checked_pivotal<R: CheckedGenericPivotal + CheckedGenericRigidSymbols<Scalar = f64>>(_: &R) {
     }
     for n in [2, 3] {
-        let rule = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap();
+        let rule =
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap();
         checked_canonical_unit(&rule);
         generic_admission(&rule);
         checked_pivotal(&rule);

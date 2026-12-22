@@ -803,15 +803,14 @@ fn eigh_reconstructs_u1_fermion_parity_and_product_rules() {
         &[SectorId::new(0), SectorId::new(1)],
     );
     let product =
-        symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap();
+        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let product_sectors = [
         product.encode_component_ids(SectorId::new(0), SectorId::from(U1Irrep::new(0).unwrap())),
         product.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(1).unwrap())),
     ];
     assert_eigh_reconstructs_rule(&product, &product_sectors);
 
-    let nested = symtn_core::ProductFusionRule::<_, _>::try_new(product, su2_rule()).unwrap();
+    let nested = symtn_core::ProductFusionRule::new(product, su2_rule()).unwrap();
     let nested_sectors = [
         nested.encode_component_ids(product_sectors[0], symtn_core::SectorId::new(0)),
         nested.encode_component_ids(product_sectors[1], symtn_core::SectorId::new(1)),

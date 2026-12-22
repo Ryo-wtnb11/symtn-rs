@@ -440,7 +440,7 @@ fn typed_deligne_product_uses_the_explicit_component_order() {
     let rhs =
         TensorMap::from_subblock_fn(engine, &runtime, [&parity], [&parity], |_, _| 3.0).unwrap();
     let product = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
+        symtn_sectors::ProductFusionRule::new(
             symtn::sector::U1FusionRule,
             symtn::sector::FermionParityFusionRule,
         )
@@ -488,11 +488,8 @@ fn typed_deligne_product_rejects_a_component_identity_mismatch() {
     .unwrap();
     let rhs = TensorMap::from_subblock_fn(engine, &runtime, [&u1], [&u1], |_, _| 3.0).unwrap();
     let wrong = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            external_z3_tagged(1),
-            symtn::sector::U1FusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::new(external_z3_tagged(1), symtn::sector::U1FusionRule)
+            .unwrap(),
     );
 
     assert!(matches!(
@@ -522,11 +519,8 @@ fn typed_deligne_product_checks_runtime_before_both_component_identities() {
         3.0,
     );
     let wrong_both = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            external_z3_tagged(1),
-            external_z3_tagged(3),
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::new(external_z3_tagged(1), external_z3_tagged(3))
+            .unwrap(),
     );
 
     assert!(matches!(
@@ -541,11 +535,8 @@ fn typed_deligne_product_checks_runtime_before_both_component_identities() {
         3.0,
     );
     let wrong_right = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            external_z3_tagged(0),
-            external_z3_tagged(3),
-        )
-        .unwrap(),
+        symtn_sectors::ProductFusionRule::new(external_z3_tagged(0), external_z3_tagged(3))
+            .unwrap(),
     );
     assert!(matches!(
         lhs.deligne_product(engine, &rhs, wrong_right).unwrap_err(),
@@ -617,7 +608,7 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
     )
     .unwrap();
     let product = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
+        symtn_sectors::ProductFusionRule::new(
             symtn::sector::U1FusionRule,
             symtn::sector::FermionParityFusionRule,
         )
@@ -685,7 +676,7 @@ fn typed_deligne_product_accepts_a_nondefault_product_codec() {
     let rhs =
         TensorMap::from_subblock_fn(engine, &runtime, [&parity], [&parity], |_, _| 5.0).unwrap();
     let product = Arc::new(
-        symtn::sector::ProductFusionRule::<_, _, Codec>::try_new(
+        symtn::sector::ProductFusionRule::<_, _, Codec>::with_codec(
             symtn::sector::U1FusionRule,
             symtn::sector::FermionParityFusionRule,
         )
@@ -736,7 +727,7 @@ fn typed_deligne_product_maps_component_innerlines_into_the_product_tree() {
     let rhs = TensorMap::from_subblock_fn(engine, &runtime, [&odd, &odd, &odd], [&odd], |_, _| 3.0)
         .unwrap();
     let product = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
+        symtn_sectors::ProductFusionRule::new(
             symtn::sector::U1FusionRule,
             symtn::sector::FermionParityFusionRule,
         )
@@ -794,7 +785,7 @@ fn typed_deligne_product_prepares_both_embeddings_before_publishing_either() {
             symtn::sector::U1FusionRule,
             symtn::sector::U1FusionRule,
             WrongCodec,
-        >::try_new(symtn::sector::U1FusionRule, symtn::sector::U1FusionRule)
+        >::with_codec(symtn::sector::U1FusionRule, symtn::sector::U1FusionRule)
         .unwrap(),
     );
     let before = (

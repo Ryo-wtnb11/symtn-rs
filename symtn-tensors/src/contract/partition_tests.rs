@@ -717,8 +717,7 @@ fn fold_condition() {
 #[test]
 fn twisted_core() {
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
     let (v, v_dual) = (
         || fermion_u1_leg(&rule, false),

@@ -135,8 +135,7 @@ type FermionSu2 = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
 /// `fZ2 ⊠ SU(2)`: fermionic signs *and* non-Abelian recoupling in one provider.
 fn fz2_su2_leg() -> GradedSpace<FermionSu2> {
     let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
     );
     GradedSpace::try_new(
         rule,
@@ -617,11 +616,7 @@ type FermionU1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 fn fz2_u1_leg() -> GradedSpace<FermionU1> {
     GradedSpace::try_new(
         Arc::new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule,
-                U1FusionRule,
-            )
-            .unwrap(),
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         ),
         [
             (

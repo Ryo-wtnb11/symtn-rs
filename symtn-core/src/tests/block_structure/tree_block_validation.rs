@@ -250,7 +250,7 @@ fn checked_rank_one_validates_ids_by_unit_fusion() {
         );
 
         type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-        let rule = Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
+        let rule = Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
         let invalid_parity = SectorId::new(2);
         let invalid_product = TensorKitProductCodec::encode(invalid_parity, u1(0));
         assert_invalid_rank_one_checked(

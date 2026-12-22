@@ -113,7 +113,7 @@ fn rule_instance_drift_names_the_member_and_field() {
     let runtime = host_runtime();
     let mut tensor = |rank: usize, trivial: LieIrrep| {
         let rule = Arc::new(
-            symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+            symtn::sector::LieGroupFusionRule::generic(
                 fusion_symbols::lie::GroupId::su(rank).unwrap(),
             )
             .unwrap(),

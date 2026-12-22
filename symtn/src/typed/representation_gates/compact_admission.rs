@@ -13,7 +13,7 @@ use super::*;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
 use num_complex::{Complex32, Complex64};
-use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+use symtn_core::LieGroupFusionRule;
 use symtn_matrixalgebra::FactorScalar;
 
 /// Route class and bit pattern of a result. Value lists are sorted by
@@ -204,10 +204,7 @@ where
     all.push(("su2", matrix!(engine, t, rcond)));
 
     let su3 = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let bond = GradedSpace::try_new(
         Arc::clone(&su3),

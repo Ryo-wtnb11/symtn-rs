@@ -120,8 +120,7 @@ fn typed_host_network_provider_dtype_matrix_matches_direct_contract() {
 
     let product = GradedSpace::try_new(
         Arc::new(
-            symtn_core::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
-                .unwrap(),
+            symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         ),
         [
             (

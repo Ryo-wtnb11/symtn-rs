@@ -82,9 +82,9 @@ fn complete_homspace_layout_cache_owns_its_wrapper_and_charges_its_regions() {
 
     type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
     type Product = ProductFusionRule<Fz2U1, Su2Rule>;
-    let pair = Fz2U1::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let pair = Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let sector = pair.encode_component_ids(z2_odd(), u1(1));
-    let rule = Product::try_new(pair, su2_provider_rule.clone()).unwrap();
+    let rule = Product::new(pair, su2_provider_rule.clone()).unwrap();
     let product_hom = || {
         FusionTreeHomSpace::from_sectors(
             [(rule.encode_component_ids(sector, su2(1)), 2)],

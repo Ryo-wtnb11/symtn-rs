@@ -45,7 +45,7 @@ pub mod testing {
     /// Constructs an SU(N) Lie rule for downstream provider tests.
     #[cfg(feature = "cgc-gen")]
     pub fn su_lie_rule(n: usize) -> crate::LieGroupFusionRule {
-        crate::LieGroupFusionRule::new(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap()
+        crate::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap()
     }
 }
 

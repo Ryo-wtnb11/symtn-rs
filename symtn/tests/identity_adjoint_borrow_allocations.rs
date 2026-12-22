@@ -212,7 +212,7 @@ fn checked_su2_spaces(
     let space = |degs: [usize; 3]| {
         GradedSpace::try_new(
             Arc::new(
-                symtn::sector::LieGroupFusionRule::<symtn::sector::CheckedGenericAdmissionMode>::new(
+                symtn::sector::LieGroupFusionRule::generic(
                     fusion_symbols::lie::GroupId::su(2).unwrap(),
                 )
                 .unwrap(),

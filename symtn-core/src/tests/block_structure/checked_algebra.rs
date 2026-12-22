@@ -103,7 +103,7 @@ fn checked_products_preserve_child_u1_errors_and_distinguish_codec_errors() {
     type Fz2Su2Rule = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
     type TripleRule = ProductFusionRule<Fz2Su2Rule, U1FusionRule>;
 
-    let pair = Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let pair = Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let pair_min = pair
         .try_encode_component_ids(z2_odd(), excluded_u1_id())
         .unwrap();
@@ -126,8 +126,8 @@ fn checked_products_preserve_child_u1_errors_and_distinguish_codec_errors() {
     );
 
     // Keep the large U1 ID at the outer pairing so the fixture is representable.
-    let triple = TripleRule::try_new(
-        Fz2Su2Rule::try_new(FermionParityFusionRule, su2_rule()).unwrap(),
+    let triple = TripleRule::new(
+        Fz2Su2Rule::new(FermionParityFusionRule, su2_rule()).unwrap(),
         U1FusionRule,
     )
     .unwrap();
@@ -143,7 +143,7 @@ fn checked_products_preserve_child_u1_errors_and_distinguish_codec_errors() {
             sector: excluded_u1_id()
         })
     );
-    let custom = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::try_new(
+    let custom = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::with_codec(
         U1FusionRule,
         FermionParityFusionRule,
     )

@@ -108,7 +108,7 @@ pub type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 /// `V = {(even, 0): 2, (odd, 1): 2, (odd, -1): 1}` and
 /// `W = {(even, 0): 1, (odd, 1): 3, (even, 1): 2}`.
 pub fn fz2_u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
-    let rule = Arc::new(Fz2U1::try_new(FermionParityFusionRule, U1FusionRule).unwrap());
+    let rule = Arc::new(Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap());
     let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
     let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
     let v =

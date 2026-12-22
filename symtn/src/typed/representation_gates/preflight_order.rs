@@ -10,10 +10,10 @@ use super::*;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
 use num_complex::Complex64;
+#[cfg(feature = "cgc-gen")]
+use symtn_core::LieGroupFusionRule;
 use symtn_core::ZNFusionRule;
 use symtn_core::ZNIrrep;
-#[cfg(feature = "cgc-gen")]
-use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 
 const RUNTIME: &str = "operands belong to different runtimes";
 const RULE: &str = "operands use different fusion rules";
@@ -223,10 +223,7 @@ fn misuse_reports_one_first_error_in_both_modes() {
     };
     #[cfg(feature = "cgc-gen")]
     let su3 = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     #[cfg(feature = "cgc-gen")]
     let su3_leg = |pairs: &[(&[i64], usize)]| {
@@ -372,16 +369,10 @@ fn rule_mismatch_is_the_first_error_in_both_modes() {
     #[cfg(feature = "cgc-gen")]
     {
         let su3 = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
         let su4 = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(4).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap(),
         );
         let sa = GradedSpace::try_new(
             Arc::clone(&su3),

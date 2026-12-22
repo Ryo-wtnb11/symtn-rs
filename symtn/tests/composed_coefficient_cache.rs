@@ -205,11 +205,7 @@ fn fermion_u1_degeneracy_change_rebuilds_without_the_coefficient_cache() {
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
     let leg = |sectors: &[(i32, usize)]| {
-        let rule = ProductFusionRule::<FermionParityFusionRule, U1FusionRule>::try_new(
-            FermionParityFusionRule,
-            U1FusionRule,
-        )
-        .unwrap();
+        let rule = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
         GradedSpace::try_new(
             Arc::new(rule),
             sectors.iter().map(|&(q, d)| {
@@ -239,13 +235,10 @@ fn checked_generic_su3_degeneracy_change_reuses_the_composed_coefficients() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
 
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = |sectors: &[([i64; 2], usize)]| {
         GradedSpace::try_new(

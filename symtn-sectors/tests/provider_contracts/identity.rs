@@ -61,14 +61,12 @@ fn table_identities_follow_the_table() {
 #[test]
 fn multiplicity_free_lie_identity_is_the_mode_and_group() {
     let su2 = || fusion_symbols::lie::GroupId::su(2).unwrap();
-    let mf = LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(su2()).unwrap();
-    let generic = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(su2()).unwrap();
+    let mf = LieGroupFusionRule::multiplicity_free(su2()).unwrap();
+    let generic = LieGroupFusionRule::generic(su2()).unwrap();
     let mf_identity = FusionRule::rule_identity(&mf);
     assert_eq!(
         mf_identity,
-        FusionRule::rule_identity(
-            &LieGroupFusionRule::<MultiplicityFreeAdmissionMode>::new(su2()).unwrap()
-        )
+        FusionRule::rule_identity(&LieGroupFusionRule::multiplicity_free(su2()).unwrap())
     );
     assert_ne!(mf_identity, CheckedGenericFusion::rule_identity(&generic));
     assert_eq!(mf.typed_rule_identity(), mf_identity);
@@ -77,8 +75,7 @@ fn multiplicity_free_lie_identity_is_the_mode_and_group() {
 #[test]
 fn product_identity_composes_factor_identities_under_the_codec() {
     let z2 = ZNFusionRule::new(2).unwrap();
-    let z2_u1 =
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(z2.clone(), U1FusionRule).unwrap();
+    let z2_u1 = symtn_sectors::ProductFusionRule::new(z2.clone(), U1FusionRule).unwrap();
     // The composition itself has no byte form, so this pins the
     // construction rule (codec tag over ordered children), not a serialized
     // value.
@@ -92,33 +89,27 @@ fn product_identity_composes_factor_identities_under_the_codec() {
     assert_eq!(z2_u1.typed_rule_identity(), z2_u1.rule_identity());
     assert_eq!(
         z2_u1.rule_identity(),
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            ZNFusionRule::new(2).unwrap(),
-            U1FusionRule
-        )
-        .unwrap()
-        .rule_identity()
+        symtn_sectors::ProductFusionRule::new(ZNFusionRule::new(2).unwrap(), U1FusionRule)
+            .unwrap()
+            .rule_identity()
     );
 
     // Factor order.
     assert_ne!(
         z2_u1.rule_identity(),
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            U1FusionRule,
-            ZNFusionRule::new(2).unwrap()
-        )
-        .unwrap()
-        .rule_identity()
+        symtn_sectors::ProductFusionRule::new(U1FusionRule, ZNFusionRule::new(2).unwrap())
+            .unwrap()
+            .rule_identity()
     );
     // Factor rule, not only factor group.
     assert_ne!(
         z2_u1.rule_identity(),
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)
             .unwrap()
             .rule_identity()
     );
     // Codec.
-    let custom = ProductFusionRule::<ZNFusionRule, U1FusionRule, ParityProductCodec>::try_new(
+    let custom = ProductFusionRule::<ZNFusionRule, U1FusionRule, ParityProductCodec>::with_codec(
         ZNFusionRule::new(2).unwrap(),
         U1FusionRule,
     )
@@ -126,32 +117,29 @@ fn product_identity_composes_factor_identities_under_the_codec() {
     assert_ne!(z2_u1.rule_identity(), custom.rule_identity());
     // Association.
     assert_ne!(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                ZNFusionRule::new(2).unwrap(),
-                U1FusionRule
-            )
-            .unwrap(),
+        symtn_sectors::ProductFusionRule::new(
+            symtn_sectors::ProductFusionRule::new(ZNFusionRule::new(2).unwrap(), U1FusionRule)
+                .unwrap(),
             su2_rule()
         )
         .unwrap()
         .rule_identity(),
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
+        symtn_sectors::ProductFusionRule::new(
             ZNFusionRule::new(2).unwrap(),
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(U1FusionRule, su2_rule()).unwrap()
+            symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap()
         )
         .unwrap()
         .rule_identity()
     );
     // Stateful factors.
     assert_ne!(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
+        symtn_sectors::ProductFusionRule::new(
             ZNFusionRule::new(3).unwrap(),
             ZNFusionRule::new(2).unwrap()
         )
         .unwrap()
         .rule_identity(),
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
+        symtn_sectors::ProductFusionRule::new(
             ZNFusionRule::new(4).unwrap(),
             ZNFusionRule::new(2).unwrap()
         )
@@ -176,11 +164,9 @@ fn table_identity_is_the_category_value() {
 #[test]
 fn lie_group_identity_outlives_its_rules() {
     let su = |n| {
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(n).unwrap(),
-        )
-        .unwrap()
-        .rule_identity()
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap())
+            .unwrap()
+            .rule_identity()
     };
     // Every rule is a temporary: only the identities survive.
     let identity = su(3);

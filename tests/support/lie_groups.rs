@@ -25,7 +25,7 @@ fn lie_leg(
     multiplicity: bool,
     irreps: &[(&[i64], &[i64], usize)],
 ) -> LieLeg {
-    let rule = Arc::new(LieGroupFusionRule::new(group).unwrap());
+    let rule = Arc::new(LieGroupFusionRule::generic(group).unwrap());
     let sectors: Vec<_> = irreps
         .iter()
         .map(|&(dynkin, charges, degeneracy)| {

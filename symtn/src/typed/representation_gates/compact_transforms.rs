@@ -791,10 +791,8 @@ fn checked_compact_arms_never_densify_their_spectrum_operand() {
     // as a spectrum there too.
     let runtime = Runtime::new();
     let provider = Arc::new(
-        symtn_core::LieGroupFusionRule::<symtn_core::CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        symtn_core::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
+            .unwrap(),
     );
     let leg =
         GradedSpace::try_new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 1]), 3)]).unwrap();
@@ -953,7 +951,7 @@ fn compact_braid_off_diagonal_zeros_are_numerically_zero() {
     );
     probe!(
         engine,
-        ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -1281,10 +1279,8 @@ fn checked_compact_trace_reads_the_spectrum_after_admission() {
     // without materializing (it densified after admission before).
     let runtime = Runtime::new();
     let provider = Arc::new(
-        symtn_core::LieGroupFusionRule::<symtn_core::CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        symtn_core::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
+            .unwrap(),
     );
     let leg =
         GradedSpace::try_new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)]).unwrap();

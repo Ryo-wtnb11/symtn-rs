@@ -211,7 +211,7 @@ fn fibonacci_braid_then_inverse_braid_is_identity() {
 #[test]
 fn tree_pair_block_apis_reject_mixed_product_sector_components() {
     type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    let rule = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
     let sector_a = rule.encode_component_ids(z2_even(), u1(2)).id();
     let sector_b = rule.encode_component_ids(z2_even(), u1(3)).id();
     let coupled_a = rule.encode_component_ids(z2_even(), u1(4)).id();
@@ -495,9 +495,9 @@ fn split_only_nested_product_braid_matches_composition_oracle() {
     // both split directions.
     type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
     type ProductRule = ProductFusionRule<FpU1Rule, Su2Rule>;
-    let left_rule = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = ProductRule::try_new(
-        FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let rule = ProductRule::new(
+        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_rule(),
     )
     .unwrap();
@@ -591,9 +591,9 @@ fn identity_braid_rows_are_exact_for_supported_symmetry_families_and_rank_zero()
 
     type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
     type FpU1Su2Rule = ProductFusionRule<FpU1Rule, Su2Rule>;
-    let left_rule = FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let product_rule = FpU1Su2Rule::try_new(
-        FpU1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let product_rule = FpU1Su2Rule::new(
+        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         su2_provider_rule.clone(),
     )
     .unwrap();

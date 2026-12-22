@@ -24,7 +24,7 @@ use symtn::sector::LieIrrep;
 use symtn::typed::HermitianTol;
 
 use num_complex::Complex64;
-use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+use symtn::sector::LieGroupFusionRule;
 use symtn::typed::TensorMap;
 use symtn::typed::{Eig, Eigh, GradedSpace, SectorSpectrum, Svd, Truncation};
 
@@ -90,10 +90,7 @@ macro_rules! assert_isometry {
 
 fn su3_legs() -> (Arc<LieGroupFusionRule>, GradedSpace<LieGroupFusionRule>) {
     let provider = Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
+        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::try_new(
         Arc::clone(&provider),

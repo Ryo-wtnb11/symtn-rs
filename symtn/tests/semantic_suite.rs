@@ -107,8 +107,8 @@ macro_rules! for_each_space {
             $engine,
             "fZ2xU1xSU2",
             Arc::new(
-                Fz2U1Su2Rule::try_new(
-                    Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+                Fz2U1Su2Rule::new(
+                    Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
                     su2_rule(),
                 )
                 .unwrap()
@@ -832,8 +832,8 @@ fn triple_product_nonuniform_degeneracy_crossed_contract() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rt = Runtime::new();
     let rule = Arc::new(
-        Fz2U1Su2Rule::try_new(
-            Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Fz2U1Su2Rule::new(
+            Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),
@@ -999,8 +999,8 @@ fn svd_qr_reconstruction_random_spaces() {
         [su2_irrep(1), su2_irrep(2),]
     );
     let triple = Arc::new(
-        Fz2U1Su2Rule::try_new(
-            Fz2U1Rule::try_new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Fz2U1Su2Rule::new(
+            Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
             su2_rule(),
         )
         .unwrap(),

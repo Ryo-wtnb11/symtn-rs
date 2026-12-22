@@ -346,7 +346,7 @@ fn su2_product_isometry_follows_tensorkit_inner_line_order() {
     let p = |a: usize, b: usize| ProductSector::new(su2_irrep(a), su2_irrep(b));
     let space = |pairs: &[((usize, usize), usize)]| {
         GradedSpace::try_new(
-            Arc::new(Su2Su2::try_new(su2_rule(), su2_rule()).unwrap()),
+            Arc::new(Su2Su2::new(su2_rule(), su2_rule()).unwrap()),
             pairs.iter().map(|&((a, b), n)| (p(a, b), n)),
         )
         .unwrap()
@@ -383,15 +383,12 @@ fn su2_product_isometry_follows_tensorkit_inner_line_order() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn su3_isometry_is_the_block_identity_across_multiplicity_vertices() {
-    use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn::sector::LieGroupFusionRule;
     fn run<D: TensorScalar + PartialEq + Debug>(what: &str) {
         let engine = &mut symtn::typed::CpuEngine::serial();
         let rt = Runtime::new();
         let provider = Arc::new(
-            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
         let (octet, singlet) = (su_irrep(&[1i64, 1]), su_irrep(&[0i64, 0]));
         let v = GradedSpace::try_new(

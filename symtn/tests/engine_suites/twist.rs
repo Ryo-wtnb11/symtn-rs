@@ -81,7 +81,7 @@ on_each_engine! {
         signs_only!(B, device, "fZ2/c64", complex, [&[1usize, 2][..]]);
 
         let rule = Arc::new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, U1FusionRule)
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)
                 .unwrap(),
         );
         let leg_u1 = GradedSpace::try_new(
@@ -103,7 +103,7 @@ on_each_engine! {
         );
 
         let rule = Arc::new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(FermionParityFusionRule, su2_rule())
+            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule())
                 .unwrap(),
         );
         let leg_su2 = GradedSpace::try_new(

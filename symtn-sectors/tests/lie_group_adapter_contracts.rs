@@ -4,8 +4,7 @@
 
 use symtn_sectors::TypedSectorAdmission;
 use symtn_sectors::{
-    CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericRigidSymbols,
-    LieGroupFusionRule, SectorId,
+    CheckedGenericFusion, CheckedGenericRigidSymbols, LieGroupFusionRule, SectorId,
 };
 
 #[test]
@@ -13,10 +12,7 @@ fn absent_lie_group_moves_do_not_require_an_encoded_dual_or_finite_dimension() {
     if usize::BITS != 64 {
         return;
     }
-    let su3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(3).unwrap(),
-    )
-    .unwrap();
+    let su3 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     // This id's Dynkin reversal lies beyond usize::MAX in graded-lex order.
     let unencodable_dual = SectorId::new(usize::MAX);
     assert_eq!(
@@ -30,10 +26,7 @@ fn absent_lie_group_moves_do_not_require_an_encoded_dual_or_finite_dimension() {
         [2_746_052_115, 3_327_948_884]
     );
 
-    let su78 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-        fusion_symbols::lie::GroupId::su(78).unwrap(),
-    )
-    .unwrap();
+    let su78 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(78).unwrap()).unwrap();
     let mut labels = vec![0; 77];
     labels[36] = 19;
     let overflowing_dimension = su78.encode_irrep_with_charges(&labels, &[]).unwrap();
