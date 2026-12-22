@@ -17,8 +17,11 @@ Axes are zero-based, codomain first and domain second. Moving a leg across
 that split dualizes it. See [TensorKit's manual](https://docs.juliahub.com/General/TensorKit/stable/)
 for the tensor-map and fusion-category theory.
 
-A tensor carries a shared `Runtime` handle. Operations reuse its execution
-resources; cloning the runtime shares those resources. Storage selects Host
+Every numerical operation takes the caller's execution context, an engine,
+as its first argument. The caller owns the engine; symtn stores none. A
+`Runtime` holds prepared structural state only: the per-rule contraction and
+tree-transform contexts, reusable scratch, and the network plan cache.
+Cloning a `Runtime` shares that state. Storage selects Host
 or CUDA kernels through sealed operation-family traits, independently of the
 provider's multiplicity-free or checked Generic admission mode. See
 [`symtn::typed`](../symtn/src/typed.rs) for dispatch and per-operation bounds.
@@ -96,23 +99,24 @@ QSpace has no symmetric-tensor QR counterpart. See
 An owned Host compact diagonal on `V <- V` bypasses the plan and dense
 executor for QR, returning both factors in compact storage with `W = V`,
 including dual orientation, for multiplicity-free and checked Generic
-providers; see the [`qr_compact` rustdoc](../symtn/src/typed/factorize/api.rs#L184-L198).
+providers; see the `TensorMap::qr_compact` rustdoc in
+[`factorize/api.rs`](../symtn/src/typed/factorize/api.rs).
 
 Truncation is a separate composition: factorize, inspect the spectrum with
 `diagview`, select with `GradedSpace::find_truncated`, then `restrict_leg`.
 The application chooses the error budget and retained space.
 
 `svd_trunc` is the SVD's truncation entry, and returns exactly that
-composition. Compound factorizations were otherwise replaced by these
-primitives (#1534), whose rule admits a compound entry only when it carries
-information the composition cannot provide at reference cost. `svd_trunc`
+composition. It is the only compound factorization: a compound entry exists
+only when it carries information the composition cannot provide at reference
+cost. `svd_trunc`
 carries the kept set of `u`, `s` and `vh` as one decision: a reverse rule
 built from tracked operations needs it statically to multiply on the `p` kept
 positions alone (`O(m n p)`, MatrixAlgebraKit's `svd_trunc` pullback with its
 `ind`), while three separate `restrict_leg` calls do not tell it that they cut
 one decomposition. The composition stays valid; its reverse mode is the
 compact pullback on zero-filled cotangents, `O(m n k)`. On device storage the
-decision is still the host's: `svd_trunc` downloads only the `K` singular
+decision is the host's: `svd_trunc` downloads only the `K` singular
 values, decides on the host and restricts `u`, `s` and `vh` on the device.
 
 ## Reuse and placement
@@ -147,7 +151,7 @@ resource costs are in the [backend policy](backend_policy.md).
 | Concern | Source |
 | --- | --- |
 | Public operations and dispatch | [`symtn/src/typed.rs`](../symtn/src/typed.rs) and its `typed/` modules |
-| Execution resources | [`symtn/src/runtime.rs`](../symtn/src/runtime.rs) |
+| Prepared structural state and plan caches | [`symtn/src/runtime.rs`](../symtn/src/runtime.rs) |
 | Providers | [`symtn-sectors`](../symtn-sectors/) |
 | Spaces, trees and block layouts | [`symtn-core`](../symtn-core/) |
 | Transform and contraction execution | [`symtn-operations`](../symtn-operations/), [`symtn-tensors`](../symtn-tensors/) |

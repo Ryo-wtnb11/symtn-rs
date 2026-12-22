@@ -89,10 +89,10 @@ factorizations, provider resources and backend scheduling.
 Tenferro owns dense tensors, regular batched GEMM, factorizations, CPU/GPU
 providers, thread control and provider workspace. Irregular batches (one GEMM
 per block, each with its own shape) are outside the tenferro core: they belong
-to the kernel layer beneath it, `cpueinsum::GroupedPlan`. symtn still runs its
-own grouped loop over tcontract plans (`symtn-dense/src/block_kernel/gemm.rs`)
-until that layer covers per-operand transposition and work-weighted lane
-placement. Strided owns strided movement
+to the kernel layer beneath it, `cpueinsum::GroupedPlan`. symtn runs its own
+grouped loop over tcontract plans (`symtn-dense/src/block_kernel/gemm.rs`),
+because that layer does not cover per-operand transposition or work-weighted
+lane placement. Strided owns strided movement
 kernels.
 
 symtn submits grouped dense jobs or per-sector factorizations through these
@@ -167,8 +167,11 @@ persistent tree-transform plans; network-order persistence is explicit.
 | symtn → Tenferro | `symtn-dense` | Dense jobs and per-sector factorization requests |
 | symtn → Strided | `symtn-operations`, `symtn-tensors` | Structural permutation, pack and scatter |
 
-Only `symtn-sectors` imports fusion-symbols as a normal dependency, and only
-`symtn-dense` imports Tenferro. Test-only dependencies may exercise symbol
+Only `symtn-sectors` imports fusion-symbols as a normal dependency. Tenferro
+is a normal dependency of `symtn-dense` (kernels, factorizations and engines),
+of `symtn-operations` (`tenferro-cpu`, for engine types), and of `symtn` under
+feature `autodiff` (`tenferro-ad`, `tenferro-runtime`, `tenferro-tensor`) and
+feature `ledger-roots` (`tenferro-cpu`). Test-only dependencies may exercise symbol
 cache controls. Application code owns cache budgets and thread policy;
 dependency changes require explicit approval under [AGENTS.md](../AGENTS.md).
 

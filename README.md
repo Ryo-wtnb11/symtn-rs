@@ -5,16 +5,27 @@
 [![codecov](https://codecov.io/gh/Ryo-wtnb11/symtn-rs/graph/badge.svg)](https://codecov.io/gh/Ryo-wtnb11/symtn-rs)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
-Symmetric tensors in Rust, inspired by TensorKit.jl.
+Symmetric tensors in Rust, following TensorKit.jl's conventions.
 
 symtn provides graded spaces, tensor maps, transformations, contraction and
 factorization. Applications compose these primitives into algorithms such as
 DMRG, TDVP and PEPS.
 
-Intentional differences include runtime tensor rank, explicit Host/CUDA
-transfers, destination methods, and operation-specific prepared plans. Dense
-kernels and resources belong to Tenferro; reduced-block execution also draws
-on QSpace. See [differences from TensorKit](docs/tensorkit-differences.md).
+symtn does not provide:
+
+- application algorithms or schedules; DMRG, TDVP and PEPS are composed by the
+  application;
+- dense kernels of its own (Tenferro executes them) or elementary symbol
+  tables (fusion-symbols supplies them);
+- an einsum-string parser; `contract!` and `Network` take labels;
+- static-rank tensor types; tensor rank is a runtime value;
+- a silent Host fallback for a device operation; an unsupported placement is a
+  compile-time bound or a typed error.
+
+Design-level differences from TensorKit are runtime tensor rank, caller-owned
+engines passed to every operation, explicit Host/CUDA placement, and separate
+symbol (fusion-symbols) and dense (Tenferro) layers; reduced-block execution
+also draws on QSpace. See [differences from TensorKit](docs/tensorkit-differences.md).
 
 ## Status and installation
 
@@ -27,6 +38,30 @@ on the repository:
 [dependencies]
 symtn = { git = "https://github.com/Ryo-wtnb11/symtn-rs" }
 symtn-network = { git = "https://github.com/Ryo-wtnb11/symtn-rs" }
+```
+
+## Example
+
+Truncate the SVD of a U(1)-symmetric matrix to two singular values and check
+that the reported error is the residual norm.
+
+```rust
+use std::sync::Arc;
+use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, Svd, TensorMap, Truncation};
+
+fn main() -> Result<(), Error> {
+    let engine = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let charge = U1Irrep::new(0).expect("charge 0 is a valid U(1) label");
+    let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(charge, 3)])?;
+    let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 4)?;
+    let (Svd { u, s, vh }, found) = a.svd_trunc(engine, &[0], &[1], &Truncation::rank(2))?;
+    let approximation = u.compose(engine, &s)?.compose(engine, &vh)?;
+    let residual = a.axpby(engine, 1.0, &approximation, -1.0)?.norm(engine, 2.0)?;
+    assert!((residual - found.error).abs() < 1e-12);
+    Ok(())
+}
 ```
 
 ## Documentation
