@@ -1,7 +1,8 @@
 //! Tracked `contract` and `compose`: one extension op whose executor replays
 //! the untracked contraction's resident route (staging and planning it on a
 //! miss), and TensorKit's pullback, which contracts the output cotangent
-//! against the twisted adjoint of the other operand.
+//! against the twisted adjoint of the other operand. A `compose` transposes
+//! to one `compose` whatever its operands' adjoint flags.
 
 use super::*;
 
@@ -243,7 +244,8 @@ impl ContractOp {
 
     /// Emits this contraction's transpose toward operand `slot` of the
     /// output cotangent `delta`, given the other operand `other`: for
-    /// `compose`, `Δ·B†` (slot 0) or `A†·Δ` (slot 1).
+    /// `compose` of plain operands, `Δ·B†` (slot 0) or `A†·Δ` (slot 1); for
+    /// flagged operands see [`ContractMap::pullback`].
     pub(super) fn transpose(
         &self,
         slot: usize,
@@ -512,17 +514,18 @@ where
         payload_output(output.map_err(failed(CONTRACT_FAMILY))?)
     }
 
-    /// A contraction of plain operands transposes through one contraction,
-    /// [`ContractMap::pullback`]. One whose operands carry a twist or an
-    /// adjoint (a pullback itself, so at second order) is the plain
-    /// contraction of the prepared operands, `C = K(P₀ a, P₁ b)` with `P =
-    /// adjoint ∘ twist`; its transpose toward `a` is `P₀ᵀ(Kᵀ₀(Δ, P₁ b))`,
-    /// each factor an op whose own rules already exist: `P₁ b` as the twist
-    /// and `adjoint` ops, `Kᵀ₀` as [`ContractMap::pullback`] of the plain
-    /// contraction, and `P₀ᵀ` as those ops' own transposes (the adjoint
-    /// back, the conjugate twist factors).
+    /// A `compose`, and a `contract` of plain operands, transposes through
+    /// one contraction, [`ContractMap::pullback`]. A `contract` whose
+    /// operands carry a twist or an adjoint (a pullback itself, so at second
+    /// order) is the plain contraction of the prepared operands, `C = K(P₀
+    /// a, P₁ b)` with `P = adjoint ∘ twist`; its transpose toward `a` is
+    /// `P₀ᵀ(Kᵀ₀(Δ, P₁ b))`, each factor an op whose own rules already exist:
+    /// `P₁ b` as the twist and `adjoint` ops, `Kᵀ₀` as
+    /// [`ContractMap::pullback`] of the plain contraction, and `P₀ᵀ` as
+    /// those ops' own transposes (the adjoint back, the conjugate twist
+    /// factors).
     ///
-    /// Why not one fused contraction: the transpose of an operand that is
+    /// Why not one fused `contract`: the transpose of an operand that is
     /// conjugated and twisted is again a contraction only after moving the
     /// adjoint and the twist through `K`, a second derivation of the
     /// supertrace signs that the composed form reuses from the first-order
@@ -535,17 +538,14 @@ where
         delta: ProgramValue,
         other: ProgramValue,
     ) -> Result<ProgramValue, SemanticAdError> {
-        if self
-            .operands
-            .iter()
-            .all(|operand| operand.twist.is_empty() && !operand.adjoint)
+        if self.kind == ContractKind::Compose
+            || self
+                .operands
+                .iter()
+                .all(|operand| operand.twist.is_empty() && !operand.adjoint)
         {
-            let inputs = if slot == 0 {
-                [delta, other]
-            } else {
-                [other, delta]
-            };
-            return emit(builder, ContractOp(self.pullback(slot)), &inputs);
+            let (map, inputs) = self.pullback(slot, delta, other);
+            return emit(builder, ContractOp(map), &inputs);
         }
         let prepared = self.prepared().map_err(rule_error)?;
         let plain = self.with(
@@ -568,27 +568,53 @@ where
     R::Mode: TypedTensorContractDispatch<R, D>,
     D: TensorScalar,
 {
-    /// TensorKit's pullbacks of a contraction of plain operands:
-    /// [`Self::contract_pullback`] for `contract`; for `compose` (`*`),
-    /// `ΔA = Δ·B†` and `ΔB = A†·Δ`
-    /// (`ext/TensorKitChainRulesCoreExt/linalg.jl:14-17`), with no twist,
-    /// as `mul!` has none.
-    fn pullback(&self, slot: usize) -> Arc<dyn PayloadContract> {
+    /// The contraction toward operand `slot` of `delta`, given the other
+    /// operand `other`, and its two inputs in order.
+    ///
+    /// For `contract` of plain operands, [`Self::contract_pullback`]. For
+    /// `compose` (`*`) of `Â·B̂`, each operand its stored payload or that
+    /// payload's adjoint by its flag: TensorKit's `ΔÂ = Δ·B̂†` and `ΔB̂ =
+    /// Â†·Δ` (`ext/TensorKitChainRulesCoreExt/linalg.jl:14-17`), and for a
+    /// flagged operand the adjoint of that (`:88-91`), which `(X·Y)† =
+    /// Y†·X†` turns into a `compose` with the factors exchanged: `ΔA = B̂·Δ†`
+    /// for `Â = A†`, `ΔB = Δ†·Â` for `B̂ = B†`. The executor reads every
+    /// flag lazily, so no `adjoint` op is emitted. No operand of a `compose`
+    /// carries a twist (`mul!` has none, and [`ContractOp::compose`] and
+    /// this arm build none).
+    fn pullback(
+        &self,
+        slot: usize,
+        delta: ProgramValue,
+        other: ProgramValue,
+    ) -> (Arc<dyn PayloadContract>, [ProgramValue; 2]) {
         match self.kind.spec() {
-            Some(spec) => self.contract_pullback(slot, spec),
-            None => {
-                let delta = ContractOperand::plain(self.target.clone());
-                let other = ContractOperand {
-                    space: self.operands[1 - slot].space.clone(),
-                    twist: Vec::new(),
-                    adjoint: true,
-                };
-                let operands = if slot == 0 {
+            Some(spec) => {
+                let inputs = if slot == 0 {
                     [delta, other]
                 } else {
                     [other, delta]
                 };
-                self.with(operands, &self.operands[slot].space, ContractKind::Compose)
+                (self.contract_pullback(slot, spec), inputs)
+            }
+            None => {
+                let flagged = self.operands[slot].adjoint;
+                let delta_operand = ContractOperand {
+                    space: self.target.clone(),
+                    twist: Vec::new(),
+                    adjoint: flagged,
+                };
+                let other_operand = ContractOperand {
+                    space: self.operands[1 - slot].space.clone(),
+                    twist: Vec::new(),
+                    adjoint: self.operands[1 - slot].adjoint == flagged,
+                };
+                let (operands, inputs) = if (slot == 0) != flagged {
+                    ([delta_operand, other_operand], [delta, other])
+                } else {
+                    ([other_operand, delta_operand], [other, delta])
+                };
+                let map = self.with(operands, &self.operands[slot].space, ContractKind::Compose);
+                (map, inputs)
             }
         }
     }
@@ -712,7 +738,7 @@ pub(super) fn execute_contract(
 
 /// A contraction is bilinear: its tangent is `contract(δA, B) + contract(A,
 /// δB)`, and its transpose toward each operand is
-/// [`PayloadContract::pullback`], TensorKit's rule.
+/// [`ContractMap::pullback`], TensorKit's rule.
 #[derive(Debug)]
 pub(super) struct ContractRule;
 
