@@ -52,7 +52,7 @@ fn main() -> Result<(), Error> {
     let (hessian_delta, svd_grad) = (s.value(&hessian_delta)?, s.value(&svd_grad)?);
 
     assert!(distance(&grad, &x.scale(engine, 2.0)?, engine)? < 1e-12);
-    assert!((slope.re - 2.0 * x.inner(engine, &delta)?).abs() < 1e-12);
+    assert!((slope - 2.0 * x.inner(engine, &delta)?).abs() < 1e-12);
     assert!(distance(&hessian_delta, &delta.scale(engine, 2.0)?, engine)? < 1e-12);
     // d tr(S^(1/2)) / dA = sum over kept i of u_i v_i^T / (2 sqrt(s_i)); 0.5 was cut.
     let want = diag(engine, vec![0.5 / 3f64.sqrt(), 0.5], vec![0.0])?;

@@ -1043,7 +1043,7 @@ where
     let trace = |s: &mut AdSession<'_>, a: &TensorMap<R, D, Tracked>| {
         a.svd_compact(s, &rows, &cols).unwrap().s.tr(s).unwrap()
     };
-    let grad = |engine: &mut CpuEngine, loss: LossOfA<'_, R, D>| {
+    let grad = |engine: &mut CpuEngine, loss: LossOfA<'_, R, D, D>| {
         let ad = AdRuntime::new().unwrap();
         let s = &mut ad.session(engine).unwrap();
         s.set_factorization_tol(STRICT).unwrap();
@@ -1311,7 +1311,7 @@ where
     if second {
         dl = s.jvp(&dl, &a, &fixture.delta).unwrap();
     }
-    assert!(s.value(&dl).unwrap().re.is_finite());
+    assert!(s.value(&dl).unwrap().widen_complex().re.is_finite());
     let cautions = s.cautions();
     let mut sectors: Vec<_> = cautions.iter().map(|caution| caution.sector).collect();
     sectors.sort();
@@ -1486,7 +1486,7 @@ where
         Some(truncation) => a.svd_trunc(s, &rows, &cols, truncation).unwrap().0,
         None => a.svd_compact(s, &rows, &cols).unwrap(),
     };
-    let mut loss: Option<AdScalar> = None;
+    let mut loss: Option<AdScalar<D>> = None;
     for (t, read) in [&f.u, &f.s, &f.vh].into_iter().zip(reads) {
         if read {
             let term = against_c(s, t);

@@ -30,10 +30,10 @@ where
     /// The second derivative of `loss` along `δ` three ways against
     /// `oracle`, the two Hessian-vector products against each other, and
     /// the Hessian's symmetry on `δ` and `c`.
-    fn check_second(
+    fn check_second<L: TensorScalar>(
         &self,
         engine: &mut CpuEngine,
-        loss: LossOfA<'_, R, D>,
+        loss: LossOfA<'_, R, D, L>,
         oracle: Oracle<'_, R, D>,
     ) {
         let ad = AdRuntime::new().unwrap();
@@ -55,7 +55,7 @@ where
         let want = oracle(engine, self);
         let terms = self.x.dense_data().unwrap().len();
         let scale = self.norm2(&self.delta).max(1.0) * self.norm2(&self.x).max(1.0);
-        assert_close_scaled("jvp(jvp)", forward.re, want, terms, scale);
+        assert_close_scaled("jvp(jvp)", forward.widen_complex().re, want, terms, scale);
         let got = tk_inner(&self.delta, &forward_reverse, &self.dim).re;
         assert_close_scaled("jvp(grad)", got, want, terms, scale);
         assert_slices_close_scaled(
@@ -173,7 +173,7 @@ where
             engine,
             &|s, x| {
                 let q = x.inner(s, x).unwrap();
-                let decay = q.mul(s, -1.0 / q0).unwrap().exp(s).unwrap();
+                let decay = q.mul(s, D::from_real(-1.0 / q0)).unwrap().exp(s).unwrap();
                 q.ln(s).unwrap().add(s, &decay).unwrap()
             },
             &|_, case| {
@@ -309,17 +309,20 @@ fn cotangent_only_nests() {
     let ad = AdRuntime::new().unwrap();
     let s = &mut ad.session(engine).unwrap();
     s.set_factorization_tol(STRICT).unwrap();
+    // `z` is a real parameter; the complex loss takes it through `convert`.
     let (a, z) = (s.variable(&x.a).unwrap(), s.scalar_variable(1.5).unwrap());
+    let z_complex = z.convert::<Complex64>(s).unwrap();
     let f = SvdOp::tracked(s, &a).unwrap();
     let u_adjoint = f.u.adjoint(s).unwrap();
     let y = f.u.compose(s, &f.s).unwrap().compose(s, &f.s).unwrap();
     let y = y.compose(s, &u_adjoint).unwrap();
     let p = s.constant(&x.p).unwrap();
-    let loss = p.inner(s, &y).unwrap().mul(s, &z).unwrap();
+    let loss = p.inner(s, &y).unwrap().mul(s, &z_complex).unwrap();
     let g = s.grad(&loss, &a).unwrap();
     let delta = s.constant(&x.delta).unwrap();
     let projected = delta.inner(s, &g).unwrap();
     let along = s.jvp(&projected, &z, &1.0).unwrap();
+    // `Re inner(δ, g)`: the loss is complex, its gradient's projection too.
     let got = s.value(&along).unwrap().re;
     let terms = x.a.dense_data().unwrap().len();
     assert_close_scaled("jvp along z", got, want, terms, 1.0);
@@ -430,11 +433,11 @@ fn ising_specific_heat() {
     let dt = s.value(&dt).unwrap();
     let want = 3.0 * j * bj.tanh();
     for got in first {
-        assert_close_scaled("d ln Z / dβ", got.re, want, 8, 1.0);
+        assert_close_scaled("d ln Z / dβ", got, want, 8, 1.0);
     }
     let want = 3.0 * (j / bj.cosh()).powi(2);
     for got in seconds {
-        assert_close_scaled("d² ln Z / dβ²", got.re, want, 8, 1.0);
+        assert_close_scaled("d² ln Z / dβ²", got, want, 8, 1.0);
     }
     let want = tangent_t.dense_data().unwrap();
     assert_slices_close_scaled("dT / dβ", dt.dense_data().unwrap(), want, 2, 1.0);

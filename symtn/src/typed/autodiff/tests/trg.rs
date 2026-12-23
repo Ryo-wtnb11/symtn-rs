@@ -18,9 +18,9 @@ const STEPS: i32 = 8;
 /// (asserted positive); `lnZ = Σ_k 2^{−k} ln n_k`.
 fn trg_ln_z(
     s: &mut AdSession<'_>,
-    beta: &AdScalar,
+    beta: &AdScalar<f64>,
     [p, q, r]: &[Constant; 3],
-) -> Result<(AdScalar, Vec<Vec<usize>>), Error> {
+) -> Result<(AdScalar<f64>, Vec<Vec<usize>>), Error> {
     let up = beta.mul(s, 2.0)?.exp(s)?;
     let down = beta.mul(s, -2.0)?.exp(s)?;
     let (p, q, r) = (
@@ -30,10 +30,10 @@ fn trg_ln_z(
     );
     let mut t = p.axpby(s, 1.0, &q, 1.0)?.axpby(s, 1.0, &r, 1.0)?;
     let trunc = Truncation::rank(8).and(Truncation::relative_inf_cutoff(1e-12));
-    let (mut ln_z, mut kept) = (None::<AdScalar>, Vec::new());
+    let (mut ln_z, mut kept) = (None::<AdScalar<f64>>, Vec::new());
     for k in 0..=STEPS {
         let n = t.permute(s, &[0, 1], &[3, 2])?.tr(s)?;
-        assert!(s.value(&n)?.re > 0.0, "n_{k} is not positive");
+        assert!(s.value(&n)? > 0.0, "n_{k} is not positive");
         let inverse = n.recip(s)?;
         t = t.scale(s, &inverse)?;
         let term = n.ln(s)?.mul(s, 0.5_f64.powi(k))?;
@@ -144,8 +144,8 @@ fn trg_specific_heat() {
             s.jvp(&reverse, &beta, &1.0).unwrap(),
             s.grad(&reverse, &beta).unwrap(),
         ];
-        let first = [s.value(&forward).unwrap().re, s.value(&reverse).unwrap().re];
-        let seconds = seconds.map(|second| s.value(&second).unwrap().re);
+        let first = [s.value(&forward).unwrap(), s.value(&reverse).unwrap()];
+        let seconds = seconds.map(|second| s.value(&second).unwrap());
         let oracle = Oracle::central(richardson_scaled(|h| {
             let s = &mut ad.session(engine).unwrap();
             s.set_factorization_tol(STRICT).unwrap();
@@ -153,7 +153,7 @@ fn trg_specific_heat() {
             let (ln_z, displaced) = trg_ln_z(s, &beta, &weights).unwrap();
             assert_eq!(displaced, kept, "kept set at β = {beta_value} + {h}");
             let forward = s.jvp(&ln_z, &beta, &1.0).unwrap();
-            s.value(&forward).unwrap()
+            Complex64::new(s.value(&forward).unwrap(), 0.0)
         }));
         for (what, got) in ["jvp(jvp)", "jvp(grad)", "grad(grad)"]
             .into_iter()

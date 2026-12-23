@@ -359,7 +359,7 @@ impl Gauged for SvdOp {
 pub(super) fn gauge_dependent<F, R, D>(
     s: &mut AdSession<'_>,
     f: &TrackedFactors<F, R, D>,
-) -> AdScalar
+) -> AdScalar<D>
 where
     F: Gauged,
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
@@ -540,7 +540,7 @@ pub(super) fn c_on<R, D: TensorScalar>(t: &TensorMap<R, D>) -> TensorMap<R, D> {
 }
 
 /// `Re inner(C, y)` for the constant `C = c_on(y)` of `y`'s value.
-pub(super) fn against_c<R, D>(s: &mut AdSession<'_>, y: &TensorMap<R, D, Tracked>) -> AdScalar
+pub(super) fn against_c<R, D>(s: &mut AdSession<'_>, y: &TensorMap<R, D, Tracked>) -> AdScalar<D>
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude,
@@ -635,7 +635,7 @@ pub(super) fn assert_oracle(what: &str, got: f64, oracle: Oracle, terms: usize, 
 pub(super) type TrackedLoss<'a, R, D, F> = &'a dyn Fn(
     &mut AdSession<'_>,
     &<F as Factorization>::Factors<TensorMap<R, D, Tracked>>,
-) -> AdScalar;
+) -> AdScalar<D>;
 pub(super) type Loss<'a, R, D, F> =
     &'a dyn Fn(&mut CpuEngine, &<F as Factorization>::Factors<TensorMap<R, D>>) -> Complex64;
 
@@ -784,7 +784,7 @@ where
         let f = F::tracked(s, &a).unwrap();
         let loss = tracked(s, &f);
         let dl = s.jvp(&loss, &a, &self.delta)?;
-        Ok((s.value(&dl)?.re, s.cautions()))
+        Ok((s.value(&dl)?.widen_complex().re, s.cautions()))
     }
 
     /// `jvp` of `tracked` along `δ` under `tol` against the central
@@ -859,7 +859,7 @@ where
                 Some(values(s, &[hd, hc, hd_reverse, hd_over_forward]))
             }
         };
-        let forward = s.value(&ddl).unwrap().re;
+        let forward = s.value(&ddl).unwrap().widen_complex().re;
         let cautions = s.cautions();
         if tol.policy == DegeneracyPolicy::Strict {
             assert!(cautions.is_empty(), "{cautions:?}");
@@ -1052,7 +1052,7 @@ pub(super) fn check_third<F, R, D>(
     let second = s.jvp(&first, &x, delta).unwrap();
     let third = s.jvp(&second, &x, delta).unwrap();
     let hessian = s.grad(&second, &x).unwrap();
-    let forward = s.value(&third).unwrap().re;
+    let forward = s.value(&third).unwrap().widen_complex().re;
     let reverse = tk_inner(delta, &s.value(&hessian).unwrap(), &fixture.dim).re;
     let terms = a.dense_data().unwrap().len();
     assert_close_scaled("jvp(jvp(jvp))", forward, want, terms, 64.0);
@@ -1119,7 +1119,7 @@ where
         tracked: TrackedOp<'_, R, D>,
         oracle: OracleOp<'_, R, D>,
     ) where
-        D: AdTangent<AdScalar>,
+        D: AdTangent<AdScalar<D>>,
     {
         let (zero, one) = (D::from_real(0.0), D::from_real(1.0));
         let params = self.dirs.len();
@@ -1143,7 +1143,7 @@ where
         }
         let y = tracked(s, &moved).unwrap();
         let c = s.constant(self.c).unwrap();
-        let half = y.inner(s, &y).unwrap().mul(s, 0.5).unwrap();
+        let half = y.inner(s, &y).unwrap().mul(s, D::from_real(0.5)).unwrap();
         let l = c.inner(s, &y).unwrap().add(s, &half).unwrap();
         let forward = s.jvp(&l, &t[0], &one).unwrap();
         let reverse = t
@@ -1164,7 +1164,7 @@ where
         } else {
             Vec::new()
         };
-        let read = |s: &AdSession<'_>, v: &AdScalar| s.value(v).unwrap().re;
+        let read = |s: &AdSession<'_>, v: &AdScalar<D>| s.value(v).unwrap().widen_complex().re;
         let first = [read(s, &forward), read(s, &reverse[0])];
         let second = second.map(|v| read(s, &v));
         let mixed = mixed.iter().map(|v| read(s, v)).collect::<Vec<_>>();

@@ -16,7 +16,7 @@ where
     /// coupled payload. A lazy adjoint is materialized operation-locally; a
     /// rank-0 payload holds at most one value per coupled sector. On tracked
     /// storage (feature `autodiff`) the value is recorded and returned as an
-    /// `AdScalar`.
+    /// `AdScalar<D>`: the element of a `D` tensor is a `D`.
     ///
     /// # Errors
     ///
@@ -249,7 +249,8 @@ where
     /// below `f64::MIN_POSITIVE`.
     ///
     /// On tracked storage (feature `autodiff`) the `p = 2` norm is recorded
-    /// and returned as an `f64` `AdScalar`; its gradient at a zero tensor is
+    /// and returned as an `AdScalar<f64>`, real because a norm is, and `f64`
+    /// as the untracked norm is at every payload dtype; its gradient at a zero tensor is
     /// zero (TensorKit divides by `hypot(norm, eps)`).
     ///
     /// # Errors
@@ -355,7 +356,8 @@ where
     /// [`Error::UnsupportedOnDevice`].
     ///
     /// On tracked storage (feature `autodiff`) the product is recorded and
-    /// returned as an `AdScalar`.
+    /// returned as an `AdScalar<D>`: a product of `D` tensors is a `D`,
+    /// complex for complex tensors even when `self == other`.
     #[doc(alias = "dot")]
     pub fn inner(
         &self,
@@ -949,7 +951,8 @@ where
     /// Compact diagonal input is summed directly in `O(sum_c k_c)`. A
     /// lazy adjoint returns the conjugate of its parent's trace without
     /// materializing. On tracked storage (feature `autodiff`) the trace is
-    /// recorded and returned as an `AdScalar`. See [`Self::norm`] for a
+    /// recorded and returned as an `AdScalar<D>`: a sum of `D` entries is a
+    /// `D`, complex for complex tensors even for a Hermitian one. See [`Self::norm`] for a
     /// runnable example.
     ///
     /// The weight is the real quantum dimension also for a rule with
