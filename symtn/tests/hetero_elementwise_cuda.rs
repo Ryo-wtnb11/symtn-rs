@@ -18,7 +18,7 @@
 
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{BlockShape, CpuEngine, Dest, Error, Mixed, Runtime, TensorMap};
+use symtn::typed::{BlockShape, CpuEngine, Dest, Error, GradedSpace, Mixed, Runtime, TensorMap};
 
 use crate::fixtures::{alternating as odd_on_device, block_bytes, device_parts, hetero, G, H};
 use crate::legs::u1_leg;
@@ -136,6 +136,42 @@ fn split_elementwise() {
     let norm = mx.norm(&mut hx).unwrap();
     let want = x.norm(cpu).unwrap();
     assert!((norm - want).abs() <= 1e-12 * want);
+}
+
+/// A Mixed `f32` inner accumulates in `f32` on each part and across them.
+/// Spin 0 (`dim` 1) holds `2^24, 1` and spin 1/2 (`dim` 2) holds `-2^23`, so
+/// against ones the sum is `2^24 + 1 - 2 * 2^23`: exactly `0` in `f32`, `1` in
+/// an `f64` accumulator, whichever part holds each block.
+#[test]
+#[ignore = "needs CUDA"]
+fn split_single_precision_inner() {
+    use crate::su2::{su2_irrep, su2_rule};
+    let cpu = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let mut hx = hetero();
+    let rule = std::sync::Arc::new(su2_rule());
+    let leg = |n| GradedSpace::new(rule.clone(), [(su2_irrep(0), n), (su2_irrep(1), 1)]).unwrap();
+    let (row, column) = (leg(2), leg(1));
+    let mut vector = |value: &dyn Fn(bool, usize) -> f32| -> TensorMap<_, f32> {
+        TensorMap::from_subblock_fn(cpu, &runtime, [&row], [&column], |trees, index| {
+            value(*trees.coupled() == su2_irrep(0), index[0])
+        })
+        .unwrap()
+    };
+    let ones = vector(&|_, _| 1.0);
+    let t = vector(&|scalar, row| match (scalar, row) {
+        (true, 0) => 16_777_216.0,
+        (true, _) => 1.0,
+        (false, _) => -8_388_608.0,
+    });
+    for placement in [even_on_device, odd_on_device] {
+        let mut place = |t: &TensorMap<_, f32>| {
+            t.place(&mut hx.by(placement as fn(BlockShape) -> Device))
+                .unwrap()
+        };
+        let (ones, t) = (place(&ones), place(&t));
+        assert_eq!(ones.inner(&mut hx, &t).unwrap(), 0.0);
+    }
 }
 
 /// A Mixed `f32` norm, computed in `f32` on each part, equals the Host norm

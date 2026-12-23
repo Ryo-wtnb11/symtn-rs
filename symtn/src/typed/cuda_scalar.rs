@@ -54,8 +54,7 @@ where
     D: CudaPayload,
 {
     /// Quantum-dimension-weighted Frobenius reduction over owned CUDA storage,
-    /// **conjugate-linear in `lhs`** like the Host `coupled_region_inner`,
-    /// returned in the wide `f64` lane before any narrowing to `D`: one
+    /// **conjugate-linear in `lhs`** like the Host reduction: one
     /// [`cuda_weighted_inner`] over the packed coupled-sector regions, each
     /// weighted by `dim(c)`. See there for the accumulation contract.
     fn weighted_inner_cuda(
@@ -63,7 +62,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &CudaStorage<D>,
         rhs: &CudaStorage<D>,
-    ) -> Result<num_complex::Complex64, Error> {
+    ) -> Result<D, Error> {
         let space = self.logical_space().space();
         let provider = self.logical_space().provider();
         let blocks = sector_regions(space.structure(), space.nout())?
@@ -178,37 +177,26 @@ pub(super) fn cuda_block_norms<D: CudaPayload>(
 
 /// `sum_b weight_b * <lhs_b, rhs_b>` over the `(offset, len, weight)`
 /// blocks of two buffers on one engine, **conjugate-linear in `lhs`** like
-/// the Host `coupled_region_inner`, returned in the wide `f64` lane.
-///
-/// # Accumulation contract
-///
-/// Like the Host `coupled_region_inner`, which widens every entry, the sum
-/// accumulates in `f64` within *and* across blocks at every payload dtype,
-/// so an `f32`/`Complex32` result is finite wherever the Host's is.
+/// the Host reduction, accumulated in `D` within *and* across blocks, as
+/// TensorKit's `dot` (`src/tensors/linalg.jl`) sums `dim(c) * dot(b1, b2)` in
+/// the payload type. An `f32` sum past `f32::MAX` is infinite, as on the Host.
 ///
 /// * **Within one block** the sum runs on the device in one launch for all
-///   blocks ([`symtn_dense::cuda_block_dots`]): each term is the Host's
-///   `adjoint(l.widen()) * r.widen()`, widened per element (no widened copy
-///   of either operand), summed in a fixed tile order documented there. A
-///   replay is bitwise reproducible; the result is not bitwise the Host's
-///   (another grouping of the same `f64` terms).
+///   blocks ([`symtn_dense::cuda_block_dots`]), in a fixed tile order
+///   documented there. A replay is bitwise reproducible; the result is not
+///   bitwise the Host's (another grouping of the same terms).
 /// * **Across blocks** the weighting (`value * dim(c)`, as the Host) and
-///   the final sum run on the host in `Complex64`, blocks added in block
-///   order from zero.
-///
-/// Why not TensorKit's accumulation: TensorKit 0.17.1 `dot`
-/// (`src/tensors/linalg.jl`) sums `dim(c) * dot(b1, b2)` in the payload
-/// type, a `Float32` BLAS `sdot` per block, so it saturates exactly where a
-/// payload-dtype device sum would. symtn's Host semantics are strictly
-/// wider, and the device must agree with its own Host.
+///   the final sum run on the host, blocks added in block order from zero.
 pub(super) fn cuda_weighted_inner<D: CudaPayload>(
     engine: &mut dyn Engine,
     lhs: &CudaStorage<D>,
     rhs: &CudaStorage<D>,
     blocks: &[InnerBlock],
-) -> Result<num_complex::Complex64, Error> {
-    let mut total = num_complex::Complex64::new(0.0, 0.0);
-    cuda_block_inners(engine, lhs, &[rhs], blocks, |_, value| total += value)?;
+) -> Result<D, Error> {
+    let mut total = D::zero();
+    cuda_block_inners(engine, lhs, &[rhs], blocks, |_, value| {
+        total = total + value;
+    })?;
     Ok(total)
 }
 
@@ -217,8 +205,8 @@ pub(super) fn cuda_weighted_inner<D: CudaPayload>(
 pub(super) type InnerBlock = (usize, usize, usize, usize, f64);
 
 /// [`cuda_weighted_inner`] block by block, the rhs read from one of the
-/// buffers `rhs`: `each(index, weight * <lhs_b, rhs_b>)` in block order, in
-/// the wide `f64` lane. Summed in block order from zero, the values give
+/// buffers `rhs`: `each(index, weight * <lhs_b, rhs_b>)` in block order.
+/// Summed in block order from zero, the values give
 /// [`cuda_weighted_inner`] bit for bit.
 ///
 /// One [`symtn_dense::cuda_block_dots`] launch over every block and every
@@ -232,7 +220,7 @@ pub(super) fn cuda_block_inners<D: CudaPayload>(
     lhs: &CudaStorage<D>,
     rhs: &[&CudaStorage<D>],
     blocks: &[InnerBlock],
-    mut each: impl FnMut(usize, num_complex::Complex64),
+    mut each: impl FnMut(usize, D),
 ) -> Result<(), Error> {
     let mut lease = crate::runtime::cuda_call(engine)?;
     let (cuda, tables) = lease.split_block_dots();
@@ -252,7 +240,8 @@ pub(super) fn cuda_block_inners<D: CudaPayload>(
     }
     drop(lease);
     for (index, (&(_, _, _, _, weight), value)) in blocks.iter().zip(values).enumerate() {
-        each(index, value * weight);
+        // The value is one of `D` carried in a `Complex64`: exact.
+        each(index, D::from_complex64(value).scale_by_coefficient(weight));
     }
     Ok(())
 }
@@ -298,7 +287,6 @@ where
         let lhs = x.direct_cuda_storage("inner")?;
         let rhs = y.direct_cuda_storage("inner")?;
         x.weighted_inner_cuda(engines, lhs, rhs)
-            .map(D::from_complex64)
     }
 }
 

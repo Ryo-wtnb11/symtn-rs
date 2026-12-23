@@ -16,7 +16,7 @@ use crate::kernel_adapter::{
 };
 use crate::scalar::scale_value;
 use crate::strided::error as strided_error;
-use crate::{ConjugateValue, OperationError};
+use crate::{ConjugateValue, DenseBlockScalar, OperationError};
 
 /// Host scalar strided kernel boundary.
 ///
@@ -127,13 +127,9 @@ where
     )
 }
 
-/// Conjugated dot product over one strided block, accumulated in
-/// [`WideScalar::Wide`].
-///
-/// The sum runs over the whole block, so its length is the payload's, not a
-/// constant: a single-precision accumulator would lose digits in proportion to
-/// the block and saturate near `1.8e19`. `Wide` is the payload type itself for
-/// `f64`/`Complex64`, so this is the same arithmetic it always performed.
+/// Conjugated dot product over one strided block, accumulated in `T` along
+/// each axis in turn, every axis by [`blocked_sum`]: the rounding error grows
+/// with `Σ_axis (SUM_BLOCK + extent / SUM_BLOCK)`, not with the element count.
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
 pub fn bilinear_raw_strided_kernel_mapped<T, L, R>(
@@ -146,9 +142,9 @@ pub fn bilinear_raw_strided_kernel_mapped<T, L, R>(
     rhs_offset: isize,
     lhs_conjugate: bool,
     rhs_conjugate: bool,
-) -> Result<T::Wide, OperationError>
+) -> Result<T, OperationError>
 where
-    T: crate::WideScalar,
+    T: DenseBlockScalar,
     L: Copy + Fn(usize) -> Result<isize, OperationError>,
     R: Copy + Fn(usize) -> Result<isize, OperationError>,
 {
@@ -156,15 +152,13 @@ where
     validate_raw_strided_bounds_mapped(rhs_data.len(), shape, rhs_stride, rhs_offset)?;
     let len = crate::strided::element_count(shape)?;
     if len == 0 {
-        return Ok(T::Wide::zero());
+        return Ok(T::zero());
     }
     if shape.is_empty() {
-        return Ok(lhs_data[checked_offset_to_index(lhs_offset)?]
-            .widen()
-            .maybe_conj(lhs_conjugate)
-            * rhs_data[checked_offset_to_index(rhs_offset)?]
-                .widen()
-                .maybe_conj(rhs_conjugate));
+        return Ok(
+            lhs_data[checked_offset_to_index(lhs_offset)?].maybe_conj(lhs_conjugate)
+                * rhs_data[checked_offset_to_index(rhs_offset)?].maybe_conj(rhs_conjugate),
+        );
     }
     bilinear_raw_strided_recurse_mapped(
         shape.len() - 1,
@@ -270,45 +264,58 @@ fn bilinear_raw_strided_recurse_mapped<T, L, R>(
     rhs_base: isize,
     lhs_conjugate: bool,
     rhs_conjugate: bool,
-) -> Result<T::Wide, OperationError>
+) -> Result<T, OperationError>
 where
-    T: crate::WideScalar,
+    T: DenseBlockScalar,
     L: Copy + Fn(usize) -> Result<isize, OperationError>,
     R: Copy + Fn(usize) -> Result<isize, OperationError>,
 {
-    let mut sum = T::Wide::zero();
-    if axis == 0 {
-        let lhs_stride = lhs_stride(0)?;
-        let rhs_stride = rhs_stride(0)?;
-        for index in 0..shape[0] {
-            let lhs_index =
-                checked_offset_to_index(checked_strided_offset(lhs_base, index, lhs_stride)?)?;
-            let rhs_index =
-                checked_offset_to_index(checked_strided_offset(rhs_base, index, rhs_stride)?)?;
-            sum = sum
-                + lhs_data[lhs_index].widen().maybe_conj(lhs_conjugate)
-                    * rhs_data[rhs_index].widen().maybe_conj(rhs_conjugate);
-        }
-        return Ok(sum);
-    }
     let lhs_axis_stride = lhs_stride(axis)?;
     let rhs_axis_stride = rhs_stride(axis)?;
-    for index in 0..shape[axis] {
-        sum = sum
-            + bilinear_raw_strided_recurse_mapped(
-                axis - 1,
-                lhs_data,
-                rhs_data,
-                shape,
-                lhs_stride,
-                rhs_stride,
-                checked_strided_offset(lhs_base, index, lhs_axis_stride)?,
-                checked_strided_offset(rhs_base, index, rhs_axis_stride)?,
-                lhs_conjugate,
-                rhs_conjugate,
-            )?;
+    blocked_sum(shape[axis], |index| {
+        let lhs = checked_strided_offset(lhs_base, index, lhs_axis_stride)?;
+        let rhs = checked_strided_offset(rhs_base, index, rhs_axis_stride)?;
+        if axis == 0 {
+            return Ok(
+                lhs_data[checked_offset_to_index(lhs)?].maybe_conj(lhs_conjugate)
+                    * rhs_data[checked_offset_to_index(rhs)?].maybe_conj(rhs_conjugate),
+            );
+        }
+        bilinear_raw_strided_recurse_mapped(
+            axis - 1,
+            lhs_data,
+            rhs_data,
+            shape,
+            lhs_stride,
+            rhs_stride,
+            lhs,
+            rhs,
+            lhs_conjugate,
+            rhs_conjugate,
+        )
+    })
+}
+
+/// Terms of one block of a [`blocked_sum`].
+const SUM_BLOCK: usize = 1024;
+
+/// `Σ_{i < len} term(i)` in `T`: blocks of [`SUM_BLOCK`] terms summed in
+/// order, the block sums added in order. Why blocks: one running `f32` sum
+/// gains a rounding error proportional to `len`.
+#[inline]
+fn blocked_sum<T: Zero>(
+    len: usize,
+    mut term: impl FnMut(usize) -> Result<T, OperationError>,
+) -> Result<T, OperationError> {
+    let mut total = T::zero();
+    for start in (0..len).step_by(SUM_BLOCK) {
+        let mut block = T::zero();
+        for index in start..len.min(start + SUM_BLOCK) {
+            block = block + term(index)?;
+        }
+        total = total + block;
     }
-    Ok(sum)
+    Ok(total)
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -55,8 +55,8 @@
 //! a forked `inner` or `norm` allocates its chunk partials (and, for a
 //! non-abelian rule, one weight per coupled sector), a count that does not
 //! grow with the payload. Each operation splits its payload across the engine's team when
-//! the payload pays for that section (see [`TensorMap::inner`]). `norm`
-//! accumulates in `f64` and is narrowed once for `f32`/`Complex32`. On a
+//! the payload pays for that section (see [`TensorMap::inner`]). `inner`
+//! and `norm` accumulate in the vector's own precision. On a
 //! `Mixed` payload every operation also builds a staging plan of O(#blocks)
 //! words and pays a fixed per-operation cost (a scoped thread per working
 //! part when more than one part works), which dominates for small payloads:

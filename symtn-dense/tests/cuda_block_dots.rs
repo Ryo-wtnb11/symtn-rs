@@ -1,12 +1,12 @@
 //! Device block dot products (`cuda_block_dots`): one value
-//! `Σ_i conj(lhs[lo + i]) · rhs[p][ro + i]` per block, accumulated in `f64`
-//! at every payload dtype, conjugating the left operand, in the documented
+//! `Σ_i conj(lhs[lo + i]) · rhs[p][ro + i]` per block, accumulated in the
+//! payload's real lane, conjugating the left operand, in the documented
 //! order bit for bit, and refusing a block past an operand. Device block
 //! norm sums (`cuda_block_norms`): `(Σ_i |x_i / scale|², max_i max(|re|,
-//! |im|))` per block in the payload's real lane.
+//! |im|))` per block in the same lane.
 //!
-//! Exact-sum fixtures hold small integers, so every partial sum is an exact
-//! `f64` and any grouping gives the same bits; the oracle is the same sum in
+//! Exact-sum fixtures hold small integers, so every partial sum is exact
+//! in `f32` and any grouping gives the same bits; the oracle is the same sum in
 //! host `i64` arithmetic.
 //!
 //! Run with `cargo test -p symtn-dense --no-default-features --features \
@@ -155,44 +155,69 @@ fn conjugates_left() {
     );
 }
 
-/// An `f32` block whose squares exceed `f32::MAX` sums in `f64`: four
-/// entries `2^64` give `4 · 2^128 = 2^130`, finite and exact.
+/// An `f32` block sums in `f32`: `2^24 + 1 - 2^24` is exactly `0` there in
+/// the documented order (`f64` gives `1`, the second row), and four products
+/// `2^64 · 2^64` are infinite.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn single_precision_wide() {
+fn single_precision_lane() {
     let mut engine = engine();
     let mut ctx = context(&mut engine);
-    let src = CudaDenseStorage::upload::<f32>(&ctx, &[2f32.powi(64); 4]).unwrap();
-    let got = dots::<f32>(&mut ctx, &src, &[&src], &[(0, 0, 0, 4)]).unwrap();
-    assert_eq!(got, vec![Complex64::new(2f64.powi(130), 0.0)]);
+    let big = 2f32.powi(64);
+    let data = [
+        16_777_216.0,
+        1.0,
+        -16_777_216.0,
+        1.0,
+        1.0,
+        1.0,
+        big,
+        big,
+        big,
+        big,
+    ];
+    let single = CudaDenseStorage::upload::<f32>(&ctx, &data).unwrap();
+    let got = dots::<f32>(&mut ctx, &single, &[&single], &[(3, 0, 0, 3), (6, 0, 6, 4)]).unwrap();
+    assert_eq!(
+        got,
+        vec![Complex64::new(0.0, 0.0), Complex64::new(f64::INFINITY, 0.0)]
+    );
+    let double = CudaDenseStorage::upload::<f64>(&ctx, &data.map(f64::from)).unwrap();
+    let got = dots::<f64>(&mut ctx, &double, &[&double], &[(3, 0, 0, 3)]).unwrap();
+    assert_eq!(got, vec![Complex64::new(1.0, 0.0)]);
 }
 
 /// The documented accumulation order, replayed on the host: per tile of
 /// 4096, thread `t` of 256 adds the terms `t, t + 256, …` from zero, the
 /// thread sums meet in the adjacent-pair tree, and a block adds its tile
-/// sums in tile order from zero.
-fn replay(l: &[Complex64], r: &[Complex64], complex: bool) -> Complex64 {
+/// sums in tile order from zero. `round` rounds each `f64` operation on lane
+/// values to the lane, which is that operation in the lane.
+fn replay(l: &[Complex64], r: &[Complex64], complex: bool, round: fn(f64) -> f64) -> Complex64 {
+    let dot2 = |a: f64, b: f64, c: f64, d: f64| round(round(a * b) + round(c * d));
     let mut total = Complex64::new(0.0, 0.0);
     for (lt, rt) in l.chunks(4096).zip(r.chunks(4096)) {
         let mut threads = [(0.0_f64, 0.0_f64); 256];
         for (k, (a, b)) in lt.iter().zip(rt).enumerate() {
             let thread = &mut threads[k % 256];
             if complex {
-                thread.0 += a.re * b.re + a.im * b.im;
-                thread.1 += a.re * b.im - a.im * b.re;
+                thread.0 = round(thread.0 + dot2(a.re, b.re, a.im, b.im));
+                thread.1 = round(thread.1 + dot2(a.re, b.im, -a.im, b.re));
             } else {
-                thread.0 += a.re * b.re;
+                thread.0 = round(thread.0 + round(a.re * b.re));
             }
         }
         let mut width = 1;
         while width < 256 {
             for t in (0..256).step_by(2 * width) {
-                threads[t].0 += threads[t + width].0;
-                threads[t].1 += threads[t + width].1;
+                threads[t].0 = round(threads[t].0 + threads[t + width].0);
+                threads[t].1 = round(threads[t].1 + threads[t + width].1);
             }
             width *= 2;
         }
-        total += Complex64::new(threads[0].0, threads[0].1);
+        total = Complex64::new(
+            round(total.re + threads[0].0),
+            round(total.im + threads[0].1),
+        );
     }
     total
 }
@@ -202,6 +227,7 @@ fn order_case<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     of: fn(f64, f64) -> D,
     widen: fn(D) -> Complex64,
+    round: fn(f64) -> f64,
 ) {
     let mut state = 0x9e37_79b9_7f4a_7c15_u64;
     let mut next = || {
@@ -226,7 +252,12 @@ fn order_case<D: CudaScalar>(
     );
     for (&(lo, piece, ro, len), got) in blocks.iter().zip(got) {
         let source = if piece == 0 { &r } else { &l };
-        let want = replay(&l[lo..lo + len], &source[ro..ro + len], D::IS_COMPLEX);
+        let want = replay(
+            &l[lo..lo + len],
+            &source[ro..ro + len],
+            D::IS_COMPLEX,
+            round,
+        );
         assert_eq!(
             (got.re.to_bits(), got.im.to_bits()),
             (want.re.to_bits(), want.im.to_bits()),
@@ -236,8 +267,8 @@ fn order_case<D: CudaScalar>(
 }
 
 /// Non-integer blocks, where a regrouped sum would change the bits, equal
-/// the host replay of the documented order bit for bit, for `f32` (widened
-/// per element) and `Complex64`.
+/// the host replay of the documented order bit for bit, in the `f32`
+/// and the `f64` lane.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn documented_order() {
@@ -247,8 +278,15 @@ fn documented_order() {
         &mut ctx,
         |re, _| re as f32,
         |x| Complex64::new(f64::from(x), 0.0),
+        |value| f64::from(value as f32),
     );
-    order_case::<Complex64>(&mut ctx, Complex64::new, |x| x);
+    order_case::<Complex32>(
+        &mut ctx,
+        |re, im| Complex32::new(re as f32, im as f32),
+        |x| Complex64::new(f64::from(x.re), f64::from(x.im)),
+        |value| f64::from(value as f32),
+    );
+    order_case::<Complex64>(&mut ctx, Complex64::new, |x| x, |value| value);
 }
 
 /// A block that ends past its operand, or names a missing rhs buffer, is

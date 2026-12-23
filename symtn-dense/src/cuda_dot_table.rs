@@ -11,15 +11,14 @@
 //! tprefix [J+1]  exclusive prefix of ceil(len / TILE)
 //! ```
 
-use num_complex::Complex64;
-
 use crate::cuda_hermitian::nan_max;
 use crate::DenseError;
 
 /// Elements of one block reduced by one 256-thread CTA, 16 per thread; the
 /// kernel's `TILE`.
 pub(crate) const TILE: usize = 4096;
-/// `f64` words one tile writes: the real and imaginary parts of its sum.
+/// `f64` words one tile writes: the real and imaginary parts of its sum, or a
+/// norm tile's sum and maximum.
 pub(crate) const TILE_WORDS: usize = 2;
 const HEADER_WORDS: usize = 4;
 /// The most rhs buffers one launch reads: a device part's own blocks and
@@ -41,6 +40,23 @@ pub(crate) struct DotTable {
     /// `max(rhs offset + len)` over the jobs of each rhs piece; 0 without a
     /// job.
     pub(crate) rhs_end: [usize; RHS_PIECES],
+}
+
+/// The [`DotTable::combine`] step of the dot entries' `[re, im]`: both parts
+/// added, each sum passed through `round` (the lane's rounding).
+pub(crate) fn dot_step(
+    round: impl Fn(f64) -> f64,
+) -> impl Fn([f64; TILE_WORDS], [f64; TILE_WORDS]) -> [f64; TILE_WORDS] {
+    move |[re, im], [tile_re, tile_im]| [round(re + tile_re), round(im + tile_im)]
+}
+
+/// The [`DotTable::combine`] step of the norm entries' `[sum, max]`: the sums
+/// added and rounded as [`dot_step`]'s, the maxima combined with a
+/// NaN-propagating maximum.
+pub(crate) fn norm_step(
+    round: impl Fn(f64) -> f64,
+) -> impl Fn([f64; TILE_WORDS], [f64; TILE_WORDS]) -> [f64; TILE_WORDS] {
+    move |[sum, peak], [tile_sum, tile_max]| [round(sum + tile_sum), nan_max(peak, tile_max)]
 }
 
 impl DotTable {
@@ -103,43 +119,22 @@ impl DotTable {
         })
     }
 
-    /// One value per block from the downloaded tile sums (`TILE_WORDS` per
-    /// tile, in tile order): a block's tile sums added in ascending tile
-    /// order from zero; zero for a block without a job.
-    pub(crate) fn combine(&self, results: &[f64], blocks: usize) -> Vec<Complex64> {
-        let mut values = vec![Complex64::new(0.0, 0.0); blocks];
-        let mut tiles = results.as_chunks::<TILE_WORDS>().0;
-        for &(block, count) in &self.jobs {
-            let (job, rest) = tiles.split_at(count);
-            tiles = rest;
-            values[block] = job.iter().fold(Complex64::new(0.0, 0.0), |sum, &[re, im]| {
-                sum + Complex64::new(re, im)
-            });
-        }
-        values
-    }
-
-    /// One `(sum, max)` per block from the norm entries' tile words (`[sum,
-    /// max]` per tile, in tile order): a block's tile sums added in
-    /// ascending tile order from zero, each partial sum passed through
-    /// `round` (the lane's rounding), and its tile maxima combined with a
-    /// NaN-propagating maximum; `(0, 0)` for a block without a job.
-    pub(crate) fn combine_norms(
+    /// Two words per block from the downloaded tile words ([`TILE_WORDS`] per
+    /// tile, in tile order): a block's tile words folded by `step(block,
+    /// tile)` in ascending tile order from `[0, 0]`; `[0, 0]` for a block
+    /// without a job.
+    pub(crate) fn combine(
         &self,
         results: &[f64],
         blocks: usize,
-        round: impl Fn(f64) -> f64,
-    ) -> Vec<(f64, f64)> {
-        let mut values = vec![(0.0, 0.0); blocks];
+        step: impl Fn([f64; TILE_WORDS], [f64; TILE_WORDS]) -> [f64; TILE_WORDS],
+    ) -> Vec<[f64; TILE_WORDS]> {
+        let mut values = vec![[0.0; TILE_WORDS]; blocks];
         let mut tiles = results.as_chunks::<TILE_WORDS>().0;
         for &(block, count) in &self.jobs {
             let (job, rest) = tiles.split_at(count);
             tiles = rest;
-            values[block] = job
-                .iter()
-                .fold((0.0, 0.0), |(sum, peak), &[tile_sum, tile_max]| {
-                    (round(sum + tile_sum), nan_max(peak, tile_max))
-                });
+            values[block] = job.iter().copied().fold([0.0; TILE_WORDS], &step);
         }
         values
     }
@@ -170,19 +165,16 @@ mod tests {
         assert_eq!(table.rhs_end, [13, 13 + 2 * TILE + 1]);
     }
 
-    /// Tile sums are added per block in tile order; an empty block is zero.
+    /// Dot tiles are added per block in tile order, both parts rounded to the
+    /// lane at each step (`f32` here: `1 + 2⁻²⁴` rounds back to `1`); an empty
+    /// block is zero.
     #[test]
-    fn combine_per_block() {
-        let table = DotTable::build(&[(0, 0, 0, 1), (1, 0, 1, 0), (1, 0, 1, 2 * TILE)]).unwrap();
-        let values = table.combine(&[1.5, -2.0, 4.0, 0.25, 8.0, 0.5], 3);
-        assert_eq!(
-            values,
-            vec![
-                Complex64::new(1.5, -2.0),
-                Complex64::new(0.0, 0.0),
-                Complex64::new(12.0, 0.75),
-            ]
-        );
+    fn combine_dots_per_block() {
+        let table = DotTable::build(&[(0, 0, 0, 1), (1, 0, 1, 0), (1, 0, 1, 3 * TILE)]).unwrap();
+        let tiny = 2.0_f64.powi(-24);
+        let words = [1.5, -2.0, 1.0, 0.25, tiny, 0.5, tiny, 4.0];
+        let values = table.combine(&words, 3, dot_step(|value| f64::from(value as f32)));
+        assert_eq!(values, vec![[1.5, -2.0], [0.0, 0.0], [1.0, 4.75]]);
     }
 
     /// Norm tiles combine per block: sums in tile order, each partial
@@ -193,12 +185,12 @@ mod tests {
         let table = DotTable::build(&[(0, 0, 0, 1), (1, 0, 1, 0), (1, 0, 1, 3 * TILE)]).unwrap();
         let round = |value: f64| f64::from(value as f32);
         let tiny = 2.0_f64.powi(-24);
-        let values =
-            table.combine_norms(&[4.0, 2.0, 1.0, 0.5, tiny, 3.0, tiny, f64::NAN], 3, round);
-        assert_eq!(values[0], (4.0, 2.0));
-        assert_eq!(values[1], (0.0, 0.0));
-        assert_eq!(values[2].0, 1.0);
-        assert!(values[2].1.is_nan());
+        let words = [4.0, 2.0, 1.0, 0.5, tiny, 3.0, tiny, f64::NAN];
+        let values = table.combine(&words, 3, norm_step(round));
+        assert_eq!(values[0], [4.0, 2.0]);
+        assert_eq!(values[1], [0.0, 0.0]);
+        assert_eq!(values[2][0], 1.0);
+        assert!(values[2][1].is_nan());
     }
 
     /// An `offset + len` past `usize` and a piece past the launch's rhs

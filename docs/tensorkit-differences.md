@@ -55,13 +55,19 @@ this page records intentional differences.
   and `normalize_in_place` use the 2-norm only, and a `p`-normalization is
   `scale` by `1 / norm_with(p)`. Why: Rust has no default arguments, and
   every caller but the norm tests passes `p = 2`.
-- **Reduction accumulator.** `inner` and `tr` return the payload type, but
-  for `f32` and `Complex32` payloads they sum in `f64` and round the
-  finished value once; TensorKit sums its block dots in `Float32`. Why: the
-  wide sum costs no extra pass, and the Host and CUDA kernels share it.
-  `norm` goes the other way: symtn computes it entirely in the real dtype,
-  in-block sums included, while TensorKit sums only the cross-block combine
-  in `Float32`. Its per-block `norm(b, p)` is Julia's `generic_norm2` /
+- **Reduction accumulator.** `inner`, `tr` and `norm` sum and weight in the
+  payload's dtype on every storage. TensorKit's `inner` does too
+  (`vectorinterface.jl:114-139`, a `Float32` BLAS `dot` per block or over
+  the whole vector), so an `f32` `inner` past `f32::MAX` is infinite in both.
+  Three differences remain. symtn sums a dense block in blocks of 1024
+  elements over eight lanes and leaves no grouping to the BLAS. Why: the
+  rounding error then does not grow in proportion to the block length.
+  `tr` returns the payload type for every provider, while TensorKit's `s`
+  starts from `zero(scalartype(t)) * zero(dimscalartype(I))`
+  (`linalg.jl:322`), so a `Float32` tensor over a category with `Float64`
+  dimensions has a `Float64` trace. Why: one return type per payload.
+  And symtn's `norm` sums a block in the real dtype too, while TensorKit's
+  per-block `norm(b, p)` is Julia's `generic_norm2` /
   `generic_normp`, which sum in `promote_type(Float64, T)` (Julia 1.12
   `LinearAlgebra/src/generic.jl:563`, `:598`), for every `p ∉ {1, 2}` and
   for a 2-norm of fewer than 32 entries; only longer blocks reach BLAS

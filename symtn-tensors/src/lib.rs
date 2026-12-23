@@ -103,9 +103,7 @@ pub use symtn_operations::{try_cat_owned_raw, OwnedCatCopy, OwnedCatSide};
 pub use symtn_operations::{zeroed_payload, ZeroBytes};
 pub use symtn_operations::{BraidingOp, OperationError};
 pub use symtn_operations::{ConjugateValue, RealStructuralCoefficient, TreeTransformScalar};
-pub use symtn_operations::{
-    DenseBlockScalar, DenseRecouplingScalar, RecouplingCoefficientAction, WideScalar,
-};
+pub use symtn_operations::{DenseBlockScalar, DenseRecouplingScalar, RecouplingCoefficientAction};
 pub use symtn_operations::{DenseTreeTransformOperations, TreeTransformBackend};
 pub use symtn_operations::{OutputAxisOrder, TensorContractSpec, TensorTraceAxisSpec};
 #[cfg(all(test, feature = "cgc-gen"))]

@@ -1,15 +1,15 @@
-//! Per-block conjugate dot products of two CUDA buffers, accumulated in
-//! `f64` at every payload dtype, and per-block norm sums of one buffer,
-//! accumulated in the payload's real lane, each in one launch of symtn's own
-//! kernel (`block_dot.cu`). Its only `unsafe` is the launch call, shared by
-//! both and documented with the invariant that makes it sound.
+//! Per-block conjugate dot products of two CUDA buffers and per-block norm
+//! sums of one buffer, accumulated in the payload's real lane, each in one
+//! launch of symtn's own kernel (`block_dot.cu`). Its only `unsafe` is the
+//! launch call, shared by both and documented with the invariant that makes
+//! it sound.
 
 use std::ffi::c_void;
 
 use super::nvrtc_module::{self, capability, KernelModule, KernelSource};
 use super::raw_session::{self, in_session, TfResult};
 use super::*;
-use crate::cuda_dot_table::{DotTable, RHS_PIECES, TILE_WORDS};
+use crate::cuda_dot_table::{dot_step, norm_step, DotTable, RHS_PIECES, TILE_WORDS};
 
 /// The block-dot kernel's source; its dot entries are indexed by
 /// [`CudaScalar::OPERAND_SLOT`], its norm entries by [`NORM_ENTRIES`] plus
@@ -54,10 +54,14 @@ struct BlockDotArgs {
 }
 
 /// `Σ_i conj(lhs[lo + i]) · rhs[p][ro + i]` per block `(lo, p, ro, len)`,
-/// in `f64`, in block order, over at most two rhs buffers (a device part's
+/// in block order, over at most two rhs buffers (a device part's
 /// own blocks and the blocks staged to it). One launch and one download,
 /// whatever the block or buffer count; no transfer when every block is
 /// empty. `lhs` and any rhs buffer may be the same buffer.
+///
+/// Every value is computed in the payload's own dtype and is exactly a value
+/// of it, carried in a `Complex64` (a real payload has a `+0` imaginary part),
+/// so an `f32` sum past `f32::MAX` is infinite.
 ///
 /// The job table depends only on the block list, never on the buffers or
 /// the dtype, so `tables` (the engine's [`CudaBlockDotTables`]) keeps it on
@@ -67,20 +71,20 @@ struct BlockDotArgs {
 ///
 /// # Accumulation order
 ///
-/// 1. Each term is the Host's `adjoint(l.widen()) * r.widen()` in
-///    `f64`/`Complex64`, separate multiply and add (no FMA). A real payload
-///    has a `+0` imaginary part.
+/// 1. Each term is the Host's `adjoint(l) * r` in the payload dtype, separate
+///    multiply and add (no FMA).
 /// 2. A block is cut into tiles of 4096 consecutive elements; in a tile,
 ///    thread `t` of 256 adds its terms `t, t + 256, …` in ascending order
 ///    from zero, and the 256 thread sums are combined by a fixed pairwise
 ///    tree.
 /// 3. A block's tile sums are added on the host in ascending tile order
-///    from zero; an empty block is zero.
+///    from zero, each partial sum rounded to the lane; an empty block is
+///    zero.
 ///
 /// The result therefore depends only on the operand values, the block list
 /// and the tile size: a replay is bitwise reproducible on any device. It is
-/// not bitwise the Host's `wide_conj_dot` (eight lanes, another grouping):
-/// both are `f64` sums of the same terms, within the usual summation bound.
+/// not bitwise the Host's sum (eight lanes, another grouping): both sum the
+/// same terms, here with at most `16 + 8 + tiles` additions on any term's path.
 ///
 /// Errors, all before any device work: more than two rhs buffers
 /// ([`DenseError::Unsupported`]), another device's buffer
@@ -96,8 +100,8 @@ struct BlockDotArgs {
 /// Why one launch rather than one GEMM per block: the reduction is a few
 /// scalars per block, and each cuBLAS call costs its own host submission.
 /// The grouped GEMM gives a `1 × len · len × 1` job one thread for its one
-/// output (a serial sum over the block) and sums in the payload dtype, so a
-/// single-precision payload would still need a widened copy.
+/// output (a serial sum over the block, whose `f32` error grows with its
+/// length).
 ///
 /// Reference: TensorKit 0.17.1 `src/tensors/vectorinterface.jl`
 /// `VectorInterface.inner` (one call on the whole data vector for
@@ -121,9 +125,17 @@ pub fn cuda_block_dots<D: CudaScalar>(
         blocks,
         D::OPERAND_SLOT,
         1.0,
-        |table, words| table.combine(words, blocks.len()),
+        |table, words| table.combine(words, blocks.len(), dot_step(round_to_lane::<D>)),
     )?;
-    Ok(values.unwrap_or_else(|| vec![Complex64::new(0.0, 0.0); blocks.len()]))
+    Ok(values.map_or_else(
+        || vec![Complex64::new(0.0, 0.0); blocks.len()],
+        |values| {
+            values
+                .into_iter()
+                .map(|[re, im]| Complex64::new(re, im))
+                .collect()
+        },
+    ))
 }
 
 /// `(Σ_i |x_i / scale|², max_i max(|re x_i|, |im x_i|))` per block
@@ -139,12 +151,8 @@ pub fn cuda_block_dots<D: CudaScalar>(
 ///
 /// # Accumulation order
 ///
-/// That of [`cuda_block_dots`], in the lane instead of `f64`: thread `t` of
-/// a 4096-element tile adds its terms `t, t + 256, …` in ascending order
-/// from zero, the 256 thread values are combined by a fixed pairwise tree,
-/// and a block's tile values are combined on the host in ascending tile
-/// order from zero, each sum rounded to the lane. A replay is bitwise
-/// reproducible on any device.
+/// That of [`cuda_block_dots`], for the sums and the maxima. A replay is
+/// bitwise reproducible on any device.
 ///
 /// The block table is the one [`cuda_block_dots`] keeps for the blocks
 /// `(offset, 0, offset, len)`, so the two share cache entries; the errors
@@ -169,13 +177,17 @@ pub fn cuda_block_norms<D: CudaScalar>(
         &dots,
         NORM_ENTRIES + D::OPERAND_SLOT,
         scale,
-        |table, words| {
-            table.combine_norms(words, blocks.len(), |sum| {
-                <D as TenferroScalar>::Real::narrow(sum).widen()
-            })
-        },
+        |table, words| table.combine(words, blocks.len(), norm_step(round_to_lane::<D>)),
     )?;
-    Ok(values.unwrap_or_else(|| vec![(0.0, 0.0); blocks.len()]))
+    Ok(values.map_or_else(
+        || vec![(0.0, 0.0); blocks.len()],
+        |values| values.into_iter().map(|[sum, max]| (sum, max)).collect(),
+    ))
+}
+
+/// `value` rounded to the real lane of `D`.
+fn round_to_lane<D: CudaScalar>(value: f64) -> f64 {
+    <D as TenferroScalar>::Real::narrow(value).widen()
 }
 
 /// One launch of kernel entry `entry` over the tiles of `blocks` and the

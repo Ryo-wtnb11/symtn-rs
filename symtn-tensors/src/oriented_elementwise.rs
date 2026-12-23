@@ -8,8 +8,8 @@ use symtn_core::{
 use symtn_operations::{
     bilinear_raw_strided_kernel_mapped, check_axis_runs, for_each_run_piece, linear_offset,
     overwrite_owned_blocks, overwrite_owned_member_blocks, validate_raw_strided_bounds, AxisRuns,
-    BlockOverwrite, ConjugateValue, OperationError, RecouplingCoefficientAction,
-    StridedHostKernelAdapter, WideScalar,
+    BlockOverwrite, ConjugateValue, DenseBlockScalar, OperationError, RecouplingCoefficientAction,
+    StridedHostKernelAdapter,
 };
 
 use crate::strided::{offset_to_isize, stride_to_isize};
@@ -777,12 +777,9 @@ where
 #[cfg(test)]
 /// Quantum-dimension-weighted oriented inner product.
 ///
-/// `sector_weight` supplies `dim(c)` per logical block, as the provider's own
-/// `f64` scalar: both the per-block sums and the weighted total accumulate in
-/// [`WideScalar::Wide`], so a single-precision payload neither narrows the
-/// weight nor sums the products in single precision. The result is narrowed to
-/// the payload type once, at the end. For `f64`/`Complex64` `Wide` is the
-/// payload type and every step is plain payload arithmetic.
+/// `sector_weight` supplies `dim(c)` per logical block; it is converted to the
+/// payload's real dtype once per block, and the per-block sums and the weighted
+/// total accumulate in `D`.
 #[doc(hidden)]
 pub fn oriented_fusion_inner<D>(
     logical: &BlockStructure,
@@ -793,7 +790,7 @@ pub fn oriented_fusion_inner<D>(
     mut sector_weight: impl FnMut(SectorId) -> f64,
 ) -> Result<D, OperationError>
 where
-    D: WideScalar,
+    D: DenseBlockScalar + RecouplingCoefficientAction<f64>,
 {
     oriented_fusion_inner_with(logical, lhs, lhs_data, rhs, rhs_data, |sector| {
         Ok::<_, OperationError>(sector_weight(sector))
@@ -811,14 +808,14 @@ pub fn oriented_fusion_inner_with<D, E>(
     mut sector_weight: impl FnMut(SectorId) -> Result<f64, E>,
 ) -> Result<D, E>
 where
-    D: WideScalar,
+    D: DenseBlockScalar + RecouplingCoefficientAction<f64>,
     E: From<OperationError>,
 {
     check_len(lhs.storage_space().required_len(), lhs_data.len())?;
     check_len(rhs.storage_space().required_len(), rhs_data.len())?;
     validate_oriented_fusion_layout(logical, lhs)?;
     validate_oriented_fusion_layout(logical, rhs)?;
-    let mut total = D::Wide::zero();
+    let mut total = D::zero();
     for logical_index in 0..logical.block_count() {
         let logical_block = logical.block(logical_index).map_err(OperationError::from)?;
         let BlockKey::FusionTree(logical_key) = logical_block.key() else {
@@ -856,17 +853,10 @@ where
             !lhs.storage_conjugate(),
             rhs.storage_conjugate(),
         )?;
-        // `coefficient_as_data` then `*`, not `scale_by_coefficient`: for a
-        // complex accumulator the former is `partial * (w + 0i)`, the same
-        // expression as unwidened `Complex64` arithmetic, so `Complex64`
-        // results match it bit for bit — including the signed zeros and
-        // non-finite cases where the two forms differ.
-        let weight = <D::Wide as RecouplingCoefficientAction<f64>>::coefficient_as_data(
-            sector_weight(logical_key.codomain_tree().coupled())?,
-        );
-        total = total + partial * weight;
+        let weight = sector_weight(logical_key.codomain_tree().coupled())?;
+        total = total + partial.scale_by_coefficient(weight);
     }
-    Ok(D::narrow(total))
+    Ok(total)
 }
 
 #[cfg(test)]

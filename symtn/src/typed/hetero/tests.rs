@@ -391,7 +391,9 @@ fn inner_block_order_sum() {
         .map(|region| weight(region.coupled()))
         .collect();
     let (a, b) = (x.dense_data().unwrap(), y.dense_data().unwrap());
-    let expected = super::super::numeric::coupled_region_inner::<_, _, Error>(
+    let expected = super::super::reduction_ops::host_weighted_inner::<_, Error>(
+        cpu,
+        false,
         space.structure(),
         space.nout(),
         a,

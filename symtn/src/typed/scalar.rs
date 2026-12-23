@@ -33,8 +33,9 @@ use super::*;
 ///
 /// [`TensorMap::norm`] returns the payload's real dtype (`f32` for `f32` and
 /// `Complex32`), [`TensorMap::inner`] and [`TensorMap::tr`] the payload type,
-/// as TensorKit's do; all three sum in double precision and round the
-/// finished result to that type once.
+/// as TensorKit's do; all three also sum and weight in that type, so a
+/// single-precision reduction carries single-precision rounding, and an
+/// `f32` [`TensorMap::inner`] whose sum passes `f32::MAX` is infinite.
 ///
 /// Tolerances are the caller's: the predicates that take a `tol` have no
 /// default, and a tolerance chosen for `f64` (`1e-12` in the examples of this
@@ -459,21 +460,14 @@ pub(crate) trait AdPayload {}
 impl<T> AdPayload for T {}
 
 /// Internal scalar operations shared by typed tensor execution.
-/// The reduction accumulator is [`symtn_tensors::WideScalar::Wide`], which
-/// owns that decision for every crate: `Self` for the double-precision pair
-/// (so those reductions are unchanged, down to the emitted arithmetic) and the
-/// double-precision scalar of the same field for a single-precision payload.
-/// `Wide: FactorScalar` because the typed reductions form conjugated products
-/// in the accumulator and widen it to `Complex64` at the end.
 ///
-/// `inner` and `tr` accumulate wide; `norm` computes in the real dtype
-/// `Self::Real` instead, as TensorKit does, through `abs2_real`,
-/// `abs_real` and `scaled_abs2`, and scales an out-of-range sum.
+/// Every reduction accumulates in the payload's own dtype: `inner` and `tr`
+/// in `Self`, `norm` in `Self::Real` through `abs2_real`,
+/// `abs_real` and `scaled_abs2`, rescaling an out-of-range sum.
 pub(crate) trait ScalarOps:
-    FactorScalar<Real: Float>
+    FactorScalar<Real: Float + symtn_tensors::RecouplingCoefficientAction<f64>>
     + symtn_tensors::RecouplingCoefficientAction<f64>
     + symtn_tensors::ZeroBytes
-    + symtn_tensors::WideScalar<Wide: FactorScalar>
     + AdPayload
 {
     /// Whether `FactorScalar::adjoint` is the identity (a real dtype).
