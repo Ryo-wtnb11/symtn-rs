@@ -14,11 +14,11 @@ where
     C: symtn_tensors::DenseBlockScalar,
 {
     fn contract_lane(
-        context: &mut crate::runtime::TensorExecutionContext,
-    ) -> Result<&mut crate::runtime::CoefficientCtx<D, C>, Error>;
+        context: &mut crate::engine_lease::TensorExecutionContext,
+    ) -> Result<&mut crate::engine_lease::CoefficientCtx<D, C>, Error>;
 
     fn lane(
-        context: &mut crate::runtime::TensorExecutionContext,
+        context: &mut crate::engine_lease::TensorExecutionContext,
     ) -> Result<&mut TreeLane<D, C>, Error> {
         Ok(Self::contract_lane(context)?.tree_context_mut())
     }
@@ -29,14 +29,14 @@ pub(in crate::typed) struct MultiplicityFreeTreeLane;
 
 impl<D, C> HostTreeLane<D, C> for MultiplicityFreeTreeLane
 where
-    D: crate::runtime::MultiplicityFreeCoefficientLane<C>
+    D: crate::engine_lease::MultiplicityFreeCoefficientLane<C>
         + symtn_tensors::DenseRecouplingScalar
         + symtn_tensors::ConjugateValue,
     C: symtn_tensors::DenseBlockScalar,
 {
     fn contract_lane(
-        context: &mut crate::runtime::TensorExecutionContext,
-    ) -> Result<&mut crate::runtime::CoefficientCtx<D, C>, Error> {
+        context: &mut crate::engine_lease::TensorExecutionContext,
+    ) -> Result<&mut crate::engine_lease::CoefficientCtx<D, C>, Error> {
         D::lane(context)
     }
 }
@@ -49,15 +49,15 @@ where
     D: ScalarOps + symtn_tensors::DenseRecouplingScalar + symtn_tensors::ConjugateValue,
 {
     fn contract_lane(
-        context: &mut crate::runtime::TensorExecutionContext,
-    ) -> Result<&mut crate::runtime::CoefficientCtx<D, f64>, Error> {
+        context: &mut crate::engine_lease::TensorExecutionContext,
+    ) -> Result<&mut crate::engine_lease::CoefficientCtx<D, f64>, Error> {
         context.generic_lane::<D>()
     }
 }
 
 pub(in crate::typed) type OwnedReplay<D, C> = fn(
     &mut dyn Engine,
-    &mut crate::runtime::TensorExecutionContext,
+    &mut crate::engine_lease::TensorExecutionContext,
     &symtn_tensors::TreeTransformStructure<C>,
     &Arc<BlockStructure>,
     &Arc<BlockStructure>,
@@ -68,7 +68,7 @@ pub(in crate::typed) type OwnedReplay<D, C> = fn(
 
 pub(in crate::typed) type IntoReplay<D, C> = fn(
     &mut dyn Engine,
-    &mut crate::runtime::TensorExecutionContext,
+    &mut crate::engine_lease::TensorExecutionContext,
     &symtn_tensors::TreeTransformStructure<C>,
     &Arc<BlockStructure>,
     &Arc<BlockStructure>,
@@ -81,7 +81,7 @@ pub(in crate::typed) type IntoReplay<D, C> = fn(
 #[allow(clippy::too_many_arguments)]
 fn host_owned_replay<L, D, C>(
     engine: &mut dyn Engine,
-    context: &mut crate::runtime::TensorExecutionContext,
+    context: &mut crate::engine_lease::TensorExecutionContext,
     structure: &symtn_tensors::TreeTransformStructure<C>,
     destination: &Arc<BlockStructure>,
     source: &Arc<BlockStructure>,
@@ -104,7 +104,7 @@ where
 #[allow(clippy::too_many_arguments)]
 fn host_into_replay<L, D, C>(
     engine: &mut dyn Engine,
-    context: &mut crate::runtime::TensorExecutionContext,
+    context: &mut crate::engine_lease::TensorExecutionContext,
     structure: &symtn_tensors::TreeTransformStructure<C>,
     destination: &Arc<BlockStructure>,
     source: &Arc<BlockStructure>,
@@ -160,7 +160,7 @@ where
 /// Internal and unstable despite being public for [`TransformExec`].
 #[doc(hidden)]
 pub struct TreeReplay<'a, D, C> {
-    pub(in crate::typed) lease: &'a mut crate::runtime::ContextLease,
+    pub(in crate::typed) lease: &'a mut crate::engine_lease::ContextLease,
     pub(in crate::typed) owned: OwnedReplay<D, C>,
     pub(in crate::typed) into: IntoReplay<D, C>,
     pub(in crate::typed) structure: &'a symtn_tensors::TreeTransformStructure<C>,
@@ -179,9 +179,9 @@ impl<D, C> core::fmt::Debug for TreeReplay<'_, D, C> {
 // field fails both checks.
 const _: () = assert!(
     std::mem::size_of::<TreeReplay<'static, f64, f64>>()
-        < std::mem::size_of::<crate::runtime::ContextLease>() / 8
+        < std::mem::size_of::<crate::engine_lease::ContextLease>() / 8
 );
-const _: for<'a> fn(TreeReplay<'a, f64, f64>) -> &'a mut crate::runtime::ContextLease =
+const _: for<'a> fn(TreeReplay<'a, f64, f64>) -> &'a mut crate::engine_lease::ContextLease =
     |replay| replay.lease;
 
 impl<'a, D, C> TreeReplay<'a, D, C>
@@ -193,7 +193,7 @@ where
 {
     /// A replay of `structure` on lane `L`, `destination <- source`.
     pub(in crate::typed) fn new<L: HostTreeLane<D, C>>(
-        lease: &'a mut crate::runtime::ContextLease,
+        lease: &'a mut crate::engine_lease::ContextLease,
         structure: &'a symtn_tensors::TreeTransformStructure<C>,
         destination: &'a Arc<BlockStructure>,
         source: &'a Arc<BlockStructure>,
@@ -213,7 +213,7 @@ where
 
     /// The replay of a staged transform on lane `L`.
     pub(in crate::typed) fn staged<L: HostTreeLane<D, C>, R, T>(
-        lease: &'a mut crate::runtime::ContextLease,
+        lease: &'a mut crate::engine_lease::ContextLease,
         staged: &'a symtn_tensors::StagedTreeTransform<'_, R, T, C>,
     ) -> Self {
         Self::new::<L>(

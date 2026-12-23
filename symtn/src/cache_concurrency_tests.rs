@@ -65,7 +65,7 @@ fn resolve(
     source: &TensorMap<Su2Rule, f64>,
 ) -> TreeTransformStructure<f64> {
     let source = source.test_bound_space();
-    let mut lease = crate::runtime::ContextLease::new();
+    let mut lease = crate::engine_lease::ContextLease::new();
     lease
         .context()
         .multiplicity_free_lane::<f64>()
@@ -184,10 +184,10 @@ fn cache_concurrency_user_par_iter_on_a_foreign_pool() {
 }
 
 #[test]
-fn cache_concurrency_ambient_pool_without_a_runtime() {
+fn cache_concurrency_standalone_contexts_on_the_global_pool() {
     if crate::test_cache::run_isolated_or_return(
-        "SYMTN_CACHE_CONCURRENCY_AMBIENT_POOL",
-        "cache_concurrency_tests::cache_concurrency_ambient_pool_without_a_runtime",
+        "SYMTN_CACHE_CONCURRENCY_GLOBAL_POOL",
+        "cache_concurrency_tests::cache_concurrency_standalone_contexts_on_the_global_pool",
     ) {
         return;
     }

@@ -282,7 +282,7 @@ fn paired_axis_selector_scores_once_and_publishes_only_winner_replay() {
         axes,
     )
     .unwrap();
-    // What: cold candidate scoring never enters the runtime HomSpace identity path.
+    // What: cold candidate scoring never compares HomSpace identities.
     assert_eq!(
         source_layout_homspace_id_comparisons_rec.get(Event::SourceLayoutHomspaceIdComparison),
         0

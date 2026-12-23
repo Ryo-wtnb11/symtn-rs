@@ -264,10 +264,10 @@ fn every_scalar_op_and_policy_matches_the_dense_oracle() {
     }
 }
 
-/// Review B2's decisive case: `A` stored `[1..6]` read as the transpose of a
-/// column-major 3x2 matrix, times `B = [10, 20, 30]`, is `[140, 320]`; the
-/// compact identity layout would read `[220, 280]`. It runs as one of two
-/// disjoint, non-affine jobs with nonzero offsets and nontrivial alpha/beta.
+/// `A` stored `[1..6]` read as the transpose of a column-major 3x2 matrix,
+/// times `B = [10, 20, 30]`, is `[140, 320]`; the compact identity layout
+/// would read `[220, 280]`. It runs as one of two disjoint, non-affine jobs
+/// with nonzero offsets and nontrivial alpha/beta.
 #[test]
 fn nonsquare_real_transpose_reads_the_lowered_strides() {
     for (name, mut engine) in engines() {

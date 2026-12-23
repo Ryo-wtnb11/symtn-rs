@@ -39,7 +39,7 @@ impl symtn_matrixalgebra::seam::ExecutorLease for DenseStage {
     // Why not `DenseLease::dense`: its signature ties the trait object's
     // lifetime to the borrow, while both arms hold `'static` executors.
     fn run<T>(self, stage: impl FnOnce(&mut Self::Executor) -> T) -> T {
-        let mut lease = crate::runtime::lease_dense();
+        let mut lease = crate::engine_lease::lease_dense();
         let executor: &mut Self::Executor = &mut **lease
             .executor
             .as_mut()

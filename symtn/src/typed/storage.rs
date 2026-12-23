@@ -139,12 +139,12 @@ pub(crate) fn admit_host_engine(engines: &mut Engines<'_>) -> Result<(), Error> 
 }
 
 /// Runs `f` on the transform or contraction lease of the engine that runs
-/// storage `S` ([`crate::runtime::ContextLease::with_engine`]).
+/// storage `S` ([`crate::engine_lease::ContextLease::with_engine`]).
 pub(crate) fn with_context_lease<S: sealed::Sealed, T>(
     engines: &mut Engines<'_>,
-    f: impl FnOnce(&mut Engines<'_>, &mut crate::runtime::ContextLease) -> T,
+    f: impl FnOnce(&mut Engines<'_>, &mut crate::engine_lease::ContextLease) -> T,
 ) -> T {
-    crate::runtime::ContextLease::with_engine(engines, S::resolve, f)
+    crate::engine_lease::ContextLease::with_engine(engines, S::resolve, f)
 }
 
 /// The engine of the set that runs storage `S`'s payloads.

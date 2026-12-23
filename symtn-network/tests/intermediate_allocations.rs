@@ -464,7 +464,7 @@ fn record_dealloc_result(pointer: *mut u8) -> bool {
 type U1Tensor = TypedTensorMap<U1FusionRule, f64>;
 type U1Legs<'a> = &'a [&'a GradedSpace<U1FusionRule>];
 
-/// `X[a,b|i]`, `Y[i|c]`, the audit probe `Z[d|c*,b]`, `W[b*,c|d]`,
+/// `X[a,b|i]`, `Y[i|c]`, the probe `Z[d|c*,b]`, `W[b*,c|d]`,
 /// `P[d|j]`, `Q[j|c*,b]` over U(1) {-1,0,1}, seeded so every call gets the
 /// same values.
 fn temporary_order_fixture(engine: &mut dyn Engine) -> (Vec<U1Tensor>, usize) {
@@ -504,7 +504,7 @@ fn temporary_order_fixture(engine: &mut dyn Engine) -> (Vec<U1Tensor>, usize) {
     (tensors, terms)
 }
 
-/// `T = X*Y` consumed as lhs (by `W`), as rhs (by the audit probe `Z`), and as
+/// `T = X*Y` consumed as lhs (by `W`), as rhs (by the probe `Z`), and as
 /// rhs of the lhs temporary `S = P*Q`. Every consumer admits a zero-copy
 /// layout of `T`, so a first execution allocates exactly two `dim(T)`
 /// payloads: `T` and the producer's one layout pass (the output transform into

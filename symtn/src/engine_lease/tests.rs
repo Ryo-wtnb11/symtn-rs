@@ -21,7 +21,7 @@ use symtn_tensors::{BoundDynamicFusionMapSpace, TreeTransformOperation};
 fn network_destination_dual_stays_inside_complete_publication_epoch() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     const FILTER: &str =
-        "runtime::tests::network_destination_dual_stays_inside_complete_publication_epoch";
+        "engine_lease::tests::network_destination_dual_stays_inside_complete_publication_epoch";
     if crate::test_cache::run_isolated_or_return("SYMTN_NETWORK_PRODUCER_RESET", FILTER) {
         return;
     }
@@ -382,7 +382,7 @@ fn fibonacci_complex_lane_reuses_nonreal_structural_plan() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if crate::test_cache::run_isolated_or_return(
         "SYMTN_FIBONACCI_LANE_ISOLATED",
-        "runtime::tests::fibonacci_complex_lane_reuses_nonreal_structural_plan",
+        "engine_lease::tests::fibonacci_complex_lane_reuses_nonreal_structural_plan",
     ) {
         return;
     }
@@ -414,7 +414,7 @@ fn fibonacci_complex_lane_reuses_nonreal_structural_plan() {
     let destination_structure = Arc::clone(destination.space().structure());
     let source_data = vec![Complex64::new(1.0, 0.0); source.space().required_len()];
     let mut destination_data = vec![Complex64::new(0.0, 0.0); destination.space().required_len()];
-    let mut lease = crate::runtime::ContextLease::new();
+    let mut lease = crate::engine_lease::ContextLease::new();
     let context = lease
         .context()
         .complex_multiplicity_free_lane()
@@ -473,7 +473,7 @@ fn fibonacci_checked_construction_failures_publish_nothing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if crate::test_cache::run_isolated_or_return(
         "SYMTN_FIBONACCI_FAILURES_ISOLATED",
-        "runtime::tests::fibonacci_checked_construction_failures_publish_nothing",
+        "engine_lease::tests::fibonacci_checked_construction_failures_publish_nothing",
     ) {
         return;
     }
@@ -542,7 +542,7 @@ fn completed_transformer_is_shared_and_rebuilt_after_clear() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if crate::test_cache::run_isolated_or_return(
         "SYMTN_COMPLETED_SHARED_ISOLATED",
-        "runtime::tests::completed_transformer_is_shared_and_rebuilt_after_clear",
+        "engine_lease::tests::completed_transformer_is_shared_and_rebuilt_after_clear",
     ) {
         return;
     }
@@ -616,7 +616,7 @@ fn unique_planning_scratch_is_charged_and_released() {
     // Isolated: a concurrent test's cache clear would turn the hit a miss.
     if crate::test_cache::run_isolated_or_return(
         "SYMTN_UNIQUE_PLANNING_SCRATCH_ISOLATED",
-        "runtime::tests::unique_planning_scratch_is_charged_and_released",
+        "engine_lease::tests::unique_planning_scratch_is_charged_and_released",
     ) {
         return;
     }
@@ -680,7 +680,7 @@ fn unique_planning_scratch_is_charged_and_released() {
 fn repeated_permute_reuses_movement_decisions() {
     if crate::test_cache::run_isolated_or_return(
         "SYMTN_PERMUTE_MOVEMENT_DECISIONS_ISOLATED",
-        "runtime::tests::repeated_permute_reuses_movement_decisions",
+        "engine_lease::tests::repeated_permute_reuses_movement_decisions",
     ) {
         return;
     }
@@ -720,7 +720,7 @@ fn repeated_permute_reuses_movement_decisions() {
 fn movement_decisions_evict_the_least_recently_used_structure() {
     if crate::test_cache::run_isolated_or_return(
         "SYMTN_PERMUTE_MOVEMENT_EVICTION_ISOLATED",
-        "runtime::tests::movement_decisions_evict_the_least_recently_used_structure",
+        "engine_lease::tests::movement_decisions_evict_the_least_recently_used_structure",
     ) {
         return;
     }

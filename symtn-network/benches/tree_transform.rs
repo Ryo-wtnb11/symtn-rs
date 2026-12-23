@@ -1,11 +1,11 @@
 //! One whole-TensorMap tree transform (`permute_into`, overwrite) under the
 //! shared protocol, on the heff output transform and a structure sweep.
 //!
-//! Fixture `heff-*`: the heff output transform of contraction order Q, step
-//! 3 (`(GL θ)·(M M)`): `C0[a', b; s1', s2', w3]`, the matrix-form GEMM
-//! output, permuted onto `C[a', s1', s2'; b, w3]`, the orientation its next
-//! step wants. `C` is drawn on `V ⊗ P ⊗ P ← V ⊗ W'` from the heff spaces of
-//! `tests/support/network_fixtures.rs` and `C0` is its permute, so `C0` has
+//! Fixture `heff-*`: the heff output transform of the step `(GL θ)·(M M)` of
+//! `contraction_order`'s order `Q`: `C0[a', b; s1', s2', w3]`, the matrix-form
+//! GEMM output, permuted onto `C[a', s1', s2'; b, w3]`, the orientation its
+//! next step wants. `C` is drawn on `V ⊗ P ⊗ P ← V ⊗ W'` from the heff spaces
+//! of `tests/support/network_fixtures.rs` and `C0` is its permute, so `C0` has
 //! the legs, duals and block structure the planned step produces. Rows
 //! (`--row NAME:D`):
 //!
@@ -105,7 +105,8 @@ const HOOKS: Hooks<CpuEngine> = Hooks {
     window_end: || [0, 0],
 };
 
-/// The heff `tc` destination: `[a', s1', s2'; b, w3]` on `V ⊗ P ⊗ P ← V ⊗ W'`.
+/// The heff output transform's destination: `[a', s1', s2'; b, w3]` on
+/// `V ⊗ P ⊗ P ← V ⊗ W'`.
 macro_rules! heff_c {
     ($v:expr, $p:expr, $w:expr) => {{
         let (v, p, w) = ($v, $p, $w);
@@ -254,7 +255,7 @@ fn tc_arm<R>(
         bench_protocol::DIAGNOSTICS
     );
     println!(
-        "tc,{},{},{},{:.1},{:.1},{:.1},{},{:.1},{:.1},{:.3}{}",
+        "permute_into,{},{},{},{:.1},{:.1},{:.1},{},{:.1},{:.1},{:.3}{}",
         config.row.0,
         config.row.1,
         config.threads,
@@ -337,7 +338,7 @@ fn main() {
         )
     );
     println!(
-        "# tree_transform_l0: arm=tc cpu_threads={} provider=cpu-faer dtype=f64 build={} \
+        "# tree_transform: op=permute_into cpu_threads={} provider=cpu-faer dtype=f64 build={} \
          min_reps={} max_reps={} budget_ms={}",
         config.threads,
         if cfg!(debug_assertions) {
@@ -350,7 +351,7 @@ fn main() {
         config.limits.budget.as_millis(),
     );
     let d = config.row.1;
-    // heff `tc`: C0[a', b; s1', s2', w3] onto C[a', s1', s2'; b, w3].
+    // heff output transform: C0[a', b; s1', s2', w3] onto C[a', s1', s2'; b, w3].
     let heff = || (&[0usize, 3][..], &[1usize, 2, 4][..]);
     let heff_tc = || (vec![0, 2, 3], vec![1, 4]);
     // V and P from θ's codomain, W from M's.

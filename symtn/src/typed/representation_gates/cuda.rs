@@ -204,7 +204,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
 
     let source_device = source.place(cuda).unwrap();
     let empty_storage = {
-        let call = crate::runtime::cuda_call(cuda).unwrap();
+        let call = crate::engine_lease::cuda_call(cuda).unwrap();
         CudaStorage::<f64>::upload(&call, &[]).unwrap()
     };
     let malformed_length = TensorMap {
@@ -639,8 +639,8 @@ fn device_and_host_operations_refuse_the_other_engine_kind() {
     assert!(error_chain(&error).contains("CPU engine"), "{error}");
 }
 
-/// GL-3: device lowering touches no execution context, so a
-/// device contraction leaves the tree-transform cache untouched.
+/// Device lowering touches no execution context, so a device contraction
+/// leaves the tree-transform cache untouched.
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a real CUDA device"]
@@ -802,8 +802,8 @@ where
     let expected = t.twist(cpu, legs, direction).unwrap();
     let (source, twisted, legs, inverse) = match (&t.repr, &expected.repr) {
         (TypedTensorRepr::Adjoint(view), TypedTensorRepr::Adjoint(result)) => (
-            t.parent_of(view),
-            expected.parent_of(result),
+            view.parent_tensor(),
+            result.parent_tensor(),
             logical_adjoint_axes_to_parent(
                 view.parent.space.space().nout(),
                 view.parent.space.space().nin(),

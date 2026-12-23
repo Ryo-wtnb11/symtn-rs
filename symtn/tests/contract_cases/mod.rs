@@ -321,7 +321,7 @@ pub fn u1_non_self_dual() -> GradedSpace<U1FusionRule> {
     u1(&[(-1, 2), (0, 1), (1, 3)])
 }
 
-/// The contraction-candidate audit probes on `V⊗V ← V⊗V` operands,
+/// The contraction-candidate probes on `V⊗V ← V⊗V` operands,
 /// each paired with its literal Core control's name. They are free in
 /// TensorKit only after the paired-axis sort or the operand swap; `P'` is a
 /// lazy adjoint:

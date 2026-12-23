@@ -435,8 +435,9 @@ fn subblock_fusion_trees_reports_a_non_self_dual_domain_label() {
 fn simple_fusion_provider_round_trips_construction_fill_and_inspection() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // What: the whole phase-2 surface works for a non-abelian (Simple) external
-    // provider with a complex payload, not just for the abelian fixture.
+    // What: construction, fill and inspection work for a non-abelian (Simple)
+    // external provider with a complex payload, not just for the abelian
+    // fixture.
     let provider = Arc::new(external_su2());
     let leg = su2_leg(&provider, false);
 
@@ -688,7 +689,7 @@ fn typed_su2_isomorphism_satisfies_the_identity_law() {
 #[test]
 fn typed_leg_dims_include_quantum_dimensions() {
     let _serial = crate::counting_alloc::serial();
-    // Gate 2: `leg_dims` values on a built-in abelian rule and on
+    // `leg_dims` values on a built-in abelian rule and on
     // built-in SU(2), whose non-abelian sectors
     // are what make the quantum-dimension weighting visible (spin-1/2 with
     // degeneracy 2 contributes 4, not 2).
@@ -704,7 +705,7 @@ fn typed_leg_dims_include_quantum_dimensions() {
 fn typed_leg_dims_carry_an_external_provider_with_nontrivial_dimensions() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // Gate 2's external-provider leg: `ExternalSu2` reports quantum dimension
+    // An external provider: `ExternalSu2` reports quantum dimension
     // 2 for twice-spin 1, so the degeneracy-2 leg weighs 4. This pins an
     // external provider rather than a built-in special case.
     let provider = Arc::new(external_su2());
@@ -718,7 +719,7 @@ fn typed_leg_dims_carry_an_external_provider_with_nontrivial_dimensions() {
 fn typed_scalar_reads_a_complex_full_contraction() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // Gate 4's c64 leg: a complex endomorphism traced to rank 0.
+    // A complex endomorphism traced to rank 0.
     let complex = |value: f64| Complex64::new(value, 1.0 + value % 5.0);
     let leg = GradedSpace::new(
         symtn::sector::ZNFusionRule::new(2).unwrap(),
@@ -759,7 +760,7 @@ fn typed_scalar_on_a_tensor_with_legs_is_an_invalid_argument() {
 fn typed_to_c64_widens_dense_and_compact_values_exactly() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // Gate 6: widening adds an exactly zero imaginary component on dense and
+    // Widening adds an exactly zero imaginary component on dense and
     // compact diagonal payloads.
     let typed = z2_tensor();
 
@@ -790,7 +791,7 @@ fn typed_to_c64_widens_dense_and_compact_values_exactly() {
 fn typed_re_im_reconstruct_the_complex_tensor_byte_exactly() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // Gate 6's law checks: `re(t) + i*im(t)` rebuilds `t` byte-exactly through
+    // The laws: `re(t) + i*im(t)` rebuilds `t` byte-exactly through
     // `to_c64` + `add`,
     // and on a real tensor `re(to_c64(x)) == x`, `im(to_c64(x)) ==
     // zeros_like(x)`, byte-exactly.
@@ -857,7 +858,7 @@ fn complex32_parts() {
 fn typed_re_im_keep_a_compact_spectrum_on_its_bond_space() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // Gate 6's diagonal leg: `re`/`im` of a complex compact spectrum
+    // Compact diagonal: `re`/`im` of a complex compact spectrum
     // map spectrum-to-spectrum, and the law `re + i*im == t` holds on the
     // materialized payloads.
     let complex_typed = z2_complex_tensor();
@@ -886,7 +887,7 @@ fn typed_re_im_keep_a_compact_spectrum_on_its_bond_space() {
 fn typed_leg_dims_route_each_axis_to_its_own_leg() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // Gate 2's axis-routing leg: every earlier fixture has homogeneous leg
+    // Axis routing: every earlier fixture has homogeneous leg
     // dimensions, so a leg_dims that reads the wrong leg (e.g. domain[0] for
     // the last codomain axis) still passes them. Three pairwise-distinct
     // dimensions in a 2 <- 1 split make any misrouting visible, per axis.

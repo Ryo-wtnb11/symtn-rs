@@ -113,11 +113,11 @@ fn store_bytes(cuda: &mut CudaEngine) -> usize {
 /// type name, which is internal: a renamed type reads as absent, and the
 /// tests that use these assert presence first.
 const FAMILY: &str = "symtn.host-scratch.v1";
-const CACHE_SLOT: &str = "symtn::runtime::cuda::CudaEngineCache";
-const SCRATCH_SLOT: &str = "symtn::runtime::cuda::CudaEngineScratch";
+const CACHE_SLOT: &str = "symtn::engine_lease::cuda::CudaEngineCache";
+const SCRATCH_SLOT: &str = "symtn::engine_lease::cuda::CudaEngineScratch";
 /// The Host staging context an eager transform leases around its device
 /// replay; on a CUDA engine it is kept in the same store.
-const HOST_SLOT: &str = "alloc::boxed::Box<symtn::runtime::leases::ContextLease>";
+const HOST_SLOT: &str = "alloc::boxed::Box<symtn::engine_lease::leases::ContextLease>";
 
 /// `(entries, retained bytes)` of one symtn slot.
 fn slot(cuda: &mut CudaEngine, cache_name: &'static str) -> (usize, usize) {
@@ -145,7 +145,7 @@ fn engine() -> CudaEngine {
     crate::common::cuda_engine()
 }
 
-/// T1: the engine owner makes the device transfer contract hold across eager
+/// The engine owner makes the device transfer contract hold across eager
 /// transforms: the second permute on one engine uploads nothing and
 /// allocates only its output.
 #[test]
@@ -169,7 +169,7 @@ fn a_warm_eager_transform_allocates_only_its_output() {
     assert_eq!(bits(&warm), bits(&cold));
 }
 
-/// T2: transformed operands, core scratch, coefficients and templates are
+/// Transformed operands, core scratch, coefficients and templates are
 /// reused across eager contractions on one engine.
 #[test]
 #[ignore = "requires a real CUDA device"]
@@ -193,7 +193,7 @@ fn a_warm_eager_contraction_allocates_only_its_output() {
     assert_eq!(bits(&warm), bits(&cold));
 }
 
-/// T3: state that does not fit the engine's store limit is dropped, never
+/// State that does not fit the engine's store limit is dropped, never
 /// kept past the bound, and the results do not change. With room for the
 /// structure-derived cache but not the scratch, the cache stays warm while
 /// the scratch is dropped.
@@ -281,7 +281,7 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
     assert_eq!(bits(&again), reference);
 }
 
-/// T4: `trim` releases everything; the next call is cold and its result is
+/// `trim` releases everything; the next call is cold and its result is
 /// unchanged.
 #[test]
 #[ignore = "requires a real CUDA device"]
@@ -303,7 +303,7 @@ fn trim_makes_the_next_call_cold() {
     assert_eq!(bits(&cold), bits(&warm));
 }
 
-/// T5: state is per engine: warming one engine leaves another on the same
+/// State is per engine: warming one engine leaves another on the same
 /// device cold, and trimming one leaves the other warm.
 #[test]
 #[ignore = "requires a real CUDA device"]

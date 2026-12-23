@@ -68,7 +68,7 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
         _: ExecToken,
         tensor: &TensorMap<R, D>,
     ) -> Result<TensorMap<R, D, CudaStorage<D>>, Error> {
-        let cuda = crate::runtime::cuda_context(engine)?;
+        let cuda = crate::engine_lease::cuda_context(engine)?;
         let body = tensor.storage_body();
         let elements = match body.data.as_ref() {
             TypedData::Dense(data) => data.len(),
@@ -107,7 +107,7 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
         _: ExecToken,
         stack: &StackedTensorMap<R, D>,
     ) -> Result<StackedTensorMap<R, D, CudaStorage<D>>, Error> {
-        let cuda = crate::runtime::cuda_context(engine)?;
+        let cuda = crate::engine_lease::cuda_context(engine)?;
         admit_device_bytes::<D>(&cuda, stack.storage.len())?;
         let storage = CudaStorage::upload_members(
             &cuda,
@@ -127,7 +127,7 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
         _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
-        let cuda = crate::runtime::cuda_context(engine)?;
+        let cuda = crate::engine_lease::cuda_context(engine)?;
         let TypedData::Dense(storage) = tensor.storage_body().data.as_ref() else {
             unreachable!("typed CUDA storage is never compact")
         };
@@ -140,7 +140,7 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
         _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
     ) -> Result<StackedTensorMap<R, D, Self>, Error> {
-        let mut cuda = crate::runtime::cuda_context(engine)?;
+        let mut cuda = crate::engine_lease::cuda_context(engine)?;
         ensure_cuda_owns(&cuda, "place", &[&stack.storage.0])?;
         admit_device_bytes::<D>(&cuda, stack.member_len * stack.members)?;
         // Why not an identity `gather_members`: it uploads its index table,
@@ -300,7 +300,7 @@ where
             })
             .transpose()?;
 
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
+        let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "materialize", &[&source.0])?;
         let output = cuda_materialize(cuda, source, required_len, adjoint)?;
@@ -489,7 +489,7 @@ pub(super) fn cuda_restriction_launch<R, D: CudaPayload>(
     members: Option<usize>,
     operation: &'static str,
 ) -> Result<CudaStorage<D>, Error> {
-    let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
+    let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
     let cuda = &mut *lease;
     ensure_cuda_owns(cuda, operation, &[&source.0])?;
     let source_len = source_len

@@ -10,7 +10,7 @@ impl<D: CudaPayload> sealed::Sealed for CudaStorage<D> {
     }
 
     fn admit_shortcut_engine(engines: &mut Engines<'_>, storage: &Self) -> Result<(), Error> {
-        let cuda = crate::runtime::cuda_context(cuda_engine(engines, storage))?;
+        let cuda = crate::engine_lease::cuda_context(cuda_engine(engines, storage))?;
         ensure_cuda_owns(&cuda, "shortcut", &[&storage.0])
     }
 }
@@ -89,7 +89,7 @@ where
             t
         };
         let source = t.direct_cuda_storage("convert")?;
-        let mut cuda = crate::runtime::cuda_context(cuda_engine(engines, source))?;
+        let mut cuda = crate::engine_lease::cuda_context(cuda_engine(engines, source))?;
         ensure_cuda_owns(&cuda, "convert", &[&source.0])?;
         let output = source.cast::<To>(&mut cuda)?;
         Ok(TensorMap::published(t.logical_space().clone(), output))

@@ -74,7 +74,7 @@ where
 {
     let engine = &mut CpuEngine::serial();
     let (_, source) = tensor.fusion_operand_and_data();
-    let mut lease = crate::runtime::ContextLease::new();
+    let mut lease = crate::engine_lease::ContextLease::new();
     let staged = lease
         .context()
         .multiplicity_free_lane::<D>()

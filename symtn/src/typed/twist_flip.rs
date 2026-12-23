@@ -119,8 +119,8 @@ where
             // Why not call `adjoint()`: the original view already owns the
             // exact admitted space pair, and re-deriving it would query the
             // provider after all fallible twist values had been staged.
-            return self
-                .parent_of(view)
+            return view
+                .parent_tensor()
                 .twist_owned(engines, &axes, !inverse)?
                 .lazy_adjoint_on(&view.adjoint);
         }
@@ -338,9 +338,7 @@ where
             )));
         }
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
-            let parent = Self {
-                repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
-            };
+            let parent = view.parent_tensor();
             let axes = logical_adjoint_axes_to_parent(
                 view.parent.space.space().nout(),
                 view.parent.space.space().nin(),

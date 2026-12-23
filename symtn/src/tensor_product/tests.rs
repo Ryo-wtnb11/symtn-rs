@@ -18,7 +18,7 @@ use symtn_tensors::{
 };
 
 use super::{scatter_tensor_product_block, tensorproduct_owned_checked_generic};
-use crate::runtime::Ctx;
+use crate::engine_lease::Ctx;
 use crate::typed::probe::{self, Event, Fault};
 
 struct CheckedTensorProductSpy {

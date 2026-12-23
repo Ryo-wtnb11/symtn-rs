@@ -434,7 +434,7 @@ jobs:
           cargo test --locked -p symtn-dense -p symtn -p symtn-network --lib --no-default-features --features cuda,cpu-faer \
             -- --color never 2>&1 | tee "$test_output"
           test "$(grep -Ec '^test cuda_adapter::tests::[^ ]+ \.\.\. ok$' "$test_output")" -ge 11
-          test "$(grep -Ec '^test (runtime::tests::cuda_call_refuses_a_cpu_engine|typed::batched::contract_batch::fermionic_unit_tests::(signed_direct_can_leave_inactive_destination_blocks|cuda_dynamic_tree_admission_is_single_only)|typed::representation_gates::cuda::[^ ]+|typed::representation_gates::cuda_factorize::typed_cuda_[^ ]+) \.\.\. ok$' "$test_output")" -ge 8
+          test "$(grep -Ec '^test (engine_lease::tests::cuda_call_refuses_a_cpu_engine|typed::batched::contract_batch::fermionic_unit_tests::(signed_direct_can_leave_inactive_destination_blocks|cuda_dynamic_tree_admission_is_single_only)|typed::representation_gates::cuda::[^ ]+|typed::representation_gates::cuda_factorize::typed_cuda_[^ ]+) \.\.\. ok$' "$test_output")" -ge 8
           grep -Fxq 'test typed::batched::contract_batch::fermionic_unit_tests::cuda_dynamic_tree_admission_is_single_only ... ok' "$test_output"
       # `krylov::Vector` on `Mixed`: the all-Host row runs without a GPU.
       - name: Run GPU-free CUDA krylov tests

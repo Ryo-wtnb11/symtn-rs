@@ -1181,7 +1181,7 @@ use super::transform_ops::{host_transform_replays, IntoReplay, OwnedReplay};
 
 pub(super) type RouteReplay<D, C> = fn(
     &mut dyn Engine,
-    &mut crate::runtime::TensorExecutionContext,
+    &mut crate::engine_lease::TensorExecutionContext,
     &symtn_tensors::StorageContractResolution<C>,
     (&Arc<BlockStructure>, &mut [D]),
     (&Arc<BlockStructure>, &[D]),
@@ -1192,7 +1192,7 @@ pub(super) type RouteReplay<D, C> = fn(
 
 pub(super) type OwnedRouteReplay<D, C> = fn(
     &mut dyn Engine,
-    &mut crate::runtime::TensorExecutionContext,
+    &mut crate::engine_lease::TensorExecutionContext,
     &symtn_tensors::StorageContractResolution<C>,
     &Arc<BlockStructure>,
     (&Arc<BlockStructure>, &[D]),
@@ -1201,7 +1201,7 @@ pub(super) type OwnedRouteReplay<D, C> = fn(
 
 pub(super) fn host_route_replay_owned<L, D, C>(
     engine: &mut dyn Engine,
-    context: &mut crate::runtime::TensorExecutionContext,
+    context: &mut crate::engine_lease::TensorExecutionContext,
     resolution: &symtn_tensors::StorageContractResolution<C>,
     dst: &Arc<BlockStructure>,
     lhs: (&Arc<BlockStructure>, &[D]),
@@ -1223,7 +1223,7 @@ where
 #[allow(clippy::too_many_arguments)]
 fn host_route_replay<L, D, C>(
     engine: &mut dyn Engine,
-    context: &mut crate::runtime::TensorExecutionContext,
+    context: &mut crate::engine_lease::TensorExecutionContext,
     resolution: &symtn_tensors::StorageContractResolution<C>,
     dst: (&Arc<BlockStructure>, &mut [D]),
     lhs: (&Arc<BlockStructure>, &[D]),
@@ -1256,7 +1256,7 @@ where
 /// Internal and unstable despite being public for [`ContractExec`].
 #[doc(hidden)]
 pub struct ContractReplay<'a, D, C> {
-    pub(super) lease: &'a mut crate::runtime::ContextLease,
+    pub(super) lease: &'a mut crate::engine_lease::ContextLease,
     pub(super) execute: RouteReplay<D, C>,
     pub(super) execute_owned: OwnedRouteReplay<D, C>,
     // Read by the Mixed kernel's output stage.
@@ -1294,7 +1294,7 @@ where
     /// The replay of `resolution` on lane `L` into `destination`
     /// (`destination_len` elements) from the stored `operands`.
     pub(super) fn new<L: HostTreeLane<D, C>>(
-        lease: &'a mut crate::runtime::ContextLease,
+        lease: &'a mut crate::engine_lease::ContextLease,
         resolution: &'a symtn_tensors::StorageContractResolution<C>,
         (destination, destination_len): (&'a DynamicFusionMapSpace, usize),
         (lhs, rhs): (

@@ -19,7 +19,7 @@ fn orders(
 
 #[test]
 fn tensorkit_reorder_indices_examples() {
-    // `@planar C[b d; h f] := A[a b; c d] * B[c f; a h]`: the O4 steps
+    // `@planar C[b d; h f] := A[a b; c d] * B[c f; a h]`: the steps
     // `transpose(A, ((2,4),(1,3)))`, `transpose(B, ((3,1),(4,2)))`.
     assert_eq!(
         orders((2, 4), (2, 4), &[0, 2], &[2, 0], &[0, 1], &[3, 2]).unwrap(),

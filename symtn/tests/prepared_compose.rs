@@ -497,7 +497,7 @@ fn non_symmetric_composition<const ANYONIC: bool>() {
     }
 }
 
-/// F2: composition admits every braiding style (TensorKit `mul!`
+/// Composition admits every braiding style (TensorKit `mul!`
 /// checks only the spaces), and no shared planning or admission step rejects
 /// it, while `ContractPlan::new` rejects the same geometry. Fibonacci, the
 /// built-in anyonic rule, has complex symbols (`Scalar = Complex64`), which

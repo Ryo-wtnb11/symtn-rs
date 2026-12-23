@@ -1293,7 +1293,7 @@ fn unsupported_modes_are_rejected_before_any_device_work() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn mismatched_structures_and_lengths_are_rejected_by_admission() {
-    // Negative control for the admission wiring: Stage A still checks the
+    // Negative control for the admission wiring: admission still checks the
     // structures and the exact storage lengths, and the device buffer's
     // placement is the executor's own.
     let mut ctx_engine = engine();

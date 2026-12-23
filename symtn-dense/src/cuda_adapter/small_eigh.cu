@@ -3,14 +3,13 @@
 // the job's n x n block and its eigenvectors in dynamic shared memory.
 //
 // Two-sided cyclic Jacobi on the lower triangle (mirrored), the parallel
-// round-robin ordering, Rutishauser's rotation made Hermitian by a phase
-// (reviews/small-batched-factor/design.md §9.3). The block is scaled by an
-// exact power of two so its largest entry lies in [1, 2); a pair rotates
-// only above the absolute floor eps*|A|_F/n', which bounds every 2x2
-// quantity, and the solve stops after the first sweep with no rotation, so
-// |off(A)|_F <= eps*|A|_F. (No relative criterion: symtn claims no relative
-// accuracy, and on graded spectra it kept rotating tiny entries for 60% more
-// sweeps.) Then the eigenvalues are ranked ascending by total
+// round-robin ordering, Rutishauser's rotation made Hermitian by a phase. The
+// block is scaled by an exact power of two so its largest entry lies in [1,
+// 2); a pair rotates only above the absolute floor eps*|A|_F/n', which bounds
+// every 2x2 quantity, and the solve stops after the first sweep with no
+// rotation, so |off(A)|_F <= eps*|A|_F. (No relative criterion: symtn claims
+// no relative accuracy, and on graded spectra it kept rotating tiny entries
+// for 60% more sweeps.) Then the eigenvalues are ranked ascending by total
 // order (stable), each eigenvector gets the Host gauge (its first entry of
 // largest widened |.|^2 real non-negative), and both are written in place.
 //
@@ -40,7 +39,7 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
     return;
   }
   const int np = n + (n & 1), h = np / 2;
-  // design.md §9.6: payload A, V, s*e; real lambda, c, a_pp', a_qq'; i32
+  // Scratch layout: payload A, V, s*e; real lambda, c, a_pp', a_qq'; i32
   // rank, rotate. CudaSmallFactorOp::Eigh.footprint is this layout.
   // A's leading dimension is odd, so a row (stride la) falls in distinct
   // shared-memory banks: the row phase is conflict-free for every payload.

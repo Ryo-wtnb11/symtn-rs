@@ -992,7 +992,7 @@ where
         let inputs = [ContractInput::payload(lhs), ContractInput::payload(rhs)];
         let replay =
             |engines: &mut Engines<'_>,
-             lease: &mut crate::runtime::ContextLease,
+             lease: &mut crate::engine_lease::ContextLease,
              resolution: &symtn_tensors::StorageContractResolution<f64>| {
                 super::contract_ops::host_route_replay_owned::<CheckedGenericTreeLane, D, f64>(
                     crate::typed::host_engine(engines),

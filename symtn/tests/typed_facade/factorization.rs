@@ -49,7 +49,7 @@ fn a_spectrum_decode_failure_comes_back_as_the_codec_error() {
 fn svd_vals_sorts_by_label_where_that_differs_from_the_id_order() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // What: the O2' promise is *label* order, and the only way to see it is a
+    // What: the promise is *label* order, and the only way to see it is a
     // provider whose codec does not order its labels the way the engine orders
     // its ids. `Quirk::ReversedLabels` is exactly that — a valid codec, not a
     // broken one — so the seam hands the spectrum back in the reversed order
@@ -319,7 +319,7 @@ fn a_non_endomorphism_is_never_hermitian_and_never_errors() {
 fn typed_polar_carries_an_external_provider() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // Gate 5: `ExternalZ3` is a downstream-style provider, so this is a
+    // `ExternalZ3` is a downstream-style provider, so this is a
     // provider-generic law check —
     // reconstruction plus the isometry law — driving the same context lane an
     // external provider reaches through `multiplicity_free_lane`.
@@ -356,7 +356,7 @@ fn typed_polar_carries_an_external_provider() {
 #[test]
 fn typed_rank_accessors_on_a_mixed_fixture() {
     let _serial = crate::counting_alloc::serial();
-    // Gate 1: ranks on a mixed 2 <- 1 fixture.
+    // Ranks on a mixed 2 <- 1 fixture.
     let typed = z2_tensor();
     assert_eq!(typed.codomain_rank(), 2);
     assert_eq!(typed.domain_rank(), 1);

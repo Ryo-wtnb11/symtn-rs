@@ -1,7 +1,7 @@
 # CUDA operation matrix
 
 Revision-pinned device performance baseline of the existing CUDA path
-(issue #1273, roadmap #1139). It is a validation fixture: it records what the
+(issue #1273). It is a validation fixture: it records what the
 current device path costs per call, it is never a CI timing gate, and no
 measured value feeds a dispatch decision.
 

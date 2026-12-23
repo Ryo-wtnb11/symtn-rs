@@ -52,8 +52,8 @@ where
         .collect()
 }
 
-/// `(row, succeeded, leases)` of every family on one rule, dtype and
-/// runtime: `v` and `w` are non-isomorphic legs.
+/// `(row, succeeded, leases)` of every family on one rule and dtype: `v` and
+/// `w` are non-isomorphic legs.
 macro_rules! lease_rows {
     ($engine:ident, $v:expr, $w:expr, $dtype:ty) => {{
         let (v, w) = (&$v, &$w);

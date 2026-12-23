@@ -504,7 +504,7 @@ fn typed_cuda_eigh_selector_assembly_applies_a_non_identity_order() {
     ));
     assert_eq!(order, [1, 2, 0]);
     let offset = 4;
-    let mut lease = crate::runtime::cuda_call(cuda).unwrap();
+    let mut lease = crate::engine_lease::cuda_call(cuda).unwrap();
     let ctx = &mut *lease;
     // Raw eigenvector `j` (column-major) is `[3j + 1, 3j + 2, 3j + 3]`.
     let raw = CudaStorage::<f64>::upload_owned(ctx, (1..=9).map(f64::from).collect()).unwrap();
@@ -589,7 +589,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
     );
 
     let malformed_storage = {
-        let call = crate::runtime::cuda_call(cuda).unwrap();
+        let call = crate::engine_lease::cuda_call(cuda).unwrap();
         CudaStorage::<f64>::upload(&call, &[]).unwrap()
     };
     let malformed = TensorMap {
@@ -606,7 +606,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
     assert_eq!(qr_counts(&recording), (0, 0, 0, 0, 0, 0, 0));
 
     let stranded_storage = {
-        let call = crate::runtime::cuda_call(cuda).unwrap();
+        let call = crate::engine_lease::cuda_call(cuda).unwrap();
         CudaStorage::upload(&call, source.dense_data().unwrap()).unwrap()
     };
     let stranded = TensorMap {
@@ -692,7 +692,7 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
         let device = host.place(cuda).unwrap();
         let plan = device.compact_factor_plan().unwrap();
         let limit = {
-            let mut call = crate::runtime::cuda_call(cuda).unwrap();
+            let mut call = crate::engine_lease::cuda_call(cuda).unwrap();
             symtn_dense::cuda_small_factor_device(&mut call)
                 .unwrap()
                 .shared_limit
@@ -809,7 +809,7 @@ fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
         let cpu = &mut crate::typed::CpuEngine::serial();
         let probe = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL);
         let limit = {
-            let mut call = crate::runtime::cuda_call(probe).unwrap();
+            let mut call = crate::engine_lease::cuda_call(probe).unwrap();
             symtn_dense::cuda_small_factor_device(&mut call)
                 .unwrap()
                 .shared_limit
@@ -925,7 +925,7 @@ fn svd_fixture<D: NonfiniteFixture>(rows: &[usize], cols: &[usize]) -> TensorMap
 fn svd_side_over_the_cap<D: CudaFactorizationPayload>() -> usize {
     let probe = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL);
     let limit = {
-        let mut call = crate::runtime::cuda_call(probe).unwrap();
+        let mut call = crate::engine_lease::cuda_call(probe).unwrap();
         symtn_dense::cuda_small_factor_device(&mut call)
             .unwrap()
             .shared_limit
@@ -1155,7 +1155,7 @@ fn typed_cuda_qr_loads_the_small_block_kernel_only_when_it_launches_it() {
     // The smallest square f64 block over this device's cap, and a 4×4 one
     // that fits.
     let limit = {
-        let mut call = crate::runtime::cuda_call(cuda).unwrap();
+        let mut call = crate::engine_lease::cuda_call(cuda).unwrap();
         symtn_dense::cuda_small_factor_device(&mut call)
             .unwrap()
             .shared_limit
@@ -1248,7 +1248,7 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
     assert_eq!(qr_counts(&recording), (0, 2 * nonempty, 0, 0, 0, 0, 0));
 
     let malformed_storage = {
-        let call = crate::runtime::cuda_call(cuda).unwrap();
+        let call = crate::engine_lease::cuda_call(cuda).unwrap();
         CudaStorage::<f64>::upload(&call, &[]).unwrap()
     };
     let malformed = TensorMap {
@@ -1272,7 +1272,7 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
     }
 
     let stranded_storage = {
-        let call = crate::runtime::cuda_call(cuda).unwrap();
+        let call = crate::engine_lease::cuda_call(cuda).unwrap();
         CudaStorage::upload(&call, source.dense_data().unwrap()).unwrap()
     };
     let stranded = TensorMap {
@@ -2023,7 +2023,7 @@ where
     let source = device.direct_cuda_storage("test").unwrap();
     let space = device.logical_space().space();
     let regions = sector_regions(space.structure(), space.nout()).unwrap();
-    let mut lease = crate::runtime::cuda_call(engine).unwrap();
+    let mut lease = crate::engine_lease::cuda_call(engine).unwrap();
     let cuda = &mut *lease;
     let mut sectors = Vec::new();
     let mut spectra = Vec::new();

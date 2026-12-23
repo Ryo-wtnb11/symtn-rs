@@ -152,10 +152,10 @@ where
             (&self.repr, &other.repr)
         {
             // `alpha A^H + beta B^H == (conj(alpha) A + conj(beta) B)^H`.
-            let sum = self.parent_of(x).axpby_checked(
+            let sum = x.parent_tensor().axpby_checked(
                 engines,
                 FactorScalar::adjoint(alpha),
-                &other.parent_of(y),
+                &y.parent_tensor(),
                 FactorScalar::adjoint(beta),
             )?;
             return sum.lazy_adjoint_on(&x.adjoint);
@@ -199,8 +199,8 @@ where
             ));
         }
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
-            let parent = self
-                .parent_of(view)
+            let parent = view
+                .parent_tensor()
                 .scale(&mut *engines, FactorScalar::adjoint(factor))?;
             return parent.lazy_adjoint_on(&view.adjoint);
         }
@@ -294,13 +294,6 @@ where
 }
 
 impl<R, D, S> TensorMap<R, D, S> {
-    /// The owned tensor on a lazy adjoint's parent payload.
-    pub(super) fn parent_of(&self, view: &TypedAdjointView<R, D, S>) -> Self {
-        Self {
-            repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
-        }
-    }
-
     /// `adjoint(self)` for an owned dense result whose adjoint space is
     /// already known: the elementwise redirects through a lazy parent keep
     /// the parent's space, so the operand's space pair is the result's,

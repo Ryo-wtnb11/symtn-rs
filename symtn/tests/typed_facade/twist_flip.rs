@@ -348,7 +348,7 @@ fn typed_multi_leg_dense_twist_is_the_per_leg_product_by_value() {
 fn typed_flip_is_a_fourth_root_of_identity_and_flip_squared_scales_odd_blocks() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // What (gate 2): the TensorKit non-involution law on the typed facade —
+    // What: the TensorKit non-involution law on the typed facade —
     // flip² returns to the original spaces but scales the odd block by
     // θ = −1; only flip⁴ = id.
     let typed = typed_fz2_doctest();
@@ -429,7 +429,7 @@ fn typed_flip_rejects_a_repeated_leg() {
 fn typed_insert_unit_round_trips_at_every_position_and_shares_the_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // What (gate 4): `insert_unit` at every legal
+    // What: `insert_unit` at every legal
     // position `0..=rank` followed by `remove_unit` at the inserted axis
     // restores the spaces *and* the payload allocation — `data()` returns the
     // same buffer address, the O(1) reuse the contract promises for a
@@ -568,7 +568,7 @@ fn typed_index_op_error_classes_and_empty_shortcuts_are_stable() {
 fn external_z3_twist_flip_and_units_hold_by_value() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // What (gate 7): typed-only checks on the external Z3 provider. Coverage
+    // What: typed-only checks on the external Z3 provider. Coverage
     // limit, on purpose: Z3 is bosonic (θ ≡ 1, χ ≡ 1), so `twist` exercises
     // only the identity short-circuit and `flip` only the structural toggle
     // with factor 1 — the θ/χ-bearing arms are covered by the built-in fZ2

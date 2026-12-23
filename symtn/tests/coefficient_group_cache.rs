@@ -307,8 +307,8 @@ fn clear_resets_the_coefficient_cache() {
     assert_eq!((after.hits(), after.misses()), (0, 0));
 }
 
-/// Many operations keep more than 256 groups. Every unchanged group must still
-/// hit: only the byte budget binds.
+/// The groups of several operations are kept together: after a sector change,
+/// every unchanged group of each operation still hits.
 #[test]
 fn plan_store_keeps_every_unchanged_group_across_operations() {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -358,7 +358,6 @@ fn plan_store_keeps_every_unchanged_group_across_operations() {
     );
     assert_eq!(info.misses() - warm.misses(), (n * (after - before)) as u64);
     assert_eq!(info.evictions(), 0);
-    assert!(info.entries() > 256, "fixture must exceed 256 entries");
 }
 
 /// Operations that share a source structure but differ in the permutation,

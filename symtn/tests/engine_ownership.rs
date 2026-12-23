@@ -486,12 +486,10 @@ fn physical_conversions_refuse_a_broken_engine() {
 }
 
 /// What: every compact (diagonal) numerical arm admits the caller's engine
-/// before its spectrum arithmetic, so a broken engine is refused whatever
-/// the representation: clone shortcuts, a swap read straight off the
-/// spectrum, the compact adjoint, compose and contract, a compact-source
-/// `permute_into` and compact `contract_into`, whose destinations keep their
-/// bits. (Basis: the review probe
-/// `/private/tmp/symtn-l1-rereview-probe`.)
+/// before its spectrum arithmetic, so a broken engine is refused whatever the
+/// representation: clone shortcuts, a swap read straight off the spectrum, the
+/// compact adjoint, compose and contract, a compact-source `permute_into` and
+/// compact `contract_into`, whose destinations keep their bits.
 #[test]
 fn compact_arms_refuse_a_broken_engine_before_any_write() {
     let _serial = crate::counting_alloc::serial();

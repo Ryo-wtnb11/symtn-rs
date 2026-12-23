@@ -199,7 +199,7 @@ fn typed_cat_preserves_a_dual_changed_leg_and_its_slabs() {
 fn typed_cat_pins_the_slab_order_by_value() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // What (gate 2): hand-computed payloads pin adjacent column slabs for
+    // What: hand-computed payloads pin adjacent column slabs for
     // catdomain and adjacent
     // row slabs for catcodomain — so the slab order is pinned by value, not
     // only by structural parity.
@@ -239,7 +239,7 @@ fn typed_cat_pins_the_slab_order_by_value() {
 fn typed_absorb_pins_the_common_prefix_by_value() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // What (gate 3): absorb's common-prefix semantics against a hand-computed
+    // What: absorb's common-prefix semantics against a hand-computed
     // payload. Destination block is 2x3, source block is 3x2; the shared
     // prefix is 2x2, so exactly those four column-major entries change.
     let provider = Arc::new(symtn::sector::U1FusionRule);
@@ -322,7 +322,7 @@ fn typed_absorb_is_total_for_disjoint_zero_extent_and_rank_zero() {
 fn typed_cat_and_absorb_reject_a_foreign_rule_identity_first() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // What (gate 4): the rule-identity check fires before any space validation:
+    // What: the rule-identity check fires before any space validation:
     // two providers of the same Rust type but different identities cannot be
     // concatenated or absorbed and report `RuleMismatch`.
     let mut build = |provider: &Arc<ExternalZ3Rule>| {
@@ -362,7 +362,7 @@ fn typed_cat_and_absorb_reject_a_foreign_rule_identity_first() {
 fn external_z3_cat_and_absorb_hold_by_value() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // What (gate 6): typed-only law/value checks on the external Z3 provider.
+    // What: typed-only law/value checks on the external Z3 provider.
     // The expected payloads are computed by hand rather than through another
     // facade.
     let provider = Arc::new(external_z3());

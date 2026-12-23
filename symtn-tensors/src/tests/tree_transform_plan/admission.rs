@@ -1058,7 +1058,7 @@ fn adjoint_oriented_degeneracy_change_reuses_the_composed_coefficients() {
 }
 
 #[test]
-fn runtime_bound_adjoint_oriented_projection_errors_match_the_local_path() {
+fn malformed_projection_publishes_nothing() {
     let su2_provider_rule = su2_rule();
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
@@ -1086,9 +1086,9 @@ fn runtime_bound_adjoint_oriented_projection_errors_match_the_local_path() {
     let duplicate = [keys[0].clone(), keys[0].clone()];
     owner_activity();
     crate::probe::take_coefficient_group_activity();
-    let mut bound = crate::tree_transform::TreeTransformPlanning::default();
+    let mut first = crate::tree_transform::TreeTransformPlanning::default();
     let engine = &mut symtn_operations::host_pool::test_engine(4);
-    let mut local = crate::tree_transform::TreeTransformPlanning::default();
+    let mut second = crate::tree_transform::TreeTransformPlanning::default();
     let malformed: [(&[FusionTreePairKey], &[usize]); 4] = [
         (&keys, &[1]),
         (&keys, &[1, 2]),
@@ -1115,9 +1115,9 @@ fn runtime_bound_adjoint_oriented_projection_errors_match_the_local_path() {
             format!("{error:?}")
         };
 
-        // What: a multi-threaded miss reports the same first projection
-        // error as a serial one and admits nothing.
-        assert_eq!(compile(&mut bound), compile(&mut local));
+        // What: a repeated miss reports the same first projection error
+        // and admits nothing.
+        assert_eq!(compile(&mut first), compile(&mut second));
     }
     // What: every malformed projection is read only after an owner miss, so
     // each one counts a build and publishes nothing; no coefficient group is

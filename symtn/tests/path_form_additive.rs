@@ -20,14 +20,14 @@ fn unified_methods_resolve_in_path_form() {
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let t: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v]).unwrap();
 
-    // L1 reductions.
+    // Reductions.
     assert_eq!(
         TensorMap::norm_with(&t, engine, f64::INFINITY).unwrap(),
         1.0
     );
     assert_eq!(TensorMap::inner(&t, engine, &t).unwrap(), 2.0);
 
-    // L2 elementwise.
+    // Elementwise.
     let twice = TensorMap::scale(&t, engine, 2.0).unwrap();
     let sum = TensorMap::axpby(&t, engine, 1.0, &t, 1.0).unwrap();
     assert_eq!(sum.dense_data().unwrap(), twice.dense_data().unwrap());
@@ -36,22 +36,22 @@ fn unified_methods_resolve_in_path_form() {
     TensorMap::axpby_into(&t, engine, Dest::scaled(&mut zero, 2.0, 0.0)).unwrap();
     assert_eq!(zero.dense_data().unwrap(), twice.dense_data().unwrap());
 
-    // L3 compact factors.
+    // Compact factors.
     let Svd { s, .. } = TensorMap::svd_compact(&t, engine, &[0], &[1]).unwrap();
     assert!((TensorMap::norm(&s, engine).unwrap() - 2f64.sqrt()).abs() < 1e-12);
     let Qr { r, .. } = TensorMap::qr_compact(&t, engine, &[1], &[0]).unwrap();
     assert!((TensorMap::norm(&r, engine).unwrap() - 2f64.sqrt()).abs() < 1e-12);
 
-    // L4 eigh_full.
+    // `eigh_full`.
     let Eigh { d, .. } =
         TensorMap::eigh_full(&t, engine, &[0], &[1], HermitianTol::DEFAULT).unwrap();
     assert!((TensorMap::norm(&d, engine).unwrap() - 2f64.sqrt()).abs() < 1e-12);
 
-    // L5 twist.
+    // Twist.
     let twisted = TensorMap::twist(&t, engine, &[0], Direction::Forward).unwrap();
     assert_eq!(twisted.dense_data().unwrap(), t.dense_data().unwrap());
 
-    // L6 adjoint/materialize.
+    // Adjoint and materialize.
     let adjoint = TensorMap::adjoint(&t, engine).unwrap();
     let owned = TensorMap::materialize(&adjoint, engine).unwrap();
     assert_eq!(owned.dense_data().unwrap(), t.dense_data().unwrap());
@@ -61,7 +61,7 @@ fn unified_methods_resolve_in_path_form() {
         t.dense_data().unwrap()
     );
 
-    // L7 transforms. `t` is the rank-(1,1) identity, which every one of
+    // Transforms. `t` is the rank-(1,1) identity, which every one of
     // these leg motions maps to itself.
     let swapped = TensorMap::permute(&t, engine, &[1], &[0]).unwrap();
     assert_eq!(swapped.dense_data().unwrap(), t.dense_data().unwrap());
@@ -85,7 +85,7 @@ fn unified_methods_resolve_in_path_form() {
             .unwrap()
     );
 
-    // L8 contract. `t` is the identity, so `t · t = t ∘ t = t`.
+    // Contract. `t` is the identity, so `t · t = t ∘ t = t`.
     let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
     let product = TensorMap::contract(&t, engine, &t, spec).unwrap();
     assert_eq!(product.dense_data().unwrap(), t.dense_data().unwrap());
@@ -95,14 +95,14 @@ fn unified_methods_resolve_in_path_form() {
     TensorMap::contract_into(&t, engine, &t, spec, Dest::scaled(&mut into, 2.0, 0.0)).unwrap();
     assert_eq!(into.dense_data().unwrap(), twice.dense_data().unwrap());
 
-    // L9 trace. The trace of the rank-2 identity is its dimension.
+    // Trace. The trace of the rank-2 identity is its dimension.
     let traced = TensorMap::trace_pairs(&t, engine, &[(0, 1)]).unwrap();
     assert_eq!(traced.scalar(engine).unwrap(), 2.0);
     let mut into = TensorMap::zeros_like(&traced, engine).unwrap();
     TensorMap::trace_pairs_into(&t, engine, &[(0, 1)], Dest::scaled(&mut into, 2.0, 0.0)).unwrap();
     assert_eq!(into.scalar(engine).unwrap(), 4.0);
 
-    // L10 prepared contract over a one-member stack of `t`.
+    // Prepared contract over a one-member stack of `t`.
     let stack = StackedTensorMap::pack(&[&t]).unwrap();
     let mut dst = StackedTensorMap::pack(&[&zero]).unwrap();
     let plan = ContractPlan::new(engine, &stack, &stack, spec).unwrap();
@@ -152,7 +152,7 @@ fn unified_methods_resolve_in_path_form() {
         t.dense_data().unwrap()
     );
 
-    // L11 stacked member movement and the prepared eigh.
+    // Stacked member movement and the prepared eigh.
     let pair = StackedTensorMap::select(&stack, engine, &[0, 0]).unwrap();
     assert_eq!(pair.len(), 2);
     assert_eq!(

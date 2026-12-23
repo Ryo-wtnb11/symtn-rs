@@ -55,13 +55,14 @@ pub(crate) struct ExecutorSnapshot {
     /// about the task: host replay sizes one row per worker, while a device
     /// executor reads the structure's baked fused layout and declares `0`. A
     /// zero here means the workspace owes no fused-index buffer at all, which
-    /// is what keeps Stage C from demanding a Host allocation of an executor
-    /// that never touches host memory.
+    /// is what keeps [`admit_prepared`] from demanding a Host allocation of an
+    /// executor that never touches host memory.
     pub(crate) fused_index_workers: usize,
 }
 
-/// Stage-A-issued checked arithmetic result. Private fields prevent later
-/// operation adapters from weakening Stage C with a forged scratch length.
+/// Checked arithmetic result of [`admit_task`]. Private fields prevent later
+/// operation adapters from weakening [`admit_prepared`] with a forged scratch
+/// length.
 pub(crate) struct AdmissionRequirements {
     fused_index_len: usize,
 }
@@ -147,7 +148,8 @@ impl From<TreeTransformAdmissionError> for OperationError {
     }
 }
 
-pub(crate) fn validate_stage_a<D: 'static, C: Copy>(
+/// Admits a task before anything is prepared for it.
+pub(crate) fn admit_task<D: 'static, C: Copy>(
     task: TreeTransformTaskView<'_, C>,
     dst_structure: &Arc<BlockStructure>,
     src_structure: &Arc<BlockStructure>,
@@ -155,7 +157,7 @@ pub(crate) fn validate_stage_a<D: 'static, C: Copy>(
     src: StorageSnapshot,
     executor: ExecutorSnapshot,
 ) -> Result<AdmissionRequirements, TreeTransformAdmissionError> {
-    // Stage A order: completed structure and checked arithmetic, exact lengths,
+    // Order: completed structure and checked arithmetic, exact lengths,
     // then executor-local placement, context, and finite capabilities.
     task.validate_structures(dst_structure, src_structure)
         .map_err(map_task_error)?;
@@ -195,19 +197,22 @@ pub(crate) fn validate_stage_a<D: 'static, C: Copy>(
     Ok(AdmissionRequirements { fused_index_len })
 }
 
+/// Admits the storage and workspace prepared for an admitted task, before the
+/// first submission.
+///
 /// `packed` is the `(source, destination)` pack/scatter workspace the
 /// executor's lowering of `task` reads and writes: the task's own
 /// requirement when every recoupling block is packed, as the Host replay
 /// packs them, and only the packed blocks' columns for a lowering that
 /// recouples some blocks in place.
 ///
-/// Why the executor states it rather than Stage A deriving it from the task:
-/// the packed subset is the lowering's own route decision, which the task
-/// does not know. It cannot weaken a bound the lowering relies on: the
+/// Why the executor states it rather than [`admit_task`] deriving it from the
+/// task: the packed subset is the lowering's own route decision, which the
+/// task does not know. It cannot weaken a bound the lowering relies on: the
 /// lowering addresses no workspace element beyond it (the CUDA launch checks
 /// the move table's workspace bounds against the buffers again).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn validate_stage_c<D: 'static, C: Copy>(
+pub(crate) fn admit_prepared<D: 'static, C: Copy>(
     task: TreeTransformTaskView<'_, C>,
     dst: StorageSnapshot,
     src: StorageSnapshot,
@@ -217,7 +222,7 @@ pub(crate) fn validate_stage_c<D: 'static, C: Copy>(
     packed: (usize, usize),
 ) -> Result<(), TreeTransformAdmissionError> {
     let requirements = task.workspace_requirements();
-    // Stage C order: immutable provenance, aliasing, workspace facts, then the
+    // Order: immutable provenance, aliasing, workspace facts, then the
     // exact coefficient-readiness witness.
     validate_region::<D>("destination", dst)?;
     validate_region::<D>("source", src)?;

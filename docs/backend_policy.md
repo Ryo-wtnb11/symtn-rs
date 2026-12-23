@@ -940,7 +940,7 @@ workspaces of `symtn-network`'s `Network::contract` (its step results, device
 buffers on a CUDA engine, kept in that device's CUDA engine) are a third entry
 of the same store, released by the same `trim` and dropped with the engine;
 the network plans themselves are one process-wide store. The store's limit is
-their only byte bound. Approved tradeoff: they have no dedicated budget, so
+their only byte bound. Tradeoff: they have no dedicated budget, so
 they share the store's 64 MiB default with eager scratch, and a larger
 working set sheds its least recently parked workspaces and reallocates them until the limit is raised as
 [`symtn::scratch`](../symtn/src/scratch.rs) shows. Structural and plan caches take short lookup and

@@ -546,7 +546,7 @@ fn max_distance(lhs: &[f64], rhs: &[f64]) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// fℤ₂×U(1) (design §7.5): the cyclic geometry with an operand transposed
+/// fℤ₂×U(1): the cyclic geometry with an operand transposed
 /// on each side and a rotated output equals the explicit steps and differs
 /// from `contract`; a lazy-adjoint operand equals the steps over the same
 /// lazy adjoint.

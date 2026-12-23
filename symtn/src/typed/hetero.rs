@@ -87,7 +87,7 @@ impl HeteroEngine {
         let mut engines: SmallVec<[CudaEngine; 1]> = cuda.into_iter().collect();
         let mut ordinals = SmallVec::<[usize; 1]>::with_capacity(engines.len());
         for engine in &mut engines {
-            let ordinal = crate::runtime::cuda_context(engine)?.device();
+            let ordinal = crate::engine_lease::cuda_context(engine)?.device();
             if ordinals.contains(&ordinal) {
                 return Err(Error::InvalidArgument(format!(
                     "HeteroEngine::new: two CUDA engines run on ordinal {ordinal}"
@@ -563,7 +563,7 @@ fn assemble<D: CudaPayload>(
             target.part_len(device)
         };
         let elements = plan.cuda_elements(ordinal, stored, part);
-        let cuda = crate::runtime::cuda_context(engines.cuda(Some(ordinal)))?;
+        let cuda = crate::engine_lease::cuda_context(engines.cuda(Some(ordinal)))?;
         admit_device_bytes::<D>(&cuda, elements)?;
     }
 
@@ -846,7 +846,7 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Mixed<D> {
         _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, CudaStorage<D>>, Error> {
-        let mut cuda = crate::runtime::cuda_context(engine)?;
+        let mut cuda = crate::engine_lease::cuda_context(engine)?;
         map_payloads(tensor, |_| {
             let (mixed, _) = stored(tensor)?;
             let device_parts: Vec<_> = mixed.devices.iter().map(|storage| &storage.0).collect();

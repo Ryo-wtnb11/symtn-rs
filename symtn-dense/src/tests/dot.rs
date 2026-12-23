@@ -70,10 +70,10 @@ fn op_bearing_batch_reuses_executor_across_shapes_offsets_and_alpha_beta() {
         }
     }
 }
-/// Review finding (K1): a singleton op-bearing job whose extents overflow
-/// when multiplied (`rows = usize::MAX`, `contracted = 2`, `cols` 0 or 1)
-/// must return a typed error from the checked size helpers, not panic in the
-/// route's admission test, and must leave the destination untouched.
+/// A singleton op-bearing job whose extents overflow when multiplied
+/// (`rows = usize::MAX`, `contracted = 2`, `cols` 0 or 1) must return a typed error
+/// from the checked size helpers, not panic in the route's admission test, and
+/// must leave the destination untouched.
 #[test]
 fn op_bearing_singleton_with_overflowing_extents_is_a_typed_error() {
     let engine = &mut CpuEngine::serial();

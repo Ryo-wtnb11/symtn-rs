@@ -211,7 +211,7 @@ fn order_fixture() -> OrderFixture {
     }
 }
 
-/// What: the production checked compiler reports the approved step-major
+/// What: the production checked compiler reports the step-major
 /// first provider error: the first whole-basis Artin step visits
 /// source A (succeeds) then source B (fails), before source A's later step.
 /// TensorKit fsbraid(block) applies each Artin move to the whole current
@@ -275,7 +275,7 @@ fn checked_group_compiler_reports_step_major_first_provider_error() {
 /// caches untouched.
 #[test]
 #[allow(clippy::arc_with_non_send_sync)]
-fn checked_runtime_failure_order_is_stable_and_publishes_nothing() {
+fn cached_failure_order_is_stable_and_publishes_nothing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let fixture = order_fixture();
     let homspace = fixture.homspace.clone();

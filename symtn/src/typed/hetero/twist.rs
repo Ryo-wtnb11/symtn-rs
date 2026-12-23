@@ -91,7 +91,7 @@ where
                     Ok(PartOut::Host(data))
                 }
                 TwistPart::Cuda(source, blocks, mut output) => {
-                    let mut lease = crate::runtime::cuda_call(engine).map_err(fault)?;
+                    let mut lease = crate::engine_lease::cuda_call(engine).map_err(fault)?;
                     cuda_scale_regions_into(&mut lease, source, &blocks, &mut output)
                         .map_err(fault)?;
                     Ok(PartOut::Cuda(output))

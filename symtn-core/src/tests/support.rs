@@ -1193,12 +1193,11 @@ impl FusionRule for ToyOmRule {
     }
 
     fn nsymbol(&self, left: SectorId, right: SectorId, coupled: SectorId) -> usize {
-        // The one artificial outer multiplicity this toy rule carries:
-        // a (x) a -> c has two independent fusion channels (N=2). Every
-        // other triple falls back to the multiplicity-free default (0
-        // or 1, from whether `coupled` is a fusion channel of
-        // `left (x) right`) — this is the override the design doc calls
-        // for instead of trying to encode multiplicity through repeated
+        // The one artificial outer multiplicity this toy rule carries: a (x) a
+        // -> c has two independent fusion channels (N=2). Every other triple
+        // falls back to the multiplicity-free default (0 or 1, from whether
+        // `coupled` is a fusion channel of `left (x) right`) — overridden here
+        // rather than trying to encode multiplicity through repeated
         // `fusion_channels` entries.
         if (left.id(), right.id(), coupled.id()) == (Self::A, Self::A, Self::C) {
             2

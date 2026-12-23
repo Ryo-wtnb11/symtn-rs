@@ -898,9 +898,7 @@ where
                     ))),
                 }
             }
-            TypedTensorRepr::Adjoint(view) => Self {
-                repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
-            },
+            TypedTensorRepr::Adjoint(view) => view.parent_tensor(),
         })
     }
 }

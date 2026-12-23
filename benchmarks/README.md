@@ -3,8 +3,8 @@
 Benchmark harnesses are executable measurement tools. Recorded reports are
 revision-specific evidence, not current performance claims.
 
-Records in `history/`, `issue_*_results/`, and the dated `issue_*.md` files
-before #2273 use `tenet-<x>` / `TENET_*`; they are now `symtn-<x>` / `SYMTN_*`.
+Records in `history/` before #2273 use `tenet-<x>` / `TENET_*`; they are now
+`symtn-<x>` / `SYMTN_*`.
 
 ## Current harnesses
 
@@ -22,22 +22,19 @@ before #2273 use `tenet-<x>` / `TENET_*`; they are now `symtn-<x>` / `SYMTN_*`.
   and cache-statistics deltas. Run
   `cargo bench -p symtn-network --bench cache_scaling -- [filter ...]`;
   thread counts and windows are set by `CACHE_SCALING_*` (see the file).
-- `symtn-network/benches/order_l0.rs`: contraction order against time on
-  the `heff` and `peps` network fixtures (`tests/support/network_fixtures.rs`):
+- `symtn-network/benches/contraction_order.rs`: contraction order against time
+  on the `heff` and `peps` network fixtures (`tests/support/network_fixtures.rs`):
   the greedy order against given orders, the time of each pairwise step of
   two given orders, and the time of the greedy and omeco exact order search.
   One `--arm` and one `--row` per process under the shared protocol
   (`tests/support/bench_protocol.rs`); run
-  `cargo bench -p symtn-network --bench order_l0 --features omeco -- --arm S --row heff-u1:64`.
+  `cargo bench -p symtn-network --bench contraction_order --features omeco -- --arm S --row heff-u1:64`.
 - `operation_matrix.sh` and `operation_matrix.md`: Host operation matrix,
   environment capture, and comparison protocol.
 - `eager_overhead_ledger.sh` (`symtn/benches/eager_overhead_ledger.rs`,
   `tensorkit_eager_overhead.jl`, `eager_overhead_phases.py`): per-call time,
   allocations, thread layouts, and sampled phase attribution of the eager
   primitives on small many-block tensors against TensorKit.
-- [`issue_1684_null.rs`](issue_1684_null.rs): paired Host compact-diagonal
-  left/right null-space calls with dense and near-cutoff controls; raw results
-  and method are in [`issue_1684_results/`](issue_1684_results/README.md).
 
 Run a harness at the revision being evaluated and keep its correctness checks
 enabled. A historical result does not become current because its script still
@@ -49,11 +46,23 @@ exists.
 - [July 2026 contraction microbenchmark](history/contraction-microbench-2026-07-11.md)
 - [Eager per-call overhead ledger](history/eager-overhead-ledger-2026-09-21.md)
 - [One CPU session per compact factorization](history/factorization-session-2026-09-21.md)
-- [Generic-path performance review](issue_1007_current_main.md)
+- [Generic-path performance review](history/issue_1007_current_main.md)
 - [Checked Generic values input borrowing](history/checked-generic-values-borrow-2026-09-13.md)
-- [Warm-cache audit](issue_118_warm_cache.md)
-- [Allocation evidence](issue_124_allocation_evidence.md)
-- [Fusion-layout cache benchmark](issue_245_layout_cache.md)
+- [Warm-cache audit](history/issue_118_warm_cache.md)
+- [Allocation evidence](history/issue_124_allocation_evidence.md)
+- [Fusion-layout cache benchmark](history/issue_245_layout_cache.md)
 
-The issue-specific shell script `issue_118_audit.sh` is retained only to
-reproduce its linked historical report and external-checkout setup.
+The `history/issue_*` harnesses are kept unchanged beside their recorded
+results. They use the API of the revision they measured and are in no build:
+
+- [`issue_1676_qr_lq.rs`](history/issue_1676_qr_lq.rs): QR/LQ
+  ([results](history/issue_1676_results/README.md)).
+- [`issue_1682_svd_full.rs`](history/issue_1682_svd_full.rs): full SVD
+  ([results](history/issue_1682_results/README.md)).
+- [`issue_1684_null.rs`](history/issue_1684_null.rs): compact-diagonal
+  left/right null spaces ([results](history/issue_1684_results/README.md)).
+- [`issue_1692_polar.rs`](history/issue_1692_polar.rs): polar decompositions
+  ([results](history/issue_1692_results/README.md)).
+- [`issue_1799_1752_matrix_functions.rs`](history/issue_1799_1752_matrix_functions.rs):
+  matrix functions ([results](history/issue_1799_1752_results/README.md)).
+- `history/issue_118_audit.sh`: reproduces the warm-cache audit above.

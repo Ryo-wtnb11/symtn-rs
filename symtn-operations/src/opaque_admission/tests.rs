@@ -112,13 +112,13 @@ impl MockOpaqueExecutor {
             AdmissionFault::WrongScalar => executor.scalar = TypeId::of::<f32>(),
             _ => {}
         }
-        let admission = validate_stage_a::<f64, _>(task, structure, structure, dst, src, executor)
+        let admission = admit_task::<f64, _>(task, structure, structure, dst, src, executor)
             .map_err(MockError::Admission)?;
 
-        // Stage B invalidates readiness before any allocation/conversion.
+        // Preparation invalidates readiness before any allocation/conversion.
         let mut workspace = self.prepare_workspace(task, executor, admission.fused_index_len())?;
-        self.inject_stage_c_fault(&mut workspace, &mut dst, src);
-        validate_stage_c::<f64, _>(
+        self.inject_prepared_fault(&mut workspace, &mut dst, src);
+        admit_prepared::<f64, _>(
             task,
             dst,
             src,
@@ -208,7 +208,7 @@ impl MockOpaqueExecutor {
         })
     }
 
-    fn inject_stage_c_fault(
+    fn inject_prepared_fault(
         &self,
         workspace: &mut WorkspaceSnapshot,
         dst: &mut StorageSnapshot,
@@ -484,10 +484,9 @@ fn a_fused_index_buffer_is_owed_only_by_an_executor_that_asked_for_rows() {
     let dst = storage(device, 1, 4);
     let src = storage(device, 2, 4);
     let admission =
-        validate_stage_a::<f64, _>(task, &structure, &structure, dst, src, device_executor)
-            .unwrap();
+        admit_task::<f64, _>(task, &structure, &structure, dst, src, device_executor).unwrap();
     assert_eq!(admission.fused_index_len(), 0);
-    validate_stage_c::<f64, _>(
+    admit_prepared::<f64, _>(
         task,
         dst,
         src,
@@ -503,9 +502,9 @@ fn a_fused_index_buffer_is_owed_only_by_an_executor_that_asked_for_rows() {
     let dst = storage(Placement::Host, 1, 4);
     let src = storage(Placement::Host, 2, 4);
     let admission =
-        validate_stage_a::<f64, _>(task, &structure, &structure, dst, src, host_executor).unwrap();
+        admit_task::<f64, _>(task, &structure, &structure, dst, src, host_executor).unwrap();
     assert_eq!(admission.fused_index_len(), 1);
-    validate_stage_c::<f64, _>(
+    admit_prepared::<f64, _>(
         task,
         dst,
         src,
@@ -518,7 +517,7 @@ fn a_fused_index_buffer_is_owed_only_by_an_executor_that_asked_for_rows() {
     let mut elsewhere = workspace(Placement::Host, 1);
     elsewhere.fused_index_placement = device;
     assert_eq!(
-        validate_stage_c::<f64, _>(
+        admit_prepared::<f64, _>(
             task,
             dst,
             src,
@@ -563,8 +562,7 @@ fn stage_a_and_c_validate_completed_multi_task() {
     };
     let dst = storage(1, 4);
     let src = storage(2, 4);
-    let admission =
-        validate_stage_a::<f64, _>(task, &structure, &structure, dst, src, executor).unwrap();
+    let admission = admit_task::<f64, _>(task, &structure, &structure, dst, src, executor).unwrap();
     assert_eq!(admission.fused_index_len(), 3);
     let structure_and_layout = task.admission_identity();
     let workspace = WorkspaceSnapshot {
@@ -579,7 +577,7 @@ fn stage_a_and_c_validate_completed_multi_task() {
             context,
         }),
     };
-    validate_stage_c::<f64, _>(
+    admit_prepared::<f64, _>(
         task,
         dst,
         src,
@@ -592,7 +590,7 @@ fn stage_a_and_c_validate_completed_multi_task() {
     let mut too_small = workspace.clone();
     too_small.fused_index_capacity = admission.fused_index_len() - 1;
     assert_eq!(
-        validate_stage_c::<f64, _>(
+        admit_prepared::<f64, _>(
             task,
             dst,
             src,
@@ -606,7 +604,7 @@ fn stage_a_and_c_validate_completed_multi_task() {
         ))
     );
     assert_eq!(
-        validate_stage_c::<f64, _>(
+        admit_prepared::<f64, _>(
             task,
             dst,
             src,
@@ -631,8 +629,8 @@ fn stage_a_and_c_validate_completed_multi_task() {
     );
 }
 
-/// Every Stage A failure the Host replay also detects surfaces with
-/// the Host's `OperationError`, in Stage A order, before any device work.
+/// Every [`admit_task`] failure the Host replay also detects surfaces with
+/// the Host's `OperationError`, in its order, before any device work.
 #[test]
 fn host_shared_admission_failures_keep_the_host_category() {
     let strided = Arc::new(
@@ -720,7 +718,7 @@ fn host_shared_admission_failures_keep_the_host_category() {
         if misplaced {
             dst.placement = Placement::Host;
         }
-        let error = validate_stage_a::<f64, _>(
+        let error = admit_task::<f64, _>(
             task,
             dst_structure,
             &strided,
@@ -975,8 +973,7 @@ fn stage_c_holds_the_packed_workspace_to_what_the_lowering_reads() {
         region: StorageRegion::Empty,
     };
     let (dst, src) = (storage(1, 4), storage(2, 4));
-    let admission =
-        validate_stage_a::<f64, _>(task, &structure, &structure, dst, src, executor).unwrap();
+    let admission = admit_task::<f64, _>(task, &structure, &structure, dst, src, executor).unwrap();
     let workspace = WorkspaceSnapshot {
         packed_source: empty,
         packed_destination: empty,
@@ -989,12 +986,11 @@ fn stage_c_holds_the_packed_workspace_to_what_the_lowering_reads() {
             context,
         }),
     };
-    let stage_c = |packed| {
-        validate_stage_c::<f64, _>(task, dst, src, &workspace, executor, &admission, packed)
-    };
-    assert_eq!(stage_c((0, 0)), Ok(()));
+    let admit =
+        |packed| admit_prepared::<f64, _>(task, dst, src, &workspace, executor, &admission, packed);
+    assert_eq!(admit((0, 0)), Ok(()));
     assert_eq!(
-        stage_c(packed(task)),
+        admit(packed(task)),
         Err(TreeTransformAdmissionError::WorkspaceCapacity(
             "packed source"
         ))

@@ -17,7 +17,7 @@ same run. The script
    cache uses one shard, `symtn-core/src/cache.rs`, which this model
    does not reflect) and
    exits non-zero if any warm miss is not
-   compulsory or any E1/conj row evicts in a warm call. The FIFO model is
+   compulsory or any `e1`/`conj` row evicts in a warm call. The FIFO model is
    exact here because no warm call evicts.
 """
 
@@ -37,7 +37,7 @@ UNBOUNDED = 1 << 62
 
 
 def warm_from(workload):
-    """First steady-state iteration: E1 rows are warm from their second call;
+    """First steady-state iteration: eager-ledger (`e1`) rows are warm from their second call;
     sweeps and iTEBD first let the truncated bond spaces settle."""
     group = workload.split("/")[0]
     return {"e1": 2, "conj": 2, "mps": 3, "itebd": 11}[group]
@@ -198,7 +198,7 @@ def census(name, steps, sizes):
 
 def new_bounds_gate(workloads, sizes):
     """Replays every workload under the new bounds. Returns the violations:
-    warm misses beyond the compulsory ones, and warm evictions of E1/conj rows."""
+    warm misses beyond the compulsory ones, and warm evictions of `e1`/`conj` rows."""
     print(f"\n## Replay under the new bounds (FIFO, cap {NEW_CAP}, budget {NEW_BUDGET}, max entry {NEW_MAX_ENTRY})")
     print("| workload | warm lookups | warm misses | compulsory | warm evictions | evictions | bypasses | peak entries | peak bytes |")
     print("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
@@ -259,7 +259,7 @@ def main():
     print(f"exact current-cache model mismatches: {validate(workloads, sizes)} of {total} steps\n")
     results = {name: census(name, steps, sizes) for name, steps in workloads.items()}
 
-    print("## E1 rows: max over 5 cases x {f64, c64}, per op and symmetry")
+    print("## Eager-ledger (`e1`) rows: max over 5 cases x {f64, c64}, per op and symmetry")
     print("| op | symmetry | lookups/call | distinct/call | live set | observed warm misses @5 | min cap FIFO / LRU |")
     print("|---|---|---:|---:|---:|---:|---:|")
     table = collections.OrderedDict()
