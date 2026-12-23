@@ -218,7 +218,7 @@ macro_rules! dense_reductions {
 
         $out.push((
             concat!($prefix, " dense norm"),
-            Complex64::new(a.norm($engine, 2.0).unwrap(), 0.0),
+            Complex64::new(a.norm($engine).unwrap(), 0.0),
             norm,
             terms,
         ));
@@ -302,7 +302,7 @@ macro_rules! compact_reductions {
 
         $out.push((
             concat!($prefix, " compact norm"),
-            Complex64::new(compact.norm($engine, 2.0).unwrap(), 0.0),
+            Complex64::new(compact.norm($engine).unwrap(), 0.0),
             Complex64::new(norm2.re.sqrt(), 0.0),
             terms,
         ));
@@ -532,13 +532,9 @@ fn single_precision_reductions_accumulate_in_double() {
         "dense inner"
     );
     // `norm` returns f64, so it shows the accumulator without narrowing.
-    assert_eq!(
-        dense.norm(engine, 2.0).unwrap(),
-        expected.sqrt(),
-        "dense norm"
-    );
+    assert_eq!(dense.norm(engine).unwrap(), expected.sqrt(), "dense norm");
     assert_ne!(
-        dense.norm(engine, 2.0).unwrap(),
+        dense.norm(engine).unwrap(),
         f64::from(narrow_sum(dense_entries)).sqrt()
     );
 
@@ -564,7 +560,7 @@ fn single_precision_reductions_accumulate_in_double() {
         "compact inner"
     );
     assert_eq!(
-        compact.norm(engine, 2.0).unwrap(),
+        compact.norm(engine).unwrap(),
         compact_expected.sqrt(),
         "compact norm"
     );
@@ -603,7 +599,7 @@ fn complex32_reductions_accumulate_in_double() {
         "dense inner"
     );
     assert_eq!(
-        dense.norm(engine, 2.0).unwrap(),
+        dense.norm(engine).unwrap(),
         wide_sum(dense_entries).sqrt(),
         "dense norm"
     );
@@ -634,11 +630,11 @@ fn single_precision_norm_stays_finite_where_a_narrow_accumulator_overflows() {
         TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![value; 4])]).unwrap();
 
     for (what, norm) in [
-        ("dense", dense.norm(engine, 2.0).unwrap()),
-        ("compact", compact.norm(engine, 2.0).unwrap()),
+        ("dense", dense.norm(engine).unwrap()),
+        ("compact", compact.norm(engine).unwrap()),
         (
             "lazy adjoint",
-            dense.adjoint(engine).unwrap().norm(engine, 2.0).unwrap(),
+            dense.adjoint(engine).unwrap().norm(engine).unwrap(),
         ),
     ] {
         assert!(norm.is_finite(), "{what} norm overflowed: {norm}");

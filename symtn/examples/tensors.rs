@@ -15,7 +15,7 @@ fn main() -> Result<(), Error> {
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
 
     let zero = TensorMap::<_, f64>::zeros(engine, &rt, [&v], [&v])?;
-    assert_eq!(zero.norm(engine, 2.0)?, 0.0);
+    assert_eq!(zero.norm(engine)?, 0.0);
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &v], [&v], 7)?;
     let b = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &v], [&v], 7)?;
     assert_eq!(a.dense_data()?, b.dense_data()?); // same seed, same values
@@ -41,10 +41,10 @@ fn main() -> Result<(), Error> {
     let w = TensorMap::<_, f64>::isometry(engine, &rt, [&big], [&v])?;
     let id = TensorMap::<_, f64>::isomorphism(engine, &rt, [&v], [&v])?;
     let wdw = w.adjoint(engine)?.compose(engine, &w)?;
-    assert!(wdw.axpby(engine, 1.0, &id, -1.0)?.norm(engine, 2.0)? < 1e-12);
+    assert!(wdw.axpby(engine, 1.0, &id, -1.0)?.norm(engine)? < 1e-12);
 
     let complex = a.convert::<Complex64>(engine)?;
-    assert!((complex.norm(engine, 2.0)? - a.norm(engine, 2.0)?).abs() < 1e-12);
+    assert!((complex.norm(engine)? - a.norm(engine)?).abs() < 1e-12);
 
     // No symmetry: the physical array of a ℂ^2 <- ℂ^3 map is its one block.
     let c = |n| GradedSpace::new(TrivialFusionRule, [(TrivialIrrep, n)]);
@@ -67,7 +67,7 @@ fn main() -> Result<(), Error> {
     assert_eq!(dense.shape, [2, 2]);
     assert_eq!(dense.data, [1.0, 0.0, 0.0, 1.0]);
     let back = one.project_physical_dense(engine, &dense)?;
-    assert!(back.axpby(engine, 1.0, &one, -1.0)?.norm(engine, 2.0)? < 1e-12);
+    assert!(back.axpby(engine, 1.0, &one, -1.0)?.norm(engine)? < 1e-12);
     println!("tensors: assertions passed");
     Ok(())
 }

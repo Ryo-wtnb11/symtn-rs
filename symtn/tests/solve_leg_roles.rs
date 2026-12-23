@@ -144,7 +144,7 @@ fn nonabelian_and_fermionic_dual_roles_match_composition() {
             let delta = rebuilt
                 .axpby($engine, 1.0, &pb, -1.0)
                 .unwrap()
-                .norm($engine, 2.0)
+                .norm($engine)
                 .unwrap();
             assert!(delta < 1e-10, "residual {delta}");
         }};

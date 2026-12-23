@@ -56,7 +56,7 @@ fn main() -> Result<(), Error> {
     let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 4)?;
     let (Svd { u, s, vh }, found) = a.svd_trunc(engine, &[0], &[1], &Truncation::rank(2))?;
     let approximation = u.compose(engine, &s)?.compose(engine, &vh)?;
-    let residual = a.axpby(engine, 1.0, &approximation, -1.0)?.norm(engine, 2.0)?;
+    let residual = a.axpby(engine, 1.0, &approximation, -1.0)?.norm(engine)?;
     assert!((residual - found.error).abs() < 1e-12);
     Ok(())
 }

@@ -20,7 +20,7 @@ use super::*;
 ///     lhs: &TensorMap<LieGroupFusionRule, f64, CudaStorage>,
 ///     rhs: &TensorMap<LieGroupFusionRule, f64, CudaStorage>,
 /// ) {
-///     let _ = lhs.norm(engine, 2.0);
+///     let _ = lhs.norm(engine);
 ///     let _ = lhs.inner(engine, rhs);
 ///     let _ = lhs.scale(engine, 2.0);
 ///     let _ = lhs.axpby(engine, 2.0, rhs, -3.0);

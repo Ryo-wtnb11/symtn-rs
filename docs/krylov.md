@@ -7,7 +7,7 @@ the Host and devices (`Mixed`), the last two with feature `cuda`. Import
 `symtn::krylov` to use the exact trait version symtn implements.
 
 The vector adapter maps `similar` to `zeros_like`, copying and `axpby` to
-`axpby_into`, and scalar products/norms to `inner` / `norm(2.0)`. They use
+`axpby_into`, and scalar products/norms to `inner` / `norm`. They use
 quantum-dimension weights, matching the full tensor's Frobenius product.
 `axpby` with zero destination coefficient overwrites without reading it.
 Only `similar` allocates a payload.

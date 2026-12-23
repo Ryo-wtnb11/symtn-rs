@@ -147,8 +147,8 @@ macro_rules! storage_rows {
         let lazy_b = b.adjoint($engine).unwrap();
         for p in POWERS {
             let expected = norm_oracle(&a_entries, p);
-            assert!(close(a.norm($engine, p).unwrap(), expected), "dense norm({p})");
-            assert!(close(lazy_a.norm($engine, p).unwrap(), expected), "lazy norm({p})");
+            assert!(close(a.norm_with($engine, p).unwrap(), expected), "dense norm({p})");
+            assert!(close(lazy_a.norm_with($engine, p).unwrap(), expected), "lazy norm({p})");
         }
         let ab = inner_oracle(&a_entries, &b_entries);
         assert!(close_c(Complex64::from(a.inner($engine, &b).unwrap()), ab));
@@ -177,7 +177,7 @@ macro_rules! storage_rows {
         let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
         for p in POWERS {
             let expected = norm_oracle(&diag_entries, p);
-            assert!(close(compact.norm($engine, p).unwrap(), expected), "compact norm({p})");
+            assert!(close(compact.norm_with($engine, p).unwrap(), expected), "compact norm({p})");
         }
         assert!(close_c(
             Complex64::from(compact.inner($engine, &compact).unwrap()),
@@ -185,7 +185,7 @@ macro_rules! storage_rows {
         ));
 
         // Admission: invalid `p` and a foreign space.
-        assert!(matches!(a.norm($engine, 0.0), Err(Error::InvalidArgument(_))));
+        assert!(matches!(a.norm_with($engine, 0.0), Err(Error::InvalidArgument(_))));
         let wider = TensorMap::<_, $D>::from_subblock_fn($engine, runtime, [&leg, &leg], [&leg], |_, _| {
             conv(Complex64::new(1.0, 0.0))
         })
@@ -208,12 +208,12 @@ macro_rules! storage_rows {
         let check = |$engine: &mut dyn Engine, what: &str, t: &TensorMap<_, $D>, e: &[(f64, Complex64)]| {
             let functional = Complex64::from(c.inner($engine, t).unwrap());
             assert!(close_c(functional, inner_oracle(&c_entries, e)), "{what}");
-            assert!(close(t.norm($engine, 2.0).unwrap(), norm_oracle(e, 2.0)), "{what} norm");
+            assert!(close(t.norm($engine).unwrap(), norm_oracle(e, 2.0)), "{what} norm");
         };
         let check_lazy = |$engine: &mut dyn Engine, what: &str, t: &TensorMap<_, $D>, e: &[(f64, Complex64)]| {
             let functional = Complex64::from(lazy_c.inner($engine, t).unwrap());
             assert!(close_c(functional, inner_oracle(&c_entries, e).conj()), "{what}");
-            assert!(close(t.norm($engine, 2.0).unwrap(), norm_oracle(e, 2.0)), "{what} norm");
+            assert!(close(t.norm($engine).unwrap(), norm_oracle(e, 2.0)), "{what} norm");
         };
         let ab = combo(wa, &a_entries, wb, &b_entries);
         let zeros = combo(zero, &a_entries, zero, &b_entries);
@@ -250,11 +250,11 @@ macro_rules! storage_rows {
         // Compact: scale and compact + compact stay compact.
         let (wide_alpha, wide_beta) = (Complex64::from(alpha), Complex64::from(beta));
         let diag_scaled: Vec<_> = diag_entries.iter().map(|(d, x)| (*d, wide_alpha * x)).collect();
-        assert!(close(compact.scale($engine, alpha).unwrap().norm($engine, 2.0).unwrap(), norm_oracle(&diag_scaled, 2.0)));
+        assert!(close(compact.scale($engine, alpha).unwrap().norm($engine).unwrap(), norm_oracle(&diag_scaled, 2.0)));
         let diag_sum = combo(wide_alpha, &diag_entries, wide_beta, &diag_entries);
         let compact_sum = compact.axpby($engine, alpha, &compact, beta).unwrap();
-        assert!(close(compact_sum.norm($engine, 2.0).unwrap(), norm_oracle(&diag_sum, 2.0)));
-        assert!(close(compact.zeros_like($engine).unwrap().norm($engine, 2.0).unwrap(), 0.0));
+        assert!(close(compact_sum.norm($engine).unwrap(), norm_oracle(&diag_sum, 2.0)));
+        assert!(close(compact.zeros_like($engine).unwrap().norm($engine).unwrap(), 0.0));
 
         // Admission: a foreign space, before any write.
         assert!(matches!(
@@ -272,18 +272,18 @@ macro_rules! storage_rows {
         // isometries).
         let norm_a = norm_oracle(&a_entries, 2.0);
         let svd_rebuild = |$engine: &mut dyn Engine, Svd { u, s, vh }: Svd<TensorMap<_, $D>>| {
-            assert!(close(s.norm($engine, 2.0).unwrap(), u.compose($engine, &s).unwrap().norm($engine, 2.0).unwrap()));
+            assert!(close(s.norm($engine).unwrap(), u.compose($engine, &s).unwrap().norm($engine).unwrap()));
             u.compose($engine, &s).unwrap().compose($engine, &vh).unwrap()
         };
         let qr_rebuild = |$engine: &mut dyn Engine, Qr { q, r }: Qr<TensorMap<_, $D>>| {
-            assert!(close(r.norm($engine, 2.0).unwrap(), q.compose($engine, &r).unwrap().norm($engine, 2.0).unwrap()));
+            assert!(close(r.norm($engine).unwrap(), q.compose($engine, &r).unwrap().norm($engine).unwrap()));
             q.compose($engine, &r).unwrap()
         };
         let svd_rebuild_out = { let factors = a.svd_compact($engine, &[0], &[1]).unwrap(); svd_rebuild($engine, factors) };
         check($engine, "svd_compact", &svd_rebuild_out, &a_entries);
         let qr_rebuild_out = { let factors = a.qr_compact($engine, &[0], &[1]).unwrap(); qr_rebuild($engine, factors) };
         check($engine, "qr_compact", &qr_rebuild_out, &a_entries);
-        assert!(close(a.svd_compact($engine, &[0], &[1]).unwrap().s.norm($engine, 2.0).unwrap(), norm_a));
+        assert!(close(a.svd_compact($engine, &[0], &[1]).unwrap().s.norm($engine).unwrap(), norm_a));
         let svd_rebuild_out = { let factors = lazy_a.svd_compact($engine, &[0], &[1]).unwrap(); svd_rebuild($engine, factors) };
         check_lazy($engine,
             "lazy svd_compact",
@@ -298,15 +298,15 @@ macro_rules! storage_rows {
         );
         // A moved split factors `permute(a, [1], [0])`, of the same norm.
         let swapped = { let factors = a.svd_compact($engine, &[1], &[0]).unwrap(); svd_rebuild($engine, factors) };
-        assert!(close(swapped.norm($engine, 2.0).unwrap(), norm_a));
+        assert!(close(swapped.norm($engine).unwrap(), norm_a));
         let swapped = { let factors = a.qr_compact($engine, &[1], &[0]).unwrap(); qr_rebuild($engine, factors) };
-        assert!(close(swapped.norm($engine, 2.0).unwrap(), norm_a));
+        assert!(close(swapped.norm($engine).unwrap(), norm_a));
         let norm_diag = norm_oracle(&diag_entries, 2.0);
         let compact_svd = compact.svd_compact($engine, &[0], &[1]).unwrap();
-        assert!(close(compact_svd.s.norm($engine, 2.0).unwrap(), norm_diag));
-        assert!(close(svd_rebuild($engine, compact_svd).norm($engine, 2.0).unwrap(), norm_diag));
+        assert!(close(compact_svd.s.norm($engine).unwrap(), norm_diag));
+        assert!(close(svd_rebuild($engine, compact_svd).norm($engine).unwrap(), norm_diag));
         let compact_qr = compact.qr_compact($engine, &[0], &[1]).unwrap();
-        assert!(close(qr_rebuild($engine, compact_qr).norm($engine, 2.0).unwrap(), norm_diag));
+        assert!(close(qr_rebuild($engine, compact_qr).norm($engine).unwrap(), norm_diag));
         for malformed in [a.svd_compact($engine, &[0], &[0]).map(|_| ()), a.qr_compact($engine, &[0], &[2]).map(|_| ())] {
             assert!(matches!(
                 malformed,
@@ -322,7 +322,7 @@ macro_rules! storage_rows {
         let lazy_h = h.adjoint($engine).unwrap();
         let norm_h = norm_oracle(&h_entries, 2.0);
         let eigh_rebuild = |$engine: &mut dyn Engine, Eigh { d, v }: Eigh<TensorMap<_, $D>>| {
-            assert!(close(d.norm($engine, 2.0).unwrap(), norm_h));
+            assert!(close(d.norm($engine).unwrap(), norm_h));
             let v_adjoint = v.adjoint($engine).unwrap();
             v.compose($engine, &d).unwrap().compose($engine, &v_adjoint).unwrap()
         };
@@ -331,7 +331,7 @@ macro_rules! storage_rows {
         let eigh_rebuild_out = { let factors = lazy_h.eigh_full($engine, &[0], &[1], tol).unwrap(); eigh_rebuild($engine, factors) };
         check($engine, "lazy eigh_full", &eigh_rebuild_out, &h_entries);
         let swapped = { let factors = h.eigh_full($engine, &[1], &[0], tol).unwrap(); eigh_rebuild($engine, factors) };
-        assert!(close(swapped.norm($engine, 2.0).unwrap(), norm_h));
+        assert!(close(swapped.norm($engine).unwrap(), norm_h));
         // A compact diagonal is Hermitian when its entries are real.
         let mut real_diag = Vec::new();
         let spectra: Vec<_> = leg
@@ -350,10 +350,10 @@ macro_rules! storage_rows {
         let real_compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
         let Eigh { d, v } = real_compact.eigh_full($engine, &[0], &[1], tol).unwrap();
         let norm_real = norm_oracle(&real_diag, 2.0);
-        assert!(close(d.norm($engine, 2.0).unwrap(), norm_real));
+        assert!(close(d.norm($engine).unwrap(), norm_real));
         let v_adjoint = v.adjoint($engine).unwrap();
         let rebuilt = v.compose($engine, &d).unwrap().compose($engine, &v_adjoint).unwrap();
-        assert!(close(rebuilt.norm($engine, 2.0).unwrap(), norm_real));
+        assert!(close(rebuilt.norm($engine).unwrap(), norm_real));
         assert!(close_c(
             Complex64::from(real_compact.inner($engine, &rebuilt).unwrap()),
             inner_oracle(&real_diag, &real_diag),
@@ -461,14 +461,11 @@ fn cuda_rows_match_host() {
         D: CudaFactorizationPayload + Into<Complex64> + std::fmt::Debug,
     {
         let (a_dev, b_dev) = (a.place(cuda).unwrap(), b.place(cuda).unwrap());
-        let host = a.norm(engine, 2.0).unwrap();
-        assert!(close(a_dev.norm(cuda, 2.0).unwrap(), host));
+        let host = a.norm(engine).unwrap();
+        assert!(close(a_dev.norm(cuda).unwrap(), host));
+        assert!(close(lazy_a.place(cuda).unwrap().norm(cuda).unwrap(), host));
         assert!(close(
-            lazy_a.place(cuda).unwrap().norm(cuda, 2.0).unwrap(),
-            host
-        ));
-        assert!(close(
-            a_dev.adjoint(cuda).unwrap().norm(cuda, 2.0).unwrap(),
+            a_dev.adjoint(cuda).unwrap().norm(cuda).unwrap(),
             host
         ));
         assert!(close_c(
@@ -476,11 +473,11 @@ fn cuda_rows_match_host() {
             a.inner(engine, b).unwrap().into(),
         ));
         assert_eq!(
-            a_dev.norm(cuda, 3.0).unwrap_err(),
+            a_dev.norm_with(cuda, 3.0).unwrap_err(),
             Error::UnsupportedOnDevice("device norm supports only p = 2, got 3".into())
         );
         assert_eq!(
-            a_dev.norm(cuda, f64::INFINITY).unwrap_err(),
+            a_dev.norm_with(cuda, f64::INFINITY).unwrap_err(),
             Error::UnsupportedOnDevice("device norm supports only p = 2, got inf".into())
         );
         let a_dev_adjoint = a_dev.adjoint(cuda).unwrap();
@@ -489,7 +486,7 @@ fn cuda_rows_match_host() {
             Error::UnsupportedOnDevice("inner does not support lazy adjoint CUDA operands".into())
         );
         assert!(matches!(
-            a_dev.norm(cuda, -1.0),
+            a_dev.norm_with(cuda, -1.0),
             Err(Error::InvalidArgument(_))
         ));
 
@@ -941,7 +938,7 @@ macro_rules! materialize_rows {
             lazy_b.materialize($engine).unwrap(),
         );
         assert!(close(
-            ma.norm($engine, 2.0).unwrap(),
+            ma.norm($engine).unwrap(),
             norm_oracle(&a_entries, 2.0)
         ));
         let expected = inner_oracle(&a_entries, &b_entries).conj();
@@ -982,8 +979,8 @@ macro_rules! materialize_rows {
             let dense = t.materialize($engine).unwrap();
             assert!(dense.dense_data().is_ok());
             assert!(close(
-                dense.norm($engine, 2.0).unwrap(),
-                t.norm($engine, 2.0).unwrap()
+                dense.norm($engine).unwrap(),
+                t.norm($engine).unwrap()
             ));
         }
         // `inner(d^H, d) = Σ x²` and `inner(d, d^H) = conj(Σ x²)`.
@@ -1107,17 +1104,17 @@ macro_rules! transform_rows {
         let lazy_b = b.adjoint($engine).unwrap();
         for (name, forward, back) in motions {
             let (ta, tb) = (forward($engine, &a), forward($engine, &b));
-            assert!(close(ta.norm($engine, 2.0).unwrap(), a_norm), "{name}: norm");
+            assert!(close(ta.norm($engine).unwrap(), a_norm), "{name}: norm");
             assert!(close_c(ta.inner($engine, &tb).unwrap().into(), ab), "{name}: inner");
             let round = back($engine, &ta);
             assert_eq!(round.codomain(), a.codomain(), "{name}: round trip");
-            assert!(close(round.norm($engine, 2.0).unwrap(), a_norm), "{name}: round trip");
+            assert!(close(round.norm($engine).unwrap(), a_norm), "{name}: round trip");
             assert!(close_c(round.inner($engine, &a).unwrap().into(), aa), "{name}: round trip");
 
             // Lazy adjoint: the transformed parent stays lazy.
             let (la, lb) = (forward($engine, &lazy_a), forward($engine, &lazy_b));
             assert!(la.dense_data().is_err(), "{name}: lazy stays lazy");
-            assert!(close(la.norm($engine, 2.0).unwrap(), a_norm), "{name}: lazy norm");
+            assert!(close(la.norm($engine).unwrap(), a_norm), "{name}: lazy norm");
             let (la, lb) = (la.materialize($engine).unwrap(), lb.materialize($engine).unwrap());
             assert!(close_c(la.inner($engine, &lb).unwrap().into(), ab.conj()), "{name}: lazy inner");
         }
@@ -1161,13 +1158,13 @@ macro_rules! transform_rows {
         let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
         let swapped = compact.permute($engine, &[1], &[0]).unwrap();
         assert!(swapped.dense_data().is_err(), "compact swap stays compact");
-        let norm = compact.norm($engine, 2.0).unwrap();
-        assert!(close(swapped.norm($engine, 2.0).unwrap(), norm));
+        let norm = compact.norm($engine).unwrap();
+        assert!(close(swapped.norm($engine).unwrap(), norm));
         let mut destination = swapped.materialize($engine).unwrap();
         compact
             .permute_into($engine, &[1], &[0], Dest::scaled(&mut destination, conv(Complex64::new(1.0, 0.0)), conv(Complex64::new(1.0, 0.0))))
             .unwrap();
-        assert!(close(destination.norm($engine, 2.0).unwrap(), 2.0 * norm));
+        assert!(close(destination.norm($engine).unwrap(), 2.0 * norm));
 
         // Admission: malformed axes, mis-lengthed levels, an aliasing, a
         // mismatched and a shared destination.
@@ -1707,8 +1704,8 @@ macro_rules! contract_rows {
         let ab = inner_oracle(&a_entries, &b_entries);
         let aa = inner_oracle(&a_entries, &a_entries);
         let agree = |$engine: &mut dyn Engine, x: &TensorMap<_, $D>, y: &TensorMap<_, $D>| {
-            x.axpby($engine, one, y, minus_one).unwrap().norm($engine, 2.0).unwrap()
-                <= 1e-12 * (1.0 + y.norm($engine, 2.0).unwrap())
+            x.axpby($engine, one, y, minus_one).unwrap().norm($engine).unwrap()
+                <= 1e-12 * (1.0 + y.norm($engine).unwrap())
         };
 
         let twisted_b = b.twist($engine, &[1], Direction::Forward).unwrap();
@@ -2114,8 +2111,8 @@ macro_rules! trace_rows {
         let (alpha, beta) = (conv(Complex64::new(2.0, 0.5)), conv(Complex64::new(-0.5, 0.25)));
         let (alpha_c, beta_c) = (Complex64::from(alpha), Complex64::from(beta));
         let agree = |$engine: &mut dyn Engine, x: &TensorMap<_, $D>, y: &TensorMap<_, $D>| {
-            x.axpby($engine, one, y, minus_one).unwrap().norm($engine, 2.0).unwrap()
-                <= 1e-12 * (1.0 + y.norm($engine, 2.0).unwrap())
+            x.axpby($engine, one, y, minus_one).unwrap().norm($engine).unwrap()
+                <= 1e-12 * (1.0 + y.norm($engine).unwrap())
         };
         let tr = |$engine: &mut dyn Engine, t: &TensorMap<_, $D>| -> Complex64 { t.tr($engine).unwrap().into() };
 
@@ -2657,7 +2654,7 @@ mod admission_modes {
                 for p in POWERS {
                     out.push((
                         format!("{what} norm({p})"),
-                        tensor.norm($engine, p).unwrap().into(),
+                        tensor.norm_with($engine, p).unwrap().into(),
                     ));
                 }
                 out.push((format!("{what} tr"), wide(tensor.tr($engine).unwrap())));
@@ -2689,7 +2686,7 @@ mod admission_modes {
             ] {
                 out.push((
                     format!("{what} norm(2)^2"),
-                    sum.norm($engine, 2.0).unwrap().powi(2).into(),
+                    sum.norm($engine).unwrap().powi(2).into(),
                 ));
                 out.push((format!("{what} tr"), wide(sum.tr($engine).unwrap())));
             }
@@ -2805,22 +2802,22 @@ mod admission_modes {
                 assert!(s.dense_data().is_err(), "{}: s is stored compact", $what);
                 numerics::assert_close(
                     &format!("{} |s| = |t|", $what),
-                    s.norm($engine, 2.0).unwrap(),
-                    t.norm($engine, 2.0).unwrap(),
+                    s.norm($engine).unwrap(),
+                    t.norm($engine).unwrap(),
                     TERMS,
                 );
                 numerics::assert_close(
                     &format!("{} <s, s> = |t|^2", $what),
                     s.inner($engine, &s).unwrap(),
-                    Complex64::from(t.norm($engine, 2.0).unwrap().powi(2)),
+                    Complex64::from(t.norm($engine).unwrap().powi(2)),
                     TERMS,
                 );
                 let twin = s.materialize($engine).unwrap();
                 for p in POWERS {
                     numerics::assert_close(
                         &format!("{} norm({p})", $what),
-                        s.norm($engine, p).unwrap(),
-                        twin.norm($engine, p).unwrap(),
+                        s.norm_with($engine, p).unwrap(),
+                        twin.norm_with($engine, p).unwrap(),
                         TERMS,
                     );
                 }
@@ -2830,7 +2827,7 @@ mod admission_modes {
                     twin.tr($engine).unwrap(),
                     TERMS,
                 );
-                [POWERS.map(|p| s.norm($engine, p).unwrap())]
+                [POWERS.map(|p| s.norm_with($engine, p).unwrap())]
             }};
         }
         check!(

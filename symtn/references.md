@@ -112,7 +112,7 @@ upstream location (the note says why).
 | `typed::TensorMap::lq_full` | MatrixAlgebraKit | 0.6.9 | `interface/lq.jl:3-20` | typed facade |
 | `typed::TensorMap::map_diagonal` | TensorKit | 0.17.0 | `tensors/diagonal.jl:384-390` | `DiagonalTensorMap($f.(d.data), d.domain)` with the caller's `f`; compact diagonals only |
 | `typed::TensorMap::diagonal_pow` | TensorKit | 0.17.1 | `tensors/diagonal.jl:357` (`inv`), `:375` (`pinv`'s elementwise rule; its `tol` at `:366-374`), `:384-390` (`sqrt`); `ext/TensorKitChainRulesCoreExt/linalg.jl:167-185` (their `rrule`) | `x^p` of each stored diagonal value; a negative power of `\|x\| < rank_atol` is zero by `pinv`'s elementwise rule `abs(x) < tol ? zero(x) : pinv(x)` with the absolute `tol = rank_atol` alone, where `pinv(d; atol)` takes `tol = max(atol, √eps · n · max\|d\|)`; derivatives are the scalar derivative on the projected diagonal, as the `rrule`; a general real `p` has no TensorKit entry; tracked only, on a dense payload checked diagonal |
-| `typed::TensorMap::norm` | TensorKit | 0.17.0 | `tensors/linalg.jl:257-275` | `norm(t, p)` and the `_norm` block reduction: `p = 2` is the quantum-dimension-weighted Frobenius norm, `p == Inf` (`linalg.jl:262-265`) the unweighted maximum absolute stored entry |
+| `typed::TensorMap::norm`, `typed::TensorMap::norm_with` | TensorKit | 0.17.0 | `tensors/linalg.jl:257-275` | `norm(t)` and `norm(t, p)` and the `_norm` block reduction: `p = 2` is the quantum-dimension-weighted Frobenius norm, `p == Inf` (`linalg.jl:262-265`) the unweighted maximum absolute stored entry |
 | `typed::TensorMap::permute` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:242-259` | typed facade |
 | `typed::TensorMap::pinv` | TensorKit | 0.17.0 | `tensors/linalg.jl:388-396` | typed facade |
 | `typed::TensorMap::qr_compact` | MatrixAlgebraKit | 0.6.9 | `interface/qr.jl:22-44` | typed facade; TK diagonal fast-path divergence on the typed `qr_compact` row |
@@ -178,7 +178,7 @@ upstream location (the note says why).
 | `typed::TensorMap::materialize` | TensorKit | 0.17.1 | `tensors/linalg.jl:3,196-201`, `tensors/adjoint.jl:28` | `copy(adjoint(t)) = copy!(similar(t), t)`: one allocation, one conjugate transpose per coupled block |
 | `typed::TensorMap::materialize` | TensorKit | 0.17.1 | `tensors/tensor.jl:431` | `copy(::TensorMap)`: fresh storage for an owned dense input |
 | `typed::TensorMap::materialize` | TensorKit | 0.17.1 | `tensors/diagonal.jl:111-121` | divergence: `copy(::DiagonalTensorMap)` stays diagonal; `materialize` densifies, as `TensorMap(d)` does |
-| `typed::TensorMap::norm` | TensorKit | 0.17.0 | `tensors/linalg.jl:257-275` | `norm(t, p)` and the `_norm` block reduction |
+| `typed::TensorMap::norm`, `typed::TensorMap::norm_with` | TensorKit | 0.17.0 | `tensors/linalg.jl:257-275` | `norm(t)` and `norm(t, p)` and the `_norm` block reduction |
 | `typed::TensorMap::qr_compact` | TensorKit | 0.17.0 | `factorizations/diagonal.jl:16-28,61-66` | divergence: TK's `DiagonalAlgorithm` QR fast path not adopted |
 | `typed::TensorMap::qr_full` | TensorKit | 0.17.0 | `factorizations/diagonal.jl:16-28,61-66` | same non-adoption as `qr_compact` |
 | `typed::TensorMap::rand_with_seed` | TensorKit | 0.17.0 | `tensors/tensor.jl:320-408` | the generated `rand` family; divergence: TK threads a caller-supplied `rng` (overloads at 363-406 inside the generated block), the explicit seed is its counterpart; no seedless form |

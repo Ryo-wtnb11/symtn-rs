@@ -21,8 +21,8 @@ use symtn::typed::{AdvancedLinalgScalar, FactorizationScalar, TensorMap, TensorS
 /// Base family: everything admitted by [`TensorScalar`] alone.
 fn base_family<D: TensorScalar>(tensor: &TensorMap<U1FusionRule, D>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let _ = tensor.norm(engine, 2.0);
-    let _ = tensor.norm(engine, f64::INFINITY);
+    let _ = tensor.norm(engine);
+    let _ = tensor.norm_with(engine, f64::INFINITY);
     let _ = tensor.inner(engine, tensor);
     let _ = tensor.tr(engine);
     let _ = tensor.adjoint(engine);

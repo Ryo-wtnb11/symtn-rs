@@ -49,12 +49,12 @@ in_both_modes! {
             (3.0, (27.0 + 44.0 * d).cbrt()),
             (f64::INFINITY, 3.0),
         ] {
-            numerics::assert_close(&format!("norm({p})"), source.norm(engine, p).unwrap(), want, 4);
-            numerics::assert_close(&format!("c64 norm({p})"), complex.norm(engine, p).unwrap(), want, 4);
+            numerics::assert_close(&format!("norm({p})"), source.norm_with(engine, p).unwrap(), want, 4);
+            numerics::assert_close(&format!("c64 norm({p})"), complex.norm_with(engine, p).unwrap(), want, 4);
         }
         for p in [0.0, f64::NAN] {
             assert!(
-                matches!(facade_err(source.norm(engine, p)), symtn::typed::Error::InvalidArgument(_)),
+                matches!(facade_err(source.norm_with(engine, p)), symtn::typed::Error::InvalidArgument(_)),
                 "norm({p})"
             );
         }
@@ -236,8 +236,8 @@ in_both_modes! {
         assert_eq!(back.dense_data().unwrap(), tall.dense_data().unwrap());
         numerics::assert_close(
             "norm(A†)",
-            adjoint.norm(engine, 2.0).unwrap(),
-            tall.norm(engine, 2.0).unwrap(),
+            adjoint.norm(engine).unwrap(),
+            tall.norm(engine).unwrap(),
             4,
         );
         let sorted = |mut values: Vec<Complex64>| {

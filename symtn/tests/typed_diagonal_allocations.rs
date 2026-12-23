@@ -291,14 +291,17 @@ fn storage_local_compact_operations_never_build_a_dense_payload() {
     // The reductions allocate nothing at all: they read the stored spectrum
     // rather than its materialization, so there is no destination to own.
     for (name, bytes) in [
-        ("norm", warmed_bytes(|| d.norm(engine, 2.0).unwrap())),
+        ("norm", warmed_bytes(|| d.norm(engine).unwrap())),
         (
             "norm(Inf)",
-            warmed_bytes(|| d.norm(engine, f64::INFINITY).unwrap()),
+            warmed_bytes(|| d.norm_with(engine, f64::INFINITY).unwrap()),
         ),
         // p = 3 is the general arm; p = 2 and p = Inf only delegate to the two
         // above, so they would prove nothing here.
-        ("norm(3)", warmed_bytes(|| d.norm(engine, 3.0).unwrap())),
+        (
+            "norm(3)",
+            warmed_bytes(|| d.norm_with(engine, 3.0).unwrap()),
+        ),
         ("tr", warmed_bytes(|| d.tr(engine).unwrap())),
         ("inner", warmed_bytes(|| d.inner(engine, &d).unwrap())),
     ] {

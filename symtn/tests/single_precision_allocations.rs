@@ -124,7 +124,7 @@ macro_rules! measure_pipeline {
         let warm: TensorMap<U1FusionRule, $dtype> =
             TensorMap::rand_with_seed($engine, $runtime, [space, space], [space], 5_501).unwrap();
         black_box(warm.permute($engine, &[1], &[2, 0]).unwrap());
-        black_box(warm.norm($engine, 2.0).unwrap());
+        black_box(warm.norm($engine).unwrap());
 
         measured(|| {
             let tensor: TensorMap<U1FusionRule, $dtype> =
@@ -139,7 +139,7 @@ macro_rules! measure_pipeline {
             black_box((
                 permuted,
                 sum,
-                tensor.norm($engine, 2.0).unwrap(),
+                tensor.norm($engine).unwrap(),
                 tensor.dense_data().unwrap().len(),
             ))
         })

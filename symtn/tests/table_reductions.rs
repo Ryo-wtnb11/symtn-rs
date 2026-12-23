@@ -113,7 +113,7 @@ fn check_closed_forms(
     for (p, want) in [(1.0, norm1), (2.0, norm2.sqrt()), (f64::INFINITY, norminf)] {
         assert_close(
             &format!("{category} norm({p})"),
-            real(t.norm(engine, p).unwrap()),
+            real(t.norm_with(engine, p).unwrap()),
             real(want),
         );
     }
@@ -138,8 +138,8 @@ fn check_closed_forms(
     );
     assert_close(
         &format!("{category} norm adjoint"),
-        real(t_h.norm(engine, 2.0).unwrap()),
-        real(t.norm(engine, 2.0).unwrap()),
+        real(t_h.norm(engine).unwrap()),
+        real(t.norm(engine).unwrap()),
     );
     assert_close(
         &format!("{category} inner adjoint"),
@@ -203,7 +203,7 @@ fn a_non_real_quantum_dimension_is_refused_by_every_weighted_reduction() {
     );
     for (what, error) in [
         ("tr", t.tr(engine).unwrap_err()),
-        ("norm", t.norm(engine, 2.0).unwrap_err()),
+        ("norm", t.norm(engine).unwrap_err()),
         ("inner", t.inner(engine, &t).unwrap_err()),
         ("GradedSpace::dim", v.dim().unwrap_err()),
     ] {
@@ -226,8 +226,8 @@ fn unique_fusion_norm_and_inner_never_read_the_dimension() {
     );
     let (_, real) = operands!(engine, &runtime, U1FusionRule, u1_sectors());
     assert_eq!(
-        t.norm(engine, 2.0).unwrap().to_bits(),
-        real.norm(engine, 2.0).unwrap().to_bits()
+        t.norm(engine).unwrap().to_bits(),
+        real.norm(engine).unwrap().to_bits()
     );
     assert_eq!(
         t.inner(engine, &t).unwrap(),
@@ -245,8 +245,8 @@ macro_rules! assert_same_reductions {
         assert_eq!(complex.dense_data().unwrap(), real.dense_data().unwrap());
         assert_eq!(complex.tr($engine).unwrap(), real.tr($engine).unwrap());
         assert_eq!(
-            complex.norm($engine, 2.0).unwrap().to_bits(),
-            real.norm($engine, 2.0).unwrap().to_bits()
+            complex.norm($engine).unwrap().to_bits(),
+            real.norm($engine).unwrap().to_bits()
         );
         assert_eq!(
             complex.inner($engine, &complex).unwrap(),
@@ -366,8 +366,8 @@ fn ising_compact_diagonal_agrees_with_its_dense_twin() {
     for p in [1.0, 2.0, f64::INFINITY] {
         assert_close(
             &format!("norm({p})"),
-            real(compact.norm(engine, p).unwrap()),
-            real(dense.norm(engine, p).unwrap()),
+            real(compact.norm_with(engine, p).unwrap()),
+            real(dense.norm_with(engine, p).unwrap()),
         );
     }
     assert_close(

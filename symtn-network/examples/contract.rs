@@ -12,7 +12,7 @@ use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWor
 type T = TensorMap<U1FusionRule, f64>;
 
 fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
-    a.axpby(engine, 1.0, b, -1.0)?.norm(engine, 2.0)
+    a.axpby(engine, 1.0, b, -1.0)?.norm(engine)
 }
 
 fn main() -> Result<(), Error> {
@@ -33,7 +33,7 @@ fn main() -> Result<(), Error> {
     // The same contraction from pairwise operations.
     let (ad, eo) = (a.adjoint(engine)?, e.otimes(engine, &o)?);
     let pairwise = ad.compose(engine, &eo)?.compose(engine, &a)?;
-    let scale = pairwise.norm(engine, 2.0)?;
+    let scale = pairwise.norm(engine)?;
     assert!(distance(&next, &pairwise, engine)? < 1e-12 * scale);
 
     // The same notation as a reusable Network and its operands, in written order.

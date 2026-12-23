@@ -50,6 +50,11 @@ this page records intentional differences.
   (`overwrite`, `accumulate`, `scaled(out, α, β)`), tenferro's call grammar,
   in place of TensorKit's trailing `(tdst, …, α, β)`; `scale!` and
   `normalize!` are `scale_in_place` and `normalize_in_place`.
+- **Norm exponent.** TensorKit's optional `p` in `norm(t, p = 2)` is the
+  `op` / `op_with` pair `norm(engine)` / `norm_with(engine, p)`; `normalize`
+  and `normalize_in_place` use the 2-norm only, and a `p`-normalization is
+  `scale` by `1 / norm_with(p)`. Why: Rust has no default arguments, and
+  every caller but the norm tests passes `p = 2`.
 - **Nested products.** Provider order and association remain in the Rust type
   and nested `ProductSector` label. TensorKit flattens product association.
   Why: a product rule is itself a category-backed provider, so it is a valid

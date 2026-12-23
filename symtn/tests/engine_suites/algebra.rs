@@ -47,7 +47,7 @@ on_each_engine! {
             )
             .unwrap();
             let host_inner = a.inner(engine, &b).unwrap();
-            let host_norm = a.norm(engine, 2.0).unwrap();
+            let host_norm = a.norm(engine).unwrap();
             assert!(host_inner.im != 0.0, "the fixture must exercise a complex inner product");
 
             let a_device = B::upload(device, &a);
@@ -67,7 +67,7 @@ on_each_engine! {
             let b_scaled = b_device.scale(device, i).unwrap();
             assert!((a_device.inner(device, &b_scaled).unwrap() - i * inner).norm() <= tolerance);
 
-            let norm = a_device.norm(device, 2.0).unwrap();
+            let norm = a_device.norm(device).unwrap();
             assert!((norm - host_norm).abs() <= 1e-12 * (1.0 + host_norm));
             let self_inner = a_device.inner(device, &a_device).unwrap();
             assert!(self_inner.im.abs() <= 1e-12 * (1.0 + self_inner.norm()));

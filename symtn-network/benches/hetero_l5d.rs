@@ -162,7 +162,7 @@ impl Ctx {
     fn barrier(&mut self, gpus: usize) {
         for ordinal in 0..gpus {
             let cuda = self.hx.cuda_mut(ordinal).unwrap();
-            black_box(self.tiny[ordinal].norm(cuda, 2.0).unwrap());
+            black_box(self.tiny[ordinal].norm(cuda).unwrap());
         }
     }
 }

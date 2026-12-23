@@ -233,7 +233,7 @@ in_both_modes! {
         let residual = source
             .axpby(engine, 1.0, &rebuilt, -1.0)
             .unwrap()
-            .norm(engine, 2.0)
+            .norm(engine)
             .unwrap();
         numerics::assert_close("residual", residual, expected, 16);
 

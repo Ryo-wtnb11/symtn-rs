@@ -356,9 +356,7 @@ where
             let actual_adjoint = &actual.adjoint(engine).unwrap();
             target.compose(engine, actual_adjoint).unwrap()
         };
-        assert!(
-            residual.norm(engine, 2.0).unwrap() < 1e-10 * (1.0 + target.norm(engine, 2.0).unwrap())
-        );
+        assert!(residual.norm(engine).unwrap() < 1e-10 * (1.0 + target.norm(engine).unwrap()));
         assert!(if left {
             is_isometric!(engine, actual, 1e-11)
         } else {

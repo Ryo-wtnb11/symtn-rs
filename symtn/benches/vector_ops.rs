@@ -113,7 +113,7 @@ macro_rules! bench {
                 "inner {prefix}"
             );
             let norm = ($abs)(weighted(x, x)).sqrt();
-            assert!((a.norm(engine, 2.0)? - norm).abs() <= 2e-5 * (1.0 + norm));
+            assert!((a.norm(engine)? - norm).abs() <= 2e-5 * (1.0 + norm));
             macro_rules! lanes {
                 ($n:literal) => {{
                     let v = dot::<_, _, $n>(x, y, $widen, $conj);
@@ -145,7 +145,7 @@ macro_rules! bench {
                 black_box(&a).inner(engine, black_box(&b)).unwrap()
             });
             run($filter, &prefix, "norm", x.len(), || {
-                black_box(&a).norm(engine, black_box(2.0)).unwrap()
+                black_box(&a).norm(engine).unwrap()
             });
             let one: $dtype = $one;
             let alpha = one * 0.75;

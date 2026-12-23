@@ -784,7 +784,7 @@ fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
                 |$engine: &mut dyn Engine, a: &TensorMap<_, $dtype>, b: &TensorMap<_, $dtype>| {
                     a.axpby($engine, from(1.0), b, from(-1.0))
                         .unwrap()
-                        .norm($engine, 2.0)
+                        .norm($engine)
                         .unwrap()
                 };
             let build = |$engine: &mut dyn Engine,
@@ -1100,7 +1100,7 @@ fn checked_compact_diagonal_eig_full_matches_independent_dense_oracle() {
                 |$engine: &mut dyn Engine, a: &TensorMap<_, $eig>, b: &TensorMap<_, $eig>| {
                     a.axpby($engine, <$eig>::new(1.0, 0.0), b, <$eig>::new(-1.0, 0.0))
                         .unwrap()
-                        .norm($engine, 2.0)
+                        .norm($engine)
                         .unwrap()
                 };
             let build = |$engine: &mut dyn Engine,

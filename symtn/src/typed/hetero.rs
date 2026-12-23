@@ -339,7 +339,7 @@ impl Eq for Residency {}
 ///     let _ = t.axpby(hx, 2.0, t, -1.0);
 ///     let _ = t.zeros_like(hx);
 ///     let _ = t.inner(hx, t);
-///     let _ = t.norm(hx, 2.0);
+///     let _ = t.norm(hx);
 ///     let _ = t.materialize(hx);
 ///     let _ = t.qr_compact(hx, &[0], &[1]);
 ///     let _ = t.svd_compact(hx, &[0], &[1]);

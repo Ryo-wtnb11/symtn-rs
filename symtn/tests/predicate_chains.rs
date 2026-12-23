@@ -247,9 +247,9 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
         let identity = identity_like(engine, &gram);
         gram.axpby(engine, 1.0, &identity, -1.0)
             .unwrap()
-            .norm(engine, 2.0)
+            .norm(engine)
             .unwrap()
-            <= tol * gram.norm(engine, 2.0).unwrap().max(1.0)
+            <= tol * gram.norm(engine).unwrap().max(1.0)
     };
     // `t† ∘ t == id`, and for unitarity also `t ∘ t† == id`.
     let is_isometric = |engine: &mut dyn symtn::typed::Engine,

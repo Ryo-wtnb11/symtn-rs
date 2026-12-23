@@ -25,7 +25,7 @@ fn spin_half_vector_operator_norm_matches_qspace() {
         })
         .unwrap();
 
-    let norm = spin.norm(engine, 2.0).unwrap();
+    let norm = spin.norm(engine).unwrap();
     assert!(
         (norm * norm - 1.5).abs() <= 1e-12,
         "norm squared = {}",

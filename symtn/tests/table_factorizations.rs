@@ -49,13 +49,13 @@ fn distance(x: &Table, y: &Table) -> f64 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     x.axpby(engine, Complex64::ONE, y, -Complex64::ONE)
         .unwrap()
-        .norm(engine, 2.0)
+        .norm(engine)
         .unwrap()
 }
 
 fn assert_near(what: &str, x: &Table, y: &Table) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let scale = y.norm(engine, 2.0).unwrap().max(1.0);
+    let scale = y.norm(engine).unwrap().max(1.0);
     let residual = distance(x, y);
     assert!(
         residual <= 1.0e-12 * scale,
@@ -205,7 +205,7 @@ impl Case {
 fn spectra_satisfy_weighted_trace_identities(case: &Case) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let t = case.filled("t", 2, 2);
-    let norm2 = t.norm(engine, 2.0).unwrap().powi(2);
+    let norm2 = t.norm(engine).unwrap().powi(2);
     for (what, svd) in [
         ("svd_vals", t.svd_vals(engine, &[0, 1], &[2, 3]).unwrap()),
         (
@@ -237,7 +237,7 @@ fn spectra_satisfy_weighted_trace_identities(case: &Case) {
     case.assert_pair_blocks("eigh_vals", &eigh);
     let (trace, h2) = (
         hermitian.tr(engine).unwrap(),
-        hermitian.norm(engine, 2.0).unwrap().powi(2),
+        hermitian.norm(engine).unwrap().powi(2),
     );
     let got = case.weighted_sum(&eigh, |x| x);
     assert!(
@@ -475,7 +475,7 @@ fn decompositions_reconstruct(case: &Case) {
             .unwrap()
             .compose(engine, &tall)
             .unwrap()
-            .norm(engine, 2.0)
+            .norm(engine)
             .unwrap()
             < 1.0e-12
     );
@@ -495,7 +495,7 @@ fn decompositions_reconstruct(case: &Case) {
     assert!(
         wide.compose(engine, &n_adjoint)
             .unwrap()
-            .norm(engine, 2.0)
+            .norm(engine)
             .unwrap()
             < 1.0e-12
     );
@@ -616,7 +616,7 @@ fn truncate_by_hand(
 fn truncation_follows_the_weighted_rule(case: &Case, kept: [&[(u16, usize)]; 3]) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let t = case.filled("t", 2, 2);
-    let norm = t.norm(engine, 2.0).unwrap();
+    let norm = t.norm(engine).unwrap();
     let Svd { u, s, vh } = t.svd_compact(engine, &[0, 1], &[2, 3]).unwrap();
     // Why the rule by hand reads `s` and not `svd_vals`: the two are separate
     // SVD runs that agree only to rounding, so a threshold placed at one of
@@ -685,7 +685,7 @@ fn truncation_follows_the_weighted_rule(case: &Case, kept: [&[(u16, usize)]; 3])
         let truncated = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
         let want_norm = (norm * norm - want_error * want_error).sqrt();
         assert!(
-            close(truncated.norm(engine, 2.0).unwrap(), want_norm, norm),
+            close(truncated.norm(engine).unwrap(), want_norm, norm),
             "{what}: norm"
         );
         assert!(
@@ -739,7 +739,7 @@ fn exact_cutoff_is_inclusive(
             .map(|&(label, values)| (table_object(&rule, label), values.to_vec())),
     )
     .unwrap();
-    let norm = t.norm(engine, 2.0).unwrap();
+    let norm = t.norm(engine).unwrap();
     let Svd { u, s, vh } = t.svd_compact(engine, &[0], &[1]).unwrap();
     for (cutoff, (want_dims, discarded)) in [(1.0, at), (1.0_f64.next_up(), above)] {
         let found = s.domain()[0]
@@ -765,7 +765,7 @@ fn exact_cutoff_is_inclusive(
         let truncated = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
         assert!(
             close(
-                truncated.norm(engine, 2.0).unwrap(),
+                truncated.norm(engine).unwrap(),
                 (norm * norm - discarded).sqrt(),
                 norm
             ),
@@ -860,10 +860,7 @@ fn planar_contraction(case: &Case) -> Table {
 fn planar_contraction_then_factorization(case: &Case, norm: f64, trace: Complex64) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let c = planar_contraction(case);
-    assert!(
-        close(c.norm(engine, 2.0).unwrap(), norm, norm),
-        "planar norm"
-    );
+    assert!(close(c.norm(engine).unwrap(), norm, norm), "planar norm");
     let got = c.tr(engine).unwrap();
     assert!(
         close(got.re, trace.re, 1.0) && close(got.im, trace.im, 1.0),

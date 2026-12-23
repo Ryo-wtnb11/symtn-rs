@@ -169,7 +169,7 @@ impl Ctx {
     #[cfg(feature = "cuda")]
     fn barrier(&mut self) {
         let cuda = self.hx.cuda_mut(0).unwrap();
-        black_box(self.tiny.norm(cuda, 2.0).unwrap());
+        black_box(self.tiny.norm(cuda).unwrap());
     }
 }
 

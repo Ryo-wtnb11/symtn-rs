@@ -91,9 +91,9 @@ macro_rules! pin {
                 let gap = got
                     .axpby(engine, scalar(1.0, 0.0), &want, scalar(-1.0, 0.0))
                     .unwrap();
-                let scale = f64::from(want.norm(engine, 2.0).unwrap()).max(1.0);
+                let scale = f64::from(want.norm(engine).unwrap()).max(1.0);
                 assert!(
-                    f64::from(gap.norm(engine, 2.0).unwrap()) <= 1e-12 * scale,
+                    f64::from(gap.norm(engine).unwrap()) <= 1e-12 * scale,
                     "{what}"
                 );
             }

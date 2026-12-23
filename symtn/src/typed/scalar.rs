@@ -141,7 +141,7 @@ impl TensorScalar for num_complex::Complex32 {}
 /// `f32::EPSILON` is `1.19e-7`, about `9e8` times coarser. Concretely,
 ///
 /// * every `tol` is the caller's and has no default. A residual test such as
-///   `t.axpby(1, &t.adjoint()?, -1)?.norm(2.0)? <= tol * t.norm(2.0)?.max(1.0)`
+///   `t.axpby(1, &t.adjoint()?, -1)?.norm()? <= tol * t.norm()?.max(1.0)`
 ///   (TensorKit `ishermitian`) sees a residual that an `f64` payload keeps
 ///   near `1e-16` sit near `1e-7` in `f32`, so a `tol` chosen for `f64` —
 ///   `1e-12` in most of the doctests here — rejects a perfectly good

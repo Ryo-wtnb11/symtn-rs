@@ -17,8 +17,8 @@ fn compact_reductions_carry_the_su2_dimension_weight() {
     let terms = dense.dense_data().unwrap().len();
     numerics::assert_close(
         "norm",
-        typed.norm(engine, 2.0).unwrap(),
-        dense.norm(engine, 2.0).unwrap(),
+        typed.norm(engine).unwrap(),
+        dense.norm(engine).unwrap(),
         terms,
     );
     numerics::assert_close(
@@ -34,7 +34,7 @@ fn compact_reductions_carry_the_su2_dimension_weight() {
         terms,
     );
     // `<s, s>` is the squared norm: the identity that pins the weighting.
-    let norm = typed.norm(engine, 2.0).unwrap();
+    let norm = typed.norm(engine).unwrap();
     assert!((typed.inner(engine, &typed).unwrap() - norm * norm).abs() < 1e-9 * norm * norm);
     // The unweighted sum, for contrast: a dropped `dim(c)` would make `tr` this.
     let unweighted: f64 = typed
@@ -50,8 +50,8 @@ fn compact_reductions_carry_the_su2_dimension_weight() {
     );
     // `norm(Inf)` is deliberately *not* weighted.
     assert_eq!(
-        typed.norm(engine, f64::INFINITY).unwrap(),
-        dense.norm(engine, f64::INFINITY).unwrap()
+        typed.norm_with(engine, f64::INFINITY).unwrap(),
+        dense.norm_with(engine, f64::INFINITY).unwrap()
     );
 }
 

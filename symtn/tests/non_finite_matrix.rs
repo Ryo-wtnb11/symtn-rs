@@ -162,7 +162,7 @@ macro_rules! norm_cells {
             }
             for (storage, t) in storages!($engine, $leg, $D, $conv, case.first, case.second) {
                 for p in [1.0, 2.0, 3.0, f64::INFINITY] {
-                    let got = t.norm($engine, p).unwrap();
+                    let got = t.norm_with($engine, p).unwrap();
                     let agrees = if case.norm.is_nan() {
                         got.is_nan()
                     } else {

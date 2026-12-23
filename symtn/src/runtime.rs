@@ -110,7 +110,7 @@ struct RuntimeInner {
 /// let rt = Runtime::new();
 /// let v = GradedSpace::new(ZNFusionRule::new(2)?, [(charge(0), 1), (charge(1), 1)])?;
 /// let a: TensorMap<_, f64> = TensorMap::zeros(engine, &rt, [&v], [&v])?;
-/// assert_eq!(a.norm(engine, 2.0)?, 0.0);
+/// assert_eq!(a.norm(engine)?, 0.0);
 /// # Ok::<(), symtn::typed::Error>(())
 /// ```
 #[derive(Clone)]

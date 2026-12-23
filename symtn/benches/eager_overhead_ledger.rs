@@ -326,7 +326,7 @@ macro_rules! ledger {
                 black_box(&a).axpby($engine, one, &a2, one).unwrap()
             });
             run_op(config, &prefix, "norm", || {
-                black_box(&a).norm($engine, 2.0).unwrap()
+                black_box(&a).norm($engine).unwrap()
             });
             run_op(config, &prefix, "add_adjoint", || {
                 black_box(&lazy)

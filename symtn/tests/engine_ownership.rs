@@ -258,7 +258,7 @@ fn erased_engines_with_auto_trait_bounds_are_contexts() {
     let t = fixture(&runtime);
     let reference = &mut CpuEngine::serial();
     let want = (
-        t.norm(reference, 2.0).unwrap().to_bits(),
+        t.norm(reference).unwrap().to_bits(),
         bits(
             t.permute(reference, &[2, 0], &[1])
                 .unwrap()
@@ -271,7 +271,7 @@ fn erased_engines_with_auto_trait_bounds_are_contexts() {
             let mut engine = CpuEngine::serial();
             let engine: &mut $object = &mut engine;
             let got = (
-                t.norm(engine, 2.0).unwrap().to_bits(),
+                t.norm(engine).unwrap().to_bits(),
                 bits(
                     t.permute(engine, &[2, 0], &[1])
                         .unwrap()
@@ -378,10 +378,7 @@ fn a_broken_engine_is_refused_with_a_typed_error() {
             t.scale(&mut engine, 2.0).map(drop).map_err(|e| err(&e)),
             "scale",
         );
-        refused(
-            t.norm(&mut engine, 2.0).map(drop).map_err(|e| err(&e)),
-            "norm",
-        );
+        refused(t.norm(&mut engine).map(drop).map_err(|e| err(&e)), "norm");
         refused(
             t.inner(&mut engine, &t).map(drop).map_err(|e| err(&e)),
             "inner",
@@ -440,7 +437,7 @@ fn a_broken_engine_is_refused_with_a_typed_error() {
             .unwrap()
             .s;
         refused(
-            s.norm(&mut engine, 2.0).map(drop).map_err(|e| err(&e)),
+            s.norm(&mut engine).map(drop).map_err(|e| err(&e)),
             "compact norm",
         );
         refused(

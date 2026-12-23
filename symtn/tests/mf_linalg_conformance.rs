@@ -34,10 +34,10 @@ macro_rules! assert_close {
         let error = actual
             .axpby($engine, 1.0, expected, -1.0)
             .unwrap()
-            .norm($engine, 2.0)
+            .norm($engine)
             .unwrap();
         assert!(
-            error <= 1e-9 * (1.0 + expected.norm($engine, 2.0).unwrap()),
+            error <= 1e-9 * (1.0 + expected.norm($engine).unwrap()),
             "residual {error}"
         );
     }};
@@ -125,7 +125,7 @@ macro_rules! factor_conformance {
         let vh = vh.restrict_leg($engine, &[(0, &found.selection)]).unwrap();
         assert_provider!(provider; u, s, vh);
         let reconstructed = u.compose($engine, &s).unwrap().compose($engine, &vh).unwrap();
-        let error = reconstructed.axpby($engine, 1.0, &tall, -1.0).unwrap().norm($engine, 2.0).unwrap();
+        let error = reconstructed.axpby($engine, 1.0, &tall, -1.0).unwrap().norm($engine).unwrap();
         assert!((error - found.error).abs() <= 1e-9 * (1.0 + found.error));
         assert!(found.error > 0.0, $name);
         let singular_values = tall.svd_vals($engine, &[0], &[1]).unwrap();
@@ -141,7 +141,7 @@ macro_rules! factor_conformance {
                     * entry.values.iter().map(|value| value * value).sum::<f64>()
             })
             .sum();
-        assert!((tall.norm($engine, 2.0).unwrap().powi(2) - weighted_norm_squared).abs() <= 1e-9);
+        assert!((tall.norm($engine).unwrap().powi(2) - weighted_norm_squared).abs() <= 1e-9);
 
         let Qr { q, r } = tall.qr_compact($engine, &[0], &[1]).unwrap();
         assert_provider!(provider; q, r);
@@ -174,7 +174,7 @@ macro_rules! factor_conformance {
                 .unwrap()
                 .compose($engine, &tall)
                 .unwrap()
-                .norm($engine, 2.0)
+                .norm($engine)
                 .unwrap()
                 <= 1e-9,
             $name
@@ -187,7 +187,7 @@ macro_rules! factor_conformance {
         assert!(
             wide.compose($engine, right_adjoint)
                 .unwrap()
-                .norm($engine, 2.0)
+                .norm($engine)
                 .unwrap()
                 <= 1e-9,
             $name
@@ -257,7 +257,7 @@ macro_rules! factor_conformance {
             .unwrap()
             .compose($engine, trunc_v_adjoint)
             .unwrap();
-        let error = reconstructed.axpby($engine, 1.0, &h, -1.0).unwrap().norm($engine, 2.0).unwrap();
+        let error = reconstructed.axpby($engine, 1.0, &h, -1.0).unwrap().norm($engine).unwrap();
         assert!((error - found.error).abs() <= 1e-9 * (1.0 + found.error));
         assert!(found.error > 0.0, $name);
 

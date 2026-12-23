@@ -38,10 +38,10 @@ macro_rules! close {
         let residual = got
             .axpby($engine, 1.0.into(), want, (-1.0).into())
             .unwrap()
-            .norm($engine, 2.0)
+            .norm($engine)
             .unwrap();
         assert!(
-            residual <= 1e-10 * want.norm($engine, 2.0).unwrap().max(1.0),
+            residual <= 1e-10 * want.norm($engine).unwrap().max(1.0),
             "{}: {residual}",
             $what
         );

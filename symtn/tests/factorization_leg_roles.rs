@@ -149,9 +149,9 @@ macro_rules! assert_close {
         let diff = a
             .axpby($engine, 1.0.into(), b, (-1.0).into())
             .unwrap()
-            .norm($engine, 2.0)
+            .norm($engine)
             .unwrap();
-        let scale = b.norm($engine, 2.0).unwrap().max(1.0);
+        let scale = b.norm($engine).unwrap().max(1.0);
         assert!(diff <= $tol * scale, "{}: residual {diff}", $what);
     }};
 }

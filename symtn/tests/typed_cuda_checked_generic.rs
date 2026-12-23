@@ -129,7 +129,7 @@ fn transforms<D: Payload>(
     // Inverse round trip and norm preservation, independent of the staging.
     let back = got.permute(cuda, &[1, 3, 2], &[0]).unwrap();
     assert_same(&format!("{what}: round trip"), &download(&back), &t, terms);
-    let (moved, kept) = (got.norm(cuda, 2.0).unwrap(), t.norm(cpu, 2.0).unwrap());
+    let (moved, kept) = (got.norm(cuda).unwrap(), t.norm(cpu).unwrap());
     assert!(
         (moved - kept).abs() <= numerics::tolerance::<D>(terms, kept),
         "{what}: permute keeps the norm, {moved} vs {kept}"
@@ -820,7 +820,7 @@ fn elementwise_and_reductions<D: Payload>(
         x.inner(cpu, &y).unwrap(),
         terms,
     );
-    let norm = dx.norm(cuda, 2.0).unwrap();
+    let norm = dx.norm(cuda).unwrap();
     let want = coupled_blocks(&x)
         .iter()
         .fold(0.0, |total, (sector, .., l)| {

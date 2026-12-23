@@ -26,15 +26,15 @@ fn main() -> Result<(), Error> {
     let device_ab = device_a.compose(cuda, &device_b)?;
     let host_ab = a.compose(cpu, &b)?;
     let ab = device_ab.place(cpu)?;
-    let scale = host_ab.norm(cpu, 2.0)?;
-    assert!(ab.axpby(cpu, 1.0, &host_ab, -1.0)?.norm(cpu, 2.0)? < 1e-12 * scale);
+    let scale = host_ab.norm(cpu)?;
+    assert!(ab.axpby(cpu, 1.0, &host_ab, -1.0)?.norm(cpu)? < 1e-12 * scale);
 
     let rank = Truncation::rank(6);
     let (Svd { u, s, vh }, device_cut) = device_ab.svd_trunc(cuda, &[0, 1], &[2], &rank)?;
     let (_, host_cut) = host_ab.svd_trunc(cpu, &[0, 1], &[2], &rank)?;
     assert!((device_cut.error - host_cut.error).abs() < 1e-10 * scale);
     let approx = u.compose(cuda, &s)?.compose(cuda, &vh)?.place(cpu)?;
-    let residual = approx.axpby(cpu, 1.0, &host_ab, -1.0)?.norm(cpu, 2.0)?;
+    let residual = approx.axpby(cpu, 1.0, &host_ab, -1.0)?.norm(cpu)?;
     assert!((residual - host_cut.error).abs() < 1e-10 * scale);
 
     println!(

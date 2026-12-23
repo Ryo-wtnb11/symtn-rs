@@ -121,7 +121,7 @@ fn general_exp_matches_the_tensorkit_oracle() {
         let typed = typed_real(&runtime, scale);
         numerics::assert_close(
             &format!("f64 scale {scale} typed input fixture"),
-            typed.norm(engine, 2.0).unwrap(),
+            typed.norm(engine).unwrap(),
             input_norm,
             TERMS,
         );
@@ -129,7 +129,7 @@ fn general_exp_matches_the_tensorkit_oracle() {
         let typed_exp = typed.exp(engine, &[0], &[1]).unwrap();
         numerics::assert_close(
             &format!("f64 scale {scale} exp"),
-            typed_exp.norm(engine, 2.0).unwrap(),
+            typed_exp.norm(engine).unwrap(),
             exponential_norm,
             TERMS,
         );
@@ -139,7 +139,7 @@ fn general_exp_matches_the_tensorkit_oracle() {
     let typed = typed_complex(&runtime, 1.0);
     numerics::assert_close(
         "c64 typed input fixture",
-        typed.norm(engine, 2.0).unwrap(),
+        typed.norm(engine).unwrap(),
         2.5678298230217673,
         TERMS,
     );
@@ -147,7 +147,7 @@ fn general_exp_matches_the_tensorkit_oracle() {
     let typed_exp = typed.exp(engine, &[0], &[1]).unwrap();
     numerics::assert_close(
         "c64 exp",
-        typed_exp.norm(engine, 2.0).unwrap(),
+        typed_exp.norm(engine).unwrap(),
         3.1806015158373815,
         TERMS,
     );
