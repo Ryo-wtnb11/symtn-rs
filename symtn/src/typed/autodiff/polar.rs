@@ -24,6 +24,7 @@ use super::factor::{
 };
 use super::spectral::Check;
 use super::*;
+use symtn_matrixalgebra::seam::FactorSource;
 
 mod sylvester;
 use sylvester::eigenbasis_derivative;
@@ -108,7 +109,11 @@ where
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D>,
     ) -> Result<Vec<TensorMap<R, D>>, Error> {
-        Ok(t.polar_eigenbasis(engines, self.right)?.into())
+        let source = FactorSource::Dense(BoundDynamicTensorRef::try_new(
+            t.logical_space(),
+            t.dense_data()?,
+        )?);
+        Ok(TensorMap::polar_eigenbasis_of(engines, source, self.right)?.into())
     }
 
     /// MatrixAlgebraKit's `left_polar_pushforward!`
