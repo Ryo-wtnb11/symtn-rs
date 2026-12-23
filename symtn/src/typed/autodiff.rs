@@ -73,13 +73,12 @@ const SCALE_BLOCKS_FAMILY: &str = "symtn.scale_blocks.v1";
 /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
 /// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
 /// let ad = AdRuntime::new()?;
-/// let grad = ad.session(engine, |s| {
-///     let tracked = s.variable(&x)?;
-///     let y = tracked.scale(s, 3.0)?;
-///     let loss = y.inner(s, &y)?;
-///     let grad = s.grad(&loss, &tracked)?; // tracked: it differentiates again
-///     s.value(&grad)
-/// })?;
+/// let s = &mut ad.session(engine)?;
+/// let tracked = s.variable(&x)?;
+/// let y = tracked.scale(s, 3.0)?;
+/// let loss = y.inner(s, &y)?;
+/// let grad = s.grad(&loss, &tracked)?; // tracked: it differentiates again
+/// let grad = s.value(&grad)?;
 /// // d/dx <3x, 3x> = 18 x
 /// let expected = x.scale(engine, 18.0)?;
 /// for (g, e) in grad.dense_data()?.iter().zip(expected.dense_data()?) {
@@ -117,23 +116,24 @@ impl AdRuntime {
         })
     }
 
-    /// Runs `f` in a session on `engine`: every tracked operation of `f`
-    /// takes the session as its execution context, and untracked operands
-    /// in it run on `engine`.
+    /// A session on `engine`: every tracked operation takes it as its
+    /// execution context, and untracked operands in it run on `engine`. It
+    /// borrows `engine` until its last use, and dropping it drops its
+    /// factorization tolerances and cautions.
+    ///
+    /// Build the runtime once and open a session from it wherever tracked
+    /// work starts: the runtime owns the derivative programs its sessions
+    /// share.
     ///
     /// # Errors
     ///
     /// [`Error::InvalidArgument`] when `engine`'s runtime engine id differs
     /// from the one this runtime first ran on (one engine id per
     /// `AdRuntime`); [`Error::Autodiff`] when the engine cannot run tracked
-    /// operations; and `f`'s own error.
-    pub fn session<T, E: From<Error>>(
-        &self,
-        engine: &mut CpuEngine,
-        f: impl FnOnce(&mut AdSession<'_>) -> Result<T, E>,
-    ) -> Result<T, E> {
+    /// operations.
+    pub fn session<'a>(&'a self, engine: &'a mut CpuEngine) -> Result<AdSession<'a>, Error> {
         self.install(engine)?;
-        f(&mut AdSession {
+        Ok(AdSession {
             runtime: self,
             engine,
             state: SessionState::default(),

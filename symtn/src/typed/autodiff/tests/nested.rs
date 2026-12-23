@@ -37,26 +37,21 @@ where
         oracle: Oracle<'_, R, D>,
     ) {
         let ad = AdRuntime::new().unwrap();
-        let (forward, forward_reverse, reverse_reverse, along_c) = ad
-            .session(engine, |s| {
-                let x = s.variable(&self.x)?;
-                let l = loss(s, &x);
-                let dl = s.jvp(&l, &x, &self.delta)?;
-                let ddl = s.jvp(&dl, &x, &self.delta)?;
-                let g = s.grad(&l, &x)?;
-                let hd = s.jvp(&g, &x, &self.delta)?;
-                let hc = s.jvp(&g, &x, &self.cotangent)?;
-                let delta = s.constant(&self.delta)?;
-                let projected = delta.inner(s, &g).unwrap();
-                let hd_reverse = s.grad(&projected, &x)?;
-                Ok::<_, Error>((
-                    s.value(&ddl)?,
-                    s.value(&hd)?,
-                    s.value(&hd_reverse)?,
-                    s.value(&hc)?,
-                ))
-            })
-            .unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let x = s.variable(&self.x).unwrap();
+        let l = loss(s, &x);
+        let dl = s.jvp(&l, &x, &self.delta).unwrap();
+        let ddl = s.jvp(&dl, &x, &self.delta).unwrap();
+        let g = s.grad(&l, &x).unwrap();
+        let hd = s.jvp(&g, &x, &self.delta).unwrap();
+        let hc = s.jvp(&g, &x, &self.cotangent).unwrap();
+        let delta = s.constant(&self.delta).unwrap();
+        let projected = delta.inner(s, &g).unwrap();
+        let hd_reverse = s.grad(&projected, &x).unwrap();
+        let forward = s.value(&ddl).unwrap();
+        let forward_reverse = s.value(&hd).unwrap();
+        let reverse_reverse = s.value(&hd_reverse).unwrap();
+        let along_c = s.value(&hc).unwrap();
         let want = oracle(engine, self);
         let terms = self.x.dense_data().unwrap().len();
         let scale = self.norm2(&self.delta).max(1.0) * self.norm2(&self.x).max(1.0);
@@ -311,24 +306,21 @@ fn cotangent_only_nests() {
         .axpby(engine, one, &back, one)
         .unwrap();
     let want = x.p.inner(engine, &moved).unwrap().re;
-    let got = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let (a, z) = (s.variable(&x.a)?, s.scalar_variable(1.5)?);
-            let f = SvdOp::tracked(s, &a).unwrap();
-            let u_adjoint = f.u.adjoint(s).unwrap();
-            let y = f.u.compose(s, &f.s).unwrap().compose(s, &f.s).unwrap();
-            let y = y.compose(s, &u_adjoint).unwrap();
-            let p = s.constant(&x.p)?;
-            let loss = p.inner(s, &y).unwrap().mul(s, &z)?;
-            let g = s.grad(&loss, &a)?;
-            let delta = s.constant(&x.delta)?;
-            let projected = delta.inner(s, &g).unwrap();
-            let along = s.jvp(&projected, &z, &1.0)?;
-            Ok::<_, Error>(s.value(&along)?.re)
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let (a, z) = (s.variable(&x.a).unwrap(), s.scalar_variable(1.5).unwrap());
+    let f = SvdOp::tracked(s, &a).unwrap();
+    let u_adjoint = f.u.adjoint(s).unwrap();
+    let y = f.u.compose(s, &f.s).unwrap().compose(s, &f.s).unwrap();
+    let y = y.compose(s, &u_adjoint).unwrap();
+    let p = s.constant(&x.p).unwrap();
+    let loss = p.inner(s, &y).unwrap().mul(s, &z).unwrap();
+    let g = s.grad(&loss, &a).unwrap();
+    let delta = s.constant(&x.delta).unwrap();
+    let projected = delta.inner(s, &g).unwrap();
+    let along = s.jvp(&projected, &z, &1.0).unwrap();
+    let got = s.value(&along).unwrap().re;
     let terms = x.a.dense_data().unwrap().len();
     assert_close_scaled("jvp along z", got, want, terms, 1.0);
 }
@@ -348,21 +340,22 @@ fn inactive_factorization_nests() {
         .d
         .norm(engine)
         .unwrap();
-    let [forward, reverse] = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let (x, y) = (s.variable(&fixture.x)?, s.variable(&square.a)?);
-            let n = EighOp::tracked(s, &y).unwrap().d.norm(s).unwrap();
-            let loss = x.inner(s, &x).unwrap().mul(s, &n)?;
-            let g = s.grad(&loss, &x)?;
-            let forward = s.jvp(&g, &x, &fixture.delta)?;
-            let delta = s.constant(&fixture.delta)?;
-            let projected = delta.inner(s, &g).unwrap();
-            let reverse = s.grad(&projected, &x)?;
-            Ok::<_, Error>([s.value(&forward)?, s.value(&reverse)?])
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let (x, y) = (
+        s.variable(&fixture.x).unwrap(),
+        s.variable(&square.a).unwrap(),
+    );
+    let n = EighOp::tracked(s, &y).unwrap().d.norm(s).unwrap();
+    let loss = x.inner(s, &x).unwrap().mul(s, &n).unwrap();
+    let g = s.grad(&loss, &x).unwrap();
+    let forward = s.jvp(&g, &x, &fixture.delta).unwrap();
+    let delta = s.constant(&fixture.delta).unwrap();
+    let projected = delta.inner(s, &g).unwrap();
+    let reverse = s.grad(&projected, &x).unwrap();
+    let forward = s.value(&forward).unwrap();
+    let reverse = s.value(&reverse).unwrap();
     let want = fixture.delta.scale(engine, 2.0 * norm_d).unwrap();
     let want = want.dense_data().unwrap();
     for got in [forward, reverse] {
@@ -401,41 +394,40 @@ fn ising_specific_heat() {
     let (one, parity, boundary) = (diagonal(1.0, 1.0), diagonal(1.0, -1.0), diagonal(2.0, 0.0));
     let (bj, jj) = (beta_value * j, 2.0 * j);
     let tangent_t = diagonal(jj * bj.sinh(), jj * bj.cosh());
-    let (first, seconds, dt) = AdRuntime::new()
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let beta = s.scalar_variable(beta_value).unwrap();
+    let up = beta.mul(s, j).unwrap().exp(s).unwrap();
+    let down = beta.mul(s, -j).unwrap().exp(s).unwrap();
+    let (one, parity, boundary) = (
+        s.constant(&one).unwrap(),
+        s.constant(&parity).unwrap(),
+        s.constant(&boundary).unwrap(),
+    );
+    let even_part = one.scale(s, &up).unwrap();
+    let odd_part = parity.scale(s, &down).unwrap();
+    let t = even_part.axpby(s, 1.0, &odd_part, 1.0).unwrap();
+    let z = t
+        .compose(s, &t)
         .unwrap()
-        .session(engine, |s| {
-            let beta = s.scalar_variable(beta_value)?;
-            let up = beta.mul(s, j)?.exp(s)?;
-            let down = beta.mul(s, -j)?.exp(s)?;
-            let (one, parity, boundary) = (
-                s.constant(&one)?,
-                s.constant(&parity)?,
-                s.constant(&boundary)?,
-            );
-            let even_part = one.scale(s, &up)?;
-            let odd_part = parity.scale(s, &down)?;
-            let t = even_part.axpby(s, 1.0, &odd_part, 1.0)?;
-            let z = t
-                .compose(s, &t)?
-                .compose(s, &t)?
-                .compose(s, &boundary)?
-                .tr(s)?;
-            let ln_z = z.ln(s)?;
-            let forward = s.jvp(&ln_z, &beta, &1.0)?;
-            let reverse = s.grad(&ln_z, &beta)?;
-            let seconds = [
-                s.jvp(&forward, &beta, &1.0)?,
-                s.jvp(&reverse, &beta, &1.0)?,
-                s.grad(&reverse, &beta)?,
-            ];
-            let dt = s.jvp(&t, &beta, &1.0)?;
-            Ok::<_, Error>((
-                [s.value(&forward)?, s.value(&reverse)?],
-                seconds.map(|second| s.value(&second).unwrap()),
-                s.value(&dt)?,
-            ))
-        })
+        .compose(s, &t)
+        .unwrap()
+        .compose(s, &boundary)
+        .unwrap()
+        .tr(s)
         .unwrap();
+    let ln_z = z.ln(s).unwrap();
+    let forward = s.jvp(&ln_z, &beta, &1.0).unwrap();
+    let reverse = s.grad(&ln_z, &beta).unwrap();
+    let seconds = [
+        s.jvp(&forward, &beta, &1.0).unwrap(),
+        s.jvp(&reverse, &beta, &1.0).unwrap(),
+        s.grad(&reverse, &beta).unwrap(),
+    ];
+    let dt = s.jvp(&t, &beta, &1.0).unwrap();
+    let first = [s.value(&forward).unwrap(), s.value(&reverse).unwrap()];
+    let seconds = seconds.map(|second| s.value(&second).unwrap());
+    let dt = s.value(&dt).unwrap();
     let want = 3.0 * j * bj.tanh();
     for got in first {
         assert_close_scaled("d ln Z / dβ", got.re, want, 8, 1.0);

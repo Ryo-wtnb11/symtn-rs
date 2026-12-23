@@ -520,33 +520,34 @@ fn ising_cylinder<const L: usize>(engine: &mut CpuEngine) {
     let tol = STRICT;
     for k in [0.3_f64, 0.4407, 0.6] {
         let beta_value = k / j;
-        let seconds = AdRuntime::new()
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        s.set_factorization_tol(tol).unwrap();
+        let beta = s.scalar_variable(beta_value).unwrap();
+        let mut t: Option<TensorMap<_, f64, Tracked>> = None;
+        for (&e, m) in energies.iter().zip(&indicators) {
+            let weight = beta.mul(s, j * f64::from(e) / 2.0).unwrap().exp(s).unwrap();
+            let term = s.constant(m).unwrap().scale(s, &weight).unwrap();
+            t = Some(match t {
+                None => term,
+                Some(t) => t.axpby(s, 1.0, &term, 1.0).unwrap(),
+            });
+        }
+        let d = EighOp::tracked(s, &t.unwrap()).unwrap().d;
+        let lambda = d
+            .restrict_leg(s, &[(0, &largest), (1, &largest)])
             .unwrap()
-            .session(engine, |s| {
-                s.set_factorization_tol(tol)?;
-                let beta = s.scalar_variable(beta_value)?;
-                let mut t: Option<TensorMap<_, f64, Tracked>> = None;
-                for (&e, m) in energies.iter().zip(&indicators) {
-                    let weight = beta.mul(s, j * f64::from(e) / 2.0)?.exp(s)?;
-                    let term = s.constant(m)?.scale(s, &weight)?;
-                    t = Some(match t {
-                        None => term,
-                        Some(t) => t.axpby(s, 1.0, &term, 1.0)?,
-                    });
-                }
-                let d = EighOp::tracked(s, &t.unwrap()).unwrap().d;
-                let lambda = d.restrict_leg(s, &[(0, &largest), (1, &largest)])?.tr(s)?;
-                let ln_lambda = lambda.ln(s)?;
-                let forward = s.jvp(&ln_lambda, &beta, &1.0)?;
-                let reverse = s.grad(&ln_lambda, &beta)?;
-                let seconds = [
-                    s.jvp(&forward, &beta, &1.0)?,
-                    s.jvp(&reverse, &beta, &1.0)?,
-                    s.grad(&reverse, &beta)?,
-                ];
-                Ok::<_, Error>(seconds.map(|second| s.value(&second).unwrap().re))
-            })
+            .tr(s)
             .unwrap();
+        let ln_lambda = lambda.ln(s).unwrap();
+        let forward = s.jvp(&ln_lambda, &beta, &1.0).unwrap();
+        let reverse = s.grad(&ln_lambda, &beta).unwrap();
+        let seconds = [
+            s.jvp(&forward, &beta, &1.0).unwrap(),
+            s.jvp(&reverse, &beta, &1.0).unwrap(),
+            s.grad(&reverse, &beta).unwrap(),
+        ];
+        let seconds = seconds.map(|second| s.value(&second).unwrap().re);
         let (u, l) = (2.0 * k, L as f64);
         let mut want = -l / 2.0 * 4.0 / u.sinh().powi(2);
         for q in (0..L).map(|n| std::f64::consts::PI * (2 * n + 1) as f64 / l) {
@@ -609,16 +610,14 @@ fn phase_entry_gathers_and_scatters() {
             scattered[entry] = c_data[diagonal];
         }
     }
-    let (value, toward_x) = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            let (v, xt) = (s.variable(&f.v)?, s.variable(&x)?);
-            let g = super::super::phase::gather(&mut s.engines(), &v, &xt, f.d.logical_space())?;
-            let loss = s.constant(&c)?.inner(s, &g).unwrap();
-            let toward_x = s.grad(&loss, &xt)?;
-            Ok::<_, Error>((s.value(&g)?, s.value(&toward_x)?))
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let (v, xt) = (s.variable(&f.v).unwrap(), s.variable(&x).unwrap());
+    let g = super::super::phase::gather(&mut s.engines(), &v, &xt, f.d.logical_space()).unwrap();
+    let loss = s.constant(&c).unwrap().inner(s, &g).unwrap();
+    let toward_x = s.grad(&loss, &xt).unwrap();
+    let value = s.value(&g).unwrap();
+    let toward_x = s.value(&toward_x).unwrap();
     assert_eq!(value.dense_data().unwrap(), &gathered[..]);
     assert_eq!(toward_x.dense_data().unwrap(), &scattered[..]);
 }
@@ -671,20 +670,16 @@ fn pullback_three_contractions() {
     );
     let f = EighOp::untracked(engine, &fixture.a).unwrap();
     let (cv, cd) = (c_on(&f.v), c_on(&f.d));
-    AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let a = s.variable(&fixture.a)?;
-            let f = EighOp::tracked(s, &a).unwrap();
-            let (cv, cd) = (s.constant(&cv)?, s.constant(&cd)?);
-            let on_v = cv.inner(s, &f.v).unwrap();
-            let on_d = cd.inner(s, &f.d).unwrap();
-            let loss = on_v.add(s, &on_d)?;
-            let calls = crate::typed::probe::record();
-            s.grad(&loss, &a)?;
-            assert_eq!(calls.get(crate::typed::probe::Event::ContractSeamCall), 3);
-            Ok::<_, Error>(())
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let a = s.variable(&fixture.a).unwrap();
+    let f = EighOp::tracked(s, &a).unwrap();
+    let (cv, cd) = (s.constant(&cv).unwrap(), s.constant(&cd).unwrap());
+    let on_v = cv.inner(s, &f.v).unwrap();
+    let on_d = cd.inner(s, &f.d).unwrap();
+    let loss = on_v.add(s, &on_d).unwrap();
+    let calls = crate::typed::probe::record();
+    s.grad(&loss, &a).unwrap();
+    assert_eq!(calls.get(crate::typed::probe::Event::ContractSeamCall), 3);
 }

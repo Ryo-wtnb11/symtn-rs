@@ -215,26 +215,26 @@ where
             .collect();
         let net = four();
         let ad = AdRuntime::new().unwrap();
-        let (values, vjps, jvps) = ad
-            .session(engine, |s| {
-                let x = s.variable(&self.x)?;
-                let [y, z, w] = [&self.y, &self.z, &self.w].map(|t| s.constant(t).unwrap());
-                let out = net.contract(s, &[&x, &y, &z, &w]).unwrap();
-                let again = net.contract(s, &[&x, &y, &z, &w]).unwrap();
-                let written =
-                    contract!(s, [i; j] := x[i; k, l] * y[k; m] * z[l; n] * w[m, n; j]).unwrap();
-                let vjps = [
-                    detached(s.vjp(&out, &x, &self.c), s)?,
-                    detached(s.vjp(&written, &x, &self.c), s)?,
-                ];
-                let jvps = tangents
-                    .iter()
-                    .map(|t| detached(s.jvp(&out, &x, t), s))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let values = [s.value(&out)?, s.value(&again)?, s.value(&written)?];
-                Ok::<_, Error>((values, vjps, jvps))
-            })
+        let s = &mut ad.session(engine).unwrap();
+        let x = s.variable(&self.x).unwrap();
+        let [y, z, w] = [&self.y, &self.z, &self.w].map(|t| s.constant(t).unwrap());
+        let out = net.contract(s, &[&x, &y, &z, &w]).unwrap();
+        let again = net.contract(s, &[&x, &y, &z, &w]).unwrap();
+        let written = contract!(s, [i; j] := x[i; k, l] * y[k; m] * z[l; n] * w[m, n; j]).unwrap();
+        let vjps = [
+            detached(s.vjp(&out, &x, &self.c), s).unwrap(),
+            detached(s.vjp(&written, &x, &self.c), s).unwrap(),
+        ];
+        let jvps = tangents
+            .iter()
+            .map(|t| detached(s.jvp(&out, &x, t), s))
+            .collect::<Result<Vec<_>, _>>()
             .unwrap();
+        let values = [
+            s.value(&out).unwrap(),
+            s.value(&again).unwrap(),
+            s.value(&written).unwrap(),
+        ];
         let untracked = self.four_of(engine, &self.x);
         for value in &values {
             assert_eq!(value.dense_data().unwrap(), untracked.dense_data().unwrap());
@@ -265,14 +265,11 @@ where
     /// expectation value.
     fn check_expectation(&self, engine: &mut CpuEngine) {
         let ad = AdRuntime::new().unwrap();
-        let grad = ad
-            .session(engine, |s| {
-                let x = s.variable(&self.x)?;
-                let h = s.constant(&self.y)?;
-                let loss = contract!(s, conj(x)[p; l, r] * h[p; q] * x[q; l, r]).unwrap();
-                detached(s.grad(&loss, &x), s)
-            })
-            .unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let x = s.variable(&self.x).unwrap();
+        let h = s.constant(&self.y).unwrap();
+        let loss = contract!(s, conj(x)[p; l, r] * h[p; q] * x[q; l, r]).unwrap();
+        let grad = detached(s.grad(&loss, &x), s).unwrap();
         for &phase in &self.phases {
             let plus = self.moved(engine, STEP, phase);
             let minus = self.moved(engine, -STEP, phase);
@@ -294,43 +291,44 @@ where
     /// workspace (which keeps nothing of a tracked call), gives them too.
     fn check_pairwise(&self, engine: &mut CpuEngine) {
         let ad = AdRuntime::new().unwrap();
-        let (network, pairwise, executed) = ad
-            .session(engine, |s| {
-                let x = s.variable(&self.x)?;
-                let [y, z, w] = [&self.y, &self.z, &self.w].map(|t| s.constant(t).unwrap());
-                let mut results = (Vec::new(), Vec::new());
-                let four_operands = [&x, &y, &z, &w];
-                let out = four().contract(s, &four_operands).unwrap();
-                results.0.push(detached(s.vjp(&out, &x, &self.c), s)?);
-                results.0.push(s.value(&out)?);
-                let out = pairwise(s, &four(), &four_operands);
-                results.1.push(detached(s.vjp(&out, &x, &self.c), s)?);
-                results.1.push(s.value(&out)?);
-                let optimizer = plan_cache_config(x.runtime()).optimizer;
-                let cached =
-                    crate::plancache::get_or_plan_network(&four(), &four_operands, &optimizer)
-                        .unwrap();
-                let workspace = &mut NetworkExecutionWorkspace::default();
-                let mut executed = Vec::new();
-                for _ in 0..2 {
-                    let out = cached
-                        .planned()
-                        .execute(s, &four_operands, workspace)
-                        .unwrap();
-                    executed.push(detached(s.vjp(&out, &x, &self.c), s)?);
-                    executed.push(s.value(&out)?);
-                }
+        let s = &mut ad.session(engine).unwrap();
+        let x = s.variable(&self.x).unwrap();
+        let [y, z, w] = [&self.y, &self.z, &self.w].map(|t| s.constant(t).unwrap());
+        let mut results = (Vec::new(), Vec::new());
+        let four_operands = [&x, &y, &z, &w];
+        let out = four().contract(s, &four_operands).unwrap();
+        results
+            .0
+            .push(detached(s.vjp(&out, &x, &self.c), s).unwrap());
+        results.0.push(s.value(&out).unwrap());
+        let out = pairwise(s, &four(), &four_operands);
+        results
+            .1
+            .push(detached(s.vjp(&out, &x, &self.c), s).unwrap());
+        results.1.push(s.value(&out).unwrap());
+        let optimizer = plan_cache_config(x.runtime()).optimizer;
+        let cached =
+            crate::plancache::get_or_plan_network(&four(), &four_operands, &optimizer).unwrap();
+        let workspace = &mut NetworkExecutionWorkspace::default();
+        let mut executed = Vec::new();
+        for _ in 0..2 {
+            let out = cached
+                .planned()
+                .execute(s, &four_operands, workspace)
+                .unwrap();
+            executed.push(detached(s.vjp(&out, &x, &self.c), s).unwrap());
+            executed.push(s.value(&out).unwrap());
+        }
 
-                let expectation_operands = [&x, &y, &x];
-                let loss = expectation().contract(s, &expectation_operands).unwrap();
-                let loss = loss.scalar(s)?;
-                results.0.push(detached(s.grad(&loss, &x), s)?);
-                let loss = pairwise(s, &expectation(), &expectation_operands);
-                let loss = loss.scalar(s)?;
-                results.1.push(detached(s.grad(&loss, &x), s)?);
-                Ok::<_, Error>((results.0, results.1, executed))
-            })
-            .unwrap();
+        let expectation_operands = [&x, &y, &x];
+        let loss = expectation().contract(s, &expectation_operands).unwrap();
+        let loss = loss.scalar(s).unwrap();
+        results.0.push(detached(s.grad(&loss, &x), s).unwrap());
+        let loss = pairwise(s, &expectation(), &expectation_operands);
+        let loss = loss.scalar(s).unwrap();
+        results.1.push(detached(s.grad(&loss, &x), s).unwrap());
+        let network = results.0;
+        let pairwise = results.1;
         for (network, pairwise) in network.iter().zip(&pairwise) {
             assert_eq!(
                 network.dense_data().unwrap(),
@@ -388,17 +386,16 @@ where
                 .map(|&p| self.tangent(engine, p))
                 .collect();
             let ad = AdRuntime::new().unwrap();
-            let (value, vjp, jvps) = ad
-                .session(engine, |s| {
-                    let x = s.variable(&self.x)?;
-                    let out = net.contract(s, &[&x]).unwrap();
-                    let jvps = tangents
-                        .iter()
-                        .map(|t| detached(s.jvp(&out, &x, t), s))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    Ok::<_, Error>((s.value(&out)?, detached(s.vjp(&out, &x, &c), s)?, jvps))
-                })
+            let s = &mut ad.session(engine).unwrap();
+            let x = s.variable(&self.x).unwrap();
+            let out = net.contract(s, &[&x]).unwrap();
+            let jvps = tangents
+                .iter()
+                .map(|t| detached(s.jvp(&out, &x, t), s))
+                .collect::<Result<Vec<_>, _>>()
                 .unwrap();
+            let value = s.value(&out).unwrap();
+            let vjp = detached(s.vjp(&out, &x, &c), s).unwrap();
             // To rounding, not bit for bit: a tracked adjoint is recorded
             // materialized, so `conj` permutes the materialized adjoint where
             // the untracked network permutes a lazy one.
@@ -597,20 +594,16 @@ fn tracked_sliced_execution_refused() {
     let f = fixture::<U1FusionRule, f64>(engine, &u1_leg(), vec![1.0], |_| 1.0);
     let net = four();
     let ad = AdRuntime::new().unwrap();
-    let (operands, error) = ad
-        .session(engine, |s| {
-            let operands = [&f.x, &f.y, &f.z, &f.w].map(|t| s.variable(t).unwrap());
-            let refs: Vec<_> = operands.iter().collect();
-            let sliced = net
-                .plan(&refs, &crate::Sliced::labels(GreedyDenseOptimizer, ["k"]))
-                .unwrap();
-            assert!(sliced.slices().is_some());
-            let error = sliced
-                .execute(s, &refs, &mut NetworkExecutionWorkspace::default())
-                .unwrap_err();
-            Ok::<_, Error>((operands, error))
-        })
+    let s = &mut ad.session(engine).unwrap();
+    let operands = [&f.x, &f.y, &f.z, &f.w].map(|t| s.variable(t).unwrap());
+    let refs: Vec<_> = operands.iter().collect();
+    let sliced = net
+        .plan(&refs, &crate::Sliced::labels(GreedyDenseOptimizer, ["k"]))
         .unwrap();
+    assert!(sliced.slices().is_some());
+    let error = sliced
+        .execute(s, &refs, &mut NetworkExecutionWorkspace::default())
+        .unwrap_err();
     assert_eq!(
         error,
         Error::UnsupportedAutodiff {

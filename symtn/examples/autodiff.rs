@@ -26,30 +26,30 @@ fn main() -> Result<(), Error> {
     };
     let a = diag(engine, vec![3.0, 1.0], vec![0.5])?;
 
+    // Build the runtime once; a session borrows the engine until its last use.
     let ad = AdRuntime::new()?;
-    let ((grad, slope, hessian_delta), svd_grad) = ad.session(engine, |s| {
-        // L(x) = <x, x>: grad L = 2x, dL along delta = 2 <x, delta>, H delta = 2 delta.
-        let xt = s.variable(&x)?;
-        let loss = xt.inner(s, &xt)?;
-        let grad = s.grad(&loss, &xt)?; // tracked, so it differentiates again
-        let slope = s.jvp(&loss, &xt, &delta)?;
-        let hessian_delta = s.jvp(&grad, &xt, &delta)?;
+    let s = &mut ad.session(engine)?;
+    // L(x) = <x, x>: grad L = 2x, dL along delta = 2 <x, delta>, H delta = 2 delta.
+    let xt = s.variable(&x)?;
+    let loss = xt.inner(s, &xt)?;
+    let grad = s.grad(&loss, &xt)?; // tracked, so it differentiates again
+    let slope = s.jvp(&loss, &xt, &delta)?;
+    let hessian_delta = s.jvp(&grad, &xt, &delta)?;
 
-        // tr(S^(1/2)) over the two kept singular values of a: sqrt 3 + 1.
-        s.set_factorization_tol(FactorizationAdTol {
-            degeneracy_atol: 1e-12,
-            rank_atol: 1e-12,
-            gauge_atol: 1e-10,
-            policy: DegeneracyPolicy::Strict,
-        })?;
-        let at = s.variable(&a)?;
-        let (Svd { s: sv, .. }, _) = at.svd_trunc(s, &[0], &[1], &Truncation::rank(2))?;
-        let root_sum = sv.diagonal_pow(s, 0.5)?.tr(s)?;
-        let svd_grad = s.grad(&root_sum, &at)?;
-        assert!(s.cautions().is_empty()); // no near-degenerate pair was met
-        let values = (s.value(&grad)?, s.value(&slope)?, s.value(&hessian_delta)?);
-        Ok::<_, Error>((values, s.value(&svd_grad)?))
+    // tr(S^(1/2)) over the two kept singular values of a: sqrt 3 + 1.
+    s.set_factorization_tol(FactorizationAdTol {
+        degeneracy_atol: 1e-12,
+        rank_atol: 1e-12,
+        gauge_atol: 1e-10,
+        policy: DegeneracyPolicy::Strict,
     })?;
+    let at = s.variable(&a)?;
+    let (Svd { s: sv, .. }, _) = at.svd_trunc(s, &[0], &[1], &Truncation::rank(2))?;
+    let root_sum = sv.diagonal_pow(s, 0.5)?.tr(s)?;
+    let svd_grad = s.grad(&root_sum, &at)?;
+    assert!(s.cautions().is_empty()); // no near-degenerate pair was met
+    let (grad, slope) = (s.value(&grad)?, s.value(&slope)?);
+    let (hessian_delta, svd_grad) = (s.value(&hessian_delta)?, s.value(&svd_grad)?);
 
     assert!(distance(&grad, &x.scale(engine, 2.0)?, engine)? < 1e-12);
     assert!((slope.re - 2.0 * x.inner(engine, &delta)?).abs() < 1e-12);

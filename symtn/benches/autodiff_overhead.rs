@@ -76,24 +76,22 @@ macro_rules! eigh_grad_row {
             gauge_atol: 1e-8,
             policy: DegeneracyPolicy::Strict,
         };
-        $ad.session(engine, |s| {
-            s.set_factorization_tol(tol)?;
-            let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
-            time($label, len, || {
-                let f = variable
-                    .eigh_full(s, &[0], &[1], HermitianTol::DEFAULT)
+        let s = &mut $ad.session(engine)?;
+        s.set_factorization_tol(tol)?;
+        let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
+        time($label, len, || {
+            let f = variable
+                .eigh_full(s, &[0], &[1], HermitianTol::DEFAULT)
+                .unwrap();
+            let v_adjoint = f.v.adjoint(s).unwrap();
+            let y =
+                f.v.compose(s, &f.d)
+                    .unwrap()
+                    .compose(s, &v_adjoint)
                     .unwrap();
-                let v_adjoint = f.v.adjoint(s).unwrap();
-                let y =
-                    f.v.compose(s, &f.d)
-                        .unwrap()
-                        .compose(s, &v_adjoint)
-                        .unwrap();
-                let loss = c.inner(s, &y).unwrap();
-                black_box(s.grad(&loss, &variable).unwrap());
-            });
-            Ok::<_, Error>(())
-        })?;
+            let loss = c.inner(s, &y).unwrap();
+            black_box(s.grad(&loss, &variable).unwrap());
+        });
     }};
 }
 
@@ -132,41 +130,39 @@ macro_rules! svd_rows {
         let rows = (0..$codomain.len()).collect::<Vec<_>>();
         let cols = ($codomain.len()..$codomain.len() + $domain.len()).collect::<Vec<_>>();
         let kind: &SvdLoss = &$loss;
-        $ad.session(engine, |s| {
-            s.set_factorization_tol(tol)?;
-            let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
-            let loss = |s: &mut _| {
-                let f = match kind {
-                    SvdLoss::Truncated(truncation) => {
-                        variable.svd_trunc(s, &rows, &cols, truncation).unwrap().0
-                    }
-                    SvdLoss::Product | SvdLoss::Values => {
-                        variable.svd_compact(s, &rows, &cols).unwrap()
-                    }
-                };
-                if let SvdLoss::Values = kind {
-                    return f.s.tr(s).unwrap();
+        let s = &mut $ad.session(engine)?;
+        s.set_factorization_tol(tol)?;
+        let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
+        let loss = |s: &mut _| {
+            let f = match kind {
+                SvdLoss::Truncated(truncation) => {
+                    variable.svd_trunc(s, &rows, &cols, truncation).unwrap().0
                 }
-                let y = f.u.compose(s, &f.s).unwrap().compose(s, &f.vh).unwrap();
-                c.inner(s, &y).unwrap()
+                SvdLoss::Product | SvdLoss::Values => {
+                    variable.svd_compact(s, &rows, &cols).unwrap()
+                }
             };
-            time(&format!("{},jvp", $label), len, || {
-                let l = loss(s);
-                black_box(s.jvp(&l, &variable, &delta).unwrap());
-            });
-            time(&format!("{},grad", $label), len, || {
-                let l = loss(s);
-                black_box(s.grad(&l, &variable).unwrap());
-            });
-            if let SvdLoss::Product = kind {
-                time(&format!("{},hvp", $label), len, || {
-                    let l = loss(s);
-                    let g = s.grad(&l, &variable).unwrap();
-                    black_box(s.jvp(&g, &variable, &delta).unwrap());
-                });
+            if let SvdLoss::Values = kind {
+                return f.s.tr(s).unwrap();
             }
-            Ok::<_, Error>(())
-        })?;
+            let y = f.u.compose(s, &f.s).unwrap().compose(s, &f.vh).unwrap();
+            c.inner(s, &y).unwrap()
+        };
+        time(&format!("{},jvp", $label), len, || {
+            let l = loss(s);
+            black_box(s.jvp(&l, &variable, &delta).unwrap());
+        });
+        time(&format!("{},grad", $label), len, || {
+            let l = loss(s);
+            black_box(s.grad(&l, &variable).unwrap());
+        });
+        if let SvdLoss::Product = kind {
+            time(&format!("{},hvp", $label), len, || {
+                let l = loss(s);
+                let g = s.grad(&l, &variable).unwrap();
+                black_box(s.jvp(&g, &variable, &delta).unwrap());
+            });
+        }
     }};
 }
 
@@ -195,41 +191,39 @@ macro_rules! qr_rows {
         };
         let rows = (0..$codomain.len()).collect::<Vec<_>>();
         let cols = ($codomain.len()..$codomain.len() + $domain.len()).collect::<Vec<_>>();
-        $ad.session(engine, |s| {
-            s.set_factorization_tol(tol)?;
-            let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
-            let loss = |s: &mut _| {
-                let y = if $lq {
-                    let f = variable.lq_compact(s, &rows, &cols).unwrap();
-                    f.l.compose(s, &f.q).unwrap()
-                } else {
-                    let f = variable.qr_compact(s, &rows, &cols).unwrap();
-                    f.q.compose(s, &f.r).unwrap()
-                };
-                c.inner(s, &y).unwrap()
+        let s = &mut $ad.session(engine)?;
+        s.set_factorization_tol(tol)?;
+        let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
+        let loss = |s: &mut _| {
+            let y = if $lq {
+                let f = variable.lq_compact(s, &rows, &cols).unwrap();
+                f.l.compose(s, &f.q).unwrap()
+            } else {
+                let f = variable.qr_compact(s, &rows, &cols).unwrap();
+                f.q.compose(s, &f.r).unwrap()
             };
-            let l = loss(s);
-            match s.jvp(&l, &variable, &delta) {
-                Err(Error::UnsupportedAutodiff { .. }) => {
-                    let label = format!("{},jvp", $label);
-                    if selected(&label) {
-                        println!("{label},len={len},unsupported");
-                    }
-                }
-                first => {
-                    black_box(first?);
-                    time(&format!("{},jvp", $label), len, || {
-                        let l = loss(s);
-                        black_box(s.jvp(&l, &variable, &delta).unwrap());
-                    });
+            c.inner(s, &y).unwrap()
+        };
+        let l = loss(s);
+        match s.jvp(&l, &variable, &delta) {
+            Err(Error::UnsupportedAutodiff { .. }) => {
+                let label = format!("{},jvp", $label);
+                if selected(&label) {
+                    println!("{label},len={len},unsupported");
                 }
             }
-            time(&format!("{},grad", $label), len, || {
-                let l = loss(s);
-                black_box(s.grad(&l, &variable).unwrap());
-            });
-            Ok::<_, Error>(())
-        })?;
+            first => {
+                black_box(first?);
+                time(&format!("{},jvp", $label), len, || {
+                    let l = loss(s);
+                    black_box(s.jvp(&l, &variable, &delta).unwrap());
+                });
+            }
+        }
+        time(&format!("{},grad", $label), len, || {
+            let l = loss(s);
+            black_box(s.grad(&l, &variable).unwrap());
+        });
     }};
 }
 
@@ -258,33 +252,32 @@ macro_rules! polar_rows {
         };
         let rows = (0..$codomain.len()).collect::<Vec<_>>();
         let cols = ($codomain.len()..$codomain.len() + $domain.len()).collect::<Vec<_>>();
-        $ad.session(engine, |s| {
-            s.set_factorization_tol(tol)?;
-            let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
-            let loss = |s: &mut _| {
-                let (y, p) = if $right {
-                    let f = variable.right_polar(s, &rows, &cols)?;
-                    (f.p.compose(s, &f.wh)?, f.p)
-                } else {
-                    let f = variable.left_polar(s, &rows, &cols)?;
-                    (f.w.compose(s, &f.p)?, f.p)
-                };
-                if $trace {
-                    p.tr(s)
-                } else {
-                    c.inner(s, &y)
-                }
+        let s = &mut $ad.session(engine)?;
+        s.set_factorization_tol(tol)?;
+        let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
+        let loss = |s: &mut _| {
+            let (y, p) = if $right {
+                let f = variable.right_polar(s, &rows, &cols)?;
+                (f.p.compose(s, &f.wh)?, f.p)
+            } else {
+                let f = variable.left_polar(s, &rows, &cols)?;
+                (f.w.compose(s, &f.p)?, f.p)
             };
-            let modes: &[&str] = if $trace { &["grad"] } else { &["jvp", "grad"] };
-            if let Err(Error::UnsupportedAutodiff { .. }) = loss(s) {
-                for mode in modes {
-                    let label = format!("{},{mode}", $label);
-                    if selected(&label) {
-                        println!("{label},len={len},unsupported");
-                    }
-                }
-                return Ok(());
+            if $trace {
+                p.tr(s)
+            } else {
+                c.inner(s, &y)
             }
+        };
+        let modes: &[&str] = if $trace { &["grad"] } else { &["jvp", "grad"] };
+        if let Err(Error::UnsupportedAutodiff { .. }) = loss(s) {
+            for mode in modes {
+                let label = format!("{},{mode}", $label);
+                if selected(&label) {
+                    println!("{label},len={len},unsupported");
+                }
+            }
+        } else {
             if !$trace {
                 time(&format!("{},jvp", $label), len, || {
                     let l = loss(s).unwrap();
@@ -302,8 +295,7 @@ macro_rules! polar_rows {
                     black_box(s.jvp(&g, &variable, &delta).unwrap());
                 });
             }
-            Ok::<_, Error>(())
-        })?;
+        }
     }};
 }
 
@@ -349,41 +341,39 @@ fn main() -> Result<(), Error> {
         time(&format!("{name},untracked"), len, || {
             black_box(x.scale(engine, 1.5).unwrap());
         });
-        ad.session(engine, |s| {
-            let constant = s.constant(&x)?;
-            let variable = s.variable(&x)?;
-            time(&format!("{name},constant"), len, || {
-                black_box(constant.scale(s, 1.5).unwrap());
-            });
-            time(&format!("{name},variable"), len, || {
-                black_box(variable.scale(s, 1.5).unwrap());
-            });
-            time(&format!("{name},grad"), len, || {
-                let y = variable.scale(s, 1.5).unwrap();
-                let loss = y.inner(s, &y).unwrap();
-                black_box(s.grad(&loss, &variable).unwrap());
-            });
-            time(&format!("{name},jvp(grad)"), len, || {
-                let y = variable.scale(s, 1.5).unwrap();
-                let loss = y.inner(s, &y).unwrap();
-                let g = s.grad(&loss, &variable).unwrap();
-                black_box(s.jvp(&g, &variable, &x).unwrap());
-            });
-            time(&format!("{name},grad(grad)"), len, || {
-                let y = variable.scale(s, 1.5).unwrap();
-                let loss = y.inner(s, &y).unwrap();
-                let g = s.grad(&loss, &variable).unwrap();
-                let projected = constant.inner(s, &g).unwrap();
-                black_box(s.grad(&projected, &variable).unwrap());
-            });
-            time(&format!("{name},jvp(jvp)"), len, || {
-                let y = variable.scale(s, 1.5).unwrap();
-                let loss = y.inner(s, &y).unwrap();
-                let first = s.jvp(&loss, &variable, &x).unwrap();
-                black_box(s.jvp(&first, &variable, &x).unwrap());
-            });
-            Ok::<_, Error>(())
-        })?;
+        let s = &mut ad.session(engine)?;
+        let constant = s.constant(&x)?;
+        let variable = s.variable(&x)?;
+        time(&format!("{name},constant"), len, || {
+            black_box(constant.scale(s, 1.5).unwrap());
+        });
+        time(&format!("{name},variable"), len, || {
+            black_box(variable.scale(s, 1.5).unwrap());
+        });
+        time(&format!("{name},grad"), len, || {
+            let y = variable.scale(s, 1.5).unwrap();
+            let loss = y.inner(s, &y).unwrap();
+            black_box(s.grad(&loss, &variable).unwrap());
+        });
+        time(&format!("{name},jvp(grad)"), len, || {
+            let y = variable.scale(s, 1.5).unwrap();
+            let loss = y.inner(s, &y).unwrap();
+            let g = s.grad(&loss, &variable).unwrap();
+            black_box(s.jvp(&g, &variable, &x).unwrap());
+        });
+        time(&format!("{name},grad(grad)"), len, || {
+            let y = variable.scale(s, 1.5).unwrap();
+            let loss = y.inner(s, &y).unwrap();
+            let g = s.grad(&loss, &variable).unwrap();
+            let projected = constant.inner(s, &g).unwrap();
+            black_box(s.grad(&projected, &variable).unwrap());
+        });
+        time(&format!("{name},jvp(jvp)"), len, || {
+            let y = variable.scale(s, 1.5).unwrap();
+            let loss = y.inner(s, &y).unwrap();
+            let first = s.jvp(&loss, &variable, &x).unwrap();
+            black_box(s.jvp(&first, &variable, &x).unwrap());
+        });
     }
     for n in [2, 8, 32] {
         let u1 = GradedSpace::new(

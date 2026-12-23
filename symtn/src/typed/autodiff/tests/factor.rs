@@ -747,14 +747,13 @@ where
         tol: FactorizationAdTol,
         tracked: TrackedLoss<'_, R, D, F>,
     ) -> Result<(TensorMap<R, D>, Vec<Caution>), Error> {
-        ad.session(engine, |s| {
-            s.set_factorization_tol(tol)?;
-            let a = s.variable(&self.a)?;
-            let f = F::tracked(s, &a).unwrap();
-            let loss = tracked(s, &f);
-            let grad = s.grad(&loss, &a)?;
-            Ok((s.value(&grad)?, s.cautions()))
-        })
+        let s = &mut ad.session(engine)?;
+        s.set_factorization_tol(tol)?;
+        let a = s.variable(&self.a)?;
+        let f = F::tracked(s, &a).unwrap();
+        let loss = tracked(s, &f);
+        let grad = s.grad(&loss, &a)?;
+        Ok((s.value(&grad)?, s.cautions()))
     }
 
     /// The fixture with `δ` scaled by `scale`.
@@ -778,14 +777,14 @@ where
         tol: FactorizationAdTol,
         tracked: TrackedLoss<'_, R, D, F>,
     ) -> Result<(f64, Vec<Caution>), Error> {
-        AdRuntime::new().unwrap().session(engine, |s| {
-            s.set_factorization_tol(tol)?;
-            let a = s.variable(a)?;
-            let f = F::tracked(s, &a).unwrap();
-            let loss = tracked(s, &f);
-            let dl = s.jvp(&loss, &a, &self.delta)?;
-            Ok((s.value(&dl)?.re, s.cautions()))
-        })
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine)?;
+        s.set_factorization_tol(tol)?;
+        let a = s.variable(a)?;
+        let f = F::tracked(s, &a).unwrap();
+        let loss = tracked(s, &f);
+        let dl = s.jvp(&loss, &a, &self.delta)?;
+        Ok((s.value(&dl)?.re, s.cautions()))
     }
 
     /// `jvp` of `tracked` along `δ` under `tol` against the central
@@ -836,34 +835,32 @@ where
         reverse: Reverse,
     ) {
         let want = want.into();
-        let (forward, hessian, cautions) = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                s.set_factorization_tol(tol)?;
-                let a = s.variable(&self.a)?;
-                let f = F::tracked(s, &a).unwrap();
-                let loss = tracked(s, &f);
-                let dl = s.jvp(&loss, &a, &self.delta)?;
-                let ddl = s.jvp(&dl, &a, &self.delta)?;
-                let values = |s: &mut AdSession<'_>, ts: &[TensorMap<R, D, Tracked>]| {
-                    ts.iter().map(|t| s.value(t).unwrap()).collect::<Vec<_>>()
-                };
-                let hessian = match reverse {
-                    Reverse::None => None,
-                    Reverse::Full => {
-                        let g = s.grad(&loss, &a)?;
-                        let hd = s.jvp(&g, &a, &self.delta)?;
-                        let hc = s.jvp(&g, &a, &self.c)?;
-                        let delta = s.constant(&self.delta)?;
-                        let projected = delta.inner(s, &g).unwrap();
-                        let hd_reverse = s.grad(&projected, &a)?;
-                        let hd_over_forward = s.grad(&dl, &a)?;
-                        Some(values(s, &[hd, hc, hd_reverse, hd_over_forward]))
-                    }
-                };
-                Ok::<_, Error>((s.value(&ddl)?.re, hessian, s.cautions()))
-            })
-            .unwrap();
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        s.set_factorization_tol(tol).unwrap();
+        let a = s.variable(&self.a).unwrap();
+        let f = F::tracked(s, &a).unwrap();
+        let loss = tracked(s, &f);
+        let dl = s.jvp(&loss, &a, &self.delta).unwrap();
+        let ddl = s.jvp(&dl, &a, &self.delta).unwrap();
+        let values = |s: &mut AdSession<'_>, ts: &[TensorMap<R, D, Tracked>]| {
+            ts.iter().map(|t| s.value(t).unwrap()).collect::<Vec<_>>()
+        };
+        let hessian = match reverse {
+            Reverse::None => None,
+            Reverse::Full => {
+                let g = s.grad(&loss, &a).unwrap();
+                let hd = s.jvp(&g, &a, &self.delta).unwrap();
+                let hc = s.jvp(&g, &a, &self.c).unwrap();
+                let delta = s.constant(&self.delta).unwrap();
+                let projected = delta.inner(s, &g).unwrap();
+                let hd_reverse = s.grad(&projected, &a).unwrap();
+                let hd_over_forward = s.grad(&dl, &a).unwrap();
+                Some(values(s, &[hd, hc, hd_reverse, hd_over_forward]))
+            }
+        };
+        let forward = s.value(&ddl).unwrap().re;
+        let cautions = s.cautions();
         if tol.policy == DegeneracyPolicy::Strict {
             assert!(cautions.is_empty(), "{cautions:?}");
         }
@@ -1043,25 +1040,20 @@ pub(super) fn check_third<F, R, D>(
             .unwrap()
             .widen_complex()
             .re;
-    let [forward, reverse] = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let x = s.variable(a)?;
-            let f = F::tracked(s, &x).unwrap();
-            let p = positive(&f);
-            let square = p.compose(s, p).unwrap();
-            let loss = square.compose(s, &square).unwrap().tr(s).unwrap();
-            let first = s.jvp(&loss, &x, delta)?;
-            let second = s.jvp(&first, &x, delta)?;
-            let third = s.jvp(&second, &x, delta)?;
-            let hessian = s.grad(&second, &x)?;
-            Ok::<_, Error>([
-                s.value(&third)?.re,
-                tk_inner(delta, &s.value(&hessian)?, &fixture.dim).re,
-            ])
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let x = s.variable(a).unwrap();
+    let f = F::tracked(s, &x).unwrap();
+    let p = positive(&f);
+    let square = p.compose(s, p).unwrap();
+    let loss = square.compose(s, &square).unwrap().tr(s).unwrap();
+    let first = s.jvp(&loss, &x, delta).unwrap();
+    let second = s.jvp(&first, &x, delta).unwrap();
+    let third = s.jvp(&second, &x, delta).unwrap();
+    let hessian = s.grad(&second, &x).unwrap();
+    let forward = s.value(&third).unwrap().re;
+    let reverse = tk_inner(delta, &s.value(&hessian).unwrap(), &fixture.dim).re;
     let terms = a.dense_data().unwrap().len();
     assert_close_scaled("jvp(jvp(jvp))", forward, want, terms, 64.0);
     assert_close_scaled("grad(jvp(jvp))", reverse, want, terms, 64.0);
@@ -1131,53 +1123,51 @@ where
     {
         let (zero, one) = (D::from_real(0.0), D::from_real(1.0));
         let params = self.dirs.len();
-        let (first, second, mixed) = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let t = (0..params)
-                    .map(|_| s.scalar_variable(zero))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let mut moved = self
-                    .inputs
-                    .iter()
-                    .map(|input| s.constant(input))
-                    .collect::<Result<Vec<_>, _>>()?;
-                for (param, dirs) in t.iter().zip(&self.dirs) {
-                    for (input, dir) in moved.iter_mut().zip(dirs) {
-                        let step = s.constant(dir)?.scale(s, param).unwrap();
-                        *input = input.axpby(s, one, &step, one).unwrap();
-                    }
-                }
-                let y = tracked(s, &moved)?;
-                let c = s.constant(self.c)?;
-                let half = y.inner(s, &y).unwrap().mul(s, 0.5)?;
-                let l = c.inner(s, &y).unwrap().add(s, &half)?;
-                let forward = s.jvp(&l, &t[0], &one)?;
-                let reverse = t
-                    .iter()
-                    .map(|param| s.grad(&l, param))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let second = [
-                    s.jvp(&forward, &t[0], &one)?,
-                    s.jvp(&reverse[0], &t[0], &one)?,
-                    s.grad(&reverse[0], &t[0])?,
-                ];
-                let mixed = if params > 1 {
-                    vec![
-                        s.jvp(&reverse[0], &t[1], &one)?,
-                        s.jvp(&reverse[1], &t[0], &one)?,
-                    ]
-                } else {
-                    Vec::new()
-                };
-                let read = |s: &AdSession<'_>, v: &AdScalar| s.value(v).unwrap().re;
-                Ok::<_, Error>((
-                    [read(s, &forward), read(s, &reverse[0])],
-                    second.map(|v| read(s, &v)),
-                    mixed.iter().map(|v| read(s, v)).collect::<Vec<_>>(),
-                ))
-            })
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let t = (0..params)
+            .map(|_| s.scalar_variable(zero))
+            .collect::<Result<Vec<_>, _>>()
             .unwrap();
+        let mut moved = self
+            .inputs
+            .iter()
+            .map(|input| s.constant(input))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        for (param, dirs) in t.iter().zip(&self.dirs) {
+            for (input, dir) in moved.iter_mut().zip(dirs) {
+                let step = s.constant(dir).unwrap().scale(s, param).unwrap();
+                *input = input.axpby(s, one, &step, one).unwrap();
+            }
+        }
+        let y = tracked(s, &moved).unwrap();
+        let c = s.constant(self.c).unwrap();
+        let half = y.inner(s, &y).unwrap().mul(s, 0.5).unwrap();
+        let l = c.inner(s, &y).unwrap().add(s, &half).unwrap();
+        let forward = s.jvp(&l, &t[0], &one).unwrap();
+        let reverse = t
+            .iter()
+            .map(|param| s.grad(&l, param))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let second = [
+            s.jvp(&forward, &t[0], &one).unwrap(),
+            s.jvp(&reverse[0], &t[0], &one).unwrap(),
+            s.grad(&reverse[0], &t[0]).unwrap(),
+        ];
+        let mixed = if params > 1 {
+            vec![
+                s.jvp(&reverse[0], &t[1], &one).unwrap(),
+                s.jvp(&reverse[1], &t[0], &one).unwrap(),
+            ]
+        } else {
+            Vec::new()
+        };
+        let read = |s: &AdSession<'_>, v: &AdScalar| s.value(v).unwrap().re;
+        let first = [read(s, &forward), read(s, &reverse[0])];
+        let second = second.map(|v| read(s, &v));
+        let mixed = mixed.iter().map(|v| read(s, v)).collect::<Vec<_>>();
         let point = |first: f64, second: f64| {
             let mut t = vec![0.0; params];
             t[0] = first;
@@ -1216,24 +1206,22 @@ where
         inputs: usize,
         tracked: TrackedOp<'_, R, D>,
     ) {
-        let pairs = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let variables = self
-                    .inputs
-                    .iter()
-                    .map(|input| s.variable(input))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let y = tracked(s, &variables)?;
-                let mut pairs = Vec::new();
-                for (input, wrt) in variables.iter().enumerate().take(inputs) {
-                    let along = s.jvp(&y, wrt, self.dirs[0][input])?;
-                    let back = s.vjp(&y, wrt, self.c)?;
-                    pairs.push((input, s.value(&along)?, s.value(&back)?));
-                }
-                Ok::<_, Error>(pairs)
-            })
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let variables = self
+            .inputs
+            .iter()
+            .map(|input| s.variable(input))
+            .collect::<Result<Vec<_>, _>>()
             .unwrap();
+        let y = tracked(s, &variables).unwrap();
+        let mut pairs = Vec::new();
+        for (input, wrt) in variables.iter().enumerate().take(inputs) {
+            let along = s.jvp(&y, wrt, self.dirs[0][input]).unwrap();
+            let back = s.vjp(&y, wrt, self.c).unwrap();
+            pairs.push((input, s.value(&along).unwrap(), s.value(&back).unwrap()));
+        }
+        let pairs = pairs;
         let terms = self.inputs[0].dense_data().unwrap().len();
         for (input, along, back) in pairs {
             let lhs = tk_inner(self.c, &along, &self.dim).re;
@@ -1251,17 +1239,15 @@ where
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let untracked = F::untracked(engine, &fixture.a).unwrap();
-    let tracked = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let a = s.variable(&fixture.a)?;
-            let f = F::tracked(s, &a).unwrap();
-            F::parts(&f)
-                .into_iter()
-                .map(|t| s.value(t))
-                .collect::<Result<Vec<_>, _>>()
-        })
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let a = s.variable(&fixture.a).unwrap();
+    let f = F::tracked(s, &a).unwrap();
+    let tracked = F::parts(&f)
+        .into_iter()
+        .map(|t| s.value(t))
+        .collect::<Result<Vec<_>, _>>()
         .unwrap();
     for (tracked, untracked) in tracked.iter().zip(F::parts(&untracked)) {
         assert_eq!(
@@ -1303,14 +1289,11 @@ where
         untracked.is_some(),
         "the untracked kernel accepted the input"
     );
-    let tracked = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let bad = s.variable(bad)?;
-            Ok::<_, Error>(F::tracked(s, &bad).err())
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let bad = s.variable(bad).unwrap();
+    let tracked = F::tracked(s, &bad).err();
     assert_eq!(tracked, untracked);
 }
 
@@ -1345,13 +1328,10 @@ fn factor_bad_input_refused() {
 fn tolerance_required() {
     let engine = &mut CpuEngine::serial();
     let fixture = factor_fixture::<EighOp, _, f64>(engine, &u1_leg_2_3_2(), (1, 1), |_| 1.0, None);
-    let refused = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            let a = s.variable(&fixture.a)?;
-            Ok::<_, Error>(EighOp::tracked(s, &a).unwrap_err())
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let a = s.variable(&fixture.a).unwrap();
+    let refused = EighOp::tracked(s, &a).unwrap_err();
     assert!(
         matches!(&refused, Error::InvalidArgument(reason) if reason.contains("set_factorization_tol")),
         "{refused:?}"
@@ -1360,12 +1340,10 @@ fn tolerance_required() {
 
 #[test]
 fn malformed_tolerance_refused() {
-    let refused = AdRuntime::new()
-        .unwrap()
-        .session(&mut CpuEngine::serial(), |s| {
-            Ok::<_, Error>(s.set_factorization_tol(broadened(0.0)).unwrap_err())
-        })
-        .unwrap();
+    let engine = &mut CpuEngine::serial();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let refused = s.set_factorization_tol(broadened(0.0)).unwrap_err();
     assert!(
         matches!(&refused, Error::InvalidArgument(reason) if reason.contains("epsilon")),
         "{refused:?}"
