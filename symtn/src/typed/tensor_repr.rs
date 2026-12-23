@@ -234,7 +234,7 @@ pub(super) mod network_payload_sealed {
     pub trait Sealed {}
 }
 
-/// Payload storage whose retained-byte cost the network workspace budget can
+/// Payload storage whose retained-byte cost a kept network workspace can
 /// charge.
 ///
 /// Host storage reports the bytes its allocation *holds* ([`Vec::capacity`]),
@@ -258,6 +258,13 @@ pub trait NetworkPayloadStorage<D>:
     /// Conservative bytes `residency` retains, its block layout included: a
     /// workspace holding it may be that layout's last owner.
     fn block_residency_bytes(residency: &Self::BlockResidency) -> usize;
+
+    /// The engine of the set that keeps a network call's state between calls,
+    /// `first` being the first dense operand payload: by default the engine
+    /// that runs Host payloads.
+    fn network_home<'a>(engines: &'a mut Engines<'_>, _first: Option<&Self>) -> &'a mut dyn Engine {
+        engines.host()
+    }
 }
 
 impl<D: 'static> network_payload_sealed::Sealed for Vec<D> {}
@@ -291,6 +298,12 @@ impl<D: CudaPayload> NetworkPayloadStorage<D> for CudaStorage<D> {
 
     fn block_residency_bytes(_: &()) -> usize {
         0
+    }
+
+    /// The CUDA engine of the operands' device, which admission chose the
+    /// same way (`cuda_engine_device`).
+    fn network_home<'a>(engines: &'a mut Engines<'_>, first: Option<&Self>) -> &'a mut dyn Engine {
+        engines.cuda(first.map(|payload| payload.0.device()))
     }
 }
 
@@ -347,7 +360,7 @@ impl<D, S> RuntimeDetachedTensorMap<D, S> {
     /// by this parked destination.
     ///
     /// Shared layout descendants are charged per parked destination. This can
-    /// over-count, but it keeps the Runtime budget a true ceiling even when the
+    /// over-count, but it keeps the engine store's limit a true ceiling even when the
     /// workspace is the last owner of an Arc-backed layout allocation.
     #[doc(hidden)]
     pub fn retained_dense_capacity_bytes(&self) -> usize

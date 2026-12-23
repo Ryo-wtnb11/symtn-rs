@@ -1,6 +1,6 @@
 use super::Optimizer;
-use super::{needs_replan, EngineWorkspaces, IdleWorkspace, Pooling, ReplanPolicy};
-use crate::network::NetworkExecutionWorkspace;
+use super::{needs_replan, EngineWorkspaces, IdleWorkspace, ReplanPolicy};
+use crate::network::{NetworkExecutionWorkspace, PlannedNetwork};
 use crate::{Network, TemporaryLabel};
 use std::sync::Arc;
 use symtn::sector::U1FusionRule;
@@ -509,41 +509,43 @@ fn replan_policy_matches_dimension_drift_semantics() {
     ));
 }
 
-fn idle<W: std::any::Any + Send>(plan: u64, workspace: W, bytes: usize) -> IdleWorkspace {
+/// `N` live plans, no two the same allocation.
+fn plans<const N: usize>() -> [Arc<PlannedNetwork>; N] {
+    let engine = &mut symtn::typed::CpuEngine::serial();
+    let runtime = symtn::typed::Runtime::new();
+    let o = rejections(engine, &runtime);
+    std::array::from_fn(|_| {
+        Arc::new(
+            pair_network(1)
+                .plan(&[&o.a, &o.b], &crate::GreedyDenseOptimizer)
+                .unwrap(),
+        )
+    })
+}
+
+type Workspace<D> = NetworkExecutionWorkspace<U1FusionRule, D>;
+
+fn idle<D: symtn::typed::TensorScalar>(plan: &Arc<PlannedNetwork>, bytes: usize) -> IdleWorkspace {
     IdleWorkspace {
-        plan,
+        plan: Arc::downgrade(plan),
         bytes,
         shell: 0,
-        workspace: Box::new(workspace),
+        workspace: Box::new(Workspace::<D>::default()),
     }
 }
-
-fn workspace<D: symtn::typed::TensorScalar>(
-    slots: usize,
-) -> NetworkExecutionWorkspace<U1FusionRule, D> {
-    NetworkExecutionWorkspace::with_test_slot_capacity(slots)
-}
-
-const UNBOUNDED: Pooling = Pooling {
-    budget: usize::MAX,
-    max_idle: usize::MAX,
-};
 
 /// A lease finds only its own plan's workspace of its own payload type.
 #[test]
 fn take_matches_plan_and_payload_type() {
+    let [first, second, absent] = plans();
     let mut kept = EngineWorkspaces::default();
-    kept.park(idle(1, workspace::<f64>(8), 10), UNBOUNDED);
-    kept.park(idle(1, workspace::<Complex64>(8), 20), UNBOUNDED);
-    kept.park(idle(2, workspace::<f64>(8), 30), UNBOUNDED);
-    assert!(kept
-        .take::<NetworkExecutionWorkspace<U1FusionRule, f64>>(3)
-        .is_none());
-    let taken = kept.take::<NetworkExecutionWorkspace<U1FusionRule, Complex64>>(1);
-    assert_eq!(taken.unwrap().slot_capacity(), 8);
-    assert!(kept
-        .take::<NetworkExecutionWorkspace<U1FusionRule, Complex64>>(1)
-        .is_none());
+    kept.park(idle::<f64>(&first, 10));
+    kept.park(idle::<Complex64>(&first, 20));
+    kept.park(idle::<f64>(&second, 30));
+    assert!(kept.take::<Workspace<f64>>(&absent).is_none());
+    assert!(kept.take::<Workspace<Complex64>>(&second).is_none());
+    assert!(kept.take::<Workspace<Complex64>>(&first).is_some());
+    assert!(kept.take::<Workspace<Complex64>>(&first).is_none());
     let stats = kept.stats();
     assert_eq!(
         (stats.idle_workspaces, stats.retained_workspace_bytes),
@@ -551,76 +553,22 @@ fn take_matches_plan_and_payload_type() {
     );
 }
 
-/// One budget over every plan and payload type of the engine: a returning
-/// workspace evicts the least recently parked ones until it fits, so which
-/// plan parked first does not decide which one is kept; a workspace larger
-/// than the whole budget, or any under a zero budget, is rejected.
-#[test]
-fn park_evicts_least_recently_parked_across_plans_and_types() {
-    let pooling = Pooling {
-        budget: 100,
-        max_idle: usize::MAX,
-    };
-    let mut kept = EngineWorkspaces::default();
-    kept.park(idle(1, workspace::<f64>(1), 60), pooling);
-    kept.park(idle(2, workspace::<Complex64>(1), 30), pooling);
-    // 60 + 30 + 40 > 100: the oldest (plan 1) goes, plan 2 stays.
-    kept.park(idle(3, workspace::<f64>(1), 40), pooling);
-    assert!(kept
-        .take::<NetworkExecutionWorkspace<U1FusionRule, f64>>(1)
-        .is_none());
-    let stats = kept.stats();
-    assert_eq!(
-        (
-            stats.idle_workspaces,
-            stats.retained_workspace_bytes,
-            stats.peak_retained_workspace_bytes,
-            stats.workspace_byte_admissions,
-            stats.workspace_byte_evictions,
-        ),
-        (2, 70, 90, 3, 1)
-    );
-
-    kept.park(idle(4, workspace::<f64>(1), 101), pooling);
-    kept.park(
-        idle(5, workspace::<f64>(1), 1),
-        Pooling {
-            budget: 0,
-            max_idle: usize::MAX,
-        },
-    );
-    let stats = kept.stats();
-    assert_eq!(stats.workspace_byte_rejections, 2);
-    assert_eq!(
-        stats.retained_workspace_bytes, 70,
-        "a rejection evicts nothing"
-    );
-}
-
 /// The entry bound and the engine store's shed evict the same way, least
-/// recently parked first.
+/// recently parked first, whatever the plan or payload type.
 #[test]
 fn entry_bound_and_store_shed_evict_the_oldest() {
+    let [first, second, third] = plans();
     let mut kept = EngineWorkspaces::default();
-    let two = Pooling {
-        budget: usize::MAX,
-        max_idle: 2,
-    };
-    for plan in 1..=3 {
-        kept.park(idle(plan, workspace::<f64>(1), 10), two);
-    }
-    assert!(kept
-        .take::<NetworkExecutionWorkspace<U1FusionRule, f64>>(1)
-        .is_none());
+    kept.park(idle::<f64>(&first, 10));
+    kept.park(idle::<Complex64>(&second, 10));
+    kept.park(idle::<f64>(&third, 10));
+    kept.bound(std::num::NonZeroUsize::new(2).unwrap());
+    assert!(kept.take::<Workspace<f64>>(&first).is_none());
     assert_eq!(kept.stats().workspace_byte_evictions, 1);
 
     let charge = kept.charge();
     kept.shed(charge - 1);
-    assert!(kept
-        .take::<NetworkExecutionWorkspace<U1FusionRule, f64>>(2)
-        .is_none());
-    assert!(kept
-        .take::<NetworkExecutionWorkspace<U1FusionRule, f64>>(3)
-        .is_some());
+    assert!(kept.take::<Workspace<Complex64>>(&second).is_none());
+    assert!(kept.take::<Workspace<f64>>(&third).is_some());
     assert_eq!(kept.stats().workspace_byte_evictions, 2);
 }

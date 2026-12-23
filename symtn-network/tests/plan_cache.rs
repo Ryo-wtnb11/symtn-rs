@@ -48,12 +48,6 @@ fn typed_static_cache_preserves_hit_clear_and_workspace_stats() {
     assert_eq!(cold.workspaces_created, 1);
     assert_eq!(cold.idle_workspaces, 1);
     assert!(cold.retained_workspace_bytes > 0);
-    assert_eq!(
-        cold.peak_retained_workspace_bytes,
-        cold.retained_workspace_bytes
-    );
-    assert_eq!(cold.workspace_byte_admissions, 1);
-    assert_eq!(cold.workspace_byte_rejections, 0);
 
     let second = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&a, &b])
@@ -362,7 +356,7 @@ fn two_engines_share_one_plan_but_not_workspaces() {
 }
 
 /// Dropping an engine frees the step results its idle workspace keeps. The
-/// control engine runs the same calls under a zero budget, so it keeps the
+/// control engine runs the same calls with the cache disabled, so it keeps the
 /// same eager scratch and no workspace; what dropping the warm engine frees
 /// beyond the control is at least the kept intermediate's payload.
 #[test]
@@ -383,9 +377,9 @@ fn dropping_an_engine_releases_its_idle_workspaces() {
         [a, b, c]
     };
     let refs: Vec<_> = operands.iter().collect();
-    let warm_engine = |budget: usize| {
+    let warm_engine = |enabled: bool| {
         plan_cache::configure(PlanCacheConfig {
-            workspace_budget_bytes: budget,
+            enabled,
             ..Default::default()
         });
         let mut engine = symtn::typed::CpuEngine::serial();
@@ -394,8 +388,8 @@ fn dropping_an_engine_releases_its_idle_workspaces() {
         }
         engine
     };
-    let mut kept = warm_engine(plan_cache::config().workspace_budget_bytes);
-    let mut control = warm_engine(0);
+    let mut kept = warm_engine(true);
+    let mut control = warm_engine(false);
     assert!(plan_cache::workspace_stats(&mut kept).retained_workspace_bytes > 0);
     assert_eq!(
         plan_cache::workspace_stats(&mut control).retained_workspace_bytes,
@@ -452,68 +446,90 @@ fn a_metadata_rejection_leases_no_workspace_and_the_next_call_reuses_the_idle_on
     assert_eq!(stats.workspaces_created, 1);
     assert_eq!(stats.workspace_reuses, 1);
     assert_eq!(stats.idle_workspaces, 1);
-    assert_eq!(stats.workspace_byte_rejections, 0);
 }
 
+/// `[i; l]` or `[l; i]` (as `output` says) of a three-tensor chain, so each
+/// output is its own plan with one kept intermediate.
+fn chain(output: [&str; 2]) -> symtn_network::Network {
+    net(
+        &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
+        &[output[0]],
+        &[output[1]],
+    )
+}
+
+/// The engine store's byte limit is what bounds the idle workspaces: under a
+/// limit that holds the engine's scratch and one of two workspaces, the
+/// second call's return sheds the least recently parked one, and the next
+/// calls stay correct, warm for the kept plan and cold for the shed one.
 #[test]
-fn workspace_budget_admits_or_rejects_the_complete_idle_workspace() {
+fn store_limit_sheds_least_recent_workspace() {
+    use std::num::NonZeroUsize;
+    use tenferro_runtime::{ExecutionEngine, ExtensionCacheSelector};
+
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    let space = space(Arc::new(U1FusionRule), 8);
+    let space = space(Arc::new(U1FusionRule), 64);
     let (a, b) = pair(engine, &runtime, &space, 130);
     let (c, _) = pair(engine, &runtime, &space, 132);
-    let call = |engine: &mut dyn Engine| {
-        drop(
-            net(
-                &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
-                &["i"],
-                &["l"],
-            )
-            .contract(engine, &[&a, &b, &c])
-            .unwrap(),
-        )
-    };
-    let budget = |bytes| {
-        plan_cache::configure(PlanCacheConfig {
-            workspace_budget_bytes: bytes,
-            ..Default::default()
-        })
-    };
+    let (first, second) = (chain(["i", "l"]), chain(["l", "i"]));
 
-    call(engine);
-    let charge = plan_cache::workspace_stats(engine).retained_workspace_bytes;
-    assert!(charge > 8 * 8 * std::mem::size_of::<f64>());
+    let unbounded = &mut symtn::typed::CpuEngine::serial();
+    let expected = first.contract(unbounded, &[&a, &b, &c]).unwrap();
+    let one = plan_cache::workspace_stats(unbounded).retained_workspace_bytes;
+    drop(second.contract(unbounded, &[&a, &b, &c]).unwrap());
+    assert_eq!(plan_cache::workspace_stats(unbounded).idle_workspaces, 2);
+    let store = unbounded.take_extension_caches();
+    let both = store.stats(ExtensionCacheSelector::All).retained_bytes;
+    unbounded.restore_extension_caches(store);
 
-    symtn::scratch::trim(engine);
-    budget(charge - 1);
-    call(engine);
-    let rejected = plan_cache::workspace_stats(engine);
-    assert_eq!(rejected.retained_workspace_bytes, 0);
-    assert_eq!(rejected.peak_retained_workspace_bytes, 0);
-    assert_eq!(rejected.idle_workspaces, 0);
-    assert_eq!(rejected.workspace_byte_admissions, 0);
-    assert_eq!(rejected.workspace_byte_rejections, 1);
+    // Half a workspace short of both: far from either outcome's boundary.
+    let limit = NonZeroUsize::new(both - one / 2).unwrap();
+    let mut store = engine.take_extension_caches();
+    store.set_limits(store.limits().with_max_retained_bytes(limit));
+    engine.restore_extension_caches(store);
+    drop(first.contract(engine, &[&a, &b, &c]).unwrap());
+    drop(second.contract(engine, &[&a, &b, &c]).unwrap());
+    let shed = plan_cache::workspace_stats(engine);
+    assert_eq!(
+        (shed.idle_workspaces, shed.workspace_byte_evictions),
+        (1, 1)
+    );
 
-    budget(charge);
-    call(engine);
-    let admitted = plan_cache::workspace_stats(engine);
-    assert_eq!(admitted.retained_workspace_bytes, charge);
-    assert_eq!(admitted.peak_retained_workspace_bytes, charge);
-    assert_eq!(admitted.idle_workspaces, 1);
-    assert_eq!(admitted.workspace_byte_admissions, 1);
-    assert_eq!(admitted.workspace_byte_rejections, 1);
+    drop(second.contract(engine, &[&a, &b, &c]).unwrap());
+    assert_eq!(plan_cache::workspace_stats(engine).workspace_reuses, 1);
+    let rebuilt = first.contract(engine, &[&a, &b, &c]).unwrap();
+    assert_eq!(plan_cache::workspace_stats(engine).workspaces_created, 3);
+    assert_eq!(
+        rebuilt.dense_data().unwrap(),
+        expected.dense_data().unwrap()
+    );
+}
 
-    // A smaller budget applies at the engine's next return: the idle
-    // workspace serves that call and is then not kept.
-    budget(0);
-    assert_eq!(plan_cache::workspace_stats(engine), admitted);
-    call(engine);
-    let zeroed = plan_cache::workspace_stats(engine);
-    assert_eq!(zeroed.workspace_reuses, admitted.workspace_reuses + 1);
-    assert_eq!(zeroed.retained_workspace_bytes, 0);
-    assert_eq!(zeroed.idle_workspaces, 0);
-    assert_eq!(zeroed.workspace_byte_rejections, 2);
+/// `plan_cache::clear` reaches no engine, so the workspace of a dropped plan
+/// goes when the engine next creates one.
+#[test]
+fn cold_create_drops_dead_plan_workspace() {
+    let _cache = crate::plan_cache_serial();
+    let engine = &mut symtn::typed::CpuEngine::serial();
+    let runtime = Runtime::new();
+    let space = space(Arc::new(U1FusionRule), 4);
+    let (a, b) = pair(engine, &runtime, &space, 134);
+    let (c, _) = pair(engine, &runtime, &space, 136);
+    let network = chain(["i", "l"]);
+    drop(network.contract(engine, &[&a, &b, &c]).unwrap());
+    let before = plan_cache::workspace_stats(engine);
+    assert_eq!(before.idle_workspaces, 1);
+
+    plan_cache::clear();
+    drop(network.contract(engine, &[&a, &b, &c]).unwrap());
+    let after = plan_cache::workspace_stats(engine);
+    assert_eq!(after.workspaces_created, 2);
+    assert_eq!(
+        (after.idle_workspaces, after.retained_workspace_bytes),
+        (1, before.retained_workspace_bytes)
+    );
 }
 
 #[test]
@@ -529,15 +545,7 @@ fn a_smaller_capacity_bounds_each_engine_at_its_next_return() {
     let (a, b) = pair(engine, &runtime, &space, 140);
     let (c, _) = pair(engine, &runtime, &space, 142);
     let call = |engine: &mut dyn Engine, output: [&str; 2]| {
-        drop(
-            net(
-                &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
-                &[output[0]],
-                &[output[1]],
-            )
-            .contract(engine, &[&a, &b, &c])
-            .unwrap(),
-        )
+        drop(chain(output).contract(engine, &[&a, &b, &c]).unwrap())
     };
     call(engine, ["i", "l"]);
     call(engine, ["l", "i"]);
@@ -594,19 +602,14 @@ fn enabled_reconfiguration_retains_plans_and_workspaces() {
 
     let grown = PlanCacheConfig {
         capacity: 2 * plan_cache::config().capacity,
-        workspace_budget_bytes: 2 * plan_cache::config().workspace_budget_bytes,
         replan: ReplanPolicy::AlwaysReuse,
         ..Default::default()
     };
     plan_cache::configure(grown.clone());
     let config = plan_cache::config();
     assert_eq!(
-        (
-            config.capacity,
-            config.workspace_budget_bytes,
-            config.replan
-        ),
-        (grown.capacity, grown.workspace_budget_bytes, grown.replan)
+        (config.capacity, config.replan),
+        (grown.capacity, grown.replan)
     );
     assert_eq!(plan_cache::stats().entries, 1);
     assert_eq!(plan_cache::workspace_stats(engine), before_workspaces);

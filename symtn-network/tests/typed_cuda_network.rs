@@ -17,8 +17,7 @@ use symtn::typed::{Complex32, Complex64};
 use symtn::typed::{ContractSpec, CudaStorage, Engine, GradedSpace, Runtime, TensorMap};
 use symtn_network::{
     plan_cache, ContractionPlan, ContractionStep, GreedyDenseOptimizer, Network,
-    NetworkExecutionWorkspace, NetworkIR, NetworkOperand, PlanCacheConfig, TemporaryLabel,
-    TensorId,
+    NetworkExecutionWorkspace, NetworkIR, NetworkOperand, TemporaryLabel, TensorId,
 };
 
 use crate::network_support;
@@ -1120,70 +1119,47 @@ fn warm_cuda_chain_uploads_nothing_for_its_reused_destinations() {
     drop(warm);
 }
 
-/// An idle device workspace is charged to its engine's
-/// `workspace_budget_bytes` ledger, so a budget one byte short of its charge
-/// rejects it whole. The charge holds no reset scratch:
-/// a retained device destination is overwritten without a reset.
+/// An idle device workspace is charged to its CUDA engine's extension store:
+/// under a limit that holds the engine's eager device state and only half of
+/// the workspace, the call returns without keeping it.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn the_device_workspace_is_charged_to_the_workspace_budget() {
+fn store_limit_sheds_device_workspace() {
+    use std::num::NonZeroUsize;
+    use tenferro_runtime::{ExecutionEngine, ExtensionCacheSelector};
+
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
-    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 8)]).unwrap();
+    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 64)]).unwrap();
     let (_, device) = cuda_chain_tensors(engine, cuda, &runtime, &u1, 761_400);
+    let network = net(
+        &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
+        &["a"],
+        &["d"],
+    );
+    let refs = [&device[0], &device[1], &device[2]];
 
-    drop(
-        net(
-            &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
-            &["a"],
-            &["d"],
-        )
-        .contract(cuda, &[&(device[0]), &(device[1]), &(device[2])])
-        .unwrap(),
-    );
-    let charge = plan_cache::workspace_stats(&mut *cuda).retained_workspace_bytes;
-    assert!(
-        charge > 0,
-        "the idle device workspace retains its destinations"
-    );
+    drop(network.contract(cuda, &refs).unwrap());
+    let kept = plan_cache::workspace_stats(&mut *cuda);
+    assert_eq!(kept.idle_workspaces, 1);
+    assert!(kept.retained_workspace_bytes >= 64 * 64 * std::mem::size_of::<f64>());
 
     symtn::scratch::trim(&mut *cuda);
-    plan_cache::configure(PlanCacheConfig {
-        workspace_budget_bytes: charge - 1,
-        ..Default::default()
-    });
-    drop(
-        net(
-            &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
-            &["a"],
-            &["d"],
-        )
-        .contract(cuda, &[&(device[0]), &(device[1]), &(device[2])])
-        .unwrap(),
+    drop(network.contract(cuda, &refs).unwrap());
+    let mut store = cuda.take_extension_caches();
+    let warm = store.stats(ExtensionCacheSelector::All).retained_bytes;
+    let limit = NonZeroUsize::new(warm - kept.retained_workspace_bytes / 2).unwrap();
+    store.clear();
+    store.set_limits(store.limits().with_max_retained_bytes(limit));
+    cuda.restore_extension_caches(store);
+    drop(network.contract(cuda, &refs).unwrap());
+    let shed = plan_cache::workspace_stats(&mut *cuda);
+    assert_eq!(
+        (shed.idle_workspaces, shed.workspace_byte_evictions),
+        (0, 1)
     );
-    let rejected = plan_cache::workspace_stats(&mut *cuda);
-    assert_eq!(rejected.retained_workspace_bytes, 0);
-    assert_eq!(rejected.idle_workspaces, 0);
-    assert_eq!(rejected.workspace_byte_rejections, 1);
-
-    plan_cache::configure(PlanCacheConfig {
-        workspace_budget_bytes: charge,
-        ..Default::default()
-    });
-    drop(
-        net(
-            &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
-            &["a"],
-            &["d"],
-        )
-        .contract(cuda, &[&(device[0]), &(device[1]), &(device[2])])
-        .unwrap(),
-    );
-    let admitted = plan_cache::workspace_stats(&mut *cuda);
-    assert_eq!(admitted.retained_workspace_bytes, charge);
-    assert_eq!(admitted.idle_workspaces, 1);
 }
 
 // ---------------------------------------------------------------------------

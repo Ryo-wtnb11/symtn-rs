@@ -105,12 +105,37 @@ pub use optimizer::{
 pub use plan::{ActivePair, ContractionPlan};
 pub use plancache::{
     Optimizer, PlanCacheConfig, PlanCacheStats, ReplanPolicy, WorkspaceStats,
-    DEFAULT_PLAN_CACHE_CAPACITY, DEFAULT_REPLAN_DRIFT_FACTOR, DEFAULT_WORKSPACE_BUDGET_BYTES,
+    DEFAULT_PLAN_CACHE_CAPACITY, DEFAULT_REPLAN_DRIFT_FACTOR,
 };
 
 /// Control of the contraction-plan cache behind [`Network::contract`]: one
 /// process-wide store of plans with its configuration and counters, and
 /// per-engine idle workspaces. The shape of `symtn::cache`.
+///
+/// # Bound
+///
+/// The engine's extension store is the only byte bound: the idle workspaces
+/// share its limits with the engine's eager scratch (64 MiB in all by
+/// default), and a call whose workspaces do not fit sheds the least recently
+/// parked ones. There is no dedicated network budget, a tradeoff: a working
+/// set above the store's limit reallocates its step results on every call
+/// until the limit is raised, which tenferro's own procedure does:
+///
+/// ```
+/// use std::num::NonZeroUsize;
+/// use symtn::typed::CpuEngine;
+/// use tenferro_runtime::ExecutionEngine;
+///
+/// let mut engine = CpuEngine::serial();
+/// let bytes = 512 << 20;
+/// let mut store = engine.take_extension_caches();
+/// store.set_limits(store.limits().with_max_retained_bytes(NonZeroUsize::new(bytes).unwrap()));
+/// engine.restore_extension_caches(store);
+/// ```
+///
+/// [`PlanCacheConfig::capacity`] also bounds how many idle workspaces an
+/// engine keeps. `enabled: false` makes calls keep nothing, and
+/// [`symtn::scratch::trim`] releases an engine's workspaces at once.
 pub mod plan_cache {
     pub use crate::plancache::{clear, config, configure, load, save, stats, workspace_stats};
 }

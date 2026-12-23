@@ -22,7 +22,12 @@
 //! step-result payloads (device buffers on a CUDA engine), are execution
 //! scratch and live in the engine the call ran on, next to its eager
 //! scratch ([`symtn::scratch`]): two engines never share one, and dropping
-//! an engine frees them.
+//! an engine frees them. A CUDA-payload call keeps its workspace in the CUDA
+//! engine of its device; Host, `Mixed` and tracked calls in the engine that
+//! runs Host payloads.
+//!
+//! The bounds on what an engine keeps are the public contract of
+//! [`plan_cache`](crate::plan_cache).
 
 use std::any::Any;
 use std::num::NonZeroUsize;
@@ -38,7 +43,7 @@ mod config;
 
 pub use config::{
     Optimizer, PlanCacheConfig, PlanCacheStats, ReplanPolicy, WorkspaceStats,
-    DEFAULT_PLAN_CACHE_CAPACITY, DEFAULT_REPLAN_DRIFT_FACTOR, DEFAULT_WORKSPACE_BUDGET_BYTES,
+    DEFAULT_PLAN_CACHE_CAPACITY, DEFAULT_REPLAN_DRIFT_FACTOR,
 };
 
 use crate::labels::TemporaryLabel;
@@ -71,27 +76,21 @@ struct CacheEntry {
     dims_snapshot: Vec<Vec<usize>>,
 }
 
-/// How one call keeps its workspace: the configuration it was looked up
-/// under, read in the same lock acquisition as the lookup.
-#[derive(Clone, Copy)]
-struct Pooling {
-    budget: usize,
-    max_idle: usize,
-}
-
 /// The idle network workspaces one engine keeps between
 /// [`Network::contract`] calls: one value in the engine's extension store
 /// (the `symtn::scratch` family), checked out for a call and checked in
 /// after it.
 ///
-/// One value for every plan and payload type, so the byte budget evicts
-/// across all of them, least recently parked first. Why not first come,
-/// first kept: a workspace that parked first would then hold the bytes for
-/// as long as it is not leased, every other plan would reallocate its
-/// intermediates on every call, and a call's cost would depend on which
-/// caller happened to park first. The tradeoff: two workspaces that do not
-/// fit together and alternate call by call evict each other on every
-/// return; such a workload needs a larger `workspace_budget_bytes`.
+/// The store's byte limit is the only byte bound: a check-in that does not
+/// fit sheds idle workspaces of any plan and payload type, least recently
+/// parked first, until it does. Why not first come, first kept: a workspace
+/// that parked first would then hold the bytes for as long as it is not
+/// leased, every other plan would reallocate its intermediates on every
+/// call, and a call's cost would depend on which caller happened to park
+/// first. The tradeoff: two workspaces that do not fit together and
+/// alternate call by call evict each other on every return; such a workload
+/// needs a larger store limit. A workspace that does not fit even alone is
+/// shed last, after every other.
 #[derive(Default)]
 struct EngineWorkspaces {
     /// Least recently parked first. At most one per plan and payload type:
@@ -107,12 +106,14 @@ struct EngineWorkspaces {
 }
 
 struct IdleWorkspace {
-    /// [`PlannedNetwork`]'s owner token. Why not the plan's address: a token
-    /// is never reused, and the workspace checks it again before reuse.
-    plan: u64,
-    /// [`NetworkExecutionWorkspace::retained_idle_bytes`], the budget's unit.
+    /// The plan this workspace replays. Why a `Weak` and not the plan's
+    /// address or token: it keeps the address from being reused while the
+    /// entry lives, and it tells a dead plan's entry apart, which a cold
+    /// create drops.
+    plan: Weak<PlannedNetwork>,
+    /// [`NetworkExecutionWorkspace::retained_idle_bytes`].
     bytes: usize,
-    /// The box's own allocation, charged to the engine store only.
+    /// The box's own allocation.
     shell: usize,
     workspace: Box<dyn Any + Send>,
 }
@@ -144,33 +145,41 @@ impl EngineWorkspaces {
         self.shells -= idle.shell;
     }
 
-    /// The idle workspace of `plan` and type `W`, if this engine keeps one.
-    fn take<W: Any + Send>(&mut self, plan: u64) -> Option<Box<W>> {
-        let index = self
-            .idle
-            .iter()
-            .rposition(|idle| idle.plan == plan && idle.workspace.is::<W>())?;
+    /// The idle workspace of `plan` and type `W`, if this engine keeps one,
+    /// with the plan handle it was parked under.
+    fn take<W: Any + Send>(
+        &mut self,
+        plan: &Arc<PlannedNetwork>,
+    ) -> Option<(Weak<PlannedNetwork>, Box<W>)> {
+        let index = self.idle.iter().rposition(|idle| {
+            std::ptr::eq(idle.plan.as_ptr(), Arc::as_ptr(plan)) && idle.workspace.is::<W>()
+        })?;
         let idle = self.idle.remove(index);
         self.release(&idle);
-        idle.workspace.downcast().ok()
+        let workspace = idle.workspace.downcast().ok()?;
+        Some((idle.plan, workspace))
     }
 
-    /// Admits `idle` under `pooling`: it evicts least recently parked
-    /// workspaces until it fits; one larger than the whole budget is dropped.
-    fn park(&mut self, idle: IdleWorkspace, pooling: Pooling) {
-        if pooling.budget == 0 || idle.bytes > pooling.budget {
-            self.stats.workspace_byte_rejections += 1;
-            return;
-        }
-        while self.retained + idle.bytes > pooling.budget || self.idle.len() >= pooling.max_idle {
+    /// Drops the idle workspaces of plans no cache entry or running call
+    /// holds any more. O(idle), paid only when a call creates a workspace.
+    fn drop_dead_plans(&mut self) {
+        self.idle.retain(|idle| idle.plan.strong_count() > 0);
+        self.retained = self.idle.iter().map(|idle| idle.bytes).sum();
+        self.shells = self.idle.iter().map(|idle| idle.shell).sum();
+    }
+
+    /// Evicts least recently parked workspaces until at most `max_idle` are
+    /// left.
+    fn bound(&mut self, max_idle: NonZeroUsize) {
+        while self.idle.len() > max_idle.get() {
             self.evict_oldest();
         }
+    }
+
+    fn park(&mut self, idle: IdleWorkspace) {
         self.retained += idle.bytes;
         self.shells += idle.shell;
         self.idle.push(idle);
-        self.stats.peak_retained_workspace_bytes =
-            self.stats.peak_retained_workspace_bytes.max(self.retained);
-        self.stats.workspace_byte_admissions += 1;
     }
 
     fn stats(&self) -> WorkspaceStats {
@@ -183,10 +192,11 @@ impl EngineWorkspaces {
 }
 
 /// The idle-workspace statistics of the engine `cx` runs its Host payloads
-/// on (a single engine, a `HeteroEngine`'s CPU engine, an `AdSession`'s
-/// engine), for the [`Network::contract`] calls since that engine was built
-/// or [`symtn::scratch::trim`]med. All zero on an engine that keeps no
-/// extension store.
+/// on, for the [`Network::contract`] calls it kept state for since it was
+/// built or [`symtn::scratch::trim`]med: pass a CPU or CUDA engine itself.
+/// A `HeteroEngine` reports its CPU engine, which keeps its Host and `Mixed`
+/// calls' workspaces; its CUDA-payload calls keep theirs in the CUDA engine
+/// of their device. All zero on an engine that keeps no extension store.
 pub fn workspace_stats(cx: &mut (impl ExecContext + ?Sized)) -> WorkspaceStats {
     __network::peek_engine_value(cx, |kept: Option<&EngineWorkspaces>| {
         kept.map_or_else(WorkspaceStats::default, EngineWorkspaces::stats)
@@ -196,8 +206,9 @@ pub fn workspace_stats(cx: &mut (impl ExecContext + ?Sized)) -> WorkspaceStats {
 #[derive(Clone)]
 pub(crate) struct CachedPlan {
     planned: Arc<PlannedNetwork>,
+    /// How many idle workspaces an engine keeps (`PlanCacheConfig::capacity`);
     /// `None` while the cache is disabled: the call keeps nothing.
-    pooling: Option<Pooling>,
+    max_idle: Option<NonZeroUsize>,
 }
 
 impl CachedPlan {
@@ -251,23 +262,24 @@ impl CachedPlan {
         D: TensorScalar + Send + Sync + 'static,
         S: __network::NetworkPayloadStorage<D> + Send + Sync + 'static,
     {
-        let Some(pooling) = self.pooling else {
+        let Some(max_idle) = self.max_idle else {
             let mut workspace = NetworkExecutionWorkspace::default();
             return execute(&self.planned, engines, tensors, &mut workspace);
         };
-        let plan = self.planned.owner_token();
         let mut kept: EngineWorkspaces =
-            __network::checkout_engine_value(engines).unwrap_or_default();
-        let mut workspace = match kept.take::<NetworkExecutionWorkspace<R, D, S>>(plan) {
-            Some(workspace) => {
-                kept.stats.workspace_reuses += 1;
-                workspace
-            }
-            None => {
-                kept.stats.workspaces_created += 1;
-                Box::default()
-            }
-        };
+            __network::checkout_engine_value(engines, tensors).unwrap_or_default();
+        let (plan, mut workspace) =
+            match kept.take::<NetworkExecutionWorkspace<R, D, S>>(&self.planned) {
+                Some(kept_workspace) => {
+                    kept.stats.workspace_reuses += 1;
+                    kept_workspace
+                }
+                None => {
+                    kept.stats.workspaces_created += 1;
+                    kept.drop_dead_plans();
+                    (Arc::downgrade(&self.planned), Box::default())
+                }
+            };
         let previous_capacity = workspace.slot_capacity();
         let result = execute(&self.planned, engines, tensors, &mut workspace);
         if workspace.slot_capacity() > previous_capacity {
@@ -282,10 +294,14 @@ impl CachedPlan {
                 shell: std::mem::size_of::<NetworkExecutionWorkspace<R, D, S>>(),
                 workspace,
             };
-            kept.park(idle, pooling);
+            kept.park(idle);
         }
+        // Outside the success branch: a failed call also applies a capacity
+        // lowered since the engine's last one.
+        kept.bound(max_idle);
         __network::checkin_engine_value(
             engines,
+            tensors,
             kept,
             EngineWorkspaces::charge,
             EngineWorkspaces::shed,
@@ -426,7 +442,7 @@ where
         match promote_if_resident(cache, &topology, planned) {
             Some(planned) => Ok(Lookup::Hit(CachedPlan {
                 planned,
-                pooling: Some(pooling(config)),
+                max_idle: Some(lru_capacity(config.capacity)),
             })),
             None => miss(),
         }
@@ -459,13 +475,6 @@ where
             }
         },
     )
-}
-
-fn pooling(config: &PlanCacheConfig) -> Pooling {
-    Pooling {
-        budget: config.workspace_budget_bytes,
-        max_idle: config.capacity.max(1),
-    }
 }
 
 /// Clamp a configured capacity to a non-zero LRU capacity (0 would disable
@@ -564,10 +573,10 @@ pub fn config() -> PlanCacheConfig {
 ///
 /// Retention: compiled plans survive every transition that keeps the cache
 /// enabled, so re-tuning never forces a re-plan. Disabling drops all plans;
-/// lowering `capacity` evicts least-recently-used plans to fit. A new
-/// `workspace_budget_bytes` or `capacity` bounds each engine's idle
-/// workspaces from that engine's next [`Network::contract`] on; this call
-/// reaches no engine ([`symtn::scratch::trim`] releases one engine's now).
+/// lowering `capacity` evicts least-recently-used plans to fit, and each
+/// engine keeps at most `capacity` idle workspaces from its next call on.
+/// The idle workspaces' bytes are bounded by each engine's extension store
+/// (see [`plan_cache`](crate::plan_cache)).
 pub fn configure(config: PlanCacheConfig) {
     let mut home = PLAN_CACHE.lock().expect("network plan cache poisoned");
     let PlanCacheHome {
@@ -604,9 +613,9 @@ pub fn stats() -> PlanCacheStats {
 /// This includes the persisted orders loaded by [`load`] or recorded since,
 /// and it turns persistence off until the next [`load`], so the next miss
 /// searches afresh. Files the application wrote from [`save`] are not
-/// touched. Engines keep their idle workspaces: those of a dropped plan are
-/// never leased again and go first when an engine needs room, and with the
-/// engine or [`symtn::scratch::trim`].
+/// touched. No engine is reached: an engine drops the idle workspaces of dead
+/// plans when a later call creates a workspace on it; before that,
+/// [`symtn::scratch::trim`] or dropping the engine frees them.
 pub fn clear() {
     with_plan_cache(|_, cache| {
         cache.map.clear();
@@ -920,7 +929,7 @@ where
 {
     Ok(CachedPlan {
         planned: Arc::new(plan_fresh(network, tensors, optimizer)?),
-        pooling: None,
+        max_idle: None,
     })
 }
 
@@ -969,7 +978,7 @@ where
             Some(entry) if !needs_replan(config.replan, &entry.dims_snapshot, &dims) => {
                 let planned = CachedPlan {
                     planned: Arc::clone(&entry.planned),
-                    pooling: Some(pooling(config)),
+                    max_idle: Some(lru_capacity(config.capacity)),
                 };
                 let snapshot = entry.dims_snapshot.clone();
                 cache.hits += 1;
@@ -1024,7 +1033,7 @@ where
         if !config.enabled {
             return Ok(CachedPlan {
                 planned,
-                pooling: None,
+                max_idle: None,
             });
         }
         let capacity = lru_capacity(config.capacity);
@@ -1036,7 +1045,7 @@ where
                 cache.hits += 1;
                 let cached = CachedPlan {
                     planned: Arc::clone(&entry.planned),
-                    pooling: Some(pooling(config)),
+                    max_idle: Some(lru_capacity(config.capacity)),
                 };
                 (cached, entry.dims_snapshot.clone())
             }
@@ -1056,7 +1065,7 @@ where
                 }
                 let cached = CachedPlan {
                     planned: Arc::clone(&planned),
-                    pooling: Some(pooling(config)),
+                    max_idle: Some(lru_capacity(config.capacity)),
                 };
                 cache.map.put(
                     topology.clone(),

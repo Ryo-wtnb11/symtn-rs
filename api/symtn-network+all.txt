@@ -365,7 +365,6 @@ pub symtn_network::PlanCacheConfig::capacity: usize
 pub symtn_network::PlanCacheConfig::enabled: bool
 pub symtn_network::PlanCacheConfig::optimizer: symtn_network::Optimizer
 pub symtn_network::PlanCacheConfig::replan: symtn_network::ReplanPolicy
-pub symtn_network::PlanCacheConfig::workspace_budget_bytes: usize
 impl core::clone::Clone for symtn_network::PlanCacheConfig
 pub fn symtn_network::PlanCacheConfig::clone(&self) -> symtn_network::PlanCacheConfig
 impl core::default::Default for symtn_network::PlanCacheConfig
@@ -602,11 +601,8 @@ pub fn symtn_network::TensorNode::fmt(&self, &mut core::fmt::Formatter<'_>) -> c
 impl core::marker::StructuralPartialEq for symtn_network::TensorNode
 pub struct symtn_network::WorkspaceStats
 pub symtn_network::WorkspaceStats::idle_workspaces: usize
-pub symtn_network::WorkspaceStats::peak_retained_workspace_bytes: usize
 pub symtn_network::WorkspaceStats::retained_workspace_bytes: usize
-pub symtn_network::WorkspaceStats::workspace_byte_admissions: u64
 pub symtn_network::WorkspaceStats::workspace_byte_evictions: u64
-pub symtn_network::WorkspaceStats::workspace_byte_rejections: u64
 pub symtn_network::WorkspaceStats::workspace_reuses: u64
 pub symtn_network::WorkspaceStats::workspace_slot_grows: u64
 pub symtn_network::WorkspaceStats::workspaces_created: u64
@@ -625,7 +621,6 @@ impl core::marker::Copy for symtn_network::WorkspaceStats
 impl core::marker::StructuralPartialEq for symtn_network::WorkspaceStats
 pub const symtn_network::DEFAULT_PLAN_CACHE_CAPACITY: usize
 pub const symtn_network::DEFAULT_REPLAN_DRIFT_FACTOR: f64
-pub const symtn_network::DEFAULT_WORKSPACE_BUDGET_BYTES: usize
 pub trait symtn_network::DenseContractionOptimizer
 pub fn symtn_network::DenseContractionOptimizer::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
 pub fn symtn_network::DenseContractionOptimizer::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
