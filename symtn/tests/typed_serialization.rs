@@ -433,7 +433,9 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
     let complex_factor = complex_hermitian
         .eigh_full(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap()
-        .d;
+        .d
+        .convert::<Complex64>(engine)
+        .unwrap();
     assert!(matches!(
         symtn::typed::__network::network_reuse_class(&complex_factor, false),
         NetworkReuseClass::Compact
@@ -1838,7 +1840,7 @@ fn dual_diagonal_full_svd_s_roundtrip_preserves_bond_and_storage() {
     .unwrap();
     let factor = input.svd_full(engine, &[0], &[1]).unwrap().s;
     let bytes = factor.to_bytes_with(&codec).unwrap();
-    let restored = TensorMap::<U1FusionRule, Complex64>::from_bytes_with(
+    let restored = TensorMap::<U1FusionRule, f64>::from_bytes_with(
         engine,
         &runtime,
         &bytes,
@@ -1851,11 +1853,7 @@ fn dual_diagonal_full_svd_s_roundtrip_preserves_bond_and_storage() {
     assert_ne!(restored.domain(), input.domain());
     assert_eq!(
         restored.diagview(engine).unwrap()[0].values,
-        vec![
-            Complex64::new(5.0, 0.0),
-            Complex64::new(2.0, 0.0),
-            Complex64::new(0.0, 0.0)
-        ]
+        vec![5.0, 2.0, 0.0]
     );
     assert!(restored.dense_data().is_err());
     assert_eq!(restored.to_bytes_with(&codec).unwrap(), bytes);

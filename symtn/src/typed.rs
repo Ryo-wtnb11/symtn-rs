@@ -383,10 +383,10 @@ use linear_ops::{
 };
 #[doc(hidden)]
 pub use linear_ops::{ElementwiseExec, ScaleFactor};
-pub(crate) use scalar::ScalarOps;
 pub use scalar::{AdvancedLinalgScalar, FactorizationScalar, TensorScalar};
 #[cfg(feature = "cuda")]
 pub use scalar::{CudaFactorizationPayload, CudaPayload};
+pub(crate) use scalar::{RealOf, RealScalar, ScalarOps};
 mod numeric;
 pub(crate) use numeric::{
     absorb_compact_source, absorb_mapped, multiplicity_free_dim, sector_regions, validate_norm_p,

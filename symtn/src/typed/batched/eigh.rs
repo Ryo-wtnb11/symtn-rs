@@ -11,16 +11,28 @@ use crate::typed::ExecContext;
 /// coupled sector, in sector-label order, each ascending as in `d`.
 /// `d` is stored dense: a stack holds dense payloads only, so the eager Host
 /// compact diagonal is materialized.
-pub struct EighStackOutput<'a, R: SectorCodec, D, S = Vec<D>> {
+pub struct EighStackOutput<'a, R, D, S = Vec<D>>
+where
+    R: TypedSectorAdmission + SectorCodec,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+    S: FactorExec<R, D>,
+{
     /// The eigenvalues on the diagonal of `bond <- bond`.
-    pub d: &'a StackedTensorMap<R, D, S>,
+    pub d: &'a StackedTensorMap<R, D::Real, S::Spectrum>,
     /// The eigenvectors `codomain <- bond`, one column per eigenvalue.
     pub v: &'a StackedTensorMap<R, D, S>,
     /// Per member, per coupled sector: the eigenvalues, already on the host.
-    pub spectra: &'a [Vec<SectorSpectrum<<R as SectorCodec>::Sector>>],
+    pub spectra: &'a [Vec<SectorSpectrum<<R as SectorCodec>::Sector, D::Real>>],
 }
 
-impl<R: SectorCodec, D, S> core::fmt::Debug for EighStackOutput<'_, R, D, S> {
+impl<R, D, S> core::fmt::Debug for EighStackOutput<'_, R, D, S>
+where
+    R: TypedSectorAdmission + SectorCodec,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar<Real: core::fmt::Debug>,
+    S: FactorExec<R, D>,
+{
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
             .debug_struct("EighStackOutput")
@@ -131,18 +143,30 @@ impl<R: SectorCodec, D, S> core::fmt::Debug for EighFullPlan<R, D, S> {
 }
 
 /// Caller-owned mutable state for repeated execution of an [`EighFullPlan`].
-pub struct EighFullWorkspace<R: SectorCodec, D, S = Vec<D>> {
+pub struct EighFullWorkspace<R, D, S = Vec<D>>
+where
+    R: TypedSectorAdmission + SectorCodec,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+    S: FactorExec<R, D>,
+{
     binding: Arc<()>,
     output: OutputSlot<StackPair<R, D, S>>,
-    spectra: Vec<Vec<SectorSpectrum<<R as SectorCodec>::Sector>>>,
+    spectra: Vec<Vec<SectorSpectrum<<R as SectorCodec>::Sector, D::Real>>>,
     /// Every member's ascending eigenvalues, member-major (`Σ n` each).
-    pub(in crate::typed) sorted: Vec<f64>,
+    pub(in crate::typed) sorted: Vec<D::Real>,
     /// The solver-to-ascending column order of `sorted`'s entries.
     #[cfg(feature = "cuda")]
     pub(in crate::typed) orders: Vec<usize>,
 }
 
-impl<R: SectorCodec, D, S> core::fmt::Debug for EighFullWorkspace<R, D, S> {
+impl<R, D, S> core::fmt::Debug for EighFullWorkspace<R, D, S>
+where
+    R: TypedSectorAdmission + SectorCodec,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+    S: FactorExec<R, D>,
+{
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
             .debug_struct("EighFullWorkspace")
@@ -152,8 +176,10 @@ impl<R: SectorCodec, D, S> core::fmt::Debug for EighFullWorkspace<R, D, S> {
 }
 
 /// `(d, v)` of a prepared eigendecomposition.
-pub(in crate::typed) type StackPair<R, D, S> =
-    (StackedTensorMap<R, D, S>, StackedTensorMap<R, D, S>);
+pub(in crate::typed) type StackPair<R, D, S> = (
+    StackedTensorMap<R, RealOf<D>, <S as FactorExec<R, D>>::Spectrum>,
+    StackedTensorMap<R, D, S>,
+);
 
 /// The data-independent part of the eigendecomposition, compiled once from
 /// the structure for both placements (`eigh_full` keeps every eigenpair, so
@@ -294,21 +320,15 @@ where
             _payload: PhantomData,
         })
     }
-
-    /// Creates independent mutable execution state for this plan.
-    pub fn workspace(&self) -> Result<EighFullWorkspace<R, D, S>, Error> {
-        Ok(EighFullWorkspace {
-            binding: Arc::clone(&self.identity),
-            output: OutputSlot::default(),
-            spectra: Vec::new(),
-            sorted: Vec::new(),
-            #[cfg(feature = "cuda")]
-            orders: Vec::new(),
-        })
-    }
 }
 
-impl<R: SectorCodec, D, S> EighFullWorkspace<R, D, S> {
+impl<R, D, S> EighFullWorkspace<R, D, S>
+where
+    R: TypedSectorAdmission + SectorCodec,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+    S: FactorExec<R, D>,
+{
     /// Moves the workspace-owned `(d, v)` of the last successful call out; the
     /// next execute allocates new ones. `None` after a failed call: a batch
     /// fails as a whole, so no partially written factor is ever handed out.
@@ -324,24 +344,25 @@ impl<R: SectorCodec, D, S> EighFullWorkspace<R, D, S> {
             .output
             .buffers()
             .map(|(d, v)| {
-                (d.members * d.member_len + v.members * v.member_len) * std::mem::size_of::<D>()
+                d.members * d.member_len * std::mem::size_of::<D::Real>()
+                    + v.members * v.member_len * std::mem::size_of::<D>()
             })
             .sum::<usize>();
         let spectra = self.spectra.capacity()
-            * std::mem::size_of::<Vec<SectorSpectrum<<R as SectorCodec>::Sector>>>()
+            * std::mem::size_of::<Vec<SectorSpectrum<<R as SectorCodec>::Sector, D::Real>>>()
             + self
                 .spectra
                 .iter()
                 .map(|member| {
                     member.capacity()
-                        * std::mem::size_of::<SectorSpectrum<<R as SectorCodec>::Sector>>()
+                        * std::mem::size_of::<SectorSpectrum<<R as SectorCodec>::Sector, D::Real>>()
                         + member
                             .iter()
-                            .map(|entry| entry.values.capacity() * std::mem::size_of::<f64>())
+                            .map(|entry| entry.values.capacity() * std::mem::size_of::<D::Real>())
                             .sum::<usize>()
                 })
                 .sum::<usize>();
-        let sorted = self.sorted.capacity() * std::mem::size_of::<f64>();
+        let sorted = self.sorted.capacity() * std::mem::size_of::<D::Real>();
         #[cfg(feature = "cuda")]
         let device_scratch = self.orders.capacity() * std::mem::size_of::<usize>();
         #[cfg(not(feature = "cuda"))]
@@ -350,7 +371,13 @@ impl<R: SectorCodec, D, S> EighFullWorkspace<R, D, S> {
     }
 }
 
-impl<R: SectorCodec, D, S> EighFullPlan<R, D, S> {
+impl<R, D, S> EighFullPlan<R, D, S>
+where
+    R: TypedSectorAdmission + SectorCodec,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+    S: FactorExec<R, D>,
+{
     fn check_workspace(&self, workspace: &EighFullWorkspace<R, D, S>) -> Result<(), Error> {
         if Arc::ptr_eq(&self.identity, &workspace.binding) {
             Ok(())
@@ -388,14 +415,14 @@ impl<R: SectorCodec, D, S> EighFullPlan<R, D, S> {
         }
     }
 
-    fn stack(
+    fn stack<E, T>(
         &self,
         space: BoundDynamicFusionMapSpace<R>,
         signature: StructureSignature,
-        storage: S,
+        storage: T,
         members: usize,
         member_len: usize,
-    ) -> StackedTensorMap<R, D, S> {
+    ) -> StackedTensorMap<R, E, T> {
         StackedTensorMap {
             runtime: self.runtime.clone(),
             space,
@@ -436,6 +463,18 @@ where
     D: FactorizationScalar,
     S: FactorExec<R, D>,
 {
+    /// Creates independent mutable execution state for this plan.
+    pub fn workspace(&self) -> Result<EighFullWorkspace<R, D, S>, Error> {
+        Ok(EighFullWorkspace {
+            binding: Arc::clone(&self.identity),
+            output: OutputSlot::default(),
+            spectra: Vec::new(),
+            sorted: Vec::new(),
+            #[cfg(feature = "cuda")]
+            orders: Vec::new(),
+        })
+    }
+
     /// Decomposes every member into the workspace-owned `(d, v)` and borrows
     /// them with the host spectra.
     ///
@@ -528,7 +567,8 @@ where
 
 impl<R, D> EighFullPlan<R, D>
 where
-    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    R: TypedSectorAdmission + MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
 {
     /// The Host call into `buffers`, allocated zeroed when absent; writes
@@ -540,7 +580,7 @@ where
         engines: &mut Engines<'_>,
         source: &StackedTensorMap<R, D>,
         buffers: &mut Option<StackPair<R, D, Vec<D>>>,
-        sorted: &mut Vec<f64>,
+        sorted: &mut Vec<RealOf<D>>,
     ) -> Result<(), BatchError> {
         self.admit_stack_source(source, buffers)?;
         let members = source.members;
@@ -576,7 +616,7 @@ where
                 self.stack(
                     plan.middle_space.clone(),
                     plan.d_signature.clone(),
-                    vec![D::zero(); plan.d_len * members],
+                    vec![RealOf::<D>::from_real(0.0); plan.d_len * members],
                     members,
                     plan.d_len,
                 ),
@@ -594,7 +634,7 @@ where
         };
         let total = plan.spectrum_len;
         sorted.clear();
-        sorted.resize(total * members, 0.0);
+        sorted.resize(total * members, RealOf::<D>::from_real(0.0));
         let mut scratch = symtn_matrixalgebra::seam::EighScratch::<D>::for_order(plan.max_n);
         // The scope body is `Send`; the bound spaces are not, so it borrows
         // only the plan's tables and the payloads.
@@ -667,7 +707,7 @@ where
                         }
                         let (offset, step) = diagonals[index];
                         for (position, &value) in values.iter().enumerate() {
-                            d_member[offset + position * step] = D::from_real(value);
+                            d_member[offset + position * step] = value;
                         }
                     }
                 }
@@ -683,7 +723,13 @@ where
     }
 }
 
-impl<R: SectorCodec, D, S> EighFullPlan<R, D, S> {
+impl<R, D, S> EighFullPlan<R, D, S>
+where
+    R: TypedSectorAdmission + SectorCodec,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+    S: FactorExec<R, D>,
+{
     /// Rewrites the workspace spectra from its member-major `sorted` values,
     /// in label order, reusing every buffer of the same shape.
     fn publish(
@@ -740,11 +786,11 @@ fn sector_diagonals(
 /// Resizes `spectra` to `members` and rewrites each member's coupled
 /// sectors, in `labels` order, from `values(member, label position)`,
 /// reusing every buffer of the same shape.
-fn publish_spectra<'v, S: Clone>(
-    spectra: &mut Vec<Vec<SectorSpectrum<S>>>,
+fn publish_spectra<'v, S: Clone, V: Clone + 'v>(
+    spectra: &mut Vec<Vec<SectorSpectrum<S, V>>>,
     labels: &[(SectorId, S)],
     members: usize,
-    mut values: impl FnMut(usize, usize) -> Result<&'v [f64], Error>,
+    mut values: impl FnMut(usize, usize) -> Result<&'v [V], Error>,
 ) -> Result<(), Error> {
     spectra.resize_with(members, Vec::new);
     for (member, entries) in spectra.iter_mut().enumerate() {
@@ -895,7 +941,7 @@ fn route_diagonals<R>(
 impl<R, D> EighFullPlan<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission + MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
-    R::Mode: super::super::cuda_storage::CudaAdmission<R>,
+    R::Mode: FusionMode<R> + super::super::cuda_storage::CudaAdmission<R>,
     D: CudaFactorizationPayload,
 {
     /// The device call into `buffers`, allocated zeroed when absent; returns
@@ -905,7 +951,7 @@ where
         engines: &mut Engines<'_>,
         source: &StackedTensorMap<R, D, CudaStorage<D>>,
         buffers: &mut Option<StackPair<R, D, CudaStorage<D>>>,
-        sorted: &mut Vec<f64>,
+        sorted: &mut Vec<RealOf<D>>,
         orders: &mut Vec<usize>,
     ) -> Result<(), BatchError> {
         let members = source.members;
@@ -983,7 +1029,7 @@ where
         // Per member and route, eager's order (one authority).
         let total = device.spectrum_len;
         sorted.clear();
-        sorted.resize(total * members, 0.0);
+        sorted.resize(total * members, RealOf::<D>::from_real(0.0));
         orders.clear();
         orders.resize(total * members, 0);
         let mut faults = Vec::new();
@@ -993,7 +1039,7 @@ where
                 let n = route.rank();
                 let base = member * total + offset;
                 let values = &raw[base..base + n];
-                finite &= values.iter().all(|value| value.is_finite());
+                finite &= values.iter().all(|&value| value.into().is_finite());
                 let order = &mut orders[base..base + n];
                 symtn_matrixalgebra::seam::ascending_eigh_order(values, order);
                 for (slot, &index) in sorted[base..base + n].iter_mut().zip(order.iter()) {
@@ -1012,21 +1058,18 @@ where
         // workspace never writes `d` off its diagonal, so each call moves only
         // the `B · Σ n` sorted values.
         if buffers.is_none() {
-            let mut zeros = |len: usize| {
-                CudaStorage::<D>::zeros_members(cuda, len, members).map_err(Error::from)
-            };
             *buffers = Some((
                 self.stack(
                     device.middle_space.clone(),
                     device.d_signature.clone(),
-                    zeros(device.d_len)?,
+                    CudaStorage::zeros_members(cuda, device.d_len, members).map_err(Error::from)?,
                     members,
                     device.d_len,
                 ),
                 self.stack(
                     device.left_space.clone(),
                     device.v_signature.clone(),
-                    zeros(device.v_len)?,
+                    CudaStorage::zeros_members(cuda, device.v_len, members).map_err(Error::from)?,
                     members,
                     device.v_len,
                 ),
@@ -1035,11 +1078,7 @@ where
         let Some((d, v)) = buffers.as_mut() else {
             return Err(internal_layout_error("eigh output stacks are missing").into());
         };
-        let values = CudaStorage::<D>::upload_owned(
-            cuda,
-            sorted.iter().map(|&value| D::from_real(value)).collect(),
-        )
-        .map_err(Error::from)?;
+        let values = CudaStorage::upload_owned(cuda, sorted.clone()).map_err(Error::from)?;
         for ((&(offset, step), &spectrum), route) in device
             .diagonals
             .iter()
@@ -1049,7 +1088,7 @@ where
             let region = |dims: Vec<usize>, strides: Vec<usize>, offset: usize| {
                 symtn_dense::CudaRegion::new(dims, strides, offset).map_err(dense_err)
             };
-            symtn_dense::cuda_copy_strided_into::<D>(
+            symtn_dense::cuda_copy_strided_into::<RealOf<D>>(
                 cuda,
                 &values.0,
                 &region(vec![route.rank(), members], vec![1, total], spectrum)?,

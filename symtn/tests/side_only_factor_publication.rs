@@ -83,9 +83,10 @@ macro_rules! side_only_case {
         assert_close!($engine, &l.compose($engine, &q).unwrap(), &t);
         unitary($engine, &q);
         let Svd { u, s, vh } = t.svd_full($engine, &[0, 1], &[2]).unwrap();
+        let s_payload = s.convert($engine).unwrap();
         assert_close!(
             $engine,
-            &u.compose($engine, &s)
+            &u.compose($engine, &s_payload)
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap(),

@@ -343,7 +343,7 @@ macro_rules! advanced_checks {
             root.compose(engine, &root).unwrap(),
             &s.materialize(engine).unwrap(),
             n,
-            $narrow
+            <$narrow as symtn::typed::FactorScalar>::Real
         );
         // ---- General eig: factors in `D::Eig`, spectra `Complex64`. --------
         let Eig { d, v }: Eig<TensorMap<_, $eig>> = a.eig_full(engine, &[0], &[1]).unwrap();

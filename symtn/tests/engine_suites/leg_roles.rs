@@ -66,11 +66,12 @@ macro_rules! check {
 
             let Svd { u, s, vh } = source.svd_compact($device, rows, cols).unwrap();
             let expected = permuted.svd_compact($device, &ir, &ic).unwrap();
-            let (u, s, vh) = (down($device, &u), down($device, &s), down($device, &vh));
+            let (u, s, vh) = (down($device, &u), <$backend>::download($device, &s), down($device, &vh));
             same!($engine, u, down($device, &expected.u), $label);
-            same!($engine, s, down($device, &expected.s), $label);
+            same!($engine, s, <$backend>::download($device, &expected.s), $label);
             same!($engine, vh, down($device, &expected.vh), $label);
-            let rebuilt = u.compose($engine, &s).unwrap().compose($engine, &vh).unwrap();
+            let s_payload = s.convert($engine).unwrap();
+            let rebuilt = u.compose($engine, &s_payload).unwrap().compose($engine, &vh).unwrap();
             close!($engine, rebuilt, host_permuted, $label);
 
             let Qr { q, r } = source.qr_compact($device, rows, cols).unwrap();
@@ -96,7 +97,8 @@ macro_rules! check {
         same!($engine, d, <$backend>::download($device, &expected.d), $label);
         same!($engine, vectors, <$backend>::download($device, &expected.v), $label);
         let vectors_adjoint = vectors.adjoint($engine).unwrap().materialize($engine).unwrap();
-        let rebuilt = vectors.compose($engine, &d).unwrap().compose($engine, &vectors_adjoint).unwrap();
+        let d_payload = d.convert($engine).unwrap();
+        let rebuilt = vectors.compose($engine, &d_payload).unwrap().compose($engine, &vectors_adjoint).unwrap();
         close!($engine, rebuilt, hermitian.permute($engine, &rows, &cols).unwrap(), $label);
 
         assert!(

@@ -20,6 +20,9 @@ use super::*;
 /// [`TensorMap::to_physical_dense`] needs a multiplicity-free rule with a
 /// [`PhysicalFusionBasis`].
 ///
+/// `R: TensorRule<D>` does not imply `R: TensorRule<D::Real>`: generic code
+/// that composes two spectra (real tensors) names that bound as well.
+///
 /// ```
 /// use symtn::sector::{charge, LieGroupFusionRule, U1FusionRule};
 /// use symtn::typed::{
@@ -36,7 +39,9 @@ use super::*;
 ///     D: FactorizationScalar,
 /// {
 ///     let f = t.svd_compact(cx, &[0], &[1])?;
-///     let rebuilt = f.u.compose(cx, &f.s)?.compose(cx, &f.vh)?;
+///     // The spectrum has the payload's real dtype.
+///     let s = f.s.convert::<D>(cx)?;
+///     let rebuilt = f.u.compose(cx, &s)?.compose(cx, &f.vh)?;
 ///     // The norm has the payload's real dtype; widen it for one return type.
 ///     let residual = rebuilt.axpby(cx, D::from_real(1.0), t, D::from_real(-1.0))?.norm(cx)?;
 ///     Ok(residual.into())

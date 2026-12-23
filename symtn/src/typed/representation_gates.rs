@@ -509,7 +509,7 @@ fn assert_polar_factors<R, D>(
         .eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)
         .unwrap()
         .iter()
-        .all(|entry| entry.values.iter().all(|&value| value >= -1e-11)));
+        .all(|entry| entry.values.iter().all(|&value| value.into() >= -1e-11)));
     for factor in [&actual.0, &actual.1] {
         assert!(factor.owned_body().is_some());
         assert!(Arc::ptr_eq(

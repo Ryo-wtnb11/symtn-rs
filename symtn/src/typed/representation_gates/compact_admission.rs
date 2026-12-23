@@ -81,7 +81,7 @@ macro_rules! matrix {
             (
                 "svd_vals",
                 row!(t.svd_vals($engine, &[0], &[1]), |values: Vec<
-                    SectorSpectrum<_, f64>,
+                    SectorSpectrum<_, _>,
                 >| {
                     Route::Compact(sorted(
                         values
@@ -93,21 +93,23 @@ macro_rules! matrix {
             ),
             (
                 "svd_compact.s",
-                row!(t.svd_compact($engine, &[0], &[1]), |f: Svd<_>| route(&f.s)),
+                row!(t.svd_compact($engine, &[0], &[1]), |f: Svd<_, _>| route(
+                    &f.s
+                )),
             ),
             (
                 "svd_compact.bond",
-                row!(t.svd_compact($engine, &[0], &[1]), |f: Svd<_>| flag(
+                row!(t.svd_compact($engine, &[0], &[1]), |f: Svd<_, _>| flag(
                     on_fresh_bond(&f.s)
                 )),
             ),
             (
                 "svd_full.s",
-                row!(t.svd_full($engine, &[0], &[1]), |f: Svd<_>| route(&f.s)),
+                row!(t.svd_full($engine, &[0], &[1]), |f: Svd<_, _>| route(&f.s)),
             ),
             (
                 "svd_full.bond",
-                row!(t.svd_full($engine, &[0], &[1]), |f: Svd<_>| flag(
+                row!(t.svd_full($engine, &[0], &[1]), |f: Svd<_, _>| flag(
                     on_fresh_bond(&f.s)
                 )),
             ),
@@ -125,7 +127,7 @@ macro_rules! matrix {
                 "eigh_full.d",
                 row!(
                     t.eigh_full($engine, &[0], &[1], HermitianTol::DEFAULT),
-                    |f: Eigh<_>| route(&f.d)
+                    |f: Eigh<_, _>| route(&f.d)
                 ),
             ),
             ("inv", row!(t.inv($engine, &[0], &[1]), |x| route(&x))),

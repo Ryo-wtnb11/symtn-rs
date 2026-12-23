@@ -683,8 +683,12 @@ fn host_part_materialize() {
 /// One Host factorization body on the regions of `plan` in `data`: its
 /// factor buffers in plan order (left, then right, as far as it has them)
 /// and its spectra per route.
-type FactorBody<D> =
-    fn(&mut CpuEngine, &Runtime, &[D], &CompactFactorPlan) -> (Vec<Vec<D>>, Vec<SectorSpectrum>);
+type FactorBody<D> = fn(
+    &mut CpuEngine,
+    &Runtime,
+    &[D],
+    &CompactFactorPlan,
+) -> (Vec<Vec<D>>, Vec<SectorSpectrum<RealOf<D>>>);
 
 use symtn_matrixalgebra::seam::{ExecutorLease, FactorFamily};
 use symtn_matrixalgebra::SectorSpectrum;
@@ -694,7 +698,7 @@ fn qr_body<D: FactorizationScalar>(
     runtime: &Runtime,
     data: &[D],
     plan: &CompactFactorPlan,
-) -> (Vec<Vec<D>>, Vec<SectorSpectrum>) {
+) -> (Vec<Vec<D>>, Vec<SectorSpectrum<RealOf<D>>>) {
     let (q, r) = super::super::factorize::RuntimeDense(runtime)
         .run(|dense| symtn_matrixalgebra::seam::qr_compact_regions(cpu, dense, data, plan))
         .unwrap();
@@ -706,7 +710,7 @@ fn svd_body<D: FactorizationScalar>(
     runtime: &Runtime,
     data: &[D],
     plan: &CompactFactorPlan,
-) -> (Vec<Vec<D>>, Vec<SectorSpectrum>) {
+) -> (Vec<Vec<D>>, Vec<SectorSpectrum<RealOf<D>>>) {
     let (u, vh, spectra) = super::super::factorize::RuntimeDense(runtime)
         .run(|dense| symtn_matrixalgebra::seam::svd_compact_regions(cpu, dense, data, plan))
         .unwrap();
@@ -718,7 +722,7 @@ fn eigh_body<D: FactorizationScalar>(
     runtime: &Runtime,
     data: &[D],
     plan: &CompactFactorPlan,
-) -> (Vec<Vec<D>>, Vec<SectorSpectrum>) {
+) -> (Vec<Vec<D>>, Vec<SectorSpectrum<RealOf<D>>>) {
     let (v, spectra) = super::super::factorize::RuntimeDense(runtime)
         .run(|dense| symtn_matrixalgebra::seam::eigh_full_regions(cpu, dense, data, plan))
         .unwrap();
@@ -791,7 +795,11 @@ where
         for (local, entry) in spectra.iter().enumerate() {
             let whole = &whole_spectra[part.global_region(local)];
             assert_eq!(entry.sector, whole.sector);
-            let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            let bits = |v: &[RealOf<D>]| {
+                v.iter()
+                    .map(|&x| Into::<f64>::into(x).to_bits())
+                    .collect::<Vec<_>>()
+            };
             assert_eq!(bits(&entry.values), bits(&whole.values));
         }
         for ((output, (residency, factor_regions)), whole) in

@@ -141,7 +141,7 @@ fn solve<D: Lane>(
     let source = CudaDenseStorage::upload::<D>(ctx, &src).unwrap();
     let mut u = CudaDenseStorage::zeros::<D>(ctx, left.max(1)).unwrap();
     let mut vh = CudaDenseStorage::zeros::<D>(ctx, right.max(1)).unwrap();
-    let mut s = CudaDenseStorage::zeros::<D>(ctx, middle.max(1)).unwrap();
+    let mut s = CudaDenseStorage::zeros::<<D as TenferroScalar>::Real>(ctx, middle.max(1)).unwrap();
 
     let before = cuda_transfer_stats();
     let table = CudaSmallFactorTable::upload(ctx, &host).unwrap().unwrap();
@@ -164,7 +164,7 @@ fn solve<D: Lane>(
     let (u, vh, s) = (
         u.download::<D>(ctx).unwrap(),
         vh.download::<D>(ctx).unwrap(),
-        s.download::<D>(ctx).unwrap(),
+        s.download::<<D as TenferroScalar>::Real>(ctx).unwrap(),
     );
     let widen = |values: &[D]| values.iter().map(|x| x.widen()).collect::<Vec<_>>();
     let solved = jobs
@@ -175,7 +175,7 @@ fn solve<D: Lane>(
             (
                 widen(&u[job.left_offset..][..m * k]),
                 (0..k)
-                    .map(|j| s[job.diagonal_offset + j * (k + 1)].widen().re)
+                    .map(|j| s[job.diagonal_offset + j * (k + 1)].into())
                     .collect(),
                 widen(&vh[job.right_offset..][..k * n]),
             )

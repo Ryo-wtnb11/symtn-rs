@@ -641,7 +641,9 @@ fn compact_arms_never_densify_their_spectrum_operand() {
         .unwrap()
         .svd_compact(engine, &[0], &[1])
         .unwrap()
-        .s;
+        .s
+        .convert::<Complex64>(engine)
+        .unwrap();
     let densified = probe::record();
 
     let _ = d.scale(engine, 0.5).unwrap();

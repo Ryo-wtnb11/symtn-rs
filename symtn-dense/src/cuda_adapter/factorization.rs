@@ -53,12 +53,12 @@ pub(super) fn ensure_spectra_device(
 }
 /// Downloads `spectra` (all from factorizations of payload `D`, so in its real
 /// lane) with at most one transfer: two or more nonempty spectra are first concatenated on
-/// device. Returns each spectrum's values, widened to `f64`, in input order;
-/// the values are the solver's own, since concatenation only moves them.
+/// device. Returns each spectrum's values in input order; they are the
+/// solver's own, since concatenation only moves them.
 pub fn cuda_download_spectra<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     spectra: &[CudaSpectrum],
-) -> Result<Vec<Vec<f64>>, DenseError> {
+) -> Result<Vec<Vec<D::Real>>, DenseError> {
     const OP: &str = "cuda_download_spectra";
     ensure_spectra_device(ctx.device, OP, spectra)?;
     let parts: Vec<&Tensor> = spectra
@@ -68,7 +68,7 @@ pub fn cuda_download_spectra<D: CudaScalar>(
         .collect();
     let values = match parts.as_slice() {
         [] => Vec::new(),
-        [single] => download_values::<D::Real>(ctx, single)?,
+        [single] => download_scalars::<D::Real>(ctx, single)?,
         _ => {
             let gathered = ctx
                 .backend
@@ -80,7 +80,7 @@ pub fn cuda_download_spectra<D: CudaScalar>(
                     0,
                 )
                 .map_err(|err| cuda_error(OP, err))?;
-            download_values::<D::Real>(ctx, &gathered)?
+            download_scalars::<D::Real>(ctx, &gathered)?
         }
     };
     let total: usize = spectra.iter().map(CudaSpectrum::len).sum();
@@ -103,15 +103,13 @@ pub fn cuda_download_spectra<D: CudaScalar>(
         })
         .collect())
 }
-/// Writes `spectrum` (from a factorization of payload `D`) into `dst` as
+/// Writes `spectrum`, whose real lane is `D`, into `dst` as
 /// `dst[dst_offset + j * dst_stride] = spectrum[j]`, entirely on the device:
 /// with `dst_stride = k + 1` it is the diagonal of a packed `k x k` block.
 ///
-/// A real payload copies the spectrum's own buffer. A complex payload first
-/// casts it to `D` (imaginary part `+0`): one device allocation of
-/// `len * size_of::<D>()` bytes. Then one [`cuda_copy_region_into`] of a
-/// `1 x len` region with leading dimension `dst_stride`, with its value
-/// contract. Nothing crosses the host boundary. An empty spectrum is a no-op
+/// One [`cuda_copy_region_into`] of a `1 x len` region of the spectrum's own
+/// buffer with leading dimension `dst_stride`, with its value contract: no
+/// allocation, and nothing crosses the host boundary. An empty spectrum is a no-op
 /// once `spectrum` and `dst` are proven to be on the context's device.
 pub fn cuda_copy_spectrum_into<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
@@ -130,25 +128,16 @@ pub fn cuda_copy_spectrum_into<D: CudaScalar>(
     if len == 0 {
         return Ok(());
     }
-    let src = if D::IS_COMPLEX {
-        let cast = ctx
-            .backend
-            .cast_read(TensorRead::from_tensor(&spectrum.tensor), D::dtype())
-            .map_err(|err| cuda_error(OP, err))?;
-        CudaDenseStorage::from_tensor::<D>(OP, cast, ctx)?
-    } else {
-        // The real lane is the payload itself: wrap the solver's buffer
-        // without an allocation, so none is counted.
-        if D::typed(&spectrum.tensor).is_none() {
-            return Err(dtype_mismatch::<D>(OP, &spectrum.tensor));
-        }
-        CudaDenseStorage {
-            tensor: spectrum.tensor,
-            dtype: D::DTYPE,
-            len,
-            device: spectrum.device,
-            runtime: ctx.runtime.clone(),
-        }
+    if D::typed(&spectrum.tensor).is_none() {
+        return Err(dtype_mismatch::<D>(OP, &spectrum.tensor));
+    }
+    // Wraps the solver's buffer without an allocation, so none is counted.
+    let src = CudaDenseStorage {
+        tensor: spectrum.tensor,
+        dtype: D::DTYPE,
+        len,
+        device: spectrum.device,
+        runtime: ctx.runtime.clone(),
     };
     cuda_copy_region_into::<D>(ctx, dst, dst_offset, dst_stride, &src, 1, len)
 }
@@ -347,7 +336,7 @@ pub fn cuda_download_batched_spectra<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     spectra: &[CudaSpectrum],
     members: usize,
-) -> Result<Vec<f64>, DenseError> {
+) -> Result<Vec<D::Real>, DenseError> {
     const OP: &str = "cuda_download_spectra";
     ensure_spectra_device(ctx.device, OP, spectra)?;
     let parts: Vec<&Tensor> = spectra
@@ -363,7 +352,7 @@ pub fn cuda_download_batched_spectra<D: CudaScalar>(
     }
     let values = match parts.as_slice() {
         [] => Vec::new(),
-        [single] => download_values::<D::Real>(ctx, single)?,
+        [single] => download_scalars::<D::Real>(ctx, single)?,
         _ => {
             let gathered = ctx
                 .backend
@@ -375,7 +364,7 @@ pub fn cuda_download_batched_spectra<D: CudaScalar>(
                     0,
                 )
                 .map_err(|err| cuda_error(OP, err))?;
-            download_values::<D::Real>(ctx, &gathered)?
+            download_scalars::<D::Real>(ctx, &gathered)?
         }
     };
     let total: usize = spectra.iter().map(CudaSpectrum::len).sum();

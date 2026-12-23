@@ -16,7 +16,7 @@ use symtn_dense::{
     CudaDenseContext, CudaDenseStorage, CudaScalar, CudaSpectrum,
 };
 
-trait Payload: CudaScalar + Copy {
+trait Payload: CudaScalar<Real: Into<f64>> + Copy {
     fn make(re: f64, im: f64) -> Self;
 }
 
@@ -68,10 +68,10 @@ fn packed<D: Payload>(copies: usize) -> (Vec<D>, Vec<(usize, usize)>) {
     (data, regions)
 }
 
-fn bits(spectra: &[Vec<f64>]) -> Vec<Vec<u64>> {
+fn bits<R: Copy + Into<f64>>(spectra: &[Vec<R>]) -> Vec<Vec<u64>> {
     spectra
         .iter()
-        .map(|values| values.iter().map(|value| value.to_bits()).collect())
+        .map(|values| values.iter().map(|&value| value.into().to_bits()).collect())
         .collect()
 }
 

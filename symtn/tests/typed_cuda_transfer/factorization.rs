@@ -4,8 +4,8 @@ use symtn::sector::charge;
 use symtn::sector::ZNIrrep;
 
 /// [`HostSvdTrunc`] for the Hermitian eigendecomposition.
-struct HostEighTrunc<R: SectorCodec, D> {
-    d: TensorMap<R, D>,
+struct HostEighTrunc<R: SectorCodec, D: FactorScalar> {
+    d: TensorMap<R, D::Real>,
     v: TensorMap<R, D>,
     eigenvalues: Vec<symtn::typed::SectorSpectrum<R::Sector, f64>>,
     error: f64,
@@ -15,7 +15,7 @@ fn host_eigh_trunc<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     source: &TensorMap<R, D>,
     truncation: &Truncation,
-    to_f64: impl Fn(D) -> f64,
+    to_f64: impl Fn(<D as FactorScalar>::Real) -> f64,
 ) -> HostEighTrunc<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
@@ -25,7 +25,7 @@ where
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: symtn::typed::FactorizationScalar + symtn::typed::SpectrumMagnitude,
+    D: symtn::typed::FactorizationScalar,
 {
     let Eigh { d, v } = source
         .eigh_full(
@@ -793,7 +793,7 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
         + std::fmt::Debug,
 {
     let source_data = source.dense_data().unwrap().to_vec();
-    let expected = host_eigh_trunc(engine, source, truncation, |value: Complex64| value.re);
+    let expected = host_eigh_trunc(engine, source, truncation, |value| value);
     let device = source.place(cuda).unwrap();
 
     let Eigh {
@@ -807,7 +807,8 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
             HermitianTol::DEFAULT,
         )
         .unwrap();
-    assert_device_factor_handles(source, [&d_device, &v_device]);
+    assert_device_factor_handles(source, [&d_device]);
+    assert_device_factor_handles(source, [&v_device]);
     let d = d_device
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
@@ -829,29 +830,21 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
     assert_eq!(*selection.subspace(), expected.d.domain()[0]);
     assert_eq!(structural_snapshot(&d), structural_snapshot(&expected.d));
     assert_eq!(structural_snapshot(&v), structural_snapshot(&expected.v));
-    // Hermitian eigenvalues are real for a complex payload too.
-    assert!(
-        d.dense_data()
-            .unwrap()
-            .iter()
-            .all(|value| value.im.abs() <= 1e-10),
-        "eigenvalues must be real"
-    );
     let mut kept = d.diagview(engine).unwrap();
     kept.sort_by(|left, right| left.sector.cmp(&right.sector));
     assert_eq!(kept.len(), expected.eigenvalues.len());
     for (actual, expected) in kept.iter().zip(&expected.eigenvalues) {
         assert_eq!(actual.sector, expected.sector);
-        let values: Vec<f64> = actual.values.iter().map(|value| value.re).collect();
-        numerics::assert_slices_close("values", &values, &expected.values, FACTOR_TERMS);
+        numerics::assert_slices_close("values", &actual.values, &expected.values, FACTOR_TERMS);
     }
     assert!((found.error - expected.error).abs() <= 1e-9 * (1.0 + expected.error));
 
     assert!(is_isometric!(engine, v, 1e-10), "V^H V = I");
     if *truncation == Truncation::full() {
         let v_adjoint = v.adjoint(engine).unwrap();
+        let d_payload = d.convert(engine).unwrap();
         let rebuilt = v
-            .compose(engine, &d)
+            .compose(engine, &d_payload)
             .unwrap()
             .compose(engine, &v_adjoint)
             .unwrap();
@@ -905,9 +898,10 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     let v = v.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
     assert!(is_isometric!(engine, v, 1e-10), "V^H V = I");
     let v_adjoint = v.adjoint(engine).unwrap();
+    let d_payload = d.convert(engine).unwrap();
     numerics::assert_slices_close(
         "v.compose(d)  .compose(v.adjoint())",
-        v.compose(engine, &d)
+        v.compose(engine, &d_payload)
             .unwrap()
             .compose(engine, &v_adjoint)
             .unwrap()
@@ -1012,9 +1006,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
         .unwrap()
         .dense_data()
         .unwrap()
-        .iter()
-        .map(|z| z.re)
-        .collect();
+        .to_vec();
     values.sort_by(f64::total_cmp);
     numerics::assert_slices_close("values", &values, &[0.0, 0.0, 0.0, 2.0], FACTOR_TERMS);
 

@@ -90,9 +90,11 @@ where
     let TypedTensorRepr::Adjoint(_) = &lazy.repr else {
         unreachable!()
     };
+    let actual_s_payload = actual.s.convert(engine).unwrap();
+    let expected_s_payload = expected.s.convert(engine).unwrap();
     for (actual, expected) in [
         (&actual.u, &expected.u),
-        (&actual.s, &expected.s),
+        (&actual_s_payload, &expected_s_payload),
         (&actual.vh, &expected.vh),
     ] {
         assert_eq!(
@@ -117,7 +119,7 @@ where
     assert!(is_isometric!(engine, actual.u, 1e-12));
     let rebuilt = actual
         .u
-        .compose(engine, &actual.s)
+        .compose(engine, &actual_s_payload)
         .unwrap()
         .compose(engine, &actual.vh)
         .unwrap();
@@ -168,9 +170,11 @@ fn assert_full_svd_reads_parent<R, D>(
     let TypedTensorRepr::Adjoint(_) = &lazy.repr else {
         unreachable!()
     };
+    let actual_s_payload = actual.s.convert(engine).unwrap();
+    let expected_s_payload = expected.s.convert(engine).unwrap();
     for (actual, expected) in [
         (&actual.u, &expected.u),
-        (&actual.s, &expected.s),
+        (&actual_s_payload, &expected_s_payload),
         (&actual.vh, &expected.vh),
     ] {
         assert_eq!(
@@ -205,7 +209,7 @@ fn assert_full_svd_reads_parent<R, D>(
     assert!(is_isometric!(engine, actual.vh, 1e-12));
     let rebuilt = actual
         .u
-        .compose(engine, &actual.s)
+        .compose(engine, &actual_s_payload)
         .unwrap()
         .compose(engine, &actual.vh)
         .unwrap();
@@ -997,7 +1001,7 @@ where
                     values: entry.values.iter().map(|v| v.magnitude()).collect(),
                 })
                 .collect(),
-            s,
+            s: s.convert(engine).unwrap(),
             vh: vh.restrict_leg(engine, &[(0, &found.selection)]).unwrap(),
             error: found.error,
         }

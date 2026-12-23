@@ -901,7 +901,11 @@ fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
                     "{got} vs {want}"
                 );
             }
-            let (av, vd) = (host.compose(cpu, &v).unwrap(), v.compose(cpu, &d).unwrap());
+            let d_payload = d.convert(cpu).unwrap();
+            let (av, vd) = (
+                host.compose(cpu, &v).unwrap(),
+                v.compose(cpu, &d_payload).unwrap(),
+            );
             assert_typed_map_close(cpu, &av, &vd, tolerance);
             assert!(is_isometric!(cpu, v, tolerance));
         }
@@ -1009,7 +1013,10 @@ fn typed_cuda_svd_solves_fitting_blocks_in_one_launch_beside_cusolver() {
             let to_host = |t: &TensorMap<U1FusionRule, D, CudaStorage<D>>| {
                 t.place(&mut crate::typed::CpuEngine::serial()).unwrap()
             };
-            let (u, s, vh) = (to_host(&actual.u), to_host(&actual.s), to_host(&actual.vh));
+            let (u, vh) = (to_host(&actual.u), to_host(&actual.vh));
+            let s = (actual.s)
+                .place(&mut crate::typed::CpuEngine::serial())
+                .unwrap();
             let tolerance = 1.0e3 * D::epsilon() * over as f64;
             for (got, want) in s
                 .dense_data()
@@ -1023,7 +1030,12 @@ fn typed_cuda_svd_solves_fitting_blocks_in_one_launch_beside_cusolver() {
                     "{got} vs {want}"
                 );
             }
-            let rebuilt = u.compose(cpu, &s).unwrap().compose(cpu, &vh).unwrap();
+            let s_payload = s.convert(cpu).unwrap();
+            let rebuilt = u
+                .compose(cpu, &s_payload)
+                .unwrap()
+                .compose(cpu, &vh)
+                .unwrap();
             assert_typed_map_close(cpu, &rebuilt, &host, tolerance * 30.0);
             assert!(is_isometric!(cpu, u, tolerance));
             assert!(is_isometric!(cpu, vh.adjoint(cpu).unwrap(), tolerance));
@@ -1163,7 +1175,7 @@ fn typed_cuda_eigh_reads_the_lower_triangle_on_both_routes() {
             .iter()
             .zip(expected.d.materialize(cpu).unwrap().dense_data().unwrap())
         {
-            assert!((got - want).norm() <= 1e-12, "{got} vs {want}");
+            assert!((got - want).abs() <= 1e-12, "{got} vs {want}");
         }
     }
 }
@@ -1476,7 +1488,7 @@ where
             .place(&mut crate::typed::CpuEngine::serial())
             .unwrap(),
     };
-    let matrices = |svd: &Svd<TensorMap<R, D>>| {
+    let matrices = |svd: &Svd<TensorMap<R, D>, TensorMap<R, RealOf<D>>>| {
         (
             gauge_sector_matrices(&svd.u),
             gauge_sector_matrices(&svd.s),
@@ -2101,7 +2113,7 @@ where
         .zip(cuda_download_spectra::<D>(cuda, &spectra).unwrap())
         .map(|(sector, values)| symtn_matrixalgebra::SectorSpectrum { sector, values })
         .collect();
-    let mut host = vec![<D as symtn_dense::CudaScalar>::ZERO; s_len];
+    let mut host = vec![<RealOf<D> as symtn_dense::CudaScalar>::ZERO; s_len];
     fill_diagonal_values(s_structure, &mut host, &spectra).unwrap();
     host.into_iter().map(widened_bits).collect()
 }
@@ -2310,7 +2322,7 @@ fn typed_cuda_svd_diagonal_written_on_device_equals_the_downloaded_diagonal_bitw
 
 /// A payload built from widened components; the imaginary part is dropped
 /// for a real payload.
-trait NonfiniteFixture: CudaFactorizationPayload {
+trait NonfiniteFixture: CudaFactorizationPayload + FactorizationScalar {
     const MAX: f64;
     const SUBNORMAL: f64;
     fn from_parts(re: f64, im: f64) -> Self;

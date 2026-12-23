@@ -251,18 +251,11 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
         vec![
             SectorSpectrum {
                 sector: su_irrep(&[0, 0]),
-                values: vec![
-                    num_complex::Complex64::new(2.0, 0.0),
-                    num_complex::Complex64::new(0.0, 0.0),
-                ],
+                values: vec![2.0, 0.0,],
             },
             SectorSpectrum {
                 sector: su_irrep(&[1, 0]),
-                values: vec![
-                    num_complex::Complex64::new(3.0, 0.0),
-                    num_complex::Complex64::new(1.0, 0.0),
-                    num_complex::Complex64::new(1.0, 0.0),
-                ],
+                values: vec![3.0, 1.0, 1.0,],
             },
         ]
     );
@@ -322,7 +315,12 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
             .zip(expected.dense_data().unwrap())
             .all(|(actual, expected)| (*actual - *expected).norm() <= 1e-12));
     }
-    let rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+    let s_payload = s.convert(engine).unwrap();
+    let rebuilt = u
+        .compose(engine, &s_payload)
+        .unwrap()
+        .compose(engine, &vh)
+        .unwrap();
     assert!(rebuilt
         .dense_data()
         .unwrap()
@@ -331,9 +329,10 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
         .all(|(actual, expected)| (*actual - *expected).norm() <= 1e-12));
 
     let changed = input.svd_full(engine, &[1], &[0]).unwrap();
+    let changed_s_payload = changed.s.convert(engine).unwrap();
     let rebuilt = changed
         .u
-        .compose(engine, &changed.s)
+        .compose(engine, &changed_s_payload)
         .unwrap()
         .compose(engine, &changed.vh)
         .unwrap();
@@ -590,7 +589,7 @@ fn checked_compact_diagonal_svd_vals_rounds_at_payload_precision() {
     let densified = probe::record();
     assert_eq!(
         real.svd_vals(engine, &[0], &[1]).unwrap()[0].values,
-        [1.000_000_1_f32 as f64, 0.0]
+        [1.000_000_1_f32, 0.0]
     );
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
 
@@ -610,7 +609,7 @@ fn checked_compact_diagonal_svd_vals_rounds_at_payload_precision() {
     let densified = probe::record();
     assert_eq!(
         complex.svd_vals(engine, &[0], &[1]).unwrap()[0].values,
-        [5.0, (2.0_f64.sqrt() as f32) as f64]
+        [5.0, 2.0_f64.sqrt() as f32]
     );
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
 
@@ -630,7 +629,7 @@ fn checked_compact_diagonal_svd_vals_rounds_at_payload_precision() {
     let densified = probe::record();
     let values = input.svd_vals(engine, &[0], &[1]).unwrap().remove(0).values;
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-    assert_eq!(values, [f64::INFINITY, 0.0]);
+    assert_eq!(values, [f32::INFINITY, 0.0]);
 }
 
 #[cfg(feature = "cgc-gen")]

@@ -43,8 +43,8 @@ use symtn::sector::{
 };
 use symtn::typed::{
     CheckedGenericPlanError, ContractSpec, CudaFactorizationPayload, CudaPayload, CudaStorage,
-    Dest, Direction, Eigh, Engine, FactorizationScalar, GradedSpace, HermitianTol, Qr, Runtime,
-    SpectrumMagnitude, Svd, TensorMap, TensorScalar, Truncation, TypedTensorModeDispatch,
+    Dest, Direction, Eigh, Engine, FactorScalar, GradedSpace, HermitianTol, Qr, Runtime, Svd,
+    TensorMap, TensorScalar, Truncation, TypedTensorModeDispatch,
 };
 
 type Lie = LieGroupFusionRule;
@@ -931,11 +931,11 @@ fn finite_scan_only<D, T>(what: &str, reports_status: bool, body: impl FnOnce() 
 }
 
 trait FactorPayload:
-    Payload + CudaFactorizationPayload + FactorizationScalar + SpectrumMagnitude
+    Payload + CudaFactorizationPayload + FactorScalar<Real: crate::common::Payload>
 {
 }
-impl<D: Payload + CudaFactorizationPayload + FactorizationScalar + SpectrumMagnitude> FactorPayload
-    for D
+impl<D> FactorPayload for D where
+    D: Payload + CudaFactorizationPayload + FactorScalar<Real: crate::common::Payload>
 {
 }
 
@@ -1381,7 +1381,8 @@ fn truncation<D: FactorPayload>(
                         .sum::<f64>()
             })
             .sum();
-        let s_vh = s_k.compose(cpu, &vh_k).unwrap();
+        let s_payload = s_k.convert::<D>(cpu).unwrap();
+        let s_vh = s_payload.compose(cpu, &vh_k).unwrap();
         let product = u_k.compose(cpu, &s_vh).unwrap();
         let residual = a
             .axpby(cpu, D::from_real(1.0), &product, D::from_real(-1.0))

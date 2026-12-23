@@ -371,7 +371,7 @@ fn compact_svd_c32_reconstructs_mixed_tall_and_wide_sectors_without_copies() {
                 let reconstructed = (0..rank)
                     .map(|bond| {
                         svd.u.data()[u_region.range().start + row + rows * bond]
-                            * singular[bond] as f32
+                            * singular[bond]
                             * svd.vh.data()[vh_region.range().start + bond + rank * col]
                     })
                     .sum::<Complex32>();

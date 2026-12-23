@@ -71,7 +71,7 @@ use spies::*;
 fn svd_vals_checked_generic<L, E, R, D>(
     lease: L,
     source: FactorSource<'_, R, D>,
-) -> Result<Vec<SectorSpectrum>, CheckedGenericFactorPlanError<R::Error>>
+) -> Result<Vec<SectorSpectrum<D::Real>>, CheckedGenericFactorPlanError<R::Error>>
 where
     L: ExecutorLease<Executor = E>,
     E: DenseExecutor + ?Sized,
@@ -112,7 +112,7 @@ fn dense_source<'a, R, D>(input: &'a BoundDynamicTensorRef<'_, R, D>) -> FactorS
 fn svd_vals_dyn_checked_generic<E, R, D>(
     dense: &mut E,
     input: &BoundDynamicTensorRef<'_, R, D>,
-) -> Result<Vec<SectorSpectrum>, CheckedGenericFactorPlanError<R::Error>>
+) -> Result<Vec<SectorSpectrum<D::Real>>, CheckedGenericFactorPlanError<R::Error>>
 where
     E: DenseExecutor + ?Sized,
     R: CheckedGenericFusion,
@@ -124,7 +124,7 @@ where
 fn eigh_vals_dyn_checked_generic<E, R, D>(
     dense: &mut E,
     input: &BoundDynamicTensorRef<'_, R, D>,
-) -> Result<Vec<SectorSpectrum>, CheckedGenericFactorPlanError<R::Error>>
+) -> Result<Vec<SectorSpectrum<D::Real>>, CheckedGenericFactorPlanError<R::Error>>
 where
     E: DenseExecutor + ?Sized,
     R: CheckedGenericFusion,

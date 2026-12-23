@@ -225,8 +225,8 @@ fn a_truncated_s_stays_compact_too() {
 fn a_complex_payloads_s_is_compact_as_well() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // What: the compact arm is dtype-generic — `D` is a type parameter, so a
-    // c64 spectrum takes exactly the same route with no widening variant.
+    // What: a complex payload's `s` is compact and real, so its dense form
+    // is one real payload, half the bytes of the complex one.
     let tensor = complex_source(0x5eed_0003);
     black_box(tensor.svd_compact(engine, &[0], &[1]).unwrap());
 
@@ -237,8 +237,8 @@ fn a_complex_payloads_s_is_compact_as_well() {
     );
     let first = measured_bytes(|| s.materialize(engine).unwrap());
     assert!(
-        first >= 2 * dense_payload_bytes(),
-        "materialize() allocated only {first} bytes for a dense c64 s"
+        (dense_payload_bytes()..2 * dense_payload_bytes()).contains(&first),
+        "materialize() allocated {first} bytes for the dense real s"
     );
 }
 
@@ -550,7 +550,9 @@ fn compact_is_posdef_never_builds_a_dense_payload() {
     let e = complex_source(0x5eed_0052)
         .svd_compact(engine, &[0], &[1])
         .unwrap()
-        .s;
+        .s
+        .convert::<Complex64>(engine)
+        .unwrap();
     let bytes = warmed_bytes(|| is_posdef_compact!(engine, e, 1e-12, |v: Complex64| v.re));
     assert!(
         bytes < 2 * ceiling,
@@ -569,7 +571,9 @@ fn diagonal_conversions_allocate_one_output_and_stay_compact_on_a_spectrum() {
     let complex_d = complex_source(0x5eed_0022)
         .svd_compact(engine, &[0], &[1])
         .unwrap()
-        .s;
+        .s
+        .convert::<Complex64>(engine)
+        .unwrap();
     let ceiling = dense_payload_bytes();
 
     for (name, bytes) in [

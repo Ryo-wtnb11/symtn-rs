@@ -68,4 +68,8 @@ fn convert_matches_host() {
     check_pair!(Complex32 => Complex64, 5);
     check_pair!(f64 => f32, 6);
     check_pair!(Complex64 => Complex32, 7);
+    check_pair!(f32 => f32, 8);
+    check_pair!(f64 => f64, 9);
+    check_pair!(Complex32 => Complex32, 10);
+    check_pair!(Complex64 => Complex64, 11);
 }

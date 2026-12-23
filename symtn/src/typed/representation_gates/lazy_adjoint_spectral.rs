@@ -129,7 +129,7 @@ fn eigh_dense_lazy_near_hermitian_uses_logical_triangle_and_stays_cold() {
         .values
         .iter()
         .zip(&parent_vals[0].values)
-        .any(|(logical, parent)| (logical - parent).abs() > 1.0e-15));
+        .any(|(logical, parent): (&f64, &f64)| (logical - parent).abs() > 1.0e-15));
 
     assert_eigh_uses_a_cold_logical_copy(engine, &source);
 }
@@ -172,9 +172,10 @@ fn eigh_dense_lazy_complex_orientation_and_failures_match_logical_oracles() {
         expected.v.dense_data().unwrap()
     );
     let actual_v = &actual.v.adjoint(engine).unwrap();
+    let actual_d_payload = actual.d.convert(engine).unwrap();
     let reconstructed = actual
         .v
-        .compose(engine, &actual.d)
+        .compose(engine, &actual_d_payload)
         .unwrap()
         .compose(engine, actual_v)
         .unwrap();

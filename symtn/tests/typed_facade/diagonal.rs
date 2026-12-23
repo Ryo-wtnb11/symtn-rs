@@ -427,6 +427,7 @@ fn complex_diagonal_contract_matches_the_typed_dense_route() {
     let runtime = runtime();
     let typed = z2_complex_tensor(&runtime);
     let typed_s = typed.svd_compact(engine, &[0, 1], &[2]).unwrap().s;
+    let typed_s = typed_s.convert::<Complex64>(engine).unwrap();
     let dense_s = forced_dense(&typed_s);
 
     for &(_name, spectrum_on_the_right, spec) in DIAGONAL_CONTRACT_CASES {
@@ -1088,7 +1089,9 @@ fn compact_is_posdef_matches_the_forced_dense_route_for_a_hermitian_c64_spectrum
     let d = hermitian
         .eigh_full(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap()
-        .d;
+        .d
+        .convert::<Complex64>(engine)
+        .unwrap();
 
     // The Hermiticity gate is load-bearing and is checked here, because every
     // other fixture in this file answers the same with or without it. Rotating
@@ -1103,6 +1106,8 @@ fn compact_is_posdef_matches_the_forced_dense_route_for_a_hermitian_c64_spectrum
         .svd_compact(engine, &[0, 1], &[2])
         .unwrap()
         .s
+        .convert::<Complex64>(engine)
+        .unwrap()
         .scale(engine, Complex64::new(1.0, 1.0))
         .unwrap();
     assert!(!is_hermitian!(engine, skewed, 1e-10));
@@ -1141,7 +1146,8 @@ fn compact_is_posdef_matches_the_forced_dense_route_for_a_hermitian_c64_spectrum
 // typed route. The storage claim lives in `typed_diagonal_allocations.rs`.
 // ---------------------------------------------------------------------------
 
-/// A compact bond factor from a counter-filled `[v] <- [v]` endomorphism.
+/// A compact bond factor from a counter-filled `[v] <- [v]` endomorphism, at
+/// the payload dtype.
 fn compact_bond_trace<R, D>(
     runtime: &Runtime,
     typed_leg: &GradedSpace<R>,
@@ -1165,7 +1171,8 @@ where
             fill(next)
         })
         .unwrap();
-    typed.svd_compact(engine, &[0], &[1]).unwrap().s
+    let s = typed.svd_compact(engine, &[0], &[1]).unwrap().s;
+    s.convert(engine).unwrap()
 }
 
 /// The typed compact trace against the typed forced-dense engine route, both

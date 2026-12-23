@@ -29,7 +29,7 @@ use symtn_core::{
     BlockStructureContent, CheckedFusionAlgebra, CoupledSectorRegion, HomSpaceId,
     MultiplicityFreeRigidSymbols, Placement, RuleIdentity, SectorCodec, SectorId, TensorStorage,
 };
-use symtn_matrixalgebra::HermitianTol;
+use symtn_matrixalgebra::{FactorScalar, HermitianTol};
 #[cfg(test)]
 use symtn_operations::stacked::{StackedDirectReplay, StackedStorageView, StackedStorageViewMut};
 use symtn_tensors::{FusionOperand, OperationError};
@@ -38,9 +38,10 @@ use symtn_tensors::{FusionOperand, OperationError};
 use super::{dense_err, CudaFactorizationPayload, CudaPayload, CudaStorage};
 use super::{
     owned_repr, require_restriction_set, restricted_space, restriction_runs,
-    BoundDynamicFusionMapSpace, ExecToken, FactorExec, FactorizationScalar, LegSelection, Runtime,
-    SectorSpectrum, TensorMap, TensorScalar, TypedData, TypedSectorAdmission, TypedTensorBody,
-    TypedTensorRepr, TypedTensorRootDispatch, EXEC,
+    BoundDynamicFusionMapSpace, ExecToken, FactorExec, FactorizationScalar, FusionMode,
+    LegSelection, RealOf, Runtime, SectorSpectrum, TensorMap, TensorScalar, TypedData,
+    TypedSectorAdmission, TypedTensorBody, TypedTensorRepr, TypedTensorRootDispatch,
+    TypedTensorTransformDispatch, EXEC,
 };
 use crate::error::Error;
 use crate::runtime::RuntimeIdentity;

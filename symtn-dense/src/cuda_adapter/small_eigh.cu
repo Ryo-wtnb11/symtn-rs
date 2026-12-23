@@ -195,7 +195,7 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
 
   // The Host gauge per column, one warp per column, written to its rank.
   T* v_out = a.left + w[J_A];
-  T* d_out = a.middle + w[J_D];
+  R* d_out = a.middle + w[J_D];
   const i64 d_stride = w[J_D_STRIDE];
   for (int j = warp; j < n; j += WARPS) {
     const T* col = V + j * n;
@@ -225,7 +225,7 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
     }
     T* out = v_out + (i64)rank[j] * n;
     for (int i = lane; i < n; i += 32) out[i] = phase ? mul(col[i], scale) : col[i];
-    if (lane == 0) d_out[(i64)rank[j] * d_stride] = make<T>(lam[j], 0);
+    if (lane == 0) d_out[(i64)rank[j] * d_stride] = lam[j];
   }
   if (t == 0) table[HEADER + (JOB_WORDS + 1) * jobs + job] = (i64)status | ((i64)sweeps << 8);
 }

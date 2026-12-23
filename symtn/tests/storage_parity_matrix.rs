@@ -271,7 +271,8 @@ macro_rules! storage_rows {
         // and `r` carry its dim-weighted Frobenius norm (the outer factors are
         // isometries).
         let norm_a = norm_oracle(&a_entries, 2.0);
-        let svd_rebuild = |$engine: &mut dyn Engine, Svd { u, s, vh }: Svd<TensorMap<_, $D>>| {
+        let svd_rebuild = |$engine: &mut dyn Engine, Svd { u, s, vh }: Svd<TensorMap<_, $D>, TensorMap<_, f64>>| {
+            let s = s.convert::<$D>($engine).unwrap();
             assert!(close(s.norm($engine).unwrap(), u.compose($engine, &s).unwrap().norm($engine).unwrap()));
             u.compose($engine, &s).unwrap().compose($engine, &vh).unwrap()
         };
@@ -321,8 +322,9 @@ macro_rules! storage_rows {
         let (h, h_entries) = build_with($engine, 0.9, hermitian_entry);
         let lazy_h = h.adjoint($engine).unwrap();
         let norm_h = norm_oracle(&h_entries, 2.0);
-        let eigh_rebuild = |$engine: &mut dyn Engine, Eigh { d, v }: Eigh<TensorMap<_, $D>>| {
+        let eigh_rebuild = |$engine: &mut dyn Engine, Eigh { d, v }: Eigh<TensorMap<_, $D>, TensorMap<_, f64>>| {
             assert!(close(d.norm($engine).unwrap(), norm_h));
+            let d = d.convert::<$D>($engine).unwrap();
             let v_adjoint = v.adjoint($engine).unwrap();
             v.compose($engine, &d).unwrap().compose($engine, &v_adjoint).unwrap()
         };
@@ -352,7 +354,8 @@ macro_rules! storage_rows {
         let norm_real = norm_oracle(&real_diag, 2.0);
         assert!(close(d.norm($engine).unwrap(), norm_real));
         let v_adjoint = v.adjoint($engine).unwrap();
-        let rebuilt = v.compose($engine, &d).unwrap().compose($engine, &v_adjoint).unwrap();
+        let d_payload = d.convert($engine).unwrap();
+        let rebuilt = v.compose($engine, &d_payload).unwrap().compose($engine, &v_adjoint).unwrap();
         assert!(close(rebuilt.norm($engine).unwrap(), norm_real));
         assert!(close_c(
             Complex64::from(real_compact.inner($engine, &rebuilt).unwrap()),
@@ -597,16 +600,18 @@ fn cuda_rows_match_host() {
                 a_dev.svd_compact(cuda, &rows, &cols).unwrap(),
                 a.svd_compact(engine, &rows, &cols).unwrap(),
             );
-            same(engine, "svd_compact s", device.s.clone(), host.s.clone());
+            let device_s = device.s.convert::<D>(cuda).unwrap();
+            let host_s = host.s.convert::<D>(engine).unwrap();
+            same(engine, "svd_compact s", device_s.clone(), host_s.clone());
             let device_result = device
                 .u
-                .compose(cuda, &device.s)
+                .compose(cuda, &device_s)
                 .unwrap()
                 .compose(cuda, &device.vh)
                 .unwrap();
             let host_result = host
                 .u
-                .compose(engine, &host.s)
+                .compose(engine, &host_s)
                 .unwrap()
                 .compose(engine, &host.vh)
                 .unwrap();
@@ -642,18 +647,20 @@ fn cuda_rows_match_host() {
                 h_dev.eigh_full(cuda, &rows, &cols, tol).unwrap(),
                 h.eigh_full(engine, &rows, &cols, tol).unwrap(),
             );
-            same(engine, "eigh_full d", device.d.clone(), host.d.clone());
+            let device_d = device.d.convert::<D>(cuda).unwrap();
+            let host_d = host.d.convert::<D>(engine).unwrap();
+            same(engine, "eigh_full d", device_d.clone(), host_d.clone());
             let v_adjoint = device.v.adjoint(cuda).unwrap();
             let device_result = device
                 .v
-                .compose(cuda, &device.d)
+                .compose(cuda, &device_d)
                 .unwrap()
                 .compose(cuda, &v_adjoint)
                 .unwrap();
             let v_adjoint = host.v.adjoint(engine).unwrap();
             let host_result = host
                 .v
-                .compose(engine, &host.d)
+                .compose(engine, &host_d)
                 .unwrap()
                 .compose(engine, &v_adjoint)
                 .unwrap();
@@ -2831,7 +2838,7 @@ mod admission_modes {
                 numerics::assert_close(
                     &format!("{} <s, s> = |t|^2", $what),
                     s.inner($engine, &s).unwrap(),
-                    Complex64::from(t.norm($engine).unwrap().powi(2)),
+                    t.norm($engine).unwrap().powi(2),
                     TERMS,
                 );
                 let twin = s.materialize($engine).unwrap();

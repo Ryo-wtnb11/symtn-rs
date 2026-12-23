@@ -1,5 +1,6 @@
 use super::cuda_storage::CudaAdmission;
 use super::*;
+use crate::typed::factorize::SpectrumMap;
 
 /// A factor-plan failure of the rule's fusion mode, as the facade reports it
 /// on the Host.
@@ -256,7 +257,11 @@ where
     }
 
     /// [`TensorMap::svd_compact`] on the current split.
-    fn svd_compact_matrix(&self, engines: &mut Engines<'_>) -> Result<Svd<Self>, Error> {
+    #[allow(clippy::type_complexity)]
+    fn svd_compact_matrix(
+        &self,
+        engines: &mut Engines<'_>,
+    ) -> Result<Svd<Self, SpectrumMap<R, D, CudaStorage<D>>>, Error> {
         // As for typed CUDA QR, all provider work and final-space admission
         // complete before the execution lock and before any output exists.
         let (source, plan) = self.cuda_factor_preflight(engines, "svd_compact", None)?;
@@ -270,6 +275,7 @@ where
     }
 
     /// The device stage of [`Self::svd_compact_matrix`].
+    #[allow(clippy::type_complexity)]
     fn svd_compact_device(
         &self,
         engines: &mut Engines<'_>,
@@ -280,7 +286,7 @@ where
             BoundDynamicFusionMapSpace<R>,
             BoundDynamicFusionMapSpace<R>,
         ),
-    ) -> Result<Svd<Self>, Error> {
+    ) -> Result<Svd<Self, SpectrumMap<R, D, CudaStorage<D>>>, Error> {
         let middle_regions = sector_regions(
             middle_space.space().structure(),
             middle_space.space().nout(),
@@ -298,27 +304,19 @@ where
         };
 
         Ok(Svd {
-            u: Self {
-                runtime: self.runtime.clone(),
-                repr: owned_repr(TypedTensorBody::dense(left_space, left_data)),
-            },
-            s: Self {
-                runtime: self.runtime.clone(),
-                repr: owned_repr(TypedTensorBody::dense(middle_space, middle_data)),
-            },
-            vh: Self {
-                runtime: self.runtime.clone(),
-                repr: owned_repr(TypedTensorBody::dense(right_space, right_data)),
-            },
+            u: self.published(left_space, left_data),
+            s: self.published(middle_space, middle_data),
+            vh: self.published(right_space, right_data),
         })
     }
 
     /// [`TensorMap::eigh_full`] on the current split.
+    #[allow(clippy::type_complexity)]
     fn eigh_full_matrix(
         &self,
         engines: &mut Engines<'_>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self>, Error> {
+    ) -> Result<Eigh<Self, SpectrumMap<R, D, CudaStorage<D>>>, Error> {
         // The Host compact factor plan: an endomorphism's compact bond keeps
         // every eigenpair (`min(n, n) = n`), so its left route is EIGH's.
         let (source, plan) = self.cuda_factor_preflight(
@@ -340,6 +338,7 @@ where
     }
 
     /// The device stage of [`Self::eigh_full_matrix`].
+    #[allow(clippy::type_complexity)]
     fn eigh_full_device(
         &self,
         engines: &mut Engines<'_>,
@@ -348,7 +347,7 @@ where
         left_space: BoundDynamicFusionMapSpace<R>,
         middle_space: BoundDynamicFusionMapSpace<R>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self>, Error> {
+    ) -> Result<Eigh<Self, SpectrumMap<R, D, CudaStorage<D>>>, Error> {
         // Admission is complete. Validate every block before the first EIGH so
         // a late nonfinite or non-Hermitian sector cannot trigger partial
         // numerical work; finiteness first, as on the Host.
@@ -374,14 +373,8 @@ where
         drop(lease);
 
         Ok(Eigh {
-            d: Self {
-                runtime: self.runtime.clone(),
-                repr: owned_repr(TypedTensorBody::dense(middle_space, diagonal_data)),
-            },
-            v: Self {
-                runtime: self.runtime.clone(),
-                repr: owned_repr(TypedTensorBody::dense(left_space, vector_data)),
-            },
+            d: self.published(middle_space, diagonal_data),
+            v: self.published(left_space, vector_data),
         })
     }
 }
@@ -510,9 +503,8 @@ pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
     plan: &CompactFactorPlan,
     middle_regions: &[CoupledSectorRegion],
     middle_len: usize,
-) -> Result<(CudaStorage<D>, CudaStorage<D>), RegionError> {
-    let diagonal_len = middle_len;
-    let mut diagonal_data = CudaStorage::zeros(cuda, diagonal_len)?;
+) -> Result<(CudaStorage<RealOf<D>>, CudaStorage<D>), RegionError> {
+    let mut diagonal_data = CudaStorage::zeros(cuda, middle_len)?;
     let mut vector_data = CudaStorage::zeros(cuda, plan.left_len())?;
     // The small blocks in one launch first, then every other block by
     // its own cuSOLVER `syevd`.
@@ -615,7 +607,7 @@ pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
                     internal_layout_error("CUDA EIGH spectrum count does not match its blocks")
                 })?
             };
-            if values.iter().any(|value| !value.is_finite()) {
+            if values.iter().any(|&value| !value.into().is_finite()) {
                 return Err(RegionError::at(plan, index, nonfinite()));
             }
             let mut order = vec![0; n];
@@ -746,7 +738,7 @@ pub(crate) fn cuda_svd_compact_regions<D: CudaFactorizationPayload>(
     plan: &CompactFactorPlan,
     middle_regions: &[CoupledSectorRegion],
     middle_len: usize,
-) -> Result<(CudaStorage<D>, CudaStorage<D>, CudaStorage<D>), RegionError> {
+) -> Result<(CudaStorage<D>, CudaStorage<RealOf<D>>, CudaStorage<D>), RegionError> {
     let diagonals = validate_cuda_svd_middle_regions(plan, middle_regions)?;
     let mut left_data = CudaStorage::zeros(cuda, plan.left_len())?;
     #[cfg(test)]
@@ -771,7 +763,8 @@ pub(crate) fn cuda_svd_compact_regions<D: CudaFactorizationPayload>(
         &routes,
         &diagonals,
         &source.0,
-        [&mut left_data, &mut right_data, &mut middle_data],
+        [&mut left_data, &mut right_data],
+        &mut middle_data,
     )?;
     // A kernel job below `below` that reached its sweep cap.
     let capped = |cuda: &CudaDenseContext, below: usize| -> Result<Option<RegionError>, Error> {
@@ -846,7 +839,7 @@ pub(crate) fn cuda_svd_compact_regions<D: CudaFactorizationPayload>(
         // proved layout identity applies as for QR.
         copy_whole_factor(cuda, &mut left_data, left_region, &scratch.left)?;
         copy_whole_factor(cuda, &mut right_data, right_region, &scratch.right)?;
-        symtn_dense::cuda_copy_spectrum_into::<D>(
+        symtn_dense::cuda_copy_spectrum_into::<RealOf<D>>(
             cuda,
             spectrum,
             &mut middle_data.0,
@@ -978,6 +971,8 @@ where
     R::Mode: FusionMode<R> + CudaAdmission<R>,
     D: CudaFactorizationPayload,
 {
+    type Spectrum = CudaStorage<RealOf<D>>;
+
     fn with_factor_view<T>(
         engines: &mut Engines<'_>,
         _: ExecToken,
@@ -1005,7 +1000,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>>, Error> {
+    ) -> Result<Svd<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         t.svd_compact_matrix(engines)
     }
 
@@ -1016,9 +1011,9 @@ where
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
-    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, Error>
+    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self, Self::Spectrum>, Error>
     where
-        D: FactorizationScalar + SpectrumMagnitude,
+        D: FactorizationScalar,
         R::Mode: TypedTensorTransformDispatch<R, D>
             + TypedTensorRootDispatch<R>
             + TypedTruncationDispatch<R>,
@@ -1035,7 +1030,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>>, Error> {
+    ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         t.eigh_full_matrix(engines, hermitian_tol)
     }
 

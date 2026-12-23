@@ -950,7 +950,7 @@ where
     ///   result would accept less than the owned one `to_c64` always
     ///   returned. Why not one fused pass: `materialize_adjoint_data_dyn` has
     ///   no mapped variant, and adding one would duplicate its block walk.
-    fn convert_payload<E>(
+    pub(super) fn convert_payload<E>(
         &self,
         engines: &mut Engines<'_>,
         convert: impl Fn(D) -> E,
@@ -985,6 +985,7 @@ impl<R, D: Copy> TypedTensorBody<R, D> {
 ///
 /// | from | to | loss |
 /// |---|---|---|
+/// | every payload dtype | itself | exact, an owned copy |
 /// | `f32` | `f64`, `Complex32`, `Complex64` | exact |
 /// | `f64` | `Complex64` | exact |
 /// | `Complex32` | `Complex64` | exact |
@@ -1000,7 +1001,9 @@ impl<R, D: Copy> TypedTensorBody<R, D> {
 /// zero imaginary part. There is no complex -> real pair (TensorKit's
 /// `real(t)` discards data; it is not a precision change).
 ///
-/// Sealed: the pairs above are the whole contract.
+/// Sealed: the pairs above are the whole contract. [`TensorScalar`] implies
+/// two of them for a generic `D`, from `D::Real` to `D` and to itself, so
+/// `s.convert::<D>(cx)` brings a real spectrum to any payload dtype.
 pub trait PayloadConversion<To>: Copy + typed_payload_conversion_private::Sealed<To> {
     #[doc(hidden)]
     fn convert_value(self, _: ExecToken) -> To;
@@ -1023,6 +1026,10 @@ macro_rules! payload_conversion {
 }
 
 payload_conversion! {
+    f32 => f32, |value| value;
+    f64 => f64, |value| value;
+    Complex32 => Complex32, |value| value;
+    Complex64 => Complex64, |value| value;
     f32 => f64, |value| f64::from(value);
     f32 => Complex32, |value| Complex32::new(value, 0.0);
     f32 => Complex64, |value| Complex64::new(f64::from(value), 0.0);

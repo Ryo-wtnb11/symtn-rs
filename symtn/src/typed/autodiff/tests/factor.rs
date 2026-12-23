@@ -10,6 +10,7 @@
 
 use std::marker::PhantomData;
 
+use super::super::factor::payload_spectrum;
 use super::*;
 use crate::fixtures::{codomain_axes, domain_axes};
 
@@ -34,8 +35,37 @@ pub(super) fn broadened(epsilon: f64) -> FactorizationAdTol {
 /// The tracked factors of `F`.
 pub(super) type TrackedFactors<F, R, D> = <F as Factorization>::Factors<TensorMap<R, D, Tracked>>;
 
-/// A tracked factorization and its untracked kernel, with diagonal factors
-/// materialized dense as the tracked one returns them.
+/// `f` with its values at the payload dtype.
+#[allow(clippy::type_complexity)]
+pub(super) fn tracked_payload_svd<R, D: TensorScalar>(
+    s: &mut AdSession<'_>,
+    f: Svd<TensorMap<R, D, Tracked>, TensorMap<R, RealOf<D>, Tracked>>,
+) -> TrackedFactors<SvdOp, R, D> {
+    Svd {
+        u: f.u,
+        s: f.s.convert(s).unwrap(),
+        vh: f.vh,
+    }
+}
+
+/// `f` with its values dense at the payload dtype.
+pub(super) fn payload_svd<R, D>(
+    engine: &mut CpuEngine,
+    f: Svd<TensorMap<R, D>, TensorMap<R, RealOf<D>>>,
+) -> Result<<SvdOp as Factorization>::Factors<TensorMap<R, D>>, Error>
+where
+    R: TensorRule<D>,
+    D: FactorizationScalar,
+{
+    Ok(Svd {
+        u: f.u,
+        s: payload_spectrum(&mut engine.engines(), &f.s)?,
+        vh: f.vh,
+    })
+}
+
+/// A tracked factorization and its untracked kernel, with a spectrum factor
+/// dense and at the payload dtype.
 pub(super) trait Factorization {
     type Factors<T>;
     const NAME: &'static str;
@@ -98,7 +128,7 @@ pub(super) struct SvdOp;
 pub(super) struct QrOp<const LQ: bool>;
 
 impl Factorization for EighOp {
-    type Factors<T> = Eigh<T>;
+    type Factors<T> = Eigh<T, T>;
     const NAME: &'static str = "eigh_full";
     // The eigh losses never needed a smaller step; at `0.1` the shrunken
     // `|want|` tightens `assert_close_scaled`'s bound below rounding.
@@ -107,19 +137,21 @@ impl Factorization for EighOp {
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
         a: &TensorMap<R, D, Tracked>,
-    ) -> Result<Eigh<TensorMap<R, D, Tracked>>, Error>
+    ) -> Result<TrackedFactors<EighOp, R, D>, Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = (codomain_axes(a), domain_axes(a));
-        a.eigh_full(s, &rows, &cols, HermitianTol::DEFAULT)
+        let Eigh { d, v } = a.eigh_full(s, &rows, &cols, HermitianTol::DEFAULT)?;
+        let d = d.convert(s).unwrap();
+        Ok(Eigh { d, v })
     }
 
     fn untracked<R, D>(
         engine: &mut CpuEngine,
         a: &TensorMap<R, D>,
-    ) -> Result<Eigh<TensorMap<R, D>>, Error>
+    ) -> Result<<EighOp as Factorization>::Factors<TensorMap<R, D>>, Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -127,12 +159,12 @@ impl Factorization for EighOp {
         let (rows, cols) = (codomain_axes(a), domain_axes(a));
         let Eigh { d, v } = a.eigh_full(engine, &rows, &cols, HermitianTol::DEFAULT)?;
         Ok(Eigh {
-            d: d.materialize(engine)?,
+            d: payload_spectrum(&mut engine.engines(), &d)?,
             v,
         })
     }
 
-    fn parts<T>(f: &Eigh<T>) -> Vec<&T> {
+    fn parts<T>(f: &Eigh<T, T>) -> Vec<&T> {
         vec![&f.d, &f.v]
     }
 
@@ -168,39 +200,36 @@ impl Factorization for EighOp {
 }
 
 impl Factorization for SvdOp {
-    type Factors<T> = Svd<T>;
+    type Factors<T> = Svd<T, T>;
     const NAME: &'static str = "svd_compact";
 
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
         a: &TensorMap<R, D, Tracked>,
-    ) -> Result<Svd<TensorMap<R, D, Tracked>>, Error>
+    ) -> Result<TrackedFactors<SvdOp, R, D>, Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = (codomain_axes(a), domain_axes(a));
         a.svd_compact(s, &rows, &cols)
+            .map(|f| tracked_payload_svd(s, f))
     }
 
     fn untracked<R, D>(
         engine: &mut CpuEngine,
         a: &TensorMap<R, D>,
-    ) -> Result<Svd<TensorMap<R, D>>, Error>
+    ) -> Result<<SvdOp as Factorization>::Factors<TensorMap<R, D>>, Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = (codomain_axes(a), domain_axes(a));
-        let Svd { u, s, vh } = a.svd_compact(engine, &rows, &cols)?;
-        Ok(Svd {
-            u,
-            s: s.materialize(engine)?,
-            vh,
-        })
+        let f = a.svd_compact(engine, &rows, &cols)?;
+        payload_svd(engine, f)
     }
 
-    fn parts<T>(f: &Svd<T>) -> Vec<&T> {
+    fn parts<T>(f: &Svd<T, T>) -> Vec<&T> {
         vec![&f.u, &f.s, &f.vh]
     }
 }
@@ -318,13 +347,13 @@ pub(super) trait Gauged: Factorization {
 }
 
 impl Gauged for EighOp {
-    fn gauge_factor<T>(f: &Eigh<T>) -> &T {
+    fn gauge_factor<T>(f: &Eigh<T, T>) -> &T {
         &f.v
     }
 
     fn gauge_residuals<R, D>(
         engine: &mut CpuEngine,
-        f: &Eigh<TensorMap<R, D>>,
+        f: &<EighOp as Factorization>::Factors<TensorMap<R, D>>,
         c: &TensorMap<R, D>,
     ) -> Vec<(crate::sector::SectorId, f64)>
     where
@@ -336,13 +365,13 @@ impl Gauged for EighOp {
 }
 
 impl Gauged for SvdOp {
-    fn gauge_factor<T>(f: &Svd<T>) -> &T {
+    fn gauge_factor<T>(f: &Svd<T, T>) -> &T {
         &f.u
     }
 
     fn gauge_residuals<R, D>(
         engine: &mut CpuEngine,
-        f: &Svd<TensorMap<R, D>>,
+        f: &<SvdOp as Factorization>::Factors<TensorMap<R, D>>,
         c: &TensorMap<R, D>,
     ) -> Vec<(crate::sector::SectorId, f64)>
     where

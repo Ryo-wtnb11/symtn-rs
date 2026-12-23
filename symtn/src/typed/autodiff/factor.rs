@@ -10,6 +10,7 @@ use symtn_operations::DenseBlockScalar;
 
 use super::spectral::Check;
 use super::*;
+use crate::typed::factorize::SpectrumMap;
 
 pub(super) const FACTOR_FAMILY: &str = "symtn.factorization.v1";
 
@@ -23,6 +24,8 @@ where
         + TypedTensorRootDispatch<R>,
     D: FactorizationScalar,
 {
+    type Spectrum = Tracked;
+
     fn with_factor_view<T>(
         engines: &mut Engines<'_>,
         _: ExecToken,
@@ -51,7 +54,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>>, Error> {
+    ) -> Result<Svd<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         super::svd::record_svd(engines, t)
     }
 
@@ -62,9 +65,9 @@ where
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
-    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, Error>
+    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self, Self::Spectrum>, Error>
     where
-        D: FactorizationScalar + SpectrumMagnitude,
+        D: FactorizationScalar,
         R::Mode: TypedTensorTransformDispatch<R, D>
             + TypedTensorRootDispatch<R>
             + TypedTruncationDispatch<R>,
@@ -77,10 +80,11 @@ where
             // The kept set is discrete: it is decided on the detached spectrum.
             let spectra = compact.s.diagview(&mut *engines)?;
             let found = compact.s.domain()[0].find_truncated(&spectra, truncation)?;
-            let compact = Svd {
-                s: compact.s.materialize(&mut *engines)?,
-                ..compact
-            };
+            let compact = [
+                compact.u,
+                payload_spectrum(engines, &compact.s)?,
+                compact.vh,
+            ];
             let kept = super::svd::record_trunc(engines, t, compact, &found.selection)?;
             Ok((kept, found))
         })
@@ -91,7 +95,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>>, Error> {
+    ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         super::eigh::record_eigh(engines, t, hermitian_tol)
     }
 
@@ -223,6 +227,43 @@ where
     published
         .try_into()
         .map_err(|_| Error::Internal("a tracked factorization returns each of its factors"))
+}
+
+/// A real spectrum factor as the dense payload-dtype map the recorded ops
+/// and their derivative rules, which hold one dtype, read.
+pub(super) fn payload_spectrum<R, D>(
+    engines: &mut Engines<'_>,
+    spectrum: &TensorMap<R, RealOf<D>>,
+) -> Result<TensorMap<R, D>, Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + TypedAdjointSpace<R>,
+    D: FactorizationScalar,
+{
+    spectrum
+        .convert_payload(engines, |value| value.convert_value(EXEC))?
+        .materialize(engines)
+}
+
+/// The recorded payload-dtype spectrum published at its real dtype, as one
+/// tenferro `Convert`: the reverse conversion embeds a real cotangent with a
+/// zero imaginary part, MatrixAlgebraKit's `real(diag(ΔS))`. A real payload
+/// is published as is.
+pub(super) fn publish_spectrum<R, D: TensorScalar>(
+    engines: &mut Engines<'_>,
+    spectrum: TensorMap<R, D, Tracked>,
+) -> Result<TensorMap<R, RealOf<D>, Tracked>, Error> {
+    let value = payload(&spectrum)?;
+    let value = if <D as ScalarOps>::CONJUGATION_IS_IDENTITY {
+        value.clone()
+    } else {
+        cast(
+            engines,
+            value,
+            <RealOf<D> as tenferro_tensor::TensorScalar>::dtype(),
+        )?
+    };
+    Ok(spectrum.published(spectrum.logical_space().clone(), Tracked { value }))
 }
 
 /// The tracked factorizations, as errors and cautions name them.

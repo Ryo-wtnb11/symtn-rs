@@ -77,13 +77,14 @@ fn assert_sun_checked_generic_eigh<D>(
         .is_some());
     assert_eq!(v.codomain(), source.codomain());
     assert_eq!(v.domain(), d.codomain());
+    let d_payload = d.convert(engine).unwrap();
     for (actual, expected) in source
         .compose(engine, &v)
         .unwrap()
         .dense_data()
         .unwrap()
         .iter()
-        .zip(v.compose(engine, &d).unwrap().dense_data().unwrap())
+        .zip(v.compose(engine, &d_payload).unwrap().dense_data().unwrap())
     {
         assert!(close(*actual, *expected) < 1e-8);
     }
@@ -105,8 +106,12 @@ fn assert_sun_checked_generic_eigh<D>(
             logical_vh[index]
         })
         .unwrap();
+    let d_payload = d.convert(engine).unwrap();
     assert_same_checked_generic_layout_and_close(
-        &v.compose(engine, &d).unwrap().compose(engine, &vh).unwrap(),
+        &v.compose(engine, &d_payload)
+            .unwrap()
+            .compose(engine, &vh)
+            .unwrap(),
         &source,
         close,
     );
@@ -114,6 +119,7 @@ fn assert_sun_checked_generic_eigh<D>(
     let root = (6.25 + norm_squared).sqrt();
     let lambda_plus = 1.5 + root;
     let lambda_minus = 1.5 - root;
+    let d = d.convert::<D>(engine).unwrap();
     let identity_codomain = d.codomain();
     let identity_domain = d.domain();
     let identity: TensorMap<_, D> = TensorMap::from_subblock_fn(

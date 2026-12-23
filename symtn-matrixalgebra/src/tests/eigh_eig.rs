@@ -1416,7 +1416,10 @@ fn assert_eigh_is_solve_reorder_then_gauge<D: FactorScalar>(
             .values;
         let want_values = order.iter().map(|&i| values[i]).collect::<Vec<_>>();
         assert_eq!(
-            got_values.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            got_values
+                .iter()
+                .map(|&v| Into::<f64>::into(v).to_bits())
+                .collect::<Vec<_>>(),
             want_values.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
             "sector {sector:?} values"
         );

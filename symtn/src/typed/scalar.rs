@@ -114,12 +114,45 @@ fn double_precision_upload(engine: &mut symtn::typed::CudaEngine, tensor: &Tenso
 ```"
 )]
 #[allow(private_bounds)]
-pub trait TensorScalar: ScalarOps {}
+pub trait TensorScalar:
+    ScalarOps + FactorScalar<Real: RealScalar + PayloadConversion<Self>>
+{
+}
 
-impl TensorScalar for f64 {}
+impl<T: RealScalar> TensorScalar for T {}
 impl TensorScalar for num_complex::Complex64 {}
-impl TensorScalar for f32 {}
 impl TensorScalar for num_complex::Complex32 {}
+
+/// The real payloads `f32` and `f64`: exactly the [`FactorScalar::Real`]
+/// types. Every scalar family is implemented for them through this trait, so
+/// a bound on `D` alone also admits operations on `D`'s real dtype (the
+/// spectrum of a factorization). A family naming `Real: Self` directly would
+/// be a supertrait cycle.
+pub(crate) trait RealScalar:
+    ScalarOps
+    + FactorScalar<Real = Self>
+    + SpectrumMagnitude
+    + PayloadConversion<Self>
+    + Into<f64>
+    + DeviceReal
+{
+}
+
+impl RealScalar for f64 {}
+impl RealScalar for f32 {}
+
+/// The device side of [`RealScalar`]; empty without the `cuda` feature.
+#[cfg(feature = "cuda")]
+pub(crate) trait DeviceReal: symtn_dense::CudaScalar<Real = Self> {}
+#[cfg(feature = "cuda")]
+impl<T: symtn_dense::CudaScalar<Real = T>> DeviceReal for T {}
+#[cfg(not(feature = "cuda"))]
+pub(crate) trait DeviceReal {}
+#[cfg(not(feature = "cuda"))]
+impl<T> DeviceReal for T {}
+
+/// The real dtype of payload `D`, which its norms and spectra have.
+pub(crate) type RealOf<D> = <D as FactorScalar>::Real;
 
 /// Scalar payloads admitted to the factorization family.
 ///
@@ -155,10 +188,10 @@ impl TensorScalar for num_complex::Complex32 {}
 /// * the truncation policies that take tolerances
 ///   ([`Truncation::relative_cutoff`], [`Truncation::relative_error`]) are the same
 ///   story: a cutoff below the payload's own noise floor keeps noise. The
-///   spectra themselves, the truncation `error` and every norm this crate
-///   returns are `f64` at *every* payload dtype (they are widened, not
-///   recomputed), so the `f64` type of a tolerance says nothing about the
-///   precision of the values it is compared against;
+///   spectra and every norm this crate returns have the payload's real dtype
+///   ([`FactorScalar::Real`]), while a tolerance and the truncation `error`
+///   are `f64` at *every* payload dtype, so the `f64` type of a tolerance
+///   says nothing about the precision of the values it is compared against;
 /// * **the kept/discarded sets near a tie may legitimately differ from the
 ///   double-precision run of the same physics.** The singular values and
 ///   Hermitian eigenvalues of a single-precision block carry a relative error
@@ -274,9 +307,8 @@ fn c32_device_qr(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<U1Fus
 )]
 pub trait FactorizationScalar: TensorScalar {}
 
-impl FactorizationScalar for f64 {}
+impl<T: RealScalar> FactorizationScalar for T {}
 impl FactorizationScalar for num_complex::Complex64 {}
-impl FactorizationScalar for f32 {}
 impl FactorizationScalar for num_complex::Complex32 {}
 
 /// Scalar payloads admitted to the advanced linear-algebra family.
@@ -414,14 +446,15 @@ impl AdvancedLinalgScalar for num_complex::Complex32 {}
 /// on top of it.
 #[cfg(feature = "cuda")]
 #[doc(hidden)]
-pub trait CudaPayload: TensorScalar + symtn_dense::CudaScalar {}
+pub trait CudaPayload:
+    TensorScalar + symtn_dense::CudaScalar<Real = <Self as FactorScalar>::Real>
+{
+}
 
 #[cfg(feature = "cuda")]
-impl CudaPayload for f64 {}
+impl<T: RealScalar> CudaPayload for T {}
 #[cfg(feature = "cuda")]
 impl CudaPayload for num_complex::Complex64 {}
-#[cfg(feature = "cuda")]
-impl CudaPayload for f32 {}
 #[cfg(feature = "cuda")]
 impl CudaPayload for num_complex::Complex32 {}
 
@@ -442,11 +475,9 @@ impl CudaPayload for num_complex::Complex32 {}
 pub trait CudaFactorizationPayload: CudaPayload + FactorizationScalar {}
 
 #[cfg(feature = "cuda")]
-impl CudaFactorizationPayload for f64 {}
+impl<T: RealScalar> CudaFactorizationPayload for T {}
 #[cfg(feature = "cuda")]
 impl CudaFactorizationPayload for num_complex::Complex64 {}
-#[cfg(feature = "cuda")]
-impl CudaFactorizationPayload for f32 {}
 #[cfg(feature = "cuda")]
 impl CudaFactorizationPayload for num_complex::Complex32 {}
 

@@ -1,9 +1,11 @@
 //! Named factor sets returned by the factorizations.
 //!
 //! Each type only names the factors; it neither computes nor converts them.
-//! The type parameter is the factor type: `symtn::typed::TensorMap` on the
-//! user facade (Host or CUDA storage), the storage-tagged factors of
-//! `seam::factor` on this crate.
+//! The type parameter `T` is the factor type: `symtn::typed::TensorMap` on
+//! the user facade, the storage-tagged factors of `seam::factor` on this
+//! crate. `V` is the type of a real spectrum factor: the same tensor type at
+//! the payload's real dtype (`f64` for `Complex64`), as TensorKit types the
+//! `S` of `svd_*` and the `D` of `eigh_*`.
 
 /// Singular-value decomposition `t = u * s * vh`.
 ///
@@ -31,11 +33,12 @@
 /// inputs and CUDA routes store S densely. A facade caller needing a dense
 /// buffer can explicitly materialize S.
 #[derive(Clone, Debug)]
-pub struct Svd<T> {
+pub struct Svd<T, V> {
     /// Left singular vectors, `codomain(t) <- W`.
     pub u: T,
-    /// Singular values, `W <- W'` (`W' = W` for the compact SVD).
-    pub s: T,
+    /// Singular values, `W <- W'` (`W' = W` for the compact SVD), in the
+    /// input's real dtype.
+    pub s: V,
     /// Adjoint right singular vectors, `W' <- domain(t)`.
     pub vh: T,
 }
@@ -63,9 +66,9 @@ pub struct Svd<T> {
 /// and checked-Generic providers. CUDA `eigh_full` stores the diagonal matrix
 /// densely.
 #[derive(Clone, Debug)]
-pub struct Eigh<T> {
-    /// Real eigenvalues, `W <- W`.
-    pub d: T,
+pub struct Eigh<T, V> {
+    /// Eigenvalues, `W <- W`, in the input's real dtype.
+    pub d: V,
     /// Unitary eigenvectors, `codomain(t) <- W`, one column per eigenvalue.
     pub v: T,
 }

@@ -84,11 +84,8 @@ macro_rules! eigh_grad_row {
                 .eigh_full(s, &[0], &[1], HermitianTol::DEFAULT)
                 .unwrap();
             let v_adjoint = f.v.adjoint(s).unwrap();
-            let y =
-                f.v.compose(s, &f.d)
-                    .unwrap()
-                    .compose(s, &v_adjoint)
-                    .unwrap();
+            let d = f.d.convert::<$scalar>(s).unwrap();
+            let y = f.v.compose(s, &d).unwrap().compose(s, &v_adjoint).unwrap();
             let loss = c.inner(s, &y).unwrap();
             black_box(s.grad(&loss, &variable).unwrap());
         });
@@ -142,10 +139,11 @@ macro_rules! svd_rows {
                     variable.svd_compact(s, &rows, &cols).unwrap()
                 }
             };
+            let sigma = f.s.convert::<$scalar>(s).unwrap();
             if let SvdLoss::Values = kind {
-                return f.s.tr(s).unwrap();
+                return sigma.tr(s).unwrap();
             }
-            let y = f.u.compose(s, &f.s).unwrap().compose(s, &f.vh).unwrap();
+            let y = f.u.compose(s, &sigma).unwrap().compose(s, &f.vh).unwrap();
             c.inner(s, &y).unwrap()
         };
         time(&format!("{},jvp", $label), len, || {

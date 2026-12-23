@@ -46,7 +46,7 @@ fn cuda_is_hermitian_region<D: CudaScalar>(
 
 /// The payload dtypes under test, with just enough host arithmetic for a
 /// double-precision oracle over the widened fixture.
-trait ProbeScalar: CudaScalar + Copy + Debug + PartialEq {
+trait ProbeScalar: CudaScalar<Real: Into<f64>> + Copy + Debug + PartialEq {
     const NAME: &'static str;
     /// Machine epsilon of this payload's real lane, widened.
     const EPSILON: f64;
@@ -663,10 +663,13 @@ fn download_spectrum<D: ProbeScalar>(
     cuda_download_spectra::<D>(ctx, &[spectrum])
         .expect("spectrum download")
         .remove(0)
+        .into_iter()
+        .map(Into::into)
+        .collect()
 }
 
 /// `U diag(s) Vt == A`, `U^H U == I`, `Vt Vt^H == I`, and a spectrum that is
-/// non-negative, descending and downloaded as `f64` whatever the lane.
+/// non-negative and descending.
 fn svd_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, rows: usize, cols: usize) {
     let k = rows.min(cols);
     let (payload, wide) = fixture::<D>(rows, cols, 0.0);
@@ -896,15 +899,14 @@ fn region_eigh_obeys_its_laws_for_every_dtype() {
 }
 
 // ---------------------------------------------------------------------------
-// The real lane itself: spectra widened to f64, and the Hermitian normalizers
+// The real lane itself: spectra downloaded in it, and the Hermitian normalizers
 // typed by the payload rather than by f64.
 // ---------------------------------------------------------------------------
 
-/// A device spectrum of a single-precision payload comes back as `F32` and is
-/// widened here, so the `f64` values symtn's truncation decisions consume
-/// exist for every dtype. The oracle is the known spectrum of a diagonal
-/// matrix, which no factorization has to be trusted for.
-fn spectrum_widening_case<D: ProbeScalar>(ctx: &mut CudaDenseContext) {
+/// A device spectrum comes back in the payload's real lane, for every dtype.
+/// The oracle is the known spectrum of a diagonal matrix, which no
+/// factorization has to be trusted for.
+fn spectrum_lane_case<D: ProbeScalar>(ctx: &mut CudaDenseContext) {
     let n = 4usize;
     let diagonal = [4.0_f64, 3.0, 2.0, 0.5];
     let payload: Vec<D> = (0..n * n)
@@ -946,13 +948,13 @@ fn spectrum_widening_case<D: ProbeScalar>(ctx: &mut CudaDenseContext) {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn device_spectra_are_widened_to_f64_for_every_dtype() {
+fn device_spectra_download_in_the_real_lane_for_every_dtype() {
     let mut engine = engine();
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
-    spectrum_widening_case::<f32>(&mut ctx);
-    spectrum_widening_case::<f64>(&mut ctx);
-    spectrum_widening_case::<Complex32>(&mut ctx);
-    spectrum_widening_case::<Complex64>(&mut ctx);
+    spectrum_lane_case::<f32>(&mut ctx);
+    spectrum_lane_case::<f64>(&mut ctx);
+    spectrum_lane_case::<Complex32>(&mut ctx);
+    spectrum_lane_case::<Complex64>(&mut ctx);
 }
 
 /// The Hermitian test multiplies the block by power-of-two normalizers in the

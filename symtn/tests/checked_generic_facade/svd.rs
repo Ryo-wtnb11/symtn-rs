@@ -39,8 +39,9 @@ fn sun_checked_generic_compact_svd_preserves_provider_and_reconstructs() {
     assert!(std::ptr::eq(complex_u.rule(), provider.as_ref()));
     assert!(std::ptr::eq(complex_s.rule(), provider.as_ref()));
     assert!(std::ptr::eq(complex_vh.rule(), provider.as_ref()));
+    let complex_s_payload = complex_s.convert(engine).unwrap();
     let complex_rebuilt = complex_u
-        .compose(engine, &complex_s)
+        .compose(engine, &complex_s_payload)
         .unwrap()
         .compose(engine, &complex_vh)
         .unwrap();
@@ -81,21 +82,11 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
     )
     .unwrap();
     let Svd { u, s, vh } = input.svd_compact(engine, &[0], &[1]).unwrap();
-    for factor in [&u, &s, &vh] {
-        assert!(std::ptr::eq(factor.rule(), provider.as_ref()));
+    for rule in [u.rule(), s.rule(), vh.rule()] {
+        assert!(std::ptr::eq(rule, provider.as_ref()));
     }
-    assert_eq!(
-        s.diagview(engine).unwrap()[0].values,
-        [Complex64::new(2.0, 0.0), Complex64::new(0.0, 0.0)]
-    );
-    assert_eq!(
-        s.diagview(engine).unwrap()[1].values,
-        [
-            Complex64::new(3.0, 0.0),
-            Complex64::new(1.0, 0.0),
-            Complex64::new(1.0, 0.0)
-        ]
-    );
+    assert_eq!(s.diagview(engine).unwrap()[0].values, [2.0, 0.0]);
+    assert_eq!(s.diagview(engine).unwrap()[1].values, [3.0, 1.0, 1.0]);
 
     let expected_u: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
         engine,
@@ -174,7 +165,12 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
             .zip(identity.dense_data().unwrap())
             .all(|(actual, expected)| (*actual - expected).norm() <= 1e-12));
     }
-    let rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+    let s_payload = s.convert(engine).unwrap();
+    let rebuilt = u
+        .compose(engine, &s_payload)
+        .unwrap()
+        .compose(engine, &vh)
+        .unwrap();
     assert!(rebuilt
         .dense_data()
         .unwrap()
@@ -183,8 +179,8 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
         .all(|(actual, expected)| (*actual - expected).norm() <= 1e-12));
 
     let Svd { u, s, vh } = input.svd_full(engine, &[0], &[1]).unwrap();
-    for factor in [&u, &s, &vh] {
-        assert!(std::ptr::eq(factor.rule(), provider.as_ref()));
+    for rule in [u.rule(), s.rule(), vh.rule()] {
+        assert!(std::ptr::eq(rule, provider.as_ref()));
     }
     assert!(s.dense_data().is_err());
     for (actual, expected) in [(&u, &expected_u), (&vh, &expected_vh)] {
@@ -195,7 +191,12 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
             .zip(expected.dense_data().unwrap())
             .all(|(actual, expected)| (*actual - expected).norm() <= 1e-12));
     }
-    let rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+    let s_payload = s.convert(engine).unwrap();
+    let rebuilt = u
+        .compose(engine, &s_payload)
+        .unwrap()
+        .compose(engine, &vh)
+        .unwrap();
     assert!(rebuilt
         .dense_data()
         .unwrap()
@@ -205,11 +206,13 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
 
     let narrow = input.convert::<Complex32>(engine).unwrap();
     let Svd { u, s, vh } = narrow.svd_compact(engine, &[0], &[1]).unwrap();
-    assert_eq!(
-        s.diagview(engine).unwrap()[0].values,
-        [Complex32::new(2.0, 0.0), Complex32::new(0.0, 0.0)]
-    );
-    let rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+    assert_eq!(s.diagview(engine).unwrap()[0].values, [2.0_f32, 0.0]);
+    let s_payload = s.convert(engine).unwrap();
+    let rebuilt = u
+        .compose(engine, &s_payload)
+        .unwrap()
+        .compose(engine, &vh)
+        .unwrap();
     assert!(rebuilt
         .dense_data()
         .unwrap()
@@ -217,7 +220,12 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
         .zip(narrow.materialize(engine).unwrap().dense_data().unwrap())
         .all(|(actual, expected)| (*actual - expected).norm() <= 1e-5));
     let Svd { u, s, vh } = narrow.svd_full(engine, &[0], &[1]).unwrap();
-    let rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+    let s_payload = s.convert(engine).unwrap();
+    let rebuilt = u
+        .compose(engine, &s_payload)
+        .unwrap()
+        .compose(engine, &vh)
+        .unwrap();
     assert!(rebuilt
         .dense_data()
         .unwrap()
@@ -345,8 +353,9 @@ fn sun_checked_generic_full_svd_preserves_provider_reconstructs_and_accepts_lazy
         s: complex_s,
         vh: complex_vh,
     } = complex.svd_full(engine, &[0], &[1]).unwrap();
+    let complex_s_payload = complex_s.convert(engine).unwrap();
     let complex_rebuilt = complex_u
-        .compose(engine, &complex_s)
+        .compose(engine, &complex_s_payload)
         .unwrap()
         .compose(engine, &complex_vh)
         .unwrap();
@@ -374,7 +383,13 @@ fn sun_checked_generic_full_svd_preserves_provider_reconstructs_and_accepts_lazy
         .unwrap()
         .svd_full(engine, &[0], &[1])
         .unwrap();
-    for (lazy, eager) in [(lazy_u, eager_u), (lazy_s, eager_s), (lazy_vh, eager_vh)] {
+    let lazy_s_payload = lazy_s.convert(engine).unwrap();
+    let eager_s_payload = eager_s.convert(engine).unwrap();
+    for (lazy, eager) in [
+        (lazy_u, eager_u),
+        (lazy_s_payload, eager_s_payload),
+        (lazy_vh, eager_vh),
+    ] {
         assert_eq!(lazy.codomain(), eager.codomain());
         assert_eq!(lazy.domain(), eager.domain());
         assert!(lazy
@@ -601,8 +616,9 @@ macro_rules! assert_sun_compact_laws {
         let Svd { u, s, vh } = source
             .svd_compact($engine, &codomain_axes(&source), &domain_axes(&source))
             .unwrap();
+        let s_payload = s.convert($engine).unwrap();
         let u_compose = &u
-            .compose($engine, &s)
+            .compose($engine, &s_payload)
             .unwrap()
             .compose($engine, &vh)
             .unwrap();

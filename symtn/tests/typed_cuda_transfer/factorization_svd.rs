@@ -7,7 +7,7 @@ fn host_svd_trunc<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     source: &TensorMap<R, D>,
     truncation: &Truncation,
-    to_f64: impl Fn(D) -> f64,
+    to_f64: impl Fn(<D as FactorScalar>::Real) -> f64,
 ) -> HostSvdTrunc<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
@@ -17,7 +17,7 @@ where
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: symtn::typed::FactorizationScalar + symtn::typed::SpectrumMagnitude,
+    D: symtn::typed::FactorizationScalar,
 {
     let (Svd { u, s, vh }, found) = source
         .svd_trunc(
@@ -518,7 +518,7 @@ fn assert_c64_svd_trunc_matches_host<R>(
         + std::fmt::Debug,
 {
     let source_data = source.dense_data().unwrap().to_vec();
-    let expected = host_svd_trunc(engine, source, truncation, |value: Complex64| value.re);
+    let expected = host_svd_trunc(engine, source, truncation, |value| value);
     let device = source.place(cuda).unwrap();
 
     let (
@@ -536,7 +536,8 @@ fn assert_c64_svd_trunc_matches_host<R>(
             truncation,
         )
         .unwrap();
-    assert_device_factor_handles(source, [&u_device, &s_device, &vh_device]);
+    assert_device_factor_handles(source, [&u_device, &vh_device]);
+    assert_device_factor_handles(source, [&s_device]);
     let u = u_device
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
@@ -549,16 +550,16 @@ fn assert_c64_svd_trunc_matches_host<R>(
     let selection = &found.selection;
 
     assert_eq!(*selection.subspace(), expected.s.domain()[0]);
-    for (actual, expected) in [(&u, &expected.u), (&s, &expected.s), (&vh, &expected.vh)] {
+    for (actual, expected) in [(&u, &expected.u), (&vh, &expected.vh)] {
         assert_eq!(structural_snapshot(actual), structural_snapshot(expected));
     }
+    assert_eq!(structural_snapshot(&s), structural_snapshot(&expected.s));
     let mut kept = s.diagview(engine).unwrap();
     kept.sort_by(|left, right| left.sector.cmp(&right.sector));
     assert_eq!(kept.len(), expected.singular_values.len());
     for (actual, expected) in kept.iter().zip(&expected.singular_values) {
         assert_eq!(actual.sector, expected.sector);
-        let values: Vec<f64> = actual.values.iter().map(|value| value.re).collect();
-        numerics::assert_slices_close("values", &values, &expected.values, FACTOR_TERMS);
+        numerics::assert_slices_close("values", &actual.values, &expected.values, FACTOR_TERMS);
     }
     assert!((found.error - expected.error).abs() <= 1e-9 * (1.0 + expected.error));
 
@@ -567,10 +568,16 @@ fn assert_c64_svd_trunc_matches_host<R>(
         is_isometric!(engine, vh.adjoint(engine).unwrap(), 1e-10),
         "V^H V = I"
     );
-    let actual_rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+    let s_payload = s.convert(engine).unwrap();
+    let actual_rebuilt = u
+        .compose(engine, &s_payload)
+        .unwrap()
+        .compose(engine, &vh)
+        .unwrap();
+    let expected_s_payload = expected.s.convert(engine).unwrap();
     let expected_rebuilt = expected
         .u
-        .compose(engine, &expected.s)
+        .compose(engine, &expected_s_payload)
         .unwrap()
         .compose(engine, &expected.vh)
         .unwrap();
@@ -677,7 +684,7 @@ fn typed_cuda_su2_svd_trunc_matches_host_at_every_weighted_rank_budget() {
 
 /// Over `svd_compact` of the same input, `svd_trunc` downloads one more
 /// buffer: the `K = sum_c min(m_c, n_c)` diagonal entries of `s`, in the
-/// payload dtype. The factors stay on the device.
+/// payload's real dtype. The factors stay on the device.
 fn assert_svd_trunc_downloads_only_the_spectrum<D>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
@@ -712,7 +719,8 @@ fn assert_svd_trunc_downloads_only_the_spectrum<D>(
     );
     assert_eq!(
         after.d2h_bytes - middle.d2h_bytes,
-        middle.d2h_bytes - before.d2h_bytes + (k * std::mem::size_of::<D>()) as u64
+        middle.d2h_bytes - before.d2h_bytes
+            + (k * std::mem::size_of::<<D as FactorScalar>::Real>()) as u64
     );
 }
 

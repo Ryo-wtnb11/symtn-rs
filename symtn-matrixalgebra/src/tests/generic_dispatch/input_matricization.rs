@@ -381,7 +381,10 @@ fn checked_generic_compact_geometry_preserves_complete_multi_tree_identity() {
     assert_compact_factors_reconstruct_input(&input, &lq_factors.l, None, &lq_factors.q);
 }
 
-fn assert_real_spectra_by_sector_close(actual: &[SectorSpectrum], expected: &[SectorSpectrum]) {
+fn assert_real_spectra_by_sector_close(
+    actual: &[SectorSpectrum<f64>],
+    expected: &[SectorSpectrum<f64>],
+) {
     assert_eq!(actual.len(), expected.len());
     for expected in expected {
         let actual = actual
@@ -846,7 +849,7 @@ fn values_only_entry_points_match_untruncated_decomposition_spectra() {
     let mut dense_executor = symtn_dense::DefaultDenseExecutor::new();
 
     let tol = 1e-10;
-    let assert_real_close = |vals: &[SectorSpectrum], full: &[SectorSpectrum]| {
+    let assert_real_close = |vals: &[SectorSpectrum<f64>], full: &[SectorSpectrum<f64>]| {
         assert_eq!(vals.len(), full.len());
         for (a, b) in vals.iter().zip(full) {
             assert_eq!(a.sector, b.sector);

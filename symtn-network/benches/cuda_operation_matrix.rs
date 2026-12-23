@@ -1287,6 +1287,7 @@ mod device {
                         |_: &mut _| {},
                     )
                     .expect("Host svd_compact arm");
+                    let s = s.convert::<D>(&mut cuda).expect("device convert");
                     let rebuilt = u
                         .compose(&mut cuda, &s)
                         .and_then(|left| left.compose(&mut cuda, &vh))
@@ -1352,14 +1353,15 @@ mod device {
                         .s
                         .diagview(&mut cpu)
                         .expect("Host kept spectrum");
-                    let zero = D::entry(0.0, 0.0);
                     let kept_match = kept.len() == expected_kept.len()
                         && kept.iter().zip(&expected_kept).all(|(actual, expected)| {
                             actual.values.len() == expected.values.len()
                                 && actual.values.iter().zip(&expected.values).all(
                                     |(&actual, &expected)| {
-                                        actual.distance(expected)
-                                            <= tolerance * (1.0 + expected.distance(zero))
+                                        let (actual, expected): (f64, f64) =
+                                            (actual.into(), expected.into());
+                                        (actual - expected).abs()
+                                            <= tolerance * (1.0 + expected.abs())
                                     },
                                 )
                         });
@@ -1418,6 +1420,7 @@ mod device {
                                 |_: &mut _| {},
                             )
                             .expect("Host eigh_full arm");
+                            let d = d.convert::<D>(&mut cuda).expect("device convert");
                             let rebuilt = v
                                 .compose(&mut cuda, &d)
                                 .and_then(|left| {

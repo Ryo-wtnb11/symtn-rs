@@ -48,16 +48,16 @@ use single_precision_oracle::{
 /// `svd_compact`/`eigh_full`/`eig_full` → `diagview` → `find_truncated` →
 /// `restrict_leg`.
 #[allow(dead_code)] // each case reads the factors it checks
-struct SvdTruncated<T> {
+struct SvdTruncated<T, V> {
     u: T,
-    s: T,
+    s: V,
     vh: T,
     error: f64,
 }
 
 #[allow(dead_code)] // each case reads the factors it checks
-struct EigenTruncated<T> {
-    d: T,
+struct EigenTruncated<T, V> {
+    d: V,
     v: T,
     error: f64,
 }
@@ -278,8 +278,8 @@ macro_rules! assert_spectra_agree {
             for (index, (&value, &oracle)) in got.values.iter().zip(&expected.values).enumerate() {
                 assert_scalars_agree(
                     &format!("{}: sector {:?} value {index}", $what, got.sector),
-                    Complex64::new(value, 0.0),
-                    Complex64::new(oracle, 0.0),
+                    Complex64::new(value.into(), 0.0),
+                    Complex64::new(oracle.into(), 0.0),
                     $terms,
                 );
             }
@@ -444,10 +444,11 @@ macro_rules! factor_checks {
 
         // ---- SVD: spectra are ordered, so they are the pointwise oracle. ---
         let Svd { u, s, vh } = tall.svd_compact($engine, &[0], &[1]).unwrap();
+        let s_payload = s.convert($engine).unwrap();
         assert_reconstruction!(
             $engine,
             format!("{name}: svd_compact"),
-            &u.compose($engine, &s)
+            &u.compose($engine, &s_payload)
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap(),
@@ -473,10 +474,11 @@ macro_rules! factor_checks {
         );
 
         let Svd { u, s, vh } = tall.svd_full($engine, &[0], &[1]).unwrap();
+        let s_payload = s.convert($engine).unwrap();
         assert_reconstruction!(
             $engine,
             format!("{name}: svd_full"),
-            &u.compose($engine, &s)
+            &u.compose($engine, &s_payload)
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap(),
@@ -541,9 +543,10 @@ macro_rules! factor_checks {
             Complex64::new(wide_truncated.error, 0.0),
             terms,
         );
+        let truncated_s_payload = truncated.s.convert($engine).unwrap();
         let reconstructed = truncated
             .u
-            .compose($engine, &truncated.s)
+            .compose($engine, &truncated_s_payload)
             .unwrap()
             .compose($engine, &truncated.vh)
             .unwrap();
@@ -575,10 +578,11 @@ macro_rules! factor_checks {
             .eigh_full($engine, &[0], &[1], HermitianTol::DEFAULT)
             .unwrap();
         let v_adjoint = v.adjoint($engine).unwrap();
+        let d_payload = d.convert($engine).unwrap();
         assert_reconstruction!(
             $engine,
             format!("{name}: eigh_full"),
-            &v.compose($engine, &d)
+            &v.compose($engine, &d_payload)
                 .unwrap()
                 .compose($engine, &v_adjoint)
                 .unwrap(),
@@ -736,7 +740,7 @@ macro_rules! factor_checks {
                 .unwrap()
                 .iter()
                 .flat_map(|entry| &entry.values)
-                .all(|&value| value
+                .all(|&value| f64::from(value)
                     >= -tolerance(terms, p.norm($engine).map(Into::<f64>::into).unwrap())),
             "{name}: the left polar positive factor must be positive semidefinite"
         );
@@ -778,10 +782,11 @@ macro_rules! factor_checks {
         // factorization asks for its blocks.
         let lazy = short.adjoint($engine).unwrap();
         let Svd { u, s, vh } = lazy.svd_compact($engine, &[0], &[1]).unwrap();
+        let s_payload = s.convert($engine).unwrap();
         assert_reconstruction!(
             $engine,
             format!("{name}: svd_compact on a lazy adjoint"),
-            &u.compose($engine, &s)
+            &u.compose($engine, &s_payload)
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap(),
@@ -881,9 +886,14 @@ macro_rules! hermitian_predicate_checks {
         let _ = u;
         let Svd { s: spectrum, .. } = tall.svd_compact($engine, &[0], &[1]).unwrap();
         assert!(
-            is_posdef_compact!($engine, spectrum, PREDICATE_TOL, |v: $narrow| {
-                numerics::Numeric::wide(v).re
-            }),
+            is_posdef_compact!(
+                $engine,
+                spectrum,
+                PREDICATE_TOL,
+                |v: <$narrow as symtn::typed::FactorScalar>::Real| {
+                    numerics::Numeric::wide(v).re
+                }
+            ),
             "{name}: a compact singular-value factor with positive values is positive definite"
         );
     }};
@@ -1046,10 +1056,14 @@ mod checked_generic {
 
                     // SVD and the checked-Generic truncation decision.
                     let Svd { u, s, vh } = tall.svd_compact(engine, &[0], &[1]).unwrap();
+                    let s_payload = s.convert(engine).unwrap();
                     assert_reconstruction!(
                         engine,
                         format!("{name}: svd_compact"),
-                        &u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap(),
+                        &u.compose(engine, &s_payload)
+                            .unwrap()
+                            .compose(engine, &vh)
+                            .unwrap(),
                         &tall,
                         terms,
                         $narrow
@@ -1133,11 +1147,12 @@ mod checked_generic {
                     );
                     // `v` is checked by the law that does not need an adjoint
                     // operand: `h ∘ v == v ∘ d`, with `h` and `d` both owned.
+                    let d_payload = d.convert(engine).unwrap();
                     assert_reconstruction!(
                         engine,
                         format!("{name}: eigh_full h∘v == v∘d"),
                         &h.compose(engine, &v).unwrap(),
-                        &v.compose(engine, &d).unwrap(),
+                        &v.compose(engine, &d_payload).unwrap(),
                         h_terms,
                         $narrow
                     );

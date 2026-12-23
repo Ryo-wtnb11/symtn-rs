@@ -12,7 +12,10 @@ use crate::cuda_small_factor_table::CudaSmallFactorJob;
 use crate::factor_gauge::GaugeScalar;
 use crate::tests::cuda_engine as engine;
 
-pub(super) trait Lane: CudaScalar + GaugeScalar + std::fmt::Debug {}
+pub(super) trait Lane:
+    CudaScalar<Real: CudaScalar + Into<f64>> + GaugeScalar + std::fmt::Debug
+{
+}
 impl Lane for f32 {}
 impl Lane for f64 {}
 impl Lane for Complex32 {}

@@ -125,7 +125,7 @@ fn solve<D: Lane>(
     }
     let source = CudaDenseStorage::upload::<D>(ctx, &src).unwrap();
     let mut v = CudaDenseStorage::zeros::<D>(ctx, len).unwrap();
-    let mut d = CudaDenseStorage::zeros::<D>(ctx, len).unwrap();
+    let mut d = CudaDenseStorage::zeros::<<D as TenferroScalar>::Real>(ctx, len).unwrap();
 
     let before = cuda_transfer_stats();
     let table = CudaSmallFactorTable::upload(ctx, &host).unwrap().unwrap();
@@ -146,7 +146,8 @@ fn solve<D: Lane>(
     for (&block, &status) in job_order.iter().zip(&listed_statuses) {
         statuses[block] = status;
     }
-    let (v, d) = (v.download::<D>(ctx).unwrap(), d.download::<D>(ctx).unwrap());
+    let v = v.download::<D>(ctx).unwrap();
+    let d = d.download::<<D as TenferroScalar>::Real>(ctx).unwrap();
     let solved = jobs
         .iter()
         .map(|job| {
@@ -156,7 +157,7 @@ fn solve<D: Lane>(
                 .map(|x| x.widen())
                 .collect();
             let values = (0..n)
-                .map(|j| d[job.diagonal_offset + j * (n + 1)].widen().re)
+                .map(|j| d[job.diagonal_offset + j * (n + 1)].into())
                 .collect();
             (vectors, values)
         })

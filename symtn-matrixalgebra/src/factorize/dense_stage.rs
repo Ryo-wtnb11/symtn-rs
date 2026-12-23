@@ -285,11 +285,6 @@ pub(super) fn packed_ranges(lens: impl Iterator<Item = usize>) -> Vec<std::ops::
     .collect()
 }
 
-/// A delivered spectrum slice widened to the public `f64` owner.
-pub(super) fn widened_spectrum<R: Copy + Into<f64>>(values: &[R]) -> Vec<f64> {
-    values.iter().map(|&value| value.into()).collect()
-}
-
 /// The one tensor of a values-only batch outcome, arity checked.
 pub(super) fn single_output(
     outcome: Result<Vec<DenseTensor>, DenseError>,
@@ -376,17 +371,6 @@ pub(super) fn compact_factor_output_owned<D: FactorScalar>(
     check_contiguous_output(op, source.len(), tensor.shape(), expected_shape)
         .map_err(OperationError::Dense)?;
     D::dense_into_vec(DENSE_IO, tensor).map_err(OperationError::Dense)
-}
-
-pub(super) fn compact_real_spectrum_owned<D: FactorScalar>(
-    tensor: DenseTensor,
-    expected_shape: &[usize],
-    op: &'static str,
-) -> Result<Vec<f64>, OperationError> {
-    let spectrum = D::real_spectrum(DENSE_IO, &tensor).map_err(OperationError::Dense)?;
-    check_contiguous_output(op, spectrum.len(), tensor.shape(), expected_shape)
-        .map_err(OperationError::Dense)?;
-    Ok(spectrum)
 }
 
 pub(super) fn concat_owned_factor_regions<D>(

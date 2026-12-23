@@ -213,7 +213,7 @@ macro_rules! split_svd_eigh {
             let Svd { u, s, vh } = mixed.svd_compact(&mut hx, &[0, 1], &[2]).unwrap();
             let s_expected = expected.s.materialize(cpu).unwrap();
             assert_factor!($scalar, cpu, u, expected.u, devices);
-            assert_factor!($scalar, cpu, s, s_expected, devices);
+            assert_factor!(f64, cpu, s, s_expected, devices);
             assert_factor!($scalar, cpu, vh, expected.vh, devices);
             // The truncation decision needs every part's spectrum on one host.
             assert!(matches!(
@@ -231,7 +231,7 @@ macro_rules! split_svd_eigh {
                 .eigh_full(&mut hx, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
                 .unwrap();
             let d_expected = expected.d.materialize(cpu).unwrap();
-            assert_factor!($scalar, cpu, d, d_expected, devices);
+            assert_factor!(f64, cpu, d, d_expected, devices);
             assert_factor!($scalar, cpu, v, expected.v, devices);
         }
     };

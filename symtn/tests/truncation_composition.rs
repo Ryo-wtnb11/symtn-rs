@@ -216,9 +216,10 @@ macro_rules! assert_svd_composition {
             terms,
         );
         let got_vh_adjoint = got_vh.adjoint($engine).unwrap();
+        let got_s_payload = got_s.convert($engine).unwrap();
         assert_relation!(
             source.compose($engine, &got_vh_adjoint).unwrap(),
-            got_u.compose($engine, &got_s).unwrap(),
+            got_u.compose($engine, &got_s_payload).unwrap(),
             terms,
             format!("{case}: t vh^H = u s")
         );
@@ -228,7 +229,7 @@ macro_rules! assert_svd_composition {
                 .unwrap()
                 .compose($engine, source)
                 .unwrap(),
-            got_s.compose($engine, &got_vh).unwrap(),
+            got_s_payload.compose($engine, &got_vh).unwrap(),
             terms,
             format!("{case}: u^H t = s vh")
         );
@@ -321,9 +322,10 @@ macro_rules! assert_eigh_composition {
             &kept,
             terms,
         );
+        let got_d_payload = got_d.convert($engine).unwrap();
         assert_relation!(
             source.compose($engine, &got_v).unwrap(),
-            got_v.compose($engine, &got_d).unwrap(),
+            got_v.compose($engine, &got_d_payload).unwrap(),
             terms,
             format!("{case}: t v = v d")
         );

@@ -50,8 +50,8 @@ use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1FusionRule;
 use symtn::typed::CudaScalar;
 use symtn::typed::{
-    CudaFactorizationPayload, CudaStorage, Eigh, Error, GradedSpace, Qr, Runtime, Svd, TensorMap,
-    Truncation,
+    CudaFactorizationPayload, CudaStorage, Eigh, Error, FactorScalar, GradedSpace, Qr, Runtime,
+    Svd, TensorMap, Truncation,
 };
 
 use crate::common;
@@ -73,8 +73,14 @@ use crate::legs::su2_leg_2_2;
 // ---------------------------------------------------------------------------
 
 /// A device payload admitted to the device factorization family.
-trait FactorPayload: DevicePayload + CudaFactorizationPayload {}
-impl<D> FactorPayload for D where D: DevicePayload + CudaFactorizationPayload {}
+trait FactorPayload:
+    DevicePayload + CudaFactorizationPayload + FactorScalar<Real: common::Payload>
+{
+}
+impl<D> FactorPayload for D where
+    D: DevicePayload + CudaFactorizationPayload + FactorScalar<Real: common::Payload>
+{
+}
 
 // ---------------------------------------------------------------------------
 // Tolerances
@@ -120,7 +126,7 @@ type Structure<S> = Vec<(
 fn structure<R, D>(tensor: &TensorMap<R, D>) -> Structure<<R as symtn::sector::SectorCodec>::Sector>
 where
     R: DeviceRule,
-    D: FactorPayload,
+    D: symtn::typed::TensorScalar,
 {
     (0..tensor.subblock_count())
         .map(|index| {
@@ -290,10 +296,12 @@ fn assert_device_svd_matches_host<R, D>(
         .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap();
     let provider = source.rule() as *const R;
-    for factor in [&device_u, &device_s, &device_vh] {
+    for factor in [&device_u, &device_vh] {
         assert!(std::ptr::eq(factor.rule(), provider));
         assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
     }
+    assert!(std::ptr::eq(device_s.rule(), provider));
+    assert_eq!(device_s.placement(), symtn::expert::Placement::Cuda(0));
 
     let u = device_u
         .place(&mut symtn::typed::CpuEngine::serial())
@@ -304,11 +312,7 @@ fn assert_device_svd_matches_host<R, D>(
     let vh = device_vh
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
-    for (actual, expected, what) in [
-        (&u, &host_u, "svd u"),
-        (&s, &host_s, "svd s"),
-        (&vh, &host_vh, "svd vh"),
-    ] {
+    for (actual, expected, what) in [(&u, &host_u, "svd u"), (&vh, &host_vh, "svd vh")] {
         assert_eq!(
             structure(actual),
             structure(expected),
@@ -316,6 +320,8 @@ fn assert_device_svd_matches_host<R, D>(
             D::NAME
         );
     }
+
+    assert_eq!(structure(&s), structure(&host_s), "svd s [{}]", D::NAME);
 
     // The spectrum is gauge independent, so it is a pointwise oracle.
     numerics::assert_slices_close_scaled(
@@ -330,14 +336,8 @@ fn assert_device_svd_matches_host<R, D>(
     // the truncation composition below relies on.
     for entry in &s.diagview(engine).unwrap() {
         let mut previous = f64::INFINITY;
-        for (index, value) in entry.values.iter().enumerate() {
-            let (re, im) = value.parts();
-            assert!(
-                im.abs() <= bound,
-                "svd spectrum [{}]: sector {:?} value {index} is not real ({im:e})",
-                D::NAME,
-                entry.sector
-            );
+        for (index, &value) in entry.values.iter().enumerate() {
+            let re: f64 = value.into();
             assert!(
                 re >= -bound,
                 "svd spectrum [{}]: sector {:?} value {index} is negative ({re:e})",
@@ -379,7 +379,12 @@ fn assert_device_svd_matches_host<R, D>(
         identity_bound,
         "svd vh coisometry",
     );
-    let reconstruction = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+    let s_payload = s.convert(engine).unwrap();
+    let reconstruction = u
+        .compose(engine, &s_payload)
+        .unwrap()
+        .compose(engine, &vh)
+        .unwrap();
     assert_residual(
         engine,
         &reconstruction,
@@ -845,8 +850,8 @@ fn assert_device_eigh_matches_host<R, D>(
     // Ascending within every coupled sector.
     for entry in &d.diagview(engine).unwrap() {
         let mut previous = f64::NEG_INFINITY;
-        for (index, value) in entry.values.iter().enumerate() {
-            let (value, _) = value.parts();
+        for (index, &value) in entry.values.iter().enumerate() {
+            let value: f64 = value.into();
             assert!(
                 value >= previous - bound,
                 "eigh spectrum [{}]: sector {:?} is not ascending at {index}",
@@ -869,8 +874,9 @@ fn assert_device_eigh_matches_host<R, D>(
         "eigh v isometry",
     );
     let v_adjoint = v.adjoint(engine).unwrap();
+    let d_payload = d.convert(engine).unwrap();
     let host_result = v
-        .compose(engine, &d)
+        .compose(engine, &d_payload)
         .unwrap()
         .compose(engine, &v_adjoint)
         .unwrap();
@@ -1194,11 +1200,7 @@ fn assert_truncation_composition<R, D>(
         "kept bond space [{}]",
         D::NAME
     );
-    for (actual, expected, what) in [
-        (&u, &expected_u, "u"),
-        (&s, &expected_s, "s"),
-        (&vh, &expected_vh, "vh"),
-    ] {
+    for (actual, expected, what) in [(&u, &expected_u, "u"), (&vh, &expected_vh, "vh")] {
         assert_eq!(
             structure(actual),
             structure(expected),
@@ -1207,6 +1209,13 @@ fn assert_truncation_composition<R, D>(
         );
     }
 
+    assert_eq!(
+        structure(&s),
+        structure(&expected_s),
+        "truncated s [{}]",
+        D::NAME
+    );
+
     let mut kept = s.diagview(engine).unwrap();
     kept.sort_by(|left, right| left.sector.cmp(&right.sector));
     assert_eq!(kept.len(), expected_values.len());
@@ -1214,11 +1223,11 @@ fn assert_truncation_composition<R, D>(
         assert_eq!(actual.sector, oracle.sector);
         assert_eq!(actual.values.len(), oracle.values.len());
         for (&value, &reference) in actual.values.iter().zip(&oracle.values) {
-            let (re, im) = value.parts();
+            let re: f64 = value.into();
             let reference = symtn::typed::SpectrumMagnitude::magnitude(reference);
             assert!(
-                (re - reference).abs() <= bound && im.abs() <= bound,
-                "kept spectrum [{}]: {re}+{im}i against {reference}",
+                (re - reference).abs() <= bound,
+                "kept spectrum [{}]: {re} against {reference}",
                 D::NAME
             );
         }
@@ -1230,9 +1239,15 @@ fn assert_truncation_composition<R, D>(
         found.error,
         expected_error
     );
-    let host_product = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+    let s_payload = s.convert(engine).unwrap();
+    let host_product = u
+        .compose(engine, &s_payload)
+        .unwrap()
+        .compose(engine, &vh)
+        .unwrap();
+    let expected_s_payload = expected_s.convert(engine).unwrap();
     let host_result = expected_u
-        .compose(engine, &expected_s)
+        .compose(engine, &expected_s_payload)
         .unwrap()
         .compose(engine, &expected_vh)
         .unwrap();
@@ -1532,8 +1547,9 @@ fn assert_shared_plan_matches_host<R, D>(
         .unwrap()
     {
         for &value in &entry.values {
-            largest = largest.max(value);
-            smallest = smallest.min(value);
+            let value = value.into();
+            largest = f64::max(largest, value);
+            smallest = f64::min(smallest, value);
         }
     }
     assert!(
@@ -1617,7 +1633,12 @@ fn assert_shared_plan_matches_host<R, D>(
         terms,
         kappa,
     );
-    let product = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+    let s_payload = s.convert(engine).unwrap();
+    let product = u
+        .compose(engine, &s_payload)
+        .unwrap()
+        .compose(engine, &vh)
+        .unwrap();
     assert_residual(engine, &product, &source, bound, "plan svd reconstruction");
     let source_adjoint = source.adjoint(engine).unwrap();
 
@@ -1681,8 +1702,9 @@ fn assert_shared_plan_matches_host<R, D>(
             scale.max(1.0),
         );
         let v_adjoint = v.adjoint(engine).unwrap();
+        let d_payload = d.convert(engine).unwrap();
         let product = v
-            .compose(engine, &d)
+            .compose(engine, &d_payload)
             .unwrap()
             .compose(engine, &v_adjoint)
             .unwrap();

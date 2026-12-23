@@ -17,6 +17,7 @@
 
 use std::ffi::c_void;
 
+use super::elementwise::ensure_dtype;
 use super::nvrtc_module::{self, capability, KernelModule, KernelSource};
 use super::raw_session::{self, in_session, TfResult};
 use super::*;
@@ -353,7 +354,7 @@ pub fn cuda_small_qr_launch<D: CudaScalar>(
 /// imaginary part dropped), as cuSOLVER `syevd` and the Host read it.
 /// `V` (`n×n`, `ld = n`) is written at `left_offset` of `v` and the
 /// eigenvalues, ascending by `total_cmp` (stable), onto the diagonal of `d`
-/// from `diagonal_offset` with stride `n + 1` (real, `+0` imaginary part);
+/// from `diagonal_offset` with stride `n + 1`, in the real lane `D::Real`;
 /// each eigenvector carries the Host gauge (its first entry of largest
 /// `norm_sqr` real non-negative). The rest of `d` is not written: the caller
 /// passes zeroed outputs. `source` must be finite and Hermitian, the
@@ -389,7 +390,7 @@ pub fn cuda_small_eigh_launch<D: CudaScalar>(
 /// (`m×k`, `ld = m`) written at `left_offset` of `u`, `Vh` (`k×n`, `ld = k`)
 /// at `right_offset` of `vh` and the singular values, descending by
 /// `total_cmp` (stable), onto the diagonal of `s` from `diagonal_offset`
-/// with stride `k + 1` (real, `+0` imaginary part). Each column of `U`
+/// with stride `k + 1`, in the real lane `D::Real`. Each column of `U`
 /// carries the Host gauge (its first entry of largest `norm_sqr` real
 /// non-negative) and the matching row of `Vh` the inverse phase. The rest of
 /// `s` is not written: the caller passes zeroed outputs. `source` must be
@@ -449,7 +450,8 @@ pub fn cuda_small_factor_statuses(
 }
 
 /// One launch of kernel `K` over `table` (of `op`) with the destination
-/// operands `[left, right, middle]` (`None` for the ones `op` never writes).
+/// operands `[left, right, middle]` (`None` for the ones `op` never writes),
+/// `middle` in the payload's real lane.
 #[allow(unsafe_code)]
 fn launch<D: CudaScalar, K: KernelSource>(
     ctx: &mut CudaDenseContext,
@@ -465,16 +467,24 @@ fn launch<D: CudaScalar, K: KernelSource>(
             message: format!("a {:?} table on the {op:?} kernel", table.op),
         });
     }
-    for operand in std::iter::once(source).chain(outputs.iter().flatten().copied()) {
-        ensure_payload_dtype::<D>(name, operand)?;
+    let [left, right, middle] = outputs;
+    let lane = dense_dtype_from_tenferro(<D::Real as TenferroScalar>::dtype())?;
+    for (operand, dtype) in [
+        (Some(source), D::DTYPE),
+        (left, D::DTYPE),
+        (right, D::DTYPE),
+        (middle, lane),
+    ] {
+        let Some(operand) = operand else { continue };
+        ensure_dtype(name, operand, dtype)?;
         ctx.ensure_owns(name, std::slice::from_ref(&operand))?;
     }
     let bounds = table.bounds;
     let length = |operand: Option<&CudaDenseStorage>| operand.map_or(0, CudaDenseStorage::len);
     if source.len() < bounds.src
-        || length(outputs[0]) < bounds.left
-        || length(outputs[1]) < bounds.right
-        || length(outputs[2]) < bounds.middle
+        || length(left) < bounds.left
+        || length(right) < bounds.right
+        || length(middle) < bounds.middle
     {
         return Err(DenseError::OutOfBounds);
     }
@@ -492,18 +502,25 @@ fn launch<D: CudaScalar, K: KernelSource>(
         let table_typed = table_tensor
             .as_typed::<i64>()
             .ok_or_else(|| error("the small-factor table is not i64".into()))?;
-        fn typed<'s, D: CudaScalar>(
+        fn typed<'s, D: TenferroScalar>(
             name: &'static str,
             storage: &'s CudaDenseStorage,
         ) -> TfResult<&'s TypedTensor<D>> {
-            D::typed(&storage.tensor)
+            storage
+                .tensor
+                .as_typed::<D>()
                 .ok_or_else(|| raw_session::runtime_error(name, "payload dtype".into()))
         }
         let mut addresses = [0u64; 3];
-        for (address, output) in addresses.iter_mut().zip(outputs) {
+        for (address, output) in addresses.iter_mut().zip([left, right]) {
             if let Some(output) = output {
                 *address = session.tensor_mut(typed::<D>(name, output)?)?.raw_ptr() as u64;
             }
+        }
+        if let Some(middle) = middle {
+            addresses[2] = session
+                .tensor_mut(typed::<D::Real>(name, middle)?)?
+                .raw_ptr() as u64;
         }
         let mut args = SmallFactorArgs {
             src: session.tensor(typed::<D>(name, source)?)?.raw_ptr() as u64,
@@ -524,7 +541,8 @@ fn launch<D: CudaScalar, K: KernelSource>(
         // makes its context current), opted in to `shared_limit` bytes of
         // dynamic shared memory, which `shared_bytes` does not exceed;
         // `params` holds one pointer to a `SmallFactorArgs`, the layout of
-        // that entry's `SmallArgs<T>`, alive for this call. Every address is
+        // that entry's `SmallArgs<T>`, alive for this call; `middle` holds
+        // `D::Real`, the entry's `Lane<T>::R`. Every address is
         // a registered allocation of this runtime (`Session::tensor`/
         // `tensor_mut`), the source and the outputs are distinct
         // allocations, and an output `op` never writes is null and never

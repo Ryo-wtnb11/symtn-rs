@@ -907,13 +907,15 @@ fn complex32_parts() {
 fn typed_re_im_keep_a_compact_spectrum_on_its_bond_space() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // Gate 6's diagonal leg: `re`/`im` of a complex compact spectrum factor
+    // Gate 6's diagonal leg: `re`/`im` of a complex compact spectrum
     // map spectrum-to-spectrum, and the law `re + i*im == t` holds on the
     // materialized payloads.
     let runtime = runtime();
     let complex_typed = z2_complex_tensor(&runtime);
     let s: TensorMap<symtn::sector::ZNFusionRule, Complex64> =
-        complex_typed.svd_compact(engine, &[0, 1], &[2]).unwrap().s;
+        (complex_typed.svd_compact(engine, &[0, 1], &[2]).unwrap().s)
+            .convert(engine)
+            .unwrap();
 
     let real_part: TensorMap<symtn::sector::ZNFusionRule, f64> = s.real(engine).unwrap();
     let imag_part: TensorMap<symtn::sector::ZNFusionRule, f64> = s.imag(engine).unwrap();

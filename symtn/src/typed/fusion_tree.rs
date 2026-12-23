@@ -528,12 +528,10 @@ where
 ///
 /// `values` is descending by magnitude, as the seam guarantees.
 ///
-/// `V` is the value type and defaults to [`f64`], the singular/Hermitian-
-/// eigenvalue case, so `SectorSpectrum<S>` keeps its meaning. The general
-/// eigendecompositions spell it `SectorSpectrum<S, Complex64>`. The default is
-/// what [`symtn_matrixalgebra::SectorSpectrum`] already does, for the same
-/// reason: a real spectrum is by far the common one, and a caller who never
-/// touches `eig_*` should never have to name the parameter.
+/// `V` is the value type: the payload's real dtype for singular values and
+/// Hermitian eigenvalues, `Complex64` for [`TensorMap::eig_vals`], and the
+/// payload dtype for [`TensorMap::diagview`]. It defaults to [`f64`], the
+/// real spectra of a double-precision payload.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SectorSpectrum<S, V = f64> {
     /// The coupled sector, in the provider's own labels.
@@ -706,10 +704,10 @@ where
 }
 
 /// Full SVD may store `S` compactly only on the exact constructed bond.
-pub(super) fn full_svd_compact_bond<R, D>(
+pub(super) fn full_svd_compact_bond<R, D, V>(
     u: &symtn_matrixalgebra::BoundDynFactor<R, D>,
     vh: &symtn_matrixalgebra::BoundDynFactor<R, D>,
-    spectrum: &[symtn_matrixalgebra::SectorSpectrum],
+    spectrum: &[symtn_matrixalgebra::SectorSpectrum<V>],
 ) -> bool {
     let u_domain = u.space().space().homspace().domain();
     let vh_codomain = vh.space().space().homspace().codomain();
@@ -725,10 +723,10 @@ pub(super) fn full_svd_compact_bond<R, D>(
     full_svd_spectrum_matches_bonds(row, col, spectrum)
 }
 
-pub(super) fn full_svd_spectrum_matches_bonds(
+pub(super) fn full_svd_spectrum_matches_bonds<V>(
     row: &SectorLeg,
     col: &SectorLeg,
-    spectrum: &[symtn_matrixalgebra::SectorSpectrum],
+    spectrum: &[symtn_matrixalgebra::SectorSpectrum<V>],
 ) -> bool {
     let Ok(spectrum_leg) = SectorLeg::try_new(
         spectrum

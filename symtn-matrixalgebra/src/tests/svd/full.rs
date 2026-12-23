@@ -507,7 +507,7 @@ fn assert_native_full_svd_oracle<D: FactorScalar>(tol: f64) {
 
             let spectra = full.singular_values();
             assert_eq!(spectra.len(), 1, "{context}: one sector spectrum");
-            let values = &spectra[0].values;
+            let values: Vec<f64> = spectra[0].values.iter().map(|&v| v.into()).collect();
             assert_eq!(values.len(), rank, "{context}: spectrum length");
             for (index, value) in values.iter().enumerate() {
                 assert!(*value >= 0.0, "{context}: sigma {index} is negative");

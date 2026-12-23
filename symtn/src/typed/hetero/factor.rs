@@ -49,6 +49,7 @@ use super::super::cuda_storage::CudaAdmission;
 use super::super::factorize::RuntimeDense;
 use super::elementwise::{admit_operands, collect, first_block, owned, PartOut};
 use super::*;
+use crate::typed::factorize::SpectrumMap;
 
 /// The finite-input scan, which every part completes before any solve
 /// would on one device.
@@ -203,19 +204,6 @@ fn factor_parts<'a, D: CudaPayload, R>(
         .collect()
 }
 
-/// A factor on `space` from every part's output on `residency`.
-fn factor_tensor<R, D: CudaPayload>(
-    t: &TensorMap<R, D, Mixed<D>>,
-    space: BoundDynamicFusionMapSpace<R>,
-    residency: &Arc<Residency>,
-    outputs: Vec<(Device, PartOut<D>)>,
-) -> TensorMap<R, D, Mixed<D>> {
-    TensorMap {
-        runtime: t.runtime.clone(),
-        repr: owned_repr(TypedTensorBody::dense(space, collect(residency, outputs))),
-    }
-}
-
 /// The bond of `plan` on `t`'s logical space, with its residency.
 fn bond<'a, R, D>(
     x: &Mixed<D>,
@@ -237,11 +225,11 @@ where
 
 /// A dense bond-factor part: `spectra` (per route of `plan`, in route
 /// order) on the diagonals of `middle`, the part's bond regions.
-fn host_diagonal<D: CudaPayload + FactorizationScalar>(
+fn host_diagonal<D: CudaPayload>(
     plan: &CompactFactorPlan,
     middle: &[CoupledSectorRegion],
     middle_len: usize,
-    spectra: &[SectorSpectrum],
+    spectra: &[SectorSpectrum<D>],
 ) -> Result<Vec<D>, Error> {
     let diagonals = validate_cuda_svd_middle_regions(plan, middle)?;
     let mut data = vec![D::ZERO; middle_len];
@@ -252,7 +240,7 @@ fn host_diagonal<D: CudaPayload + FactorizationScalar>(
             .filter(|entry| entry.values.len() == rank)
             .ok_or_else(|| internal_layout_error("a solved route has no spectrum"))?;
         for (index, &value) in values.values.iter().enumerate() {
-            data[start + index * (rank + 1)] = D::from_real(value);
+            data[start + index * (rank + 1)] = value;
         }
     }
     Ok(data)
@@ -271,7 +259,7 @@ pub(super) fn host_eigh_part<D: CudaPayload + FactorizationScalar>(
     middle_len: usize,
     hermitian_tol: HermitianTol,
     at: usize,
-) -> Result<(Vec<D>, Vec<D>), Fault> {
+) -> Result<(Vec<RealOf<D>>, Vec<D>), Fault> {
     let fault = |phase| move |error: OperationError| Fault::new(phase, at, Error::from(error));
     symtn_matrixalgebra::seam::require_finite_factor_input(data, FactorFamily::Eigh)
         .map_err(fault(FINITE))?;
@@ -304,6 +292,8 @@ where
     R::Mode: FusionMode<R> + CudaAdmission<R>,
     D: CudaFactorizationPayload,
 {
+    type Spectrum = Mixed<RealOf<D>>;
+
     fn with_factor_view<T>(
         engines: &mut Engines<'_>,
         _: ExecToken,
@@ -374,8 +364,8 @@ where
         .map_err(device_error::<R>)?;
         let [q, r] = split(outputs);
         Ok(Qr {
-            q: factor_tensor(t, left_space, &left, q),
-            r: factor_tensor(t, right_space, &right, r),
+            q: t.published(left_space, collect(&left, q)),
+            r: t.published(right_space, collect(&right, r)),
         })
     }
 
@@ -386,9 +376,9 @@ where
         _: &[usize],
         _: &[usize],
         _: &Truncation,
-    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, Error>
+    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self, Self::Spectrum>, Error>
     where
-        D: FactorizationScalar + SpectrumMagnitude,
+        D: FactorizationScalar,
         R::Mode: TypedTensorTransformDispatch<R, D>
             + TypedTensorRootDispatch<R>
             + TypedTruncationDispatch<R>,
@@ -403,7 +393,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>>, Error> {
+    ) -> Result<Svd<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         let (x, plan) = admit(engines, t, "svd_compact", None)?;
         let input = t.logical_space();
         let left_space = plan.left_space(input).map_err(Error::from)?;
@@ -434,7 +424,7 @@ where
                         .map_err(|error| fault(SOLVE)(error.into()))?;
                     let s = host_diagonal(plan, &part.middle, part.middle_len, &spectra)
                         .map_err(fault(SOLVE))?;
-                    Ok([PartOut::Host(u), PartOut::Host(s), PartOut::Host(vh)])
+                    Ok(([PartOut::Host(u), PartOut::Host(vh)], PartOut::Host(s)))
                 }
                 Part::Cuda(source) => {
                     let mut lease = crate::runtime::cuda_call(engine).map_err(fault(FINITE))?;
@@ -448,17 +438,18 @@ where
                         part.middle_len,
                     )
                     .map_err(solve(at))?;
-                    Ok([PartOut::Cuda(u), PartOut::Cuda(s), PartOut::Cuda(vh)])
+                    Ok(([PartOut::Cuda(u), PartOut::Cuda(vh)], PartOut::Cuda(s)))
                 }
             }
         })
         .map_err(device_error::<R>)?;
-        let [u, s, vh] = split(outputs);
+        let (vectors, s) = unzip(outputs);
+        let [u, vh] = split(vectors);
         let (bond_space, _, bond_residency) = bond;
         Ok(Svd {
-            u: factor_tensor(t, left_space, &left, u),
-            s: factor_tensor(t, bond_space, &bond_residency, s),
-            vh: factor_tensor(t, right_space, &right, vh),
+            u: t.published(left_space, collect(&left, u)),
+            s: t.published(bond_space, collect(&bond_residency, s)),
+            vh: t.published(right_space, collect(&right, vh)),
         })
     }
 
@@ -467,7 +458,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>>, Error> {
+    ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         let (x, plan) = admit(engines, t, "eigh_full", Some(EndomorphismFamily::EighFull))?;
         let left_space = plan.left_space(t.logical_space()).map_err(Error::from)?;
         let bond = bond(x, t, &plan)?;
@@ -498,7 +489,7 @@ where
                         hermitian_tol,
                         at,
                     )?;
-                    Ok([PartOut::Host(d), PartOut::Host(v)])
+                    Ok((PartOut::Host(d), PartOut::Host(v)))
                 }
                 Part::Cuda(source) => {
                     let mut lease = crate::runtime::cuda_call(engine).map_err(fault(FINITE))?;
@@ -514,16 +505,16 @@ where
                         part.middle_len,
                     )
                     .map_err(solve(at))?;
-                    Ok([PartOut::Cuda(d), PartOut::Cuda(v)])
+                    Ok((PartOut::Cuda(d), PartOut::Cuda(v)))
                 }
             }
         })
         .map_err(device_error::<R>)?;
-        let [d, v] = split(outputs);
+        let (d, v) = unzip(outputs);
         let (bond_space, _, bond_residency) = bond;
         Ok(Eigh {
-            d: factor_tensor(t, bond_space, &bond_residency, d),
-            v: factor_tensor(t, left_space, &left, v),
+            d: t.published(bond_space, collect(&bond_residency, d)),
+            v: t.published(left_space, collect(&left, v)),
         })
     }
 
@@ -544,6 +535,16 @@ where
             "a stack has no Mixed placement".into(),
         )))
     }
+}
+
+/// Every part's output pair as one list per element, in part order: the
+/// spectrum factor has another dtype than the vectors.
+#[allow(clippy::type_complexity)]
+fn unzip<A, B>(outputs: Vec<(Device, (A, B))>) -> (Vec<(Device, A)>, Vec<(Device, B)>) {
+    outputs
+        .into_iter()
+        .map(|(label, (a, b))| ((label, a), (label, b)))
+        .unzip()
 }
 
 /// Per factor, every part's output of it, in part order.

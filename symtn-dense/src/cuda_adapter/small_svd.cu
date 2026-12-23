@@ -314,7 +314,7 @@ __device__ void small_svd(const SmallArgs<T>& a) {
   // none, as the Host's NO_PHASE).
   T* u_out = a.left + w[J_A];
   T* vh_out = a.right + w[J_B];
-  T* d_out = a.middle + w[J_D];
+  R* d_out = a.middle + w[J_D];
   const i64 d_stride = w[J_D_STRIDE];
   const T* U = wide ? V : W;
   const int lu = wide ? k : ld;
@@ -348,7 +348,7 @@ __device__ void small_svd(const SmallArgs<T>& a) {
     for (int i = lane; i < m; i += 32) out[i] = scaled ? mul(col[i], scale) : col[i];
     if (lane == 0) {
       P[j] = phase;
-      d_out[(i64)rank[j] * d_stride] = make<T>(sigma[j], 0);
+      d_out[(i64)rank[j] * d_stride] = sigma[j];
     }
   }
   __syncthreads();

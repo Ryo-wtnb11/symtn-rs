@@ -36,7 +36,7 @@ use crate::prepared_complex_eigh::{
     check_spectral, complex_hermitian_members, spectral_members, spectral_reference,
     ComplexPayload, SectorOracle,
 };
-use common::{DeviceRule, Payload};
+use common::DeviceRule;
 use prepared::eigh::{
     check_member, degenerate_entry, has_degenerate_group, has_plus_minus_tie, hermitian_members,
     plus_minus_entry, sector_matrices, single_leg,
@@ -800,8 +800,7 @@ fn complex_device_stacks_of_more_than_one_member_are_unsupported() {
 }
 
 /// Every stored entry of every member's `d`: the member's real spectrum on
-/// the diagonal (a zero imaginary part for a complex payload) and exactly
-/// zero elsewhere, in every coupled sector.
+/// the diagonal and exactly zero elsewhere, in every coupled sector.
 fn assert_diagonal_only<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     what: &str,
@@ -809,7 +808,8 @@ fn assert_diagonal_only<R, D>(
 ) where
     R: DeviceRule,
     <R as symtn::sector::SectorCodec>::Sector: Clone + PartialEq + Debug,
-    D: Payload + symtn::typed::CudaFactorizationPayload,
+    D: symtn::typed::CudaFactorizationPayload
+        + symtn::typed::FactorScalar<Real: crate::numerics::Numeric>,
 {
     let d = output
         .d
@@ -832,7 +832,11 @@ fn assert_diagonal_only<R, D>(
             for j in 0..m.cols {
                 for i in 0..m.rows {
                     let value = m.at(i, j);
-                    let re = if i == j { entry.values[i] } else { 0.0 };
+                    let re = if i == j {
+                        entry.values[i].into()
+                    } else {
+                        0.0_f64
+                    };
                     assert!(
                         value.re.to_bits() == re.to_bits() && value.im.to_bits() == 0,
                         "{what}: member {member} {:?} d[{i},{j}] = {value}",

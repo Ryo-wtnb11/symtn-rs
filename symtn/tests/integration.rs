@@ -127,6 +127,7 @@ mod side_only_factor_publication;
 mod single_precision_advanced_linalg;
 mod single_precision_base;
 mod single_precision_factorizations;
+mod spectrum_dtype;
 mod stacked_restrict_leg;
 mod stacked_restrict_leg_cuda;
 mod stacked_select_cuda;

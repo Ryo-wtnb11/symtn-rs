@@ -144,7 +144,7 @@ macro_rules! check_family {
             ];
             assert_eq!(chain, expected, "{name}");
         }
-        let re = |value: $d| value.wide().re;
+        let re = |value: <$d as symtn::typed::FactorScalar>::Real| value.wide().re;
         for (name, t, expected) in [
             ("compact positive", &compact_positive, true),
             ("compact negative", &compact_negative, false),
