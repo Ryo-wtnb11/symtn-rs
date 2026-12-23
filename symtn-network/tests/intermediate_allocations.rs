@@ -1,4 +1,15 @@
 //! Separate binary: its process-global lifetime allocator counts worker-thread allocations and frees.
+//!
+//! Every test that touches the registry or the counters runs alone in a child
+//! process. Why not a mutex between the tests: the allocator serves every
+//! thread, and an allocation that saw the probe enabled in one test can
+//! register after the next test's reset, from the libtest main thread or a
+//! test thread still waiting for the mutex.
+//!
+//! The child still has the libtest main thread. It cannot move an asserted
+//! value: a test that never enables the probe registers only its own pointers,
+//! and a test that enables it asserts thread-local counters or payloads whose
+//! size differs from the few allocations libtest makes after starting a test.
 #[path = "../../tests/support/su2.rs"]
 mod su2;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -6,7 +17,7 @@ use std::cell::{Cell, RefCell};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use symtn::typed::ContractSpec;
 use symtn::typed::Engine;
 use symtn_core as sector_types;
@@ -30,8 +41,13 @@ use symtn_network::{
 
 #[test]
 fn warm_cached_pool_reuses_receiver_sized_dense_payloads() {
+    if isolation::run_isolated_or_return(
+        "SYMTN_CACHED_POOL_ALLOC_WORKER",
+        "warm_cached_pool_reuses_receiver_sized_dense_payloads",
+    ) {
+        return;
+    }
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let bond = GradedSpace::new(Arc::clone(&provider), [(charge(0), 7)]).unwrap();
@@ -144,17 +160,11 @@ static LIVE_POINTERS: [AtomicUsize; REGISTRY_CAPACITY] =
 static LIVE_SIZES: [AtomicUsize; REGISTRY_CAPACITY] =
     [const { AtomicUsize::new(0) }; REGISTRY_CAPACITY];
 static REGISTRY_LOCK: AtomicBool = AtomicBool::new(false);
-static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 thread_local! {
     static PROBE_THREAD_ENABLED: Cell<bool> = const { Cell::new(false) };
     static PROBE_THREAD_DEALLOC_CALLS: Cell<u64> = const { Cell::new(0) };
     static PROBE_THREAD_DEALLOCATED_BYTES: Cell<u64> = const { Cell::new(0) };
-    // Why not assert the global event counters in deterministic helper tests:
-    // a libtest thread may finish an earlier enabled realloc after their reset.
-    static TEST_THREAD_REALLOC_CALLS: Cell<u64> = const { Cell::new(0) };
-    static TEST_THREAD_REALLOC_ALLOCATED_BYTES: Cell<u64> = const { Cell::new(0) };
-    static TEST_THREAD_REALLOC_DEALLOCATED_BYTES: Cell<u64> = const { Cell::new(0) };
     static BOUNDARY_DEALLOC_COUNTED: Cell<Option<bool>> = const { Cell::new(None) };
     static DEALLOC_BOUNDARY_HOOK: RefCell<Option<DeallocBoundaryHook>> = const { RefCell::new(None) };
     #[cfg(test)]
@@ -184,12 +194,6 @@ impl Drop for RegistryGuard {
     fn drop(&mut self) {
         REGISTRY_LOCK.store(false, Ordering::Release);
     }
-}
-
-fn lock_unpoisoned(mutex: &Mutex<()>) -> MutexGuard<'_, ()> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn lock_registry() -> RegistryGuard {
@@ -374,12 +378,6 @@ fn reset_event_counters() {
     PROBE_THREAD_REALLOC_CALLS.store(0, Ordering::Relaxed);
 }
 
-fn reset_test_thread_realloc_counters() {
-    TEST_THREAD_REALLOC_CALLS.set(0);
-    TEST_THREAD_REALLOC_ALLOCATED_BYTES.set(0);
-    TEST_THREAD_REALLOC_DEALLOCATED_BYTES.set(0);
-}
-
 #[derive(Clone, Copy)]
 struct DetachedReallocOrigin {
     pointer: *mut u8,
@@ -436,11 +434,6 @@ fn finish_realloc_result(
         REALLOC_CALLS.fetch_add(1, Ordering::Relaxed);
         ALLOCATED_BYTES.fetch_add(new_size as u64, Ordering::Relaxed);
         DEALLOCATED_BYTES.fetch_add(origin.size as u64, Ordering::Relaxed);
-        let _ = TEST_THREAD_REALLOC_CALLS.try_with(|calls| calls.set(calls.get() + 1));
-        let _ = TEST_THREAD_REALLOC_ALLOCATED_BYTES
-            .try_with(|bytes| bytes.set(bytes.get() + new_size as u64));
-        let _ = TEST_THREAD_REALLOC_DEALLOCATED_BYTES
-            .try_with(|bytes| bytes.set(bytes.get() + origin.size as u64));
     }
     true
 }
@@ -652,14 +645,13 @@ fn temporary_contracted_order_worker(engine: &mut dyn Engine) {
 
 #[test]
 fn first_execution_lays_out_temporaries_in_the_consumer_contracted_order() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
     if isolation::run_isolated_or_return(
         "SYMTN_TEMPORARY_ORDER_ALLOC_WORKER",
         "first_execution_lays_out_temporaries_in_the_consumer_contracted_order",
     ) {
         return;
     }
+    let engine = &mut symtn::typed::CpuEngine::serial();
     temporary_contracted_order_worker(engine);
 }
 
@@ -1216,22 +1208,20 @@ fn lazy_conj_worker(engine: &mut dyn Engine) {
 
 #[test]
 fn warm_lazy_conj_replay_does_not_materialize_the_input() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
     if isolation::run_isolated_or_return(
         "SYMTN_LAZY_CONJ_ALLOC_WORKER",
         "warm_lazy_conj_replay_does_not_materialize_the_input",
     ) {
         return;
     }
+    let engine = &mut symtn::typed::CpuEngine::serial();
     lazy_conj_worker(engine);
 }
 
 #[test]
 fn typed_overwrite_replay_allocates_the_output_alone_in_a_kept_workspace() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
     if let Ok(dtype) = std::env::var("SYMTN_TYPED_ALLOC_DTYPE") {
+        let engine = &mut symtn::typed::CpuEngine::serial();
         let chi = std::env::var("SYMTN_TYPED_ALLOC_CHI")
             .unwrap()
             .parse()
@@ -1323,7 +1313,6 @@ fn checked_replay_overwrites_the_retained_step_destination() {
     // `Network::contract` (`sun2-cached`) gives the same relation through
     // the plan-cache pool: the warm lease re-attaches the destination the
     // previous call parked; the control runs with the cache disabled.
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
     for (rule, dtype, chi) in ["sun2", "sun2-cached"].into_iter().flat_map(|rule| {
         ["f64", "c64"]
             .into_iter()
@@ -1364,10 +1353,14 @@ fn checked_replay_overwrites_the_retained_step_destination() {
 
 #[test]
 fn origin_registry_attributes_output_lifetime() {
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
+    if isolation::run_isolated_or_return(
+        "SYMTN_ORIGIN_LIFETIME_ALLOC_WORKER",
+        "origin_registry_attributes_output_lifetime",
+    ) {
+        return;
+    }
     const SIZE: usize = 4096;
     PAYLOAD_SIZE.store(SIZE, Ordering::Relaxed);
-    reset_live_registry();
     ENABLED.store(true, Ordering::SeqCst);
 
     let decoy = std::hint::black_box(vec![3u8; SIZE]);
@@ -1392,11 +1385,12 @@ fn origin_registry_attributes_output_lifetime() {
 
 #[test]
 fn realloc_moved_transition_preserves_concurrently_reused_old_address() {
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
-    reset_event_counters();
-    reset_test_thread_realloc_counters();
-    reset_live_registry();
-    ENABLED.store(false, Ordering::SeqCst);
+    if isolation::run_isolated_or_return(
+        "SYMTN_REALLOC_MOVED_ALLOC_WORKER",
+        "realloc_moved_transition_preserves_concurrently_reused_old_address",
+    ) {
+        return;
+    }
     let old = 0x1000usize as *mut u8;
     let moved = 0x2000usize as *mut u8;
     assert!(register_live(old, 8));
@@ -1417,20 +1411,21 @@ fn realloc_moved_transition_preserves_concurrently_reused_old_address() {
 
     assert_eq!(registered_size(old), Some(32));
     assert_eq!(registered_size(moved), Some(16));
-    assert_eq!(TEST_THREAD_REALLOC_CALLS.get(), 1);
-    assert_eq!(TEST_THREAD_REALLOC_ALLOCATED_BYTES.get(), 16);
-    assert_eq!(TEST_THREAD_REALLOC_DEALLOCATED_BYTES.get(), 8);
+    assert_eq!(REALLOC_CALLS.load(Ordering::Relaxed), 1);
+    assert_eq!(ALLOCATED_BYTES.load(Ordering::Relaxed), 16);
+    assert_eq!(DEALLOCATED_BYTES.load(Ordering::Relaxed), 8);
     assert_eq!(LIVE_BYTES.load(Ordering::Relaxed), 48);
 }
 
 #[test]
 fn realloc_failed_transition_restores_origin_without_duplicate_metrics() {
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
-    ENABLED.store(false, Ordering::SeqCst);
-    reset_event_counters();
-    reset_test_thread_realloc_counters();
+    if isolation::run_isolated_or_return(
+        "SYMTN_REALLOC_FAILED_ALLOC_WORKER",
+        "realloc_failed_transition_restores_origin_without_duplicate_metrics",
+    ) {
+        return;
+    }
     PAYLOAD_SIZE.store(8, Ordering::Relaxed);
-    reset_live_registry();
     let old = 0x1000usize as *mut u8;
     assert!(register_live(old, 8));
     let origin = detach_realloc_origin(old).expect("old origin must be tracked");
@@ -1446,9 +1441,9 @@ fn realloc_failed_transition_restores_origin_without_duplicate_metrics() {
         true
     ));
     assert_eq!(registered_size(old), Some(8));
-    assert_eq!(TEST_THREAD_REALLOC_CALLS.get(), 0);
-    assert_eq!(TEST_THREAD_REALLOC_ALLOCATED_BYTES.get(), 0);
-    assert_eq!(TEST_THREAD_REALLOC_DEALLOCATED_BYTES.get(), 0);
+    assert_eq!(REALLOC_CALLS.load(Ordering::Relaxed), 0);
+    assert_eq!(ALLOCATED_BYTES.load(Ordering::Relaxed), 0);
+    assert_eq!(DEALLOCATED_BYTES.load(Ordering::Relaxed), 0);
     assert_eq!(LIVE_BYTES.load(Ordering::Relaxed), 8);
     assert_eq!(PAYLOAD_ALLOC_CALLS.load(Ordering::Relaxed), 1);
     assert_eq!(PAYLOAD_LIVE_BYTES.load(Ordering::Relaxed), 8);
@@ -1456,12 +1451,12 @@ fn realloc_failed_transition_restores_origin_without_duplicate_metrics() {
 
 #[test]
 fn realloc_in_place_transition_replaces_only_its_detached_origin() {
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
-    ENABLED.store(false, Ordering::SeqCst);
-    reset_event_counters();
-    reset_test_thread_realloc_counters();
-    PAYLOAD_SIZE.store(0, Ordering::Relaxed);
-    reset_live_registry();
+    if isolation::run_isolated_or_return(
+        "SYMTN_REALLOC_IN_PLACE_ALLOC_WORKER",
+        "realloc_in_place_transition_replaces_only_its_detached_origin",
+    ) {
+        return;
+    }
     let pointer = 0x1000usize as *mut u8;
     assert!(register_live(pointer, 8));
     let origin = detach_realloc_origin(pointer).expect("old origin must be tracked");
@@ -1469,20 +1464,20 @@ fn realloc_in_place_transition_replaces_only_its_detached_origin() {
     // What: an in-place realloc replaces its own generation with the new size.
     assert!(finish_realloc_result(origin, pointer, 4, true));
     assert_eq!(registered_size(pointer), Some(4));
-    assert_eq!(TEST_THREAD_REALLOC_CALLS.get(), 1);
-    assert_eq!(TEST_THREAD_REALLOC_ALLOCATED_BYTES.get(), 4);
-    assert_eq!(TEST_THREAD_REALLOC_DEALLOCATED_BYTES.get(), 8);
+    assert_eq!(REALLOC_CALLS.load(Ordering::Relaxed), 1);
+    assert_eq!(ALLOCATED_BYTES.load(Ordering::Relaxed), 4);
+    assert_eq!(DEALLOCATED_BYTES.load(Ordering::Relaxed), 8);
     assert_eq!(LIVE_BYTES.load(Ordering::Relaxed), 4);
 }
 
 #[test]
 fn realloc_transition_never_exposes_a_zero_live_metrics_window() {
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
-    ENABLED.store(false, Ordering::SeqCst);
-    reset_event_counters();
-    reset_test_thread_realloc_counters();
-    PAYLOAD_SIZE.store(0, Ordering::Relaxed);
-    reset_live_registry();
+    if isolation::run_isolated_or_return(
+        "SYMTN_REALLOC_LIVE_WINDOW_ALLOC_WORKER",
+        "realloc_transition_never_exposes_a_zero_live_metrics_window",
+    ) {
+        return;
+    }
     let old = 0x1000usize as *mut u8;
     let moved = 0x2000usize as *mut u8;
     let concurrent = 0x3000usize;
@@ -1515,13 +1510,12 @@ fn realloc_transition_never_exposes_a_zero_live_metrics_window() {
 
 #[test]
 fn dealloc_counts_only_enabled_probe_origin() {
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
-    ENABLED.store(false, Ordering::SeqCst);
-    reset_event_counters();
-    reset_live_registry();
-    PROBE_THREAD_DEALLOC_CALLS.set(0);
-    PROBE_THREAD_DEALLOCATED_BYTES.set(0);
-
+    if isolation::run_isolated_or_return(
+        "SYMTN_DEALLOC_ORIGIN_ALLOC_WORKER",
+        "dealloc_counts_only_enabled_probe_origin",
+    ) {
+        return;
+    }
     let untracked = std::hint::black_box(Box::new([9u8; 128]));
     PROBE_THREAD_ENABLED.set(true);
     ENABLED.store(true, Ordering::SeqCst);
@@ -1545,9 +1539,13 @@ fn dealloc_counts_only_enabled_probe_origin() {
 
 #[test]
 fn dealloc_snapshots_probe_state_after_unregistering_origin() {
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
+    if isolation::run_isolated_or_return(
+        "SYMTN_DEALLOC_BOUNDARY_ALLOC_WORKER",
+        "dealloc_snapshots_probe_state_after_unregistering_origin",
+    ) {
+        return;
+    }
     ENABLED.store(true, Ordering::SeqCst);
-    reset_live_registry();
     let tracked = std::hint::black_box(Box::new([5u8; 64]));
     let (reached_tx, reached_rx) = mpsc::sync_channel(0);
     let (resume_tx, resume_rx) = mpsc::sync_channel(0);
@@ -1580,8 +1578,12 @@ fn dealloc_snapshots_probe_state_after_unregistering_origin() {
 
 #[test]
 fn registry_overflow_invalidates_a_bounded_probe() {
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
-    reset_live_registry();
+    if isolation::run_isolated_or_return(
+        "SYMTN_REGISTRY_OVERFLOW_ALLOC_WORKER",
+        "registry_overflow_invalidates_a_bounded_probe",
+    ) {
+        return;
+    }
     assert!(register_live_with_capacity(0x1000usize as *mut u8, 8, 2));
     assert!(register_live_with_capacity(0x2000usize as *mut u8, 8, 2));
     assert!(!register_live_with_capacity(0x3000usize as *mut u8, 8, 2));
@@ -1590,9 +1592,13 @@ fn registry_overflow_invalidates_a_bounded_probe() {
 
 #[test]
 fn registry_rejects_zero_sentinels_and_deduplicates_pointers() {
-    let _test_guard = lock_unpoisoned(&TEST_LOCK);
+    if isolation::run_isolated_or_return(
+        "SYMTN_REGISTRY_SENTINELS_ALLOC_WORKER",
+        "registry_rejects_zero_sentinels_and_deduplicates_pointers",
+    ) {
+        return;
+    }
     PAYLOAD_SIZE.store(64, Ordering::Relaxed);
-    reset_live_registry();
     let pointer = 0x1000usize as *mut u8;
 
     assert!(!register_live(std::ptr::null_mut(), 64));
@@ -1619,14 +1625,4 @@ fn registry_rejects_zero_sentinels_and_deduplicates_pointers() {
     assert!(register_live_with_capacity(pointer, 64, 1));
     assert_eq!(unregister_live_with_capacity(pointer, 1), Some(64));
     assert!(register_live_with_capacity(0x2000usize as *mut u8, 32, 1));
-}
-
-#[test]
-fn test_mutex_recovers_after_poisoning() {
-    let poisoned = std::panic::catch_unwind(|| {
-        let _guard = lock_unpoisoned(&TEST_LOCK);
-        panic!("poison test mutex");
-    });
-    assert!(poisoned.is_err());
-    let _recovered = lock_unpoisoned(&TEST_LOCK);
 }
