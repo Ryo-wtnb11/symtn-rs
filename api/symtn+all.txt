@@ -925,7 +925,7 @@ pub fn symtn::typed::GradedSpace<R>::unitspace(&self) -> core::result::Result<Se
 impl<R> symtn::typed::GradedSpace<R> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R>
 pub fn symtn::typed::GradedSpace<R>::degeneracy<M>(&self, impl symtn_sectors::into_sector::IntoSector<R, M>) -> core::result::Result<usize, symtn::typed::FacadeError<R>>
 pub fn symtn::typed::GradedSpace<R>::dual(&self) -> core::result::Result<Self, symtn::typed::FacadeError<R>>
-pub fn symtn::typed::GradedSpace<R>::new<L, M>(impl symtn::typed::IntoProviderArc<R>, impl core::iter::traits::collect::IntoIterator<Item = (L, usize)>) -> core::result::Result<Self, symtn::typed::FacadeError<R>> where L: symtn_sectors::into_sector::IntoSector<R, M>
+pub fn symtn::typed::GradedSpace<R>::new<L, M>(impl symtn::typed::IntoRuleArc<R>, impl core::iter::traits::collect::IntoIterator<Item = (L, usize)>) -> core::result::Result<Self, symtn::typed::FacadeError<R>> where L: symtn_sectors::into_sector::IntoSector<R, M>
 pub fn symtn::typed::GradedSpace<R>::sectors(&self) -> core::result::Result<alloc::vec::Vec<<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector>, symtn::typed::FacadeError<R>>
 pub fn symtn::typed::GradedSpace<R>::truncspace(&self) -> symtn_matrixalgebra::truncation::TruncationSpace
 impl<R> symtn::typed::GradedSpace<R> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R>
@@ -1549,12 +1549,12 @@ impl<R> symtn::typed::FusionMode<R> for symtn_sectors::algebra::MultiplicityFree
 pub fn symtn_sectors::algebra::MultiplicityFreeAdmissionMode::decode_label(symtn::typed::storage::sealed::ExecToken, &R, symtn_sectors::SectorId) -> core::result::Result<<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector, symtn::typed::Error>
 pub fn symtn_sectors::algebra::MultiplicityFreeAdmissionMode::map_factor_error(symtn::typed::storage::sealed::ExecToken, symtn_operations::error::OperationError) -> symtn::typed::Error
 pub fn symtn_sectors::algebra::MultiplicityFreeAdmissionMode::map_root_error(symtn::typed::storage::sealed::ExecToken, symtn_operations::error::OperationError) -> symtn::typed::Error
-pub trait symtn::typed::IntoProviderArc<R>
-pub fn symtn::typed::IntoProviderArc::into_provider_arc(self) -> alloc::sync::Arc<R>
-impl<R: symtn_sectors::algebra::TypedSectorAdmission> symtn::typed::IntoProviderArc<R> for R
-pub fn R::into_provider_arc(self) -> alloc::sync::Arc<R>
-impl<R: symtn_sectors::algebra::TypedSectorAdmission> symtn::typed::IntoProviderArc<R> for alloc::sync::Arc<R>
-pub fn alloc::sync::Arc<R>::into_provider_arc(self) -> alloc::sync::Arc<R>
+pub trait symtn::typed::IntoRuleArc<R>
+pub fn symtn::typed::IntoRuleArc::into_rule_arc(self) -> alloc::sync::Arc<R>
+impl<R: symtn_sectors::algebra::TypedSectorAdmission> symtn::typed::IntoRuleArc<R> for R
+pub fn R::into_rule_arc(self) -> alloc::sync::Arc<R>
+impl<R: symtn_sectors::algebra::TypedSectorAdmission> symtn::typed::IntoRuleArc<R> for alloc::sync::Arc<R>
+pub fn alloc::sync::Arc<R>::into_rule_arc(self) -> alloc::sync::Arc<R>
 pub trait symtn::typed::LqExec<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::FusionMode<R>: symtn::typed::TypedStorage<R, D>
 pub fn symtn::typed::LqExec::lq_compact(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &[usize], &[usize]) -> core::result::Result<symtn_matrixalgebra::results::Lq<symtn::typed::TensorMap<R, D, Self>>, symtn::typed::FacadeError<R>>
 impl<R, D> symtn::typed::LqExec<R, D> for alloc::vec::Vec<D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::FusionMode<R> + symtn::typed::TypedAdjointSpace<R> + symtn::typed::TypedTensorTransformDispatch<R, D>, D: symtn::typed::FactorizationScalar

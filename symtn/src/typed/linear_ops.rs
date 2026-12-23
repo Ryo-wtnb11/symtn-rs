@@ -261,7 +261,6 @@ where
     /// intact.
     ///
     /// ```
-    ///
     /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{Dest, Error, GradedSpace, Runtime, TensorMap};
     ///
@@ -770,7 +769,6 @@ where
     /// receiver unchanged. The scaling itself cannot fail.
     ///
     /// ```
-    ///
     /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
     ///

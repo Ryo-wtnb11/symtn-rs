@@ -143,9 +143,10 @@ fn checked_products_preserve_child_u1_errors_and_distinguish_codec_errors() {
             sector: excluded_u1_id()
         })
     );
-    let custom = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::with_codec(
+    let custom = ProductFusionRule::with_codec(
         U1FusionRule,
         FermionParityFusionRule,
+        crate::product_codec::ParityProductCodec,
     )
     .unwrap();
     assert_eq!(

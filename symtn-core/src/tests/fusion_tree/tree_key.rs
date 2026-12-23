@@ -187,7 +187,12 @@ fn checked_sector_leg_dual_rejects_a_malformed_id_transactionally() {
     #[cfg(target_pointer_width = "64")]
     {
         type Rule = ProductFusionRule<U1FusionRule, ZNFusionRule, TensorKitProductCodec>;
-        let rule = Rule::with_codec(U1FusionRule, ZNFusionRule::new(2).unwrap()).unwrap();
+        let rule = Rule::with_codec(
+            U1FusionRule,
+            ZNFusionRule::new(2).unwrap(),
+            TensorKitProductCodec,
+        )
+        .unwrap();
         let min = TensorKitProductCodec::encode(excluded_u1_id(), z2_odd());
         let product = SectorLeg::new([(min, 1)], false);
         assert_eq!(

@@ -414,9 +414,9 @@ fn lower_network(notation: &Notation) -> TokenStream {
     };
     quote! {
         {
-            static __SYMTN_CONTRACT_NETWORK: ::std::sync::OnceLock<::symtn_network::Network> =
+            static __SYMTN_NETWORK: ::std::sync::OnceLock<::symtn_network::Network> =
                 ::std::sync::OnceLock::new();
-            __SYMTN_CONTRACT_NETWORK.get_or_init(|| {
+            __SYMTN_NETWORK.get_or_init(|| {
                 ::symtn_network::Network::new(
                     [#(#inputs),*],
                     [#(#conj),*],

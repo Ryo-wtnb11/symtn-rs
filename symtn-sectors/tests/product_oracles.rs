@@ -1381,9 +1381,10 @@ mod storage {
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn checked_generic_outer_decode_precedes_factor_admission() {
-        let rule = ProductFusionRule::<_, _, ParityProductCodec>::with_codec(
+        let rule = ProductFusionRule::with_codec(
             U1FusionRule,
             cg(fusion_symbols::finite::ZN::new(2).unwrap()),
+            ParityProductCodec,
         )
         .unwrap();
         let invalid_component = s(u32::MAX as usize);

@@ -456,11 +456,23 @@ where
     P: crate::ProductSectorCodec + 'static,
 {
     /// The Deligne product of `left` and `right` under the sector-id codec
-    /// `P`; [`ProductFusionRule::new`] is the default-codec form.
+    /// `codec`; [`ProductFusionRule::new`] is the default-codec form.
     ///
-    /// Fails as [`ProductFusionRule::new`] does, and with `Codec` when `P`
-    /// cannot encode the product's unit.
+    /// Fails as [`ProductFusionRule::new`] does, and with `Codec` when
+    /// `codec` cannot encode the product's unit.
     pub fn with_codec(
+        left: L,
+        right: R,
+        // Why a value nobody reads: a codec is a type-level sector-id map;
+        // taking it as an argument spares the caller a turbofish.
+        _codec: P,
+    ) -> Result<Self, crate::CategoryAdmissionError<ErrorOf<L, R>>> {
+        Self::under_codec(left, right)
+    }
+
+    /// [`Self::with_codec`] for a caller that names `P` only as a type (a
+    /// persisted rule key).
+    pub(crate) fn under_codec(
         left: L,
         right: R,
     ) -> Result<Self, crate::CategoryAdmissionError<ErrorOf<L, R>>> {
@@ -516,7 +528,7 @@ where
     /// not know. Products of multiplicity-free factors are multiplicity-free,
     /// so admitted factors already fix the mode's multiplicity check.
     pub fn new(left: L, right: R) -> Result<Self, crate::CategoryAdmissionError<ErrorOf<L, R>>> {
-        Self::with_codec(left, right)
+        Self::with_codec(left, right, TensorKitProductCodec)
     }
 }
 

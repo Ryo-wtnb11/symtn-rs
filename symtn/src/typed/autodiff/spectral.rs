@@ -1146,7 +1146,7 @@ fn columns<D: TensorScalar>(
     // Whether each bond position of the sector is judged, read only by a
     // masked SVD tangent check.
     let masked = hermitian.is_some() && op.judged.is_some();
-    let mut judged = Vec::new();
+    let mut mask_scratch = Vec::new();
     // `X`'s space is `D`'s when no block is an input.
     let mut out = vec![zero; xs.first().copied().or(d).map_or(0, <[D]>::len)];
     // Scratch, one buffer per scalar: the column terms' row and column
@@ -1161,14 +1161,14 @@ fn columns<D: TensorScalar>(
         let past = |i: usize| past_rank(values[i], tol);
         let mask = match &op.judged {
             Some(positions) if masked => {
-                judged.clear();
-                judged.resize(block.k, false);
+                mask_scratch.clear();
+                mask_scratch.resize(block.k, false);
                 if let Ok(at) = positions.binary_search_by_key(&block.coupled, |(id, _)| *id) {
                     for position in positions[at].1.iter().cloned().flatten() {
-                        judged[position] = true;
+                        mask_scratch[position] = true;
                     }
                 }
-                Some(&judged[..])
+                Some(&mask_scratch[..])
             }
             _ => None,
         };

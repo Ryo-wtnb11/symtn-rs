@@ -287,7 +287,12 @@ fn checked_tensorcontract_matches_all_closed_rules_and_leg_orientations() {
     #[cfg(target_pointer_width = "64")]
     {
         type Rule = ProductFusionRule<U1FusionRule, ZNFusionRule, TensorKitProductCodec>;
-        let rule = Rule::with_codec(U1FusionRule, ZNFusionRule::new(2).unwrap()).unwrap();
+        let rule = Rule::with_codec(
+            U1FusionRule,
+            ZNFusionRule::new(2).unwrap(),
+            TensorKitProductCodec,
+        )
+        .unwrap();
         let first = TensorKitProductCodec::encode(u1(-2), z2_even());
         let second = TensorKitProductCodec::encode(u1(1), z2_odd());
         let vacuum = TensorKitProductCodec::encode(u1(0), z2_even());

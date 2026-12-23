@@ -877,7 +877,6 @@ where
     /// output of that length.
     ///
     /// ```
-    ///
     /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
     ///

@@ -509,9 +509,10 @@ fn metadata_error_maps_to_the_exact_codec_cause() {
     // its codec cause intact rather than as a static message: the checked
     // enumerator preserves the typed cause instead of flattening it to
     // InvalidArgument.
-    let rule = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::with_codec(
+    let rule = ProductFusionRule::with_codec(
         U1FusionRule,
         FermionParityFusionRule,
+        crate::product_codec::ParityProductCodec,
     )
     .unwrap();
     let malformed = FusionTreeHomSpace::new(

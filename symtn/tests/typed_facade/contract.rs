@@ -598,7 +598,7 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
 fn typed_deligne_product_accepts_a_nondefault_product_codec() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    type Codec = crate::product_codec::ParityProductCodec;
+    use crate::product_codec::ParityProductCodec as Codec;
     let runtime = runtime();
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
     let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
@@ -617,9 +617,10 @@ fn typed_deligne_product_accepts_a_nondefault_product_codec() {
     let rhs =
         TensorMap::from_subblock_fn(engine, &runtime, [&parity], [&parity], |_, _| 5.0).unwrap();
     let product = Arc::new(
-        symtn::sector::ProductFusionRule::<_, _, Codec>::with_codec(
+        symtn::sector::ProductFusionRule::with_codec(
             symtn::sector::U1FusionRule,
             symtn::sector::FermionParityFusionRule,
+            Codec,
         )
         .unwrap(),
     );
@@ -706,7 +707,7 @@ fn typed_deligne_product_maps_component_innerlines_into_the_product_tree() {
 fn typed_deligne_product_prepares_both_embeddings_before_publishing_either() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    type WrongCodec = crate::product_codec::ParityProductCodec;
+    use crate::product_codec::ParityProductCodec as WrongCodec;
     let _guard = cache_lock();
     let runtime = runtime();
     let rule = Arc::new(symtn::sector::U1FusionRule);
@@ -722,11 +723,11 @@ fn typed_deligne_product_prepares_both_embeddings_before_publishing_either() {
         TensorMap::from_subblock_fn(engine, &runtime, [&charge_one], [&charge_one], |_, _| 3.0)
             .unwrap();
     let product = Arc::new(
-        symtn::sector::ProductFusionRule::<
+        symtn::sector::ProductFusionRule::with_codec(
             symtn::sector::U1FusionRule,
             symtn::sector::U1FusionRule,
             WrongCodec,
-        >::with_codec(symtn::sector::U1FusionRule, symtn::sector::U1FusionRule)
+        )
         .unwrap(),
     );
     let before = (

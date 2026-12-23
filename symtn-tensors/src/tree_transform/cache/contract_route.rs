@@ -203,7 +203,7 @@ impl<'a> ContractRouteProbe<'a> {
         // its own bound, as the subset and contribution entries require too.
         // Multiplicity-free routes live only here; the only route held
         // elsewhere is a recorded checked Generic contraction's, bounded by
-        // its op's lifetime (symtn's `ContractMap`).
+        // the lifetime of the recording that holds it.
         if !self.publishable || !resolution.transformers_cached() {
             return;
         }

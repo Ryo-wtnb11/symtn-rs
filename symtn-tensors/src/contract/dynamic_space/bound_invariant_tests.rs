@@ -794,9 +794,10 @@ fn lowered_bind_preserves_omitted_product_codec_failure() {
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::with_codec(
+    let rule = ProductFusionRule::with_codec(
         U1FusionRule,
         FermionParityFusionRule,
+        crate::product_codec::ParityProductCodec,
     )
     .unwrap();
     let valid = rule.vacuum();

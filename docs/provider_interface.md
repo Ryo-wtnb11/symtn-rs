@@ -435,7 +435,7 @@ contraction; their prepared plans are Host-only. See
 `ProductFusionRule<Left, Right, Codec>` adapts
 `fusion_symbols::product::Product<(Left::Category, Right::Category)>`.
 Construct it with `ProductFusionRule::new(left, right)`, or
-`ProductFusionRule::<_, _, Codec>::with_codec(left, right)` for a custom
+`ProductFusionRule::with_codec(left, right, codec)` for a custom
 `ProductSectorCodec`; construction
 requires the category's canonical-unit certificate and fusion and braiding
 styles symtn knows. Every built-in rule,

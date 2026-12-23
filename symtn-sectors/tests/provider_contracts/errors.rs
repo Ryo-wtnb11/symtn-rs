@@ -242,7 +242,8 @@ fn product_left_factor_overflow_beats_right_factor_domain_error() {
 #[test]
 fn product_codec_decode_beats_factor_errors() {
     type U1Fz2 = ProductFusionRule<U1FusionRule, FermionParityFusionRule, ParityProductCodec>;
-    let rule = U1Fz2::with_codec(U1FusionRule, FermionParityFusionRule).unwrap();
+    let rule =
+        U1Fz2::with_codec(U1FusionRule, FermionParityFusionRule, ParityProductCodec).unwrap();
     let bad_u1 = ParityProductCodec::encode(s(u32::MAX as usize), s(0));
     assert_eq!(
         rule.try_nsymbol(bad_u1, s(0), s(5)),

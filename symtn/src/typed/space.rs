@@ -134,13 +134,13 @@ where
     /// Returns the rule's label error for a value that names no label, and
     /// an error for duplicate labels or two labels with the same encoded id.
     pub fn new<L, M>(
-        provider: impl IntoProviderArc<R>,
+        provider: impl IntoRuleArc<R>,
         pairs: impl IntoIterator<Item = (L, usize)>,
     ) -> Result<Self, FacadeError<R>>
     where
         L: IntoSector<R, M>,
     {
-        let provider = provider.into_provider_arc();
+        let provider = provider.into_rule_arc();
         let pairs = pairs
             .into_iter()
             .map(|(label, degeneracy)| Ok((sector_of(provider.as_ref(), label)?, degeneracy)))
@@ -647,26 +647,26 @@ where
     }
 }
 
-/// A rule given by value or already shared as an [`Arc`]: the provider
+/// A rule given by value or already shared as an [`Arc`]: the rule
 /// argument of [`GradedSpace::new`].
 ///
 /// Why not `Into<Arc<R>>`: for an `Arc<R>` argument it is satisfied with
 /// both `R` and `Arc<R>` as the rule (`From<T> for Arc<T>` and the reflexive
 /// `From<T> for T`), so a call whose labels do not pin the rule cannot be
 /// inferred. Bounding both impls by [`TypedSectorAdmission`] leaves one.
-pub trait IntoProviderArc<R> {
+pub trait IntoRuleArc<R> {
     /// The rule behind a shared pointer.
-    fn into_provider_arc(self) -> Arc<R>;
+    fn into_rule_arc(self) -> Arc<R>;
 }
 
-impl<R: TypedSectorAdmission> IntoProviderArc<R> for R {
-    fn into_provider_arc(self) -> Arc<R> {
+impl<R: TypedSectorAdmission> IntoRuleArc<R> for R {
+    fn into_rule_arc(self) -> Arc<R> {
         Arc::new(self)
     }
 }
 
-impl<R: TypedSectorAdmission> IntoProviderArc<R> for Arc<R> {
-    fn into_provider_arc(self) -> Arc<R> {
+impl<R: TypedSectorAdmission> IntoRuleArc<R> for Arc<R> {
+    fn into_rule_arc(self) -> Arc<R> {
         self
     }
 }

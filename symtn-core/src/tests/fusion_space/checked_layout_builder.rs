@@ -779,9 +779,10 @@ fn checked_builder_reports_malformed_ids_and_algebra_closure_without_panicking()
     // recursive product closure failures retain exact causes.
     type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
     let rule = Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let custom = ProductFusionRule::<_, _, crate::product_codec::ParityProductCodec>::with_codec(
+    let custom = ProductFusionRule::with_codec(
         U1FusionRule,
         FermionParityFusionRule,
+        crate::product_codec::ParityProductCodec,
     )
     .unwrap();
     let malformed = singleton_rank_hom(SectorId::new(5), 1);
