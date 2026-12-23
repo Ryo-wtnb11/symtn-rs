@@ -117,7 +117,7 @@ where
                     .map(|(&w, (sum, max))| (w, sum, max)),
             ))
         };
-        let (sum, max) = pass(&mut *engine, NormReal::from_f64(1.0))?;
+        let (sum, max) = pass(&mut *engine, FactorScalar::from_real(1.0))?;
         rescaled_power_norm(
             sum,
             2.0,
@@ -130,17 +130,18 @@ where
 /// `(Σ_b weight_b · sum_b, max_b max_b)` in block order from zero, in the
 /// norm's real dtype: the device norm's combination of per-block values, as
 /// TensorKit's `_norm` adds `dim(c) * norm(b)^2` (`linalg.jl:266-270`).
-pub(super) fn weighted_block_norms<F: NormReal>(
+pub(super) fn weighted_block_norms<F: Float + FactorScalar>(
     values: impl IntoIterator<Item = (f64, F, F)>,
 ) -> (F, F) {
-    values
-        .into_iter()
-        .fold((F::ZERO, F::ZERO), |(total, peak), (weight, sum, max)| {
+    values.into_iter().fold(
+        (F::zero(), F::zero()),
+        |(total, peak), (weight, sum, max)| {
             (
-                total + F::from_f64(weight) * sum,
+                total + F::from_real(weight) * sum,
                 super::numeric::max_propagating_nan(peak, max),
             )
-        })
+        },
+    )
 }
 
 /// One block's `(sum, max)` in the real dtype of a `D` norm.
@@ -171,7 +172,7 @@ pub(super) fn cuda_block_norms<D: CudaPayload>(
     // narrowing is exact.
     Ok(values
         .into_iter()
-        .map(|(sum, max)| (NormReal::from_f64(sum), NormReal::from_f64(max)))
+        .map(|(sum, max)| (FactorScalar::from_real(sum), FactorScalar::from_real(max)))
         .collect())
 }
 

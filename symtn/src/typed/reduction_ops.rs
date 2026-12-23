@@ -102,9 +102,9 @@ where
 {
     spectrum
         .iter()
-        .try_fold(<D as FactorScalar>::Real::ZERO, |total, entry| {
+        .try_fold(<D as FactorScalar>::Real::zero(), |total, entry| {
             Ok(total
-                + <D as FactorScalar>::Real::from_f64(weight_of(entry.sector)?)
+                + <D as FactorScalar>::Real::from_real(weight_of(entry.sector)?)
                     * lane_sum(&entry.values, &term))
         })
 }
@@ -230,8 +230,9 @@ where
     /// The norm has the payload's real dtype, TensorKit's
     /// `real(scalartype(t))`: `f32` for `f32` and `Complex32`, `f64` for
     /// `f64` and `Complex64`, and every storage computes it in that dtype:
-    /// the sums, the `dim(c)` weighting and the root, as TensorKit's
-    /// `_norm` reduces from `zero(real(scalartype(t)))`. Unique-fusion
+    /// the sums, the `dim(c)` weighting and the root. TensorKit's `_norm`
+    /// combines blocks in that dtype but may sum a block in `Float64`
+    /// (`docs/tensorkit-differences.md`). Unique-fusion
     /// providers reduce the whole payload as one vector (TensorKit's
     /// `norm(t.data, p)`).
     ///
@@ -254,7 +255,8 @@ where
     /// within and across coupled sectors and rescues an out-of-range sum the
     /// same way, its rescale dividing by the largest component magnitude. A
     /// call makes one launch and one download, whatever the sector count,
-    /// and two more of each only when the sum left the range; the engine
+    /// and one more of each only when the sum left the range (the maximum
+    /// comes with the first pass); the engine
     /// keeps the block table, so only its first call on a block structure
     /// also uploads one.
     ///
@@ -552,7 +554,7 @@ where
         .map_err(Error::from)?;
         return Ok(partials
             .into_iter()
-            .fold(<D as FactorScalar>::Real::ZERO, |total, partial| {
+            .fold(<D as FactorScalar>::Real::zero(), |total, partial| {
                 total + partial
             }));
     }
@@ -565,8 +567,10 @@ where
         data.len(),
         weight_of,
         exec,
-        <D as FactorScalar>::Real::ZERO,
-        |piece, weight| <D as FactorScalar>::Real::from_f64(weight) * lane_sum(&data[piece], &term),
+        <D as FactorScalar>::Real::zero(),
+        |piece, weight| {
+            <D as FactorScalar>::Real::from_real(weight) * lane_sum(&data[piece], &term)
+        },
     )
 }
 
@@ -590,7 +594,7 @@ where
             value.abs2_real()
         })?
     } else {
-        let p_real = <D as FactorScalar>::Real::from_f64(p);
+        let p_real = <D as FactorScalar>::Real::from_real(p);
         spectrum_weighted_sum(spectrum, run_cached_dim(provider), |value: D| {
             value.abs_real().powf(p_real)
         })?
@@ -826,7 +830,7 @@ where
                 |value: D| value.abs2_real(),
             )?
         } else {
-            let p_real = <D as FactorScalar>::Real::from_f64(p);
+            let p_real = <D as FactorScalar>::Real::from_real(p);
             let mut exec = exec.borrow_mut();
             power_sum(
                 unique,
@@ -848,7 +852,7 @@ where
             || {
                 max().unwrap_or_else(|error| {
                     failed = Some(error);
-                    <D as FactorScalar>::Real::NAN
+                    <D as FactorScalar>::Real::nan()
                 })
             },
             |max| {

@@ -1694,8 +1694,8 @@ struct Weighted {
     nout: usize,
     unique: bool,
     /// `dim(c)` per coupled sector, sorted by sector; empty when `unique`
-    /// and the operation does not ask for them (`inner` never reads a
-    /// unique-fusion weight; `tr` and the rescue pass of `norm` do).
+    /// and the operation does not ask for them (`inner` and `norm` never
+    /// read a unique-fusion weight; `tr` does).
     weights: Arc<[(SectorId, f64)]>,
 }
 

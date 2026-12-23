@@ -8,6 +8,13 @@ typedef long long i64;
 template <typename R> struct Cx { R re, im; };
 enum : int { THREADS = 256 };
 
+// The real lane R of a payload T, and that lane's MAX_EXP.
+template <typename T> struct Lane;
+template <> struct Lane<float> { typedef float R; enum : int { MAX_EXP = 128 }; };
+template <> struct Lane<double> { typedef double R; enum : int { MAX_EXP = 1024 }; };
+template <> struct Lane<Cx<float>> { typedef float R; enum : int { MAX_EXP = 128 }; };
+template <> struct Lane<Cx<double>> { typedef double R; enum : int { MAX_EXP = 1024 }; };
+
 // The job of `tile`: the last one whose first tile is at or before it, by
 // binary search of the exclusive prefix `tprefix[0..=n_jobs]`.
 __device__ inline i64 tile_job(const i64* tprefix, i64 n_jobs, i64 tile) {

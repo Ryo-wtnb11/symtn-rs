@@ -346,7 +346,7 @@ pub use symtn_matrixalgebra::{Truncation, TruncationError, TruncationSpace};
 /// expansion and projection name it as a bound.
 pub use symtn_tensors::RecouplingCoefficientAction;
 
-use symtn_matrixalgebra::seam::{rescaled_power_norm, NormReal};
+use symtn_matrixalgebra::seam::{rescaled_power_norm, Float, Zero};
 use symtn_matrixalgebra::BoundDynFactor;
 
 use crate::runtime::RuntimeIdentity;

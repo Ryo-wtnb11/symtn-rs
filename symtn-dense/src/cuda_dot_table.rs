@@ -13,6 +13,7 @@
 
 use num_complex::Complex64;
 
+use crate::cuda_hermitian::nan_max;
 use crate::DenseError;
 
 /// Elements of one block reduced by one 256-thread CTA, 16 per thread; the
@@ -129,13 +130,6 @@ impl DotTable {
         blocks: usize,
         round: impl Fn(f64) -> f64,
     ) -> Vec<(f64, f64)> {
-        let max = |a: f64, b: f64| {
-            if a.is_nan() || b.is_nan() {
-                f64::NAN
-            } else {
-                a.max(b)
-            }
-        };
         let mut values = vec![(0.0, 0.0); blocks];
         let mut tiles = results.as_chunks::<TILE_WORDS>().0;
         for &(block, count) in &self.jobs {
@@ -144,7 +138,7 @@ impl DotTable {
             values[block] = job
                 .iter()
                 .fold((0.0, 0.0), |(sum, peak), &[tile_sum, tile_max]| {
-                    (round(sum + tile_sum), max(peak, tile_max))
+                    (round(sum + tile_sum), nan_max(peak, tile_max))
                 });
         }
         values

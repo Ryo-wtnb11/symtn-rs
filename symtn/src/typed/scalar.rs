@@ -470,7 +470,7 @@ impl<T> AdPayload for T {}
 /// `Self::Real` instead, as TensorKit does, through `abs2_real`,
 /// `abs_real` and `scaled_abs2`, and scales an out-of-range sum.
 pub(crate) trait ScalarOps:
-    FactorScalar<Real: NormReal>
+    FactorScalar<Real: Float>
     + symtn_tensors::RecouplingCoefficientAction<f64>
     + symtn_tensors::ZeroBytes
     + symtn_tensors::WideScalar<Wide: FactorScalar>

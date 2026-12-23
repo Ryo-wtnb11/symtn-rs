@@ -598,18 +598,20 @@ where
 }
 
 /// One pass of a Mixed `norm(t, 2)`: [`NormPass::Sum`] by a scale (`1` for
-/// the unscaled sum) or [`NormPass::Max`].
+/// the unscaled sum), or [`NormPass::HostMax`], the Host part's per-block
+/// maxima (a device part's come with its sum pass).
 #[derive(Clone, Copy)]
 enum NormPass<F> {
     Sum(F),
-    Max,
+    HostMax,
 }
 
 /// `norm(t, 2)` of a Mixed payload in the payload's real dtype: each part's
 /// per-block sums of squares on its own device (the Host part across the
 /// CPU slot's team), weighted by `dim(c)` and added from zero in global
-/// block order, then [`rescaled_power_norm`]'s rescue, whose maximum and
-/// scaled sum are one more pass each.
+/// block order, then [`rescaled_power_norm`]'s rescue. Its maximum is the
+/// device maxima of the first pass and one Host pass; its scaled sum is one
+/// more pass on every part.
 fn mixed_norm<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Mixed<D>>,
@@ -629,6 +631,8 @@ where
         .collect::<Result<Vec<f64>, Error>>()?;
     let staging = Staging::new(engines, x, residency)?;
     let engines = std::cell::RefCell::new(engines);
+    // Per pass: the per-block values in global block order, and the device
+    // parts' per-block maxima (in no particular order).
     let pass = |kind: NormPass<<D as FactorScalar>::Real>| -> Result<_, Error> {
         let inputs = parts(x, Some(&staging))?;
         let mut engines = engines.borrow_mut();
@@ -637,62 +641,67 @@ where
             inputs,
             |label, operands: Operands<'_, D>, engine| {
                 let fault = part_fault(residency, label);
-                match operands {
-                    Operands::Host(data, Some(y)) => {
-                        host_block_norms(engine, data, &y, kind).map_err(fault)
-                    }
-                    Operands::Cuda(storage, Some(y)) => {
-                        let scale = match kind {
-                            NormPass::Sum(scale) => scale,
-                            NormPass::Max => NormReal::from_f64(1.0),
-                        };
+                match (operands, kind) {
+                    (Operands::Host(data, Some(y)), kind) => Ok((
+                        host_block_norms(engine, data, &y, kind).map_err(fault)?,
+                        Vec::new(),
+                    )),
+                    (Operands::Cuda(_, Some(_)), NormPass::HostMax) => Ok((Vec::new(), Vec::new())),
+                    (Operands::Cuda(storage, Some(y)), NormPass::Sum(scale)) => {
                         let blocks: Vec<_> = y.blocks.iter().map(|b| (b.at, b.len)).collect();
                         let values =
                             cuda_block_norms(engine, storage, &blocks, scale).map_err(fault)?;
                         Ok(y.blocks
                             .iter()
                             .zip(values)
-                            .map(|(b, (sum, max))| match kind {
-                                NormPass::Sum(_) => (b.block, sum),
-                                NormPass::Max => (b.block, max),
-                            })
-                            .collect())
+                            .map(|(b, (sum, max))| ((b.block, sum), max))
+                            .unzip())
                     }
-                    Operands::Host(_, None) | Operands::Cuda(_, None) => {
+                    (Operands::Host(_, None) | Operands::Cuda(_, None), _) => {
                         Err(fault(Error::Internal("norm part without its staged read")))
                     }
                 }
             },
         )?;
-        let mut values: Vec<_> = partials
-            .into_iter()
-            .flat_map(|(_, values)| values)
-            .collect();
+        let (mut values, maxima): (Vec<_>, Vec<_>) =
+            partials.into_iter().map(|(_, part)| part).fold(
+                (Vec::new(), Vec::new()),
+                |(mut values, mut maxima), (v, m)| {
+                    values.extend(v);
+                    maxima.extend(m);
+                    (values, maxima)
+                },
+            );
         values.sort_by_key(|&(block, _)| block);
-        let (sum, max) = weighted_block_norms(
+        Ok((values, maxima))
+    };
+    let weighted_sum = |values: Vec<(usize, _)>| {
+        weighted_block_norms(
             values
                 .into_iter()
                 .map(|(block, value)| (weights[block], value, value)),
-        );
-        Ok(match kind {
-            NormPass::Sum(_) => sum,
-            NormPass::Max => max,
-        })
+        )
+        .0
     };
-    let sum = pass(NormPass::Sum(NormReal::from_f64(1.0)))?;
+    let (sums, device_maxima) = pass(NormPass::Sum(FactorScalar::from_real(1.0)))?;
     // `rescaled_power_norm` takes an infallible scale; a failed maximum
     // returns NaN there (which ends the rescue) and is reported here.
     let mut failed = None;
     let norm = rescaled_power_norm(
-        sum,
+        weighted_sum(sums),
         2.0,
-        || {
-            pass(NormPass::Max).unwrap_or_else(|error| {
+        || match pass(NormPass::HostMax) {
+            Ok((host_maxima, _)) => host_maxima
+                .into_iter()
+                .map(|(_, max)| max)
+                .chain(device_maxima)
+                .fold(Zero::zero(), super::super::numeric::max_propagating_nan),
+            Err(error) => {
                 failed = Some(error);
-                NormReal::NAN
-            })
+                Float::nan()
+            }
         },
-        |scale| pass(NormPass::Sum(scale)),
+        |scale| pass(NormPass::Sum(scale)).map(|(sums, _)| weighted_sum(sums)),
     )?;
     match failed {
         Some(error) => Err(error),
@@ -701,54 +710,33 @@ where
 }
 
 /// Per block of a Host part, in block order: the sum of `|x / scale|²` or
-/// the maximum magnitude, in the payload's real dtype, split into the fixed
-/// chunks of the engine's team as [`host_block_inners`] splits it. A block
-/// split across chunks adds (or maximizes) its pieces in chunk order.
+/// the maximum magnitude, in the payload's real dtype ([`host_block_pieces`]).
 fn host_block_norms<D: CudaPayload>(
     engine: &mut dyn Engine,
     x: &[D],
     y: &Read<'_, [D]>,
     kind: NormPass<<D as FactorScalar>::Real>,
 ) -> Result<Vec<(usize, <D as FactorScalar>::Real)>, Error> {
-    let blocks = &y.blocks;
-    let combine = |a, b| match kind {
-        NormPass::Sum(_) => a + b,
-        NormPass::Max => super::super::numeric::max_propagating_nan(a, b),
-    };
-    let chunks = symtn_operations::host_pool::vector_region(engine, x.len(), |exec| {
-        symtn_operations::host_vector::reduce_chunks(x.len(), exec, |chunk| {
-            let first = blocks.partition_point(|block| block.at + block.len <= chunk.start);
-            let mut values: SmallVec<[(usize, <D as FactorScalar>::Real); 4]> = SmallVec::new();
-            for block in &blocks[first..] {
-                if block.at >= chunk.end {
-                    break;
+    let one = FactorScalar::from_real(1.0);
+    host_block_pieces(
+        engine,
+        x.len(),
+        &y.blocks,
+        |_, range| {
+            let piece = &x[range];
+            match kind {
+                NormPass::Sum(scale) if scale == one => {
+                    lane_sum(piece, |value: D| value.abs2_real())
                 }
-                let start = block.at.max(chunk.start);
-                let end = (block.at + block.len).min(chunk.end);
-                if start >= end {
-                    continue;
-                }
-                let piece = &x[start..end];
-                let value = match kind {
-                    NormPass::Sum(scale) if scale == NormReal::from_f64(1.0) => {
-                        lane_sum(piece, |value: D| value.abs2_real())
-                    }
-                    NormPass::Sum(scale) => lane_sum(piece, |value: D| value.scaled_abs2(scale)),
-                    NormPass::Max => max_abs(piece.iter().copied()),
-                };
-                values.push((block.block, value));
+                NormPass::Sum(scale) => lane_sum(piece, |value: D| value.scaled_abs2(scale)),
+                NormPass::HostMax => max_abs(piece.iter().copied()),
             }
-            values
-        })
-    })??;
-    let mut values: Vec<(usize, <D as FactorScalar>::Real)> = Vec::with_capacity(blocks.len());
-    for (block, value) in chunks.into_iter().flatten() {
-        match values.last_mut() {
-            Some(last) if last.0 == block => last.1 = combine(last.1, value),
-            _ => values.push((block, value)),
-        }
-    }
-    Ok(values)
+        },
+        |a, b| match kind {
+            NormPass::Sum(_) => a + b,
+            NormPass::HostMax => super::super::numeric::max_propagating_nan(a, b),
+        },
+    )
 }
 
 /// The per-block values of every part, summed from zero in ascending
@@ -770,45 +758,63 @@ pub(super) fn sum_in_block_order(
 }
 
 /// Per block of a Host part, `weight * <x_b, y_b>` in the wide `f64` lane,
-/// in block order, `y` read from its pieces.
-///
-/// The part is split into the fixed chunks of the engine's team, as the
-/// Host reduction splits a whole payload (`numeric::chunked_region_sum`): a
-/// chunk sums each piece of a block it covers, and a block split across
-/// chunks adds its pieces in chunk order. On a serial engine each block is
-/// one piece, so its value is the serial Host reduction's term for it.
+/// in block order, `y` read from its pieces ([`host_block_pieces`]).
 pub(super) fn host_block_inners<D: CudaPayload>(
     engine: &mut dyn Engine,
     x: &[D],
     y: &Read<'_, [D]>,
     weights: &[f64],
 ) -> Result<Vec<(usize, num_complex::Complex64)>, Error> {
-    let blocks = &y.blocks;
-    let chunks = symtn_operations::host_pool::vector_region(engine, x.len(), |exec| {
-        symtn_operations::host_vector::reduce_chunks(x.len(), exec, |chunk| {
+    host_block_pieces(
+        engine,
+        x.len(),
+        &y.blocks,
+        |block, range| {
+            let from = block.from + (range.start - block.at);
+            let rhs = &y.pieces[block.piece][from..from + range.len()];
+            let dot = super::super::numeric::wide_conj_dot(&x[range], rhs);
+            dot.widen_complex() * weights[block.block]
+        },
+        |a, b| a + b,
+    )
+}
+
+/// Per block of a Host part of `len` elements, in block order:
+/// `piece(block, range)` of each piece of the block, combined by `combine`.
+///
+/// The part is split into the fixed chunks of the engine's team, as the
+/// Host reduction splits a whole payload (`numeric::chunked_region_sum`): a
+/// chunk reduces each piece of a block it covers, and a block split across
+/// chunks combines its pieces in chunk order. On a serial engine each block
+/// is one piece, so its value is the serial Host reduction's term for it.
+fn host_block_pieces<T: Copy + Send>(
+    engine: &mut dyn Engine,
+    len: usize,
+    blocks: &[stage::BlockRead],
+    piece: impl Fn(&stage::BlockRead, std::ops::Range<usize>) -> T + Sync,
+    combine: impl Fn(T, T) -> T,
+) -> Result<Vec<(usize, T)>, Error> {
+    let chunks = symtn_operations::host_pool::vector_region(engine, len, |exec| {
+        symtn_operations::host_vector::reduce_chunks(len, exec, |chunk| {
             let first = blocks.partition_point(|block| block.at + block.len <= chunk.start);
-            let mut values: SmallVec<[(usize, num_complex::Complex64); 4]> = SmallVec::new();
+            let mut values: SmallVec<[(usize, T); 4]> = SmallVec::new();
             for block in &blocks[first..] {
                 if block.at >= chunk.end {
                     break;
                 }
                 let start = block.at.max(chunk.start);
                 let end = (block.at + block.len).min(chunk.end);
-                if start >= end {
-                    continue;
+                if start < end {
+                    values.push((block.block, piece(block, start..end)));
                 }
-                let from = block.from + (start - block.at);
-                let rhs = &y.pieces[block.piece][from..from + (end - start)];
-                let dot = super::super::numeric::wide_conj_dot(&x[start..end], rhs);
-                values.push((block.block, dot.widen_complex() * weights[block.block]));
             }
             values
         })
     })??;
-    let mut values: Vec<(usize, num_complex::Complex64)> = Vec::with_capacity(blocks.len());
+    let mut values: Vec<(usize, T)> = Vec::with_capacity(blocks.len());
     for (block, value) in chunks.into_iter().flatten() {
         match values.last_mut() {
-            Some(last) if last.0 == block => last.1 += value,
+            Some(last) if last.0 == block => last.1 = combine(last.1, value),
             _ => values.push((block, value)),
         }
     }

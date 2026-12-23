@@ -71,12 +71,6 @@ extern "C" __global__ void __launch_bounds__(256) symtn_block_dot_c64(Args<Cx<do
 // ... in ascending order from zero, the 256 thread values combined by the
 // fixed pairwise tree, all in R. Components are divided before they are
 // squared, as BLAS nrm2 scales.
-template <typename T> struct NormLane;
-template <> struct NormLane<float> { typedef float R; };
-template <> struct NormLane<double> { typedef double R; };
-template <> struct NormLane<Cx<float>> { typedef float R; };
-template <> struct NormLane<Cx<double>> { typedef double R; };
-
 __device__ inline float magnitude(float x) { return fabsf(x); }
 __device__ inline double magnitude(double x) { return fabs(x); }
 
@@ -97,7 +91,7 @@ template <typename R> __device__ inline void add_norm(R& sum, R& peak, Cx<R> x, 
 }
 
 template <typename T> __device__ void block_norm_tile(const Args<T>& args) {
-  typedef typename NormLane<T>::R R;
+  typedef typename Lane<T>::R R;
   __shared__ R sh[THREADS];
   __shared__ i64 job_sh;
   const i64* table = args.table;

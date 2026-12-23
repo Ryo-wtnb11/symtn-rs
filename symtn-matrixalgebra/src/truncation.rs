@@ -25,6 +25,10 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap};
 use std::fmt;
 
+use num_traits::Float;
+
+use crate::FactorScalar;
+
 use symtn_core::{RuleIdentity, SectorId, SectorOrderKey};
 
 /// A fixed per-sector rank, TensorKit 0.17.0 (cfaa073) `TruncationSpace`
@@ -645,8 +649,7 @@ fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Policy) -> Vec<Vec<
             // needs `rtol > 1`, so discarding everything is the right answer
             // and stays unscaled.
             let in_range = bound.is_infinite()
-                || (budget >= <f64 as NormReal>::UNSCALED_POWER_SUM_MIN
-                    && (budget * slack).is_finite());
+                || (budget >= unscaled_power_sum_min::<f64>() && (budget * slack).is_finite());
             let units = (!in_range).then(|| BudgetUnits::new(*rtol, norm));
             let budget = units.map_or(budget, |units| units.budget);
             // Slack for the rounding of the two quantities compared, both of
@@ -1556,69 +1559,12 @@ impl Ord for DescendingCandidate {
     }
 }
 
-/// The real dtype a norm is computed in: `f32` for single-precision
-/// payloads, `f64` for double, as TensorKit's `real(scalartype(t))`.
-#[doc(hidden)]
-pub trait NormReal:
-    Copy
-    + PartialOrd
-    + Send
-    + Sync
-    + Into<f64>
-    + core::ops::Add<Output = Self>
-    + core::ops::Mul<Output = Self>
-    + core::ops::Div<Output = Self>
-{
-    const ZERO: Self;
-    const NAN: Self;
-    /// An unscaled power sum at or above this is accurate to rounding: any
-    /// term that underflowed is below `MIN_POSITIVE`, under `EPSILON`
-    /// relative to the sum.
-    const UNSCALED_POWER_SUM_MIN: Self;
-    /// `value` rounded to this dtype.
-    fn from_f64(value: f64) -> Self;
-    fn sqrt(self) -> Self;
-    fn powf(self, p: Self) -> Self;
-    fn is_finite(self) -> bool;
-    fn is_nan(self) -> bool;
+/// An unscaled power sum at or above this is accurate to rounding: any term
+/// that underflowed is below `F`'s smallest normal, under its epsilon
+/// relative to the sum.
+fn unscaled_power_sum_min<F: Float>() -> F {
+    F::min_positive_value() / <F as Float>::epsilon()
 }
-
-macro_rules! norm_real {
-    ($t:ty) => {
-        impl NormReal for $t {
-            const ZERO: Self = 0.0;
-            const NAN: Self = <$t>::NAN;
-            const UNSCALED_POWER_SUM_MIN: Self = <$t>::MIN_POSITIVE / <$t>::EPSILON;
-
-            #[inline]
-            fn from_f64(value: f64) -> Self {
-                value as $t
-            }
-
-            #[inline]
-            fn sqrt(self) -> Self {
-                <$t>::sqrt(self)
-            }
-
-            #[inline]
-            fn powf(self, p: Self) -> Self {
-                <$t>::powf(self, p)
-            }
-
-            #[inline]
-            fn is_finite(self) -> bool {
-                <$t>::is_finite(self)
-            }
-
-            #[inline]
-            fn is_nan(self) -> bool {
-                <$t>::is_nan(self)
-            }
-        }
-    };
-}
-norm_real!(f32);
-norm_real!(f64);
 
 /// A finite-`p` norm from its unscaled weighted power sum `sum`, rescaled when
 /// `sum` overflowed or underflowed.
@@ -1645,7 +1591,7 @@ norm_real!(f64);
 /// though the norm itself is representable; symtn returns the representable
 /// value.
 #[doc(hidden)]
-pub fn rescaled_power_norm<F: NormReal, E>(
+pub fn rescaled_power_norm<F: Float + FactorScalar, E>(
     sum: F,
     p: f64,
     scale: impl FnOnce() -> F,
@@ -1655,14 +1601,14 @@ pub fn rescaled_power_norm<F: NormReal, E>(
         if p == 2.0 {
             sum.sqrt()
         } else {
-            sum.powf(F::from_f64(p.recip()))
+            sum.powf(F::from_real(p.recip()))
         }
     };
-    if p <= 1.0 || (sum.is_finite() && sum >= F::UNSCALED_POWER_SUM_MIN) {
+    if p <= 1.0 || (sum.is_finite() && sum >= unscaled_power_sum_min()) {
         return Ok(root(sum));
     }
     let scale = scale();
-    if scale == F::ZERO || !scale.is_finite() {
+    if scale == F::zero() || !scale.is_finite() {
         return Ok(scale);
     }
     Ok(scale * root(scaled_sum(scale)?))

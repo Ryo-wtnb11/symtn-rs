@@ -359,21 +359,35 @@ pub(crate) fn sector_regions(
         .ok_or_else(|| internal_layout_error("non-packed coupled-sector layout"))
 }
 
-/// Eight independent wide sums break the serial dependency chain; the fixed
-/// pairwise combine keeps the result independent of scheduling.
+/// `Σ conj(a_i) b_i` in the wide accumulator, by [`lane_fold`].
 #[inline]
 pub(super) fn wide_conj_dot<D: ScalarOps>(a: &[D], b: &[D]) -> D::Wide {
+    lane_fold(a, b, D::Wide::from_real(0.0), |a: D, b: D| {
+        FactorScalar::adjoint(a.widen()) * b.widen()
+    })
+}
+
+/// `Σ_i term(a_i, b_i)` over the common prefix of `a` and `b`. Eight
+/// independent sums break the serial dependency chain; the fixed pairwise
+/// combine keeps the result independent of scheduling.
+#[inline]
+fn lane_fold<A: Copy, B: Copy, T: Copy + core::ops::Add<Output = T>>(
+    a: &[A],
+    b: &[B],
+    zero: T,
+    term: impl Fn(A, B) -> T,
+) -> T {
     const LANES: usize = 8;
-    let mut sums = [D::Wide::from_real(0.0); LANES];
+    let mut sums = [zero; LANES];
     let (aa, a_remainder) = a.as_chunks::<LANES>();
     let (bb, b_remainder) = b.as_chunks::<LANES>();
     for (a, b) in aa.iter().zip(bb) {
         for i in 0..LANES {
-            sums[i] = sums[i] + FactorScalar::adjoint(a[i].widen()) * b[i].widen();
+            sums[i] = sums[i] + term(a[i], b[i]);
         }
     }
     for (i, (&a, &b)) in a_remainder.iter().zip(b_remainder).enumerate() {
-        sums[i] = sums[i] + FactorScalar::adjoint(a.widen()) * b.widen();
+        sums[i] = sums[i] + term(a, b);
     }
     let mut width = LANES;
     while width > 1 {
@@ -465,48 +479,26 @@ pub(super) fn chunked_max_abs<D: ScalarOps>(
     })?;
     Ok(partials
         .into_iter()
-        .fold(NormReal::ZERO, max_propagating_nan))
+        .fold(<D as FactorScalar>::Real::zero(), max_propagating_nan))
 }
 
 /// `Σ term(x)` over `data` in `F`, the norm's real dtype: blocks of
-/// [`LANE_SUM_BLOCK`] elements each summed in the eight lanes and fixed
-/// pairwise combine of [`wide_conj_dot`], the block sums added in order.
+/// [`LANE_SUM_BLOCK`] elements each summed by [`lane_fold`], the block sums
+/// added in order.
 ///
 /// Why blocks: a sum held in `F = f32` gains a rounding error of about one
 /// `f32` ulp of the running sum per term, so one lane over a long payload
 /// grows its error with `len / 8`; blocked, it grows with the block length
 /// plus the block count, at one lane combine per block.
 #[inline]
-pub(super) fn lane_sum<D: Copy, F: NormReal>(data: &[D], term: impl Fn(D) -> F) -> F {
-    data.chunks(LANE_SUM_BLOCK)
-        .fold(F::ZERO, |total, block| total + lane_block_sum(block, &term))
+pub(super) fn lane_sum<D: Copy, F: Float>(data: &[D], term: impl Fn(D) -> F) -> F {
+    data.chunks(LANE_SUM_BLOCK).fold(F::zero(), |total, block| {
+        total + lane_fold(block, block, F::zero(), |value, _| term(value))
+    })
 }
 
 /// Elements of one [`lane_sum`] block: 128 terms per lane.
 const LANE_SUM_BLOCK: usize = 1024;
-
-#[inline]
-fn lane_block_sum<D: Copy, F: NormReal>(data: &[D], term: impl Fn(D) -> F) -> F {
-    const LANES: usize = 8;
-    let mut sums = [F::ZERO; LANES];
-    let (chunks, remainder) = data.as_chunks::<LANES>();
-    for chunk in chunks {
-        for i in 0..LANES {
-            sums[i] = sums[i] + term(chunk[i]);
-        }
-    }
-    for (i, &value) in remainder.iter().enumerate() {
-        sums[i] = sums[i] + term(value);
-    }
-    let mut width = LANES;
-    while width > 1 {
-        for i in 0..width / 2 {
-            sums[i] = sums[2 * i] + sums[2 * i + 1];
-        }
-        width /= 2;
-    }
-    sums[0]
-}
 
 /// Quantum-dimension-weighted region inner product `sum_c dim(c) * <a_c, b_c>`
 /// over the packed coupled-sector regions, first argument conjugated.
@@ -733,9 +725,9 @@ pub(crate) fn validate_norm_p(p: f64) -> Result<(), Error> {
 /// payload poisoned by a single NaN would fold to a finite magnitude and hide
 /// the overflow that produced it. TensorKit reduces with `mapreduce(max, …)`
 /// (`src/tensors/linalg.jl:_norm`), and Julia's `max` propagates NaN.
-pub(super) fn max_propagating_nan<F: NormReal>(accumulator: F, magnitude: F) -> F {
+pub(super) fn max_propagating_nan<F: Float>(accumulator: F, magnitude: F) -> F {
     if accumulator.is_nan() || magnitude.is_nan() {
-        F::NAN
+        F::nan()
     } else if magnitude > accumulator {
         magnitude
     } else {
@@ -766,13 +758,14 @@ where
         );
     }
 
-    let mut total = <D as FactorScalar>::Real::ZERO;
+    let mut total = <D as FactorScalar>::Real::zero();
     for region in regions.iter() {
         let block = data.get(region.range()).ok_or_else(|| {
             internal_layout_error("coupled-sector region exceeds the scalar buffer")
         })?;
         let partial = lane_sum(block, &term);
-        total = total + <D as FactorScalar>::Real::from_f64(weight_of(region.coupled())?) * partial;
+        total =
+            total + <D as FactorScalar>::Real::from_real(weight_of(region.coupled())?) * partial;
     }
     Ok(total)
 }
@@ -785,7 +778,7 @@ pub(super) fn max_abs<D: ScalarOps>(
     values
         .into_iter()
         .map(ScalarOps::abs_real)
-        .fold(NormReal::ZERO, max_propagating_nan)
+        .fold(<D as FactorScalar>::Real::zero(), max_propagating_nan)
 }
 
 /// `|x / max|^p` of one entry, in the real dtype.
@@ -801,7 +794,7 @@ pub(super) fn scaled_power<D: ScalarOps>(
     if p == 2.0 {
         value.scaled_abs2(max)
     } else {
-        (value.abs_real() / max).powf(<D as FactorScalar>::Real::from_f64(p))
+        (value.abs_real() / max).powf(<D as FactorScalar>::Real::from_real(p))
     }
 }
 
