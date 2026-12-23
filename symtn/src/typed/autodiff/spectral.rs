@@ -1,13 +1,13 @@
 //! `SpectralScaleOp`: per coupled sector, `S(X) ∘ G`, the elementwise
 //! product of a part `S(X)` of a block (all of it, its Hermitian or its
-//! anti-Hermitian part) with a matrix `G` of spectral functions of the
-//! tracked spectrum `D`, the real diagonal of a dense payload on a bond. It
-//! is the factor a factorization's derivative rules multiply by:
+//! anti-Hermitian part, or its adjoint) with a matrix `G` of spectral
+//! functions of the tracked spectrum `D`, the real diagonal of a dense
+//! payload on a bond. It is the factor a factorization's derivative rules multiply by:
 //! MatrixAlgebraKit's `inv_safe` gap factor `F_ij = 1/(λ_j − λ_i)`
 //! (MatrixAlgebraKit 0.6.12
 //! `src/pullbacks/eigh.jl:31`, `src/pushforwards/eigh.jl:13`) and sum factor
 //! `1/(σ_i + σ_j)` (`src/pullbacks/svd.jl:85`, `src/pushforwards/svd.jl:
-//! 28`), the column factor `1/s_j` of the phase-gauge correction
+//! 29`), the column factor `1/s_j` of the phase-gauge correction
 //! (`src/pushforwards/eigh.jl:17`), the inverse singular values of the SVD's
 //! complement terms and its rank masks (`src/pushforwards/svd.jl:12-56`)
 //! and pullback (`src/pullbacks/svd.jl:93, 172-179`), their derivatives,
@@ -137,6 +137,19 @@ pub(super) enum Kernel {
     DiagPow(Power),
 }
 
+impl Kernel {
+    /// The kernel of `Gᵀ`, for the two that take the adjoint of a block
+    /// ([`admitted`]): the blocks across the rank exchange. Every other
+    /// kernel is returned as it is.
+    fn transposed(self) -> Self {
+        match self {
+            Self::FromRank => Self::ToRank,
+            Self::ToRank => Self::FromRank,
+            kernel => kernel,
+        }
+    }
+}
+
 /// An exponent by its bits, so that [`Kernel`] stays `Eq` and `Hash`;
 /// `−0.0` is stored as `0.0`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -169,6 +182,8 @@ pub(super) enum Part {
     Hermitian,
     /// `(X − X†)/2`.
     AntiHermitian,
+    /// `X†`.
+    Adjoint,
 }
 
 impl Part {
@@ -179,6 +194,11 @@ impl Part {
         let column = &x[j * rows..][..rows];
         match self {
             Self::All => line.copy_from_slice(column),
+            Self::Adjoint => {
+                for (i, slot) in line.iter_mut().enumerate() {
+                    *slot = FactorScalar::adjoint(x[j + i * rows]);
+                }
+            }
             Self::Hermitian | Self::AntiHermitian => {
                 let sign = if self == Self::Hermitian { 0.5 } else { -0.5 };
                 for (i, (slot, &value)) in line.iter_mut().zip(column).enumerate() {
@@ -195,6 +215,7 @@ impl Part {
             Self::All => Self::All,
             Self::Hermitian => Self::AntiHermitian,
             Self::AntiHermitian => Self::Hermitian,
+            Self::Adjoint => Self::Adjoint,
         }
     }
 }
@@ -221,7 +242,7 @@ pub(super) enum Check {
     /// factor, `S(X)`'s degenerate pairs; on [`Kernel::BelowRank`], the SVD
     /// tangent `K = U†δA V`: the degenerate pairs of its Hermitian part
     /// inside the rank (the part MatrixAlgebraKit divides by the gap,
-    /// `src/pushforwards/svd.jl:27`), and every entry in a row or column
+    /// `src/pushforwards/svd.jl:28`), and every entry in a row or column
     /// past the rank. The singular vectors past the rank of a
     /// rank-deficient sector are a gauge, so those entries depend on the
     /// basis the decomposition chose there: the pushforward reads the
@@ -298,9 +319,16 @@ impl Spectral {
     /// Re⟨S(Δ ∘ G), X⟩` because `S` is self-adjoint (`X ↦ X†` is), and
     /// `S(Δ ∘ G) = S'(Δ) ∘ G` where `S' = S` for a symmetric `G` and the
     /// Hermitian and anti-Hermitian parts exchange for an antisymmetric one:
-    /// `(Δ_ij G_ij ± conj(Δ_ji) G_ji)/2 = G_ij (Δ_ij ∓ conj(Δ_ji))/2`.
+    /// `(Δ_ij G_ij ± conj(Δ_ji) G_ji)/2 = G_ij (Δ_ij ∓ conj(Δ_ji))/2`. For
+    /// the adjoint part, `(Δ ∘ G)† = Δ† ∘ Gᵀ`: the part stays and the kernel
+    /// is transposed.
     fn transposed(self) -> Self {
         Self {
+            kernel: if self.part == Part::Adjoint {
+                self.kernel.transposed()
+            } else {
+                self.kernel
+            },
             part: if self.antisymmetric() {
                 self.part.swapped()
             } else {
@@ -338,19 +366,24 @@ impl Spectral {
 
     /// The coefficients of `YΛ` and `ΛY` in `C(Y)`: `δφ_ij = δλ_j ∓ δλ_i`
     /// for `φ_ij = λ_j ∓ λ_i`, `δλ_j` for the column kernels (`φ_ij =
-    /// λ_j`), `δλ_i` for the row kernel.
-    fn sides(self) -> [Option<Complex64>; 2] {
-        let one = Some(Complex64::ONE);
-        match self.kernel {
-            Kernel::Diff => [one, Some(-Complex64::ONE)],
-            Kernel::Sum => [one, one],
+    /// λ_j`), `δλ_i` for the row kernels, zero for a `G` constant in `D`.
+    /// They exchange for the adjoint part, `a X†Λ + b ΛX† = (b XΛ + a ΛX)†`.
+    fn sides(self) -> [f64; 2] {
+        let [a, b] = match self.kernel {
+            Kernel::Diff => [1.0, -1.0],
+            Kernel::Sum => [1.0, 1.0],
             Kernel::Col | Kernel::ColValue | Kernel::RankCol | Kernel::InvCol | Kernel::ToRank => {
-                [one, None]
+                [1.0, 0.0]
             }
-            Kernel::RankRow | Kernel::InvRow | Kernel::FromRank => [None, one],
+            Kernel::RankRow | Kernel::InvRow | Kernel::FromRank => [0.0, 1.0],
             // `(X δΛ)_ii = X_ii δλ_i`.
-            Kernel::DiagPow(_) => [one, None],
-            Kernel::DiagRe | Kernel::BelowRank | Kernel::RankDiagRe => [None, None],
+            Kernel::DiagPow(_) => [1.0, 0.0],
+            Kernel::DiagRe | Kernel::BelowRank | Kernel::RankDiagRe => [0.0, 0.0],
+        };
+        if self.part == Part::Adjoint {
+            [b, a]
+        } else {
+            [a, b]
         }
     }
 
@@ -576,7 +609,7 @@ pub(super) struct Term {
 /// (one input `X` for [`Kernel::DiagRe`], the blocks and `D` otherwise),
 /// for the factorization `operation` under `tol`. One term on one block is
 /// `S(X) ∘ G(D)`; several, all on the bond, run in one pass over each
-/// sector, as the SVD pullback's middle factor does.
+/// sector, as the middle factors of the SVD's rules do.
 #[derive(Clone, Debug)]
 pub(super) struct SpectralScaleOp {
     x: Side,
@@ -600,9 +633,17 @@ pub(super) type BondPositions = Arc<[(crate::sector::SectorId, symtn_tensors::Se
 
 /// `spec` with its order normalized, or why no op takes it.
 fn admitted(spec: Spectral, on_bond: bool) -> Result<Spectral, Error> {
-    if !matches!(spec.kernel, Kernel::Diff | Kernel::Sum) && spec.part != Part::All {
+    // Why the gap factor takes no adjoint: its `G` is antisymmetric, so the
+    // transpose `(Δ ∘ G)† = Δ† ∘ Gᵀ` needs `−G`, which no kernel is.
+    let parts = match spec.part {
+        Part::All => true,
+        Part::Hermitian | Part::AntiHermitian => matches!(spec.kernel, Kernel::Diff | Kernel::Sum),
+        Part::Adjoint => matches!(spec.kernel, Kernel::FromRank | Kernel::ToRank),
+    };
+    if !parts {
         return Err(Error::Internal(
-            "only the gap and sum factors take a part of their input",
+            "only the gap and sum factors take a Hermitian or anti-Hermitian part of their \
+             input, and only the blocks across the rank its adjoint",
         ));
     }
     let checks = match spec.check {
@@ -697,13 +738,16 @@ impl SpectralScaleOp {
         }
         let mut admitted_terms = Vec::with_capacity(terms.len());
         for term in terms {
-            if !term.spec.reads_spectrum()
-                || !(1..=2).contains(&term.operands.len())
-                || term.operands.iter().any(|&(input, _)| input >= inputs)
-            {
+            // Distinct blocks with nonzero weights, which every op the rules
+            // derive from the sum keeps.
+            let operands = &term.operands;
+            let weighted = operands.iter().enumerate().all(|(n, &(input, c))| {
+                input < inputs && c != 0.0 && operands[..n].iter().all(|&(seen, _)| seen != input)
+            });
+            if !term.spec.reads_spectrum() || operands.is_empty() || !weighted {
                 return Err(Error::Internal(
-                    "a term of a sum of spectral factors reads the spectrum and one or two of \
-                     its own blocks",
+                    "a term of a sum of spectral factors reads the spectrum and at least one of \
+                     its own blocks, each once with a nonzero weight",
                 ));
             }
             // What no sum is built with: a complement factor, whose silence on
@@ -858,21 +902,16 @@ impl SpectralScaleOp {
     }
 
     /// The transpose toward block `input`: each term reading it, transposed,
-    /// on the cotangent with the sum of its coefficients there.
+    /// on the cotangent with its coefficient there.
     fn transposed_toward(&self, input: usize) -> Option<Self> {
         let terms: Vec<Term> = self
             .terms
             .iter()
             .filter_map(|term| {
-                let c: Vec<f64> = term
-                    .operands
-                    .iter()
-                    .filter(|&&(i, _)| i == input)
-                    .map(|&(_, c)| c)
-                    .collect();
-                (!c.is_empty()).then(|| Term {
+                let &(_, c) = term.operands.iter().find(|&&(i, _)| i == input)?;
+                Some(Term {
                     spec: term.spec.transposed(),
-                    operands: vec![(0, c.iter().sum())],
+                    operands: vec![(0, c)],
                 })
             })
             .collect();
@@ -882,6 +921,82 @@ impl SpectralScaleOp {
             judged: None,
             ..self.clone()
         })
+    }
+
+    /// The derivative toward `D` along `δΛ = diag(Re δD)`: the products
+    /// `(side, i)` it reads, `X_i δΛ` for side 0 and `δΛ X_i` for side 1,
+    /// and the op on them, each term one order up ([`Spectral::next`]) on
+    /// its `C(Σ c X_i) = Σ c (a X_i δΛ + b δΛ X_i)`, `[a, b]` its
+    /// [`Spectral::sides`]. Terms that read one block share its products; a
+    /// term constant in `D` reads none and is left out.
+    fn along_spectrum(
+        &self,
+        role: SemanticAdRuleRole,
+    ) -> Result<(Vec<(usize, usize)>, Self), SemanticAdError> {
+        let mut products: Vec<(usize, usize)> = Vec::new();
+        let mut terms = Vec::new();
+        for term in self.terms.iter() {
+            let mut operands = Vec::new();
+            for &(input, c) in &term.operands {
+                for (side, a) in term.spec.sides().into_iter().enumerate() {
+                    if a == 0.0 {
+                        continue;
+                    }
+                    let product = (side, input);
+                    let slot = products
+                        .iter()
+                        .position(|&seen| seen == product)
+                        .unwrap_or_else(|| {
+                            products.push(product);
+                            products.len() - 1
+                        });
+                    operands.push((slot, c * a));
+                }
+            }
+            if !operands.is_empty() {
+                terms.push(Term {
+                    spec: term.spec.next(role)?,
+                    operands,
+                });
+            }
+        }
+        let next = Self {
+            terms: terms.into(),
+            inputs: products.len(),
+            judged: None,
+            ..self.clone()
+        };
+        Ok((products, next))
+    }
+
+    /// The product `X·Λ` (`side` 0) or `Λ·X` (`side` 1).
+    fn product(
+        &self,
+        side: usize,
+        role: SemanticAdRuleRole,
+    ) -> Result<&ContractOp, SemanticAdError> {
+        self.x.products[side].as_ref().ok_or_else(|| {
+            invariant(
+                SPECTRAL_SCALE_FAMILY,
+                role,
+                "a spectral scale's product with the bond is defined",
+            )
+        })
+    }
+
+    /// The `r` with `self = r · other`, for two ops on one block whose
+    /// weights are nonzero ([`Self::along_spectrum`]'s transposes).
+    fn ratio(&self, other: &Self) -> Option<f64> {
+        let weights = |op: &Self| -> Vec<(Spectral, f64)> {
+            op.terms
+                .iter()
+                .flat_map(|term| term.operands.iter().map(|&(_, c)| (term.spec, c)))
+                .collect()
+        };
+        let (mine, theirs) = (weights(self), weights(other));
+        let r = mine.first()?.1 / theirs.first()?.1;
+        let scaled = theirs.into_iter().map(|(spec, c)| (spec, r * c));
+        mine.into_iter().eq(scaled).then_some(r)
     }
 }
 
@@ -1175,23 +1290,19 @@ fn columns<D: TensorScalar>(
                 let spec = term.spec;
                 let reads = &reads[next..next + term.operands.len()];
                 next += reads.len();
-                match reads[..] {
-                    [(a, ca)] => {
-                        for (z, &x) in z.iter_mut().zip(line(a)) {
-                            *z = x.scale_by_coefficient(ca);
-                        }
-                    }
-                    [(a, ca), (b, cb)] => {
-                        for ((z, &x), &y) in z.iter_mut().zip(line(a)).zip(line(b)) {
-                            *z = x.scale_by_coefficient(ca) + y.scale_by_coefficient(cb);
-                        }
-                    }
-                    _ => {
-                        return Err(tenferro_tensor::Error::invalid_argument(
-                            SPECTRAL_SCALE_FAMILY,
-                            "terms",
-                            "a term weights one or two blocks",
-                        ))
+                let Some((&(first, weight), rest)) = reads.split_first() else {
+                    return Err(tenferro_tensor::Error::invalid_argument(
+                        SPECTRAL_SCALE_FAMILY,
+                        "terms",
+                        "a term weights at least one block",
+                    ));
+                };
+                for (z, &x) in z.iter_mut().zip(line(first)) {
+                    *z = x.scale_by_coefficient(weight);
+                }
+                for &(at, weight) in rest {
+                    for (z, &x) in z.iter_mut().zip(line(at)) {
+                        *z = *z + x.scale_by_coefficient(weight);
                     }
                 }
                 let (r, cj) = (&r[t * rows..][..rows], c[t * cols + j]);
@@ -1339,19 +1450,26 @@ fn scale_lines<D: TensorScalar>(
 }
 
 /// The rules of [`SpectralScaleOp`], each emitting only this family,
-/// `compose` and `combine`. With `Z = S(X)`, `G' = g⁽ᵏ⁺¹⁾(φ)`, `φ_ij = λ_j ∓
-/// λ_i` (`λ_j` for the column kernels, `λ_i` for the row kernel, whose
-/// other term below is absent) and `δΛ = diag(Re δD)` (the op reads only
-/// `D`'s real diagonal):
+/// `compose` and `combine`. With `Z_t = Σ_i c_ti X_i`, `G_t' = g⁽ᵏ⁺¹⁾(φ)`,
+/// `φ_ij = λ_j ∓ λ_i` (`λ_j` for the column kernels, `λ_i` for the row
+/// kernels), `δΛ = diag(Re δD)` (the op reads only `D`'s real diagonal) and
+/// `C_t(Y) = a_t Y δΛ + b_t δΛ Y` ([`Spectral::sides`]):
 ///
-/// - tangent: `S(δX) ∘ G + (Z δΛ ∓ δΛ Z) ∘ G'`, the second term written as
-///   the next-order op of `C(X) = X δΛ ∓ δΛ X` ([`Spectral::next`]); absent
-///   for `diag(Re ·)` and the rank masks, constant in `D`;
-/// - transpose toward `X`: the same op on `Δ` ([`Spectral::transposed`]);
-/// - transpose toward `D`: with `Y = Δ ∘ G'` (and its part) and `Re⟨Y, X δΛ⟩
-///   = Re⟨X† Y, δΛ⟩`, `Re⟨Y, δΛ X⟩ = Re⟨Y X†, δΛ⟩`, it is `diag(Re(X† Y ∓
-///   Y X†))` on the bond: MatrixAlgebraKit has no second-order rule to
-///   follow, so this is the transpose of the tangent above, read backwards.
+/// - tangent: `Σ_t S_t(δZ_t) ∘ G_t + Σ_t S̃_t(C_t(Z_t)) ∘ G_t'`, each sum
+///   one op. The second reads the products `X_i δΛ` and `δΛ X_i`, one of
+///   each per block whatever the number of terms, because every part is
+///   linear over the real weights ([`SpectralScaleOp::along_spectrum`]);
+/// - transpose toward `X_i`: the terms reading it on `Δ`
+///   ([`Spectral::transposed`]);
+/// - transpose toward `D`: the transpose of that second op toward its
+///   products, `W` and `W'`, then of the products, by `Re⟨W, X δΛ⟩ =
+///   Re⟨X† W, δΛ⟩` and `Re⟨W', δΛ X⟩ = Re⟨W' X†, δΛ⟩`:
+///   `diag(Re Σ_i (X_i† W_i + W_i' X_i†))` on the bond. Factors `W` equal
+///   up to a real scale are one op, the scale moved to the product, as
+///   `W' = −W` for a lone gap factor.
+///
+/// MatrixAlgebraKit has no second-order rule to follow: both are the
+/// derivative of the op itself.
 ///
 /// `diag(Re ·)` is linear and self-adjoint, its own transpose. The power
 /// with no block, `G(D)` alone, has tangent `P₁(δD)` and transpose `P₁(Δ)`
@@ -1362,87 +1480,21 @@ fn scale_lines<D: TensorScalar>(
 #[derive(Debug)]
 pub(super) struct SpectralScaleRule;
 
-impl SpectralScaleRule {
-    /// Emits `C(X) = X δΛ ∓ δΛ X` (`[a, b] = [X, δΛ]`) or its transpose
-    /// `X† Y ∓ Y X†` toward `δΛ` (`[a, b] = [X, Y]`), with the terms
-    /// [`Spectral::sides`] keeps.
-    fn commutator(
-        op: &SpectralScaleOp,
-        builder: &mut SemanticProgramBuilder,
-        [a, b]: [ProgramValue; 2],
-        transpose: bool,
-    ) -> Result<ProgramValue, SemanticAdError> {
-        let rule_error = |message| {
-            let role = if transpose {
-                SemanticAdRuleRole::LinearTranspose
-            } else {
-                SemanticAdRuleRole::Linearize
-            };
-            invariant(SPECTRAL_SCALE_FAMILY, role, message)
-        };
-        let mut terms = Vec::new();
-        for (slot, (coefficient, product)) in op
-            .single()
-            .map_or([None, None], Spectral::sides)
-            .into_iter()
-            .zip(&op.x.products)
-            .enumerate()
-        {
-            let Some(coefficient) = coefficient else {
-                continue;
-            };
-            let product = product
-                .as_ref()
-                .ok_or_else(|| rule_error("a spectral scale's product with the bond is defined"))?;
-            let term = match (slot, transpose) {
-                (0, false) => emit(builder, product.clone(), &[a, b])?,
-                (0, true) => product.transpose(1, builder, b, a)?,
-                (_, false) => emit(builder, product.clone(), &[b, a])?,
-                (_, true) => product.transpose(0, builder, b, a)?,
-            };
-            terms.push((coefficient, term));
-        }
-        match terms[..] {
-            // A lone side's coefficient is one ([`Spectral::sides`]).
-            [(_, term)] => Ok(term),
-            [(alpha, first), (beta, second)] => {
-                let combine = CombineOp {
-                    alpha,
-                    beta: Some(beta),
-                };
-                emit(builder, combine, &[first, second])
-            }
-            _ => Err(rule_error("a spectral scale varies with its spectrum")),
-        }
-    }
-}
-
-/// `c · value`, `value` itself for `c = 1`.
-fn scaled(
-    builder: &mut SemanticProgramBuilder,
-    c: f64,
-    value: ProgramValue,
-) -> Result<ProgramValue, SemanticAdError> {
-    if c == 1.0 {
-        return Ok(value);
-    }
-    emit(builder, combine(c, None), &[value])
-}
-
 impl SemanticLinearizeRule for SpectralScaleRule {
     fn family_id(&self) -> &'static str {
         SPECTRAL_SCALE_FAMILY
     }
 
     /// The op is linear in its blocks, so their part is the op itself,
-    /// unchecked, on the present tangents; the part toward `D` is each
-    /// term's on each of its blocks, weighted by the coefficient.
+    /// unchecked, on the present tangents; the part toward `D` is one op on
+    /// the blocks' products with `δΛ`.
     fn linearize(
         &self,
         request: SemanticLinearizeRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<SemanticLinearizeResult, SemanticAdError> {
-        let op = rule_payload::<SpectralScaleOp>(request.op(), SemanticAdRuleRole::Linearize)?;
+        let role = SemanticAdRuleRole::Linearize;
+        let op = rule_payload::<SpectralScaleOp>(request.op(), role)?;
         if !request.active_outputs()[0] {
             return Ok(SemanticLinearizeResult::new([AdValue::Absent], []));
         }
@@ -1464,33 +1516,26 @@ impl SemanticLinearizeRule for SpectralScaleRule {
             terms.push(emit(builder, linear, &inputs)?);
         }
         if let (Some(d), Some(&AdValue::Value(dd))) = (d, tangents.get(op.inputs)) {
-            let mut lambda = None;
-            for term in op.terms.iter().filter(|term| term.spec.varies()) {
-                let single = op.with(term.spec);
-                // The power, `X = 1`: `P₁(δD)`, which reads `δD`'s real
-                // diagonal itself, its cut judged.
-                if term.operands.is_empty() {
-                    let next = term.spec.next(SemanticAdRuleRole::Linearize)?;
-                    let checked = Spectral {
-                        check: Check::Tangent,
-                        ..next
-                    };
-                    terms.push(emit(builder, op.with(checked), &[dd, d])?);
-                    continue;
-                }
-                let lambda = match lambda {
-                    Some(lambda) => lambda,
-                    None => *lambda.insert(emit(builder, op.diag_re_on_bond(), &[dd])?),
+            // The power, `X = 1`: `P₁(δD)`, which reads `δD`'s real diagonal
+            // itself, its cut judged.
+            for term in op.terms.iter().filter(|term| term.operands.is_empty()) {
+                let checked = Spectral {
+                    check: Check::Tangent,
+                    ..term.spec.next(role)?
                 };
-                for &(input, c) in &term.operands {
-                    let x = Self::commutator(&single, builder, [primal[input], lambda], false)?;
-                    let next = emit(
-                        builder,
-                        single.with(term.spec.next(SemanticAdRuleRole::Linearize)?),
-                        &[x, d],
-                    )?;
-                    terms.push(scaled(builder, c, next)?);
+                terms.push(emit(builder, op.with(checked), &[dd, d])?);
+            }
+            let (products, next) = op.along_spectrum(role)?;
+            if !products.is_empty() {
+                let lambda = emit(builder, op.diag_re_on_bond(), &[dd])?;
+                let mut inputs = Vec::with_capacity(products.len() + 1);
+                for (side, input) in products {
+                    let x = primal[input];
+                    let operands = if side == 0 { [x, lambda] } else { [lambda, x] };
+                    inputs.push(emit(builder, op.product(side, role)?.clone(), &operands)?);
                 }
+                inputs.push(d);
+                terms.push(emit(builder, next, &inputs)?);
             }
         }
         Ok(SemanticLinearizeResult::new([sum(builder, terms)?], []))
@@ -1511,8 +1556,8 @@ impl SemanticLinearTransposeRule for SpectralScaleRule {
         request: SemanticLinearTransposeRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<Box<[AdValue]>, SemanticAdError> {
-        let op =
-            rule_payload::<SpectralScaleOp>(request.op(), SemanticAdRuleRole::LinearTranspose)?;
+        let role = SemanticAdRuleRole::LinearTranspose;
+        let op = rule_payload::<SpectralScaleOp>(request.op(), role)?;
         let mut result = vec![AdValue::Absent; op.arity()];
         let AdValue::Value(delta) = request.cotangent_outputs()[0] else {
             return Ok(result.into_boxed_slice());
@@ -1534,29 +1579,47 @@ impl SemanticLinearTransposeRule for SpectralScaleRule {
         }
         if let (Some(d), Some(true)) = (d, request.active_inputs().get(op.inputs).copied()) {
             let mut terms = Vec::new();
-            for term in op.terms.iter().filter(|term| term.spec.varies()) {
-                let single = op.with(term.spec);
-                let next = term
-                    .spec
-                    .next(SemanticAdRuleRole::LinearTranspose)?
-                    .transposed();
-                // The power, `X = 1`: `Re⟨Δ, P₁(δD)⟩ = Re⟨P₁(Δ), δD⟩`, `P₁(Δ)`
-                // real and diagonal on the bond, its cut judged.
-                if term.operands.is_empty() {
-                    let checked = Spectral {
-                        check: Check::Cotangent,
-                        ..next
-                    };
-                    terms.push(emit(builder, op.with(checked), &[delta, d])?);
-                    continue;
-                }
-                let y = emit(builder, single.with(next), &[delta, d])?;
-                for &(input, c) in &term.operands {
-                    let x = request.primal_input_value(input)?;
-                    let c_term = Self::commutator(&single, builder, [x, y], true)?;
-                    let diagonal = emit(builder, op.diag_re_on_bond(), &[c_term])?;
-                    terms.push(scaled(builder, c, diagonal)?);
-                }
+            // The power, `X = 1`: `Re⟨Δ, P₁(δD)⟩ = Re⟨P₁(Δ), δD⟩`, `P₁(Δ)`
+            // real and diagonal on the bond, its cut judged.
+            for term in op.terms.iter().filter(|term| term.operands.is_empty()) {
+                let checked = Spectral {
+                    check: Check::Cotangent,
+                    ..term.spec.next(role)?.transposed()
+                };
+                terms.push(emit(builder, op.with(checked), &[delta, d])?);
+            }
+            let (products, next) = op.along_spectrum(role)?;
+            let mut factors: Vec<(SpectralScaleOp, ProgramValue)> = Vec::new();
+            let mut total = None;
+            for (slot, (side, input)) in products.into_iter().enumerate() {
+                let factor = next.transposed_toward(slot).ok_or_else(|| {
+                    invariant(
+                        SPECTRAL_SCALE_FAMILY,
+                        role,
+                        "a term reads every product with the spectrum's tangent",
+                    )
+                })?;
+                let shared = factors
+                    .iter()
+                    .find_map(|(emitted, w)| factor.ratio(emitted).map(|r| (r, *w)));
+                let (r, w) = match shared {
+                    Some(shared) => shared,
+                    None => {
+                        let w = emit(builder, factor.clone(), &[delta, d])?;
+                        factors.push((factor, w));
+                        (1.0, w)
+                    }
+                };
+                let x = request.primal_input_value(input)?;
+                let product = op.product(side, role)?.transpose(1 - side, builder, w, x)?;
+                total = Some(match total {
+                    // The first product's factor is its own: `r = 1`.
+                    None => product,
+                    Some(total) => emit(builder, combine(1.0, Some(r)), &[total, product])?,
+                });
+            }
+            if let Some(total) = total {
+                terms.push(emit(builder, op.diag_re_on_bond(), &[total])?);
             }
             result[op.inputs] = sum(builder, terms)?;
         }

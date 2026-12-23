@@ -168,12 +168,14 @@ where
 ///
 /// - `δS = diag(Re K)` (lines 22-26), zero past the rank;
 /// - `H = h(K) ∘ F`, `F_ij = 1/(σ_j − σ_i)` under the policy, and `A =
-///   a(K) ∘ G`, `G_ij = inv_safe(σ_j + σ_i)` (lines 27-28);
+///   a(K) ∘ G`, `G_ij = inv_safe(σ_j + σ_i)` (lines 28-29);
 /// - `δU = U (H + A + L − Lᴴ) + (1 − UUᴴ) δA V ∘ 1/σ_j` and `δVᴴ = (H −
 ///   A + Nᴴ − N)ᴴ Vᴴ + 1/σ_i ∘ Uᴴ δA (1 − VVᴴ)`, with `L` the block of `𝒦`
 ///   in the rows past the rank and the columns inside it scaled by
 ///   `1/σ_j` ([`Kernel::ToRank`]) and `N` the transposed block scaled by
-///   `1/σ_i` ([`Kernel::FromRank`]).
+///   `1/σ_i` ([`Kernel::FromRank`]). Each middle factor is one sum of
+///   spectral factors, `Lᴴ` and `Nᴴ` its terms reading `𝒦ᴴ`
+///   ([`Part::Adjoint`]).
 ///
 /// That is MatrixAlgebraKit's sequence regrouped by `UᴴU = 1` (lines
 /// 30-58): its complement `(1 − U₁U₁ᴴ) δA V₁ / σ` is the part outside
@@ -225,10 +227,7 @@ fn svd_pushforward<R, D>(
 ) -> Result<Vec<AdValue>, SemanticAdError>
 where
     R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R>
-        + TypedAdjointSpace<R>
-        + TypedTensorContractDispatch<R, D>
-        + TypedTensorRootDispatch<R>,
+    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D> + TypedTensorRootDispatch<R>,
     D: FactorizationScalar,
 {
     let mut tangents = vec![AdValue::Absent; 3];
@@ -294,34 +293,23 @@ where
     if !vectors {
         return Ok(tangents);
     }
-    let part = |kernel, part| Spectral {
-        part,
-        ..Spectral::plain(kernel)
-    };
-    let h = emit(
-        builder,
-        ops.spectral(Space::S, part(Kernel::Diff, Part::Hermitian))?,
-        &[k, s],
-    )?;
-    let a = emit(
-        builder,
-        ops.spectral(Space::S, part(Kernel::Sum, Part::AntiHermitian))?,
-        &[k, s],
-    )?;
-    // `B − Bᴴ` for `B = kernel(𝒦)`.
-    let skew = |builder: &mut SemanticProgramBuilder, kernel| {
-        let block = emit(
-            builder,
-            ops.spectral(Space::S, Spectral::plain(kernel))?,
-            &[full, s],
-        )?;
-        let adjoint = emit(builder, ops.adjoint_on_bond()?, &[block])?;
-        emit(builder, combine(1.0, Some(-1.0)), &[block, adjoint])
+    // The weighted term `c · S(X) ∘ G` on block `input`.
+    let term = |kernel, part, input, c| Term {
+        spec: Spectral {
+            part,
+            ..Spectral::plain(kernel)
+        },
+        operands: vec![(input, c)],
     };
     let delta_u = if u_side {
-        let middle = emit(builder, combine(1.0, Some(1.0)), &[h, a])?;
-        let past = skew(builder, Kernel::ToRank)?;
-        let middle = emit(builder, combine(1.0, Some(1.0)), &[middle, past])?;
+        // `H + A + L − Lᴴ`.
+        let terms = vec![
+            term(Kernel::Diff, Part::Hermitian, 0, 1.0),
+            term(Kernel::Sum, Part::AntiHermitian, 0, 1.0),
+            term(Kernel::ToRank, Part::All, 1, 1.0),
+            term(Kernel::FromRank, Part::Adjoint, 1, -1.0),
+        ];
+        let middle = emit(builder, ops.sum(terms, 2)?, &[k, full, s])?;
         let mut delta_u = emit(builder, ops.u_times(), &[u, middle])?;
         if let (true, Some(av)) = (u_outside, av) {
             let uk = emit(builder, ops.u_times(), &[u, full])?;
@@ -338,18 +326,14 @@ where
         None
     };
     let phases = match (complex, delta_u) {
-        (true, Some(delta_u)) => {
-            let phases = infinitesimal_phases::<R, D>(
-                builder,
-                [&map.outputs[0], &map.outputs[1]],
-                FactorOperation::SvdCompact.name(),
-                tol,
-                [u, delta_u],
-                SemanticAdRuleRole::Linearize,
-            )?;
-            let inside = ops.spectral(Space::S, Spectral::plain(Kernel::BelowRank))?;
-            Some(emit(builder, inside, &[phases, s])?)
-        }
+        (true, Some(delta_u)) => Some(infinitesimal_phases::<R, D>(
+            builder,
+            [&map.outputs[0], &map.outputs[1]],
+            FactorOperation::SvdCompact.name(),
+            tol,
+            [u, delta_u],
+            SemanticAdRuleRole::Linearize,
+        )?),
         _ => None,
     };
     if let (true, Some(delta_u)) = (u_active, delta_u) {
@@ -357,6 +341,8 @@ where
             // `δU − i U diag(φ)`, `U`'s columns scaled by the real
             // `φ = −i·(i diag(φ))` in one pass.
             Some(phases) => {
+                let inside = ops.spectral(Space::S, Spectral::plain(Kernel::BelowRank))?;
+                let phases = emit(builder, inside, &[phases, s])?;
                 let real = CombineOp {
                     alpha: -Complex64::i(),
                     beta: None,
@@ -374,12 +360,21 @@ where
         });
     }
     if vh_active {
-        let middle = emit(builder, combine(1.0, Some(-1.0)), &[h, a])?;
-        let past = skew(builder, Kernel::FromRank)?;
-        let mut middle = emit(builder, combine(1.0, Some(-1.0)), &[middle, past])?;
+        // `H − A − N + Nᴴ`, less the phases inside the rank.
+        let mut terms = vec![
+            term(Kernel::Diff, Part::Hermitian, 0, 1.0),
+            term(Kernel::Sum, Part::AntiHermitian, 0, -1.0),
+            term(Kernel::FromRank, Part::All, 1, -1.0),
+            term(Kernel::ToRank, Part::Adjoint, 1, 1.0),
+        ];
+        let mut blocks = vec![k, full];
         if let Some(phases) = phases {
-            middle = emit(builder, combine(1.0, Some(-1.0)), &[middle, phases])?;
+            terms.push(term(Kernel::BelowRank, Part::All, blocks.len(), -1.0));
+            blocks.push(phases);
         }
+        let sum = ops.sum(terms, blocks.len())?;
+        blocks.push(s);
+        let middle = emit(builder, sum, &blocks)?;
         let mut delta_vh = emit(builder, ops.times_vh(true), &[middle, vh])?;
         if let Some(ua) = ua {
             let kv = emit(builder, ops.times_vh(false), &[full, vh])?;
@@ -415,7 +410,7 @@ struct Ops<'a, R, D> {
 impl<'a, R, D> Ops<'a, R, D>
 where
     R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D> + TypedAdjointSpace<R>,
+    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
     D: FactorizationScalar,
 {
     fn new(
@@ -458,30 +453,11 @@ where
     /// Whether some block of `U` (`Vᴴ`) has more rows (columns) than the
     /// bond: a part of `δA V` (`Uᴴ δA`) outside `U` (`V`).
     fn outside(&self, space: Space) -> Result<bool, SemanticAdError> {
-        let blocks = regions(self.space(space)).map_err(|error| {
-            invariant(
-                FACTOR_FAMILY,
-                SemanticAdRuleRole::Linearize,
-                &error.to_string(),
-            )
-        })?;
+        let blocks = regions(self.space(space)).map_err(Self::fail)?;
         Ok(blocks.iter().any(|block| match space {
             Space::Vh => block.cols() > block.rows(),
             _ => block.rows() > block.cols(),
         }))
-    }
-
-    /// The adjoint of a payload on the bond, on the bond: the compact bond
-    /// is the nondual coupled-sector leg, its own adjoint.
-    fn adjoint_on_bond(&self) -> Result<AdjointOp, SemanticAdError> {
-        let fail = |message: &str| invariant(FACTOR_FAMILY, SemanticAdRuleRole::Linearize, message);
-        let bond = self.space(Space::S);
-        let adjoint = <R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(EXEC, bond)
-            .map_err(|error| fail(&error.to_string()))?;
-        if adjoint.logical().space() != bond.space() {
-            return Err(fail("the svd_compact bond is its own adjoint"));
-        }
-        Ok(AdjointOp::of(&adjoint))
     }
 
     /// `X·Vᴴ`, or `Xᴴ·Vᴴ` when `adjoint`, for `X` on the bond.
@@ -498,13 +474,28 @@ where
             FactorOperation::SvdCompact.name(),
             self.tol,
         )
-        .map_err(|error| {
-            invariant(
-                FACTOR_FAMILY,
-                SemanticAdRuleRole::Linearize,
-                &error.to_string(),
-            )
-        })
+        .map_err(Self::fail)
+    }
+
+    /// The sum of `terms` over `inputs` payloads on the bond with the
+    /// singular values as spectrum.
+    fn sum(&self, terms: Vec<Term>, inputs: usize) -> Result<SpectralScaleOp, SemanticAdError> {
+        SpectralScaleOp::sum::<R, D>(
+            self.space(Space::S),
+            terms,
+            inputs,
+            FactorOperation::SvdCompact.name(),
+            self.tol,
+        )
+        .map_err(Self::fail)
+    }
+
+    fn fail(error: Error) -> SemanticAdError {
+        invariant(
+            FACTOR_FAMILY,
+            SemanticAdRuleRole::Linearize,
+            &error.to_string(),
+        )
     }
 }
 
