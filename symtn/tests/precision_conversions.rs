@@ -166,6 +166,24 @@ macro_rules! assert_same_structure {
     }};
 }
 
+/// Asserts `convert` to the source's own dtype is an equal copy that owns its
+/// payload: writing to it is admitted and leaves the source unchanged.
+macro_rules! assert_identity_conversion {
+    ($engine:ident, $what:expr, $source:expr, $dtype:ty, $two:expr, $bits:ident) => {{
+        let (what, source) = ($what, &$source);
+        let logical = |tensor: &TensorMap<_, $dtype>, engine: &mut dyn Engine| {
+            $bits(tensor.materialize(engine).unwrap().dense_data().unwrap())
+        };
+        let before = logical(source, $engine);
+        let mut copy = source.convert::<$dtype>($engine).unwrap();
+        assert_same_structure!($engine, what, copy, source);
+        assert_eq!(logical(&copy, $engine), before, "{what}: identity convert");
+        copy.scale_in_place($engine, $two).unwrap();
+        assert_ne!(logical(&copy, $engine), before, "{what}: copy is writable");
+        assert_eq!(logical(source, $engine), before, "{what}: source unchanged");
+    }};
+}
+
 /// Runs every conversion on one tensor of any provider and storage form and
 /// checks it bitwise against the per-element oracle and the source structure.
 /// `$f32` is the single-precision source; the other dtypes are derived from it
@@ -293,6 +311,24 @@ macro_rules! assert_all_conversions {
             ),
             c32_bits(&complex_values),
             "{what}: complex round trip"
+        );
+        assert_identity_conversion!($engine, what, source, f32, 2.0, f32_bits);
+        assert_identity_conversion!($engine, what, wide, f64, 2.0, f64_bits);
+        assert_identity_conversion!(
+            $engine,
+            what,
+            complex,
+            Complex32,
+            Complex32::new(2.0, 0.0),
+            c32_bits
+        );
+        assert_identity_conversion!(
+            $engine,
+            what,
+            widened,
+            Complex64,
+            Complex64::new(2.0, 0.0),
+            c64_bits
         );
         (source, wide)
     }};

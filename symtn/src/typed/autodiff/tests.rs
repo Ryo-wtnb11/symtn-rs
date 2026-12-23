@@ -1484,7 +1484,7 @@ fn warm_transform_executor_stages_nothing() {
     assert_eq!(warm.get(Event::TreeTransformStaged), 0);
 }
 
-/// [`case`] on the given codomain and domain legs of `runtime`, with
+/// [`case`] on the given codomain and domain legs, with
 /// random tensors of seeds `seed + 1`, `seed + 2` and `seed + 3`.
 fn case_spaces<R, D>(
     engine: &mut CpuEngine,
@@ -1543,7 +1543,6 @@ where
     D: TensorScalar,
 {
     let dual = leg.dual().unwrap();
-    // One runtime for all three: operands of two runtimes are refused.
     let mut on = |spaces: (&[&GradedSpace<R>], &[&GradedSpace<R>]), seed| {
         case_spaces(engine, spaces, alpha, phases.clone(), dim, seed)
     };

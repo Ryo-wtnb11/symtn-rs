@@ -3,7 +3,7 @@
 //! - One configuration (engine width, inputs) gives identical bits on every
 //!   repetition, at widths 1, 4 and 8; across widths the results agree to
 //!   the numerical tolerance only.
-//! - Two engines on two threads, sharing one Runtime and its tensors, run at
+//! - Two engines on two threads, sharing the same tensors, run at
 //!   the same time and both return the bits of the same width run alone.
 //! - A broken engine is refused with a typed error; symtn does not fall back
 //!   to a serial engine of its own.
@@ -285,7 +285,7 @@ fn erased_engines_with_auto_trait_bounds_are_contexts() {
 }
 
 #[test]
-fn two_engines_on_two_threads_share_one_runtime() {
+fn two_engines_on_two_threads_share_tensors() {
     let _serial = crate::counting_alloc::serial();
     let t = fixture();
     let alone = workload(&mut engine(4), &t);

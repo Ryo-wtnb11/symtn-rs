@@ -465,7 +465,7 @@ type U1Tensor = TypedTensorMap<U1FusionRule, f64>;
 type U1Legs<'a> = &'a [&'a GradedSpace<U1FusionRule>];
 
 /// `X[a,b|i]`, `Y[i|c]`, the audit probe `Z[d|c*,b]`, `W[b*,c|d]`,
-/// `P[d|j]`, `Q[j|c*,b]` over U(1) {-1,0,1}, seeded so every runtime gets the
+/// `P[d|j]`, `Q[j|c*,b]` over U(1) {-1,0,1}, seeded so every call gets the
 /// same values.
 fn temporary_order_fixture(engine: &mut dyn Engine) -> (Vec<U1Tensor>, usize) {
     let provider = Arc::new(U1FusionRule);
@@ -509,9 +509,8 @@ fn temporary_order_fixture(engine: &mut dyn Engine) -> (Vec<U1Tensor>, usize) {
 /// layout of `T`, so a first execution allocates exactly two `dim(T)`
 /// payloads: `T` and the producer's one layout pass (the output transform into
 /// the rhs layout, or the repartition into the lhs layout). A source copy of
-/// `T` in the consuming step adds more. Each execution runs on a fresh
-/// runtime and on an engine that keeps no contraction scratch (both are
-/// retained across calls), so it is a first execution.
+/// `T` in the consuming step adds more. Each execution runs on an
+/// engine that keeps no contraction scratch, so it is a first execution.
 fn temporary_contracted_order_worker(engine: &mut dyn Engine) {
     let (oracle_inputs, terms) = temporary_order_fixture(engine);
     let [x, y, z, w, p, q] = &oracle_inputs[..] else {
@@ -971,7 +970,7 @@ where
     );
 }
 
-/// The checked worker through the Runtime plan cache (`Network::contract`):
+/// The checked worker through the plan cache (`Network::contract`):
 /// `cached` leases the pooled workspace whose destinations were parked by the
 /// previous call; the control disables the cache, so every call allocates.
 /// Every leg has dimension `chi + 1`, so each step output is one `(chi + 1)²`

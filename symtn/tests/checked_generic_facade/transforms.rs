@@ -323,7 +323,7 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
     assert_positive_zeros(engine, &mf_adjoint, 8);
 }
 
-/// A cold permutation of a fresh runtime reaches the provider's algebra, so
+/// A cold permutation reaches the provider's algebra, so
 /// an algebra failure surfaces as the typed `Plan(Provider)` error.
 #[test]
 fn checked_only_cold_permute_surfaces_a_provider_algebra_failure() {
@@ -561,21 +561,6 @@ fn checked_only_contract_and_compose_keep_left_authority() {
     }
     assert_eq!(left_provider.r_queries.load(Ordering::Relaxed), 0);
 
-    let foreign_runtime_identity: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&right_leg], [&right_leg], |_, _| 1.0).unwrap();
-    left_provider.algebra_queries.store(0, Ordering::Relaxed);
-    right_provider.algebra_queries.store(0, Ordering::Relaxed);
-    assert!(matches!(
-        source.contract(
-            engine,
-            &foreign_runtime_identity,
-            ContractSpec::new(&[1], &[0], &[0], &[1])
-        ),
-        Err(symtn::typed::Error::RuntimeMismatch)
-    ));
-    assert_eq!(left_provider.algebra_queries.load(Ordering::Relaxed), 0);
-    assert_eq!(right_provider.algebra_queries.load(Ordering::Relaxed), 0);
-
     let wrong_provider = Arc::new(CheckedOnlyToy::new(1));
     let wrong_leg = GradedSpace::new(Arc::clone(&wrong_provider), [(Label::X, 1)]).unwrap();
     let wrong_identity: TensorMap<_, f64> =
@@ -710,7 +695,7 @@ fn checked_only_otimes_preserves_typed_late_f_failures() {
 }
 
 #[test]
-fn checked_only_otimes_rejects_runtime_identity_and_style_before_algebra() {
+fn checked_only_otimes_rejects_identity_and_style_before_algebra() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let first = Arc::new(CheckedOnlyToy::new(0));
@@ -718,9 +703,6 @@ fn checked_only_otimes_rejects_runtime_identity_and_style_before_algebra() {
     let first_leg = GradedSpace::new(Arc::clone(&first), [(Label::X, 1)]).unwrap();
     let mismatched_leg = GradedSpace::new(Arc::clone(&mismatched), [(Label::X, 1)]).unwrap();
     let lhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&first_leg, &first_leg], [&first_leg], |_, _| 1.0)
-            .unwrap();
-    let wrong_runtime: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, [&first_leg, &first_leg], [&first_leg], |_, _| 1.0)
             .unwrap();
     let wrong_identity: TensorMap<_, f64> = TensorMap::from_subblock_fn(
@@ -735,10 +717,6 @@ fn checked_only_otimes_rejects_runtime_identity_and_style_before_algebra() {
     mismatched.algebra_queries.store(0, Ordering::Relaxed);
     mismatched.coefficient_queries.store(0, Ordering::Relaxed);
 
-    assert!(matches!(
-        lhs.otimes(engine, &wrong_runtime),
-        Err(symtn::typed::Error::RuntimeMismatch)
-    ));
     assert!(matches!(
         lhs.otimes(engine, &wrong_identity),
         Err(error) if matches!(crate::common::product_cause::<ToyError>(&error), Some(
@@ -1029,10 +1007,10 @@ fn checked_generic_cat_rule_check_and_admission_failure_are_typed_nonpublishing(
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _cache = cache_exclusive();
-    // What: a foreign rule identity is refused before any provider query
-    // (even on a foreign runtime), and an output-admission failure is typed;
-    // neither leaves a trace in the admitted input payloads. The runtime and
-    // argument checks are the shared `admission_modes::transform` cell.
+    // What: a foreign rule identity is refused before any provider query, and
+    // an output-admission failure is typed; neither leaves a trace in the
+    // admitted input payloads. The argument checks are the shared
+    // `admission_modes::transform` cell.
     let provider = Arc::new(CheckedOnlyToy::new(123));
     let equal = Arc::new(CheckedOnlyToy::new(123));
     let wrong = Arc::new(CheckedOnlyToy::new(1));
@@ -1453,13 +1431,13 @@ fn sun_adjoint_multiplicity_transforms_round_trip_labels_vertices_and_payload() 
 
 #[cfg(feature = "cgc-gen")]
 #[test]
-fn sun_checked_generic_transforms_reuse_the_runtime_completed_store() {
+fn sun_transforms_reuse_the_completed_store() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
     if crate::checked_generic_facade::run_isolated_or_return(
         "SYMTN_CHECKED_FACADE_COMPLETED_STORE",
-        "checked_generic_facade::transforms::sun_checked_generic_transforms_reuse_the_runtime_completed_store",
+        "checked_generic_facade::transforms::sun_transforms_reuse_the_completed_store",
     ) {
         return;
     }

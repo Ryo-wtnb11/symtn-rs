@@ -11,8 +11,6 @@ use symtn::sector::{
 };
 use symtn::typed::{Complex64, GradedSpace, TensorMap};
 
-use crate::fixtures;
-
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
 /// Pinned over a bond: compact vs dense-twin `axpby(alpha, lazy, beta)`, for a

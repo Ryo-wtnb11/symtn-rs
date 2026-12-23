@@ -4,7 +4,7 @@
 //! module this suite shares with the factorization suite; its rationale
 //! is documented there.
 //!
-//! Both dtypes are driven from one `Runtime`. That is deliberate: the
+//! Both dtypes are driven on one engine. That is deliberate: the
 //! single-precision lanes, their contract workspaces and their coefficient
 //! scratch are created on first use next to the double-precision ones, and a
 //! `f32` tensor must never read the `f64` lane's converted recoupling matrix
@@ -330,7 +330,7 @@ let a_adjoint = &a.adjoint(engine).unwrap();
 
             /// The recoupling matrix of one structure identity is converted
             /// into the lane's own workspace scratch. Running both precisions
-            /// against the same structure on one runtime, interleaved and
+            /// against the same structure on one engine, interleaved and
             /// repeated, fails if either lane reads the other's converted
             /// scratch.
             #[test]

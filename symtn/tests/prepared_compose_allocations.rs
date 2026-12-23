@@ -80,9 +80,9 @@ where
         )
     };
     let (lhs, rhs) = stacks(1, 1);
-    // A first composition on another plan creates the Runtime's context and
-    // fills the process-wide caches, whose cold cost depends on the platform
-    // and the enabled features; the rows below count this plan's own work.
+    // A first composition on another plan fills the process-wide caches, whose
+    // cold cost depends on the platform and the enabled features; the rows
+    // below count this plan's own work.
     let warmup = ComposePlan::new(engine, &lhs, &rhs).unwrap();
     let warmup_workspace = &mut warmup.workspace().unwrap();
     warmup
@@ -168,7 +168,6 @@ fn error_matrix() -> Vec<(&'static str, Option<Error>)> {
     let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], 3, 1)).unwrap();
     let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 3, 2)).unwrap();
     let short = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 2, 2)).unwrap();
-    let foreign = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 3, 2)).unwrap();
     let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
     let other_plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
     let mut ws = plan.workspace().unwrap();
@@ -180,20 +179,12 @@ fn error_matrix() -> Vec<(&'static str, Option<Error>)> {
     let show = |result: Result<(), Error>| result.err();
     vec![
         (
-            "new: foreign runtime",
-            show(ComposePlan::new(engine, &lhs, &foreign).map(|_| ())),
-        ),
-        (
             "new: member counts differ",
             show(ComposePlan::new(engine, &lhs, &short).map(|_| ())),
         ),
         (
             "execute: swapped operands",
             show(plan.execute(engine, &rhs, &lhs, &mut ws).map(|_| ())),
-        ),
-        (
-            "execute: foreign runtime",
-            show(plan.execute(engine, &lhs, &foreign, &mut ws).map(|_| ())),
         ),
         (
             "execute: member counts differ",
@@ -248,7 +239,6 @@ fn expected_errors() -> Vec<(&'static str, Option<Error>)> {
     };
     let invalid = |message: &str| Some(Error::InvalidArgument(message.to_string()));
     vec![
-        ("new: foreign runtime", Some(Error::RuntimeMismatch)),
         (
             "new: member counts differ",
             invalid("operand stacks have different member counts"),
@@ -256,10 +246,6 @@ fn expected_errors() -> Vec<(&'static str, Option<Error>)> {
         (
             "execute: swapped operands",
             signature(SignatureField::HomSpace),
-        ),
-        (
-            "execute: foreign runtime",
-            signature(SignatureField::Runtime),
         ),
         (
             "execute: member counts differ",

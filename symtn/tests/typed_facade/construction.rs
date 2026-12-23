@@ -202,8 +202,9 @@ fn checked_construction_failure_publishes_no_cache_state() {
         return;
     }
     // What: a provider that fails mid-staging returns a typed error and leaves
-    // both process-global layout caches and the runtime's own cache untouched,
-    // which is the transactional guarantee the checked path promises.
+    // both process-global layout caches and the completed-transformer cache
+    // untouched, which is the transactional guarantee the checked path
+    // promises.
     let _guard = cache_lock();
     // The broken provider must be the layout authority (the first leg's
     // provider), otherwise the staging never calls its failing primitive.
@@ -220,7 +221,7 @@ fn checked_construction_failure_publishes_no_cache_state() {
         structure_cache_info(StructureCacheKind::SectorStructure),
         structure_cache_info(StructureCacheKind::DegeneracyStructure),
     );
-    let runtime_before = crate::typed_facade::completed_transformers();
+    let store_before = crate::typed_facade::completed_transformers();
 
     let error =
         TensorMap::<ExternalZ3Rule, f64>::zeros(engine, [&codomain], [&domain]).unwrap_err();
@@ -236,10 +237,7 @@ fn checked_construction_failure_publishes_no_cache_state() {
         ),
         before
     );
-    assert_eq!(
-        crate::typed_facade::completed_transformers(),
-        runtime_before
-    );
+    assert_eq!(crate::typed_facade::completed_transformers(), store_before);
 }
 
 // ---------------------------------------------------------------------------

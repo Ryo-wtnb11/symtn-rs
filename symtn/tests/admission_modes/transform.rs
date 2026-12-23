@@ -109,11 +109,10 @@ in_both_modes! {
 }
 
 in_both_modes! {
-    /// `cat` and `absorb` keep their own validation classes: a runtime
-    /// mismatch, a changed side with more than one leg, an unequal unchanged
-    /// side, a changed leg of opposite duality, and `absorb`'s rank and
-    /// duality equalities. Each is refused before provider work and leaves
-    /// both operands untouched.
+    /// `cat` and `absorb` keep their own validation classes: a changed side
+    /// with more than one leg, an unequal unchanged side, a changed leg of
+    /// opposite duality, and `absorb`'s rank and duality equalities. Each is
+    /// refused before provider work and leaves both operands untouched.
     fn cat_and_absorb_validate_their_arguments_before_provider_work<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let provider = M::provider();
@@ -150,22 +149,12 @@ in_both_modes! {
             .unwrap()
         };
         let (stack_lhs, stack_rhs) = (stack(leg(1, 1)), stack(leg(2, 1)));
-        let foreign_runtime: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&a, &b], [&leg(1, 1)], fill)
-                .unwrap();
         let operands_before: Vec<Vec<f64>> =
             [&two_domain_legs, &other_codomain, &dual_domain, &stack_rhs]
                 .map(|t| t.dense_data().unwrap().to_vec())
                 .to_vec();
 
         M::reset_queries(&provider);
-        for error in [
-            facade_err(lhs.cat(engine, &foreign_runtime, Side::Domain)),
-            facade_err(lhs.cat(engine, &foreign_runtime, Side::Codomain)),
-            facade_err(lhs.absorb(engine, &foreign_runtime)),
-        ] {
-            assert!(matches!(error, symtn::typed::Error::RuntimeMismatch), "{error:?}");
-        }
         let invalid = |error: symtn::typed::Error, reason: &str| match error {
             symtn::typed::Error::InvalidArgument(message) => {
                 assert!(message.contains(reason), "{reason}: {message}")

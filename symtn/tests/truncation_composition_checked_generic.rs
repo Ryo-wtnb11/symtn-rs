@@ -36,8 +36,6 @@ use truncation_oracle::{
     triangular_eigenvalues, Offer,
 };
 
-use crate::fixtures;
-
 use crate::common::fill;
 use crate::common::su_irrep;
 use crate::su3::su3_dim;

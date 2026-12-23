@@ -449,7 +449,6 @@ fn checked_generic_exp_lazy_is_owned_and_stays_cold() {
         expected.materialize(engine).unwrap().dense_data().unwrap()
     );
     assert!(std::ptr::eq(actual.rule(), provider.as_ref()));
-    assert!(actual.runtime().same_runtime());
     assert_eq!(actual.codomain(), lazy.codomain());
     assert_eq!(actual.domain(), lazy.domain());
 }
@@ -486,7 +485,6 @@ fn checked_generic_lazy_flip_stays_cold_and_keeps_logical_duality() {
     assert_eq!(flipped.codomain(), expected.codomain());
     assert_eq!(flipped.domain(), expected.domain());
     assert!(std::ptr::eq(flipped.rule(), provider.as_ref()));
-    assert!(flipped.runtime().same_runtime());
 }
 
 #[test]
@@ -1611,18 +1609,6 @@ fn lazy_contract_preserves_validation_precedence_without_materializing() {
             .unwrap_err(),
         eager
             .contract(engine, &bad, ContractSpec::new(&[1], &[0], &[0], &[0]))
-            .unwrap_err(),
-    );
-
-    let source_leg = source.codomain().remove(0);
-    let other =
-        TensorMap::from_subblock_fn(engine, [&source_leg], [&source_leg], |_, _| 1.0).unwrap();
-    let lazy = source.adjoint(engine).unwrap();
-    assert_same_error(
-        lazy.contract(engine, &other, ContractSpec::new(&[1], &[0], &[0], &[1]))
-            .unwrap_err(),
-        eager
-            .contract(engine, &other, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap_err(),
     );
 

@@ -34,8 +34,6 @@ fn assert_checked_generic_eig_reconstruction(
     let engine = &mut crate::typed::CpuEngine::serial();
     assert!(std::ptr::eq(d.rule(), source.rule()));
     assert!(std::ptr::eq(v.rule(), source.rule()));
-    assert!(symtn::typed::__network::runtime_identity().matches());
-    assert!(symtn::typed::__network::runtime_identity().matches());
     assert_eq!(v.codomain(), source.codomain());
     assert_eq!(v.domain(), d.codomain());
     let av = source.compose(engine, v).unwrap();

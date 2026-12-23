@@ -51,7 +51,6 @@ fn assert_sun_checked_generic_inverse_outer_multiplicity<D>(
     let terms = endomorphism_terms(source.dense_data().unwrap().len());
     let inverse = source.inv(engine, &[0, 1], &[2, 3]).unwrap();
     assert!(std::ptr::eq(inverse.rule(), provider.as_ref()));
-    assert!(symtn::typed::__network::runtime_identity().matches());
     assert_eq!(inverse.codomain(), source.domain());
     assert_eq!(inverse.domain(), source.codomain());
     for product in [
@@ -328,7 +327,6 @@ fn assert_sun_checked_generic_exp_outer_multiplicity(
     );
     let real_output = source.exp(engine, &[0, 1], &[2, 3]).unwrap();
     assert!(std::ptr::eq(real_output.rule(), provider.as_ref()));
-    assert!(symtn::typed::__network::runtime_identity().matches());
     assert_eq!(real_output.codomain(), source.codomain());
     assert_eq!(real_output.domain(), source.domain());
     for index in 0..source.subblock_count() {
@@ -369,7 +367,6 @@ fn assert_sun_checked_generic_exp_outer_multiplicity(
         .unwrap();
     let output = input.exp(engine, &[0, 1], &[2, 3]).unwrap();
     assert!(std::ptr::eq(output.rule(), provider.as_ref()));
-    assert!(symtn::typed::__network::runtime_identity().matches());
     assert_eq!(output.codomain(), input.codomain());
     assert_eq!(output.domain(), input.domain());
     assert_eq!(output.subblock_count(), input.subblock_count());
@@ -545,15 +542,6 @@ fn checked_generic_left_solve_preflight_failures_are_nonpublishing() {
     );
     assert_eq!(lhs.dense_data().unwrap(), before.as_slice());
 
-    let runtime_rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&x], [&x], |_, _| 1.0).unwrap();
-    reset_provider_queries(&provider);
-    assert!(matches!(
-        lhs.solve(engine, &[0], &[1], &runtime_rhs, &[0], &[1]),
-        Err(symtn::typed::Error::RuntimeMismatch)
-    ));
-    assert_no_provider_queries(&provider);
-
     let foreign_provider = Arc::new(CheckedOnlyToy::new_product_probe(1));
     let foreign_x = GradedSpace::new(Arc::clone(&foreign_provider), [(Label::X, 2)]).unwrap();
     let foreign_rhs: TensorMap<_, f64> =
@@ -695,7 +683,6 @@ fn sun_checked_generic_map_diagonal_keeps_svd_bond_and_principal_branch() {
         assert!(std::ptr::eq(root.rule(), s.rule()));
         assert_eq!(root.codomain(), s.codomain());
         assert_eq!(root.domain(), s.domain());
-        assert!(symtn::typed::__network::runtime_identity().matches());
         let square = root.compose(engine, &root).unwrap();
         assert!(square.dense_data().is_err(), "D * D stays compact");
         assert!(square

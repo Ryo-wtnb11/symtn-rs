@@ -43,7 +43,6 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         .to_vec();
     let lhs_provider = lhs.rule() as *const U1FusionRule;
     let rhs_provider = rhs.rule() as *const U1FusionRule;
-    let runtime_id = symtn::typed::__network::runtime_identity();
     let lhs_device = lhs.place(cuda).unwrap();
     let rhs_device = rhs.place(cuda).unwrap();
 
@@ -59,7 +58,6 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
             expected.materialize(engine).unwrap().dense_data().unwrap()
         );
         assert!(std::ptr::eq(actual.rule(), lhs_provider));
-        assert!(runtime_id.matches());
         assert_eq!(structural_snapshot(&actual), structural_snapshot(&lhs));
     }
 
@@ -84,7 +82,6 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     );
     assert!(std::ptr::eq(actual_add.rule(), lhs_provider));
     assert!(!std::ptr::eq(actual_add.rule(), rhs_provider));
-    assert!(runtime_id.matches());
     assert_eq!(structural_snapshot(&actual_add), structural_snapshot(&lhs));
     assert_eq!(
         lhs_device
@@ -408,14 +405,6 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
 
     let other_leg =
         GradedSpace::new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
-    let foreign = TensorMap::from_subblock_fn(engine, [&other_leg], [&other_leg], |_, _| 1.0)
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    assert_eq!(
-        lhs_device.axpby(cuda, alpha, &foreign, beta).unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
-    );
     let mismatched = TensorMap::from_subblock_fn(engine, [&other_leg], [&other_leg], |_, _| 1.0)
         .unwrap()
         .place(cuda)

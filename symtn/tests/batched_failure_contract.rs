@@ -2,8 +2,8 @@
 //! `execute_into` (validation error, signature mismatch, injected backend
 //! error) leaves `take_output() == None`, and the next valid call on the same
 //! workspace succeeds and equals eager per member. Backend errors are injected
-//! through the shared `SpyExecutor`; the oracle is eager on an unspied Runtime
-//! over the same runtime-independent member data.
+//! through the shared `SpyExecutor`; the oracle is eager without the spy
+//! over the same member data.
 
 use crate::common::ErrorKind as _;
 use crate::prepared;
@@ -71,7 +71,7 @@ fn short_destination(codomain_order: [usize; 2]) -> StackedTensorMap<U1FusionRul
     StackedTensorMap::pack(&members::<_, f64>(&codomain, &[&v], 1, 3)).unwrap()
 }
 
-/// Eager per member on an unspied Runtime.
+/// Eager per member without the spy.
 fn eager_members(
     mut f: impl FnMut(
         &TensorMap<U1FusionRule, f64>,

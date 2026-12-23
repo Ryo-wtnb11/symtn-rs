@@ -53,8 +53,6 @@ use symtn::typed::{Complex32, Complex64, GradedSpace, TensorMap};
 
 use crate::numerics;
 
-use crate::fixtures;
-
 use crate::common::one;
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;

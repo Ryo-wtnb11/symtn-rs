@@ -16,7 +16,6 @@ include!("common/predicate_chain_coefficients.rs");
 
 use crate::common::ErrorKind as _;
 use std::hint::black_box;
-use std::sync::OnceLock;
 use symtn::typed::ContractSpec;
 
 use symtn::sector::{ZNFusionRule, ZNIrrep};
@@ -38,8 +37,6 @@ const DEGENERACY: usize = 128;
 fn dense_payload_bytes() -> u64 {
     (DEGENERACY * DEGENERACY * std::mem::size_of::<f64>()) as u64
 }
-
-static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 
 fn leg() -> GradedSpace<ZNFusionRule> {
     GradedSpace::new(

@@ -23,8 +23,6 @@ use crate::tables::*;
 use symtn::typed::__network::NetworkReuseClass;
 use symtn::typed::{Engine, GradedSpace, TensorMap};
 
-use crate::fixtures;
-
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use crate::legs::{su2_leg_2_3_1, u1_leg_2_3_1};

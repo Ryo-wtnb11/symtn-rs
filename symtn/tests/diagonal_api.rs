@@ -8,8 +8,6 @@ use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::Eigh;
 use symtn::typed::{Complex64, GradedSpace, SectorSpectrum, TensorMap};
 
-use crate::fixtures;
-
 #[test]
 fn typed_diagonal_preserves_canonical_positions_and_dual_leg() {
     let engine = &mut symtn_dense::CpuEngine::serial();

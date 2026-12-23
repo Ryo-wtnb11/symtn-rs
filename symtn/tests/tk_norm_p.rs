@@ -54,8 +54,6 @@ use crate::common::real_fill;
 /// dispatch mistake could survive.
 const TERMS: usize = 21;
 
-use crate::fixtures;
-
 use crate::legs::{su2_norm_legs, u1_norm_legs};
 
 // TensorKit 0.17.0 oracle values, indexed as [p = 1, 2, 3, Inf].

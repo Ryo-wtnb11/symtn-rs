@@ -14,7 +14,6 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use num_complex::Complex64;
 use symtn::typed::{Eig, GradedSpace, TensorMap};
 
-use crate::fixtures;
 use crate::numerics;
 
 type Map<D> = TensorMap<Su2Rule, D>;

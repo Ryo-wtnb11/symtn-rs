@@ -386,34 +386,6 @@ fn wrong_input_codomain_split_is_rejected() {
     );
 }
 
-/// Operands of two Runtimes are refused with the typed `RuntimeMismatch`
-/// every other facade operation returns, both by the eager preflight and by
-/// a plan executed on operands it was not planned with.
-#[test]
-fn operands_of_different_runtimes_are_a_runtime_mismatch() {
-    let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let space = u1_leg_2_3_2();
-    let lhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 165).unwrap();
-    let rhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 166).unwrap();
-    let foreign =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 167).unwrap();
-    let network = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"]);
-    assert!(matches!(
-        network.contract(engine, &[&lhs, &foreign]),
-        Err(Error::RuntimeMismatch)
-    ));
-    let planned = network
-        .plan(&[&lhs, &rhs], &symtn_network::GreedyDenseOptimizer)
-        .unwrap();
-    assert!(matches!(
-        planned.execute(engine, &[&lhs, &foreign], &mut Default::default()),
-        Err(Error::RuntimeMismatch)
-    ));
-}
-
 #[test]
 fn contracted_leg_degeneracy_mismatch_spells_out_both_legs() {
     let _cache = crate::plan_cache_serial();

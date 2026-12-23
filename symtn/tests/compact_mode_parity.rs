@@ -58,7 +58,6 @@ use symtn::typed::{
 };
 
 use crate::counting_alloc;
-use crate::fixtures;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -651,7 +650,7 @@ where
     bond_fixture_on(leg, leg, label, conv)
 }
 
-/// [`bond_fixture`] on `runtime`, with `open` as the dense operands' leg that
+/// [`bond_fixture`] with `open` as the dense operands' leg that
 /// does not face the bond: `a: W ⊗ open ← W` and `b: W ← open ⊗ W`.
 fn bond_fixture_on<R, D>(
     leg: &GradedSpace<R>,
@@ -1084,7 +1083,7 @@ fn declined_compact_arms_report_the_dense_route_error() {
     let real = |x: f64| x;
 
     // Bosonic, so the checked contraction is admitted and reaches the arms;
-    // one runtime, so the salt alone separates the two operands.
+    // the salt alone separates the two operands.
     let (leg, foreign_leg) = (
         z2_leg(CheckedZ2::new(BraidingStyleKind::Bosonic, 1.0)),
         z2_leg(CheckedZ2::new(BraidingStyleKind::Bosonic, 1.0).with_salt(1)),

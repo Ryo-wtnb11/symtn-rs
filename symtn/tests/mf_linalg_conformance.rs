@@ -22,8 +22,6 @@ use symtn::typed::{Eig, Eigh, LeftPolar, Lq, Qr, RightPolar, Svd};
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 type Fz2U1Su2Rule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
 
-use crate::fixtures;
-
 use symtn::sector::ZNIrrep;
 
 macro_rules! assert_close {

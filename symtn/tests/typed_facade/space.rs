@@ -494,21 +494,6 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
             if matches!(*operation, symtn::typed::OperationError::UnsupportedContractionBraiding { operation: symtn::typed::BraidingOp::Contraction, .. })
     ));
     assert_eq!(crate::typed_facade::completed_transformers(), before);
-
-    let other: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&shared], [&shared], |trees, indices| {
-            fibonacci_matrix_entry(2.0, trees.coupled(), indices[0], indices[1])
-        })
-        .unwrap();
-    assert!(matches!(
-        a.compose(engine, &other).unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
-    ));
-    assert!(matches!(
-        a.contract(engine, &other, ContractSpec::new(&[1], &[0], &[0], &[1]))
-            .unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
-    ));
 }
 
 #[test]

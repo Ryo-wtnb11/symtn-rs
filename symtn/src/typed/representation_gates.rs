@@ -169,7 +169,6 @@ fn physical_projection_publishes_only_after_success_on_receiver_authority() {
     let physical = source.to_physical_dense(engine).unwrap();
     let projected = target.project_physical_dense(engine, &physical).unwrap();
 
-    assert!(projected.runtime.same_runtime());
     assert!(Arc::ptr_eq(
         projected.logical_space().provider_arc(),
         target.logical_space().provider_arc()
@@ -306,7 +305,6 @@ fn typed_zeros_like_is_exact_and_representation_preserving() {
         source_bits
     );
     assert!(std::ptr::eq(zero.rule(), provider));
-    assert!(zero.runtime().same_runtime());
     assert_eq!(zero.logical_space().space(), dense.logical_space().space());
 
     let complex = dense.convert::<Complex64>(engine).unwrap();

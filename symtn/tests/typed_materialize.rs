@@ -48,8 +48,6 @@ impl Scalar for Complex64 {
     }
 }
 
-use crate::fixtures;
-
 fn u1_leg() -> GradedSpace<U1FusionRule> {
     GradedSpace::new(
         U1FusionRule,
@@ -93,7 +91,7 @@ macro_rules! fz2_u1_leg {
     };
 }
 
-/// The postconditions every input shares: same space, provider, runtime and
+/// The postconditions every input shares: same space, provider and
 /// placement; owned dense; a payload allocation of its own; a write to the
 /// result stays in the result.
 macro_rules! assert_independent_owned_copy {
@@ -109,11 +107,6 @@ macro_rules! assert_independent_owned_copy {
         assert!(
             std::ptr::eq(result.rule(), input.rule()),
             "{what}: provider allocation"
-        );
-        assert!(
-            symtn::typed::__network::runtime_identity()
-                == symtn::typed::__network::runtime_identity(),
-            "{what}: runtime"
         );
         assert_eq!(result.placement(), input.placement(), "{what}: placement");
         let (payload, _) = symtn::typed::__network::network_owned_payload(&result).unwrap();

@@ -157,10 +157,6 @@ fn print_sample(
     );
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the example harness keeps local labels, phases, timing policy, and measured closure explicit"
-)]
 fn bench<T, E>(
     symmetry: &str,
     operation: &str,
@@ -2995,7 +2991,7 @@ macro_rules! run_public_dtype {
                     "U1Public",
                     "oriented_uniform_run",
                     &form,
-                    "first_fresh_runtime_after_preflight",
+                    "first_after_preflight",
                     "warm_fixed",
                     $min_time,
                     || Ok::<_, Error>(observe_owned(fixture.lhs.compose($engine, &fixture.rhs)?)),
@@ -3004,7 +3000,7 @@ macro_rules! run_public_dtype {
                     "U1Public",
                     "oriented_uniform_run",
                     &form,
-                    "first_fresh_runtime_after_preflight",
+                    "first_after_preflight",
                     "warm_fixed",
                     $min_time,
                     || {
@@ -3017,7 +3013,7 @@ macro_rules! run_public_dtype {
                     "U1Public",
                     "oriented_uniform_run",
                     &form,
-                    "first_fresh_runtime_after_preflight",
+                    "first_after_preflight",
                     "warm_fixed",
                     $min_time,
                     || {
@@ -3286,7 +3282,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!("# degeneracy={degeneracy}");
     println!("# threads=RAYON_NUM_THREADS:{} OPENBLAS_NUM_THREADS:{} OMP_NUM_THREADS:{} MKL_NUM_THREADS:{}", env_or_unset("RAYON_NUM_THREADS"), env_or_unset("OPENBLAS_NUM_THREADS"), env_or_unset("OMP_NUM_THREADS"), env_or_unset("MKL_NUM_THREADS"));
-    println!("# cold_scope=fresh Runtime tree-transform store; process-global interned structures may already be warm");
+    println!("# cold_scope=first call of the row; process-global structures and plan stores may already be warm");
     println!(
         "# cache_mode={}",
         std::env::var("OP_MATRIX_CACHE").unwrap_or_else(|_| "enabled".into())
@@ -3298,8 +3294,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("# oriented_uniform_run_fixtures=many_small:L32:4x3x5;few_large:L4:64x48x56;minimum_run:L2:4x3x5;singleton:L1:64x48x56;heterogeneous:L8:alternating");
         println!("# oriented_uniform_run_shape_cycles=many_small:L32:[4x3x5,5x4x6,3x6x4];few_large:L4:[64x48x56,56x40x64,72x56x48]");
         println!("# oriented_uniform_run_public=many_small:32_sectors:d4;few_large:4_sectors:d32;shape_degeneracies:[d,d+1,d-1]");
-        println!("# oriented_uniform_run_first_scope=fresh executor or Runtime after separate full oracle preflight; process-global metadata may already be warm");
-        println!("# adapter_runtime_cache_provider_counters=NA");
+        println!("# oriented_uniform_run_first_scope=fresh executor or engine after separate full oracle preflight; process-global metadata may already be warm");
+        println!("# adapter_cache_provider_counters=NA");
         println!("# comparison_protocol=unconditional A-baseline,B-candidate,B-candidate,A-baseline; three fresh child processes per position");
     }
     if std::env::var("OP_MATRIX_OPERATION").as_deref() == Ok("eig_source_geometry") {
@@ -3307,8 +3303,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("# eig_source_geometry_fixtures=few-large:G2:d{degeneracy};many-small:G16:d{};changed_shape=d+1;dtypes=f64,c64;complex_input_has_nonzero_imaginary_part", (degeneracy / 16).max(1));
         println!("# eig_source_geometry_oracle=known spectrum,finite nonzero eigenvectors,scale-invariant AV=VL,provider identity,block geometry,source preservation; full preflight outside timers");
         println!("# eig_source_geometry_control=checked compact QR over identical input geometry and scalar types");
-        println!("# eig_source_geometry_first_scope=first_after_preflight; Runtime and process-global metadata may already be warm");
-        println!("# eig_source_geometry_cache_counters=MF rows observe their execution Runtime; checked EIG and QR use DefaultDenseExecutor directly, so printed Runtime cache counters are not execution-owned and are NA for interpretation");
+        println!("# eig_source_geometry_first_scope=first_after_preflight; process-global metadata may already be warm");
+        println!("# eig_source_geometry_cache_counters=process-wide counters; checked EIG and QR use DefaultDenseExecutor directly, so printed cache counters are not execution-owned and are NA for interpretation");
         println!("# eig_source_geometry_unavailable=native_worker_allocations,frees,live_peak_bytes,exact_source_copy_bytes,backend_materialization_bytes");
         println!("# comparison_protocol=unconditional A-baseline,B-candidate,B-candidate,A-baseline; three fresh child processes per position");
     }
@@ -3316,8 +3312,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("# eig_output_placement_scope=rank4 checked Generic full EIG affected; rank4 checked compact QR paired-publication control; rank2 MF full EIG affected");
         println!("# eig_output_placement_fixtures=few-large:G2:T2:d{degeneracy}:source_blocks8;many-small:G16:T16:d{}:source_blocks4096;changed_shape=d+1;layouts=canonical;dtypes=f64,c64", (degeneracy / 16).max(1));
         println!("# eig_output_placement_oracle=literal_full_keys,known_distinct_spectrum,finite_nonzero_eigenvectors,scale_invariant_AV_equals_VLambda,QR_reconstruction_and_orthogonality,provider_identity,source_preservation;full_preflight_outside_timers");
-        println!("# eig_output_placement_first_scope=first_after_preflight; Runtime and process-global metadata may already be warm; complete owned result dropped inside every measured call");
-        println!("# eig_output_placement_cache_counters=MF rows observe their execution Runtime; checked EIG and QR use DefaultDenseExecutor directly, so printed Runtime cache counters are not execution-owned and are NA for interpretation");
+        println!("# eig_output_placement_first_scope=first_after_preflight; process-global metadata may already be warm; complete owned result dropped inside every measured call");
+        println!("# eig_output_placement_cache_counters=process-wide counters; checked EIG and QR use DefaultDenseExecutor directly, so printed cache counters are not execution-owned and are NA for interpretation");
         println!("# eig_output_placement_unavailable=native_worker_allocations,frees,live_peak_bytes,placement_comparisons,exact_copied_bytes,isolated_solver_time");
         println!("# comparison_protocol=unconditional A-baseline,B-candidate,B-candidate,A-baseline; three fresh child processes per position");
     }

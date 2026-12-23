@@ -18,7 +18,7 @@ than the other way round.
 
 Mirrors `benchmarks/operation_matrix.md`:
 
-- A fresh `Runtime`, serial `CpuEngine` and `CudaEngine` per row.
+- A fresh serial `CpuEngine` and `CudaEngine` per row.
 - The Host fixture is built and uploaded **before** any timer starts.
 - `cold`: the genuine first call of the measured operation on that engine,
   one iteration. Nothing calls the operation before this: `bench` hands the

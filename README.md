@@ -47,13 +47,12 @@ that the reported error is the residual norm.
 
 ```rust
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, Svd, TensorMap, Truncation};
+use symtn::typed::{CpuEngine, Error, GradedSpace, Svd, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 3)])?;
-    let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 4)?;
+    let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 4)?;
     let (Svd { u, s, vh }, found) = a.svd_trunc(engine, &[0], &[1], &Truncation::rank(2))?;
     let approximation = u.compose(engine, &s)?.compose(engine, &vh)?;
     let residual = a.axpby(engine, 1.0, &approximation, -1.0)?.norm(engine)?;

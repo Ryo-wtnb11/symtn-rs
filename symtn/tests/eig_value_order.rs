@@ -14,8 +14,6 @@ use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{Eig, Eigh, GradedSpace, HermitianTol, TensorMap};
 
-use crate::fixtures::{self};
-
 trait Payload: Copy {
     type Eig: Copy;
     const COMPLEX: bool;

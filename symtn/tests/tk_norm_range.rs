@@ -44,8 +44,6 @@ use crate::numerics;
 
 use numerics::Numeric;
 
-use crate::fixtures;
-
 use crate::common::complex_fill;
 use crate::common::real_fill;
 

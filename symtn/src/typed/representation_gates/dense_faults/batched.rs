@@ -2,7 +2,7 @@
 //! dense fault: a failed `execute` leaves `take_output() == None`, and the
 //! next valid call on the same workspace succeeds and equals eager per
 //! member. The oracle is eager per member without injection, over the same
-//! runtime-independent member data.
+//! member data.
 
 use super::*;
 use crate::sector::charge;
@@ -64,9 +64,9 @@ fn hermitian_members(
         .collect()
 }
 
-/// A Runtime whose dense work, while the returned guard lives, runs on a spy
-/// whose first call to any of `kernels` fails with a backend error.
-fn faulty_runtime(kernels: &'static [Kernel]) -> (Arc<SpyCounts>, probe::DenseInjection) {
+/// While the returned guard lives, dense work runs on a spy whose
+/// first call to any of `kernels` fails with a backend error.
+fn inject_fault(kernels: &'static [Kernel]) -> (Arc<SpyCounts>, probe::DenseInjection) {
     let counts = Arc::new(SpyCounts::default());
     let spy = SpyExecutor::counting(&counts).failing(kernels, Some(1), "injected backend fault");
     let dense = probe::inject_dense(Box::new(spy));
@@ -138,7 +138,7 @@ fn eigh_failures_leave_no_output_and_the_next_call_recovers() {
             )
         })
         .collect();
-    let (counts, _dense) = faulty_runtime(Kernel::EIGH);
+    let (counts, _dense) = inject_fault(Kernel::EIGH);
     let stack = StackedTensorMap::pack(&hermitian_members(&[&v], COUNT, 7)).unwrap();
     let other = StackedTensorMap::pack(&members(&[&v], &[&u1_legs().1], 2, 9)).unwrap();
     let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();

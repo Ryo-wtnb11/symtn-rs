@@ -59,8 +59,6 @@ const TERMS: usize = 13;
 
 use crate::numerics;
 
-use crate::fixtures;
-
 fn real_fill(charge: i32, indices: &[usize], scale: f64) -> f64 {
     scale * (0.5 + 0.25 * indices[0] as f64 - 0.75 * indices[1] as f64 + 0.125 * charge as f64)
 }

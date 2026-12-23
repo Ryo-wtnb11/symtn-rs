@@ -1,7 +1,7 @@
 //! Allocation contract of the batched failure rule: the buffers a
 //! failed call keeps are reused, so the first call after a failure allocates
 //! no more on the caller thread than a warm call. The allocation target
-//! shares one counting allocator; single-threaded runtimes mean the
+//! shares one counting allocator; serial engines mean the
 //! caller thread sees every symtn allocation.
 
 use crate::common::ErrorKind as _;

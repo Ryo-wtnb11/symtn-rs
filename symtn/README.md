@@ -1,9 +1,9 @@
 # symtn
 
 `symtn` is the public facade crate of symtn; import it as `use symtn::…`.
-Ordinary applications import `Runtime`, `GradedSpace`,
-`TensorMap`, `CpuEngine`, and `Truncation` from `symtn::typed`, and the
-built-in symmetries such as `U1FusionRule` from `symtn::sector`;
+Ordinary applications import `GradedSpace`, `TensorMap`,
+`CpuEngine`, and `Truncation` from `symtn::typed`, and the built-in
+symmetries such as `U1FusionRule` from `symtn::sector`;
 `TrivialFusionRule` (TensorKit's `Trivial`, spaces `ℂ^n`) is the rule of
 tensors without symmetry. Every public
 item has exactly one path.

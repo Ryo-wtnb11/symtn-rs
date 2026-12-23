@@ -16,8 +16,6 @@ use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
 
-use crate::fixtures;
-
 /// MatrixAlgebraKit's default null `rtol` (`defaulttol`), at the payload's
 /// real precision.
 fn default_rtol(epsilon: f64) -> f64 {

@@ -15,7 +15,7 @@ use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_first_contract_on_a_fresh_runtime_does_no_backend_initialization_work() {
+fn a_first_contract_does_no_backend_initialization_work() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let provider = Arc::new(U1FusionRule);

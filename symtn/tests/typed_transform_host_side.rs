@@ -1,7 +1,5 @@
-//! Host half of the Runtime device-state contract, run without a device and
-//! without the `cuda` feature so ordinary CI covers it: a Runtime built
-//! without a device reports no device transform state and still clears its
-//! Host transform store.
+//! Host half of the device structural-transform contract, run without a
+//! device and without the `cuda` feature so ordinary CI covers it.
 
 use symtn::typed::Dest;
 use symtn::typed::Engine;
@@ -89,7 +87,6 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
         .join(": ")
     };
 
-    // Runtime mismatch precedes a rule mismatch.
     let z2 = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
     let z3 = Arc::new(symtn::sector::ZNFusionRule::new(3).unwrap());
     let z2_leg = GradedSpace::new(
@@ -104,15 +101,6 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
     .unwrap();
     let zn_fill = |_: &_, indices: &[usize]| indices.iter().map(|&i| i as f64 + 1.0).sum::<f64>();
     let z2_source = TensorMap::from_subblock_fn(engine, [&z2_leg], [&z2_leg], zn_fill).unwrap();
-    let mut foreign =
-        TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
-    assert_eq!(
-        z2_source
-            .permute_into(engine, &[0], &[1], Dest::overwrite(&mut foreign))
-            .unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
-    );
-
     // Rule mismatch precedes a lazy-adjoint source.
     let mut z3_destination =
         TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();

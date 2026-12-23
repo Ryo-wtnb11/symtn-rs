@@ -15,8 +15,6 @@ use symtn::typed::{GradedSpace, LegSelection, StackedTensorMap, TensorMap};
 
 use crate::stacked_fixtures as fixtures;
 
-use crate::fixtures as shared_fixtures;
-
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 

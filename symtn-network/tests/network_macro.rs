@@ -28,7 +28,7 @@ struct Svd<T> {
 /// pair hits that plan (the same Network), borrows the written operands in
 /// order, and planning it explicitly gives `contract!`'s result.
 macro_rules! same {
-    ($engine:ident, $runtime:ident; $expected:expr, $pair:expr, [$($operand:expr),*]) => {{
+    ($engine:ident; $expected:expr, $pair:expr, [$($operand:expr),*]) => {{
         let expected = $expected;
         let (network, operands) = $pair;
         let written: Vec<*const _> = vec![$(::std::ptr::from_ref($operand)),*];
@@ -83,14 +83,14 @@ macro_rules! forms {
 
             // `;` on every list.
             same!(
-                engine, runtime;
+                engine;
                 contract!(engine, [i; k] := a[i; j] * b[j; k]).unwrap(),
                 network!([i; k] := a[i; j] * b[j; k]),
                 [&a, &b]
             );
             // No `;` on the output, labels separated by spaces.
             let t = same!(
-                engine, runtime;
+                engine;
                 contract!(engine, [a b c] := x[a; i] * y[i; b c]).unwrap(),
                 network!([a b c] := x[a; i] * y[i; b c]),
                 [&x, &y]
@@ -98,14 +98,14 @@ macro_rules! forms {
             assert_eq!((t.codomain_rank(), t.domain_rank()), (3, 0));
             // `conj`, a field chain, and a parenthesized field chain.
             same!(
-                engine, runtime;
+                engine;
                 contract!(engine, [i; k] := (svd.u)[i; s] * conj(tup.0.0)[k; s]).unwrap(),
                 network!([i; k] := (svd.u)[i; s] * conj(tup.0.0)[k; s]),
                 [&svd.u, &tup.0.0]
             );
             // `[] :=`: the rank-0 tensor.
             let rank0 = same!(
-                engine, runtime;
+                engine;
                 contract!(engine, [] := conj(psi)[p; l, r] * h[p; q] * psi[q; l, r]).unwrap(),
                 network!([] := conj(psi)[p; l, r] * h[p; q] * psi[q; l, r]),
                 [&psi, &h, &psi]

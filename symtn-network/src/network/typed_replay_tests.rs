@@ -1446,26 +1446,6 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
         .is_err());
     assert_eq!(steps.get(crate::probe::Event::ContractStep), 0);
 
-    let other_space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let foreign = TensorMap::<U1FusionRule, f64>::rand_with_seed(
-        engine,
-        [&other_space],
-        [&other_space],
-        748_231,
-    )
-    .unwrap()
-    .place(cuda)
-    .unwrap();
-    let steps = crate::probe::record();
-    assert!(planned
-        .execute(
-            cuda,
-            &[&tensors[0], &foreign],
-            &mut NetworkExecutionWorkspace::default()
-        )
-        .is_err());
-    assert_eq!(steps.get(crate::probe::Event::ContractStep), 0);
-
     // A second engine on the same device is another allocation domain: its
     // buffer is refused before the first step, and so is a CPU engine.
     let other_engine =
@@ -1633,41 +1613,11 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
         replaced.dense_data().unwrap().len()
     );
 
-    let widened = widened.clone();
-    let foreign_a = TensorMap::rand_with_seed(engine, [&other_left], [&other_bond], 9).unwrap();
-    let foreign_b = TensorMap::rand_with_seed(engine, [&other_bond], [&other_right], 10).unwrap();
-    let foreign_c =
-        TensorMap::rand_with_seed(engine, [&other_left.dual().unwrap()], [&other_tail], 11)
-            .unwrap();
-    drop(
-        planned
-            .execute(
-                engine,
-                &[&foreign_a, &foreign_b, &foreign_c],
-                &mut workspace,
-            )
-            .unwrap(),
-    );
-    assert_ne!(
-        workspace.intermediates[0]
-            .output
-            .as_ref()
-            .unwrap()
-            .dense_data()
-            .unwrap()
-            .as_ptr(),
-        widened.dense_data().unwrap().as_ptr()
-    );
-
-    let previous = workspace.intermediates[0].output.as_ref().unwrap().clone();
+    let previous = widened.clone();
     let other_plan = crossed_plan();
     drop(
         other_plan
-            .execute(
-                engine,
-                &[&foreign_a, &foreign_b, &foreign_c],
-                &mut workspace,
-            )
+            .execute(engine, &[&wide_a, &rhs_drift, &wide_c], &mut workspace)
             .unwrap(),
     );
     assert_eq!(workspace.owner_token, Some(other_plan.owner_token));
@@ -2341,7 +2291,7 @@ mod mixed_host {
         let planned = chain().plan(&refs, &GreedyDenseOptimizer).unwrap();
         let mut workspace = NetworkExecutionWorkspace::default();
         planned.execute(&mut hx, &refs, &mut workspace).unwrap();
-        workspace.park_runtime_owners();
+        workspace.park_provider_owners();
         let records: usize = workspace
             .intermediates
             .iter()

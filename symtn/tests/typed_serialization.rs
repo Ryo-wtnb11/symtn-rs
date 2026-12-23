@@ -181,8 +181,6 @@ impl TypedPersistenceCodec<GenericToy> for GenericCodec {
     }
 }
 
-use crate::fixtures;
-
 fn su2_leg(provider: &Arc<Su2Rule>, dual: bool) -> GradedSpace<Su2Rule> {
     GradedSpace::new(Arc::clone(provider), [(su2_irrep(0), 1), (su2_irrep(1), 2)])
         .and_then(|space| if dual { space.dual() } else { Ok(space) })

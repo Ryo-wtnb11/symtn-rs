@@ -155,19 +155,16 @@ in_both_modes! {
 }
 
 in_both_modes! {
-    /// `axpby`, `axpby_into` and `inner` check the runtime before the space,
-    /// and `tr` needs an endomorphism; every refusal precedes provider work
-    /// and leaves the receiver's payload and trees untouched.
-    fn binary_reductions_reject_runtime_then_space_and_tr_needs_an_endomorphism<M>() {
+    /// `axpby`, `axpby_into` and `inner` reject another space, and `tr` needs
+    /// an endomorphism; every refusal precedes provider work and leaves the
+    /// receiver's payload and trees untouched.
+    fn binary_reductions_reject_space_and_tr_needs_an_endomorphism<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let provider = M::provider();
         let narrow = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
         let wide = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
         let mut left: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, [&narrow], [&narrow], |_, _| 1.0)
-                .unwrap();
-        let foreign: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&wide], [&wide], |_, _| 2.0)
                 .unwrap();
         let mismatched: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, [&wide], [&wide], |_, _| 2.0).unwrap();
@@ -183,13 +180,6 @@ in_both_modes! {
         let before_trees = trees(&left);
 
         M::reset_queries(&provider);
-        for error in [
-            facade_err(left.axpby(engine, 1.0, &foreign, 1.0)),
-            facade_err(foreign.axpby_into(engine, Dest::accumulate(&mut left))),
-            facade_err(left.inner(engine, &foreign)),
-        ] {
-            assert!(matches!(error, symtn::typed::Error::RuntimeMismatch), "{error:?}");
-        }
         for error in [
             facade_err(left.axpby(engine, 1.0, &mismatched, 1.0)),
             facade_err(mismatched.axpby_into(engine, Dest::accumulate(&mut left))),

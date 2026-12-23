@@ -100,28 +100,6 @@ fn contract_carries_a_simple_fusion_provider_with_a_complex_payload() {
 }
 
 #[test]
-fn contract_rejects_operands_from_different_runtimes() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
-    // What: the runtime is a trust boundary — two runtimes own separate
-    // execution state, so mixing them is refused before any provider work.
-    let provider = Arc::new(external_z3());
-    let (rows, shared, columns) = (
-        z3_dense_leg(&provider, 2),
-        z3_dense_leg(&provider, 3),
-        z3_dense_leg(&provider, 4),
-    );
-    let lhs = counting_z3(&rows, &shared, 1.0);
-    let rhs = counting_z3(&shared, &columns, 1.0);
-
-    let error = lhs
-        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
-        .unwrap_err();
-
-    assert!(matches!(error, symtn::typed::Error::RuntimeMismatch));
-}
-
-#[test]
 fn contract_accepts_separately_allocated_equal_identity_providers() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
@@ -131,9 +109,9 @@ fn contract_accepts_separately_allocated_equal_identity_providers() {
     // does.
     let first = Arc::new(external_z3());
     let second = Arc::new(external_z3());
-    assert!(!Arc::ptr_eq());
-    let lhs = counting_z3(&z3_dense_leg(2), &z3_dense_leg(3), 1.0);
-    let rhs = counting_z3(&z3_dense_leg(3), &z3_dense_leg(4), 7.0);
+    assert!(!Arc::ptr_eq(&first, &second));
+    let lhs = counting_z3(&z3_dense_leg(&first, 2), &z3_dense_leg(&first, 3), 1.0);
+    let rhs = counting_z3(&z3_dense_leg(&second, 3), &z3_dense_leg(&second, 4), 7.0);
 
     let contracted = lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[1], &[0]))
@@ -154,8 +132,8 @@ fn contract_rejects_operands_with_distinct_rule_identities() {
     // why the facade does not pre-check it.
     let first = Arc::new(external_z3_tagged(0));
     let second = Arc::new(external_z3_tagged(1));
-    let lhs = counting_z3(&z3_dense_leg(2), &z3_dense_leg(3), 1.0);
-    let rhs = counting_z3(&z3_dense_leg(3), &z3_dense_leg(4), 1.0);
+    let lhs = counting_z3(&z3_dense_leg(&first, 2), &z3_dense_leg(&first, 3), 1.0);
+    let rhs = counting_z3(&z3_dense_leg(&second, 3), &z3_dense_leg(&second, 4), 1.0);
 
     assert!(lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
@@ -166,7 +144,7 @@ fn contract_rejects_operands_with_distinct_rule_identities() {
 }
 
 #[test]
-fn otimes_rejects_runtime_and_rule_identity_mismatches() {
+fn otimes_rejects_another_rule_identity() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(external_z3());
@@ -175,16 +153,6 @@ fn otimes_rejects_runtime_and_rule_identity_mismatches() {
         &z3_dense_leg(&provider, 3),
         1.0,
     );
-    let other_runtime = counting_z3(
-        &z3_dense_leg(&provider, 2),
-        &z3_dense_leg(&provider, 3),
-        1.0,
-    );
-    assert!(matches!(
-        lhs.otimes(engine, &other_runtime).unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
-    ));
-
     let other_rule = Arc::new(external_z3_tagged(1));
     let other_rule = counting_z3(
         &z3_dense_leg(&other_rule, 2),
@@ -395,7 +363,7 @@ fn typed_deligne_product_rejects_a_component_identity_mismatch() {
 }
 
 #[test]
-fn typed_deligne_product_checks_runtime_before_both_component_identities() {
+fn deligne_product_checks_both_component_identities() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let left_rule = Arc::new(external_z3_tagged(0));
@@ -410,21 +378,14 @@ fn typed_deligne_product_checks_runtime_before_both_component_identities() {
         &z3_dense_leg(&right_rule, 1),
         3.0,
     );
-    let wrong_both = Arc::new(
-        symtn_sectors::ProductFusionRule::new(external_z3_tagged(1), external_z3_tagged(3))
+    let wrong_left = Arc::new(
+        symtn_sectors::ProductFusionRule::new(external_z3_tagged(1), external_z3_tagged(2))
             .unwrap(),
     );
-
     assert!(matches!(
-        lhs.deligne_product(engine, &rhs, wrong_both).unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
+        lhs.deligne_product(engine, &rhs, wrong_left).unwrap_err(),
+        symtn::typed::Error::RuleMismatch
     ));
-
-    let rhs = counting_z3(
-        &z3_dense_leg(&right_rule, 1),
-        &z3_dense_leg(&right_rule, 1),
-        3.0,
-    );
     let wrong_right = Arc::new(
         symtn_sectors::ProductFusionRule::new(external_z3_tagged(0), external_z3_tagged(3))
             .unwrap(),
@@ -850,19 +811,6 @@ fn contract_error_classes_and_their_both_defect_precedence() {
         permutation(operation(&typed_both)),
         "typed both-defect precedence moved: {typed_both:?}"
     );
-
-    // Runtime mismatch stays a facade-level error.
-    let typed_second: TensorMap<symtn::sector::ZNFusionRule, f64> = typed_fixture(engine);
-    assert!(matches!(
-        typed
-            .contract(
-                engine,
-                &typed_second,
-                ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3])
-            )
-            .unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
-    ));
 
     // Rule-identity mismatch stays the expert layer's rejection through the
     // canonical name too.

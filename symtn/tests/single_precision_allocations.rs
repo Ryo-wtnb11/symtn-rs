@@ -1,14 +1,9 @@
 //! Allocation contracts of the single-precision payloads.
 //!
-//! Two contracts:
-//!
-//! * admitting a payload dtype to `TensorScalar` adds an execution lane per
-//!   `Ctxs`, and those lanes are built on first use — a program that never
-//!   names a dtype pays nothing for it at `Runtime::build()`;
-//! * a single-precision tensor performs the *same number* of allocations as
-//!   its double-precision twin and allocates exactly half the payload bytes.
-//!   Narrowing the payload must not change the algorithm, only the bytes it
-//!   moves.
+//! A single-precision tensor performs the *same number* of allocations as its
+//! double-precision twin and allocates exactly half the payload bytes.
+//! Narrowing the payload must not change the algorithm, only the bytes it
+//! moves.
 //!
 //! Every assertion here is *relative*: two measurements taken in this same
 //! process compared against each other. Absolute allocation counts depend on
@@ -27,7 +22,7 @@ use symtn::typed::{Qr, Svd};
 
 use crate::counting_alloc;
 
-// Why `counting_alloc::serial()`: the three tests here can run
+// Why `counting_alloc::serial()`: the tests here can run
 // concurrently under cargo's default in-binary test threading. The
 // factorization and the plain-pipeline tests both build `u1_space()` — the
 // same sectors and degeneracies, hence the same key into symtn-core's
@@ -43,58 +38,6 @@ use crate::counting_alloc;
 fn measured<T>(operation: impl FnOnce() -> T) -> (T, usize, usize) {
     let (value, allocs) = counting_alloc::measure(operation);
     (value, allocs.calls as usize, allocs.bytes as usize)
-}
-
-/// A permute at one payload dtype, which is the cheapest public operation
-/// that builds an execution lane for that dtype.
-macro_rules! permuted {
-    ($engine:ident, $dtype:ty, $space:expr, $seed:expr) => {{
-        let tensor: TensorMap<U1FusionRule, $dtype> =
-            TensorMap::rand_with_seed($engine, [$space, $space], [$space], $seed).unwrap();
-        black_box(tensor.permute($engine, &[1], &[2, 0]).unwrap());
-    }};
-}
-
-#[test]
-fn runtime_construction_does_not_build_unused_dtype_lanes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
-    // Warm anything the process initialises once (thread pools, env parsing)
-    // so every build measured below is steady state.
-    black_box();
-    let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-
-    let (_, baseline, baseline_bytes) = measured(build_runtime);
-    eprintln!("Runtime::build baseline: {baseline} allocation calls, {baseline_bytes} bytes");
-
-    // Using single precision must not make the *next* runtime more expensive
-    // to build: the lanes belong to the runtime that needed them, and nothing
-    // about them is global or sticky.
-    permuted!(engine, Complex32, &space, 1);
-    let (_, after_use, _) = measured(build_runtime);
-    assert_eq!(
-        after_use, baseline,
-        "constructing a Runtime cost {after_use} allocation calls after single precision \
-         had been used in this process, against {baseline} before"
-    );
-
-    // The lanes are per call, not per runtime: on a fresh runtime, after the
-    // double-precision operation warmed everything cached by structure (the
-    // layout admission and the shared tree-transform plan store), the first
-    // single-precision operation costs what the second does. A Complex32
-    // lane built into the runtime on first use would make the first dearer.
-    for round in 0..2 {
-        permuted!(engine, f64, &space, 10 + round);
-        permuted!(engine, f64, &space, 20 + round);
-
-        let (_, cold, _) = measured(|| permuted!(engine, Complex32, &space, 30 + round));
-        let (_, warm, _) = measured(|| permuted!(engine, Complex32, &space, 40 + round));
-        eprintln!("round {round}: first Complex32 permute {cold} calls, second {warm}");
-        assert_eq!(
-            cold, warm,
-            "round {round}: the first Complex32 call on a runtime built per-runtime state"
-        );
-    }
 }
 
 fn u1_space() -> GradedSpace<U1FusionRule> {
@@ -192,7 +135,7 @@ fn single_precision_allocates_as_often_as_double_and_half_the_payload_bytes() {
 /// which is amortized across dtypes through process-global state: measured
 /// that way the counts depend on *which dtype ran first*. After four identical
 /// iterations the per-iteration count is reproducible and independent of the
-/// dtype order and of the runtime instance, which is what makes it a property
+/// dtype order, which is what makes it a property
 /// of the algorithm rather than of the process.
 macro_rules! measure_factorization {
     ($engine:ident, $dtype:ty, $space:expr, qr) => {{

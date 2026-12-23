@@ -1,6 +1,6 @@
 //! Threads: a `CpuEngine` over a `Pool` (with a `PinStrategy` and a
 //! `CpuBatchPolicy`) gives the serial engine's result, and concurrent
-//! operations each take their own engine while sharing tensors and `Runtime`.
+//! operations each take their own engine while sharing tensors.
 //!
 //! Run with `cargo run -p symtn --example threads`.
 
@@ -29,7 +29,8 @@ fn main() -> Result<(), Error> {
     assert!(err <= 1e-12 * want.norm(pooled)?);
     pooled.set_batch_policy(CpuBatchPolicy::default()); // back to `Auto`
 
-    // One engine per thread; the tensors and the Runtime are shared.
+    // One engine per thread; the tensors are shared, and so are the
+    // process-wide structure caches and network plan store.
     let norms: Vec<f64> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..2)
             .map(|_| {

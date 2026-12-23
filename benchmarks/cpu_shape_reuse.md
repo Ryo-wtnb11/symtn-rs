@@ -18,7 +18,7 @@ complex `Complex64` values. Dynamic rows cycle continuously through growing
 and shrinking degeneracies or equal-total-dimension sector redistribution,
 disappearance and appearance. `cold_structure_input_plan_first_execute`
 includes graded-space construction, inputs, label-order planning and first
-execution. Runtime and provider construction occur immediately before that
+execution. Engine and provider construction occur immediately before that
 scope and are excluded. Warm rows exclude fixture and plan construction and
 change input values on every call.
 

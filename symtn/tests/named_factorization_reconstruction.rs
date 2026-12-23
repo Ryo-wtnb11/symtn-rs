@@ -9,7 +9,6 @@
 //! The isometry and reconstruction laws hold in every valid gauge, so no
 //! factor values are pinned.
 
-use crate::fixtures::{self};
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::charge;
 

@@ -13,8 +13,6 @@ use symtn::sector::{
 };
 use symtn::typed::{Complex64, GradedSpace, TensorMap};
 
-use crate::fixtures;
-
 use symtn::sector::ZNIrrep;
 
 #[test]

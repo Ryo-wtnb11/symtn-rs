@@ -14,8 +14,6 @@ use symtn::sector::U1FusionRule;
 use symtn::typed::{Complex32, Complex64, Error};
 use symtn::typed::{GradedSpace, TensorMap};
 
-use crate::fixtures;
-
 use crate::common::complex_fill;
 use crate::common::real_fill;
 use crate::legs::{su2_norm_legs, u1_norm_legs};

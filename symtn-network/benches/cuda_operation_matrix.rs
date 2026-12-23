@@ -1,7 +1,7 @@
 //! Revision-pinned device performance baseline for the existing CUDA path.
 //!
-//! Mirrors the Host protocol of `symtn/benches/operation_matrix.rs`: a fresh
-//! `Runtime` per row, the fixture built before the timer, one cold call then a
+//! Mirrors the Host protocol of `symtn/benches/operation_matrix.rs`: fresh
+//! engines per row, the fixture built before the timer, one cold call then a
 //! warm-up then `--iterations` measured calls, correctness checked after the
 //! timer, environment header lines, a CSV table, and caller-thread allocation
 //! counters. It adds the device columns: host/device
@@ -77,7 +77,7 @@ mod device {
     /// Which payload lanes one invocation emits.
     ///
     /// Not "all four by default", and the reason is a resource limit rather
-    /// than a preference: the protocol builds a **fresh `Runtime` per row**,
+    /// than a preference: the protocol opens a **fresh `CudaEngine` per row**,
     /// and each one creates a CUDA context and a cuTENSOR handle. Emitting all
     /// four lanes in one process roughly triples the row count and the run
     /// dies before the last provider with `cutensorCreate returned status 14`
@@ -526,7 +526,7 @@ mod device {
             config.warmup, config.iterations
         );
         println!(
-            "# cold_scope=cold is the first call of the measured operation on a fresh Runtime; \
+            "# cold_scope=cold is the first call of the measured operation on fresh engines; \
              the fixture's own upload and engine warm-up have already run, so CUDA state and \
              interned space structures may be warm. Rows whose measured operation is itself \
              performed during fixture setup report first_after_setup instead of cold"
@@ -598,8 +598,7 @@ mod device {
         R: SectorCodec,
         D: HarnessScalar,
     {
-        /// Kept so the row's tensors outlive their Runtime borrow; the field
-        /// itself is never read.
+        /// Keeps the row's Host tensors alive; the field itself is never read.
         #[allow(dead_code)]
         host: Vec<TensorMap<R, D>>,
         device: Vec<TensorMap<R, D, CudaStorage<D>>>,
@@ -613,7 +612,7 @@ mod device {
         CudaEngine::open(CudaDeviceId::from_ordinal(ordinal)).expect("CUDA engine")
     }
 
-    /// Builds one row's Runtime, engines (a fresh CUDA engine, warmed up so
+    /// Builds one row's engines (a fresh CUDA engine, warmed up so
     /// backend initialization stays out of the `cold` cells), Host fixture and
     /// device upload. Everything here happens before any timer starts.
     fn fixture<R, D>(

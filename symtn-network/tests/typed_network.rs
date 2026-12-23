@@ -783,17 +783,10 @@ fn workspace_drift_and_provider_allocation_changes_do_not_leave_stale_results() 
     let (a1, b1) = (make(engine, &v1, 30), make(engine, &v1, 31));
     let (a2, b2) = (make(engine, &v2, 32), make(engine, &v2, 33));
     let (wide_a, wide_b) = (make(engine, &larger, 34), make(engine, &larger, 35));
-    let (foreign_a, foreign_b) = (make(engine, &v1, 36), make(engine, &v1, 37));
     let network = pair_network();
     let plan = network.plan(&[&a1, &b1], &GreedyDenseOptimizer).unwrap();
     let mut workspace = NetworkExecutionWorkspace::default();
-    for operands in [
-        [&a1, &b1],
-        [&a2, &b1],
-        [&a1, &b2],
-        [&wide_a, &wide_b],
-        [&foreign_a, &foreign_b],
-    ] {
+    for operands in [[&a1, &b1], [&a2, &b1], [&a1, &b2], [&wide_a, &wide_b]] {
         let actual = plan.execute(engine, &operands, &mut workspace).unwrap();
         let expected = operands[0]
             .contract(
@@ -806,8 +799,8 @@ fn workspace_drift_and_provider_allocation_changes_do_not_leave_stale_results() 
     }
 
     assert!(plan
-        .execute(engine, &[&a1, &foreign_b], &mut workspace)
-        .is_runtime_mismatch());
+        .execute(engine, &[&a1, &wide_b], &mut workspace)
+        .is_invalid_argument("space mismatch"));
     let plan_execute = &plan.execute(engine, &[&a1, &b1], &mut workspace).unwrap();
     let a1_contract = &a1
         .contract(engine, &b1, ContractSpec::new(&[1], &[0], &[0], &[1]))

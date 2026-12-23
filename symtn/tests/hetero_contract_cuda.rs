@@ -30,7 +30,7 @@ use crate::common::COMPOSE;
 use crate::fixtures::{alternating, assert_tensors_close, at, block_bytes, hetero, moved, G, H};
 use crate::legs::{fz2_u1_legs, u1_leg, zigzag_u1_legs};
 
-/// `(M, N)` of the module doc, on one runtime.
+/// `(M, N)` of the module doc.
 fn pair(cpu: &mut CpuEngine) -> [TensorMap<U1FusionRule, f64>; 2] {
     let [v, w, u, _] = zigzag_u1_legs();
     [

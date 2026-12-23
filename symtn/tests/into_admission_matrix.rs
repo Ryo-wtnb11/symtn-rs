@@ -82,8 +82,6 @@ use crate::tables::*;
 use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
 use symtn::typed::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
 
-use crate::fixtures;
-
 use crate::counting_alloc;
 
 #[cfg(feature = "cgc-gen")]

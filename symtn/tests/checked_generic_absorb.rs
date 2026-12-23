@@ -175,7 +175,7 @@ fn checked_generic_absorb_matches_su3_su4_vertex_keys_prefixes_and_lazy_adjoint(
 #[test]
 fn checked_generic_absorb_validation_precedence_leaves_inputs_unchanged() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    // What: rank, identity, runtime, and duality reject in that order before
+    // What: rank, identity, and duality reject in that order before
     // copying; the input payloads remain the caller-owned originals.
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
@@ -187,8 +187,6 @@ fn checked_generic_absorb_validation_precedence_leaves_inputs_unchanged() {
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
-    let equal_leg =
-        GradedSpace::new(Arc::clone(&equal_identity), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let dual_leg = GradedSpace::new(Arc::clone(&equal_identity), [(su_irrep(&[1, 1]), 2)])
         .and_then(|space| space.dual())
         .unwrap();
@@ -203,8 +201,6 @@ fn checked_generic_absorb_validation_precedence_leaves_inputs_unchanged() {
     let bad_rank: TensorMap<_, f64> = TensorMap::zeros(engine, [&wrong_leg], []).unwrap();
     let bad_identity: TensorMap<_, f64> =
         TensorMap::zeros(engine, [&wrong_leg, &wrong_leg, &wrong_leg], []).unwrap();
-    let bad_runtime: TensorMap<_, f64> =
-        TensorMap::zeros(engine, [&equal_leg, &equal_leg, &equal_leg], []).unwrap();
     let bad_duality: TensorMap<_, f64> =
         TensorMap::zeros(engine, [&dual_leg, &dual_leg, &dual_leg], []).unwrap();
 
@@ -214,10 +210,6 @@ fn checked_generic_absorb_validation_precedence_leaves_inputs_unchanged() {
     assert!(matches!(
         destination.absorb(engine, &bad_identity),
         Err(Error::RuleMismatch)
-    ));
-    assert!(matches!(
-        destination.absorb(engine, &bad_runtime),
-        Err(Error::RuntimeMismatch)
     ));
     assert!(
         matches!(destination.absorb(engine, &bad_duality), Err(Error::InvalidArgument(message)) if message.contains("equal duality"))

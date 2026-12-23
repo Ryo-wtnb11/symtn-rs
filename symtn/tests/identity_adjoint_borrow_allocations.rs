@@ -36,7 +36,7 @@ use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 use crate::common::su_irrep;
 use crate::counting_alloc;
 
-/// `(u, spec)` of a fixture over `(runtime, V, X, fill)`.
+/// `(u, spec)` of a fixture over `(V, X, fill)`.
 macro_rules! fixture {
     ($engine:ident, permuted, $v:expr, $x:expr, $value:expr) => {
         (

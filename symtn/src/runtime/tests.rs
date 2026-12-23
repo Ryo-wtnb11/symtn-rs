@@ -3,14 +3,19 @@ use crate::sector::charge;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use std::sync::Arc;
+
+use num_complex::Complex64;
+
 use super::*;
 use crate::tables::*;
 use crate::typed::{GradedSpace, TensorMap};
 use symtn_core::{
     BraidingStyleKind, CheckedFusionAlgebra, FusionAlgebraError, FusionProductSpace, FusionRule,
     FusionStyleKind, FusionTreeHomSpace, MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols,
-    MultiplicityFreeRigidSymbols, SectorCodec, SectorId, SectorLeg, SectorVec,
+    MultiplicityFreeRigidSymbols, RuleIdentity, SectorCodec, SectorId, SectorLeg, SectorVec,
 };
+use symtn_tensors::{BoundDynamicFusionMapSpace, TreeTransformOperation};
 
 #[test]
 fn network_destination_dual_stays_inside_complete_publication_epoch() {
@@ -381,7 +386,7 @@ fn fibonacci_complex_lane_reuses_nonreal_structural_plan() {
     ) {
         return;
     }
-    // What: the private Complex64<-Complex64 Runtime lane compiles one
+    // What: the Complex64<-Complex64 lane compiles one
     // Fibonacci braid, then warm replay avoids every structural-symbol
     // query. Layout queries are counted separately and are not claimed to
     // disappear.
@@ -533,11 +538,11 @@ fn fibonacci_checked_construction_failures_publish_nothing() {
 }
 
 #[test]
-fn runtimes_share_completed_transformers_and_expired_weak_handles_run_eagerly() {
+fn completed_transformer_is_shared_and_rebuilt_after_clear() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if crate::test_cache::run_isolated_or_return(
-        "SYMTN_RUNTIMES_SHARE_ISOLATED",
-        "runtime::tests::runtimes_share_completed_transformers_and_expired_weak_handles_run_eagerly",
+        "SYMTN_COMPLETED_SHARED_ISOLATED",
+        "runtime::tests::completed_transformer_is_shared_and_rebuilt_after_clear",
     ) {
         return;
     }
@@ -556,7 +561,7 @@ fn runtimes_share_completed_transformers_and_expired_weak_handles_run_eagerly() 
     let after_a = crate::test_cache::completed();
     let expected_b = source_b.permute(engine, &[1], &[2, 0]).unwrap();
     let after_b = crate::test_cache::completed();
-    // What: one process-global entry serves both Runtimes.
+    // What: one process-global entry serves both operands.
     assert_eq!((after_a.entries(), after_a.misses()), (1, 1));
     assert_eq!((after_b.entries(), after_b.misses()), (1, 1));
     assert_eq!(after_b.hits(), after_a.hits() + 1);

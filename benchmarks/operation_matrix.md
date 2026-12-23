@@ -1,7 +1,7 @@
 # Operation matrix
 
 `operation_matrix.sh` launches one dependency-free Rust executable. Each row
-uses a fresh `Runtime` and constructs its fixture before timing. Owned rows run
+uses a fresh engine and constructs its fixture before timing. Owned rows run
 one cold call followed by warm-up and repeated calls in that same process.
 The wrapper records the OS, architecture, CPU name, Rust compiler, Cargo,
 full symtn SHA and dirty state, lock SHA-256, selected package/features/backend,
@@ -9,8 +9,8 @@ and the built Tenferro and Racah package versions, Cargo sources, active
 features, and available registry VCS revisions before the CSV. TensorKit
 records the Julia kernel/machine/CPU report alongside its pinned package and
 BLAS authorities.
-Here `cold` means that the fresh `Runtime` tree-transform store is empty;
-process-global interned structure may already exist.
+Here `cold` means the first call in the row's process; process-global interned
+structure may already exist from fixture construction.
 Destination rows require an exact output from the owned operation; they report
 `first_after_setup` and `warm_after_setup`, never a false cold sample.
 Validation assertions run after the timer.
@@ -37,7 +37,7 @@ matrix has no checked-Generic trace row), and a destination exclusion because
 the public destination methods keep multiplicity-free dispatch bounds.
 The checked-Generic API exists; these operations are neither emulated nor
 replaced for the exact SU(N) fixtures.
-Runtime tree-transform counters are reported as cold and warm deltas. The same
+Tree-transform store counters are reported as cold and warm deltas. The same
 snapshots report process-global fusion-layout and complete-HomSpace cache
 deltas, with charged bytes before and after each phase. The fusion-layout cache
 does not expose a hit counter, so only its available miss, eviction, bypass,
@@ -46,7 +46,7 @@ entry, and charged-byte fields are printed.
 The destination rows call the stable public `permute_into`,
 `transpose_into`, `repartition_into`, and `contract_into` APIs with
 `Dest::overwrite` (they were the `*_overwrite_into` forms before #1550). Exact-layout admission is attached to the
-Runtime tree-transform entry, but it has no public activity counter, so the
+tree-transform store entry, but it has no public activity counter, so the
 `exact_layout_admission` column is literal `NA`. The 38-column CSV schema omits
 the old erased-only destination preparation/comparison fields. Caller-thread
 Rust allocation calls and requested bytes are measured directly for each
@@ -84,7 +84,7 @@ profiler can inspect the live process; it is outside every reported timer.
 composed-coefficient budgets to zero (`symtn::cache::configure_budgets`), so
 every transformer and coefficient-group build is offered and counted as a
 rejection: the disabled-control rows are not fully cold. The setting is
-process-global, not per Runtime. The default is `enabled`.
+process-global. The default is `enabled`.
 The executable emits raw per-process samples. `operation_matrix.sh` launches
 three fresh processes, preserves every raw row as a `# raw_sample` record, and
 then appends the complete median-time row for each CSV key; its warm value is
@@ -109,7 +109,7 @@ call copies the first payload value and length, observes them through
 The copied marker is compared with the precomputed oracle after timing.
 
 All jobs, buffers, run partitions, tensors, expected payloads, and changing-shape
-fixtures are constructed before timing. A separate executor or `Runtime` runs a
+fixtures are constructed before timing. A separate executor or engine runs a
 full literal nested-sum preflight first and is dropped before the measured
 fixture is built. Measured fixtures retain only copied expected first-value and
 length markers; their full expected payloads are dropped before timing.
@@ -142,11 +142,11 @@ The public U1 layer uses 32 sectors of degeneracy 4 (`many_small`) or four
 sectors of degeneracy 32 (`few_large`). For f64 and genuinely complex
 complex64 it measures direct compose, lazy-lhs-adjoint compose, and the same
 lazy lhs through `contract` with `ContractSpec::new(&[1], &[0], &[0], &[1])`. Shape-cycle compose rows
-use degeneracies `4,5,3` or `32,33,31` on one `Runtime`. These public rows make
+use degeneracies `4,5,3` or `32,33,31` on one engine. These public rows make
 no backend submission-count claim; correctness seam counts belong to #1179's
 tests.
 
-Adapter rows preserve the 38-column CSV schema but print `NA` for Runtime,
+Adapter rows preserve the 38-column CSV schema but print `NA` for
 tree/cache, provider, exact-admission, scratch, GEMM-call, and transfer fields,
 because that public adapter has no such counters. Caller-thread Rust allocation
 calls/bytes and elapsed time are measured. Native/provider allocation, frees,
@@ -205,13 +205,13 @@ checks the known distinct spectrum, finite nonzero eigenvector columns,
 scale-invariant `A V = V Lambda`, provider/block identity, QR reconstruction,
 and source preservation outside timing. Every timed operation drops its owned
 result inside the closure, including the first row. Because preflight may warm
-Runtime and process-global metadata, rows say `first_after_preflight`; they do
+process-global metadata, rows say `first_after_preflight`; they do
 not claim cold cache admission. Caller-thread Rust allocation calls and
 requested bytes are available. Native and worker allocations, frees, live or
 peak bytes, exact source-copy bytes, and backend materialization are not.
-MF rows observe the Runtime that executes EIG. Checked EIG and QR call
-`DefaultDenseExecutor` directly, so their printed Runtime cache counters belong
-to a separate reporting Runtime and are `NA` for execution interpretation.
+The printed cache counters are process-wide. Checked EIG and QR call
+`DefaultDenseExecutor` directly, so for them the counters are `NA` for
+execution interpretation.
 
 ```sh
 OP_MATRIX_OPERATION=eig_source_geometry \
@@ -243,7 +243,7 @@ complete owned result inside the timed closure. The first row is
 Caller-thread Rust allocation calls and requested bytes are available. Native
 and worker allocations, frees, live or peak bytes, exact placement comparisons,
 exact copied bytes and isolated solver time are not. Checked EIG and QR use
-`DefaultDenseExecutor` directly, so printed Runtime cache counters are not
+`DefaultDenseExecutor` directly, so printed cache counters are not
 execution-owned and are `NA` for interpretation. The group supplies no timing
 evidence for full SVD, EIGH or null operations and no universal speed claim.
 
@@ -328,7 +328,7 @@ It also reports TensorKit's real caller-destination trace form;
 the canonical symtn typed facade has no matching destination method. Its
 first-call row can include JIT compilation and may observe
 process-global TensorKit caches warmed by earlier rows; it is not directly
-comparable to symtn's fresh-`Runtime` cold row. Only matching warm rows under
+comparable to symtn's fresh-process cold row. Only matching warm rows under
 the recorded one-thread BLAS configuration are timing controls.
 
 The remaining #9 rows (ordered contract, compact SVD, compact diagonal,

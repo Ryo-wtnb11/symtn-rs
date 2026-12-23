@@ -116,12 +116,6 @@ where
     // `A*B` was checked above, so it can stand in for its own oracle value.
     assert_oracle(&what("(A*B)*C"), &ab.compose(engine, &c).unwrap(), &ab, &c);
 
-    let foreign = members::<R, D>(&[&w], &[&v], 1, 2).remove(0);
-    assert!(
-        matches!(a.compose(engine, &foreign), Err(Error::RuntimeMismatch)),
-        "{}",
-        what("runtime")
-    );
     assert!(
         matches!(
             a.compose(engine, &a),

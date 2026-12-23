@@ -26,7 +26,6 @@ fn assert_direct_contract_and_compose<R>(
     let expected_contract = lhs.contract(engine, rhs, spec).unwrap();
     let expected_compose = lhs.compose(engine, rhs).unwrap();
     let provider = lhs.rule() as *const R;
-    let runtime = symtn::typed::__network::runtime_identity();
     let lhs_device = lhs.place(cuda).unwrap();
     let rhs_device = rhs.place(cuda).unwrap();
 
@@ -46,7 +45,6 @@ fn assert_direct_contract_and_compose<R>(
         (&compose, &expected_compose),
     ] {
         assert!(std::ptr::eq(actual.rule(), provider));
-        assert!(runtime.matches());
         assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
         assert_eq!(structural_snapshot(actual), structural_snapshot(expected));
     }
@@ -158,15 +156,9 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
-    let other_host = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0).unwrap();
     let expected = host.dense_data().unwrap().to_vec();
     let device = host.place(cuda).unwrap();
-    let other_device = other_host.place(cuda).unwrap();
 
-    assert_eq!(
-        device.compose(cuda, &other_device).unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
-    );
     // General axes are admitted: a mismatched pairing is
     // the Host's own error, and a permuted output is the Host's result.
     assert_eq!(
@@ -204,7 +196,6 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     assert!(std::ptr::eq(lazy_compose.rule(), host.rule()));
-    assert!(symtn::typed::__network::runtime_identity().matches());
     assert_eq!(
         lazy_compose.dense_data().unwrap(),
         expected_lazy_compose.dense_data().unwrap()

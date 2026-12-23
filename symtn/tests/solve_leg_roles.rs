@@ -6,7 +6,7 @@ use num_complex::Complex64;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::{Error, GradedSpace, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 #[test]
 fn solve_roles_equal_explicit_permutation_and_reconstruct_rhs() {
@@ -88,14 +88,6 @@ fn solve_roles_equal_explicit_permutation_and_reconstruct_rhs() {
     assert!(
         matches!(a.solve(engine, a_rows, a_cols, &b, &[0, 0], &[1, 3]), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 4, .. }))
     );
-
-    let other_b: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 8).unwrap();
-    let other_b_adjoint = other_b.adjoint(engine).unwrap();
-    assert!(matches!(
-        a.solve(engine, a_rows, a_cols, &other_b_adjoint, b_rows, b_cols),
-        Err(Error::RuntimeMismatch)
-    ));
 }
 
 #[test]

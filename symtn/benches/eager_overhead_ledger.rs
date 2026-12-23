@@ -16,8 +16,7 @@
 //! Each `filter` must equal one field of `symmetry,dtype,case,op` for a row
 //! to run (`U1 c64 qr_compact`). `LEDGER_THREADS` selects the thread layout:
 //!
-//! - `one` (default): `Runtime::new()`, a runtime CPU
-//!   pool of one worker for all of its Host work;
+//! - `one` (default): a serial engine for all of its Host work;
 //! - `default`: no thread configuration at all (the pool uses the process's
 //!   available parallelism).
 //!

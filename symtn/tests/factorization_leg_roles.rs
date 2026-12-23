@@ -36,8 +36,6 @@ fn measure<T>(f: impl FnOnce() -> T) -> (T, usize, usize) {
     (value, allocs.calls as usize, allocs.bytes as usize)
 }
 
-use crate::fixtures;
-
 /// Tree transforms executed so far: every transform looks its layout up once.
 fn transforms() -> usize {
     let info = completed_transformers();

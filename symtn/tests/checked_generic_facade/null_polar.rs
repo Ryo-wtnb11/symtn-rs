@@ -58,7 +58,6 @@ fn checked_generic_polar_lazy_redirects_to_the_opposite_parent_operation() {
         |a, b| (a - b).norm(),
     );
     assert!(std::ptr::eq(actual_w.rule(), provider.as_ref()));
-    assert!(symtn::typed::__network::runtime_identity().matches());
 
     let tall = GradedSpace::new(Arc::clone(&provider), [(Label::X, 3)]).unwrap();
     let narrow = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();

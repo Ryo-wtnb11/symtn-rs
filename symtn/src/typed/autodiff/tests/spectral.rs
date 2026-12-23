@@ -1330,7 +1330,7 @@ fn in_session<T>(
     Ok((t, s.cautions()))
 }
 
-/// A dense `V ← V` on `runtime`, `V` one sector of dimension 2.
+/// A dense `V ← V`, `V` one sector of dimension 2.
 fn two_by_two<D: FactorizationScalar>(
     engine: &mut CpuEngine,
     seed: u64,

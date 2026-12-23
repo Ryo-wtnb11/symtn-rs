@@ -118,27 +118,20 @@ macro_rules! assert_bit_identical {
 fn u1_su2_owned_transforms_are_bit_identical_across_thread_counts() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let (serial, parallel) = (&runtime);
     let parallel_engine = &mut parallel_engine();
     let provider =
         Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
     let space = u1_su2_space(&provider);
-    let real_serial: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, serial, [&space, &space], [&space], 1217).unwrap();
-    let real_parallel: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, parallel, [&space, &space], [&space], 1217).unwrap();
-    assert!(real_serial.dense_data().unwrap() == real_parallel.dense_data().unwrap());
-    let complex_serial: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, serial, [&space, &space], [&space], 1218).unwrap();
-    let complex_parallel: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, parallel, [&space, &space], [&space], 1218).unwrap();
-    assert!(complex_serial.dense_data().unwrap() == complex_parallel.dense_data().unwrap());
+    let real: TensorMap<_, f64> =
+        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1217).unwrap();
+    let complex: TensorMap<_, Complex64> =
+        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1218).unwrap();
 
-    let expected_real = transforms!(engine, real_serial);
-    let expected_complex = transforms!(engine, complex_serial);
+    let expected_real = transforms!(engine, real);
+    let expected_complex = transforms!(engine, complex);
     let (actual_real, actual_complex) = (
-        transforms!(parallel_engine, real_parallel),
-        transforms!(parallel_engine, complex_parallel),
+        transforms!(parallel_engine, real),
+        transforms!(parallel_engine, complex),
     );
     assert_bit_identical!(expected_real, actual_real);
     assert_bit_identical!(expected_complex, actual_complex);
@@ -148,25 +141,19 @@ fn u1_su2_owned_transforms_are_bit_identical_across_thread_counts() {
 fn u1_owned_transforms_are_bit_identical_across_thread_counts() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let (serial, parallel) = (&runtime);
     let parallel_engine = &mut parallel_engine();
     let provider = Arc::new(U1FusionRule);
     let space = u1_space(&provider);
-    let real_serial: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, serial, [&space, &space], [&space], 1219).unwrap();
-    let real_parallel: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, parallel, [&space, &space], [&space], 1219).unwrap();
-    assert!(real_serial.dense_data().unwrap() == real_parallel.dense_data().unwrap());
-    let complex_serial: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, serial, [&space, &space], [&space], 1220).unwrap();
-    let complex_parallel: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, parallel, [&space, &space], [&space], 1220).unwrap();
+    let real: TensorMap<_, f64> =
+        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1219).unwrap();
+    let complex: TensorMap<_, Complex64> =
+        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1220).unwrap();
 
-    let expected_real = transforms!(engine, real_serial);
-    let expected_complex = transforms!(engine, complex_serial);
+    let expected_real = transforms!(engine, real);
+    let expected_complex = transforms!(engine, complex);
     let (actual_real, actual_complex) = (
-        transforms!(parallel_engine, real_parallel),
-        transforms!(parallel_engine, complex_parallel),
+        transforms!(parallel_engine, real),
+        transforms!(parallel_engine, complex),
     );
     assert_bit_identical!(expected_real, actual_real);
     assert_bit_identical!(expected_complex, actual_complex);
@@ -177,7 +164,7 @@ fn parallel_owned_permute_writes_its_output_without_a_zeroed_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // Why isolated: `counting_alloc::serial()` does not stop a preceding
-    // test's dropped `Runtime`/pool from leaving process-global
+    // test's dropped pool from leaving process-global
     // structural-cache work still in flight. This test shares its
     // `u1_su2_space` fixture with
     // `u1_su2_owned_transforms_are_bit_identical_across_thread_counts`, so a
@@ -194,25 +181,20 @@ fn parallel_owned_permute_writes_its_output_without_a_zeroed_payload() {
     // destination-reading replay. (An eager call's per-call workspace also
     // allocates the lane runner's tables and lane scratch, which the serial
     // path does not have.)
-    let (serial, parallel) = (&runtime);
     let parallel_engine = &mut parallel_engine();
     let provider =
         Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
     let space = u1_su2_space(&provider);
-    let source_serial: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, serial, [&space, &space], [&space], 1221).unwrap();
-    let source_parallel: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, parallel, [&space, &space], [&space], 1221).unwrap();
-    let payload_bytes = size_of_val(source_serial.dense_data().unwrap());
+    let source: TensorMap<_, f64> =
+        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1221).unwrap();
+    let payload_bytes = size_of_val(source.dense_data().unwrap());
 
-    let warm_serial = source_serial.permute(engine, &[1], &[2, 0]).unwrap();
+    let warm_serial = source.permute(engine, &[1], &[2, 0]).unwrap();
     let (result_serial, serial_allocations, serial_bytes, serial_zeroed) =
-        measure(|| source_serial.permute(engine, &[1], &[2, 0]).unwrap());
+        measure(|| source.permute(engine, &[1], &[2, 0]).unwrap());
     black_box(result_serial.dense_data().unwrap());
 
-    let warm_parallel = source_parallel
-        .permute(parallel_engine, &[1], &[2, 0])
-        .unwrap();
+    let warm_parallel = source.permute(parallel_engine, &[1], &[2, 0]).unwrap();
     assert!(warm_serial.dense_data().unwrap() == warm_parallel.dense_data().unwrap());
     // The caller thread may box a lazily created OS lock (macOS std allocates
     // each Mutex/Condvar on first use, once per process) inside the window the
@@ -220,13 +202,7 @@ fn parallel_owned_permute_writes_its_output_without_a_zeroed_payload() {
     // few windows is the steady-state count, and a per-call allocation would
     // appear in all of them.
     let (result_parallel, parallel_allocations, parallel_bytes, parallel_zeroed) = (0..THREADS + 3)
-        .map(|_| {
-            measure(|| {
-                source_parallel
-                    .permute(parallel_engine, &[1], &[2, 0])
-                    .unwrap()
-            })
-        })
+        .map(|_| measure(|| source.permute(parallel_engine, &[1], &[2, 0]).unwrap()))
         .min_by_key(|&(_, calls, bytes, _)| (calls, bytes))
         .unwrap();
     black_box(result_parallel.dense_data().unwrap());

@@ -16,8 +16,6 @@ use symtn::sector::U1FusionRule;
 use symtn::typed::{Error, Truncation};
 use symtn::typed::{GradedSpace, Svd, TensorMap};
 
-use crate::fixtures;
-
 use crate::common::fill;
 
 fn typed_leg(entries: &[(usize, usize)]) -> GradedSpace<Su2Rule> {

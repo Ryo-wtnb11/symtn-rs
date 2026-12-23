@@ -110,8 +110,6 @@ fn assert_bit_exact<D: DevicePayload>(actual: &[D], expected: &[D], what: &str) 
 // Fixtures
 // ---------------------------------------------------------------------------
 
-use crate::fixtures;
-
 use crate::legs::u1_leg_2_1_2;
 
 /// Dyadic, index-dependent, and complex-nontrivial where the dtype allows it.

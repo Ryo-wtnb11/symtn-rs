@@ -13,8 +13,6 @@ use symtn::typed::{
 
 use crate::stacked_fixtures as fixtures;
 
-use crate::fixtures as shared_fixtures;
-
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 
@@ -82,23 +80,6 @@ macro_rules! space_drift {
 fn space_drift_names_the_member_and_field() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     for_each_symmetry!(engine, space_drift);
-}
-
-#[test]
-fn runtime_drift_names_the_member_and_field() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let leg = GradedSpace::new(
-        fixtures::U1FusionRule,
-        [
-            (fixtures::U1Irrep::new(0).unwrap(), 2),
-            (fixtures::U1Irrep::new(1).unwrap(), 1),
-        ],
-    )
-    .unwrap();
-    let (first, second) = (host_runtime());
-    let base = members!(engine, &first, &leg, f64, 2);
-    let drifted = members!(engine, &second, &leg, f64, 1);
-    assert_drift(StackedTensorMap::pack(&[&base[0], &base[1], &drifted[0]]));
 }
 
 #[cfg(feature = "cgc-gen")]

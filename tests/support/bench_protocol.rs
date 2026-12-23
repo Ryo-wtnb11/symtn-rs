@@ -40,7 +40,7 @@
 //! fixture and its degeneracy-1 twin) share one entry; its contraction order
 //! is searched at the dims of the first call after a clear and then kept,
 //! and its idle workspaces are admitted first come into one byte budget per
-//! runtime. Without the clear, a cell runs the order and the workspace
+//! engine. Without the clear, a cell runs the order and the workspace
 //! admission of whichever cell used the entry before it. After the clear
 //! the settle's first call plans at the cell's own dims and only the cell's
 //! own workspaces are parked, so the window measures that cell alone.

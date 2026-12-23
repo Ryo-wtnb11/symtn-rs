@@ -57,7 +57,6 @@ fn assert_typed_cuda_svd_trunc_matches_host<R>(
         + std::fmt::Debug,
 {
     let provider = source.rule() as *const R;
-    let runtime = symtn::typed::__network::runtime_identity();
     let source_bits: Vec<_> = source
         .dense_data()
         .unwrap()
@@ -84,7 +83,6 @@ fn assert_typed_cuda_svd_trunc_matches_host<R>(
         .unwrap();
     for factor in [&u_device, &s_device, &vh_device] {
         assert!(std::ptr::eq(factor.rule(), provider));
-        assert!(runtime.matches());
         assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
     }
     let u = u_device

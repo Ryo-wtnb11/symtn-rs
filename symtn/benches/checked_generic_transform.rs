@@ -5,7 +5,7 @@
 //! (`su3cg_contract`). Run with `cargo bench -p symtn
 //! --features cgc-gen --bench checked_generic_transform`.
 //!
-//! Each case runs in a child process so provider and Runtime state start
+//! Each case runs in a child process so provider and cache state start
 //! cold. Allocation counts cover requested bytes on the caller thread.
 //! Timings are evidence, never a CI threshold.
 
@@ -331,9 +331,9 @@ fn main() {
         _ => unreachable!(),
     };
 
-    let runtime_before = completed_transformers();
+    let store_before = completed_transformers();
     let (first, first_allocations, first_bytes, first_ns) = measure_value(|| apply(&source));
-    let runtime_after_first = completed_transformers();
+    let store_after_first = completed_transformers();
     let mut repeat_ns = Vec::with_capacity(7);
     let mut repeat_allocations = Vec::with_capacity(7);
     let mut repeat_bytes = Vec::with_capacity(7);
@@ -345,18 +345,18 @@ fn main() {
         repeat_allocations.push(allocations);
         repeat_bytes.push(bytes);
     }
-    let runtime_after_repeat = completed_transformers();
+    let store_after_repeat = completed_transformers();
     let mut sorted_ns = repeat_ns.clone();
     sorted_ns.sort_unstable();
     println!(
-        "case={case} phase=public_first_after_source_construction coefficient_caches=cold ns={first_ns} allocations={first_allocations} requested_bytes={first_bytes} runtime_before={runtime_before:?} runtime_after={runtime_after_first:?}"
+        "case={case} phase=public_first_after_source_construction coefficient_caches=cold ns={first_ns} allocations={first_allocations} requested_bytes={first_bytes} store_before={store_before:?} store_after={store_after_first:?}"
     );
     println!(
-        "case={case} phase=public_repeat_provider_warm samples_ns={repeat_ns:?} median_ns={} allocations={repeat_allocations:?} requested_bytes={repeat_bytes:?} runtime_after={runtime_after_repeat:?}",
+        "case={case} phase=public_repeat_provider_warm samples_ns={repeat_ns:?} median_ns={} allocations={repeat_allocations:?} requested_bytes={repeat_bytes:?} store_after={store_after_repeat:?}",
         sorted_ns[sorted_ns.len() / 2]
     );
-    assert!(runtime_after_first.entries() > runtime_before.entries());
-    assert!(runtime_after_repeat.hits() > runtime_after_first.hits());
+    assert!(store_after_first.entries() > store_before.entries());
+    assert!(store_after_repeat.hits() > store_after_first.hits());
     assert!(std::ptr::eq(first.rule(), provider.as_ref()));
 }
 

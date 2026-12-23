@@ -159,7 +159,7 @@ fn typed_cuda_factor_plan_publishes_the_host_factor_spaces_without_a_device() {
 }
 
 #[test]
-fn typed_cuda_factorizations_reject_compact_lazy_and_truncation_before_runtime_work() {
+fn typed_cuda_factorizations_reject_compact_lazy_and_truncation_before_device_work() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let diagonal = u1_lazy_fixture(cpu)
         .svd_compact(cpu, &[0, 1], &[2])
@@ -190,7 +190,7 @@ fn typed_cuda_factorizations_reject_compact_lazy_and_truncation_before_runtime_w
     // diagonal on every storage, never a lazy view, so it is rejected as
     // compact storage. The lazy-operand rejection needs a dense device
     // parent and is covered by
-    // `typed_cuda_factorizations_reject_lazy_adjoint_before_runtime_work`.
+    // `typed_cuda_factorizations_reject_lazy_adjoint_before_device_work`.
     let adjoint = device_diagonal.adjoint(cpu).unwrap();
     assert!(Arc::ptr_eq(owned(&adjoint), owned(&device_diagonal)));
     assert!(matches!(
@@ -236,7 +236,7 @@ fn typed_cuda_factorizations_reject_compact_lazy_and_truncation_before_runtime_w
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn typed_cuda_factorizations_reject_lazy_adjoint_before_runtime_work() {
+fn typed_cuda_factorizations_reject_lazy_adjoint_before_device_work() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda =
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();

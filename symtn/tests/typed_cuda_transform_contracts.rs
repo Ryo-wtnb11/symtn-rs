@@ -5,9 +5,8 @@
 //! counters, so device work another test submits concurrently does not
 //! perturb their deltas.
 //!
-//! Every test here needs a real device. The Host half of the same contract —
-//! a device-less Runtime reporting no device state and still clearing its
-//! store — is in the ungated `typed_transform_host_side.rs`.
+//! Every test here needs a real device. The Host half of the same contract
+//! is in the ungated `typed_transform_host_side.rs`.
 //!
 //! Run with `cargo test -p symtn --features cuda,cpu-faer --test \
 //! serial typed_cuda_transform_contracts:: -- --ignored`.
@@ -188,15 +187,16 @@ where
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn device_into_admits_the_exact_layout_on_the_shared_runtime_store() {
+fn device_into_admits_the_exact_layout_on_the_shared_store() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let _cache = cache_exclusive();
     // The Host tree transform into a destination admits the source/destination layout
     // pair after a successful replay, so a second call resolves the operation
-    // out of the store instead of deriving it. The store is the Runtime's own
-    // Host store — the device path must feed and reuse exactly that one.
+    // out of the store instead of deriving it. The store is the
+    // process-wide Host store — the device path must feed and reuse exactly
+    // that one.
     let host = fixture(engine);
     let expected = host.permute(engine, &[2, 0], &[1, 3]).unwrap();
     let source = host.place(cuda).unwrap();
@@ -318,23 +318,7 @@ fn device_into_rejections_happen_before_any_device_work() {
     let z2_host = TensorMap::from_subblock_fn(engine, [&z2_leg], [&z2_leg], zn_fill).unwrap();
     let z2_source = z2_host.place(cuda).unwrap();
 
-    // 1. Runtime mismatch wins over a rule mismatch: a Z3 destination on
-    //    another Runtime.
-    let mut host_foreign =
-        TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
-    let mut foreign = host_foreign.place(cuda).unwrap();
-    {
-        let witness = foreign.clone();
-        let error = rejects_like_host!(
-            "runtime mismatch precedes rule mismatch",
-            z2_host.permute_into(engine, &[0], &[1], Dest::overwrite(&mut host_foreign)),
-            witness,
-            z2_source.permute_into(cuda, &[0], &[1], Dest::overwrite(&mut foreign))
-        );
-        assert_eq!(error, Error::RuntimeMismatch);
-    }
-
-    // 2. Rule mismatch wins over a lazy-adjoint source.
+    // 1. Rule mismatch wins over a lazy-adjoint source.
     let mut host_z3 =
         TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
     let mut z3_destination = host_z3.place(cuda).unwrap();
@@ -353,7 +337,7 @@ fn device_into_rejections_happen_before_any_device_work() {
         assert_eq!(error, Error::RuleMismatch);
     }
 
-    // 3. A lazy-adjoint source is admitted (read through its parent),
+    // 2. A lazy-adjoint source is admitted (read through its parent),
     //    so with a lazy-adjoint destination the destination is reported.
     let lazy_parent = device_destination(cuda);
     let mut lazy_destination = lazy_parent.adjoint(cuda).unwrap();
@@ -381,7 +365,7 @@ fn device_into_rejections_happen_before_any_device_work() {
         }
     );
 
-    // 4. A lazy-adjoint destination alone.
+    // 3. A lazy-adjoint destination alone.
     let mut host_lazy_destination = host_destination(engine).adjoint(engine).unwrap();
     let error = rejects_like_host!(
         "lazy-adjoint destination",
@@ -406,7 +390,7 @@ fn device_into_rejections_happen_before_any_device_work() {
         }
     );
 
-    // 5. Alias through a clone: `TensorMap` clones share the payload `Arc`, so
+    // 4. Alias through a clone: `TensorMap` clones share the payload `Arc`, so
     //    source and destination can be the same device allocation. The alias
     //    check precedes the operation build, so malformed axes do not mask it.
     let mut alias = source.clone();
@@ -442,7 +426,7 @@ fn device_into_rejections_happen_before_any_device_work() {
         assert_eq!(error, Error::DestinationShared);
     }
 
-    // 6. A destination on the wrong space, held shared: the space check
+    // 5. A destination on the wrong space, held shared: the space check
     //    precedes the unique-ownership check.
     let mut wrong_space = full_transpose!(engine, host).unwrap().place(cuda).unwrap();
     let wrong_space_handle = wrong_space.clone();
@@ -470,7 +454,7 @@ fn device_into_rejections_happen_before_any_device_work() {
     drop(wrong_space_handle);
     drop(host_wrong_space_handle);
 
-    // 7. A shared destination on the right space.
+    // 6. A shared destination on the right space.
     let mut shared = device_destination(cuda);
     let shared_handle = shared.clone();
     let mut host_shared = host_destination(engine);
@@ -488,7 +472,7 @@ fn device_into_rejections_happen_before_any_device_work() {
     drop(shared_handle);
     drop(host_shared_handle);
 
-    // 8. Malformed axes, a non-planar cyclic request and a `repartition`
+    // 7. Malformed axes, a non-planar cyclic request and a `repartition`
     //    destination of another rank all come back from the operation build,
     //    before the lease.
     let mut destination = device_destination(cuda);

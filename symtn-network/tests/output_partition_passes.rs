@@ -31,7 +31,7 @@ fn output_sized_allocs<T>(f: impl FnOnce() -> T) -> usize {
 
 type Map = TensorMap<U1FusionRule, f64>;
 
-/// `a: p ⊗ q ← c`, `b: c ← r` on a fresh runtime (cold plan cache and pool).
+/// `a: p ⊗ q ← c`, `b: c ← r` (cold plan cache and pool).
 /// Distinct prime degeneracies keep the output payload size unique.
 fn operands(engine: &mut dyn Engine) -> (Map, Map) {
     let space = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();

@@ -722,7 +722,6 @@ fn truncation_follows_the_weighted_rule(case: &Case, kept: [&[(u16, usize)]; 3])
 /// decided on the stated values, not on rounding. `at` and `above` are the
 /// kept degeneracies and the discarded `Σ d_c σ²`, written out by hand.
 fn exact_cutoff_is_inclusive(
-    case: &Case,
     rule: TableCategoryRule,
     values: &[(u16, &[Complex64])],
     at: (&[(u16, usize)], f64),
@@ -790,7 +789,6 @@ fn fibonacci_exact_cutoff_is_inclusive() {
     let phi = (1.0 + 5.0_f64.sqrt()) / 2.0;
     let c = Complex64::new;
     exact_cutoff_is_inclusive(
-        &Case::fibonacci(),
         table_fibonacci(),
         &[
             (1, &[c(-2.0, 0.0), c(0.0, 1.0), c(0.5, 0.0)]),
@@ -808,7 +806,6 @@ fn fibonacci_exact_cutoff_is_inclusive() {
 fn ising_exact_cutoff_is_inclusive() {
     let c = Complex64::new;
     exact_cutoff_is_inclusive(
-        &Case::ising(),
         table_ising(),
         &[
             (1, &[c(-1.0, 0.0), c(0.5, 0.0)]),

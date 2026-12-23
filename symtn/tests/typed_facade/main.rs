@@ -813,7 +813,7 @@ fn a_failing_typed_operation_publishes_no_cache_state() {
         return;
     }
     // What: an operation rejected by the expert layer leaves both process-global
-    // layout caches and the runtime's tree-transform cache exactly as they were,
+    // layout caches and the tree-transform cache exactly as they were,
     // the same transactional guarantee construction gives.
     let _guard = cache_lock();
     let provider = Arc::new(external_z3());
@@ -822,7 +822,7 @@ fn a_failing_typed_operation_publishes_no_cache_state() {
         structure_cache_info(StructureCacheKind::SectorStructure),
         structure_cache_info(StructureCacheKind::DegeneracyStructure),
     );
-    let runtime_before = completed_transformers();
+    let store_before = completed_transformers();
 
     assert!(matches!(
         tensor.permute(engine, &[0, 0], &[2, 3]),
@@ -846,7 +846,7 @@ fn a_failing_typed_operation_publishes_no_cache_state() {
         ),
         before
     );
-    assert_eq!(completed_transformers(), runtime_before);
+    assert_eq!(completed_transformers(), store_before);
 }
 
 // ---------------------------------------------------------------------------
@@ -873,7 +873,7 @@ where
 // ---------------------------------------------------------------------------
 
 /// Deliberately imports nothing but `symtn::typed` names and the provider
-/// this suite defines: if `Error` or `Runtime` were missing from the module,
+/// this suite defines: if `Error` or `TensorMap` were missing from the module,
 /// this module would not compile. The provider itself must come from
 /// somewhere — a typed facade is parameterised by one — which is exactly the
 /// "self-sufficient apart from the provider" claim.

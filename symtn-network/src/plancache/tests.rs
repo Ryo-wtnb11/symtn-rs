@@ -204,7 +204,7 @@ fn rejections(
 /// An execution that fails after the lease quarantines the
 /// leased workspace instead of recycling buffers the failure may have
 /// disturbed, and the next call builds a fresh one. After the metadata
-/// preflight only a runtime fault fails an execution, so the fault is
+/// preflight only an execution fault can fail a call, so the fault is
 /// injected through the executor `execute_leased` already takes.
 #[test]
 fn a_failed_execution_quarantines_its_lease() {

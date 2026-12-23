@@ -117,9 +117,7 @@ fn zero_copy_candidates_match_the_host_at_every_dtype() {
 /// permuted partner, runs the device DynamicTree with the adjoint read from
 /// its parent's device buffer under a GEMM adjoint op (TensorKit
 /// `blas_contract!` without `copyA`, `tensoroperations.jl:383-450` @cfaa073).
-/// Values: device == Host == the materialize-then-contract oracle. (The
-/// scratch-size route witness went with the Runtime-owned device scratch;
-/// each device call now owns its scratch.)
+/// Values: device == Host == the materialize-then-contract oracle.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn identity_adjoint_operands_are_borrowed_by_the_device_dynamic_tree() {
@@ -189,10 +187,7 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
         symmetry: &str,
         oracle: impl Fn(&mut dyn symtn::typed::Engine, &Case<R, D>) -> TensorMap<R, D>,
     ) {
-        for index in 0..copy_c_probes::<R, D>(engine, v).len() {
-            // A fresh Runtime per probe: its scratch high-water mark is this
-            // probe's alone.
-            let (case, _) = copy_c_probes::<R, D>(engine, v).swap_remove(index);
+        for (case, _) in copy_c_probes::<R, D>(engine, v) {
             let name = format!("{symmetry} {} {}", case.name, D::NAME);
             let host = case.host(engine);
             let lhs = case.lhs.place(cuda).unwrap();
@@ -326,7 +321,6 @@ fn rejections_happen_before_any_device_work_and_match_the_host() {
     let host_rhs = &case.rhs;
     let lhs = host_lhs.place(cuda).unwrap();
     let rhs = host_rhs.place(cuda).unwrap();
-    let stranger = u1_rank_five::<f64>(engine).rhs.place(cuda).unwrap();
     let _ = lhs.contract(cuda, &rhs, case.spec()).unwrap();
     // Malformed: an axis out of range, a repeated axis, an output order that
     // is not a permutation, and a pairing of two equal (not dual) legs.
@@ -341,14 +335,9 @@ fn rejections_happen_before_any_device_work_and_match_the_host() {
             assert_eq!(actual, expected, "device error text must be the Host's");
             errors.push(actual);
         }
-        errors.push(
-            lhs.contract(cuda, &stranger, case.spec())
-                .unwrap_err()
-                .to_string(),
-        );
         errors
     });
-    assert_eq!(errors.len(), 5);
+    assert_eq!(errors.len(), 4);
     assert_eq!(
         counters,
         CudaTransferStats::default(),
@@ -604,19 +593,15 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
         );
     }
 
-    // Runtime, shared ownership and alias. Every alpha and beta is supported,
+    // Shared ownership and alias. Every alpha and beta is supported,
     // so there is no device scale boundary left to reject.
     let mut destination = poison(engine).place(cuda).unwrap();
-    let stranger = u1_rank_five::<f64>(engine).rhs.place(cuda).unwrap();
     let shared = destination.clone();
     let (errors, counters) = counted_with(|| {
         let spec = case.spec();
-        let mut errors = vec![
-            lhs.contract_into(cuda, &stranger, spec, Dest::overwrite(&mut destination))
-                .unwrap_err(),
-            lhs.contract_into(cuda, &rhs, spec, Dest::overwrite(&mut destination))
-                .unwrap_err(),
-        ];
+        let mut errors = vec![lhs
+            .contract_into(cuda, &rhs, spec, Dest::overwrite(&mut destination))
+            .unwrap_err()];
         let mut lhs_alias = lhs.clone();
         errors.push(
             lhs.contract_into(cuda, &rhs, spec, Dest::overwrite(&mut lhs_alias))
@@ -624,12 +609,7 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
         );
         errors
     });
-    assert!(
-        matches!(errors[0], symtn::typed::Error::RuntimeMismatch),
-        "{:?}",
-        errors[0]
-    );
-    for error in &errors[1..] {
+    for error in &errors {
         assert!(
             matches!(error, symtn::typed::Error::DestinationShared),
             "{error:?}"

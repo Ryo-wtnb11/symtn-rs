@@ -271,12 +271,6 @@ fn contract_rejects_before_the_lookup_and_leaves_the_cache_unchanged() {
         );
         assert_eq!(plan_cache::stats(), before, "{what}");
     }
-
-    let elsewhere = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 25).unwrap();
-    assert!(network
-        .contract(engine, &[&a, &b, &elsewhere])
-        .is_runtime_mismatch());
-    assert_eq!(plan_cache::stats(), before);
 }
 
 #[test]
@@ -296,9 +290,6 @@ fn contract_orders_round_trip_through_save_and_load() {
     // A later process: an empty cache loads the saved order.
     plan_cache::clear();
     assert_eq!(plan_cache::load(&saved), 1);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 40).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 41).unwrap();
-    let c = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 42).unwrap();
     let actual = chain().contract(engine, &[&a, &b, &c]).unwrap();
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
     // The cache keeps exactly the loaded order under the same

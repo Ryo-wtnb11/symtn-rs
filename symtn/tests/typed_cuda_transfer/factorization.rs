@@ -92,7 +92,6 @@ fn assert_typed_cuda_qr_matches_host<R>(
         + SectorCodec,
 {
     let provider = source.rule() as *const R;
-    let runtime = symtn::typed::__network::runtime_identity();
     let source_bits: Vec<_> = source
         .dense_data()
         .unwrap()
@@ -119,7 +118,6 @@ fn assert_typed_cuda_qr_matches_host<R>(
 
     for factor in [&left_device, &right_device] {
         assert!(std::ptr::eq(factor.rule(), provider));
-        assert!(runtime.matches());
         assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
     }
     let left = left_device
@@ -356,15 +354,6 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
             .unwrap()
             .dense_data()
             .unwrap()
-    );
-
-    let foreign = TensorMap::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |_, _| 1.0)
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    assert_eq!(
-        u1_device.inner(cuda, &foreign).unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
     );
 
     let wider =

@@ -106,7 +106,7 @@ pub fn minus_one<D: Parts>() -> D {
     D::parts(-1.0, 0.0)
 }
 
-/// Builds the same tensor at two precisions on one runtime.
+/// Builds the same tensor at two precisions.
 ///
 /// A macro rather than a function: the payload dtype is the only thing that
 /// varies, and the alternative is repeating the eight dispatch bounds of

@@ -13,7 +13,6 @@ where
         + SectorCodec,
 {
     let provider = source.rule() as *const R;
-    let runtime = symtn::typed::__network::runtime_identity();
     let structure = structural_snapshot(&source);
     let expected = source.dense_data().unwrap().to_vec();
 
@@ -25,7 +24,6 @@ where
         .unwrap();
 
     assert!(std::ptr::eq(restored.rule(), provider));
-    assert!(runtime.matches());
     assert_eq!(restored.dense_data().unwrap(), expected);
     assert_eq!(structural_snapshot(&restored), structure);
 }
@@ -105,7 +103,6 @@ where
         + SectorCodec,
 {
     let provider = source.rule() as *const R;
-    let runtime = symtn::typed::__network::runtime_identity();
     let structure = structural_snapshot(&source);
     let expected = source.dense_data().unwrap().to_vec();
     assert!(
@@ -121,7 +118,6 @@ where
         .unwrap();
 
     assert!(std::ptr::eq(restored.rule(), provider));
-    assert!(runtime.matches());
     assert_eq!(restored.dense_data().unwrap(), expected);
     assert_eq!(structural_snapshot(&restored), structure);
 }

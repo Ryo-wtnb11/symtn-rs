@@ -957,13 +957,13 @@ fn checked_destination_reuse_queries_no_more_provider_symbols_than_a_fresh_repla
 }
 
 #[test]
-fn parked_checked_workspace_releases_provider_and_reattaches_only_to_its_runtime() {
+fn parked_checked_workspace_releases_and_reattaches_its_provider() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::plan_cache_serial();
     // What: a checked destination parked by the plan-cache pool keeps no
-    // provider, is re-attached to the current call's provider on the next
-    // lease, and the parked payload rebinds only to the Runtime it came from.
-    use symtn::typed::{__network, Error};
+    // provider and is re-attached to the current call's provider on the next
+    // lease.
+    use symtn::typed::__network;
     use symtn_network::plan_cache;
 
     let chain = |engine: &mut dyn Engine, provider: &Arc<LieGroupFusionRule>, seed: u64| {
@@ -1014,16 +1014,12 @@ fn parked_checked_workspace_releases_provider_and_reattaches_only_to_its_runtime
         .unwrap();
     assert_same(&output, &expected);
 
-    let parked = __network::detach_runtime(output.clone()).map(|_| ());
+    let parked = __network::detach_provider(output.clone()).map(|_| ());
     assert!(parked.is_none(), "a shared destination is never parked");
     let authority = current[0].clone();
-    let parked = __network::detach_runtime(output).unwrap();
-    assert!(matches!(
-        parked.can_attach(&authority),
-        Err(Error::RuntimeMismatch)
-    ));
+    let parked = __network::detach_provider(output).unwrap();
     parked.can_attach(&authority).unwrap();
-    let attached = parked.attach_runtime(&authority).unwrap();
+    let attached = parked.attach_provider(&authority).unwrap();
     assert!(std::ptr::eq(attached.rule(), current_provider.as_ref()));
     assert_same(&attached, &expected);
 }

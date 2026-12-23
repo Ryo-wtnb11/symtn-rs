@@ -3,7 +3,7 @@
 //! Every test takes one process-wide lock: the eviction, reset and
 //! pointer-sharing cases observe the global structure caches. Those cases read
 //! the content id from the `Debug` rendering: two signatures of the
-//! same rule, placement and live runtime render differently only when their
+//! same rule and placement render differently only when their
 //! content ids differ.
 
 use crate::su2::{su2_irrep, su2_rule};
@@ -200,18 +200,6 @@ fn u1_signature(leg: &GradedSpace<U1FusionRule>) -> StructureSignature {
 }
 
 #[test]
-fn runtime_identity_separates_signatures() {
-    let _serial = crate::counting_alloc::serial();
-    let leg = u1_leg(-1..=1, 2);
-    let signature = u1_signature(&leg);
-    assert_same(&signature, &u1_signature(&leg), "shared runtime");
-    assert_differ(&signature, &u1_signature(&leg), "second runtime");
-
-    // A dead Runtime's signature never matches a Runtime built afterwards.
-    assert_differ(&signature, &u1_signature(&leg), "after drop");
-}
-
-#[test]
 fn equal_across_clear_structure_caches() {
     let _serial = crate::counting_alloc::serial();
     let before = u1_signature(&u1_leg(-2..=2, 3));
@@ -292,6 +280,6 @@ fn shared_structure_comparison_does_not_allocate() {
     let (equal, allocations) = measure_calls(|| first == second);
     assert!(equal);
     assert_eq!(allocations, 0, "pointer fast path");
-    let (_, allocations) = measure_calls(|| hash_of());
+    let (_, allocations) = measure_calls(|| hash_of(&first));
     assert_eq!(allocations, 0, "hash");
 }

@@ -48,12 +48,11 @@ this page records intentional differences.
   payload dtype.
 - **Engine-first execution.** Every numerical operation takes the caller's
   `ExecContext` as its first argument. Thread count and pinning belong to that
-  engine; a `Runtime` holds structural caches only. Destination methods and
+  engine; structural caches are process-wide. Destination methods and
   operation-specific plan/workspace pairs expose reuse costs; eager methods
   are primary. Why: the caller owns every execution resource and symtn stores
-  none, so concurrent work holds one engine per thread while sharing tensors
-  and the `Runtime`, and symtn sets no process-wide thread or device
-  configuration.
+  none, so concurrent work holds one engine per thread while sharing tensors,
+  and symtn sets no process-wide thread or device configuration.
 - **Destination grammar.** `_into` methods take one `Dest` value
   (`overwrite`, `accumulate`, `scaled(out, α, β)`), tenferro's call grammar,
   in place of TensorKit's trailing `(tdst, …, α, β)`; `scale!` and

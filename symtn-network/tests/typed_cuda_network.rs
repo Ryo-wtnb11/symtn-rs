@@ -2133,7 +2133,7 @@ fn device_state(cuda: &mut dyn Engine) -> DeviceState {
 /// (`symtn::scratch`). A warm call therefore uploads nothing and allocates
 /// only its returned output, zeroed on the device.
 ///
-/// Transfer counters belong to this thread; the other state belongs to its Runtime.
+/// Transfer counters belong to this thread; the other state belongs to its engine.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn warm_general_cuda_networks_transfer_only_the_returned_output() {
@@ -2361,7 +2361,7 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
     let _cache = crate::plan_cache_serial();
     // What: device `execute` takes a caller-owned workspace that
     // repeated calls can pass again with the same result, and
-    // `Network::contract` runs device operands through the Runtime's plan
+    // `Network::contract` runs device operands through the plan
     // cache like Host ones, leasing its pooled workspace on a hit.
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();

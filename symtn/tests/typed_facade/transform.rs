@@ -345,13 +345,6 @@ fn typed_cat_and_absorb_reject_a_foreign_rule_identity_first() {
     let foreign = Arc::new(external_z3_tagged(7));
     let foreign_leg =
         GradedSpace::new(Arc::clone(&foreign), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
-    let foreign_runtime: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::from_subblock_fn(engine, [&foreign_leg], [&foreign_leg], |_, _| 1.0).unwrap();
-    assert!(matches!(
-        ours.absorb(engine, &foreign_runtime).unwrap_err(),
-        symtn::typed::Error::RuleMismatch
-    ));
-
     let foreign_bad_rank: TensorMap<ExternalZ3Rule, f64> = TensorMap::from_subblock_fn(
         engine,
         [&foreign_leg, &foreign_leg],

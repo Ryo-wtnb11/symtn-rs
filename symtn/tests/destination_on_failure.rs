@@ -1,7 +1,7 @@
 //! The destination of a failing `*_into` is left untouched.
 //!
 //! Every malformed-input class of every linear destination operation —
-//! runtime, rule, space, leg index, capability, destination representation,
+//! rule, space, leg index, capability, destination representation,
 //! aliasing and a shared destination — is called on a destination filled
 //! with distinct sentinels, and the destination's bytes are compared bit
 //! for bit before and after the failing call. The oracle is those bytes
@@ -117,7 +117,6 @@ fn legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
 /// tensor at the placement under test; `$snap` reads a destination's bytes.
 macro_rules! u1_suite {
     ($engine:ident, $ops:ident, $lift:expr, $snap:expr) => {{
-        let other_rt = $other_rt;
         let lift = $lift;
         let (v, w) = legs();
         let host_t =
@@ -130,7 +129,6 @@ macro_rules! u1_suite {
         // Pairs `t`'s domain `v` with `rhs`'s codomain `w`: not mutually dual.
         let undual_spec = ContractSpec::new(&[2, 3], &[1, 0], &[2, 0], &[1]);
         let fresh = |e: &mut _, like: &TensorMap<_, f64>| lift(e, &sentinel!(like));
-        let foreign = |e: &mut _, like: &TensorMap<_, f64>| lift(e, &sentinel!(like));
         // Wrong space: every leg dualized.
         let wrong = |e: &mut _, like: &TensorMap<_, f64>| {
             let dual = |legs: Vec<GradedSpace<_>>| {
@@ -230,13 +228,6 @@ macro_rules! u1_suite {
         let op = "permute_into";
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
-            format!("{op} runtime"),
-            foreign($ops, &permuted),
-            Error::RuntimeMismatch,
-            |d: &mut _| t.permute_into($ops, &[2, 0], &[1, 3], Dest::scaled(d, 1.0, 0.5))
-        );
-        rejects!(
-            |dst: &_| ($snap)(&mut *$ops, dst),
             format!("{op} space"),
             wrong($ops, &permuted),
             SpaceMismatch,
@@ -286,13 +277,6 @@ macro_rules! u1_suite {
         // braid_into
         let op = "braid_into";
         let levels = [0, 1, 2, 3];
-        rejects!(
-            |dst: &_| ($snap)(&mut *$ops, dst),
-            format!("{op} runtime"),
-            foreign($ops, &braided),
-            Error::RuntimeMismatch,
-            |d: &mut _| t.braid_into($ops, &[1, 0], &[3, 2], &levels, Dest::scaled(d, 1.0, 0.5))
-        );
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
             format!("{op} space"),
@@ -345,13 +329,6 @@ macro_rules! u1_suite {
         let op = "transpose_into";
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
-            format!("{op} runtime"),
-            foreign($ops, &transposed),
-            Error::RuntimeMismatch,
-            |d: &mut _| t.transpose_into($ops, &[1, 3], &[0, 2], Dest::scaled(d, 1.0, 0.5))
-        );
-        rejects!(
-            |dst: &_| ($snap)(&mut *$ops, dst),
             format!("{op} space"),
             wrong($ops, &transposed),
             SpaceMismatch,
@@ -388,13 +365,6 @@ macro_rules! u1_suite {
         let op = "repartition_into";
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
-            format!("{op} runtime"),
-            foreign($ops, &repartitioned),
-            Error::RuntimeMismatch,
-            |d: &mut _| t.repartition_into($ops, Dest::scaled(d, 1.0, 0.5))
-        );
-        rejects!(
-            |dst: &_| ($snap)(&mut *$ops, dst),
             format!("{op} space"),
             wrong($ops, &repartitioned),
             SpaceMismatch,
@@ -424,13 +394,6 @@ macro_rules! u1_suite {
 
         // trace_pairs_into
         let op = "trace_pairs_into";
-        rejects!(
-            |dst: &_| ($snap)(&mut *$ops, dst),
-            format!("{op} runtime"),
-            foreign($ops, &traced),
-            Error::RuntimeMismatch,
-            |d: &mut _| t.trace_pairs_into($ops, &[(0, 2)], Dest::scaled(d, 1.0, 0.5))
-        );
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
             format!("{op} space"),
@@ -494,13 +457,6 @@ macro_rules! u1_suite {
         let op = "contract_into";
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
-            format!("{op} runtime"),
-            foreign($ops, &contracted),
-            Error::RuntimeMismatch,
-            |d: &mut _| t.contract_into($ops, &rhs, spec, Dest::scaled(d, 1.0, 0.5))
-        );
-        rejects!(
-            |dst: &_| ($snap)(&mut *$ops, dst),
             format!("{op} space"),
             wrong($ops, &contracted),
             SpaceMismatch,
@@ -562,13 +518,6 @@ macro_rules! u1_suite {
 
         // axpby_into
         let op = "axpby_into";
-        rejects!(
-            |dst: &_| ($snap)(&mut *$ops, dst),
-            format!("{op} runtime"),
-            foreign($ops, &host_t),
-            Error::RuntimeMismatch,
-            |d: &mut _| t.axpby_into($ops, Dest::scaled(d, 1.0, 0.5))
-        );
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
             format!("{op} space"),
@@ -936,7 +885,7 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
 }
 
 /// Checked Generic tree-transform `_into`: every destination class
-/// in the multiplicity-free order — runtime, rule, then (for the destination
+/// in the multiplicity-free order — rule, then (for the destination
 /// kind, alias and space) the same `Error`,
 /// space before sharing.
 #[cfg(feature = "cgc-gen")]
@@ -997,13 +946,6 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
 
     t.permute_into(engine, &[1], &[2, 0], Dest::scaled(&mut fresh(), 1.0, 0.5))
         .unwrap();
-    rejects!(
-        host_snap,
-        "checked permute_into runtime",
-        fresh(),
-        Error::RuntimeMismatch,
-        |d: &mut _| into(engine, d)
-    );
     rejects!(
         host_snap,
         "checked permute_into rule",
@@ -1097,7 +1039,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
 }
 
 /// Checked Generic `contract_into` rejects every malformed destination class
-/// in the multiplicity-free order (runtime, rule, destination kind, alias
+/// in the multiplicity-free order (rule, destination kind, alias
 /// including a lazy operand's parent, the contraction's own errors, space
 /// before sharing), the same `Error`.
 #[cfg(feature = "cgc-gen")]
@@ -1135,13 +1077,6 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
 
     t.contract_into(engine, &r, spec, Dest::scaled(&mut fresh(), 1.0, 0.5))
         .unwrap();
-    rejects!(
-        host_snap,
-        "checked contract_into runtime",
-        fresh(),
-        Error::RuntimeMismatch,
-        |d: &mut _| into(engine, d)
-    );
     rejects!(
         host_snap,
         "checked contract_into rule",
@@ -1249,7 +1184,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
 }
 
 /// The checked Generic `trace_pairs_into` rejects every misuse the
-/// multiplicity-free one does, in its order (runtime, rule, destination
+/// multiplicity-free one does, in its order (rule, destination
 /// kind, alias including a lazy source's parent, then TensorKit's
 /// `space(tdst)` before the pair duality, space before sharing), the same
 /// `Error`; the duality is eager's own
@@ -1295,13 +1230,6 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
 
     t.trace_pairs_into(engine, &[(0, 2)], Dest::scaled(&mut fresh(), 1.0, 0.5))
         .unwrap();
-    rejects!(
-        host_snap,
-        "checked trace_pairs_into runtime",
-        fresh(),
-        Error::RuntimeMismatch,
-        |d: &mut _| into(engine, d)
-    );
     rejects!(
         host_snap,
         "checked trace_pairs_into rule",

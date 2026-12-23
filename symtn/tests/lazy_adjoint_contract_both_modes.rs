@@ -38,8 +38,6 @@ use symtn::sector::LieGroupFusionRule;
 use symtn::typed::__network::{network_reuse_class, NetworkReuseClass};
 use symtn::typed::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
 
-use crate::fixtures;
-
 use crate::common::su_irrep;
 use crate::common::sun_spin;
 use crate::common::twice;

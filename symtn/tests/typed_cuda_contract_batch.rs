@@ -1069,24 +1069,6 @@ fn invalid_bindings_preserve_poisoned_destination() {
             Dest::overwrite(&mut dst)
         )
         .is_err());
-    let other_case = candidate_core_probes::<_, f64>(engine, &u1_non_self_dual())
-        .into_iter()
-        .find(|(case, _)| case.name == "C1")
-        .unwrap()
-        .0;
-    let wrong_runtime = StackedTensorMap::pack(&[&other_case.lhs, &other_case.lhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    assert!(plan
-        .execute_into(
-            cuda,
-            &wrong_runtime,
-            &rhs,
-            &mut workspace,
-            Dest::overwrite(&mut dst)
-        )
-        .is_err());
     let other_space = u1(&[(0, 2)]);
     let wrong_tensor = TensorMap::<_, f64>::zeros(
         engine,

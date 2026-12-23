@@ -234,18 +234,6 @@ fn typed_tree_overwrite_rejections_leave_destination_unchanged() {
         .fails_in_operation(|e| matches!(e, OperationError::InvalidPermutation { .. })));
     assert_unchanged(engine, &nonplanar, &before);
 
-    let mut foreign = expected.zeros_like(engine).unwrap();
-    foreign.runtime = other_runtime;
-    poison_destination(&mut foreign);
-    let before = f64_bits(engine, &foreign);
-    assert_eq!(
-        source
-            .permute_into(engine, &[1], &[2, 0], Dest::overwrite(&mut foreign))
-            .unwrap_err(),
-        Error::RuntimeMismatch
-    );
-    assert_unchanged(engine, &foreign, &before);
-
     let mut shared_body = expected.zeros_like(engine).unwrap();
     poison_destination(&mut shared_body);
     let before = f64_bits(engine, &shared_body);
@@ -374,11 +362,11 @@ fn typed_tree_overwrite_rejections_leave_destination_unchanged() {
 }
 
 #[test]
-fn typed_tree_overwrite_covers_boundary_ranks_and_runtime_cache_reuse() {
+fn typed_tree_overwrite_covers_boundary_ranks_and_store_reuse() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if crate::test_cache::run_isolated_or_return(
         "SYMTN_TREE_OVERWRITE_REUSE_ISOLATED",
-        "typed::representation_gates::overwrite::typed_tree_overwrite_covers_boundary_ranks_and_runtime_cache_reuse",
+        "typed::representation_gates::overwrite::typed_tree_overwrite_covers_boundary_ranks_and_store_reuse",
     ) {
         return;
     }
@@ -453,10 +441,10 @@ fn typed_tree_overwrite_covers_boundary_ranks_and_runtime_cache_reuse() {
 }
 
 #[test]
-fn typed_tree_overwrite_shared_runtime_is_concurrent_and_deterministic() {
+fn typed_tree_overwrite_is_concurrent_and_deterministic() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: exact-layout admission and completed replay share one Runtime
-    // without serializing execution or changing results across callers.
+    // What: exact-layout admission and completed replay share the process-wide
+    // store without serializing execution or changing results across callers.
     let leg = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
@@ -682,39 +670,6 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         poison_destination(&mut destination);
         destination
     };
-
-    let mut foreign = destination(engine);
-    foreign.runtime = Runtime::new();
-    let before = f64_destination_state(engine, &foreign);
-    assert_eq!(
-        lhs.contract_into(
-            engine,
-            &rhs,
-            ContractSpec::new(&[9], &[0], &[0], &[1]),
-            Dest::overwrite(&mut foreign),
-        )
-        .unwrap_err(),
-        Error::RuntimeMismatch
-    );
-    assert_eq!(f64_destination_state(engine, &foreign), before);
-
-    let foreign_rhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
-        (indices[0] + indices[1] + 1) as f64
-    })
-    .unwrap();
-    let mut rejected = destination(engine);
-    let before = f64_destination_state(engine, &rejected);
-    assert_eq!(
-        lhs.contract_into(
-            engine,
-            &foreign_rhs,
-            ContractSpec::new(&[9], &[0], &[0], &[1]),
-            Dest::overwrite(&mut rejected),
-        )
-        .unwrap_err(),
-        Error::RuntimeMismatch
-    );
-    assert_eq!(f64_destination_state(engine, &rejected), before);
 
     for spec in [
         ContractSpec::new(&[1, 1], &[0, 0], &[], &[]),
@@ -948,11 +903,11 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
 }
 
 #[test]
-fn typed_contract_overwrite_handles_unmatched_sectors_and_reuses_runtime_cache() {
+fn typed_contract_overwrite_handles_unmatched_sectors_and_reuses_the_store() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if crate::test_cache::run_isolated_or_return(
         "SYMTN_CONTRACT_OVERWRITE_REUSE_ISOLATED",
-        "typed::representation_gates::overwrite::typed_contract_overwrite_handles_unmatched_sectors_and_reuses_runtime_cache",
+        "typed::representation_gates::overwrite::typed_contract_overwrite_handles_unmatched_sectors_and_reuses_the_store",
     ) {
         return;
     }

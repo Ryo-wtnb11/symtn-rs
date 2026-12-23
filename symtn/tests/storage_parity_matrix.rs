@@ -2382,7 +2382,6 @@ mod admission_modes {
     use symtn::sector::LieGroupFusionRule;
     use symtn::typed::{Complex64, GradedSpace, TensorMap};
 
-    use crate::fixtures;
     use crate::numerics;
 
     /// Floating terms reaching one reduction: every stored entry of the fixtures

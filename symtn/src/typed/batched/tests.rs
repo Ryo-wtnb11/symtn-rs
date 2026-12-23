@@ -98,7 +98,7 @@ fn hash_of<T: Hash>(value: &T) -> u64 {
 #[test]
 fn placement_alone_separates_signatures() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: the same space and Runtime on different placements (Host,
+    // What: the same space on different placements (Host,
     // two device ordinals) gives unequal signatures; equal placement
     // gives equal signatures and equal hashes.
     let leg = GradedSpace::new(
@@ -144,9 +144,6 @@ fn first_mismatch_names_each_field_alone() {
     changed.placement = Placement::Cuda(0);
     cases.push((changed, SignatureField::Placement));
     let mut changed = base.clone();
-    changed.runtime = other.runtime.clone();
-    cases.push((changed));
-    let mut changed = base.clone();
     changed.rule = RuleIdentity::from_canonical_bytes::<u8>(1, Arc::from([]));
     cases.push((changed, SignatureField::Rule));
     let mut changed = base.clone();
@@ -186,7 +183,7 @@ fn checked_generic_rule_instance_alone_separates_signatures() {
     let su4 = signature(&su4_rule, su_irrep(&[0, 0, 0]));
     assert!(su3.homspace == su4.homspace);
     assert!(*su3.structure == *su4.structure);
-    assert!(su3.placement == su4.placement && su3.runtime == su4.runtime);
+    assert!(su3.placement == su4.placement);
     assert!(su3.rule != su4.rule);
     assert!(su3 != su4);
     assert!(su3 == signature(&second_su3, su_irrep(&[0, 0])));

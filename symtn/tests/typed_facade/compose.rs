@@ -154,19 +154,6 @@ fn compose_contracts_the_whole_domain_against_the_whole_codomain() {
 }
 
 #[test]
-fn compose_rejects_operands_from_different_runtimes() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
-    let left = z2_endomorphism();
-    let right = z2_endomorphism();
-
-    assert!(matches!(
-        left.compose(engine, &right).unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
-    ));
-}
-
-#[test]
 fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();

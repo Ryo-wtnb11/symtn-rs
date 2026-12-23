@@ -80,7 +80,7 @@ factorizations, provider resources and backend scheduling.
 | `symtn-tensors` | Contraction, trace, transforms and tree-transform caches |
 | `symtn-matrixalgebra` | Per-sector factorization and factor-space authority |
 | `symtn-dense` | Tenferro adapter, dense executors, sessions and placement |
-| `symtn` | Typed facade, eager/prepared operations and `Runtime` |
+| `symtn` | Typed facade, eager/prepared operations and engine scratch |
 | `symtn-network` | Labeled networks, planning, execution and plan cache |
 | `symtn-macros` | `contract!` and `network!` syntax and compile-time label validation |
 

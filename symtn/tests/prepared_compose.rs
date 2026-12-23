@@ -303,24 +303,15 @@ fn mismatched_stacks_are_typed_errors_before_any_work() {
     let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], 3, 1)).unwrap();
     let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 3, 2)).unwrap();
     let short = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 2, 2)).unwrap();
-    let foreign = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 3, 2)).unwrap();
     let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
     let mut ws = plan.workspace().unwrap();
 
-    assert_eq!(
-        ComposePlan::new(engine, &lhs, &foreign).err(),
-        Some(Error::RuntimeMismatch)
-    );
     assert_eq!(
         plan.execute(engine, &rhs, &lhs, &mut ws).err(),
         Some(Error::BatchSignatureMismatch {
             member: None,
             field: SignatureField::HomSpace
         })
-    );
-    assert_eq!(
-        plan.execute(engine, &lhs, &foreign, &mut ws).err(),
-        Some(Error::BatchSignatureMismatch { member: None })
     );
     assert!(matches!(plan
         .execute(engine, &lhs, &short, &mut ws), Err(Error::InvalidArgument(m)) if m.contains("operand stacks have different member counts")));

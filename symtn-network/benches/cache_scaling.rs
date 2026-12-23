@@ -10,7 +10,7 @@
 //! counts; `CACHE_SCALING_WARM_MS` (default 500) is the warm window and
 //! `CACHE_SCALING_COLD_ROUNDS` (default 3) the cold windows per row. A row
 //! runs when every `filter` equals one of its `scenario,symmetry,case,
-//! runtime,phase` fields. Every worker holds its own serial engine, so each
+//! phase` fields. Every worker holds its own serial engine, so each
 //! worker runs its operation on its own thread and the requested count is the
 //! thread count.
 //!
@@ -31,10 +31,9 @@
 //!     sector structures and coefficient groups are still shared.
 //!   - `cold_shared`: as `cold_disjoint`, but every thread runs the same 64
 //!     spaces in the same order (concurrent misses of one key).
-//!   - `runtime=own` gives each thread its own Runtime; `runtime=shared`
-//!     builds every thread's tensors from one Runtime. The network plan
-//!     cache is process-wide in both, and each thread's engine keeps its own
-//!     workspaces.
+//!
+//! Each thread has its own engine, which keeps its own workspaces; the
+//! network plan cache is process-wide.
 //!
 //! `cpu_s` is the process user+system time over the measured window from
 //! `/proc/self/stat` (Linux; `nan` elsewhere), `os_threads` the process
@@ -354,7 +353,7 @@ fn network() -> Network {
     .expect("network")
 }
 
-/// Every operation, case, runtime layout and phase for one symmetry. A macro
+/// Every operation, case and phase for one symmetry. A macro
 /// rather than a generic function: the facade's dispatch bounds differ per
 /// method and naming them all would only restate the facade.
 macro_rules! ops_rows {
@@ -395,68 +394,63 @@ macro_rules! ops_rows {
             for sectors in [3usize, 6] {
                 let case = format!("s{sectors}");
                 let blocks = operands(0, sectors).0.subblock_count();
-                for shared_rt in [false, true] {
-                    let rt_name = if shared_rt { "shared" } else { "own" };
-                    for phase in ["warm", "cold_disjoint", "cold_shared"] {
-                        let key = format!("{op_name},{},{case},{rt_name},{phase}", $name);
-                        if !config.selects(&key) {
-                            continue;
-                        }
-                        let warm = phase == "warm";
-                        for &threads in &config.threads {
-                            let ids = |t: usize| -> Vec<usize> {
-                                match phase {
-                                    "warm" => vec![0],
-                                    "cold_shared" => (1..=COLD_OPS).collect(),
-                                    _ => (0..COLD_OPS).map(|i| 1 + t * COLD_OPS + i).collect(),
-                                }
-                            };
-                            let setup = |t: usize| {
-                                let own = (!shared_rt).then();
-                                let rt = own.as_ref().unwrap_or();
-                                let inputs: Vec<_> =
-                                    ids(t).into_iter().map(|id| operands(id, sectors)).collect();
-                                let net = network();
-                                let mut engine = CpuEngine::serial();
-                                if warm {
-                                    for _ in 0..2 {
-                                        apply(&mut engine, op, &inputs[0], &net);
-                                    }
-                                }
-                                (own, inputs, net, std::sync::Mutex::new(engine))
-                            };
-                            // Cold rows run `cold_rounds` windows; each starts
-                            // from cleared caches (setup rebuilds the inputs
-                            // and engines, so their workspaces are fresh).
-                            let rounds = if warm { 1 } else { config.cold_rounds };
-                            for _ in 0..rounds {
-                                harness(
-                                    config,
-                                    &key,
-                                    blocks,
-                                    threads,
-                                    &setup,
-                                    |_, (_, inputs, net, engine), stop| {
-                                        // Uncontended: each worker locks only its own engine.
-                                        let engine = &mut *engine.lock().unwrap();
-                                        if warm {
-                                            warm_loop(stop, || apply(engine, op, &inputs[0], net))
-                                        } else {
-                                            for input in inputs {
-                                                apply(engine, op, input, net);
-                                            }
-                                            inputs.len() as u64
-                                        }
-                                    },
-                                    || {
-                                        if !warm {
-                                            symtn::cache::clear();
-                                            plan_cache::clear();
-                                        }
-                                    },
-                                    warm,
-                                );
+                for phase in ["warm", "cold_disjoint", "cold_shared"] {
+                    let key = format!("{op_name},{},{case},{phase}", $name);
+                    if !config.selects(&key) {
+                        continue;
+                    }
+                    let warm = phase == "warm";
+                    for &threads in &config.threads {
+                        let ids = |t: usize| -> Vec<usize> {
+                            match phase {
+                                "warm" => vec![0],
+                                "cold_shared" => (1..=COLD_OPS).collect(),
+                                _ => (0..COLD_OPS).map(|i| 1 + t * COLD_OPS + i).collect(),
                             }
+                        };
+                        let setup = |t: usize| {
+                            let inputs: Vec<_> =
+                                ids(t).into_iter().map(|id| operands(id, sectors)).collect();
+                            let net = network();
+                            let mut engine = CpuEngine::serial();
+                            if warm {
+                                for _ in 0..2 {
+                                    apply(&mut engine, op, &inputs[0], &net);
+                                }
+                            }
+                            (inputs, net, std::sync::Mutex::new(engine))
+                        };
+                        // Cold rows run `cold_rounds` windows; each starts
+                        // from cleared caches (setup rebuilds the inputs
+                        // and engines, so their workspaces are fresh).
+                        let rounds = if warm { 1 } else { config.cold_rounds };
+                        for _ in 0..rounds {
+                            harness(
+                                config,
+                                &key,
+                                blocks,
+                                threads,
+                                &setup,
+                                |_, (inputs, net, engine), stop| {
+                                    // Uncontended: each worker locks only its own engine.
+                                    let engine = &mut *engine.lock().unwrap();
+                                    if warm {
+                                        warm_loop(stop, || apply(engine, op, &inputs[0], net))
+                                    } else {
+                                        for input in inputs {
+                                            apply(engine, op, input, net);
+                                        }
+                                        inputs.len() as u64
+                                    }
+                                },
+                                || {
+                                    if !warm {
+                                        symtn::cache::clear();
+                                        plan_cache::clear();
+                                    }
+                                },
+                                warm,
+                            );
                         }
                     }
                 }

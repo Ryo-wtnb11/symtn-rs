@@ -106,7 +106,7 @@ macro_rules! check_rule {
             let what = format!("{} {name}", $label);
             symtn::cache::clear();
             let _ = {
-                let tensor = tensor!($engine, &warm, &a);
+                let tensor = tensor!($engine, &a);
                 operation($engine, &tensor)
             };
             let groups_before = groups();
@@ -117,7 +117,7 @@ macro_rules! check_rule {
             );
 
             let sector_change = {
-                let tensor = tensor!($engine, &warm, &c);
+                let tensor = tensor!($engine, &c);
                 operation($engine, &tensor)
             };
             let groups = groups();
@@ -150,7 +150,7 @@ macro_rules! check_rule {
                             .unwrap()
                     ),
                     bits(expected.materialize($engine).unwrap().dense_data().unwrap()),
-                    "{what}: partially reused plan differs from a cold Runtime"
+                    "{what}: partially reused plan differs from a cold build"
                 );
             } else {
                 // Terms per entry: the recoupled trees of one fusion block,
@@ -215,7 +215,7 @@ fn checked_generic_su3_sector_change_rebuilds_only_changed_groups() {
         leg(&[([0, 0], 1), ([1, 0], 2), ([1, 1], 1)]),
         // Why not bit equality: the checked-Generic SU(3) coefficients are
         // summed through fusion-symbols' randomly seeded hash maps, so two cold
-        // Runtimes already differ in the last bits.
+        // builds already differ in the last bits.
         exact: false
     );
 }
@@ -307,11 +307,10 @@ fn clear_resets_the_coefficient_cache() {
     assert_eq!((after.hits(), after.misses()), (0, 0));
 }
 
-/// Many operations keep far more groups than the 256 structures the former
-/// per-Runtime plan tier held. Every unchanged group must still hit: only
-/// the byte budget binds.
+/// Many operations keep more than 256 groups. Every unchanged group must still
+/// hit: only the byte budget binds.
 #[test]
-fn shared_runtime_keeps_every_unchanged_group_across_operations() {
+fn plan_store_keeps_every_unchanged_group_across_operations() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
@@ -359,10 +358,7 @@ fn shared_runtime_keeps_every_unchanged_group_across_operations() {
     );
     assert_eq!(info.misses() - warm.misses(), (n * (after - before)) as u64);
     assert_eq!(info.evictions(), 0);
-    assert!(
-        info.entries() > 256,
-        "fixture must exceed the former plan tier's 256 entries"
-    );
+    assert!(info.entries() > 256, "fixture must exceed 256 entries");
 }
 
 /// Operations that share a source structure but differ in the permutation,
@@ -372,7 +368,7 @@ fn shared_runtime_keeps_every_unchanged_group_across_operations() {
 /// reachable adjoint-oriented caller also conjugates storage, so this covers
 /// the key's orientation jointly with the conjugated binding.
 #[test]
-fn shared_runtime_distinguishes_operations_on_the_same_groups() {
+fn plan_store_distinguishes_operations_on_the_same_groups() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
@@ -412,7 +408,7 @@ fn shared_runtime_distinguishes_operations_on_the_same_groups() {
         assert_eq!(
             bits(warm.materialize(engine).unwrap().dense_data().unwrap()),
             bits(cold.materialize(engine).unwrap().dense_data().unwrap()),
-            "{name}: shared-Runtime result differs from a cold Runtime"
+            "{name}: warm result differs from a cold build"
         );
     }
 
@@ -451,6 +447,6 @@ fn shared_runtime_distinguishes_operations_on_the_same_groups() {
     assert_eq!(
         complex_bits(engine, &over),
         complex_bits(engine, &cold_over),
-        "Fibonacci braid levels: shared-Runtime result differs from a cold Runtime"
+        "Fibonacci braid levels: warm result differs from a cold build"
     );
 }

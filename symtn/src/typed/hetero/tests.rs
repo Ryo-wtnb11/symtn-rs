@@ -686,7 +686,7 @@ fn qr_body<D: FactorizationScalar>(
     data: &[D],
     plan: &CompactFactorPlan,
 ) -> (Vec<Vec<D>>, Vec<SectorSpectrum<RealOf<D>>>) {
-    let (q, r) = super::super::factorize::RuntimeDense()
+    let (q, r) = super::super::factorize::DenseStage
         .run(|dense| symtn_matrixalgebra::seam::qr_compact_regions(cpu, dense, data, plan))
         .unwrap();
     (vec![q, r], Vec::new())
@@ -697,7 +697,7 @@ fn svd_body<D: FactorizationScalar>(
     data: &[D],
     plan: &CompactFactorPlan,
 ) -> (Vec<Vec<D>>, Vec<SectorSpectrum<RealOf<D>>>) {
-    let (u, vh, spectra) = super::super::factorize::RuntimeDense()
+    let (u, vh, spectra) = super::super::factorize::DenseStage
         .run(|dense| symtn_matrixalgebra::seam::svd_compact_regions(cpu, dense, data, plan))
         .unwrap();
     (vec![u, vh], spectra)
@@ -708,7 +708,7 @@ fn eigh_body<D: FactorizationScalar>(
     data: &[D],
     plan: &CompactFactorPlan,
 ) -> (Vec<Vec<D>>, Vec<SectorSpectrum<RealOf<D>>>) {
-    let (v, spectra) = super::super::factorize::RuntimeDense()
+    let (v, spectra) = super::super::factorize::DenseStage
         .run(|dense| symtn_matrixalgebra::seam::eigh_full_regions(cpu, dense, data, plan))
         .unwrap();
     (vec![v], spectra)

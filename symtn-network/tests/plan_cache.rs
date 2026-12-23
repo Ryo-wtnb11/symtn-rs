@@ -199,7 +199,7 @@ fn clear_drops_persisted_orders_and_turns_persistence_off() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     assert_eq!(plan_cache::load(""), 0);
     let first_space = space(Arc::new(U1FusionRule), 2);
-    let (a, b) = pair(engine, &first, &first_space, 82);
+    let (a, b) = pair(engine, &first_space, 82);
     drop(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
             .contract(engine, &[&a, &b])
@@ -395,17 +395,17 @@ fn dropping_an_engine_releases_its_idle_workspaces() {
     );
 }
 
-/// An operand from another Runtime is a metadata rejection, decided
-/// before the plan lookup, so it leases (and quarantines) no workspace and the
+/// A contracted-leg mismatch is a metadata rejection, decided before the
+/// plan lookup, so it leases (and quarantines) no workspace and the
 /// next valid call reuses the idle one. Quarantine of a lease whose execution
 /// fails is the lease-level `panic_quarantines_typed_workspace_lease` unit
-/// test; after the preflight only a runtime fault can fail an execution.
+/// test; after the preflight only a fault during execution can fail a call.
 #[test]
 fn a_metadata_rejection_leases_no_workspace_and_the_next_call_reuses_the_idle_one() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let local_space = space(Arc::new(U1FusionRule), 2);
-    let other_space = space(Arc::new(U1FusionRule), 2);
+    let other_space = space(Arc::new(U1FusionRule), 3);
     let (a, b) = pair(engine, &local_space, 100);
     let (_, foreign) = pair(engine, &other_space, 110);
     drop(
@@ -417,7 +417,7 @@ fn a_metadata_rejection_leases_no_workspace_and_the_next_call_reuses_the_idle_on
     assert!(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
             .contract(engine, &[&a, &foreign])
-            .is_runtime_mismatch()
+            .is_invalid_argument("space mismatch for contracted label")
     );
     assert_eq!(
         (plan_cache::stats(), plan_cache::workspace_stats(engine)),

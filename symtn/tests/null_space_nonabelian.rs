@@ -14,8 +14,6 @@ use std::sync::Arc;
 use num_complex::Complex64;
 use symtn::typed::{GradedSpace, TensorMap};
 
-use crate::fixtures;
-
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 

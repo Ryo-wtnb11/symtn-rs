@@ -1,13 +1,6 @@
-//! Standalone ops on a SHARED `Runtime` must be correct and deterministic when
-//! driven from many threads at once, each thread on its own engine:
-//! each op leases a per-rule execution context from the Runtime's pool
-//! instead of holding a coarse runtime lock, so this exercises that the
-//! pooled machinery never leaks state across concurrent ops.
-//!
-//! Determinism: every thread runs the SAME deterministic computation on its own
-//! seeded operands and its own serial engine, so every result must be
-//! BIT-identical to the single-threaded reference (a leased context that
-//! carried torn state from another thread would change the value or panic).
+//! Standalone ops driven from many threads at once, each on its own engine:
+//! the process-wide structure and plan stores are all the threads share, and
+//! every result must be BIT-identical to the single-threaded reference.
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
@@ -24,9 +17,9 @@ fn space() -> GradedSpace<Su2Rule> {
     .unwrap()
 }
 
-/// A rank-4 contract, a permute, and a factorization (each hits a different
-/// pool) on freshly seeded operands; returns (contract norm, first singular
-/// value) as a deterministic fingerprint of the results.
+/// A rank-4 contract, a permute, and a factorization on freshly seeded
+/// operands; returns (contract norm, first singular value) as a deterministic
+/// fingerprint of the results.
 fn work(seed: u64) -> (f64, f64) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = space();
@@ -39,9 +32,9 @@ fn work(seed: u64) -> (f64, f64) {
             &b,
             ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]),
         )
-        .unwrap(); // ContextPool
-    let p = c.permute(engine, &[1, 0], &[3, 2]).unwrap(); // ContextPool
-    let s = p.svd_vals(engine, &[0, 1], &[2, 3]).unwrap(); // per-call dense executor
+        .unwrap();
+    let p = c.permute(engine, &[1, 0], &[3, 2]).unwrap();
+    let s = p.svd_vals(engine, &[0, 1], &[2, 3]).unwrap();
     let first = s
         .first()
         .and_then(|spec| spec.values.first().copied())
@@ -50,22 +43,18 @@ fn work(seed: u64) -> (f64, f64) {
 }
 
 #[test]
-fn shared_runtime_concurrent_ops_match_serial_bit_for_bit() {
+fn concurrent_ops_match_serial_bit_for_bit() {
     let _serial = crate::counting_alloc::serial();
 
     // Single-threaded references, one per distinct seed.
     let seeds: Vec<u64> = (0..8).map(|t| 100 + t * 2).collect();
     let refs: Vec<(f64, f64)> = seeds.iter().map(|&s| work(s)).collect();
 
-    // Same ops, from 8 threads sharing the one runtime, each looping so the
-    // pools churn (lease/return under contention). Every result must equal its
-    // serial reference exactly.
-    let rt = Arc::new();
+    // Same ops from 8 threads, each looping so the shared stores see contention.
     let refs = Arc::new(refs);
     let seeds = Arc::new(seeds);
     let handles: Vec<_> = (0..8usize)
         .map(|t| {
-            let rt = Arc::clone();
             let refs = Arc::clone(&refs);
             let seeds = Arc::clone(&seeds);
             thread::spawn(move || {
@@ -80,7 +69,6 @@ fn shared_runtime_concurrent_ops_match_serial_bit_for_bit() {
         })
         .collect();
     for h in handles {
-        h.join()
-            .expect("worker thread panicked (pool state corrupted?)");
+        h.join().unwrap();
     }
 }
