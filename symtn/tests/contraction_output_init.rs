@@ -13,14 +13,14 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::collections::HashSet;
 use std::fmt::Debug;
 use std::sync::Arc;
-use symtn::typed::ContractSpec;
-use symtn::typed::Dest;
+use symtn::{ContractSpec, Dest};
 
 use num_complex::Complex64;
 
 use crate::numerics;
+use symtn::bounds::TensorScalar;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{GradedSpace, TensorMap, TensorScalar};
+use symtn::{GradedSpace, TensorMap};
 
 trait Bits: TensorScalar + Debug + numerics::Numeric {
     fn is_positive_zero(self) -> bool;

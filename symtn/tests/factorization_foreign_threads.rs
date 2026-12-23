@@ -3,10 +3,8 @@
 //! caller on its own engine, return the results of
 //! the same calls run serially on one thread.
 
-use symtn::sector::charge;
-use symtn::sector::U1FusionRule;
-use symtn::typed::HermitianTol;
-use symtn::typed::{CpuEngine, Eigh, Engine, GradedSpace, Lq, TensorMap};
+use symtn::sector::{charge, U1FusionRule};
+use symtn::{CpuEngine, Eigh, Engine, GradedSpace, HermitianTol, Lq, TensorMap};
 
 fn centered(count: i32) -> impl Iterator<Item = i32> {
     let low = -((count - 1) / 2);

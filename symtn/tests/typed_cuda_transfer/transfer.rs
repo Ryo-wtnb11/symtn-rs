@@ -2,11 +2,11 @@ use super::*;
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
 
-fn assert_roundtrip<R>(cuda: &mut symtn::typed::CudaEngine, source: TensorMap<R, f64>)
+fn assert_roundtrip<R>(cuda: &mut symtn::CudaEngine, source: TensorMap<R, f64>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -17,11 +17,9 @@ where
     let expected = source.dense_data().unwrap().to_vec();
 
     let device = source.place(cuda).unwrap();
-    assert_eq!(device.placement(), symtn::expert::Placement::Cuda(0));
+    assert_eq!(device.placement(), symtn::Placement::Cuda(0));
     let device_clone = device.clone();
-    let restored = device_clone
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let restored = device_clone.place(&mut symtn::CpuEngine::serial()).unwrap();
 
     assert!(std::ptr::eq(restored.rule(), provider));
     assert_eq!(restored.dense_data().unwrap(), expected);
@@ -31,7 +29,7 @@ where
 #[test]
 #[ignore = "requires a CUDA device"]
 fn builtin_and_simple_product_providers_round_trip_through_the_device() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
 
     let u1_rule = Arc::new(U1FusionRule);
@@ -92,11 +90,11 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     );
 }
 
-fn assert_c64_roundtrip<R>(cuda: &mut symtn::typed::CudaEngine, source: TensorMap<R, Complex64>)
+fn assert_c64_roundtrip<R>(cuda: &mut symtn::CudaEngine, source: TensorMap<R, Complex64>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -111,10 +109,10 @@ where
     );
 
     let device = source.place(cuda).unwrap();
-    assert_eq!(device.placement(), symtn::expert::Placement::Cuda(0));
+    assert_eq!(device.placement(), symtn::Placement::Cuda(0));
     let restored = device
         .clone()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
 
     assert!(std::ptr::eq(restored.rule(), provider));
@@ -125,7 +123,7 @@ where
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
 
     let u1 = GradedSpace::new(U1FusionRule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
@@ -195,10 +193,10 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
 #[test]
 #[ignore = "requires a CUDA device"]
 fn oversized_place_refused() {
-    use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
-    use symtn::typed::Error;
+    use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
+    use symtn::{Device, Error};
 
-    let cpu = &mut symtn::typed::CpuEngine::serial();
+    let cpu = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let dim = 200_000;
     let charge = U1Irrep::new(0).unwrap();

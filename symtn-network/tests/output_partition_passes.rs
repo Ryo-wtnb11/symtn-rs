@@ -8,10 +8,8 @@
 //! contract-then-permute also costs; the engine keeps the temporary, so a
 //! warm call allocates the result alone.
 
-use symtn::sector::charge;
-use symtn::sector::U1FusionRule;
-use symtn::typed::Engine;
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::sector::{charge, U1FusionRule};
+use symtn::{ContractSpec, Engine, GradedSpace, TensorMap};
 
 use crate::network_support;
 use network_support::{net, op};
@@ -44,7 +42,7 @@ fn operands(engine: &mut dyn Engine) -> (Map, Map) {
 
 #[test]
 fn mixed_output_partition_costs_no_permute_pass() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::plan_cache_serial();
     let (a, b) = operands(engine);
     assert_eq!(

@@ -2,8 +2,7 @@
 //! staging and commit around a write into the caller's buffer.
 
 use super::*;
-use symtn::typed::Dest;
-use symtn::typed::Error;
+use symtn::{Dest, Error};
 
 type ToyTensor = TensorMap<CheckedOnlyToy, f64>;
 
@@ -109,7 +108,7 @@ fn checked_transform_into_makes_the_eager_provider_queries() {
 /// write succeeds.
 #[test]
 fn checked_transform_into_publishes_nothing_before_the_write() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     if crate::checked_generic_facade::run_isolated_or_return(
         "SYMTN_CHECKED_FACADE_INTO_PUBLICATION",
@@ -135,7 +134,7 @@ fn checked_transform_into_publishes_nothing_before_the_write() {
         assert!(
             matches!(
                 crate::common::plan_cause(&error),
-                Some(symtn::typed::CheckedGenericPlanError::Provider(
+                Some(symtn::error::CheckedGenericPlanError::Provider(
                     ToyError::Algebra
                 ))
             ),
@@ -151,7 +150,7 @@ fn checked_transform_into_publishes_nothing_before_the_write() {
         let shared = destination.clone();
         let error = into(engine, &source, &mut destination, 1.0, 0.5).unwrap_err();
         assert!(
-            matches!(error, symtn::typed::Error::DestinationShared),
+            matches!(error, symtn::Error::DestinationShared),
             "{name}: {error:?}"
         );
         drop(shared);

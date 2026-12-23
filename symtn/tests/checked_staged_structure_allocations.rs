@@ -12,9 +12,10 @@ use std::sync::Arc;
 
 use symtn::sector::TypedSectorAdmission;
 use symtn::typed::{
-    ContractSpec, GradedSpace, TensorMap, TypedTensorConstructionDispatch,
-    TypedTensorContractDispatch, TypedTensorModeDispatch, TypedTensorTransformDispatch,
+    TypedTensorConstructionDispatch, TypedTensorContractDispatch, TypedTensorModeDispatch,
+    TypedTensorTransformDispatch,
 };
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 

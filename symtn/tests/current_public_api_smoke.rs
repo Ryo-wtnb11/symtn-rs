@@ -1,14 +1,13 @@
 //! Independent smoke program for the canonical typed public API.
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use symtn::sector::charge;
-use symtn::sector::TypedSectorAdmission;
+use symtn::bounds::TensorScalar;
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
+    charge, FermionParityFusionRule, FermionParityIrrep, ProductSector, TypedSectorAdmission,
+    U1FusionRule, U1Irrep,
 };
-use symtn::typed::ContractSpec;
-use symtn::typed::{GradedSpace, TensorMap, Truncation};
-use symtn::typed::{Svd, TensorScalar, TypedTensorConstructionDispatch, TypedTensorRootDispatch};
+use symtn::typed::{TypedTensorConstructionDispatch, TypedTensorRootDispatch};
+use symtn::{ContractSpec, GradedSpace, Svd, TensorMap, Truncation};
 
 use crate::numerics;
 
@@ -26,7 +25,7 @@ where
 
 fn zeros_with_the_construction_bound<'a, R, D>(
     space: &'a GradedSpace<R>,
-) -> Result<TensorMap<R, D>, symtn::typed::Error>
+) -> Result<TensorMap<R, D>, symtn::Error>
 where
     R: TypedSectorAdmission + 'a,
     R::Mode: TypedTensorConstructionDispatch<R, D>,

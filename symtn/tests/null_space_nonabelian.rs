@@ -12,7 +12,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -85,7 +85,7 @@ macro_rules! check_both_sides {
 
 #[test]
 fn su2_null_spaces_annihilate_and_are_orthonormal_on_inner_lines_and_dual_legs() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // `v = 0^2 + (1/2)^2 + 1`. Its pair `v (x) v*` has the degeneracies
     //   0:   (0,0) 4 + (1/2,1/2) 4 + (1,1) 1                 = 9
     //   1/2: (0,1/2) 4 + (1/2,0) 4 + (1/2,1) 2 + (1,1/2) 2   = 12
@@ -135,7 +135,7 @@ fn su2_null_spaces_annihilate_and_are_orthonormal_on_inner_lines_and_dual_legs()
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn su3_null_spaces_annihilate_and_are_orthonormal_with_outer_multiplicity() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
 
     // Dynkin labels: 1 = [0,0], 8 = [1,1], 10 = [3,0], 10bar = [0,3],

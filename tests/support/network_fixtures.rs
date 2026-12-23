@@ -25,7 +25,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, LieIrrep, ProductFusionRule, ProductSector,
     U1FusionRule, U1Irrep,
 };
-use symtn::typed::{CpuEngine, GradedSpace, TensorMap};
+use symtn::{CpuEngine, GradedSpace, TensorMap};
 use symtn_network::{
     ActivePair, ContractionPlan, ContractionStep, DenseContractionOptimizer, DenseCostModel,
     Network, NetworkIR,

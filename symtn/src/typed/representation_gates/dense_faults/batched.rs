@@ -111,7 +111,7 @@ fn an_executor_numerical_failure_is_not_a_member_fault() {
         Err(BatchError::Operation(Error::Operation(error)))
             if matches!(
                 *error,
-                symtn::typed::OperationError::Dense(DenseError::NumericalFailure { .. })
+                symtn::error::OperationError::Dense(DenseError::NumericalFailure { .. })
             )
     ));
     assert_eq!(counts.of(Kernel::EIGH), 1, "the fault was the executor's");

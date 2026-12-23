@@ -135,13 +135,13 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// assert!((id.norm(engine)? - 2.0_f64.sqrt()).abs() < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn norm(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<S::Norm, Error> {
         self.norm_with(cx, 2.0)
@@ -228,9 +228,9 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// let twice = id.axpby(engine, 1.0, &id, 1.0)?;
@@ -238,7 +238,7 @@ where
     /// assert_eq!(twice.norm_with(engine, f64::INFINITY)?, 2.0);
     /// assert_eq!(id.inner(engine, &id)?, 2.0);
     /// assert_eq!(id.tr(engine)?, 2.0);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn norm_with(
         &self,
@@ -367,9 +367,9 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Error, GradedSpace, TensorMap};
+    /// use symtn::{Error, GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// let unit = id.normalize(engine)?;
@@ -897,9 +897,9 @@ where
     ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
     ///     TableCategory,
     /// };
-    /// use symtn::typed::{Complex64, GradedSpace, TensorMap};
+    /// use symtn::{Complex64, GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let category = TableCategory::fibonacci();
     /// let rule = CategoryRule::try_new(
     ///     category,
@@ -915,7 +915,7 @@ where
     ///     TensorMap::isomorphism(engine, [&tau], [&tau])?;
     /// let golden_ratio = (1.0 + 5.0_f64.sqrt()) / 2.0;
     /// assert!((id.tr(engine)? - Complex64::new(golden_ratio, 0.0)).norm() < 1e-15);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn tr(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<S::Inner, Error> {
         let engines = &mut cx.engines();

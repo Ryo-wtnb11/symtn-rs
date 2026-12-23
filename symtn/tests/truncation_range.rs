@@ -27,8 +27,7 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 
-use symtn::typed::Truncation;
-use symtn::typed::{GradedSpace, SectorSpectrum};
+use symtn::{GradedSpace, SectorSpectrum, Truncation};
 
 use crate::numerics;
 
@@ -39,7 +38,7 @@ fn spin(twice: usize) -> symtn_core::LieIrrep {
 /// Kept counts in `[j = 0, j = 1/2]` order and the reported error.
 fn find<V>(values: [[V; 2]; 2], truncation: &Truncation) -> (Vec<usize>, f64)
 where
-    V: symtn::typed::SpectrumMagnitude + Copy,
+    V: symtn::bounds::SpectrumMagnitude + Copy,
 {
     let sectors = [spin(0), spin(1)];
     let leg =

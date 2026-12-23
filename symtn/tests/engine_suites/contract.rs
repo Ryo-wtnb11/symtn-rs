@@ -13,7 +13,7 @@ use crate::contract_cases::{
 };
 use crate::numerics;
 use num_complex::{Complex32, Complex64};
-use symtn::typed::Dest;
+use symtn::Dest;
 
 /// `$case` contracted on `$backend`, downloaded.
 macro_rules! contracted {
@@ -152,7 +152,7 @@ on_each_engine! {
     /// sequence at every payload dtype.
     fn contract_matches_the_blas_contract_sequence_at_every_dtype<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         blas_at!(B, device, engine, f64);
         blas_at!(B, device, engine, Complex64);
         blas_at!(B, device, engine, f32);
@@ -165,7 +165,7 @@ on_each_engine! {
     /// the physical-basis dense contraction.
     fn contract_matches_the_physical_basis_contraction<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         macro_rules! dense {
             ($case:expr) => {{
                 let case = $case;
@@ -217,7 +217,7 @@ on_each_engine! {
     /// the twist-free sequence.
     fn fermionic_contract_matches_both_tensorkit_twist_roles_at_every_dtype<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         fermionic_at!(B, device, engine, f64);
         fermionic_at!(B, device, engine, Complex64);
         fermionic_at!(B, device, engine, f32);
@@ -230,7 +230,7 @@ on_each_engine! {
     fn fz2_loops_as_explicit_contracts_match_tensorkit<B>() {
         // The helper's closures are `Fn`; each borrows the one engine in turn.
         let device = std::cell::RefCell::new(B::engine());
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let loops = fz2_tensorkit_loops(
             engine,
             |tensor| B::upload(&mut device.borrow_mut(), &tensor),
@@ -270,7 +270,7 @@ on_each_engine! {
     /// identity output and under an output transform).
     fn contract_into_a_poisoned_destination_matches_the_oracles_at_every_dtype<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         overwrite_at!(B, device, engine, f64);
         overwrite_at!(B, device, engine, Complex64);
         overwrite_at!(B, device, engine, f32);

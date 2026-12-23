@@ -8,7 +8,7 @@ fn assert_sun_checked_generic_inverse_outer_multiplicity<D>(
     n: usize,
     adjoint: LieIrrep,
 ) where
-    D: symtn::typed::AdvancedLinalgScalar + fmt::Debug + PartialEq + numerics::Numeric,
+    D: symtn::bounds::AdvancedLinalgScalar + fmt::Debug + PartialEq + numerics::Numeric,
 {
     use symtn::sector::LieGroupFusionRule;
 
@@ -70,7 +70,7 @@ fn assert_sun_checked_generic_inverse_outer_multiplicity<D>(
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_inv_sun_outer_multiplicity_satisfies_inverse_laws() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     for (n, adjoint) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
         assert_sun_checked_generic_inverse_outer_multiplicity::<f64>(engine, n, adjoint.clone());
@@ -210,7 +210,7 @@ fn assert_sun_checked_generic_left_solve(engine: &mut dyn Engine, n: usize, labe
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_left_solve_preserves_outer_multiplicity() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     for (n, label) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
         assert_sun_checked_generic_left_solve(engine, n, label);
@@ -220,7 +220,7 @@ fn sun_checked_generic_left_solve_preserves_outer_multiplicity() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_inv_preflight_counts_outer_multiplicity() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
@@ -282,7 +282,7 @@ fn sun_checked_generic_inv_preflight_counts_outer_multiplicity() {
     .unwrap();
     let before = rejected.dense_data().unwrap().to_vec();
     assert!(
-        matches!(rejected.inv(engine, &[0, 1], &[2]), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::SpaceMismatch { message } if message.contains("inv requires isomorphic")))
+        matches!(rejected.inv(engine, &[0, 1], &[2]), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::SpaceMismatch { message } if message.contains("inv requires isomorphic")))
     );
     assert_eq!(rejected.dense_data().unwrap(), before.as_slice());
 }
@@ -409,7 +409,7 @@ fn assert_sun_checked_generic_exp_outer_multiplicity(
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_exp_sun_outer_multiplicity_preserves_layout() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_sun_checked_generic_exp_outer_multiplicity(engine, 3, su_irrep(&[1, 1]));
     assert_sun_checked_generic_exp_outer_multiplicity(engine, 4, su_irrep(&[1, 0, 1]));
@@ -431,7 +431,7 @@ fn checked_generic_inv_isomorphism_preflight_failure_is_typed_and_nonpublishing(
     assert!(matches!(
         source.inv(engine, &[0], &[1]),
         Err(error) if matches!(crate::common::plan_cause(&error), Some(
-            symtn::typed::CheckedGenericPlanError::Provider(ToyError::Algebra)
+            symtn::error::CheckedGenericPlanError::Provider(ToyError::Algebra)
         ))
     ));
     assert_eq!(source.dense_data().unwrap(), before.as_slice());
@@ -538,7 +538,7 @@ fn checked_generic_left_solve_preflight_failures_are_nonpublishing() {
         TensorMap::from_subblock_fn(engine, [&x], [&x], |_, _| 1.0).unwrap();
     let before = lhs.dense_data().unwrap().to_vec();
     assert!(
-        matches!(lhs.solve(engine, &[0], &[1], &rhs, &[0], &[1]), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::SpaceMismatch { message } if message.contains("isomorphic divisor")))
+        matches!(lhs.solve(engine, &[0], &[1], &rhs, &[0], &[1]), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::SpaceMismatch { message } if message.contains("isomorphic divisor")))
     );
     assert_eq!(lhs.dense_data().unwrap(), before.as_slice());
 
@@ -550,7 +550,7 @@ fn checked_generic_left_solve_preflight_failures_are_nonpublishing() {
     reset_provider_queries(&foreign_provider);
     assert!(matches!(
         lhs.solve(engine, &[0], &[1], &foreign_rhs, &[0], &[1]),
-        Err(symtn::typed::Error::RuleMismatch)
+        Err(symtn::Error::RuleMismatch)
     ));
     assert_no_provider_queries(&provider);
     assert_no_provider_queries(&foreign_provider);
@@ -561,8 +561,8 @@ fn checked_generic_left_solve_preflight_failures_are_nonpublishing() {
     reset_provider_queries(&provider);
     assert!(matches!(
         lhs.solve(engine, &[0], &[1], &codomain_rhs, &[0], &[1]),
-        Err(symtn::typed::Error::Operation(error))
-            if matches!(*error, symtn::typed::OperationError::SpaceMismatch { .. })
+        Err(symtn::Error::Operation(error))
+            if matches!(*error, symtn::error::OperationError::SpaceMismatch { .. })
     ));
     assert_no_provider_queries(&provider);
 }
@@ -584,7 +584,7 @@ fn checked_generic_left_solve_singular_sectors_are_nonpublishing() {
             .unwrap();
         let before = divisor.dense_data().unwrap().to_vec();
         assert!(
-            matches!(divisor.solve(engine, &[0], &[1], &rhs, &[0], &[1]), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::Dense(symtn_dense::DenseError::NumericalFailure { op: "solve_into", .. })))
+            matches!(divisor.solve(engine, &[0], &[1], &rhs, &[0], &[1]), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::Dense(symtn_dense::DenseError::NumericalFailure { op: "solve_into", .. })))
         );
         assert_eq!(divisor.dense_data().unwrap(), before.as_slice());
     }
@@ -657,7 +657,7 @@ fn checked_generic_left_solve_covers_all_lazy_input_pairs() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_map_diagonal_keeps_svd_bond_and_principal_branch() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // Checked compact SVD publishes `s` as a compact diagonal on its bond.
     use symtn::sector::LieGroupFusionRule;

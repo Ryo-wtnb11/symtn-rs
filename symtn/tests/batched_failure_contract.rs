@@ -7,13 +7,13 @@
 
 use crate::common::ErrorKind as _;
 use crate::prepared;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 #[allow(unused_imports)]
 use num_complex::{Complex32, Complex64};
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{ComposePlan, ContractPlan, ContractSpec, Error, StackedTensorMap, TensorMap};
+use symtn::{ComposePlan, ContractPlan, ContractSpec, Error, StackedTensorMap, TensorMap};
 use symtn_dense::{
     DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError, DenseExecutor,
     DenseFactorization, DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite,
@@ -192,13 +192,14 @@ mod cuda {
     //! a device call can be driven into from the public API.
     use super::*;
     use crate::prepared::eigh::hermitian_members;
-    use symtn::typed::{BatchError, CudaStorage, EighFullPlan, Engine, HermitianTol};
+    use symtn::error::BatchError;
+    use symtn::{CudaStorage, EighFullPlan, Engine, HermitianTol};
 
     fn host_members(
         engine: &mut dyn Engine,
         stack: &StackedTensorMap<U1FusionRule, f64, CudaStorage<f64>>,
     ) -> Vec<Vec<f64>> {
-        let host = stack.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+        let host = stack.place(&mut symtn::CpuEngine::serial()).unwrap();
         (0..host.len())
             .map(|i| {
                 host.member(engine, i)
@@ -213,7 +214,7 @@ mod cuda {
     #[test]
     #[ignore = "requires a real CUDA device"]
     fn cuda_compose_and_contract_failures_leave_no_output() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let cuda = &mut crate::common::cuda_engine();
         let expected = eager_members(|a, b| a.compose(engine, b).unwrap());
         let (lhs, rhs) = operands();
@@ -271,7 +272,7 @@ mod cuda {
     #[test]
     #[ignore = "requires a real CUDA device"]
     fn cuda_eigh_failures_leave_no_output() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let cuda = &mut crate::common::cuda_engine();
         let (v, w) = u1_legs();
         let good = hermitian_members(&[&v], COUNT, 7);

@@ -43,19 +43,19 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
+use symtn::bounds::TensorScalar;
 use symtn::sector::{
     BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
     CheckedGenericRigidSymbols, FermionParityFusionRule, FermionParityIrrep, FusionStyleKind,
     GenericFArray, GenericRMatrix, RuleIdentity, SectorId, SectorVec, TypedSectorAdmission,
 };
 use symtn::typed::{
-    BlockFusionTrees, Complex64, ContractSpec, Direction, GradedSpace, TensorMap, TensorScalar,
     TypedTensorConstructionDispatch, TypedTensorContractDispatch, TypedTensorModeDispatch,
     TypedTensorRootDispatch, TypedTensorTransformDispatch,
 };
+use symtn::{BlockFusionTrees, Complex64, ContractSpec, Direction, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 
@@ -407,7 +407,7 @@ macro_rules! twist_rows {
 
 #[test]
 fn compact_twist_stays_compact_and_agrees_across_modes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: a fermionic compact twist is one mode-free arm: both modes,
     // including the checked Generic fZ2 twin, keep the spectrum and give
@@ -437,7 +437,7 @@ fn compact_twist_stays_compact_and_agrees_across_modes() {
 
 #[test]
 fn checked_anyonic_compact_twist_scales_by_theta_powers() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: a non-unit real θ, which only the checked mode can express here,
     // scales the spectrum by θ^{|legs|}, so a two-leg twist is not the
@@ -496,7 +496,7 @@ fn checked_compact_twist_queries_the_provider_like_the_dense_route() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn bosonic_su2_compact_twist_is_the_identity_in_both_modes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: SU(2) is bosonic, so twist returns the compact receiver as is in
     // both modes.
@@ -1113,7 +1113,7 @@ fn declined_compact_arms_report_the_dense_route_error() {
                 ContractSpec::new(&[1], &[0], &[0], &[1, 2])
             ),
             Err(error) if matches!(crate::common::plan_cause::<<CheckedZ2 as symtn::sector::CheckedGenericFusion>::Error>(&error), Some(
-                symtn::typed::CheckedGenericPlanError::Core(
+                symtn::error::CheckedGenericPlanError::Core(
                     symtn_core::CoreError::FusionRuleMismatch { .. }
                 )
             ))
@@ -1168,15 +1168,15 @@ where
     let dense = fixture.d.materialize(engine).unwrap();
     // Each error must be the dense route's mismatch of `t`'s leg against
     // the bond, not an earlier boundary.
-    let message = |result: Result<TensorMap<R, f64>, symtn::typed::Error>| {
+    let message = |result: Result<TensorMap<R, f64>, symtn::Error>| {
         let error = result.unwrap_err();
         assert!(
             matches!(
                 cause::<symtn_core::CoreError>(&error),
                 Some(symtn_core::CoreError::LegDegeneracyMismatch { .. })
             ) || matches!(
-                cause::<symtn::typed::OperationError>(&error),
-                Some(symtn::typed::OperationError::Core(
+                cause::<symtn::error::OperationError>(&error),
+                Some(symtn::error::OperationError::Core(
                     symtn_core::CoreError::LegDegeneracyMismatch { .. }
                 ))
             ),
@@ -1235,7 +1235,7 @@ fn checked_reordered_contract_arm_failure_is_typed_and_nonpublishing() {
         return;
     }
 
-    use symtn::typed::CheckedGenericPlanError;
+    use symtn::error::CheckedGenericPlanError;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     symtn_core::clear_structure_caches();
     let fixture = bond_fixture(
@@ -1370,10 +1370,7 @@ fn fermionic_dual_open_leg_compact_compose_and_contract_agree_across_modes() {
 
 const TRANSFORMS: [&str; 3] = ["permute", "transpose", "braid"];
 
-fn transform<R, D>(
-    tensor: &TensorMap<R, D>,
-    op: &str,
-) -> Result<TensorMap<R, D>, symtn::typed::Error>
+fn transform<R, D>(tensor: &TensorMap<R, D>, op: &str) -> Result<TensorMap<R, D>, symtn::Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -1604,7 +1601,7 @@ fn multiplicity_free_u1_compact_swap_moves_each_spectrum_to_the_dual_sector() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn su2_compact_swap_and_braid_agree_across_modes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: the non-Abelian row. TensorKit's swap coefficient is 1 on
     // j = 0, 1/2 and 1 (up to its rounding); both modes keep the spectrum and
@@ -1673,7 +1670,7 @@ fn su2_compact_swap_and_braid_agree_across_modes() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn su3_dual_leg_checked_compact_swap_and_braid_match_the_dense_route() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: non-self-dual SU(3) irreps on a dual leg (`[1,0]^2 + [0,1]`
     // dualized): the swapped spectrum moves to the destination's dual labels,
@@ -1976,7 +1973,7 @@ fn checked_anyonic_compact_full_trace_matches_the_dense_route() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn su2_compact_full_trace_agrees_across_modes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: the non-Abelian row; SU(2) is bosonic, so the hand trace is
     // `Σ_j (2j + 1) Σ_i s_j[i]`.
@@ -2067,7 +2064,7 @@ fn checked_compact_full_trace_failure_is_typed_and_nonpublishing() {
         return;
     }
 
-    use symtn::typed::CheckedGenericPlanError;
+    use symtn::error::CheckedGenericPlanError;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     let (compact, _) = z2_diagonal(
         CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0).with_salt(9),
@@ -2172,7 +2169,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::{charge, U1FusionRule, U1Irrep, ZNFusionRule};
     fn assert_same<D: TensorScalar + Copy>(
-        engine: &mut dyn symtn::typed::Engine,
+        engine: &mut dyn symtn::Engine,
         what: &str,
         host: &TensorMap<impl TypedSectorAdmission, D>,
         device: &[D],
@@ -2207,7 +2204,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
                     _ => device[0].braid(cuda, &[1], &[0], &[0, 1]),
                 }
                 .unwrap()
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap();
                 assert_same(
                     engine,
@@ -2222,7 +2219,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
                     let actual = device[0]
                         .twist(cuda, legs, direction)
                         .unwrap()
-                        .place(&mut symtn::typed::CpuEngine::serial())
+                        .place(&mut symtn::CpuEngine::serial())
                         .unwrap();
                     assert_same(
                         engine,
@@ -2251,7 +2248,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
                         &format!("{row} {what}"),
                         &expected,
                         actual
-                            .place(&mut symtn::typed::CpuEngine::serial())
+                            .place(&mut symtn::CpuEngine::serial())
                             .unwrap()
                             .dense_data()
                             .unwrap(),
@@ -2342,10 +2339,7 @@ const BOND_INTO_OPS: [&str; 6] = [
     "repartition (2, 0)",
 ];
 
-fn bond_eager<R, D>(
-    tensor: &TensorMap<R, D>,
-    op: &str,
-) -> Result<TensorMap<R, D>, symtn::typed::Error>
+fn bond_eager<R, D>(tensor: &TensorMap<R, D>, op: &str) -> Result<TensorMap<R, D>, symtn::Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -2366,7 +2360,7 @@ fn bond_into<R, D>(
     destination: &mut TensorMap<R, D>,
     alpha: D,
     beta: D,
-) -> Result<(), symtn::typed::Error>
+) -> Result<(), symtn::Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -2641,7 +2635,7 @@ fn checked_compact_and_lazy_transform_into_failure_is_typed_and_nonpublishing() 
         return;
     }
 
-    use symtn::typed::CheckedGenericPlanError;
+    use symtn::error::CheckedGenericPlanError;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     symtn_core::clear_structure_caches();
     let published = || {
@@ -2830,7 +2824,8 @@ fn checked_contract_into_failure_is_typed_and_nonpublishing() {
         return;
     }
 
-    use symtn::typed::{CheckedGenericPlanError, Error};
+    use symtn::error::CheckedGenericPlanError;
+    use symtn::Error;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     symtn_core::clear_structure_caches();
     let published = || {
@@ -3125,7 +3120,8 @@ fn checked_trace_pairs_into_failure_is_typed_and_nonpublishing() {
         return;
     }
 
-    use symtn::typed::{CheckedGenericPlanError, Error};
+    use symtn::error::CheckedGenericPlanError;
+    use symtn::Error;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     let bits = |t: &TensorMap<CheckedZ2, f64>| {
         t.dense_data()
@@ -3222,8 +3218,8 @@ fn checked_trace_pairs_into_reports_the_same_error_cold_and_warm() {
             .unwrap_err();
         assert!(
             matches!(
-                cause::<symtn::typed::OperationError>(&wrong_error),
-                Some(symtn::typed::OperationError::SpaceMismatch { message }) if message.contains("destination")
+                cause::<symtn::error::OperationError>(&wrong_error),
+                Some(symtn::error::OperationError::SpaceMismatch { message }) if message.contains("destination")
             ),
             "{pass}: {wrong_error:?}"
         );

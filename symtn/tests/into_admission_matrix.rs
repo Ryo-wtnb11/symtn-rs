@@ -75,12 +75,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 use crate::tables::*;
 use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
-use symtn::typed::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 
@@ -125,7 +124,7 @@ fn close(got: Complex64, want: Complex64) -> bool {
 }
 
 /// The dense image of `t`, materializing a lazy adjoint or compact diagonal.
-fn dense<R, D: Lane + symtn::typed::TensorScalar>(t: &TensorMap<R, D>) -> Vec<Complex64> {
+fn dense<R, D: Lane + symtn::bounds::TensorScalar>(t: &TensorMap<R, D>) -> Vec<Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     t.materialize(engine)
         .unwrap()
@@ -591,7 +590,7 @@ macro_rules! bond_lanes {
 
 #[test]
 fn multiplicity_free_real_symbol_transform_into_is_alpha_eager_plus_beta_destination() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let (v, w) = u1_legs();
     both_lanes!(engine, v, w, debug_key::<U1Irrep>);
@@ -605,7 +604,7 @@ fn multiplicity_free_real_symbol_transform_into_is_alpha_eager_plus_beta_destina
 
 #[test]
 fn multiplicity_free_real_symbol_compact_transform_into_is_alpha_eager_plus_beta_destination() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // Non-self-dual U(1): a swap moves each spectrum to the dual sector.
     let (v, _) = u1_legs();
@@ -781,7 +780,7 @@ fn multiplicity_free_complex_symbol_transform_into_is_alpha_eager_plus_beta_dest
 #[test]
 fn checked_generic_transform_into_is_alpha_eager_plus_beta_destination_and_matches_multiplicity_free(
 ) {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let mf = su2_leg();
     let checked = sun2_leg();
@@ -865,7 +864,7 @@ fn checked_generic_transform_into_is_alpha_eager_plus_beta_destination_and_match
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_warm_transform_into_allocates_no_result_payload() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let v = sun2_leg();
     let source = source!(engine, v, v, |t: &BlockFusionTrees<LieIrrep>| {
@@ -941,7 +940,7 @@ macro_rules! lazy_into_allocations {
 
 #[test]
 fn lazy_adjoint_transform_into_allocates_no_parent_sized_buffer() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let rule = Arc::new(U1FusionRule);
     let v = GradedSpace::new(
@@ -1055,7 +1054,7 @@ macro_rules! trace_lanes {
 
 #[test]
 fn multiplicity_free_real_symbol_trace_pairs_into_is_alpha_eager_plus_beta_destination() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let (v, w) = u1_legs();
     trace_lanes!(
@@ -1096,7 +1095,7 @@ fn multiplicity_free_real_symbol_trace_pairs_into_is_alpha_eager_plus_beta_desti
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_trace_pairs_into_alpha_beta() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let mf = su2_leg();
     let checked = sun2_leg();
@@ -1535,7 +1534,7 @@ macro_rules! compact_contract_lanes {
 
 #[test]
 fn multiplicity_free_real_symbol_contract_into_is_alpha_eager_plus_beta_destination() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let (v, w) = u1_legs();
     contract_lanes!(engine, v, w, debug_key::<U1Irrep>);
@@ -1594,7 +1593,7 @@ fn multiplicity_free_real_symbol_contract_into_is_alpha_eager_plus_beta_destinat
 #[test]
 fn checked_generic_contract_into_is_alpha_eager_plus_beta_destination_and_matches_multiplicity_free(
 ) {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let mf = su2_leg();
     let checked = sun2_leg();
@@ -1843,7 +1842,7 @@ macro_rules! compact_contract_allocations {
 
 #[test]
 fn compact_contract_into_allocates_no_dense_compact_operand_in_both_modes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let rule = Arc::new(U1FusionRule);
     let v = GradedSpace::new(Arc::clone(&rule), [(charge(0), 4)]).unwrap();
@@ -1870,12 +1869,12 @@ fn compact_contract_into_allocates_no_dense_compact_operand_in_both_modes() {
 // complex-symbol rule is symmetric (Fibonacci is anyonic), so these two
 // test-only rules stand in for a user's.
 
+use symtn::error::FusionAlgebraError;
 use symtn::sector::{
     BraidingStyleKind, CheckedFusionAlgebra, FusionRule, FusionStyleKind,
     MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols,
     RuleIdentity, SectorCodec, SectorId, SectorOrderKey, SectorVec,
 };
-use symtn::typed::FusionAlgebraError;
 
 use crate::legs::su2_spin;
 
@@ -1888,7 +1887,7 @@ impl symtn_core::testing::Provider for ComplexU1 {}
 
 impl symtn::sector::TypedSectorAdmission for ComplexU1 {
     type Sector = <Self as symtn::sector::SectorCodec>::Sector;
-    type Error = symtn::typed::FusionAlgebraError;
+    type Error = symtn::error::FusionAlgebraError;
     type Mode = symtn::sector::MultiplicityFreeAdmissionMode;
     fn typed_rule_identity(&self) -> symtn::sector::RuleIdentity {
         symtn::sector::FusionRule::rule_identity(self)
@@ -2048,7 +2047,7 @@ impl symtn_core::testing::Provider for AlternatingZ3Squared {}
 
 impl symtn::sector::TypedSectorAdmission for AlternatingZ3Squared {
     type Sector = <Self as symtn::sector::SectorCodec>::Sector;
-    type Error = symtn::typed::FusionAlgebraError;
+    type Error = symtn::error::FusionAlgebraError;
     type Mode = symtn::sector::MultiplicityFreeAdmissionMode;
     fn typed_rule_identity(&self) -> symtn::sector::RuleIdentity {
         symtn::sector::FusionRule::rule_identity(self)
@@ -2522,7 +2521,7 @@ fn anyonic_complex_symbol_contract_into_is_refused_like_eager() {
 /// instance: `_into` writes values only, never the destination's space.
 #[test]
 fn into_keeps_a_destination_on_its_own_equal_provider_instance() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let key = debug_key::<U1Irrep>;
     let (v, w) = u1_legs();

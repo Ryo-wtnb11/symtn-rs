@@ -12,7 +12,7 @@ use crate::trace_cases::{
 };
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1Irrep};
-use symtn::typed::GradedSpace;
+use symtn::GradedSpace;
 
 /// `case` traced on `$backend`, downloaded; then its lazy adjoint traced on
 /// `$backend` over the same legs against the Host trace of the materialized
@@ -120,7 +120,7 @@ on_each_engine! {
     /// owned and through a lazy adjoint.
     fn traces_match_the_independent_oracles_at_every_dtype<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         every_fixture!(B, device, engine, f64);
         every_fixture!(B, device, engine, Complex64);
         every_fixture!(B, device, engine, f32);
@@ -164,7 +164,7 @@ on_each_engine! {
     /// is `(2 + 3) - (5 + 6 + 7) = -13`, where the ordinary sum would be 23.
     fn fz2_trace_is_the_hand_valued_supertrace<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         supertrace!(B, device, engine, f64);
         supertrace!(B, device, engine, Complex64);
         supertrace!(B, device, engine, f32);
@@ -180,7 +180,7 @@ on_each_engine! {
     /// instead of accumulating would fail.
     fn repeated_destinations_accumulate_every_producer<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let v = u1(&[(-1, 2), (0, 1), (1, 2)]);
         let w = u1(&[(0, 1), (1, 2)]);
         let restricted = |engine: &mut dyn Engine, only: Option<i32>| -> TensorMap<_, f64> {

@@ -9,10 +9,10 @@ use symtn::sector::LieIrrep;
 #[cfg(feature = "cgc-gen")]
 use std::hint::black_box;
 #[cfg(feature = "cgc-gen")]
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
-use symtn::typed::Complex64;
-use symtn::typed::{Lq, TensorMap, TensorScalar};
+use symtn::bounds::TensorScalar;
+use symtn::{Complex64, Lq, TensorMap};
 
 use crate::fixtures;
 
@@ -138,7 +138,7 @@ macro_rules! lq_cases {
 
 #[test]
 fn multiplicity_free_compact_lq_matches_reconstruction_oracle() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     lq_cases!(engine, f64);
     lq_cases!(engine, Complex64);
@@ -149,8 +149,7 @@ mod checked_generic {
     use super::*;
     use std::sync::Arc;
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::GradedSpace;
-    use symtn::typed::{LeftPolar, RightPolar};
+    use symtn::{GradedSpace, LeftPolar, RightPolar};
 
     fn su3_leg(
         provider: &Arc<LieGroupFusionRule>,
@@ -278,7 +277,7 @@ mod checked_generic {
 
     #[test]
     fn checked_generic_polar_and_lq_match_reconstruction_oracles() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let _serial = crate::counting_alloc::serial();
         cases!(engine, f64);
         cases!(engine, Complex64);
@@ -302,7 +301,7 @@ mod checked_generic {
     // whole payload growth.
     #[test]
     fn checked_generic_facade_factorizations_read_the_payload_in_place() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let _serial = crate::counting_alloc::serial();
         type Tensor = TensorMap<LieGroupFusionRule, f64>;
         let provider = Arc::new(

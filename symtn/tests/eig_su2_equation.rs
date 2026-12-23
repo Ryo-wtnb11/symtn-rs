@@ -12,7 +12,7 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
 use num_complex::Complex64;
-use symtn::typed::{Eig, GradedSpace, TensorMap};
+use symtn::{Eig, GradedSpace, TensorMap};
 
 use crate::numerics;
 
@@ -34,7 +34,7 @@ fn entry(k: usize) -> Complex64 {
 
 fn general<D>(lift: impl Fn(Complex64) -> D) -> Map<D>
 where
-    D: symtn::typed::TensorScalar,
+    D: symtn::bounds::TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = leg();

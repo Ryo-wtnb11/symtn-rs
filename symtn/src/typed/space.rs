@@ -11,7 +11,7 @@ use super::*;
 ///
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{Error, GradedSpace};
+/// use symtn::{Error, GradedSpace};
 ///
 /// # fn main() -> Result<(), Error> {
 /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
@@ -114,7 +114,7 @@ where
     /// ```
     /// use std::sync::Arc;
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Error, GradedSpace};
+    /// use symtn::{Error, GradedSpace};
     ///
     /// let rule = Arc::new(U1FusionRule);
     /// let physical = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)])?;
@@ -490,9 +490,9 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
+    /// use symtn::{GradedSpace, Svd, TensorMap, Truncation};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &v], [&v], 6)?;
     ///
@@ -506,7 +506,7 @@ where
     /// let approximation = u.compose(engine, &s)?.compose(engine, &vh)?;
     /// let residual = t.axpby(engine, 1.0, &approximation, -1.0)?.norm(engine)?;
     /// assert!((residual - found.error).abs() < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// # Naming deviation

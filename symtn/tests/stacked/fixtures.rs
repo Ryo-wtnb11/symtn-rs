@@ -63,15 +63,10 @@ macro_rules! members {
         (0..$count)
             .map(|member: usize| {
                 let mut index = 1000 * member;
-                symtn::typed::TensorMap::<_, $d>::from_subblock_fn(
-                    $engine,
-                    [$a, $a],
-                    [$a],
-                    |_, _| {
-                        index += 1;
-                        <$d as fixtures::Payload>::value(index)
-                    },
-                )
+                symtn::TensorMap::<_, $d>::from_subblock_fn($engine, [$a, $a], [$a], |_, _| {
+                    index += 1;
+                    <$d as fixtures::Payload>::value(index)
+                })
                 .unwrap()
             })
             .collect::<Vec<_>>()
@@ -87,7 +82,7 @@ macro_rules! for_each_symmetry {
     ($engine:ident, $check:ident $(, $extra:ident)*) => {{
         use fixtures::*;
         use std::sync::Arc;
-        use symtn::typed::GradedSpace;
+        use symtn::GradedSpace;
         $check!($($extra,)* $engine, "U1", |variant: usize| {
             GradedSpace::new(
                 U1FusionRule,
@@ -129,7 +124,7 @@ macro_rules! for_each_symmetry {
 /// the last sector (a one-dimensional charged leg); and the first and last
 /// position of every sector of degeneracy at least three, every position of
 /// the others (two runs per such sector).
-pub fn selections<R>(leg: &symtn::typed::GradedSpace<R>) -> Vec<symtn::typed::LegSelection<R>>
+pub fn selections<R>(leg: &symtn::GradedSpace<R>) -> Vec<symtn::LegSelection<R>>
 where
     R: symtn::sector::TypedSectorAdmission,
     R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
@@ -147,9 +142,9 @@ where
         });
     let last = sectors.len() - 1;
     vec![
-        symtn::typed::LegSelection::new(leg, partial).unwrap(),
-        symtn::typed::LegSelection::new(leg, [(sectors[last].clone(), 0..1)]).unwrap(),
-        symtn::typed::LegSelection::new(
+        symtn::LegSelection::new(leg, partial).unwrap(),
+        symtn::LegSelection::new(leg, [(sectors[last].clone(), 0..1)]).unwrap(),
+        symtn::LegSelection::new(
             leg,
             sectors
                 .iter()
@@ -174,7 +169,7 @@ macro_rules! mixed_members {
         (0..$count)
             .map(|member: usize| {
                 let mut index = 1000 * member;
-                symtn::typed::TensorMap::<_, $d>::from_subblock_fn(
+                symtn::TensorMap::<_, $d>::from_subblock_fn(
                     $engine,
                     [$a, $dual],
                     [$a, $dual],

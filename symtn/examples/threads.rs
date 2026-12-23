@@ -5,8 +5,9 @@
 //! Run with `cargo run -p symtn --example threads`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{CpuBatchPolicy, CpuBatchStrategy, CpuEngine, GradedSpace, PinStrategy, Pool};
-use symtn::typed::{Error, TensorMap};
+use symtn::{
+    CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Error, GradedSpace, PinStrategy, Pool, TensorMap,
+};
 
 fn main() -> Result<(), Error> {
     let v = GradedSpace::new(U1FusionRule, (-2..=2).map(|q| (charge(q), 16)))?;

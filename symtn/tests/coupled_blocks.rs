@@ -20,14 +20,15 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use num_complex::Complex64;
+use symtn::bounds::TensorScalar;
 use symtn::expert::HostReadableStorage;
-use symtn::sector::TypedSectorAdmission;
 use symtn::sector::{
     charge, FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector,
-    U1FusionRule, U1Irrep,
+    TypedSectorAdmission, U1FusionRule, U1Irrep,
 };
-use symtn::typed::{BlockFusionTrees, CoupledBlock, CoupledBlockPayload};
-use symtn::typed::{GradedSpace, MultiplicityIndex, TensorMap, TensorScalar};
+use symtn::{
+    BlockFusionTrees, CoupledBlock, CoupledBlockPayload, GradedSpace, MultiplicityIndex, TensorMap,
+};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -286,10 +287,7 @@ where
 }
 
 fn labelled_extents<R>(
-    trees: Vec<(
-        symtn::typed::FusionTreeLabels<R::Sector>,
-        std::ops::Range<usize>,
-    )>,
+    trees: Vec<(symtn::FusionTreeLabels<R::Sector>, std::ops::Range<usize>)>,
 ) -> Extents
 where
     R: TypedSectorAdmission,
@@ -549,7 +547,7 @@ macro_rules! multiplicity_free {
 
 #[test]
 fn u1_blocks_match_label_physical_adjoint_and_composition_oracles() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     multiplicity_free!(engine, u1_legs(), "U(1)", |t| physical_case!(
         engine,
         "U(1)",
@@ -560,7 +558,7 @@ fn u1_blocks_match_label_physical_adjoint_and_composition_oracles() {
 
 #[test]
 fn su2_blocks_match_label_physical_adjoint_and_composition_oracles() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     multiplicity_free!(engine, su2_legs(), "SU(2)", |t| physical_case!(
         engine,
         "SU(2)",
@@ -663,7 +661,7 @@ fn absent_coupled_sector_is_tensorkits_empty_view() {
 
 #[cfg(feature = "cgc-gen")]
 mod su3 {
-    use symtn::typed::Engine;
+    use symtn::Engine;
 
     use super::*;
     use symtn::sector::LieGroupFusionRule;
@@ -708,7 +706,7 @@ mod su3 {
             matches!(
                 a.block(&su_irrep(&[1i64])),
                 Err(error) if matches!(crate::common::structure_cause(&error), Some(
-                    symtn::typed::CheckedGenericStructureError::Provider(
+                    symtn::error::CheckedGenericStructureError::Provider(
                         symtn::sector::LieGroupFusionRuleError::Provider(
                             fusion_symbols::lie::LieError::InvalidLabel
                         )
@@ -747,7 +745,7 @@ mod su3 {
 
     #[test]
     fn checked_generic_su3_blocks_match_label_adjoint_and_composition_oracles() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         run::<f64>(engine, "SU(3) f64");
         run::<Complex64>(engine, "SU(3) c64");
     }
@@ -756,22 +754,20 @@ mod su3 {
 #[cfg(feature = "cuda")]
 mod cuda {
     use super::*;
-    use symtn::typed::CudaStorage;
+    use symtn::CudaStorage;
 
     /// The device view has the Host view's geometry, and the device region it
     /// names holds the Host block's entries. The device buffer is read back
     /// verbatim through `place`, which downloads the canonical payload (the
     /// parent's, for a lazy adjoint) without relayout.
-    fn device_case<R, D>(cuda: &mut symtn::typed::CudaEngine, what: &str, host: &TensorMap<R, D>)
+    fn device_case<R, D>(cuda: &mut symtn::CudaEngine, what: &str, host: &TensorMap<R, D>)
     where
         R: TypedSectorAdmission,
         R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
-        D: Val + symtn::typed::CudaPayload + symtn::typed::CudaScalar,
+        D: Val + symtn::bounds::CudaPayload + symtn::bounds::CudaScalar,
     {
         let device: TensorMap<R, D, CudaStorage<D>> = host.place(cuda).unwrap();
-        let back = device
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap();
+        let back = device.place(&mut symtn::CpuEngine::serial()).unwrap();
         let host_blocks: Vec<_> = host.blocks().unwrap().collect();
         let device_blocks: Vec<_> = device.blocks().unwrap().collect();
         assert_eq!(host_blocks.len(), device_blocks.len(), "{what}");
@@ -822,8 +818,8 @@ mod cuda {
     }
 
     fn run<R, D>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
         what: &str,
         v: &GradedSpace<R>,
         w: &GradedSpace<R>,
@@ -832,7 +828,7 @@ mod cuda {
         R::Mode: symtn::typed::TypedTensorModeDispatch<R>
             + symtn::typed::TypedTensorConstructionDispatch<R, D>
             + symtn::typed::TypedAdjointSpace<R>,
-        D: Val + symtn::typed::CudaPayload + symtn::typed::CudaScalar,
+        D: Val + symtn::bounds::CudaPayload + symtn::bounds::CudaScalar,
     {
         let t = label_case::<R, D>(what, &[v, w], &[v]);
         device_case(cuda, what, &t);
@@ -843,7 +839,7 @@ mod cuda {
     #[test]
     #[ignore = "requires a CUDA device"]
     fn device_block_views_address_the_host_block_entries() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let cuda = &mut crate::common::cuda_engine();
         let (v, w) = u1_legs();
         run::<_, f64>(engine, cuda, "U(1) f64", &v, &w);
@@ -860,7 +856,7 @@ mod cuda {
     #[test]
     #[ignore = "requires a CUDA device"]
     fn checked_generic_su3_device_block_views_address_the_host_block_entries() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let cuda = &mut crate::common::cuda_engine();
         let [octet, _, _] = super::su3::legs();
         let t = label_case::<_, f64>("SU(3) f64", &[&octet, &octet], &[&octet]);

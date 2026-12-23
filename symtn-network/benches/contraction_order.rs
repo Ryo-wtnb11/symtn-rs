@@ -89,7 +89,7 @@ use bench_protocol::{diagnostics, run_row, timed, Call, Cell, Hooks, Limits, Rul
 use network_fixtures::{
     self as fx, heff_network, peps_network, PathOrder, HEFF_OPERANDS, PEPS_OPERANDS,
 };
-use symtn::typed::{CpuEngine, Pool};
+use symtn::{CpuEngine, Pool};
 use symtn_network::{
     plan_cache, ContractionStep, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
     GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, NetworkIR,

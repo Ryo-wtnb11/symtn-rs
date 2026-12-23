@@ -6,7 +6,7 @@ use nonfinite_factor_input::assert_finite_input_refusals;
 /// The dense and compact diagonal endomorphisms of `leg` whose last block
 /// (`X`) carries `bad`; the dense one off the diagonal, so a finite first
 /// block does not hide it.
-fn cases<D: symtn::typed::TensorScalar>(
+fn cases<D: symtn::bounds::TensorScalar>(
     leg: &GradedSpace<CheckedOnlyToy>,
     bad: D,
     one: D,
@@ -35,17 +35,17 @@ fn cases<D: symtn::typed::TensorScalar>(
 
 /// `pinv` refuses the nonfinite singular values with its typed error for
 /// every `rcond`, after validating `rcond` itself.
-fn assert_pinv_refusals<D: symtn::typed::AdvancedLinalgScalar>(
+fn assert_pinv_refusals<D: symtn::bounds::AdvancedLinalgScalar>(
     engine: &mut symtn_dense::CpuEngine,
     t: &TensorMap<CheckedOnlyToy, D>,
     case: &str,
 ) {
     for rcond in [0.0, 0.5] {
         match t.pinv(engine, &[0], &[1], rcond) {
-            Err(symtn::typed::Error::Operation(error)) => {
+            Err(symtn::Error::Operation(error)) => {
                 assert_eq!(
                     *error,
-                    symtn::typed::OperationError::InvalidArgument {
+                    symtn::error::OperationError::InvalidArgument {
                         message: "pinv singular values must be finite"
                     },
                     "{case} pinv rcond {rcond}"
@@ -58,7 +58,7 @@ fn assert_pinv_refusals<D: symtn::typed::AdvancedLinalgScalar>(
         }
     }
     match t.pinv(engine, &[0], &[1], -1.0) {
-        Err(symtn::typed::Error::InvalidArgument(message)) => {
+        Err(symtn::Error::InvalidArgument(message)) => {
             assert!(message.contains("rcond"), "{case}: {message}")
         }
         other => panic!(

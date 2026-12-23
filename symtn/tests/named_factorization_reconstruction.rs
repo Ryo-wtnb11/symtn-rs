@@ -17,9 +17,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{
-    Eig, Eigh, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap,
-};
+use symtn::{Eig, Eigh, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap};
 
 const TOL: f64 = 1e-10;
 
@@ -190,7 +188,7 @@ fn fz2_u1_leg() -> GradedSpace<ProductFusionRule<FermionParityFusionRule, U1Fusi
 
 #[test]
 fn named_factors_reconstruct_the_input_and_name_the_isometric_factor() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let one = Complex64::new(1.0, 0.0);
     check_all!(engine, "u1 f64", &u1_leg(), f64, 1.0);
     check_all!(engine, "u1 c64", &u1_leg(), Complex64, one, eig);

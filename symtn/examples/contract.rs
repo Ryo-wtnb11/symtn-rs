@@ -5,7 +5,7 @@
 //! Run with `cargo run -p symtn --example contract`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{ContractSpec, CpuEngine, Dest, Error, GradedSpace, TensorMap};
+use symtn::{ContractSpec, CpuEngine, Dest, Error, GradedSpace, TensorMap};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();

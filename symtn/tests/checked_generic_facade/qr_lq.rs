@@ -3,7 +3,7 @@ use super::*;
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_compact_qr_preserves_provider_and_reconstructs() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
@@ -47,7 +47,7 @@ fn sun_checked_generic_compact_qr_preserves_provider_and_reconstructs() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_compact_lq_preserves_provider_and_reconstructs() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
@@ -91,7 +91,7 @@ fn sun_checked_generic_compact_lq_preserves_provider_and_reconstructs() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_full_qr_preserves_provider_and_reconstructs() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
@@ -150,7 +150,7 @@ fn checked_generic_compact_qr_failure_is_typed_and_nonpublishing() {
     let error = source.qr_compact(engine, &[0, 1], &[2]).unwrap_err();
     assert!(matches!(
         crate::common::plan_cause(&error),
-        Some(symtn::typed::CheckedGenericPlanError::Provider(
+        Some(symtn::error::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));
@@ -175,7 +175,7 @@ fn checked_generic_compact_lq_failure_is_typed_and_nonpublishing() {
     let error = source.lq_compact(engine, &[0, 1], &[2]).unwrap_err();
     assert!(matches!(
         crate::common::plan_cause(&error),
-        Some(symtn::typed::CheckedGenericPlanError::Provider(
+        Some(symtn::error::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));
@@ -195,7 +195,7 @@ fn checked_generic_full_qr_failure_is_typed_and_nonpublishing() {
     let error = source.qr_full(engine, &[0, 1], &[2]).unwrap_err();
     assert!(matches!(
         crate::common::plan_cause(&error),
-        Some(symtn::typed::CheckedGenericPlanError::Provider(
+        Some(symtn::error::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));
@@ -215,7 +215,7 @@ fn checked_generic_full_lq_failure_is_typed_and_nonpublishing() {
     let error = source.lq_full(engine, &[0, 1], &[2]).unwrap_err();
     assert!(matches!(
         crate::common::plan_cause(&error),
-        Some(symtn::typed::CheckedGenericPlanError::Provider(
+        Some(symtn::error::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));

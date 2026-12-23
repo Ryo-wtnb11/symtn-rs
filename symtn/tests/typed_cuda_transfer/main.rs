@@ -13,24 +13,20 @@ use report::Report;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 use num_complex::Complex64;
 
+use symtn::bounds::{CudaPayload, FactorScalar, TensorScalar};
+use symtn::error::FusionAlgebraError;
 use symtn::sector::{
-    BraidingStyleKind, CheckedFusionAlgebra, FusionRule, FusionStyleKind,
-    MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols,
-    RuleIdentity, SectorCodec, SectorVec,
+    BraidingStyleKind, CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
+    FusionRule, FusionStyleKind, MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols,
+    MultiplicityFreeRigidSymbols, ProductSector, RuleIdentity, SectorCodec, SectorId, SectorVec,
+    U1FusionRule, U1Irrep, ZNFusionRule,
 };
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, SectorId, U1FusionRule, U1Irrep,
-    ZNFusionRule,
-};
-use symtn::typed::FusionAlgebraError;
-use symtn::typed::TensorScalar;
-use symtn::typed::{
-    BlockFusionTrees, ContractSpec, CudaPayload, CudaStorage, Eigh, FactorScalar, GradedSpace, Qr,
-    Svd, TensorMap, Truncation,
+use symtn::{
+    BlockFusionTrees, ContractSpec, CudaStorage, Eigh, GradedSpace, Qr, Svd, TensorMap, Truncation,
 };
 
 use crate::numerics;
@@ -48,19 +44,19 @@ struct HostSvdTrunc<R: SectorCodec, D: FactorScalar> {
     u: TensorMap<R, D>,
     s: TensorMap<R, D::Real>,
     vh: TensorMap<R, D>,
-    singular_values: Vec<symtn::typed::SectorSpectrum<R::Sector, f64>>,
+    singular_values: Vec<symtn::SectorSpectrum<R::Sector, f64>>,
     error: f64,
 }
 
 fn labelled_f64<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     factor: &TensorMap<R, D>,
     to_f64: impl Fn(D) -> f64,
-) -> Vec<symtn::typed::SectorSpectrum<<R as SectorCodec>::Sector, f64>>
+) -> Vec<symtn::SectorSpectrum<<R as SectorCodec>::Sector, f64>>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -71,7 +67,7 @@ where
         .diagview(engine)
         .unwrap()
         .into_iter()
-        .map(|entry| symtn::typed::SectorSpectrum {
+        .map(|entry| symtn::SectorSpectrum {
             sector: entry.sector,
             values: entry.values.into_iter().map(&to_f64).collect(),
         })
@@ -89,7 +85,7 @@ struct LegSnapshot<S> {
 
 #[derive(Debug, Eq, PartialEq)]
 struct BlockSnapshot<S> {
-    key: symtn::typed::BlockKey,
+    key: symtn::expert::BlockKey,
     fusion_trees: BlockFusionTrees<S>,
     offset: usize,
     shape: Vec<usize>,
@@ -117,7 +113,7 @@ impl symtn_core::testing::Provider for ReentrantDimensionRule {}
 
 impl symtn::sector::TypedSectorAdmission for ReentrantDimensionRule {
     type Sector = <Self as symtn::sector::SectorCodec>::Sector;
-    type Error = symtn::typed::FusionAlgebraError;
+    type Error = symtn::error::FusionAlgebraError;
     type Mode = symtn::sector::MultiplicityFreeAdmissionMode;
     fn typed_rule_identity(&self) -> symtn::sector::RuleIdentity {
         symtn::sector::FusionRule::rule_identity(self)
@@ -258,7 +254,7 @@ fn structural_snapshot<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -289,13 +285,13 @@ where
 }
 
 fn assert_typed_cuda_svd_matches_host<R>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     source: &TensorMap<R, f64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -316,7 +312,7 @@ fn assert_typed_cuda_svd_matches_host<R>(
     assert_cuda_svd_result(engine, source, &expected, device_result);
     assert_eq!(
         source_device
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -330,14 +326,14 @@ type DeviceSvdFactors<R> =
     Svd<TensorMap<R, f64, CudaStorage<f64>>, TensorMap<R, f64, CudaStorage<f64>>>;
 
 fn assert_cuda_svd_result<R>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     source: &TensorMap<R, f64>,
     expected: &HostSvdFactors<R>,
     factors: DeviceSvdFactors<R>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -346,21 +342,12 @@ fn assert_cuda_svd_result<R>(
     let provider = source.rule() as *const R;
     for factor in [&factors.u, &factors.s, &factors.vh] {
         assert!(std::ptr::eq(factor.rule(), provider));
-        assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
+        assert_eq!(factor.placement(), symtn::Placement::Cuda(0));
     }
     let actual = (
-        factors
-            .u
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap(),
-        factors
-            .s
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap(),
-        factors
-            .vh
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap(),
+        factors.u.place(&mut symtn::CpuEngine::serial()).unwrap(),
+        factors.s.place(&mut symtn::CpuEngine::serial()).unwrap(),
+        factors.vh.place(&mut symtn::CpuEngine::serial()).unwrap(),
     );
     numerics::assert_slices_close(
         "actual.1",
@@ -453,18 +440,18 @@ fn assert_device_factor_handles<R, D: CudaPayload, const N: usize>(
     let provider = source.rule() as *const R;
     for factor in factors {
         assert!(std::ptr::eq(factor.rule(), provider));
-        assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
+        assert_eq!(factor.placement(), symtn::Placement::Cuda(0));
     }
 }
 
 fn assert_c64_svd_matches_host<R>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     source: &TensorMap<R, Complex64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -490,15 +477,9 @@ fn assert_c64_svd_matches_host<R>(
     assert_device_factor_handles(source, [&u_device, &vh_device]);
     assert_device_factor_handles(source, [&s_device]);
 
-    let u = u_device
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let s = s_device
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let vh = vh_device
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let u = u_device.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let s = s_device.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let vh = vh_device.place(&mut symtn::CpuEngine::serial()).unwrap();
     for (actual, expected) in [(&u, &expected.u), (&vh, &expected.vh)] {
         assert_eq!(structural_snapshot(actual), structural_snapshot(expected));
     }
@@ -538,7 +519,7 @@ fn assert_c64_svd_matches_host<R>(
     );
     assert_eq!(
         device
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),

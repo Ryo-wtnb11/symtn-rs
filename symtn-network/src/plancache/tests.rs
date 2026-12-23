@@ -4,8 +4,7 @@ use crate::network::{NetworkExecutionWorkspace, PlannedNetwork};
 use crate::{Network, TemporaryLabel};
 use std::sync::Arc;
 use symtn::sector::U1FusionRule;
-use symtn::typed::Complex64;
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{Complex64, ContractSpec, GradedSpace, TensorMap};
 
 /// Plan-cache state a metadata rejection must leave as it was: the process's
 /// plan counters, the engine's workspace statistics, and the network
@@ -17,7 +16,7 @@ struct CacheState {
     aliases: usize,
 }
 
-fn cache_state(engine: &mut dyn symtn::typed::Engine) -> CacheState {
+fn cache_state(engine: &mut dyn symtn::Engine) -> CacheState {
     CacheState {
         stats: super::stats(),
         workspaces: super::workspace_stats(engine),
@@ -40,21 +39,21 @@ fn isolated(test: &str) -> bool {
     )
 }
 
-type Call<'a> = &'a dyn Fn(&mut dyn symtn::typed::Engine) -> Result<(), String>;
+type Call<'a> = &'a dyn Fn(&mut dyn symtn::Engine) -> Result<(), String>;
 
 /// `reject` is rejected on the plan-cache miss, topology-hit and
 /// alias-hit paths of the `Network::contract` call that `accept` publishes,
 /// leaving [`CacheState`] and `extra` (device transfers) unchanged, with
 /// one error on every path, which is returned.
 fn assert_rejected_before_the_lookup<X: PartialEq + std::fmt::Debug>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     what: &str,
     accept: Call<'_>,
     reject: Call<'_>,
     extra: &dyn Fn() -> X,
 ) -> String {
     let clear_aliases = || super::with_plan_cache(|_, cache| cache.network_aliases.clear());
-    let rejected = |engine: &mut dyn symtn::typed::Engine, path: &str| {
+    let rejected = |engine: &mut dyn symtn::Engine, path: &str| {
         let before = (cache_state(engine), extra());
         let error = reject(engine).expect_err(what);
         assert_eq!((cache_state(engine), extra()), before, "{what}: {path}");
@@ -92,7 +91,7 @@ fn assert_rejected_before_the_lookup<X: PartialEq + std::fmt::Debug>(
 /// `[i; k] = a[i, j;] * b[j, k;]`. Each is one topology for every
 /// provider and storage, so a probe operand meets the plan a U(1) operand
 /// of the same leg dimensions published.
-fn pair<T>(engine: &mut dyn symtn::typed::Engine, a: &T, b: &T) -> Result<(), String>
+fn pair<T>(engine: &mut dyn symtn::Engine, a: &T, b: &T) -> Result<(), String>
 where
     T: crate::NetworkOperand,
     T::Error: std::fmt::Display,
@@ -110,7 +109,7 @@ where
     .map_err(|error| error.to_string())
 }
 
-fn codomain_pair<T>(engine: &mut dyn symtn::typed::Engine, a: &T, b: &T) -> Result<(), String>
+fn codomain_pair<T>(engine: &mut dyn symtn::Engine, a: &T, b: &T) -> Result<(), String>
 where
     T: crate::NetworkOperand,
     T::Error: std::fmt::Display,
@@ -149,7 +148,7 @@ type ProbeMap<const ANYONIC: bool> =
     TensorMap<crate::braiding_probe::RealBraidingProbe<ANYONIC>, f64>;
 
 fn rejections(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
 ) -> Rejections<TensorMap<U1FusionRule, f64>, ProbeMap<true>> {
     use crate::braiding_probe::{ProbeSector, RealBraidingProbe};
     use symtn::sector::charge;
@@ -172,7 +171,7 @@ fn rejections(
     assert_eq!(x_degeneracy.dim().unwrap(), x_dual.dim().unwrap());
     assert_eq!(x_flag.dim().unwrap(), x_dual.dim().unwrap());
     let p = GradedSpace::new(RealBraidingProbe::<true>, [(ProbeSector, 2)]).unwrap();
-    let u1 = |engine: &mut dyn symtn::typed::Engine,
+    let u1 = |engine: &mut dyn symtn::Engine,
               codomain: &[&GradedSpace<U1FusionRule>],
               domain: &[&GradedSpace<U1FusionRule>],
               seed| {
@@ -184,7 +183,7 @@ fn rejections(
         )
         .unwrap()
     };
-    let probe = |engine: &mut dyn symtn::typed::Engine, rank: usize, seed| {
+    let probe = |engine: &mut dyn symtn::Engine, rank: usize, seed| {
         TensorMap::rand_with_seed(engine, vec![&p; rank], vec![&p; rank], seed).unwrap()
     };
     Rejections {
@@ -208,19 +207,17 @@ fn rejections(
 /// injected through the executor `execute_leased` already takes.
 #[test]
 fn a_failed_execution_quarantines_its_lease() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let o = rejections(engine);
     let tensors = [&o.a, &o.b];
     let cached = super::get_or_plan_network(&pair_network(1), &tensors).unwrap();
-    let engines = &mut symtn::typed::ExecContext::engines(engine);
+    let engines = &mut symtn::ExecContext::engines(engine);
     cached.execute(engines, &tensors).unwrap();
     let warm = super::workspace_stats(engines);
     assert_eq!(warm.idle_workspaces, 1, "a success recycles its lease");
 
     let failed = cached.execute_leased(engines, &tensors, |_, _, _, _| {
-        Err(symtn::typed::Error::InvalidArgument(
-            "injected fault".to_string(),
-        ))
+        Err(symtn::Error::InvalidArgument("injected fault".to_string()))
     });
     assert!(failed.is_err());
     let after = super::workspace_stats(engines);
@@ -239,11 +236,11 @@ fn a_failed_execution_quarantines_its_lease() {
 /// engine keeps nothing of them, and its next call is cold.
 #[test]
 fn a_panicking_execution_drops_the_engines_workspaces() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let o = rejections(engine);
     let tensors = [&o.a, &o.b];
     let cached = super::get_or_plan_network(&pair_network(1), &tensors).unwrap();
-    let engines = &mut symtn::typed::ExecContext::engines(engine);
+    let engines = &mut symtn::ExecContext::engines(engine);
     cached.execute(engines, &tensors).unwrap();
     assert_eq!(super::workspace_stats(engines).idle_workspaces, 1);
 
@@ -283,21 +280,21 @@ fn a_mismatched_written_split_leaves_the_plan_cache_untouched_on_every_path() {
     if isolated("a_mismatched_written_split_leaves_the_plan_cache_untouched_on_every_path") {
         return;
     }
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let o = rejections(engine);
     let none = || ();
     for (what, accept, reject, split, rank) in [
         (
             "split 1 on codomain rank 2",
-            &(|engine: &mut dyn symtn::typed::Engine| pair(engine, &o.a, &o.b)) as Call<'_>,
-            &(|engine: &mut dyn symtn::typed::Engine| pair(engine, &o.cc_a, &o.cc_b)) as Call<'_>,
+            &(|engine: &mut dyn symtn::Engine| pair(engine, &o.a, &o.b)) as Call<'_>,
+            &(|engine: &mut dyn symtn::Engine| pair(engine, &o.cc_a, &o.cc_b)) as Call<'_>,
             1,
             2,
         ),
         (
             "split 2 on codomain rank 1",
-            &|engine: &mut dyn symtn::typed::Engine| codomain_pair(engine, &o.cc_a, &o.cc_b),
-            &|engine: &mut dyn symtn::typed::Engine| codomain_pair(engine, &o.a, &o.b),
+            &|engine: &mut dyn symtn::Engine| codomain_pair(engine, &o.cc_a, &o.cc_b),
+            &|engine: &mut dyn symtn::Engine| codomain_pair(engine, &o.a, &o.b),
             2,
             1,
         ),
@@ -325,37 +322,35 @@ fn host_metadata_rejections_leave_the_plan_cache_untouched_on_every_path() {
     if isolated("host_metadata_rejections_leave_the_plan_cache_untouched_on_every_path") {
         return;
     }
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let o = rejections(engine);
     let none = || ();
-    let accept_pair = |engine: &mut dyn symtn::typed::Engine| pair(engine, &o.a, &o.b);
-    let accept_codomain =
-        |engine: &mut dyn symtn::typed::Engine| codomain_pair(engine, &o.cc_a, &o.cc_b);
+    let accept_pair = |engine: &mut dyn symtn::Engine| pair(engine, &o.a, &o.b);
+    let accept_codomain = |engine: &mut dyn symtn::Engine| codomain_pair(engine, &o.cc_a, &o.cc_b);
     for (what, accept, reject, label) in [
         (
             "degeneracy",
             &accept_codomain as Call<'_>,
-            &(|engine: &mut dyn symtn::typed::Engine| {
-                codomain_pair(engine, &o.cc_a, &o.cc_degeneracy)
-            }) as Call<'_>,
+            &(|engine: &mut dyn symtn::Engine| codomain_pair(engine, &o.cc_a, &o.cc_degeneracy))
+                as Call<'_>,
             "j",
         ),
         (
             "undualised flag",
             &accept_codomain,
-            &|engine: &mut dyn symtn::typed::Engine| codomain_pair(engine, &o.cc_a, &o.cc_flag),
+            &|engine: &mut dyn symtn::Engine| codomain_pair(engine, &o.cc_a, &o.cc_flag),
             "j",
         ),
         (
             "sector",
             &accept_pair as Call<'_>,
-            &(|engine: &mut dyn symtn::typed::Engine| pair(engine, &o.a, &o.b_sector)) as Call<'_>,
+            &(|engine: &mut dyn symtn::Engine| pair(engine, &o.a, &o.b_sector)) as Call<'_>,
             "j",
         ),
         (
             "duality",
             &accept_pair,
-            &|engine: &mut dyn symtn::typed::Engine| pair(engine, &o.a, &o.b_dual),
+            &|engine: &mut dyn symtn::Engine| pair(engine, &o.a, &o.b_dual),
             "j",
         ),
     ] {
@@ -381,7 +376,7 @@ fn host_metadata_rejections_leave_the_plan_cache_untouched_on_every_path() {
         engine,
         "non-symmetric",
         &accept_pair,
-        &|engine: &mut dyn symtn::typed::Engine| pair(engine, &o.probe_a, &o.probe_b),
+        &|engine: &mut dyn symtn::Engine| pair(engine, &o.probe_a, &o.probe_b),
         &none,
     );
     assert_eq!(error, contract_error, "non-symmetric");
@@ -399,9 +394,8 @@ fn device_metadata_rejections_leave_state_untouched() {
     if isolated("device_metadata_rejections_leave_state_untouched") {
         return;
     }
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let cuda =
-        &mut symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let engine = &mut symtn::CpuEngine::serial();
+    let cuda = &mut symtn::CudaEngine::open(symtn::CudaDeviceId::from_ordinal(0)).unwrap();
     let h = rejections(engine);
     let (probe_a, probe_b) = (
         h.probe_a.place(&mut *cuda).unwrap(),
@@ -416,8 +410,8 @@ fn device_metadata_rejections_leave_state_untouched() {
         lift(&h.cc_flag),
     );
     let transfers = symtn::expert::cuda_transfer_stats;
-    let accept_pair = |e: &mut dyn symtn::typed::Engine| pair(e, &a, &b);
-    let accept_codomain = |e: &mut dyn symtn::typed::Engine| codomain_pair(e, &cc_a, &cc_b);
+    let accept_pair = |e: &mut dyn symtn::Engine| pair(e, &a, &b);
+    let accept_codomain = |e: &mut dyn symtn::Engine| codomain_pair(e, &cc_a, &cc_b);
     // Warm the engine so lazily created state is not attributed to the
     // rejected calls.
     accept_pair(cuda).unwrap();
@@ -425,32 +419,31 @@ fn device_metadata_rejections_leave_state_untouched() {
         (
             "degeneracy",
             &accept_codomain as Call<'_>,
-            &(|e: &mut dyn symtn::typed::Engine| codomain_pair(e, &cc_a, &cc_degeneracy))
-                as Call<'_>,
+            &(|e: &mut dyn symtn::Engine| codomain_pair(e, &cc_a, &cc_degeneracy)) as Call<'_>,
             codomain_pair(engine, &h.cc_a, &h.cc_degeneracy),
         ),
         (
             "undualised flag",
             &accept_codomain,
-            &|e: &mut dyn symtn::typed::Engine| codomain_pair(e, &cc_a, &cc_flag),
+            &|e: &mut dyn symtn::Engine| codomain_pair(e, &cc_a, &cc_flag),
             codomain_pair(engine, &h.cc_a, &h.cc_flag),
         ),
         (
             "sector",
             &accept_pair,
-            &(|e: &mut dyn symtn::typed::Engine| pair(e, &a, &b_sector)) as Call<'_>,
+            &(|e: &mut dyn symtn::Engine| pair(e, &a, &b_sector)) as Call<'_>,
             pair(engine, &h.a, &h.b_sector),
         ),
         (
             "duality",
             &accept_pair,
-            &|e: &mut dyn symtn::typed::Engine| pair(e, &a, &b_dual),
+            &|e: &mut dyn symtn::Engine| pair(e, &a, &b_dual),
             pair(engine, &h.a, &h.b_dual),
         ),
         (
             "non-symmetric",
             &accept_pair,
-            &|e: &mut dyn symtn::typed::Engine| pair(e, &probe_a, &probe_b),
+            &|e: &mut dyn symtn::Engine| pair(e, &probe_a, &probe_b),
             pair(engine, &h.probe_a, &h.probe_b),
         ),
     ] {
@@ -504,7 +497,7 @@ fn replan_policy_matches_dimension_drift_semantics() {
 
 /// `N` live plans, no two the same allocation.
 fn plans<const N: usize>() -> [Arc<PlannedNetwork>; N] {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let o = rejections(engine);
     std::array::from_fn(|_| {
         Arc::new(
@@ -517,7 +510,7 @@ fn plans<const N: usize>() -> [Arc<PlannedNetwork>; N] {
 
 type Workspace<D> = NetworkExecutionWorkspace<U1FusionRule, D>;
 
-fn idle<D: symtn::typed::TensorScalar>(plan: &Arc<PlannedNetwork>, bytes: usize) -> IdleWorkspace {
+fn idle<D: symtn::bounds::TensorScalar>(plan: &Arc<PlannedNetwork>, bytes: usize) -> IdleWorkspace {
     IdleWorkspace {
         plan: Arc::downgrade(plan),
         bytes,

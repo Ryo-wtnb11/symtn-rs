@@ -16,15 +16,15 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 use symtn::sector::charge;
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 use num_complex::{Complex32, Complex64};
+use symtn::bounds::TensorScalar;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{ContractSpec, Error, GradedSpace, TensorMap, TensorScalar};
+use symtn::{ContractSpec, Error, GradedSpace, TensorMap};
 
 use crate::numerics;
 
@@ -621,19 +621,19 @@ macro_rules! all_dtypes {
 
 #[test]
 fn every_linear_into_matches_its_eager_oracle_u1() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     all_dtypes!(engine, u1(), "U1");
 }
 
 #[test]
 fn every_linear_into_matches_its_eager_oracle_su2() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     all_dtypes!(engine, su2(), "SU2");
 }
 
 #[test]
 fn every_linear_into_matches_its_eager_oracle_fz2u1() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     all_dtypes!(engine, fz2u1(), "fZ2xU1");
 }
 
@@ -646,9 +646,9 @@ macro_rules! device_suite {
         let w = v.dual().unwrap();
         let bond = $bond;
         type D = $d;
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let cuda = &mut crate::common::cuda_engine();
-        let rand = |engine: &mut dyn symtn::typed::Engine,
+        let rand = |engine: &mut dyn symtn::Engine,
                     codomain: &[&GradedSpace<_>],
                     domain: &[&GradedSpace<_>],
                     seed: u64| {
@@ -671,7 +671,7 @@ macro_rules! device_suite {
                 numerics::assert_slices_close(
                     $what,
                     device
-                        .place(&mut symtn::typed::CpuEngine::serial())
+                        .place(&mut symtn::CpuEngine::serial())
                         .unwrap()
                         .dense_data()
                         .unwrap(),

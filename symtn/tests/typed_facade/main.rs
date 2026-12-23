@@ -28,8 +28,7 @@ include!("../common/predicate_chains.rs");
 include!("../common/predicate_chain_coefficients.rs");
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use symtn::typed::HermitianTol;
-use symtn::typed::{ContractSpec, Direction, Duality, Side};
+use symtn::{ContractSpec, Direction, Duality, HermitianTol, Side};
 
 use symtn::cache::StructureCacheKind;
 
@@ -44,9 +43,8 @@ use symtn::sector::{
 };
 
 use crate::tables::*;
-use symtn::typed::FusionAlgebraError;
-use symtn::typed::{Complex32, Complex64};
-use symtn::typed::{GradedSpace, LeftPolar, Lq, Qr, Svd, TensorMap};
+use symtn::error::FusionAlgebraError;
+use symtn::{Complex32, Complex64, GradedSpace, LeftPolar, Lq, Qr, Svd, TensorMap};
 
 use crate::report;
 
@@ -501,7 +499,7 @@ fn su2_leg(provider: &Arc<ExternalSu2Rule>, is_dual: bool) -> GradedSpace<Extern
 
 /// The same value computed from the typed labels the facade hands the closure.
 fn typed_fill_value<L: Copy + Into<SectorId>>(
-    sectors: &symtn::typed::BlockFusionTrees<L>,
+    sectors: &symtn::BlockFusionTrees<L>,
     indices: &[usize],
 ) -> f64 {
     let parity = |label: L| label.into().id() as f64;
@@ -826,8 +824,8 @@ fn a_failing_typed_operation_publishes_no_cache_state() {
 
     assert!(matches!(
         tensor.permute(engine, &[0, 0], &[2, 3]),
-        Err(symtn::typed::Error::Operation(operation))
-            if matches!(*operation, symtn::typed::OperationError::InvalidPermutation { .. })
+        Err(symtn::Error::Operation(operation))
+            if matches!(*operation, symtn::error::OperationError::InvalidPermutation { .. })
     ));
     assert!(matches!(
         tensor.contract(
@@ -835,8 +833,8 @@ fn a_failing_typed_operation_publishes_no_cache_state() {
             &tensor,
             ContractSpec::new(&[3], &[9], &[0, 1, 2], &[3, 4, 5])
         ),
-        Err(symtn::typed::Error::Operation(operation))
-            if matches!(*operation, symtn::typed::OperationError::InvalidAxisSet { .. })
+        Err(symtn::Error::Operation(operation))
+            if matches!(*operation, symtn::error::OperationError::InvalidAxisSet { .. })
     ));
 
     assert_eq!(
@@ -858,7 +856,7 @@ fn a_failing_typed_operation_publishes_no_cache_state() {
 fn typed_leg_shapes<R, D>(tensor: &TensorMap<R, D>) -> Vec<(bool, Vec<usize>)>
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
-    D: symtn::typed::TensorScalar,
+    D: symtn::bounds::TensorScalar,
 {
     tensor
         .codomain()
@@ -879,7 +877,7 @@ where
 /// "self-sufficient apart from the provider" claim.
 mod typed_is_self_sufficient {
     use std::sync::Arc;
-    use symtn::typed::{Error, GradedSpace, TensorMap};
+    use symtn::{Error, GradedSpace, TensorMap};
 
     use super::{external_z3, ExternalZ3Rule, Z3Charge};
 
@@ -1069,12 +1067,12 @@ fn forced_dense<R, D>(compact: &TensorMap<R, D>) -> TensorMap<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: symtn::typed::TensorScalar + std::fmt::Debug,
+    D: symtn::bounds::TensorScalar + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let codomain = compact.codomain();
@@ -1151,7 +1149,7 @@ fn counter_oracle<R>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -1276,7 +1274,7 @@ fn assert_same_legs<R>(got: &[GradedSpace<R>], want: &[GradedSpace<R>])
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + SectorCodec
         + CheckedFusionAlgebra,

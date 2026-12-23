@@ -17,16 +17,15 @@ use crate::report;
 use report::Report;
 
 use std::fmt::Debug;
-use symtn::typed::FactorScalar;
-use symtn::typed::HermitianTol;
+use symtn::bounds::FactorScalar;
+use symtn::HermitianTol;
 
 use num_complex::{Complex32, Complex64};
+use symtn::error::{BatchError, MemberFault, OperationError, SignatureField};
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{
-    BatchError, Eigh, EighFullPlan, EighFullWorkspace, GradedSpace, MemberFault, SignatureField,
-    StackedTensorMap, TensorMap,
+use symtn::{
+    Eigh, EighFullPlan, EighFullWorkspace, Error, GradedSpace, StackedTensorMap, TensorMap,
 };
-use symtn::typed::{Error, OperationError};
 
 use prepared::eigh::{
     check_member, degenerate_entry, has_degenerate_group, has_plus_minus_tie, hermitian_members,
@@ -51,7 +50,7 @@ fn check_batch<R>(label: &str, inputs: &[TensorMap<R, f64>])
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -155,7 +154,7 @@ fn equivalence<R>(label: &str, leg: GradedSpace<R>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -205,7 +204,7 @@ fn plan_supports_independent_workspaces_changing_b_and_rejects_foreign_workspace
         .unwrap();
     assert!(matches!(
         plan.execute(engine, &four, &mut foreign_workspace),
-        Err(symtn::typed::BatchError::Operation(symtn::typed::Error::InvalidArgument(reason)))
+        Err(symtn::error::BatchError::Operation(symtn::Error::InvalidArgument(reason)))
             if reason.contains("another plan")
     ));
     assert!(
@@ -289,7 +288,7 @@ fn eager_fault<R>(input: &TensorMap<R, f64>) -> Option<MemberFault>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -329,7 +328,7 @@ pub fn mixed_scale_members<R>(leg: &GradedSpace<R>) -> Vec<TensorMap<R, f64>>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -503,7 +502,7 @@ fn assert_equals_eager<R>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -589,7 +588,7 @@ fn bitwise_across_member_counts<R>(label: &str, leg: GradedSpace<R>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -681,7 +680,7 @@ fn check_complex_member<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -733,7 +732,7 @@ fn complex_case<R, D>(label: &str, leg: GradedSpace<R>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -788,7 +787,7 @@ fn complex_multi_tree_case<R, D>(label: &str, codomain: &[&GradedSpace<R>])
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra

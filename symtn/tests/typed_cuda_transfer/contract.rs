@@ -1,18 +1,17 @@
 use super::*;
 use crate::su2::{su2_irrep, su2_rule};
-use symtn::sector::charge;
-use symtn::sector::ZNIrrep;
-use symtn::typed::Dest;
+use symtn::sector::{charge, ZNIrrep};
+use symtn::Dest;
 
 fn assert_direct_contract_and_compose<R>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     lhs: &TensorMap<R, f64>,
     rhs: &TensorMap<R, f64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -32,12 +31,12 @@ fn assert_direct_contract_and_compose<R>(
     let contract = lhs_device
         .contract(cuda, &rhs_device, spec)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     let compose = lhs_device
         .compose(cuda, &rhs_device)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
 
     for (actual, expected) in [
@@ -53,7 +52,7 @@ fn assert_direct_contract_and_compose<R>(
 #[test]
 #[ignore = "requires a CUDA device"]
 fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
 
     let u1_rule = Arc::new(U1FusionRule);
@@ -148,7 +147,7 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
 #[test]
 #[ignore = "requires a CUDA device"]
 fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mutation() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
@@ -178,7 +177,7 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         device
             .contract(cuda, &device, ContractSpec::new(&[1], &[0], &[1], &[0]))
             .unwrap()
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -193,7 +192,7 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
     let lazy_compose = lazy
         .compose(cuda, &device)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     assert!(std::ptr::eq(lazy_compose.rule(), host.rule()));
     assert_eq!(
@@ -212,7 +211,7 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         .unwrap();
     close(
         lazy_general
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -220,7 +219,7 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
     );
     assert_eq!(
         device
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -253,7 +252,7 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         .contains("fusion rule mismatch"));
     assert_eq!(
         zn3_device
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -261,7 +260,7 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
     );
     assert_eq!(
         zn4_device
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -295,21 +294,21 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         .unwrap()
         .compose(cuda, &zero_rhs_device)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     assert_eq!(zero_output.subblock_count(), 0);
     assert!(zero_output.dense_data().unwrap().is_empty());
 }
 
 fn assert_c64_contract_and_compose<R>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     lhs: &TensorMap<R, Complex64>,
     rhs: &TensorMap<R, Complex64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -328,12 +327,12 @@ fn assert_c64_contract_and_compose<R>(
     let contract = lhs_device
         .contract(cuda, &rhs_device, spec)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     let compose = lhs_device
         .compose(cuda, &rhs_device)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     for (actual, expected) in [
         (&contract, &expected_contract),
@@ -362,7 +361,7 @@ fn assert_c64_contract_and_compose<R>(
         .unwrap()
         .compose(cuda, &lhs_device)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     numerics::assert_slices_close(
         "device_left",
@@ -376,7 +375,7 @@ fn assert_c64_contract_and_compose<R>(
     let device_right = rhs_device
         .compose(cuda, &rhs_device_adjoint)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     numerics::assert_slices_close(
         "device_right",
@@ -389,7 +388,7 @@ fn assert_c64_contract_and_compose<R>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_c64_contract_and_compose_match_host() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
 
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
@@ -472,7 +471,7 @@ fn typed_cuda_c64_contract_and_compose_match_host() {
         let actual = lhs
             .contract(cuda, &rhs, spec)
             .unwrap()
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap();
         assert_eq!(
             actual.dense_data().unwrap().len(),
@@ -503,7 +502,7 @@ fn typed_cuda_c64_contract_and_compose_match_host() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_contract_into_matches_the_returning_contraction() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     // `k` carries only charge 0, so the destination's charge-1 block has no
     // contributing GEMM and must come out as exactly `+0.0` from the zeroing
@@ -523,7 +522,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         .contract(cuda, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let expected_data = expected
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -533,7 +532,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         "fixture must contain a destination block no GEMM reaches"
     );
 
-    let poisoned = |engine: &mut dyn symtn::typed::Engine, cuda: &mut symtn::typed::CudaEngine| {
+    let poisoned = |engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine| {
         TensorMap::<U1FusionRule, f64>::from_subblock_fn(engine, [&outer], [&outer], |_, _| 7.5)
             .unwrap()
             .place(cuda)
@@ -548,7 +547,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     )
     .unwrap();
     let written = destination
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -576,18 +575,18 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     // Every rejection is refused before a device write: the poisoned bytes
     // survive each one unchanged.
     let poison_data = poisoned(engine, cuda)
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
         .to_vec();
     let assert_rejected =
         |label: &str,
-         result: Result<(), symtn::typed::Error>,
+         result: Result<(), symtn::Error>,
          dst: &TensorMap<U1FusionRule, f64, CudaStorage>| {
             assert!(result.is_err(), "{label} must be rejected");
             assert_eq!(
-                dst.place(&mut symtn::typed::CpuEngine::serial())
+                dst.place(&mut symtn::CpuEngine::serial())
                     .unwrap()
                     .dense_data()
                     .unwrap(),
@@ -599,7 +598,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     // Alias: the destination shares the lhs payload body, directly and through
     // a lazy adjoint view of the same parent.
     let lhs_data = lhs
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -617,7 +616,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     );
     assert_eq!(
         lhs_alias
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -636,7 +635,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         .is_err());
     assert_eq!(
         adjoint_alias
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -654,7 +653,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         .place(cuda)
         .unwrap();
     let wrong_space_before = wrong_space
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -676,7 +675,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     );
     assert_eq!(
         wrong_space
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -713,7 +712,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     numerics::assert_slices_close(
         "contract_into alpha = 2, beta = 0.5",
         destination
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -748,12 +747,12 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         .unwrap();
     assert_eq!(
         empty_destination
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
         empty_expected
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -781,7 +780,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         .unwrap();
     assert!(
         zero_destination
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -798,14 +797,14 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         .unwrap();
     assert_eq!(
         zero_destination
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
         zero_lhs
             .contract(cuda, &zero_rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap()
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()

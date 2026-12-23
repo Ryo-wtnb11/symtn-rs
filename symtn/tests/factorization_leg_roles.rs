@@ -12,14 +12,14 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 use symtn::sector::charge;
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 use num_complex::Complex64;
+use symtn::error::OperationError;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::OperationError;
-use symtn::typed::{Eig, Eigh, Error, GradedSpace, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap};
+use symtn::{Eig, Eigh, Error, GradedSpace, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap};
 
 use crate::report;
 
@@ -350,7 +350,7 @@ macro_rules! check_fixture {
 
 #[test]
 fn leg_roles_equal_the_permute_composition() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     check_fixture!(engine, u1_legs(), f64, 1553, "u1 f64", false);
     check_fixture!(engine, u1_legs(), Complex64, 1553, "u1 c64", false);
@@ -363,7 +363,7 @@ fn leg_roles_equal_the_permute_composition() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_leg_roles_equal_the_permute_composition() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
     let provider = Arc::new(

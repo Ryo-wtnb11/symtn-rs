@@ -1,19 +1,18 @@
 //! Host half of the device structural-transform contract, run without a
 //! device and without the `cuda` feature so ordinary CI covers it.
 
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 use std::sync::Arc;
 
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 use crate::common::completed_transformers;
 use crate::legs::u1_leg_2_1_2;
 use symtn::sector::ZNIrrep;
 
 /// The fill `typed_cuda_transform.rs` uses.
-fn real_fill<S: std::fmt::Debug>(_trees: &symtn::typed::BlockFusionTrees<S>, idx: &[usize]) -> f64 {
+fn real_fill<S: std::fmt::Debug>(_trees: &symtn::BlockFusionTrees<S>, idx: &[usize]) -> f64 {
     let mut value = 0.37;
     for (axis, &index) in idx.iter().enumerate() {
         value = value * 1.7 + (index as f64 + 1.0) * (axis as f64 + 2.0);
@@ -78,7 +77,7 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
     // and would trip the unique-ownership check instead.
     let destination = |engine: &mut dyn Engine| source.permute(engine, &[2, 0], &[1, 3]).unwrap();
 
-    let message = |error: symtn::typed::Error| {
+    let message = |error: symtn::Error| {
         std::iter::successors(Some(&error as &dyn std::error::Error), |&error| {
             error.source()
         })
@@ -110,15 +109,15 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
             .unwrap()
             .permute_into(engine, &[0], &[1], Dest::overwrite(&mut z3_destination))
             .unwrap_err(),
-        symtn::typed::Error::RuleMismatch
+        symtn::Error::RuleMismatch
     );
 
     // A lazy-adjoint source is admitted, so a lazy-adjoint
     // destination is what it reports.
     let lazy_source = source.adjoint(engine).unwrap();
     let mut lazy_destination = destination(engine).adjoint(engine).unwrap();
-    let lazy = symtn::typed::Error::UnsupportedDestination {
-        representation: symtn::typed::PayloadRepresentation::LazyAdjoint,
+    let lazy = symtn::Error::UnsupportedDestination {
+        representation: symtn::error::PayloadRepresentation::LazyAdjoint,
     };
     assert_eq!(
         lazy_source
@@ -150,7 +149,7 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
         source
             .permute_into(engine, &[0, 0], &[1, 3], Dest::overwrite(&mut alias))
             .unwrap_err(),
-        symtn::typed::Error::DestinationShared
+        symtn::Error::DestinationShared
     );
 
     // The space check precedes the unique-ownership check.

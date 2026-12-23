@@ -11,13 +11,12 @@
 
 use std::sync::Arc;
 
-use symtn::sector::SectorId;
+use symtn::error::FusionAlgebraError;
 use symtn::sector::{
     BraidingStyleKind, CheckedFusionAlgebra, FusionRule, FusionStyleKind,
     MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols,
-    RuleIdentity, SectorCodec, SectorVec,
+    RuleIdentity, SectorCodec, SectorId, SectorVec,
 };
-use symtn::typed::FusionAlgebraError;
 
 /// `ANYONIC` selects `Anyonic`, otherwise `NoBraiding`.
 #[derive(Debug)]
@@ -35,7 +34,7 @@ impl<const ANYONIC: bool, const R_SCALE: u8> symtn::sector::TypedSectorAdmission
     for RealBraidingProbe<ANYONIC, R_SCALE>
 {
     type Sector = <Self as symtn::sector::SectorCodec>::Sector;
-    type Error = symtn::typed::FusionAlgebraError;
+    type Error = symtn::error::FusionAlgebraError;
     type Mode = symtn::sector::MultiplicityFreeAdmissionMode;
     fn typed_rule_identity(&self) -> symtn::sector::RuleIdentity {
         symtn::sector::FusionRule::rule_identity(self)

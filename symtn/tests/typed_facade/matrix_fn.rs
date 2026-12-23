@@ -301,7 +301,7 @@ fn diagonal_pow_on_host_refuses_what_the_tracked_power_refuses() {
     for p in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.5, -0.5] {
         assert!(matches!(
             real.diagonal_pow(engine, p),
-            Err(symtn::typed::Error::InvalidArgument(_))
+            Err(symtn::Error::InvalidArgument(_))
         ));
     }
     let complex: TensorMap<_, Complex64> = TensorMap::diagonal(
@@ -315,11 +315,11 @@ fn diagonal_pow_on_host_refuses_what_the_tracked_power_refuses() {
     .unwrap();
     assert!(matches!(
         complex.diagonal_pow(engine, 2.0),
-        Err(symtn::typed::Error::InvalidArgument(_))
+        Err(symtn::Error::InvalidArgument(_))
     ));
     let dense: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&bond], [&bond]).unwrap();
     assert!(matches!(
         dense.diagonal_pow(engine, 2.0),
-        Err(symtn::typed::Error::InvalidArgument(_))
+        Err(symtn::Error::InvalidArgument(_))
     ));
 }

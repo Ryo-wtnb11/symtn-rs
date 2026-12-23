@@ -9,7 +9,7 @@
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{CpuEngine, HermitianTol, Svd, TensorMap, Truncation};
+use symtn::{CpuEngine, HermitianTol, Svd, TensorMap, Truncation};
 
 use crate::legs::u1_leg;
 use crate::numerics;
@@ -19,7 +19,7 @@ const TERMS: usize = 4;
 /// `$value` as a payload.
 macro_rules! real {
     ($d:ty, $value:expr) => {
-        <$d as symtn::typed::FactorScalar>::from_real($value)
+        <$d as symtn::bounds::FactorScalar>::from_real($value)
     };
 }
 
@@ -136,7 +136,7 @@ fn host_spectra_are_real_at_every_payload_dtype() {
 mod cuda {
     use super::*;
     use crate::fixtures::{alternating, hetero};
-    use symtn::typed::{CudaStorage, Eigh, Mixed};
+    use symtn::{CudaStorage, Eigh, Mixed};
 
     /// On `$cx`'s storage `$storage`, the spectra are real and the
     /// `convert`ed products rebuild the fixtures.

@@ -1,7 +1,7 @@
 //! Named factor sets returned by the factorizations.
 //!
 //! Each type only names the factors; it neither computes nor converts them.
-//! The type parameter `T` is the factor type: `symtn::typed::TensorMap` on
+//! The type parameter `T` is the factor type: `symtn::TensorMap` on
 //! the user facade, the storage-tagged factors of `seam::factor` on this
 //! crate. `V` is the type of a real spectrum factor: the same tensor type at
 //! the payload's real dtype (`f64` for `Complex64`), as TensorKit types the

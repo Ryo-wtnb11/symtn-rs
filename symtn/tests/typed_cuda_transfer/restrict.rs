@@ -8,7 +8,7 @@
 use num_complex::Complex64;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::{CpuEngine, GradedSpace, LegSelection};
+use symtn::{CpuEngine, GradedSpace, LegSelection};
 
 use crate::stacked_fixtures as fixtures;
 
@@ -40,12 +40,12 @@ where
         .unwrap()
         .into_iter()
         .zip(parent.degeneracies())
-        .map(|(sector, &degeneracy)| symtn::typed::SectorSpectrum {
+        .map(|(sector, &degeneracy)| symtn::SectorSpectrum {
             sector,
             values: vec![1.0; degeneracy],
         })
         .collect();
-    let nothing = parent.find_truncated(&ones, &symtn::typed::Truncation::rank(0));
+    let nothing = parent.find_truncated(&ones, &symtn::Truncation::rank(0));
     kinds.push(nothing.unwrap().selection);
     kinds
 }
@@ -190,7 +190,7 @@ fn device_embed_round_trip() {
 fn u1_fixture(
     engine: &mut CpuEngine,
 ) -> (
-    symtn::typed::TensorMap<fixtures::U1FusionRule, f64>,
+    symtn::TensorMap<fixtures::U1FusionRule, f64>,
     GradedSpace<fixtures::U1FusionRule>,
 ) {
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
@@ -264,7 +264,7 @@ fn device_restrict_rejects_like_host() {
     let lazy = device.adjoint(cuda).unwrap();
     assert!(matches!(
         lazy.restrict_leg(cuda, &[(0, on_a)]),
-        Err(symtn::typed::Error::UnsupportedOnDevice(_))
+        Err(symtn::Error::UnsupportedOnDevice(_))
     ));
     // The adjoint moves the restricted domain leg 2 to codomain leg 0.
     let lazy = device
@@ -274,6 +274,6 @@ fn device_restrict_rejects_like_host() {
         .unwrap();
     assert!(matches!(
         lazy.embed_leg(cuda, &[(0, on_a)]),
-        Err(symtn::typed::Error::UnsupportedOnDevice(_))
+        Err(symtn::Error::UnsupportedOnDevice(_))
     ));
 }

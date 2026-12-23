@@ -7,7 +7,7 @@ include!("common/predicate_chain_coefficients.rs");
 use std::sync::Arc;
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 #[test]
 fn direct_and_lazy_adjoint_disjoint_null_spaces_match_tensorkit() {

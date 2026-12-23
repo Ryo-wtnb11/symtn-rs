@@ -165,8 +165,8 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 /// [`HostReadableStorage`]:
 ///
 /// ```compile_fail
-/// use symtn::expert::{Placement, TensorStorage};
-/// use symtn::typed::TensorMap;
+/// use symtn::{Placement, TensorMap};
+/// use symtn::expert::TensorStorage;
 ///
 /// struct DeviceStorage(usize);
 /// impl TensorStorage<f64> for DeviceStorage {
@@ -183,9 +183,9 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 /// itself to implement [`Clone`]:
 ///
 /// ```
-/// use symtn::expert::{Placement, TensorStorage};
+/// use symtn::{Placement, TensorMap};
+/// use symtn::expert::TensorStorage;
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::TensorMap;
 ///
 /// struct OpaqueStorage;
 /// impl TensorStorage<f64> for OpaqueStorage {
@@ -244,7 +244,7 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 ///
 /// [`TensorMap::subblock`] is the engine-level view: the
 /// [`BlockRef`](crate::expert::BlockRef) it returns carries the raw
-/// [`BlockKey`](crate::typed::BlockKey). [`TensorMap::subblock_fusion_trees`]
+/// [`BlockKey`](crate::expert::BlockKey). [`TensorMap::subblock_fusion_trees`]
 /// reads the same block with the rule's own labels.
 ///
 /// **Device execution** is a storage type, not a runtime switch:
@@ -1144,9 +1144,9 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// ```
     /// use num_complex::Complex64;
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(
     ///     U1FusionRule,
     ///     [(charge(0), 1), (charge(1), 2)],
@@ -1159,7 +1159,7 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// // The real part round-trips exactly; the imaginary part is zero.
     /// assert_eq!(widened.real(engine)?.dense_data()?, double.dense_data()?);
     /// assert_eq!(widened.imag(engine)?.norm(engine)?, 0.0);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// Mixing payload dtypes stays a compile error; nothing converts
@@ -1167,9 +1167,9 @@ impl<R, D, S> TensorMap<R, D, S> {
     ///
     /// ```compile_fail
     /// use symtn::sector::U1FusionRule;
-    /// use symtn::typed::TensorMap;
+    /// use symtn::TensorMap;
     ///
-    /// fn mixed(engine: &mut dyn symtn::typed::Engine, a: &TensorMap<U1FusionRule, f32>, b: &TensorMap<U1FusionRule, f64>) {
+    /// fn mixed(engine: &mut dyn symtn::Engine, a: &TensorMap<U1FusionRule, f32>, b: &TensorMap<U1FusionRule, f64>) {
     ///     let _ = a.axpby(engine, 1.0, b, 1.0);
     /// }
     /// ```
@@ -1178,7 +1178,7 @@ impl<R, D, S> TensorMap<R, D, S> {
     ///
     /// ```compile_fail
     /// use symtn::sector::U1FusionRule;
-    /// use symtn::typed::TensorMap;
+    /// use symtn::TensorMap;
     ///
     /// fn into(a: TensorMap<U1FusionRule, f32>) -> TensorMap<U1FusionRule, f64> {
     ///     a.into()
@@ -1190,9 +1190,9 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// ```compile_fail
     /// use num_complex::Complex64;
     /// use symtn::sector::U1FusionRule;
-    /// use symtn::typed::TensorMap;
+    /// use symtn::TensorMap;
     ///
-    /// fn real(engine: &mut dyn symtn::typed::Engine, a: &TensorMap<U1FusionRule, Complex64>) -> TensorMap<U1FusionRule, f64> {
+    /// fn real(engine: &mut dyn symtn::Engine, a: &TensorMap<U1FusionRule, Complex64>) -> TensorMap<U1FusionRule, f64> {
     ///     a.convert::<f64>(engine)
     /// }
     /// ```

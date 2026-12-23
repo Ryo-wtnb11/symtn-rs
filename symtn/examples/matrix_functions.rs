@@ -5,7 +5,7 @@
 //! Run with `cargo run -p symtn --example matrix_functions`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{CpuEngine, Eigh, Error, GradedSpace, HermitianTol, TensorMap};
+use symtn::{CpuEngine, Eigh, Error, GradedSpace, HermitianTol, TensorMap};
 
 type T = TensorMap<U1FusionRule, f64>;
 

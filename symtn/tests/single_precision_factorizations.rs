@@ -35,9 +35,7 @@ include!("common/predicate_chain_coefficients.rs");
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::HermitianTol;
-use symtn::typed::{Eigh, LeftPolar, Lq, Qr, RightPolar, Svd};
-use symtn::typed::{TensorMap, Truncation};
+use symtn::{Eigh, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap, Truncation};
 
 use single_precision_oracle::{
     assert_payloads_agree_scaled, assert_scalars_agree, fermion_su2_leg_with, minus_one, one,
@@ -821,7 +819,7 @@ macro_rules! hermitian_predicate_checks {
                 $engine,
                 spectrum,
                 PREDICATE_TOL,
-                |v: <$narrow as symtn::typed::FactorScalar>::Real| {
+                |v: <$narrow as symtn::bounds::FactorScalar>::Real| {
                     numerics::Numeric::wide(v).re
                 }
             ),
@@ -838,7 +836,7 @@ macro_rules! factorization_suite {
 
             #[test]
             fn u1_factorizations_match_the_widened_oracle() {
-                let engine = &mut symtn::typed::CpuEngine::serial();
+                let engine = &mut symtn::CpuEngine::serial();
                 let tall = u1_leg_with([3, 4, 3]);
                 let short = u1_leg_with([2, 3, 2]);
                 factor_checks!(
@@ -863,7 +861,7 @@ macro_rules! factorization_suite {
 
             #[test]
             fn fermion_su2_factorizations_match_the_widened_oracle() {
-                let engine = &mut symtn::typed::CpuEngine::serial();
+                let engine = &mut symtn::CpuEngine::serial();
                 let tall = fermion_su2_leg_with([3, 3, 2]);
                 let short = fermion_su2_leg_with([2, 2, 1]);
                 factor_checks!(
@@ -914,7 +912,7 @@ mod checked_generic {
 
                 #[test]
                 fn su3_factorizations_match_the_widened_oracle() {
-                    let engine = &mut symtn::typed::CpuEngine::serial();
+                    let engine = &mut symtn::CpuEngine::serial();
                     let name = concat!("SU(3) ", stringify!($narrow));
                     let tall_leg = su3_leg(3);
                     let short_leg = su3_leg(2);
@@ -1057,7 +1055,7 @@ mod checked_generic {
                         &d.diagview(engine)
                             .unwrap()
                             .iter()
-                            .map(|entry| symtn::typed::SectorSpectrum {
+                            .map(|entry| symtn::SectorSpectrum {
                                 sector: entry.sector.clone(),
                                 values: entry
                                     .values
@@ -1404,7 +1402,7 @@ fn a_rank_tie_the_single_precision_payload_cannot_resolve_keeps_the_other_sector
     let got = svd_trunc!(engine, narrow, &policy);
     let expected = svd_trunc!(engine, wide, &policy);
 
-    let kept = |t: &symtn::typed::GradedSpace<U1FusionRule>| -> usize {
+    let kept = |t: &symtn::GradedSpace<U1FusionRule>| -> usize {
         t.sectors()
             .unwrap()
             .iter()

@@ -15,7 +15,7 @@ mod counting_alloc;
 use std::sync::Arc;
 
 use symtn::sector::{LieGroupFusionRule, MultiplicityFreeAdmissionMode};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 #[global_allocator]
 static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAllocator;
@@ -172,7 +172,7 @@ macro_rules! su2_control {
             }
         };
         let (codomain_axes, domain_axes, levels, split) = transform_axes;
-        let spec = symtn::typed::ContractSpec::new(contract_spec_axes.0, contract_spec_axes.1, contract_codomain, contract_domain);
+        let spec = symtn::ContractSpec::new(contract_spec_axes.0, contract_spec_axes.1, contract_codomain, contract_domain);
         let mut apply = || match $operation {
             "permute" => source.permute(engine, codomain_axes, domain_axes).unwrap(),
             "braid" => source.braid(engine, codomain_axes, domain_axes, levels).unwrap(),

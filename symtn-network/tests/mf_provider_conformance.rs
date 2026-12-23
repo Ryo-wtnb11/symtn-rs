@@ -6,19 +6,15 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
-use symtn::typed::ContractSpec;
-use symtn::typed::Engine;
+use symtn::{ContractSpec, Engine};
 
+use symtn::error::FusionAlgebraError;
 use symtn::sector::{
-    spin, CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, ProductSector,
-    U1FusionRule, U1Irrep, ZNFusionRule,
+    spin, CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule,
+    FermionParityIrrep, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, ProductSector,
+    SectorCodec, TypedSectorAdmission, U1FusionRule, U1Irrep, ZNFusionRule,
 };
-use symtn::sector::{
-    CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
-    TypedSectorAdmission,
-};
-use symtn::typed::FusionAlgebraError;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 use symtn_network::{plan_cache, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
 use crate::network_support;
@@ -118,7 +114,7 @@ fn ordinary_network_and_workspace_reuse<R>(
 #[test]
 fn multiplicity_free_public_network_path_matches_typed_oracles() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
 
     let z2 = GradedSpace::new(
         ZNFusionRule::new(2).unwrap(),

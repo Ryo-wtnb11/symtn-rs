@@ -8,7 +8,7 @@
 use num_complex::Complex64;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::StackedTensorMap;
+use symtn::StackedTensorMap;
 
 use crate::stacked_fixtures as fixtures;
 
@@ -32,7 +32,7 @@ macro_rules! device_round_trip {
         assert_eq!(uploaded.h2d_bytes - before.h2d_bytes, bytes, "{label}: H2D bytes");
         assert_eq!(uploaded.d2h_calls, before.d2h_calls, "{label}: upload D2H");
 
-        let host = device.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+        let host = device.place(&mut symtn::CpuEngine::serial()).unwrap();
         let downloaded = cuda_transfer_stats();
         assert_eq!(downloaded.d2h_calls - uploaded.d2h_calls, 1, "{label}: download D2H");
         assert_eq!(downloaded.h2d_calls, uploaded.h2d_calls, "{label}: download H2D");
@@ -54,6 +54,6 @@ macro_rules! device_round_trip {
 #[ignore = "requires a real CUDA device"]
 fn device_round_trip_is_bit_exact_with_one_transfer_each_way() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     for_each_symmetry!(engine, device_round_trip, cuda);
 }

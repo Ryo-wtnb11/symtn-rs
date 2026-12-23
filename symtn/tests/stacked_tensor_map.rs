@@ -6,10 +6,8 @@ use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
 
-use symtn::typed::Error;
-use symtn::typed::{
-    GradedSpace, PayloadRepresentation, SignatureField, StackedTensorMap, TensorMap,
-};
+use symtn::error::{PayloadRepresentation, SignatureField};
+use symtn::{Error, GradedSpace, StackedTensorMap, TensorMap};
 
 use crate::stacked_fixtures as fixtures;
 
@@ -43,7 +41,7 @@ macro_rules! round_trip {
 
 #[test]
 fn member_of_pack_is_bit_exact() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     for_each_symmetry!(engine, round_trip);
 }
 
@@ -78,14 +76,14 @@ macro_rules! space_drift {
 
 #[test]
 fn space_drift_names_the_member_and_field() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     for_each_symmetry!(engine, space_drift);
 }
 
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn rule_instance_drift_names_the_member_and_field() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let mut tensor = |rank: usize, trivial: LieIrrep| {
         let rule = Arc::new(
             symtn::sector::LieGroupFusionRule::generic(
@@ -179,7 +177,7 @@ macro_rules! select_members {
 
 #[test]
 fn select_holds_the_chosen_members_in_order() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     for_each_symmetry!(engine, select_members);
 }
 

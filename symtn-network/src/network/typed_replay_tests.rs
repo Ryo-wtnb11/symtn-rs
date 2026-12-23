@@ -1,15 +1,14 @@
 use std::sync::Arc;
 use symtn::sector::charge;
 
+use symtn::bounds::TensorScalar;
 use symtn::expert::SectorLeg;
-use symtn::sector::FusionRule;
 #[cfg(feature = "cuda")]
 use symtn::sector::ProductSector;
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep, ZNFusionRule,
+    FermionParityFusionRule, FermionParityIrrep, FusionRule, U1FusionRule, U1Irrep, ZNFusionRule,
 };
-use symtn::typed::Complex64;
-use symtn::typed::{GradedSpace, TensorMap, TensorScalar};
+use symtn::{Complex64, GradedSpace, TensorMap};
 
 use super::*;
 use crate::optimizer::ContractionStep;
@@ -17,7 +16,7 @@ use crate::{plan_cache, GreedyDenseOptimizer, Optimizer, Sliced};
 
 /// The sliced path of [`PlannedNetwork::execute`] with its measured stats.
 fn execute_sliced<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     planned: &PlannedNetwork,
     tensors: &[&TensorMap<R, D>],
     payload_ceiling: usize,
@@ -67,7 +66,7 @@ fn label(name: &str) -> TemporaryLabel {
     reason = "the test fixture returns the three network inputs and its independent oracle"
 )]
 fn rank_four_orientation_inputs<D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     provider: &Arc<U1FusionRule>,
     dimensions: [usize; 6],
     bias: f64,
@@ -170,7 +169,7 @@ fn rank_four_orientation_network() -> Network {
 }
 
 fn assert_rank_four_orientation_replay<D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     provider: &Arc<U1FusionRule>,
     make: fn(f64, f64) -> D,
 ) where
@@ -221,9 +220,8 @@ fn assert_rank_four_orientation_replay<D>(
         Some(1),
     )
     .unwrap();
-    let execute = |engine: &mut dyn symtn::typed::Engine, x, y, z| {
-        cached.contract(engine, &[x, y, z]).unwrap()
-    };
+    let execute =
+        |engine: &mut dyn symtn::Engine, x, y, z| cached.contract(engine, &[x, y, z]).unwrap();
     for (x, y, z, expected) in [
         (&first.0, &first.1, &first.2, &first.3),
         (&second.0, &second.1, &second.2, &second.3),
@@ -267,7 +265,7 @@ fn intermediate_payload_snapshot_calls<T>(operation: impl FnOnce() -> T) -> (T, 
 
 #[test]
 fn ordinary_workspace_replay_skips_payload_meter_snapshots() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let bond = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let mut make = |shift| {
         TensorMap::from_subblock_fn(engine, [&bond], [&bond], move |_, indices| {
@@ -312,7 +310,7 @@ fn ordinary_workspace_replay_skips_payload_meter_snapshots() {
 
 #[test]
 fn symmetric_slice_binding_checks_adjoint_orientation_leg_and_rule() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let codomain = GradedSpace::new(Arc::clone(&provider), [(charge(2), 1)]).unwrap();
     let domain = GradedSpace::new(provider, [(charge(-1), 2)]).unwrap();
@@ -390,7 +388,7 @@ fn symmetric_slice_binding_checks_adjoint_orientation_leg_and_rule() {
 // selection and scatter without freezing an order.
 #[test]
 fn internal_symmetric_slices_match_unsliced_multisector_and_meter_cold_warm() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let bond = GradedSpace::new(provider, [(charge(0), 1), (charge(1), 3)]).unwrap();
     let mut make = |shift| {
@@ -473,7 +471,7 @@ fn internal_symmetric_slices_match_unsliced_multisector_and_meter_cold_warm() {
 
 #[test]
 fn output_and_mixed_slices_scatter_by_output_position() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
     let lhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
@@ -526,7 +524,7 @@ fn output_and_mixed_slices_scatter_by_output_position() {
 
 #[test]
 fn mixed_output_slice_keeps_structural_zero_jobs() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(provider, [(charge(0), 1), (charge(1), 1)]).unwrap();
     let lhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
@@ -557,7 +555,7 @@ fn mixed_output_slice_keeps_structural_zero_jobs() {
 
 #[test]
 fn greedy_output_slice_plan_executes_end_to_end() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let wide = GradedSpace::new(Arc::clone(&provider), [(charge(0), 6)]).unwrap();
     let unit = GradedSpace::new(provider, [(charge(0), 1)]).unwrap();
@@ -597,7 +595,7 @@ fn greedy_output_slice_plan_executes_end_to_end() {
 
 #[test]
 fn mixed_slice_accumulator_uses_final_contraction_authority() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let providers = [
         Arc::new(U1FusionRule),
         Arc::new(U1FusionRule),
@@ -674,7 +672,7 @@ fn mixed_slice_accumulator_uses_final_contraction_authority() {
 
 #[test]
 fn mixed_symmetric_slice_legal_empty_returns_unsliced_zero_layout() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let open = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
     let empty = GradedSpace::new(provider, [(charge(0), 0)]).unwrap();
@@ -739,7 +737,7 @@ fn mixed_symmetric_slice_legal_empty_returns_unsliced_zero_layout() {
 
 #[test]
 fn internal_slice_maps_nonselfdual_partner_from_authority_leg() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let plus = GradedSpace::new(provider, [(charge(1), 2)]).unwrap();
     let a = TensorMap::from_subblock_fn(engine, [&plus], [&plus], |_, ij| {
@@ -772,7 +770,7 @@ fn internal_slice_maps_nonselfdual_partner_from_authority_leg() {
 
 #[test]
 fn output_slice_scatter_uses_domain_side_nonselfdual_logical_leg() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let plus = GradedSpace::new(provider, [(charge(1), 3)]).unwrap();
     let tensor = TensorMap::from_subblock_fn(engine, [&plus], [&plus], |_, ij| {
@@ -803,7 +801,7 @@ fn output_slice_scatter_uses_domain_side_nonselfdual_logical_leg() {
 
 #[test]
 fn zero_step_conjugated_output_slice_scatter_reads_lazy_adjoint() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let plus = U1Irrep::new(1).unwrap();
     let rows = GradedSpace::new(Arc::clone(&provider), [(plus, 2)]).unwrap();
@@ -840,7 +838,7 @@ fn zero_step_conjugated_output_slice_scatter_reads_lazy_adjoint() {
 
 #[test]
 fn compact_input_preflight_applies_to_output_slices() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let compact =
@@ -901,7 +899,7 @@ fn compact_input_preflight_applies_to_output_slices() {
     ));
 }
 
-fn assert_fermionic_mixed_slice<D>(engine: &mut dyn symtn::typed::Engine)
+fn assert_fermionic_mixed_slice<D>(engine: &mut dyn symtn::Engine)
 where
     D: TensorScalar + PartialEq + std::fmt::Debug,
 {
@@ -932,14 +930,14 @@ where
 
 #[test]
 fn fermionic_mixed_slices_match_unsliced_real_and_complex() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_fermionic_mixed_slice::<f64>(engine);
     assert_fermionic_mixed_slice::<Complex64>(engine);
 }
 
 #[test]
 fn fermionic_complex_conjugated_operand_mixed_slice_matches_unsliced() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(FermionParityFusionRule);
     let odd = GradedSpace::new(provider, [(FermionParityIrrep::ODD, 2)]).unwrap();
     let a = TensorMap::from_subblock_fn(engine, [&odd], [&odd], |_, ij| {
@@ -1057,7 +1055,7 @@ fn device_operand_admission_decides_each_class_from_metadata() {
             Err(Error::Operation(error)) => assert!(matches!(
                 error.as_ref(),
                 OperationError::UnsupportedContractionBraiding {
-                    operation: symtn::typed::BraidingOp::Contraction,
+                    operation: symtn::error::BraidingOp::Contraction,
                     style,
                 } if !style.is_symmetric()
             )),
@@ -1083,13 +1081,13 @@ fn device_operand_admission_decides_each_class_from_metadata() {
 
 #[test]
 fn host_diagonal_operands_classify_as_compact_for_device_admission() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // Why: the device preflight reads only `network_reuse_class`; this
     // pins that a diagonal payload reports `Compact` through it.
     let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let dense = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 748_200)
         .unwrap();
-    let symtn::typed::Svd { s: compact, .. } = dense.svd_compact(engine, &[0], &[1]).unwrap();
+    let symtn::Svd { s: compact, .. } = dense.svd_compact(engine, &[0], &[1]).unwrap();
     assert!(device_operand_admission(
         true,
         symtn::sector::FusionRule::braiding_style(dense.rule()),
@@ -1115,9 +1113,9 @@ fn device_network_admission_refuses_a_cpu_engine_before_any_operand_check() {
     // What: a device network runs on the caller's CUDA engine; a CPU engine
     // is a typed refusal decided from the engine alone, before operand
     // metadata or any step. No GPU is needed.
-    let cpu = &mut symtn::typed::CpuEngine::serial();
+    let cpu = &mut symtn::CpuEngine::serial();
     let error = cuda_operand_admission::<U1FusionRule, f64>(
-        &mut symtn::typed::ExecContext::engines(cpu),
+        &mut symtn::ExecContext::engines(cpu),
         &[],
         true,
     )
@@ -1137,8 +1135,8 @@ fn device_network_admission_refuses_a_cpu_engine_before_any_operand_check() {
 #[cfg(feature = "cuda")]
 #[allow(clippy::too_many_arguments)]
 fn assert_asymmetric_cuda_plan_parity<R>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     x0: &GradedSpace<R>,
     x1: &GradedSpace<R>,
     y: &GradedSpace<R>,
@@ -1210,9 +1208,8 @@ fn assert_asymmetric_cuda_plan_parity<R>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let cuda =
-        &mut symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let engine = &mut symtn::CpuEngine::serial();
+    let cuda = &mut symtn::CudaEngine::open(symtn::CudaDeviceId::from_ordinal(0)).unwrap();
     let u1_rule = Arc::new(U1FusionRule);
     let u1_x0 = GradedSpace::new(Arc::clone(&u1_rule), [(charge(2), 2)]).unwrap();
     let u1_x1 = GradedSpace::new(Arc::clone(&u1_rule), [(charge(-1), 1)])
@@ -1402,7 +1399,7 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
         let device = cuda_edited
             .execute(cuda, &refs, &mut NetworkExecutionWorkspace::default())
             .unwrap()
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap();
         assert_eq!(device.codomain(), host.codomain(), "{what}");
         assert_eq!(device.domain(), host.domain(), "{what}");
@@ -1448,15 +1445,14 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
 
     // A second engine on the same device is another allocation domain: its
     // buffer is refused before the first step, and so is a CPU engine.
-    let other_engine =
-        &mut symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let other_engine = &mut symtn::CudaEngine::open(symtn::CudaDeviceId::from_ordinal(0)).unwrap();
     let other_domain = host_tensors[1].place(other_engine).unwrap();
     for (what, engine) in [
         (
             "foreign engine operand",
-            &mut *cuda as &mut dyn symtn::typed::Engine,
+            &mut *cuda as &mut dyn symtn::Engine,
         ),
-        ("CPU engine", engine as &mut dyn symtn::typed::Engine),
+        ("CPU engine", engine as &mut dyn symtn::Engine),
     ] {
         let steps = crate::probe::record();
         let operands = if what == "CPU engine" {
@@ -1476,7 +1472,7 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
 
 #[test]
 fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let other_provider = Arc::new(U1FusionRule);
     let space = |provider: &Arc<U1FusionRule>, degeneracy| {
@@ -1552,7 +1548,7 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
     let retained = rhs_only.clone();
     assert!(matches!(
         planned.execute(engine, &refs[..2], &mut workspace),
-        Err(symtn::typed::Error::InvalidArgument(reason)) if reason.contains("operands but 2 tensors")
+        Err(symtn::Error::InvalidArgument(reason)) if reason.contains("operands but 2 tensors")
     ));
     assert_eq!(
         workspace.intermediates[0]
@@ -1568,7 +1564,7 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
     let bad_rhs = TensorMap::rand_with_seed(engine, [&bad_bond], [&right], 5).unwrap();
     assert!(matches!(
         planned.execute(engine, &[&a, &bad_rhs, &c], &mut workspace),
-        Err(symtn::typed::Error::InvalidArgument(reason))
+        Err(symtn::Error::InvalidArgument(reason))
             if reason.contains("space mismatch for contracted label")
     ));
     assert_eq!(
@@ -1635,7 +1631,7 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
 
 #[test]
 fn typed_replay_restores_buffers_after_injected_failures() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let space =
         |degeneracy| GradedSpace::new(Arc::clone(&provider), [(charge(0), degeneracy)]).unwrap();
@@ -1666,11 +1662,11 @@ fn typed_replay_restores_buffers_after_injected_failures() {
     let codomain = std::mem::replace(&mut planned.schedule.steps[0].codomain, vec![usize::MAX]);
     assert!(matches!(
         planned.execute(engine, &refs, &mut workspace),
-        Err(symtn::typed::Error::Operation(operation))
+        Err(symtn::Error::Operation(operation))
             if matches!(
                 *operation,
-                symtn::typed::OperationError::InvalidPermutation { .. }
-                    | symtn::typed::OperationError::InvalidAxisSet { .. }
+                symtn::error::OperationError::InvalidPermutation { .. }
+                    | symtn::error::OperationError::InvalidAxisSet { .. }
             )
     ));
     assert_eq!(retained(&workspace), before);
@@ -1684,11 +1680,11 @@ fn typed_replay_restores_buffers_after_injected_failures() {
     );
     assert!(matches!(
         planned.execute(engine, &refs, &mut workspace),
-        Err(symtn::typed::Error::Operation(operation))
+        Err(symtn::Error::Operation(operation))
             if matches!(
                 *operation,
-                symtn::typed::OperationError::InvalidPermutation { .. }
-                    | symtn::typed::OperationError::InvalidAxisSet { .. }
+                symtn::error::OperationError::InvalidPermutation { .. }
+                    | symtn::error::OperationError::InvalidAxisSet { .. }
             )
     ));
     assert!(workspace.slots[planned.schedule.steps[0].result_slot].is_some());
@@ -1698,11 +1694,11 @@ fn typed_replay_restores_buffers_after_injected_failures() {
     planned.schedule.final_permutation = Some((vec![usize::MAX], vec![0]));
     assert!(matches!(
         planned.execute(engine, &refs, &mut workspace),
-        Err(symtn::typed::Error::Operation(operation))
+        Err(symtn::Error::Operation(operation))
             if matches!(
                 *operation,
-                symtn::typed::OperationError::InvalidPermutation { .. }
-                    | symtn::typed::OperationError::InvalidAxisSet { .. }
+                symtn::error::OperationError::InvalidPermutation { .. }
+                    | symtn::error::OperationError::InvalidAxisSet { .. }
             )
     ));
     assert!(workspace.slots[planned.schedule.final_slot].is_some());
@@ -1712,7 +1708,7 @@ fn typed_replay_restores_buffers_after_injected_failures() {
 
 #[test]
 fn typed_split_moving_step_is_one_contract_equal_to_contract_then_permute() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let space = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
     let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 31).unwrap();
@@ -1777,7 +1773,7 @@ fn default_cached_contract_replays_rank_four_orientation_after_shape_drift_f64()
         return;
     }
     plan_cache::clear();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_eq!(plan_cache::config().optimizer, Optimizer::Greedy);
     let provider = Arc::new(U1FusionRule);
     assert_rank_four_orientation_replay(engine, &provider, |real, _| real);
@@ -1793,7 +1789,7 @@ fn default_cached_contract_replays_rank_four_orientation_after_shape_drift_c64()
         return;
     }
     plan_cache::clear();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_eq!(plan_cache::config().optimizer, Optimizer::Greedy);
     let provider = Arc::new(U1FusionRule);
     assert_rank_four_orientation_replay(engine, &provider, Complex64::new);
@@ -1829,7 +1825,7 @@ fn matrix_product_plan(with_closed_pair: bool, output: &[&str]) -> ContractionPl
 
 #[test]
 fn plan_with_rejects_a_plan_that_does_not_cover_the_network() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let space =
         |degeneracy| GradedSpace::new(Arc::clone(&provider), [(charge(0), degeneracy)]).unwrap();
@@ -1923,9 +1919,8 @@ fn plan_with_rejects_a_plan_that_does_not_cover_the_network() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_network_workspace_follows_the_engine_of_each_call() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let open =
-        || symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let engine = &mut symtn::CpuEngine::serial();
+    let open = || symtn::CudaEngine::open(symtn::CudaDeviceId::from_ordinal(0)).unwrap();
     let (first, second) = (&mut open(), &mut open());
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
     let host = (0..3)
@@ -1957,7 +1952,7 @@ fn a_network_workspace_follows_the_engine_of_each_call() {
             &mut NetworkExecutionWorkspace::default(),
         )
         .unwrap();
-    let on = |cuda: &mut symtn::typed::CudaEngine| {
+    let on = |cuda: &mut symtn::CudaEngine| {
         host.iter()
             .map(|tensor| tensor.place(cuda).unwrap())
             .collect::<Vec<_>>()
@@ -1965,7 +1960,7 @@ fn a_network_workspace_follows_the_engine_of_each_call() {
     let (on_a, on_b) = (on(first), on(second));
     let mut workspace = NetworkExecutionWorkspace::default();
     for (what, on_b_engine) in [("A", false), ("B", true), ("A again", false)] {
-        let (cuda, tensors): (&mut dyn symtn::typed::Engine, _) = if on_b_engine {
+        let (cuda, tensors): (&mut dyn symtn::Engine, _) = if on_b_engine {
             (&mut *second, &on_b)
         } else {
             (&mut *first, &on_a)
@@ -1977,7 +1972,7 @@ fn a_network_workspace_follows_the_engine_of_each_call() {
                 &mut workspace,
             )
             .unwrap_or_else(|error| panic!("{what}: {error}"))
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap();
         for (&got, &want) in result
             .dense_data()
@@ -2056,9 +2051,9 @@ fn a_network_workspace_follows_the_engine_of_each_call() {
 fn checked_generic_sliced_late_provider_failure_is_typed_and_recovers() {
     use crate::injected_generic::{InjectedError, InjectedGeneric};
     use std::sync::atomic::Ordering;
-    use symtn::typed::CheckedGenericStructureError;
+    use symtn::error::CheckedGenericStructureError;
 
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(InjectedGeneric::new());
     let octet = symtn_core::testing::su_lie_rule(3)
         .category()
@@ -2159,8 +2154,7 @@ fn parked_follows_operands() {
 #[cfg(feature = "cuda")]
 mod mixed_host {
     use super::*;
-    use symtn::expert::Device;
-    use symtn::typed::{CpuEngine, HeteroEngine, Mixed};
+    use symtn::{CpuEngine, Device, HeteroEngine, Mixed};
 
     type Host = TensorMap<U1FusionRule, f64>;
 
@@ -2329,7 +2323,7 @@ mod mixed_host {
 
 #[cfg(feature = "cgc-gen")]
 fn structure_cause<E: std::error::Error + 'static>(
-    error: &symtn::typed::Error,
-) -> Option<&symtn::typed::CheckedGenericStructureError<E>> {
+    error: &symtn::Error,
+) -> Option<&symtn::error::CheckedGenericStructureError<E>> {
     std::error::Error::source(error)?.downcast_ref()
 }

@@ -5,13 +5,13 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
-use symtn::typed::{ContractSpec, Direction, Duality, Side};
+use symtn::{ContractSpec, Direction, Duality, Side};
 
 use symtn::sector::{
     spin, CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, ProductSector,
     U1FusionRule, U1Irrep, ZNFusionRule,
 };
-use symtn::typed::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, TensorMap};
 
 use symtn::sector::ZNIrrep;
 

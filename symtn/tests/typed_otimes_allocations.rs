@@ -4,7 +4,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 

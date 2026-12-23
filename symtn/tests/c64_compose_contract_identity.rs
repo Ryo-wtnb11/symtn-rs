@@ -3,17 +3,15 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
-use symtn::typed::ContractSpec;
+use symtn::ContractSpec;
 
 use crate::common::one;
-use symtn::sector::U1FusionRule;
+use symtn::error::FusionAlgebraError;
 use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
-    TypedSectorAdmission,
+    TypedSectorAdmission, U1FusionRule,
 };
-use symtn::typed::Complex64;
-use symtn::typed::FusionAlgebraError;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, TensorMap};
 
 fn i() -> Complex64 {
     Complex64::new(0.0, 1.0)
@@ -23,7 +21,7 @@ fn complexify<R>(re: &TensorMap<R, f64>, im: &TensorMap<R, f64>) -> TensorMap<R,
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra

@@ -17,13 +17,13 @@
 use std::num::NonZeroUsize;
 
 use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
-use symtn::typed::{ContractSpec, CpuEngine, CudaEngine, TensorMap};
+use symtn::{ContractSpec, CpuEngine, CudaEngine, TensorMap};
 use tenferro_runtime::{ExecutionEngine, ExtensionCacheSelector};
 
 use crate::legs::su2_leg_2_2_1;
 
 type Su2 = symtn::sector::LieGroupFusionRule<symtn::sector::MultiplicityFreeAdmissionMode>;
-type Device = symtn::typed::CudaStorage<f64>;
+type Device = symtn::CudaStorage<f64>;
 
 /// `(h2d_calls, h2d_bytes, device_allocs)` accrued by `body`.
 fn uploads<T>(body: impl FnOnce() -> T) -> (T, [u64; 3]) {
@@ -45,9 +45,7 @@ fn uploads<T>(body: impl FnOnce() -> T) -> (T, [u64; 3]) {
 const OUTPUT_ONLY: [u64; 3] = [0, 0, 1];
 
 fn bits(tensor: &TensorMap<Su2, f64, Device>) -> Vec<u64> {
-    let host = tensor
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let host = tensor.place(&mut symtn::CpuEngine::serial()).unwrap();
     host.dense_data()
         .unwrap()
         .iter()
@@ -55,7 +53,7 @@ fn bits(tensor: &TensorMap<Su2, f64, Device>) -> Vec<u64> {
         .collect()
 }
 
-fn fill(_: &symtn::typed::BlockFusionTrees<impl std::fmt::Debug>, idx: &[usize]) -> f64 {
+fn fill(_: &symtn::BlockFusionTrees<impl std::fmt::Debug>, idx: &[usize]) -> f64 {
     idx.iter().enumerate().fold(0.37, |value, (axis, &index)| {
         value * 1.7 + (index as f64 + 1.0) * (axis as f64 + 2.0)
     })

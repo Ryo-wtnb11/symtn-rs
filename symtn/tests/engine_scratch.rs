@@ -10,12 +10,13 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::num::NonZeroUsize;
 use symtn::sector::charge;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use crate::tables::*;
 use num_complex::Complex64;
+use symtn::bounds::{TensorRule, TensorScalar};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{ContractSpec, CpuEngine, GradedSpace, TensorMap, TensorRule, TensorScalar};
+use symtn::{ContractSpec, CpuEngine, GradedSpace, TensorMap};
 use tenferro_runtime::ExecutionEngine;
 
 #[cfg(feature = "cgc-gen")]
@@ -622,8 +623,8 @@ type U1Map = TensorMap<U1FusionRule, f64>;
 /// `rhs_axes`, the open legs (lhs, then rhs) arranged in `order`. Column-major
 /// throughout, as `PhysicalDense`.
 fn dense_contract(
-    a: &symtn::typed::PhysicalDense<f64>,
-    b: &symtn::typed::PhysicalDense<f64>,
+    a: &symtn::PhysicalDense<f64>,
+    b: &symtn::PhysicalDense<f64>,
     (lhs_axes, rhs_axes): (&[usize], &[usize]),
     order: &[usize],
 ) -> Vec<f64> {

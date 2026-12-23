@@ -2,8 +2,7 @@ use crate::common::ErrorKind as _;
 use crate::report;
 use crate::su2::{su2_irrep, su2_rule};
 use report::Report;
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 use crate::braiding_probe;
 use crate::contract_cases;
@@ -20,14 +19,13 @@ use contract_cases::{
 use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, PhysicalFusionBasis, SectorCodec,
 };
-use symtn::typed::GradedSpace;
-use symtn::typed::{ContractPlan, ContractSpec, Error, StackedTensorMap, TensorMap};
+use symtn::{ContractPlan, ContractSpec, Error, GradedSpace, StackedTensorMap, TensorMap};
 
 fn check<R, D>(case: Case<R, D>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -134,13 +132,13 @@ where
 
 #[test]
 fn public_host_batch_matches_reference_steps_and_applicable_physical_basis() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     check(u1_reordered::<f64>(engine));
     check(su2_reordered::<f64>(engine));
-    check(u1_reordered::<symtn::typed::Complex64>(engine));
-    check(su2_reordered::<symtn::typed::Complex64>(engine));
+    check(u1_reordered::<symtn::Complex64>(engine));
+    check(su2_reordered::<symtn::Complex64>(engine));
     check(u1_reordered::<f32>(engine));
-    check(su2_reordered::<symtn::typed::Complex32>(engine));
+    check(su2_reordered::<symtn::Complex32>(engine));
     check(u1_inactive_cases::<f64>(engine).into_iter().nth(1).unwrap());
     check(su2_bent::<f64>(engine));
     check(u1_rhs_identity::<f64>(engine));
@@ -148,12 +146,12 @@ fn public_host_batch_matches_reference_steps_and_applicable_physical_basis() {
 
 #[test]
 fn public_host_batch_core_and_swapped_core_match_reference_steps() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     fn probes<R, D>(v: &GradedSpace<R>)
     where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
-                Error = symtn::typed::FusionAlgebraError,
+                Error = symtn::error::FusionAlgebraError,
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
@@ -161,7 +159,7 @@ fn public_host_batch_core_and_swapped_core_match_reference_steps() {
             + PhysicalFusionBasis<Scalar = f64>,
         D: Payload,
     {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         for (mut case, _) in candidate_core_probes::<R, D>(engine, v)
             .into_iter()
             .filter(|(case, _)| matches!(case.name, "C0" | "C2"))
@@ -171,9 +169,9 @@ fn public_host_batch_core_and_swapped_core_match_reference_steps() {
         }
     }
     probes::<_, f64>(&u1_non_self_dual());
-    probes::<_, symtn::typed::Complex64>(&u1_non_self_dual());
+    probes::<_, symtn::Complex64>(&u1_non_self_dual());
     probes::<_, f64>(&su2());
-    probes::<_, symtn::typed::Complex64>(&su2());
+    probes::<_, symtn::Complex64>(&su2());
     check(u1_inactive_cases::<f64>(engine).into_iter().next().unwrap());
 }
 
@@ -324,7 +322,7 @@ fn binding_errors_case(case: Case<symtn::sector::U1FusionRule, f64>) {
             &mut workspace,
             Dest::overwrite(&mut destination)
         ),
-        Err(symtn::typed::Error::BatchSignatureMismatch { member: None, .. })
+        Err(symtn::Error::BatchSignatureMismatch { member: None, .. })
     ));
     assert_eq!(bits(engine, &destination), before);
     plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
@@ -399,7 +397,7 @@ fn public_copy_c_both_orientations_and_dtypes() {
     where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
-                Error = symtn::typed::FusionAlgebraError,
+                Error = symtn::error::FusionAlgebraError,
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
@@ -407,7 +405,7 @@ fn public_copy_c_both_orientations_and_dtypes() {
             + PhysicalFusionBasis<Scalar = f64>,
         D: Payload,
     {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         for (mut case, _) in candidate_core_probes::<R, D>(engine, v) {
             match case.name {
                 "C1" => {
@@ -424,13 +422,13 @@ fn public_copy_c_both_orientations_and_dtypes() {
         }
     }
     cases::<_, f64>(&u1_non_self_dual());
-    cases::<_, symtn::typed::Complex64>(&u1_non_self_dual());
+    cases::<_, symtn::Complex64>(&u1_non_self_dual());
     cases::<_, f32>(&u1_non_self_dual());
-    cases::<_, symtn::typed::Complex32>(&u1_non_self_dual());
+    cases::<_, symtn::Complex32>(&u1_non_self_dual());
     cases::<_, f64>(&su2());
-    cases::<_, symtn::typed::Complex64>(&su2());
+    cases::<_, symtn::Complex64>(&su2());
     cases::<_, f32>(&su2());
-    cases::<_, symtn::typed::Complex32>(&su2());
+    cases::<_, symtn::Complex32>(&su2());
 }
 
 #[test]
@@ -439,7 +437,7 @@ fn public_copy_c_small_output_winners() {
     where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
-                Error = symtn::typed::FusionAlgebraError,
+                Error = symtn::error::FusionAlgebraError,
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
@@ -473,10 +471,10 @@ fn public_copy_c_small_output_winners() {
     let v = u1(&[(-1, 8), (0, 8), (1, 8)]);
     let c = u1(&[(0, 2), (1, 1)]);
     cases::<_, f64>(&v, &c);
-    cases::<_, symtn::typed::Complex64>(&v, &c);
+    cases::<_, symtn::Complex64>(&v, &c);
     let c_su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1)]).unwrap();
     cases::<_, f64>(&su2(), &c_su2);
-    cases::<_, symtn::typed::Complex64>(&su2(), &c_su2);
+    cases::<_, symtn::Complex64>(&su2(), &c_su2);
 }
 
 #[test]
@@ -500,7 +498,7 @@ fn twist_bearing_dynamic_tree_matches_literal_tensorkit_steps() {
             let twist =
                 |engine: &mut dyn Engine, tensor: &TensorMap<$rule, $dtype>, legs: &[usize]| {
                     tensor
-                        .twist(engine, legs, symtn::typed::Direction::Forward)
+                        .twist(engine, legs, symtn::Direction::Forward)
                         .unwrap()
                 };
             for (case, role) in fermionic_twist_roles::<$rule, $dtype>(
@@ -530,14 +528,14 @@ fn twist_bearing_dynamic_tree_matches_literal_tensorkit_steps() {
     cases!(
         engine,
         contract_cases::FermionU1,
-        symtn::typed::Complex64,
+        symtn::Complex64,
         fermion_u1()
     );
     cases!(engine, contract_cases::FermionSu2, f64, fermion_su2());
     cases!(
         engine,
         contract_cases::FermionSu2,
-        symtn::typed::Complex64,
+        symtn::Complex64,
         fermion_su2()
     );
 }
@@ -549,7 +547,7 @@ fn check_twisted_members<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -701,7 +699,7 @@ fn check_fermionic_unit_batch<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -837,8 +835,7 @@ fn fermionic_unit_direct_and_copy_c_match_tensorkit_steps() {
         ($engine:ident, $rule:ty, $dtype:ty, $space:expr) => {{
             let space = $space;
             let twist = |engine: &mut dyn Engine, t: &TensorMap<$rule, $dtype>, legs: &[usize]| {
-                t.twist(engine, legs, symtn::typed::Direction::Forward)
-                    .unwrap()
+                t.twist(engine, legs, symtn::Direction::Forward).unwrap()
             };
             for (mut case, _) in candidate_core_probes::<$rule, $dtype>($engine, &space) {
                 if !matches!(case.name, "C0" | "C1" | "C2") {
@@ -873,14 +870,14 @@ fn fermionic_unit_direct_and_copy_c_match_tensorkit_steps() {
     cases!(
         engine,
         contract_cases::FermionU1,
-        symtn::typed::Complex64,
+        symtn::Complex64,
         fermion_u1()
     );
     cases!(engine, contract_cases::FermionSu2, f64, fermion_su2());
     cases!(
         engine,
         contract_cases::FermionSu2,
-        symtn::typed::Complex64,
+        symtn::Complex64,
         fermion_su2()
     );
 }
@@ -892,7 +889,7 @@ fn check_mixed_signed_members<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -1079,7 +1076,7 @@ fn mixed_signed_fermionic_members_match_literal_tensorkit_steps() {
                     swapped,
                     |engine: &mut dyn Engine, tensor: &TensorMap<$rule, $dtype>, legs: &[usize]| {
                         tensor
-                            .twist(engine, legs, symtn::typed::Direction::Forward)
+                            .twist(engine, legs, symtn::Direction::Forward)
                             .unwrap()
                     },
                 );
@@ -1090,14 +1087,14 @@ fn mixed_signed_fermionic_members_match_literal_tensorkit_steps() {
     case!(
         engine,
         contract_cases::FermionU1,
-        symtn::typed::Complex64,
+        symtn::Complex64,
         fermion_u1()
     );
     case!(engine, contract_cases::FermionSu2, f64, fermion_su2());
     case!(
         engine,
         contract_cases::FermionSu2,
-        symtn::typed::Complex64,
+        symtn::Complex64,
         fermion_su2()
     );
     use symtn::sector::{
@@ -1117,7 +1114,7 @@ fn mixed_signed_fermionic_members_match_literal_tensorkit_steps() {
     case!(
         engine,
         contract_cases::FermionU1,
-        symtn::typed::Complex64,
+        symtn::Complex64,
         odd_only()
     );
 }
@@ -1154,7 +1151,7 @@ fn partitioned_output_uses_requested_codomain_rank() {
     assert!(admitted > 0, "no non-default output split was admitted");
     let malformed = ContractSpec::new(&case.lhs_axes, &case.rhs_axes, &[0, 0], &[2]);
     assert!(
-        matches!(ContractPlan::new(engine, &lhs, &rhs, malformed), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 3, .. }))
+        matches!(ContractPlan::new(engine, &lhs, &rhs, malformed), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::InvalidPermutation { rank: 3, .. }))
     );
 }
 
@@ -1164,7 +1161,7 @@ fn rescaled_members<R, D>(case: &Case<R, D>, count: usize, lhs_scale: f64) -> Ve
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -1205,7 +1202,7 @@ fn check_reused_output<R, D>(case: &Case<R, D>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -1283,7 +1280,7 @@ where
 
 #[test]
 fn reused_output_follows_changed_inputs_on_every_route() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // Core with an inactive block, CopyC (U(1) both orientations, one over
     // an inactive core block, and SU(2)), DynamicTree with an identity output
     // over an inactive block and with source and output transforms.
@@ -1304,7 +1301,7 @@ fn reused_output_follows_changed_inputs_on_every_route() {
         check_reused_output(&u1_reordered::<D>(engine));
     }
     cases::<f64>(engine);
-    cases::<symtn::typed::Complex64>(engine);
+    cases::<symtn::Complex64>(engine);
 }
 
 fn reject_braiding<const ANYONIC: bool>() -> bool {
@@ -1313,7 +1310,7 @@ fn reject_braiding<const ANYONIC: bool>() -> bool {
     let tensor = TensorMap::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap();
     let stack = StackedTensorMap::pack(&[tensor]).unwrap();
     let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
-    matches!(ContractPlan::new(engine, &stack, &stack, spec), Err(Error::Operation(error)) if matches!(*error, symtn::typed::OperationError::UnsupportedContractionBraiding { operation: symtn::typed::BraidingOp::Contraction, style, } if !style.is_symmetric()))
+    matches!(ContractPlan::new(engine, &stack, &stack, spec), Err(Error::Operation(error)) if matches!(*error, symtn::error::OperationError::UnsupportedContractionBraiding { operation: symtn::error::BraidingOp::Contraction, style, } if !style.is_symmetric()))
 }
 
 /// Runs `execute_into` once per `(alpha, beta)` over the member stacks and
@@ -1334,7 +1331,7 @@ fn assert_dest_modes<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -1367,7 +1364,7 @@ fn assert_dest_modes<R, D>(
     let contract = spec.map(|spec| ContractPlan::new(engine, &lhs, &rhs, spec).unwrap());
     let compose = spec
         .is_none()
-        .then(|| symtn::typed::ComposePlan::new(engine, &lhs, &rhs).unwrap());
+        .then(|| symtn::ComposePlan::new(engine, &lhs, &rhs).unwrap());
     let mut workspace = match (&contract, &compose) {
         (Some(plan), _) => plan.workspace().unwrap(),
         (_, Some(plan)) => plan.workspace().unwrap(),
@@ -1432,7 +1429,7 @@ fn prepared_execute_into_applies_every_dest_mode_per_member() {
     ) where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
-                Error = symtn::typed::FusionAlgebraError,
+                Error = symtn::error::FusionAlgebraError,
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra

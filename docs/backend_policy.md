@@ -307,8 +307,8 @@ process allocator (glibc malloc or a replacement on Linux) is the
 application's choice; symtn does not install or tune one.
 
 On a multi-socket or NUMA host, thread placement is the pool's setting.
-`symtn::typed::Pool` is threadteam's pool, whose default
-`symtn::typed::PinStrategy::Spread` deals participants round-robin over the
+`symtn::Pool` is threadteam's pool, whose default
+`symtn::PinStrategy::Spread` deals participants round-robin over the
 NUMA nodes of the affinity mask;
 `Pool::builder().threads(n).pin_strategy(PinStrategy::Pack).build()?` fills one
 node first. On one 2-socket, 4-node, 96-core Xeon

@@ -10,11 +10,11 @@
 //! equals the real-symbol U(1) exactly.
 
 use crate::su2::su2_rule;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use num_complex::Complex64;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{BlockFusionTrees, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, GradedSpace, TensorMap};
 
 use crate::tables::*;
 
@@ -243,7 +243,7 @@ macro_rules! assert_same_reductions {
 
 #[test]
 fn a_real_complex_embedding_reduces_exactly_as_the_real_symbol_rule() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_same_reductions!(engine, U1FusionRule, u1_sectors());
     assert_same_reductions!(engine, su2_rule(), su2_sectors());
 }
@@ -251,7 +251,7 @@ fn a_real_complex_embedding_reduces_exactly_as_the_real_symbol_rule() {
 #[test]
 fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    use symtn::typed::{Duality, LegSelection, Side};
+    use symtn::{Duality, LegSelection, Side};
     let (unit, psi, sigma) = (ising_object(1), ising_object(2), ising_object(3));
     let v = GradedSpace::new(table_ising(), [(unit, 1), (psi, 1), (sigma, 2)]).unwrap();
     let t: TensorMap<_, Complex64> =

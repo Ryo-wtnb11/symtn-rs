@@ -13,8 +13,7 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 #[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
 use symtn::sector::charge;
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 use crate::common::structure_cache_info as info;
 #[cfg(feature = "cgc-gen")]
@@ -24,7 +23,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, TensorMap};
 
 type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
@@ -175,7 +174,7 @@ macro_rules! warm_lookups {
 /// which is what the hit removes.
 #[test]
 fn a_warm_trace_is_one_compiled_lookup_per_call() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let check = |label: &str, (blocks, cached, uncached): (usize, Lookups, Lookups), grouped| {
         assert_eq!(cached.completed, (CALLS, 0), "{label} B={blocks}");
@@ -288,7 +287,7 @@ macro_rules! check_values {
 /// and checked Generic rules.
 #[test]
 fn a_warm_trace_equals_the_uncached_and_cold_traces() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     check_values!(engine, "U(1) f64", u1_leg, 4, f64);
     check_values!(engine, "U(1) c64", u1_leg, 4, Complex64);

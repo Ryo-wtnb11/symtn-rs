@@ -14,7 +14,7 @@ use symtn::sector::charge;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
+use symtn::{GradedSpace, Svd, TensorMap, Truncation};
 
 /// MatrixAlgebraKit's default null `rtol` (`defaulttol`), at the payload's
 /// real precision.
@@ -162,7 +162,7 @@ macro_rules! check_u1 {
 
 #[test]
 fn u1_composed_null_space_counts_rectangular_and_rank_deficits_for_every_dtype() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     check_u1!(engine, f64, |re: f64, _im: f64| re, f64::EPSILON, 1e-12);
     check_u1!(
         engine,
@@ -224,7 +224,7 @@ fn su2_composed_null_space_counts_reduced_rank_deficits() {
 
 #[test]
 fn extend_spectrum_pads_with_rectangular_zeros_and_rejects_malformed_input() {
-    use symtn::typed::{Error, SectorSpectrum};
+    use symtn::{Error, SectorSpectrum};
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)]).unwrap();
     let entry = |charge, values: &[f64]| SectorSpectrum {
         sector: U1Irrep::new(charge).unwrap(),
@@ -259,7 +259,7 @@ fn extend_spectrum_pads_with_rectangular_zeros_and_rejects_malformed_input() {
 /// entries)`, read through the public block geometry.
 fn u1_blocks<D>(t: &TensorMap<U1FusionRule, D>) -> Vec<(U1Irrep, usize, usize, Vec<Complex64>)>
 where
-    D: symtn::typed::TensorScalar + Into<Complex64>,
+    D: symtn::bounds::TensorScalar + Into<Complex64>,
 {
     let data = t.dense_data().unwrap();
     (0..t.subblock_count())
@@ -283,7 +283,7 @@ where
 /// whole degeneracy of a sector only on the null side.
 fn assert_dense_null<D>(a: &TensorMap<U1FusionRule, D>, n: &TensorMap<U1FusionRule, D>, left: bool)
 where
-    D: symtn::typed::TensorScalar + Into<Complex64>,
+    D: symtn::bounds::TensorScalar + Into<Complex64>,
 {
     let a_blocks = u1_blocks(a);
     let null_side = if left { a.codomain() } else { a.domain() };

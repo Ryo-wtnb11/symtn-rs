@@ -1,6 +1,6 @@
 use super::*;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use symtn::typed::Engine;
+use symtn::Engine;
 
 #[test]
 fn compact_reductions_carry_the_su2_dimension_weight() {
@@ -203,7 +203,7 @@ fn compose_declines_a_compact_arm_it_cannot_prove() {
     let wide_vh = wide.svd_compact(engine, &[0, 1], &[2]).unwrap().vh;
     let result = narrow_s.compose(engine, &wide_vh);
     assert!(
-        matches!(result, Err(symtn::typed::Error::Operation(_)))
+        matches!(result, Err(symtn::Error::Operation(_)))
             && result
                 .err()
                 .unwrap()
@@ -605,22 +605,22 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
         .contract(engine,
             &s,
             ContractSpec::new(&[1], &[0], &[0], &[])
-        ), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 2, .. })));
+        ), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::InvalidPermutation { rank: 2, .. })));
     assert!(matches!(typed
         .contract(engine,
             &s,
             ContractSpec::new(&[1], &[0], &[1], &[1])
-        ), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 2, .. })));
+        ), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::InvalidPermutation { rank: 2, .. })));
     assert!(matches!(wide
         .contract(engine,
             &s,
             ContractSpec::new(&[1], &[0], &[0], &[2])
-        ), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 2, .. })));
+        ), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::InvalidPermutation { rank: 2, .. })));
     assert!(matches!(typed
         .contract(engine,
             &s,
             ContractSpec::new(&[9], &[0], &[0], &[1])
-        ), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidAxisSet { tensor: "lhs", .. })));
+        ), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::InvalidAxisSet { tensor: "lhs", .. })));
 }
 
 /// The codomain/domain split plus every leg's sectors, degeneracies and dual
@@ -845,12 +845,12 @@ fn rank_one_reorderings<R, D>(tensor: &TensorMap<R, D>) -> Vec<(&'static str, Te
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: symtn::typed::TensorScalar + std::fmt::Debug,
+    D: symtn::bounds::TensorScalar + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     vec![
@@ -1131,12 +1131,12 @@ fn compact_bond_trace<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: symtn::typed::FactorizationScalar + std::fmt::Debug,
+    D: symtn::bounds::FactorizationScalar + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut next: f64 = 0.0;
@@ -1160,12 +1160,12 @@ fn assert_compact_trace_matches_forced_dense<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: symtn::typed::TensorScalar + std::fmt::Debug,
+    D: symtn::bounds::TensorScalar + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let dense: TensorMap<R, D> = forced_dense(typed);
@@ -1199,12 +1199,12 @@ fn sweep_compact_trace_variants<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: symtn::typed::TensorScalar + std::fmt::Debug,
+    D: symtn::bounds::TensorScalar + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let variants: Vec<(&str, TensorMap<R, D>)> = vec![
@@ -1437,10 +1437,10 @@ fn compact_trace_of_no_pairs_returns_the_source_and_malformed_pairs_fail_first()
     for pairs in [vec![(0usize, 9usize)], vec![(0, 0)], vec![(0, 1), (1, 0)]] {
         assert!(matches!(
             s.trace_pairs(engine, &pairs).unwrap_err(),
-            symtn::typed::Error::Operation(operation)
+            symtn::Error::Operation(operation)
                 if matches!(
                     *operation,
-                    symtn::typed::OperationError::InvalidAxisSet { tensor: "trace pairs", .. }
+                    symtn::error::OperationError::InvalidAxisSet { tensor: "trace pairs", .. }
                 )
         ));
     }

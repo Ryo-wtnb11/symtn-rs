@@ -14,9 +14,10 @@ use super::*;
 ///
 /// ```
 /// use symtn::sector::LieGroupFusionRule;
-/// use symtn::typed::{CudaPayload, CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, TensorMap};
+/// use symtn::bounds::CudaPayload;
 ///
-/// fn checked_generic_device_transforms<D: CudaPayload>(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<LieGroupFusionRule, D, CudaStorage<D>>) {
+/// fn checked_generic_device_transforms<D: CudaPayload>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<LieGroupFusionRule, D, CudaStorage<D>>) {
 ///     let _ = tensor.permute(engine, &[1], &[0]);
 ///     let _ = tensor.braid(engine, &[1], &[0], &[0, 1]);
 ///     let _ = tensor.transpose(engine, &[1], &[0]);
@@ -30,9 +31,9 @@ use super::*;
 /// ```compile_fail
 /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
 /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
-/// use symtn::typed::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, TensorMap};
 ///
-/// fn no_generic_cuda_permute(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<Table, f64, CudaStorage>) {
+/// fn no_generic_cuda_permute(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Table, f64, CudaStorage>) {
 ///     let _ = tensor.permute(engine, &[1], &[0]);
 /// }
 /// ```
@@ -41,9 +42,10 @@ use super::*;
 ///
 /// ```
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{CudaPayload, CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, TensorMap};
+/// use symtn::bounds::CudaPayload;
 ///
-/// fn device_permute<D: CudaPayload>(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<U1FusionRule, D, CudaStorage<D>>) {
+/// fn device_permute<D: CudaPayload>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D, CudaStorage<D>>) {
 ///     let _ = tensor.permute(engine, &[1], &[0]);
 ///     let _ = tensor.braid(engine, &[1], &[0], &[0, 1]);
 ///     let _ = tensor.transpose(engine, &[1], &[0]);

@@ -77,7 +77,7 @@ impl<R, D, S> TensorMap<R, D, S> {
     ///
     /// ```compile_fail
     /// use symtn::sector::U1FusionRule;
-    /// use symtn::typed::{Engine, TensorMap};
+    /// use symtn::{Engine, TensorMap};
     ///
     /// fn erased(engine: &mut dyn Engine, tensor: &TensorMap<U1FusionRule, f64>) {
     ///     let _ = tensor.place(engine);

@@ -1,13 +1,12 @@
 use std::sync::Arc;
 
+use symtn::error::FusionAlgebraError;
 use symtn::expert::SectorLeg;
-use symtn::sector::SectorId;
 use symtn::sector::{
     BraidingStyleKind, CheckedFusionAlgebra, FusionRule, FusionStyleKind, RuleIdentity,
-    SectorCodec, SectorVec,
+    SectorCodec, SectorId, SectorVec,
 };
-use symtn::typed::FusionAlgebraError;
-use symtn::typed::GradedSpace;
+use symtn::GradedSpace;
 
 /// A faulty rule whose dual is not injective: `a* = b* = c`, `c* = a`,
 /// `d* = b`.
@@ -27,7 +26,7 @@ impl symtn_core::testing::Provider for CollapsingDual {}
 
 impl symtn::sector::TypedSectorAdmission for CollapsingDual {
     type Sector = <Self as symtn::sector::SectorCodec>::Sector;
-    type Error = symtn::typed::FusionAlgebraError;
+    type Error = symtn::error::FusionAlgebraError;
     type Mode = symtn::sector::MultiplicityFreeAdmissionMode;
     fn typed_rule_identity(&self) -> symtn::sector::RuleIdentity {
         symtn::sector::FusionRule::rule_identity(self)
@@ -116,7 +115,7 @@ fn a_non_injective_dual_is_rejected_like_space_dual() {
         .dual()
         .unwrap_err()
         .to_string();
-    let error = symtn::typed::__network::network_legs_contract(
+    let error = symtn::__network::network_legs_contract(
         &CollapsingDual,
         &FusionRule::rule_identity(&CollapsingDual),
         (&from, false),
@@ -140,7 +139,7 @@ fn a_repeated_leg_check_asks_no_duals() {
     let identity = FusionRule::rule_identity(&CollapsingDual);
     let queries = || {
         let before = DUAL_QUERIES.with(std::cell::Cell::get);
-        let contracts = symtn::typed::__network::network_legs_contract(
+        let contracts = symtn::__network::network_legs_contract(
             &CollapsingDual,
             &identity,
             (&stored, false),

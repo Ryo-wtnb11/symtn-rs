@@ -34,10 +34,10 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use lru::LruCache;
+use symtn::bounds::TensorScalar;
 use symtn::expert::TensorStorage;
 use symtn::sector::TypedSectorAdmission;
-use symtn::typed::TensorMap;
-use symtn::typed::{Error, ExecContext, TensorScalar};
+use symtn::{Error, ExecContext, TensorMap};
 
 mod config;
 
@@ -50,7 +50,7 @@ use crate::labels::TemporaryLabel;
 use crate::network::{Network, NetworkExecutionWorkspace, NetworkModeDispatch, PlannedNetwork};
 use crate::optimizer::GreedyDenseOptimizer;
 use crate::plan::push_label;
-use symtn::typed::__network;
+use symtn::__network;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct OperandTopology {
@@ -241,7 +241,7 @@ impl CachedPlan {
     /// identity, rank/split or contracted-leg checks.
     pub(crate) fn execute<R, D, S>(
         &self,
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
     ) -> Result<TensorMap<R, D, S>, Error>
     where
@@ -263,11 +263,11 @@ impl CachedPlan {
     /// engine's idle workspaces.
     fn execute_leased<R, D, S>(
         &self,
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
         execute: impl FnOnce(
             &PlannedNetwork,
-            &mut symtn::typed::Engines<'_>,
+            &mut symtn::Engines<'_>,
             &[&TensorMap<R, D, S>],
             &mut NetworkExecutionWorkspace<R, D, S>,
         ) -> Result<TensorMap<R, D, S>, Error>,

@@ -16,7 +16,7 @@
 //! The target-wide serial guard keeps this test's cache warm-up ordered.
 
 use crate::common;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use crate::prepared;
 
@@ -25,8 +25,9 @@ use crate::counting_alloc;
 use std::fmt::Debug;
 
 use num_complex::Complex64;
+use symtn::error::SignatureField;
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{ComposePlan, Error, GradedSpace, SignatureField, StackedTensorMap};
+use symtn::{ComposePlan, Error, GradedSpace, StackedTensorMap};
 
 use common::Payload;
 use prepared::{filled, fz2u1_legs, members, su2_legs, u1_legs};
@@ -35,7 +36,7 @@ fn data<R, D>(stack: &StackedTensorMap<R, D>) -> Vec<D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -64,7 +65,7 @@ fn record<R, D>(label: &str, (v, w): (GradedSpace<R>, GradedSpace<R>))
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra

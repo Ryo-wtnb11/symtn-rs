@@ -21,12 +21,11 @@
 
 use std::sync::Arc;
 use symtn::sector::LieIrrep;
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 use num_complex::Complex64;
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::TensorMap;
-use symtn::typed::{Eig, Eigh, GradedSpace, SectorSpectrum, Svd, Truncation};
+use symtn::{Eig, Eigh, GradedSpace, SectorSpectrum, Svd, TensorMap, Truncation};
 
 use crate::numerics;
 use crate::truncation_oracle;
@@ -345,7 +344,7 @@ macro_rules! assert_su3_eig_composition {
 
 #[test]
 fn su3_svd_composition_matches_the_oracle_for_every_policy() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2701u64;
     let source: TensorMap<_, f64> =
@@ -365,7 +364,7 @@ fn su3_svd_composition_matches_the_oracle_for_every_policy() {
 
 #[test]
 fn su3_complex_svd_composition_matches_the_oracle_for_every_policy() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2703u64;
     let source: TensorMap<_, Complex64> =
@@ -384,7 +383,7 @@ fn su3_complex_svd_composition_matches_the_oracle_for_every_policy() {
 
 #[test]
 fn su3_eigh_composition_matches_the_oracle_for_every_policy() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2702u64;
     let raw: TensorMap<_, f64> =
@@ -396,7 +395,7 @@ fn su3_eigh_composition_matches_the_oracle_for_every_policy() {
 
 #[test]
 fn su3_complex_eigh_composition_matches_the_oracle_for_every_policy() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2704u64;
     let raw: TensorMap<_, Complex64> =
@@ -418,7 +417,7 @@ fn su3_complex_eigh_composition_matches_the_oracle_for_every_policy() {
 
 #[test]
 fn su3_eig_composition_matches_the_oracle_for_every_policy() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2705u64;
     let source: TensorMap<_, f64> =

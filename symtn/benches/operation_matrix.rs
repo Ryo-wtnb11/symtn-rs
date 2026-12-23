@@ -12,23 +12,20 @@ use su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::charge;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 use symtn_core as sector_types;
 
+use symtn::bounds::TensorScalar;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{
-    Complex64, ContractSpec, CpuEngine, Eig, Error, GradedSpace, Pool, TensorMap, TensorScalar,
-};
+use symtn::{Complex64, ContractSpec, CpuEngine, Eig, Error, GradedSpace, Pool, TensorMap};
 
+use symtn::bounds::FactorScalar;
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
-use symtn::expert::{BlockRef, SectorLeg};
-use symtn::sector::SectorId;
+use symtn::expert::{BlockRef, FusionTreeKey, SectorLeg};
 use symtn::sector::{
-    BraidingStyleKind, CheckedGenericFusion, FusionRule, FusionStyleKind, RuleIdentity, SectorVec,
+    BraidingStyleKind, CheckedGenericFusion, FusionRule, FusionStyleKind, RuleIdentity, SectorId,
+    SectorVec,
 };
-use symtn::typed::FactorScalar;
-use symtn::typed::FusionTreeKey;
 use symtn_core::{FusionProductSpace, FusionTreeHomSpace};
 use symtn_dense::strided_batch_runs;
 use symtn_dense::DefaultDenseExecutor;
@@ -1700,7 +1697,7 @@ fn assert_mf_eig<D>(
     sector_count: usize,
 ) -> Result<(), Error>
 where
-    D: HarnessScalar<Eig = Complex64> + symtn::typed::TensorScalar,
+    D: HarnessScalar<Eig = Complex64> + symtn::bounds::TensorScalar,
 {
     assert!(std::ptr::eq(source.rule(), d.rule()));
     assert!(std::ptr::eq(source.rule(), v.rule()));
@@ -1882,7 +1879,7 @@ fn run_mf_eig<D>(
     min_time: Duration,
 ) -> Result<(), Box<dyn std::error::Error>>
 where
-    D: HarnessScalar<Eig = Complex64> + symtn::typed::AdvancedLinalgScalar,
+    D: HarnessScalar<Eig = Complex64> + symtn::bounds::AdvancedLinalgScalar,
 {
     let mut make = |d| -> Result<_, Box<dyn std::error::Error>> {
         let space = GradedSpace::new(
@@ -2586,7 +2583,7 @@ fn run_checked_sun(
     qr_only: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::Qr;
+    use symtn::Qr;
 
     let space = GradedSpace::new(provider, [(label, degeneracy)])?;
     if form_enabled("destination") {
@@ -2700,7 +2697,7 @@ fn run_checked_sun(
                     "cold",
                     "warm",
                     min_time,
-                    || Ok::<_, symtn::typed::Error>(lhs.scale(engine, 0.5).unwrap()),
+                    || Ok::<_, symtn::Error>(lhs.scale(engine, 0.5).unwrap()),
                 )?;
                 for (&actual, &input) in scaled
                     .dense_data()

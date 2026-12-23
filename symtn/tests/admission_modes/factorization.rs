@@ -3,7 +3,7 @@
 //! `[l] <- [l, l]` wide.
 
 use super::*;
-use symtn::typed::{Eig, Eigh, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, Truncation};
+use symtn::{Eig, Eigh, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, Truncation};
 
 fn magnitude<T: numerics::Numeric>(value: T) -> f64 {
     value.wide().norm()
@@ -69,8 +69,8 @@ macro_rules! assert_decompositions {
             if name == "svd_compact" {
                 assert!(s.dense_data().is_err(), "compact S is a compact diagonal");
                 assert!(
-                    symtn::typed::__network::network_reuse_class(&s, false)
-                        == symtn::typed::__network::NetworkReuseClass::Compact
+                    symtn::__network::network_reuse_class(&s, false)
+                        == symtn::__network::NetworkReuseClass::Compact
                 );
                 for entry in s.diagview($engine).unwrap() {
                     assert!(entry
@@ -568,7 +568,7 @@ in_both_modes! {
 // Polar.
 // ---------------------------------------------------------------------------
 
-fn product_2x2<D: symtn::typed::TensorScalar>(a: [[D; 2]; 2], b: [[D; 2]; 2]) -> [[D; 2]; 2] {
+fn product_2x2<D: symtn::bounds::TensorScalar>(a: [[D; 2]; 2], b: [[D; 2]; 2]) -> [[D; 2]; 2] {
     std::array::from_fn(|i| std::array::from_fn(|j| a[i][0] * b[0][j] + a[i][1] * b[1][j]))
 }
 

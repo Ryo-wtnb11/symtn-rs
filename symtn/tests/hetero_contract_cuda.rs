@@ -19,10 +19,9 @@
 
 #![cfg(feature = "cuda")]
 
-use symtn::expert::Device;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{
-    ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, HeteroEngine, TensorMap,
+use symtn::{
+    ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, Device, HeteroEngine, TensorMap,
 };
 
 use crate::common::cuda_engine;
@@ -376,8 +375,8 @@ fn foreign_part_refused() {
         ));
     });
     let (owned, into) = result.unwrap();
-    assert!(matches!(owned, Err(symtn::typed::Error::PlacementMismatch)));
-    assert!(matches!(into, Err(symtn::typed::Error::PlacementMismatch)));
+    assert!(matches!(owned, Err(symtn::Error::PlacementMismatch)));
+    assert!(matches!(into, Err(symtn::Error::PlacementMismatch)));
     assert_eq!(moved, (0, 0));
     assert_eq!(
         destination.place(cpu).unwrap().dense_data().unwrap(),

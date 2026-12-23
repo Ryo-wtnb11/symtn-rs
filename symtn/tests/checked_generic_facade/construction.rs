@@ -37,9 +37,7 @@ fn checked_generic_diagonal_is_compact_canonical_and_provider_owned() {
     );
     let adjoint = real.adjoint(engine).unwrap();
     assert!(std::ptr::eq(adjoint.rule(), provider.as_ref()));
-    assert!(
-        symtn::typed::__network::network_reuse_class(&adjoint, false) == NetworkReuseClass::Compact
-    );
+    assert!(symtn::__network::network_reuse_class(&adjoint, false) == NetworkReuseClass::Compact);
     assert_eq!(
         real.materialize(engine).unwrap().dense_data().unwrap(),
         &[1.0, 2.0, 0.0, 0.0, 3.0]
@@ -115,7 +113,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
                 (Label::Invalid, vec![2.0]),
             ],
         ),
-        Err(symtn::typed::Error::InvalidArgument(message))
+        Err(symtn::Error::InvalidArgument(message))
             if message.contains("more than once")
     ));
     assert_no_provider_queries(&provider);
@@ -138,7 +136,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
                 (Label::AliasX, vec![3.0, 4.0]),
             ],
         ),
-        Err(symtn::typed::Error::InvalidArgument(message))
+        Err(symtn::Error::InvalidArgument(message))
             if message.contains("both encode")
     ));
 
@@ -164,7 +162,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
     ] {
         assert!(matches!(
             TensorMap::<_, f64>::diagonal(engine, &bond, spectra),
-            Err(symtn::typed::Error::InvalidArgument(message))
+            Err(symtn::Error::InvalidArgument(message))
                 if message.contains(expected)
         ));
     }
@@ -187,7 +185,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_diagonal_constructs_standalone_compact_blocks() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
@@ -251,11 +249,11 @@ fn checked_generic_space_algebra_keeps_multiplicity_dimensions_and_failures_type
         + foreign_provider.algebra_queries.load(Ordering::Relaxed);
     assert!(matches!(
         left.oplus(&foreign),
-        Err(symtn::typed::Error::RuleMismatch)
+        Err(symtn::Error::RuleMismatch)
     ));
     assert!(matches!(
         left.fuse(&foreign),
-        Err(symtn::typed::Error::RuleMismatch)
+        Err(symtn::Error::RuleMismatch)
     ));
     assert_eq!(
         provider.algebra_queries.load(Ordering::Relaxed)
@@ -379,7 +377,7 @@ fn checked_generic_subblocks_decode_transactionally_and_keep_outer_multiplicity(
 #[test]
 #[ignore = "requires a CUDA device"]
 fn checked_only_provider_roundtrips_through_typed_cuda_without_algebra_dispatch() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new(0));
@@ -423,7 +421,7 @@ fn checked_only_provider_roundtrips_through_typed_cuda_without_algebra_dispatch(
         for index in 0..tensor.subblock_count() {
             let block = tensor.subblock(index).unwrap();
             let trees = tensor.subblock_fusion_trees(index).unwrap();
-            let symtn::typed::BlockKey::FusionTree(raw_trees) = block.key() else {
+            let symtn::expert::BlockKey::FusionTree(raw_trees) = block.key() else {
                 panic!("checked Generic tensors use fusion-tree block keys")
             };
             assert_eq!(trees.codomain_uncoupled().len(), 1);
@@ -462,12 +460,10 @@ fn checked_only_provider_roundtrips_through_typed_cuda_without_algebra_dispatch(
     provider.coefficient_queries.store(0, Ordering::Relaxed);
 
     let device = source.place(cuda).unwrap();
-    let restored = device
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let restored = device.place(&mut symtn::CpuEngine::serial()).unwrap();
     let vertex_device = vertex_source.place(cuda).unwrap();
     let vertex_restored = vertex_device
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
 
     assert!(std::ptr::eq(restored.rule(), provider.as_ref()));
@@ -516,7 +512,7 @@ fn identity_mismatch_precedes_algebra_queries() {
     let left = GradedSpace::new(Arc::clone(&first), [(Label::X, 1)]).unwrap();
     let right = GradedSpace::new(Arc::clone(&other), [(Label::X, 1)]).unwrap();
     let error = TensorMap::<_, f64>::zeros(engine, [&left], [&right]).unwrap_err();
-    assert!(matches!(error, symtn::typed::Error::RuleMismatch));
+    assert!(matches!(error, symtn::Error::RuleMismatch));
     assert_eq!(first.algebra_queries.load(Ordering::Relaxed), 0);
     assert_eq!(other.algebra_queries.load(Ordering::Relaxed), 0);
 }
@@ -649,8 +645,8 @@ where
     assert!(
         matches!(
             &error,
-            symtn::typed::Error::Operation(operation)
-                if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. })
+            symtn::Error::Operation(operation)
+                if matches!(**operation, symtn::error::OperationError::SpaceMismatch { .. })
         ),
         "{error}"
     );
@@ -658,8 +654,8 @@ where
     assert!(
         matches!(
             &error,
-            symtn::typed::Error::Operation(operation)
-                if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. })
+            symtn::Error::Operation(operation)
+                if matches!(**operation, symtn::error::OperationError::SpaceMismatch { .. })
         ),
         "{error}"
     );
@@ -683,12 +679,12 @@ fn su3_isomorphism_is_the_equal_tree_identity_with_multiplicity() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_endomorphism_row_and_column_tree_stacking_is_identical() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use std::collections::BTreeMap;
 
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::MultiplicityIndex;
+    use symtn::MultiplicityIndex;
 
     type TreePlacement = (
         Vec<LieIrrep>,
@@ -771,11 +767,11 @@ fn checked_generic_structural_overflow_is_a_structure_error() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let leg = GradedSpace::new(CheckedOnlyToy::new(0), [(Label::X, 1usize << 33)]).unwrap();
-    let overflow = |result: Result<TensorMap<CheckedOnlyToy, f64>, symtn::typed::Error>| {
+    let overflow = |result: Result<TensorMap<CheckedOnlyToy, f64>, symtn::Error>| {
         matches!(
             result,
             Err(error) if matches!(crate::common::structure_cause::<ToyError>(&error), Some(
-                CheckedGenericStructureError::Core(symtn::typed::CoreError::ElementCountOverflow)
+                CheckedGenericStructureError::Core(symtn::error::CoreError::ElementCountOverflow)
             ))
         )
     };

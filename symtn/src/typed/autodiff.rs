@@ -66,9 +66,9 @@ const SCALE_BLOCKS_FAMILY: &str = "symtn.scale_blocks.v1";
 ///
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{AdRuntime, Error, GradedSpace, TensorMap};
+/// use symtn::{AdRuntime, Error, GradedSpace, TensorMap};
 ///
-/// let engine = &mut symtn::typed::CpuEngine::serial();
+/// let engine = &mut symtn::CpuEngine::serial();
 /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
 /// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
 /// let ad = AdRuntime::new()?;

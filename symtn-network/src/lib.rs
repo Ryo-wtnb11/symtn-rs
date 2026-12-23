@@ -5,7 +5,7 @@
 //! The planner half (labels, [`NetworkIR`], cost models, optimizer trait,
 //! [`ContractionPlan`], slicing) is **pure structure** over labels and leg
 //! dimensions and never touches tensor data. Execution takes operands of one
-//! storage, typed Host [`symtn::typed::TensorMap`]s or, with the `cuda`
+//! storage, typed Host [`symtn::TensorMap`]s or, with the `cuda`
 //! feature, CUDA or `Mixed` ones, and runs the same schedule for each;
 //! explicit execution also takes a caller-owned typed workspace. With the
 //! `autodiff` feature, [`Network::contract`] and [`contract!`] also take
@@ -124,7 +124,7 @@ pub use plancache::{
 ///
 /// ```
 /// use std::num::NonZeroUsize;
-/// use symtn::typed::CpuEngine;
+/// use symtn::CpuEngine;
 /// use tenferro_runtime::ExecutionEngine;
 ///
 /// let mut engine = CpuEngine::serial();
@@ -164,7 +164,7 @@ pub use tree::ContractionTree;
 /// | `[i; k] := …` | a new tensor, codomain `i`, domain `k` (the output's `;` position) |
 /// | `[i, k] := …`, `[i k] := …` | a new tensor with every leg in the codomain |
 /// | `[] := …` | a rank-0 tensor |
-/// | no left-hand side | every label contracted; returns the scalar `D` through [`symtn::typed::TensorMap::scalar`] on the same engine, so it needs a Host tensor over multiplicity-free sectors (as does `[] :=` followed by `.scalar(engine)`); checked-generic operands (e.g. SU(N)) and CUDA operands write `[] :=` and keep the rank-0 tensor |
+/// | no left-hand side | every label contracted; returns the scalar `D` through [`symtn::TensorMap::scalar`] on the same engine, so it needs a Host tensor over multiplicity-free sectors (as does `[] :=` followed by `.scalar(engine)`); checked-generic operands (e.g. SU(N)) and CUDA operands write `[] :=` and keep the rank-0 tensor |
 /// | `a[i, j; k]` | operand `a`, labels in its leg order; the `;` must sit at its codomain rank, checked at run time |
 /// | `a[i, j]` (no `;`) | every leg of `a` in the codomain: `a` must have domain rank 0 |
 /// | `conj(a)[i; j]` | the adjoint of `a`, labels in `a`'s own leg order (the [`Network::new`] `conj` convention) |
@@ -191,7 +191,7 @@ pub use tree::ContractionTree;
 ///
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{CpuEngine, Error, GradedSpace, TensorMap};
+/// use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
 /// use symtn_network::contract;
 ///
 /// # fn main() -> Result<(), Error> {
@@ -224,7 +224,7 @@ pub use symtn_macros::contract;
 /// `contract!(engine, …)` is `network!(…)` followed by
 /// `network.contract(engine, &operands)`. Without a left-hand side the
 /// network's output is rank 0, as for `[] :=`; read the scalar with
-/// [`symtn::typed::TensorMap::scalar`].
+/// [`symtn::TensorMap::scalar`].
 ///
 /// The operands are borrowed past the macro call, so each must be a place
 /// that outlives the borrow (a binding or a field chain); a parenthesized
@@ -232,7 +232,7 @@ pub use symtn_macros::contract;
 ///
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{CpuEngine, Error, GradedSpace, TensorMap};
+/// use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
 /// use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace};
 ///
 /// # fn main() -> Result<(), Error> {
@@ -256,6 +256,6 @@ pub use symtn_macros::network;
 #[cfg(test)]
 #[path = "../../tests/support"]
 mod test_numerics {
-    use symtn::typed::{Complex32, Complex64};
+    use symtn::{Complex32, Complex64};
     pub(crate) mod numerics;
 }

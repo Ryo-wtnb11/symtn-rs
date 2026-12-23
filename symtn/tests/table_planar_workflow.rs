@@ -5,7 +5,7 @@
 
 use crate::tables::*;
 use num_complex::Complex64;
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 use symtn_sectors::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
 
 /// One fixed bound for the planar workflow. At most three unit-norm 2x2
@@ -59,7 +59,7 @@ fn coordinates<R>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = Complex64>
         + CheckedFusionAlgebra
@@ -86,7 +86,7 @@ fn sigma<R>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = Complex64>
         + CheckedFusionAlgebra
@@ -114,7 +114,7 @@ fn planar_workflow<R>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = Complex64>
         + CheckedFusionAlgebra
@@ -151,8 +151,8 @@ where
         .unwrap_err();
     assert!(matches!(
         ordinary,
-        symtn::typed::Error::Operation(operation)
-            if matches!(*operation, symtn::typed::OperationError::UnsupportedContractionBraiding { operation: symtn::typed::BraidingOp::Contraction, .. })
+        symtn::Error::Operation(operation)
+            if matches!(*operation, symtn::error::OperationError::UnsupportedContractionBraiding { operation: symtn::error::BraidingOp::Contraction, .. })
     ));
     let dual_basis: [TensorMap<_, Complex64>; 2] = channels.map(|channel| {
         TensorMap::from_subblock_fn(

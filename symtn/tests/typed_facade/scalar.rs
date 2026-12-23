@@ -195,10 +195,10 @@ fn trace_pairs_rejects_malformed_pairs() {
     for pairs in [vec![(0usize, 9usize)], vec![(0, 0)], vec![(0, 1), (1, 0)]] {
         assert!(matches!(
             typed.trace_pairs(engine, &pairs).unwrap_err(),
-            symtn::typed::Error::Operation(operation)
+            symtn::Error::Operation(operation)
                 if matches!(
                     *operation,
-                    symtn::typed::OperationError::InvalidAxisSet { tensor: "trace pairs", .. }
+                    symtn::error::OperationError::InvalidAxisSet { tensor: "trace pairs", .. }
                 )
         ));
     }

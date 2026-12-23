@@ -1,23 +1,22 @@
 use crate::report;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use symtn::typed::ContractSpec;
-use symtn::typed::Direction;
+use symtn::{ContractSpec, Direction};
 
 use crate::numerics;
-use symtn::sector::SectorId;
+use symtn::bounds::TensorScalar;
+use symtn::error::{CheckedGenericPlanError, OperationError};
 use symtn::sector::{
     BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
     CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
-    SectorVec, TypedSectorAdmission,
+    SectorId, SectorVec, TypedSectorAdmission,
 };
-use symtn::typed::{CheckedGenericPlanError, GradedSpace, TensorMap, TensorScalar};
-use symtn::typed::{Complex64, Error, OperationError};
+use symtn::{Complex64, Error, GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -345,7 +344,7 @@ fn label_marker(label: Label) -> usize {
     }
 }
 
-fn tree_marker(trees: &symtn::typed::BlockFusionTrees<Label>) -> usize {
+fn tree_marker(trees: &symtn::BlockFusionTrees<Label>) -> usize {
     10_000 * label_marker(*trees.coupled())
         + trees
             .codomain_uncoupled()
@@ -411,7 +410,7 @@ where
 fn assert_values<D>(
     tensor: &TensorMap<CheckedPivotalToy, D>,
     value: impl Fn(usize) -> D,
-    factor: impl Fn(&symtn::typed::BlockFusionTrees<Label>) -> f64,
+    factor: impl Fn(&symtn::BlockFusionTrees<Label>) -> f64,
 ) where
     D: TensorScalar + fmt::Debug + PartialEq,
 {
@@ -857,7 +856,7 @@ fn checked_generic_flip_uses_staged_nontrivial_fs_and_twist_factors() {
 
 #[cfg(feature = "cgc-gen")]
 fn assert_sun_identity_case<D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     n: usize,
     label: LieIrrep,
     value: impl Fn(usize) -> D,
@@ -906,7 +905,7 @@ fn assert_sun_identity_case<D>(
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_twist_identity_shares_exact_provider_and_layout() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: the checked SU(3)/SU(4) pivotal implementation is θ=1, so all four
     // provider/dtype cases share payload and preserve the admitted layout.
@@ -922,7 +921,7 @@ fn sun_checked_generic_twist_identity_shares_exact_provider_and_layout() {
 
 #[cfg(feature = "cgc-gen")]
 fn assert_sun_flip_case<D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     n: usize,
     label: LieIrrep,
     value: impl Fn(usize) -> D,
@@ -978,7 +977,7 @@ fn assert_sun_flip_case<D>(
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_flip_preserves_full_key_layout_and_inverse_roundtrip() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_sun_flip_case(engine, 3, su_irrep(&[2, 2]), |value| value as f64);
     assert_sun_flip_case(engine, 3, su_irrep(&[2, 2]), |value| {
@@ -1093,7 +1092,7 @@ fn assert_compose_any_braiding<D>(
     tag: u8,
     value: impl Fn(usize) -> D + Copy,
 ) where
-    D: TensorScalar + symtn::typed::AdvancedLinalgScalar + Into<Complex64>,
+    D: TensorScalar + symtn::bounds::AdvancedLinalgScalar + Into<Complex64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(CheckedPivotalToy::new(tag, braiding, -1.0));
@@ -1199,7 +1198,7 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
-    use symtn::typed::BraidingOp::Contraction;
+    use symtn::error::BraidingOp::Contraction;
     for (tag, braiding, refused, rotated) in [
         (22, BraidingStyleKind::Bosonic, false, false),
         (23, BraidingStyleKind::Fermionic, false, false),
@@ -1436,7 +1435,7 @@ fn checked_generic_trace_gates_non_symmetric_braiding_before_the_pair_list() {
                     matches!(
                         cause::<OperationError>(&error),
                         Some(OperationError::UnsupportedContractionBraiding {
-                            operation: symtn::typed::BraidingOp::Trace,
+                            operation: symtn::error::BraidingOp::Trace,
                             style,
                         }) if *style == braiding
                     ),

@@ -6,7 +6,7 @@ use super::*;
 
 /// A position-weighted fill whose distinct entries expose individual signs.
 fn fermionic_typed_fill(
-    sectors: &symtn::typed::BlockFusionTrees<symtn::sector::FermionParityIrrep>,
+    sectors: &symtn::BlockFusionTrees<symtn::sector::FermionParityIrrep>,
     indices: &[usize],
 ) -> f64 {
     let mut value = f64::from(sectors.coupled().is_odd() as u8) * 1000.0;
@@ -166,10 +166,10 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     // Rank mismatch in both directions: one domain leg against two codomain
     // legs, and two domain legs against one codomain leg.
     assert!(
-        matches!(endo.compose(engine, &tall), Err(symtn::typed::Error::Operation(error)) if matches!(*error, symtn::typed::OperationError::ContractAxisCountMismatch { lhs: 1, .. }))
+        matches!(endo.compose(engine, &tall), Err(symtn::Error::Operation(error)) if matches!(*error, symtn::error::OperationError::ContractAxisCountMismatch { lhs: 1, .. }))
     );
     assert!(
-        matches!(wide.compose(engine, &endo), Err(symtn::typed::Error::Operation(error)) if matches!(*error, symtn::typed::OperationError::ContractAxisCountMismatch { lhs: 2, .. }))
+        matches!(wide.compose(engine, &endo), Err(symtn::Error::Operation(error)) if matches!(*error, symtn::error::OperationError::ContractAxisCountMismatch { lhs: 2, .. }))
     );
 
     // Matching ranks, mismatched legs: the degeneracies differ, so the two do

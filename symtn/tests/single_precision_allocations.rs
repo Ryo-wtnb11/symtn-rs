@@ -13,12 +13,11 @@
 
 use std::hint::black_box;
 use symtn::sector::charge;
-use symtn::typed::Engine;
+use symtn::Engine;
 
+use symtn::bounds::FactorScalar;
 use symtn::sector::U1FusionRule;
-use symtn::typed::FactorScalar;
-use symtn::typed::{Complex32, Complex64, GradedSpace, TensorMap, Truncation};
-use symtn::typed::{Qr, Svd};
+use symtn::{Complex32, Complex64, GradedSpace, Qr, Svd, TensorMap, Truncation};
 
 use crate::counting_alloc;
 
@@ -83,7 +82,7 @@ macro_rules! measure_pipeline {
 
 #[test]
 fn single_precision_allocates_as_often_as_double_and_half_the_payload_bytes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let space = u1_space();
 
@@ -206,7 +205,7 @@ macro_rules! measure_factorization {
 /// each single-precision run takes the double-precision allocation route.
 macro_rules! assert_factorization_allocates_like_double {
     ($op:tt) => {{
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let _serial = crate::counting_alloc::serial();
         let space = u1_space();
 

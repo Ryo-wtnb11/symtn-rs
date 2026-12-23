@@ -5,9 +5,9 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 use std::thread;
-use symtn::typed::ContractSpec;
+use symtn::ContractSpec;
 
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 fn space() -> GradedSpace<Su2Rule> {
     GradedSpace::new(

@@ -1,11 +1,9 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use symtn::sector::charge;
-use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::BlockFusionTrees;
-use symtn::typed::OperationError;
-use symtn::typed::{Complex64, GradedSpace, PhysicalDense, PhysicalDenseError, TensorMap};
+use symtn::error::{OperationError, PhysicalDenseError};
+use symtn::sector::{charge, U1FusionRule, U1Irrep};
+use symtn::{BlockFusionTrees, Complex64, GradedSpace, PhysicalDense, TensorMap};
 
-fn su2_multitree<D: symtn::typed::TensorScalar>(
+fn su2_multitree<D: symtn::bounds::TensorScalar>(
     value: impl Fn(&[symtn_core::LieIrrep]) -> D,
 ) -> TensorMap<Su2Rule, D> {
     let engine = &mut symtn_dense::CpuEngine::serial();

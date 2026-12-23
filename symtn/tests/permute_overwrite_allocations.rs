@@ -3,10 +3,10 @@ use std::hint::black_box;
 use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use symtn::sector::{charge, ProductSector, U1FusionRule, U1Irrep};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieGroupFusionRule;
@@ -155,7 +155,7 @@ fn warm_recoupling_permute_into_allocations_do_not_grow_with_block_count() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn warm_checked_generic_permute_into_allocations_do_not_grow_with_block_count() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
@@ -192,7 +192,7 @@ fn warm_checked_generic_permute_into_allocations_do_not_grow_with_block_count() 
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn warm_checked_generic_permute_of_an_evicted_source_does_not_readmit_its_trees() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),

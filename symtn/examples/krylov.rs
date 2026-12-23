@@ -6,8 +6,7 @@
 
 use symtn::krylov::{self, Cg, Lanczos, Which, Workspace};
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::TensorMap;
-use symtn::typed::{ContractSpec, CpuEngine, Dest, Error, ExecContext, GradedSpace};
+use symtn::{ContractSpec, CpuEngine, Dest, Error, ExecContext, GradedSpace, TensorMap};
 
 type T = TensorMap<U1FusionRule, f64>;
 

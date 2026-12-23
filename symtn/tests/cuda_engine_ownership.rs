@@ -18,11 +18,11 @@
 #![cfg(feature = "cuda")]
 
 use symtn::sector::charge;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{
+use symtn::{
     ComposePlan, ContractPlan, ContractSpec, CpuEngine, CudaStorage, Direction, EighFullPlan,
     Engine, GradedSpace, HermitianTol, StackedTensorMap, TensorMap,
 };
@@ -223,9 +223,7 @@ fn a_prepared_contraction_follows_the_engine_of_each_call() {
             (&mut *first, &lhs_a, &rhs_a)
         };
         let output = compose.execute(cuda, lhs, rhs, &mut workspace).unwrap();
-        let host = output
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap();
+        let host = output.place(&mut symtn::CpuEngine::serial()).unwrap();
         assert_close(what, &stack_values(engine, &host), &expected);
     }
 
@@ -242,9 +240,7 @@ fn a_prepared_contraction_follows_the_engine_of_each_call() {
             (&mut *first, &lhs_a, &rhs_a)
         };
         let output = contract.execute(cuda, lhs, rhs, &mut workspace).unwrap();
-        let host = output
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap();
+        let host = output.place(&mut symtn::CpuEngine::serial()).unwrap();
         assert_close(what, &stack_values(engine, &host), &expected);
     }
 
@@ -288,10 +284,7 @@ fn a_prepared_eigh_follows_the_engine_of_each_call() {
             .flatten()
             .flat_map(|entry| entry.values.clone())
             .collect();
-        let d = output
-            .d
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap();
+        let d = output.d.place(&mut symtn::CpuEngine::serial()).unwrap();
         runs.push((what, spectra, stack_values(engine, &d)));
     }
     for (what, spectra, d) in &runs[1..] {
@@ -411,7 +404,7 @@ fn a_device_stack_stays_by_one_device_copy_and_another_engine_is_refused_first()
     let before = cuda_transfer_stats();
     assert!(matches!(
         device.place(second),
-        Err(symtn::typed::Error::PlacementMismatch)
+        Err(symtn::Error::PlacementMismatch)
     ));
     assert_eq!(cuda_transfer_stats(), before, "refused before any copy");
 }

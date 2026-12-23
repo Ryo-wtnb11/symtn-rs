@@ -7,13 +7,10 @@
 //! contract, and the diagonal-`contract` fast path on top of it, agree with
 //! TensorKit.
 
-use symtn::typed::ContractSpec;
-use symtn::typed::Direction;
-use symtn::typed::Engine;
+use symtn::{ContractSpec, Direction, Engine};
 
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep};
-use symtn::typed::Complex64;
-use symtn::typed::{Eig, GradedSpace, Svd, TensorMap};
+use symtn::{Complex64, Eig, GradedSpace, Svd, TensorMap};
 
 use crate::network_support;
 use network_support::{net, op};
@@ -42,7 +39,7 @@ fn scalar(engine: &mut dyn Engine, t: TensorMap<FermionParityFusionRule, f64>) -
 
 #[test]
 fn fz2_contractions_match_tensorkit() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let v = GradedSpace::new(
         FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],

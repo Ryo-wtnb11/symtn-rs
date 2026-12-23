@@ -3,7 +3,7 @@
 //! `checked_generic_facade/nonfinite.rs` (checked Generic).
 
 use super::*;
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 in_both_modes! {
     /// A nonfinite non-endomorphism is refused by `eig`/`eigh` as a

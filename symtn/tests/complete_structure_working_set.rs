@@ -7,7 +7,7 @@ use symtn::sector::charge;
 
 use crate::common::structure_cache_info;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 /// Activity between two snapshots: (hits, misses, admissions, evictions, bypasses).
 fn delta(before: StructureCacheInfo, after: StructureCacheInfo) -> (u64, u64, u64, u64, u64) {

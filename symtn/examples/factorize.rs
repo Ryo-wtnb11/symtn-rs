@@ -5,8 +5,10 @@
 //! Run with `cargo run -p symtn --example factorize`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{Complex64, CpuEngine, Eig, Eigh, Error, GradedSpace, HermitianTol};
-use symtn::typed::{LeftPolar, Lq, Qr, Svd, TensorMap};
+use symtn::{
+    Complex64, CpuEngine, Eig, Eigh, Error, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, Svd,
+    TensorMap,
+};
 
 type T = TensorMap<U1FusionRule, f64>;
 

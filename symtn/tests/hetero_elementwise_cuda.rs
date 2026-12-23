@@ -16,9 +16,9 @@
 
 #![cfg(feature = "cuda")]
 
-use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
+use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{BlockShape, CpuEngine, Dest, Error, GradedSpace, Mixed, TensorMap};
+use symtn::{BlockShape, CpuEngine, Dest, Device, Error, GradedSpace, Mixed, TensorMap};
 
 use crate::fixtures::{alternating as odd_on_device, block_bytes, device_parts, hetero, G, H};
 use crate::legs::u1_leg;

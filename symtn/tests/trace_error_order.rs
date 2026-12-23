@@ -13,15 +13,15 @@
 
 use crate::report;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 use std::sync::Arc;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use report::cause;
-use symtn::typed::{Complex64, GradedSpace, OperationError, TensorMap};
+use symtn::error::OperationError;
+use symtn::{Complex64, GradedSpace, TensorMap};
 
 /// The misuse class an error reports, read from its typed operation cause
 /// (both fusion modes' facade errors carry the same one).
@@ -143,20 +143,20 @@ macro_rules! multiplicity_free_matrix {
 
 #[test]
 fn multiplicity_free_host_trace_reports_one_error_per_misuse() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // The operations' engine, apart from the fixtures' one.
-    let ops = &mut symtn::typed::CpuEngine::serial();
+    let ops = &mut symtn::CpuEngine::serial();
     multiplicity_free_matrix!(
         engine,
         ops,
         f64,
-        |_: &mut symtn::typed::CpuEngine, x: &TensorMap<_, f64>| x.clone()
+        |_: &mut symtn::CpuEngine, x: &TensorMap<_, f64>| x.clone()
     );
     multiplicity_free_matrix!(
         engine,
         ops,
         Complex64,
-        |_: &mut symtn::typed::CpuEngine, x: &TensorMap<_, Complex64>| x.clone()
+        |_: &mut symtn::CpuEngine, x: &TensorMap<_, Complex64>| x.clone()
     );
 }
 
@@ -164,26 +164,26 @@ fn multiplicity_free_host_trace_reports_one_error_per_misuse() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn multiplicity_free_device_trace_reports_the_host_error_per_misuse() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     multiplicity_free_matrix!(
         engine,
         cuda,
         f64,
-        |e: &mut symtn::typed::CudaEngine, x: &TensorMap<_, f64>| x.place(e).unwrap()
+        |e: &mut symtn::CudaEngine, x: &TensorMap<_, f64>| x.place(e).unwrap()
     );
     multiplicity_free_matrix!(
         engine,
         cuda,
         Complex64,
-        |e: &mut symtn::typed::CudaEngine, x: &TensorMap<_, Complex64>| x.place(e).unwrap()
+        |e: &mut symtn::CudaEngine, x: &TensorMap<_, Complex64>| x.place(e).unwrap()
     );
 }
 
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_trace_reports_the_multiplicity_free_error_per_misuse() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
 
     let rule = Arc::new(

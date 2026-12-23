@@ -1,9 +1,9 @@
 use std::sync::Arc;
-use symtn::typed::Dest;
+use symtn::Dest;
 
+use symtn::error::OperationError;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{Error, OperationError};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Error, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 use crate::report;

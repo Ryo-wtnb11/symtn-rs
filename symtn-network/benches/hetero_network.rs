@@ -56,10 +56,11 @@ use bench_protocol::{diagnostics, run_row, timed, Call, Hooks, Limits, RuleOrder
 use network_fixtures::{
     self as fx, heff_network, peps_network, Fz2U1, HEFF_OPERANDS, PEPS_OPERANDS,
 };
-use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
+use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{
-    CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, GradedSpace, HeteroEngine, Pool, TensorMap,
+use symtn::{
+    CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, Device, GradedSpace, HeteroEngine, Pool,
+    TensorMap,
 };
 use symtn_network::plan_cache;
 

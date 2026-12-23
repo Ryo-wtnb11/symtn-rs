@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 use symtn_network::{
     ContractionPlan, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
     GreedyDenseOptimizer, NetworkExecutionWorkspace, NetworkIR, OmecoOptimizer, Sliced,
@@ -224,7 +224,7 @@ fn tree_sa_returns_a_valid_plan() {
 
 #[test]
 fn omeco_plans_execute_to_the_greedy_values() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let space = |dim| GradedSpace::new(Arc::clone(&provider), [(charge(0), dim)]).unwrap();
     let dims = [2, 16, 3, 16, 2];
@@ -277,7 +277,7 @@ fn omeco_plans_execute_to_the_greedy_values() {
 /// plan's values.
 #[test]
 fn sliced_omeco_executes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let space = |dim| GradedSpace::new(Arc::clone(&provider), [(charge(0), dim)]).unwrap();
     let dims = [2, 16, 3, 2];

@@ -9,17 +9,13 @@ use crate::legs::{su2_leg_2_2_1, u1_leg_2_1_2};
 use crate::numerics::{self, Numeric};
 use num_complex::Complex64;
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep};
-use symtn::typed::Dest;
-use symtn::typed::GradedSpace;
+use symtn::{Dest, GradedSpace};
 
 /// Terms per physical entry: a rank-4 SU(2) tensor with spins up to 1 sums
 /// over at most four intermediate spins.
 const TERMS: usize = 4;
 
-pub(super) fn real_fill<S: std::fmt::Debug>(
-    _: &symtn::typed::BlockFusionTrees<S>,
-    idx: &[usize],
-) -> f64 {
+pub(super) fn real_fill<S: std::fmt::Debug>(_: &symtn::BlockFusionTrees<S>, idx: &[usize]) -> f64 {
     let mut value = 0.37;
     for (axis, &index) in idx.iter().enumerate() {
         value = value * 1.7 + (index as f64 + 1.0) * (axis as f64 + 2.0);
@@ -28,7 +24,7 @@ pub(super) fn real_fill<S: std::fmt::Debug>(
 }
 
 pub(super) fn complex_fill<S: std::fmt::Debug>(
-    trees: &symtn::typed::BlockFusionTrees<S>,
+    trees: &symtn::BlockFusionTrees<S>,
     idx: &[usize],
 ) -> Complex64 {
     let re = real_fill(trees, idx);
@@ -81,7 +77,7 @@ on_each_engine! {
     /// it non-trivial: the reduced replay recouples to produce it.
     fn permute_within_one_side_is_the_physical_axis_permutation<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let u1 = u1_leg_2_1_2();
         let su2 = su2_leg_2_2_1();
         let u1_tensor: TensorMap<_, f64> =
@@ -123,7 +119,7 @@ on_each_engine! {
     /// `permute` would pass every bosonic test and be wrong here.
     fn fermionic_transposes_bend_where_permutes_braid<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let tensor = fz2_rank_three(engine);
         assert_eq!(tensor.dense_data().unwrap(), [1.0, 2.0, 3.0, 4.0]);
         let source = B::upload(device, &tensor);
@@ -149,7 +145,7 @@ on_each_engine! {
     /// same axes.
     fn fermionic_repartition_is_sign_free<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let tensor = fz2_rank_three(engine);
         let source = B::upload(device, &tensor);
         macro_rules! values {
@@ -179,12 +175,12 @@ fn identity<R, D>(tensor: &TensorMap<R, D>) -> impl PartialEq + std::fmt::Debug
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec,
-    D: symtn::typed::TensorScalar,
+    D: symtn::bounds::TensorScalar,
     <R as symtn::sector::SectorCodec>::Sector: std::fmt::Debug,
 {
     (
@@ -205,7 +201,7 @@ on_each_engine! {
     /// transpose involution, each evaluated entirely on the engine.
     fn transform_laws_hold<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let host = u1_rank_four(engine);
         let source = B::upload(device, &host);
         macro_rules! values {
@@ -262,7 +258,7 @@ on_each_engine! {
     /// neither 1 nor -1, so its payload is not a reordering of the source.
     fn repartition_reaches_every_split_and_round_trips<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let host = u1_rank_four(engine);
         let source = B::upload(device, &host);
         for num_codomain in 0..=4 {
@@ -295,7 +291,7 @@ on_each_engine! {
     /// `[1, 0], [3, 2]` is a value computed outside symtn.
     fn complex_su2_permute_has_the_tensorkit_norm<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let host = crate::tk_complex_su2::source(engine);
         let source = B::upload(device, &host);
         let permuted = source.permute(device, &[1, 0], &[3, 2]).unwrap();
@@ -318,7 +314,7 @@ on_each_engine! {
     /// the download all survive it, for the lazy adjoint and `*_into` too.
     fn transforms_of_an_empty_tensor_are_empty<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let codomain = u1_leg(&[(1, 2)]);
         let domain = u1_leg(&[(0, 3)]);
         let host: TensorMap<_, f64> =

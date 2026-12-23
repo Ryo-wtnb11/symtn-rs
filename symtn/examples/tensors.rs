@@ -5,9 +5,10 @@
 //!
 //! Run with `cargo run -p symtn --example tensors`.
 
-use symtn::sector::{charge, TrivialFusionRule, TrivialIrrep, U1FusionRule};
-use symtn::sector::{spin, GroupId, LieGroupFusionRule};
-use symtn::typed::{Complex64, CpuEngine, Error, GradedSpace, TensorMap};
+use symtn::sector::{
+    charge, spin, GroupId, LieGroupFusionRule, TrivialFusionRule, TrivialIrrep, U1FusionRule,
+};
+use symtn::{Complex64, CpuEngine, Error, GradedSpace, TensorMap};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();

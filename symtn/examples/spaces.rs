@@ -4,10 +4,12 @@
 //!
 //! Run with `cargo run -p symtn --example spaces`.
 
-use symtn::sector::{charge, spin, GroupId, LieGroupFusionRule, ProductFusionRule};
-use symtn::sector::{CU1FusionRule, FermionParityFusionRule, FermionParityIrrep};
-use symtn::sector::{TrivialFusionRule, TrivialIrrep, U1FusionRule, ZNFusionRule};
-use symtn::typed::{Error, GradedSpace};
+use symtn::sector::{
+    charge, spin, CU1FusionRule, FermionParityFusionRule, FermionParityIrrep, GroupId,
+    LieGroupFusionRule, ProductFusionRule, TrivialFusionRule, TrivialIrrep, U1FusionRule,
+    ZNFusionRule,
+};
+use symtn::{Error, GradedSpace};
 
 fn main() -> Result<(), Error> {
     // No symmetry: TensorKit's ℂ^3, one sector of degeneracy 3.

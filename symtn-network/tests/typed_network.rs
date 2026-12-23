@@ -3,20 +3,17 @@ use crate::su2::{su2_irrep, su2_rule};
 use std::fmt::Debug;
 use std::sync::Arc;
 use symtn::sector::charge;
-use symtn::typed::ContractSpec;
-use symtn::typed::Engine;
+use symtn::{ContractSpec, Engine};
 
+use symtn::bounds::TensorScalar;
+use symtn::error::FusionAlgebraError;
 use symtn::expert::TensorStorage;
 use symtn::sector::{
-    CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
-    TypedSectorAdmission,
+    CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
+    MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, ProductSector, SectorCodec,
+    TypedSectorAdmission, U1FusionRule, U1Irrep,
 };
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
-use symtn::typed::FusionAlgebraError;
-use symtn::typed::{Complex64, TensorScalar};
-use symtn::typed::{GradedSpace, Svd, TensorMap};
+use symtn::{Complex64, GradedSpace, Svd, TensorMap};
 use symtn_network::{
     GreedyDenseOptimizer, LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace,
     PlannedNetwork, TemporaryLabel, TensorId,
@@ -413,7 +410,7 @@ fn run_shape_reuse_sequence<R, D>(
 
 #[test]
 fn u1_workspace_reuse_tracks_chain_values_and_sector_shapes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let make_space = |provider: &Arc<_>, spec: &[(i32, usize)]| {
         GradedSpace::new(
@@ -433,7 +430,7 @@ fn u1_workspace_reuse_tracks_chain_values_and_sector_shapes() {
 
 #[test]
 fn fermion_u1_workspace_reuse_tracks_chain_values_and_sector_shapes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(
         symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
@@ -470,7 +467,7 @@ fn fermion_u1_workspace_reuse_tracks_chain_values_and_sector_shapes() {
 
 #[test]
 fn provider_and_dtype_matrix_matches_direct_contract() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     pair_case::<_, f64>(engine, &u1);
     pair_case::<_, Complex64>(engine, &u1);
@@ -527,7 +524,7 @@ fn planning_conjugation_uses_checked_effective_duals_without_reading_storage() {
             + SectorCodec
             + std::fmt::Debug,
     {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let a = TensorMap::<R, f64>::rand_with_seed(engine, [x0, x1], [y], seed).unwrap();
         let b = TensorMap::rand_with_seed(engine, [x1], [z0, z1], seed + 1).unwrap();
         let adjoint = a.adjoint(engine).unwrap();
@@ -622,7 +619,7 @@ fn planning_conjugation_uses_checked_effective_duals_without_reading_storage() {
 
 #[test]
 fn single_scalar_split_and_heterogeneous_final_permutation() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let space =
         |degeneracy| GradedSpace::new(Arc::clone(&provider), [(charge(0), degeneracy)]).unwrap();
@@ -707,7 +704,7 @@ fn single_scalar_split_and_heterogeneous_final_permutation() {
 
 #[test]
 fn compact_and_lazy_representation_replay_stays_semantic() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
     let dense = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&v], [&v], 20).unwrap();
     let identity = Network::new(
@@ -771,7 +768,7 @@ fn u1_space(provider: &Arc<U1FusionRule>, degeneracy: usize) -> GradedSpace<U1Fu
 
 #[test]
 fn workspace_drift_and_provider_allocation_changes_do_not_leave_stale_results() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider1 = Arc::new(U1FusionRule);
     let provider2 = Arc::new(U1FusionRule);
     let v1 = u1_space(&provider1, 2);
@@ -828,7 +825,7 @@ fn workspace_drift_and_provider_allocation_changes_do_not_leave_stale_results() 
 
 #[test]
 fn one_plan_replays_concurrently_with_distinct_workspaces() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let v = u1_space(&provider, 3);
     let lhs = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&v], [&v], 40).unwrap();
@@ -843,7 +840,7 @@ fn one_plan_replays_concurrently_with_distinct_workspaces() {
         let handles = (0..4)
             .map(|_| {
                 scope.spawn(|| {
-                    let engine = &mut symtn::typed::CpuEngine::serial();
+                    let engine = &mut symtn::CpuEngine::serial();
                     let mut workspace = NetworkExecutionWorkspace::default();
                     plan.execute(engine, &[&lhs, &rhs], &mut workspace).unwrap()
                 })
@@ -857,7 +854,7 @@ fn one_plan_replays_concurrently_with_distinct_workspaces() {
 
 #[test]
 fn fermionic_greedy_chain_keeps_intermediate_on_the_expression_left() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let space = GradedSpace::new(
         FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 2)],
@@ -910,7 +907,7 @@ fn fermionic_greedy_chain_keeps_intermediate_on_the_expression_left() {
 
 #[test]
 fn fermionic_interleaved_subtrees_keep_expression_order_and_signs() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(FermionParityFusionRule);
     let large = GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 3)]).unwrap();
     let small = GradedSpace::new(provider, [(FermionParityIrrep::ODD, 2)]).unwrap();
@@ -968,7 +965,7 @@ fn fermionic_interleaved_subtrees_keep_expression_order_and_signs() {
 
 #[test]
 fn greedy_order_and_four_site_ring_match_manual_typed_oracles() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let space = |degeneracy| u1_space(&provider, degeneracy);
     let (va, vb, vc, vd, ve) = (space(4), space(8), space(4), space(2), space(2));

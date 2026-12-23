@@ -19,11 +19,11 @@
 //! workspace of symtn can own.
 
 use std::sync::Arc;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use symtn::cache::StructureCacheKind;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{ContractPlan, ContractSpec, GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{ContractPlan, ContractSpec, GradedSpace, StackedTensorMap, TensorMap};
 
 use crate::counting_alloc;
 use crate::counting_alloc::calls;

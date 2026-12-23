@@ -4,11 +4,10 @@
 //! call under test runs on the test's own thread.
 
 use std::sync::Arc;
-use symtn::typed::ContractSpec;
-use symtn::typed::Engine;
+use symtn::{ContractSpec, Engine};
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 use symtn_network::{
     GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, Sliced, TemporaryLabel,
 };
@@ -62,7 +61,7 @@ fn pair_network() -> Network {
 /// a caller-owned workspace is the baseline.
 #[test]
 fn a_warm_network_contract_allocates_no_more_than_its_replay() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::plan_cache_serial();
     let [a, b, c] = u1_operands(engine);
     let network = pair_network();
@@ -129,7 +128,7 @@ fn a_warm_network_contract_allocates_no_more_than_its_replay() {
 /// `contract` does to reject the same operands (the error itself).
 #[test]
 fn planned_and_sliced_executions_reject_non_symmetric_braiding_first() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::plan_cache_serial();
     let leg = GradedSpace::new(RealBraidingProbe::<true>, [(ProbeSector, 2)]).unwrap();
     let lhs = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_371_200).unwrap();

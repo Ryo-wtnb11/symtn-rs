@@ -10,12 +10,12 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::hint::black_box;
 use std::sync::Arc;
-use symtn::typed::ContractSpec;
-use symtn::typed::Dest;
+use symtn::{ContractSpec, Dest};
 
 use num_complex::{Complex32, Complex64};
+use symtn::bounds::TensorScalar;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{GradedSpace, TensorMap, TensorScalar};
+use symtn::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 

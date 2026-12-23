@@ -81,7 +81,7 @@ impl<D> sealed::Sealed for Vec<D> {
 /// use symtn::sector::U1FusionRule;
 /// use symtn::typed::PreparedExec;
 ///
-/// fn call(engine: &mut dyn symtn::typed::Engine) {
+/// fn call(engine: &mut dyn symtn::Engine) {
 ///     let _lease = <Vec<f64> as PreparedExec<U1FusionRule, f64>>::lease_members(engine);
 /// }
 /// ```

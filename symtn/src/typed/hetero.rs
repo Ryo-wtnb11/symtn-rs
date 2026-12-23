@@ -156,8 +156,7 @@ pub struct BlockShape {
 /// it cannot hand back a tensor-level placement:
 ///
 /// ```compile_fail
-/// use symtn::expert::Placement;
-/// use symtn::typed::HeteroEngine;
+/// use symtn::{HeteroEngine, Placement};
 ///
 /// fn mixed_rule(hx: &mut HeteroEngine) {
 ///     let _ = hx.by(|_| Placement::Mixed);
@@ -332,7 +331,7 @@ impl Eq for Residency {}
 ///
 /// ```
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{HeteroEngine, Mixed, TensorMap};
+/// use symtn::{HeteroEngine, Mixed, TensorMap};
 ///
 /// fn mixed_elementwise(hx: &mut HeteroEngine, t: &TensorMap<U1FusionRule, f64, Mixed<f64>>) {
 ///     let _ = t.scale(hx, 2.0);
@@ -344,21 +343,21 @@ impl Eq for Residency {}
 ///     let _ = t.convert::<f32>(hx);
 ///     let _ = t.qr_compact(hx, &[0], &[1]);
 ///     let _ = t.svd_compact(hx, &[0], &[1]);
-///     let _ = t.eigh_full(hx, &[0], &[1], symtn::typed::HermitianTol::DEFAULT);
+///     let _ = t.eigh_full(hx, &[0], &[1], symtn::HermitianTol::DEFAULT);
 ///     let _ = t.permute(hx, &[1], &[0]);
 ///     let _ = t.braid(hx, &[1], &[0], &[0, 1]);
 ///     let _ = t.transpose(hx, &[1], &[0]);
 ///     let _ = t.repartition(hx, 0);
 ///     let _ = t.trace_pairs(hx, &[(0, 1)]);
 ///     let _ = t.compose(hx, t);
-///     let spec = symtn::typed::ContractSpec::new(&[1], &[0], &[0], &[1]);
+///     let spec = symtn::ContractSpec::new(&[1], &[0], &[0], &[1]);
 ///     let _ = t.contract(hx, t, spec);
 /// }
 /// ```
 ///
 /// ```compile_fail
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{ContractPlan, ContractSpec, HeteroEngine, Mixed, StackedTensorMap};
+/// use symtn::{ContractPlan, ContractSpec, HeteroEngine, Mixed, StackedTensorMap};
 ///
 /// fn no_mixed_plan(
 ///     hx: &mut HeteroEngine,
@@ -371,7 +370,7 @@ impl Eq for Residency {}
 ///
 /// ```compile_fail
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{Mixed, TensorMap};
+/// use symtn::{Mixed, TensorMap};
 ///
 /// fn no_mixed_slice(t: &TensorMap<U1FusionRule, f64, Mixed<f64>>) {
 ///     let _ = t.dense_data();

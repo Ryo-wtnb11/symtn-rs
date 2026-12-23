@@ -4,12 +4,12 @@
 //! represent a recoupling across both sides of a tree.
 
 use super::*;
-use symtn::typed::Side;
+use symtn::Side;
 
-fn is_invalid_permutation(error: &symtn::typed::Error, rank: usize) -> bool {
+fn is_invalid_permutation(error: &symtn::Error, rank: usize) -> bool {
     matches!(
         error,
-        symtn::typed::Error::Operation(error) if matches!(
+        symtn::Error::Operation(error) if matches!(
             **error,
             OperationError::InvalidPermutation { rank: actual, .. } if actual == rank
         )
@@ -93,7 +93,7 @@ in_both_modes! {
         for levels in [&[0, 1][..], &[0; 4]] {
             M::reset_queries(&provider);
             match facade_err(source.braid(engine, &[1, 0, 2], &[], levels)) {
-                symtn::typed::Error::InvalidArgument(message) => assert!(
+                symtn::Error::InvalidArgument(message) => assert!(
                     message.contains("one level per source axis") && message.contains("expected 3"),
                     "{message}"
                 ),
@@ -155,8 +155,8 @@ in_both_modes! {
                 .to_vec();
 
         M::reset_queries(&provider);
-        let invalid = |error: symtn::typed::Error, reason: &str| match error {
-            symtn::typed::Error::InvalidArgument(message) => {
+        let invalid = |error: symtn::Error, reason: &str| match error {
+            symtn::Error::InvalidArgument(message) => {
                 assert!(message.contains(reason), "{reason}: {message}")
             }
             other => panic!("{reason}: {other:?}"),

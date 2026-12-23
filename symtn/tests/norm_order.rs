@@ -11,8 +11,7 @@ use crate::su2::{su2_irrep, Su2Rule};
 use symtn::sector::charge;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{Complex32, Complex64, Error};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Complex32, Complex64, Error, GradedSpace, TensorMap};
 
 use crate::common::complex_fill;
 use crate::common::real_fill;
@@ -229,7 +228,7 @@ fn invalid_exponents_are_typed_errors() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_norm_is_the_frobenius_arm_and_rejects_other_exponents() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (uv, uw) = u1_norm_legs();
     let (sv, sw) = su2_norm_legs();
@@ -283,7 +282,7 @@ fn device_norm_is_the_frobenius_arm_and_rejects_other_exponents() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn compact_host_reductions_match_the_device_frobenius_arm() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (bond, _) = su2_norm_legs();
     let value = |twice: usize, k: usize, shift: f64| {
@@ -354,7 +353,7 @@ fn compact_host_reductions_match_the_device_frobenius_arm() {
 #[ignore = "requires a real CUDA device"]
 fn device_inner_flat_in_sectors() {
     use symtn::expert::cuda_transfer_stats;
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     macro_rules! deltas {
         ($leg:expr) => {{

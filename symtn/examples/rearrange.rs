@@ -5,7 +5,7 @@
 //! Run with `cargo run -p symtn --example rearrange`.
 
 use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep, U1FusionRule};
-use symtn::typed::{CpuEngine, Direction, Error, GradedSpace, TensorMap};
+use symtn::{CpuEngine, Direction, Error, GradedSpace, TensorMap};
 
 type T = TensorMap<U1FusionRule, f64>;
 

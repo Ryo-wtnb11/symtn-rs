@@ -9,7 +9,7 @@ use crate::prepared;
 #[allow(unused_imports)]
 use num_complex::{Complex32, Complex64};
 use std::hint::black_box;
-use symtn::typed::{EighFullPlan, HermitianTol, StackedTensorMap};
+use symtn::{EighFullPlan, HermitianTol, StackedTensorMap};
 use symtn_dense::{DefaultDenseExecutor, DenseExecutor, DenseFactorization, DenseRead, DenseView};
 
 use prepared::eigh::hermitian_members;

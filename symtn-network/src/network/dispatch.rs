@@ -71,7 +71,7 @@ impl<T> StepOutput<T> {
 /// admission is decided before the first step by
 /// `PlannedNetwork::execute` (`cuda_operand_admission`).
 pub(super) fn contract_step<R, D, S>(
-    engines: &mut symtn::typed::Engines<'_>,
+    engines: &mut symtn::Engines<'_>,
     lhs: &TensorMap<R, D, S>,
     rhs: &TensorMap<R, D, S>,
     destination: &mut Option<TensorMap<R, D, S>>,
@@ -88,12 +88,7 @@ where
     if let Some(destination) = destination {
         #[cfg(test)]
         crate::probe::hit(crate::probe::Event::DestinationOverwritten);
-        lhs.contract_into(
-            engines,
-            rhs,
-            spec,
-            symtn::typed::Dest::overwrite(destination),
-        )?;
+        lhs.contract_into(engines, rhs, spec, symtn::Dest::overwrite(destination))?;
         Ok(StepOutput::Overwritten)
     } else {
         Ok(StepOutput::Returned(lhs.contract(engines, rhs, spec)?))

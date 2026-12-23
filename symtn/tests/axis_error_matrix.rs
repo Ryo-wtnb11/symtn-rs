@@ -12,11 +12,12 @@
 //! with `--features cuda -- --ignored`.
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use symtn::typed::Dest;
+use symtn::Dest;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
-use symtn::typed::{Complex64, ContractSpec, Error, GradedSpace, OperationError, TensorMap};
+use symtn::error::OperationError;
+use symtn::{Complex64, ContractSpec, Error, GradedSpace, TensorMap};
 
 fn permutation(error: &Error, axes: &[usize], rank: usize) {
     assert!(
@@ -215,20 +216,20 @@ macro_rules! multiplicity_free {
 
 #[test]
 fn multiplicity_free_host_axis_errors_have_one_variant_per_kind() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // The operations' engine, apart from the fixtures' one.
-    let ops = &mut symtn::typed::CpuEngine::serial();
+    let ops = &mut symtn::CpuEngine::serial();
     multiplicity_free!(
         engine,
         ops,
         f64,
-        |_: &mut symtn::typed::CpuEngine, x: &TensorMap<_, f64>| x.clone()
+        |_: &mut symtn::CpuEngine, x: &TensorMap<_, f64>| x.clone()
     );
     multiplicity_free!(
         engine,
         ops,
         Complex64,
-        |_: &mut symtn::typed::CpuEngine, x: &TensorMap<_, Complex64>| x.clone()
+        |_: &mut symtn::CpuEngine, x: &TensorMap<_, Complex64>| x.clone()
     );
 }
 
@@ -236,26 +237,26 @@ fn multiplicity_free_host_axis_errors_have_one_variant_per_kind() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn multiplicity_free_device_axis_errors_match_the_host() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     multiplicity_free!(
         engine,
         cuda,
         f64,
-        |e: &mut symtn::typed::CudaEngine, x: &TensorMap<_, f64>| x.place(e).unwrap()
+        |e: &mut symtn::CudaEngine, x: &TensorMap<_, f64>| x.place(e).unwrap()
     );
     multiplicity_free!(
         engine,
         cuda,
         Complex64,
-        |e: &mut symtn::typed::CudaEngine, x: &TensorMap<_, Complex64>| x.place(e).unwrap()
+        |e: &mut symtn::CudaEngine, x: &TensorMap<_, Complex64>| x.place(e).unwrap()
     );
 }
 
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_axis_errors_are_the_multiplicity_free_facade_errors() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
 
     let v = GradedSpace::new(

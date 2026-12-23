@@ -49,7 +49,7 @@ use std::time::Duration;
 use bench_protocol::{diagnostics, run_row, timed, Call, Hooks, Limits, RuleOrder, ROUNDS};
 use su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::{ProductFusionRule, ProductSector, U1FusionRule, U1Irrep};
-use symtn::typed::{CpuEngine, Dest, GradedSpace, Pool, TensorMap};
+use symtn::{CpuEngine, Dest, GradedSpace, Pool, TensorMap};
 
 type U1Su2 = ProductFusionRule<U1FusionRule, Su2Rule>;
 

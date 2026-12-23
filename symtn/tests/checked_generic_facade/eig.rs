@@ -16,7 +16,7 @@ fn assert_sun_checked_generic_eigh<D>(
     norm_squared: f64,
     close: impl Fn(D, D) -> f64 + Copy,
 ) where
-    D: symtn::typed::FactorizationScalar + fmt::Debug,
+    D: symtn::bounds::FactorizationScalar + fmt::Debug,
 {
     use std::cell::Cell;
 
@@ -175,7 +175,7 @@ fn assert_sun_checked_generic_eigh<D>(
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_eigh_cross_mu_projectors_for_both_dtypes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     for (n, label) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
         assert_sun_checked_generic_eigh(
@@ -333,7 +333,7 @@ where
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_eig_nonnormal_cross_mu_projectors_for_both_dtypes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     for (n, label) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
         assert_sun_checked_generic_eig::<f64>(engine, n, label.clone());
@@ -353,7 +353,7 @@ fn checked_generic_compact_eigh_vals_surfaces_a_decode_failure() {
     assert!(matches!(
         compact.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT),
         Err(error) if matches!(crate::common::plan_cause(&error), Some(
-            symtn::typed::CheckedGenericPlanError::Provider(ToyError::Decode)
+            symtn::error::CheckedGenericPlanError::Provider(ToyError::Decode)
         ))
     ));
     provider.fail_decode.store(false, Ordering::Relaxed);
@@ -372,15 +372,15 @@ fn checked_generic_eigh_lazy_success_and_failure_leave_the_view_lazy() {
         .unwrap();
     let lazy = hermitian.adjoint(engine).unwrap();
     assert!(
-        symtn::typed::__network::network_reuse_class(&lazy, false)
-            == symtn::typed::__network::NetworkReuseClass::LazyAdjoint
+        symtn::__network::network_reuse_class(&lazy, false)
+            == symtn::__network::NetworkReuseClass::LazyAdjoint
     );
     assert!(lazy
         .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
         .is_ok());
     assert!(
-        symtn::typed::__network::network_reuse_class(&lazy, false)
-            == symtn::typed::__network::NetworkReuseClass::LazyAdjoint
+        symtn::__network::network_reuse_class(&lazy, false)
+            == symtn::__network::NetworkReuseClass::LazyAdjoint
     );
 
     let nonhermitian: TensorMap<_, f64> =
@@ -390,13 +390,13 @@ fn checked_generic_eigh_lazy_success_and_failure_leave_the_view_lazy() {
         .unwrap();
     let lazy = nonhermitian.adjoint(engine).unwrap();
     assert!(
-        matches!(lazy.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT).as_ref().err().and_then(crate::common::plan_cause::<crate::checked_generic_facade::ToyError>), Some(symtn::typed::CheckedGenericPlanError::Operation(
-            symtn::typed::OperationError::InvalidArgument { message }
+        matches!(lazy.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT).as_ref().err().and_then(crate::common::plan_cause::<crate::checked_generic_facade::ToyError>), Some(symtn::error::CheckedGenericPlanError::Operation(
+            symtn::error::OperationError::InvalidArgument { message }
         )) if message.contains("Hermitian coupled-sector blocks"))
     );
     assert!(
-        symtn::typed::__network::network_reuse_class(&lazy, false)
-            == symtn::typed::__network::NetworkReuseClass::LazyAdjoint
+        symtn::__network::network_reuse_class(&lazy, false)
+            == symtn::__network::NetworkReuseClass::LazyAdjoint
     );
 }
 
@@ -432,7 +432,7 @@ fn checked_generic_eigh_qdim_and_decode_failures_publish_no_pair() {
     assert!(matches!(
         d.domain()[0].find_truncated(&spectra, &Truncation::rank(1)),
         Err(error) if matches!(crate::common::plan_cause(&error), Some(
-            symtn::typed::CheckedGenericPlanError::Provider(ToyError::Algebra)
+            symtn::error::CheckedGenericPlanError::Provider(ToyError::Algebra)
         ))
     ));
     provider.fail_dim.store(false, Ordering::Relaxed);
@@ -471,7 +471,7 @@ fn checked_generic_eig_qdim_and_decode_failures_publish_no_pair() {
     assert!(matches!(
         d.domain()[0].find_truncated(&spectra, &Truncation::rank(1)),
         Err(error) if matches!(crate::common::plan_cause(&error), Some(
-            symtn::typed::CheckedGenericPlanError::Provider(ToyError::Algebra)
+            symtn::error::CheckedGenericPlanError::Provider(ToyError::Algebra)
         ))
     ));
     provider.fail_dim.store(false, Ordering::Relaxed);
@@ -606,7 +606,7 @@ fn checked_generic_eig_vals_preserves_spectrum_and_dtype() {
     assert!(matches!(
         compact.eig_vals(engine, &[0], &[1]),
         Err(error) if matches!(crate::common::plan_cause(&error), Some(
-            symtn::typed::CheckedGenericPlanError::Provider(ToyError::Decode)
+            symtn::error::CheckedGenericPlanError::Provider(ToyError::Decode)
         ))
     ));
     provider.fail_decode.store(false, Ordering::Relaxed);
@@ -875,8 +875,8 @@ fn eig_full_never_returns_nonfinite_eigenvectors_of_finite_input_in_both_modes()
                 Err(error) => {
                     assert!(
                         matches!(
-                            crate::report::cause::<symtn::typed::OperationError>(&error),
-                            Some(symtn::typed::OperationError::Dense(
+                            crate::report::cause::<symtn::error::OperationError>(&error),
+                            Some(symtn::error::OperationError::Dense(
                                 symtn::expert::DenseError::NumericalFailure { .. }
                             ))
                         ),
@@ -918,13 +918,13 @@ fn checked_generic_eig_lazy_calls_leave_the_source_view_lazy() {
         .unwrap();
     let lazy = source.adjoint(engine).unwrap();
     assert!(
-        symtn::typed::__network::network_reuse_class(&lazy, false)
-            == symtn::typed::__network::NetworkReuseClass::LazyAdjoint
+        symtn::__network::network_reuse_class(&lazy, false)
+            == symtn::__network::NetworkReuseClass::LazyAdjoint
     );
     assert!(lazy.eig_full(engine, &[0], &[1]).is_ok());
     assert!(
-        symtn::typed::__network::network_reuse_class(&lazy, false)
-            == symtn::typed::__network::NetworkReuseClass::LazyAdjoint
+        symtn::__network::network_reuse_class(&lazy, false)
+            == symtn::__network::NetworkReuseClass::LazyAdjoint
     );
 }
 

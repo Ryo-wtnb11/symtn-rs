@@ -14,7 +14,7 @@
 //! workspace state.
 
 use crate::prepared;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use std::cell::RefCell;
 use std::fmt::Debug;
@@ -23,7 +23,7 @@ use symtn_dense::CpuEngine;
 
 use num_complex::Complex64;
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{
+use symtn::{
     ComposePlan, ContractPlan, ContractSpec, ContractWorkspace, GradedSpace, StackedTensorMap,
 };
 
@@ -36,7 +36,7 @@ fn data<R, D: Payload>(stack: &StackedTensorMap<R, D>) -> Vec<D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -93,7 +93,7 @@ fn check<R, D, P>(name: &str, op: &P)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -198,7 +198,7 @@ macro_rules! prepared_impl {
         where
             R: symtn::sector::TypedSectorAdmission<
                     Sector = <R as SectorCodec>::Sector,
-                    Error = symtn::typed::FusionAlgebraError,
+                    Error = symtn::error::FusionAlgebraError,
                     Mode = symtn::sector::MultiplicityFreeAdmissionMode,
                 > + MultiplicityFreeRigidSymbols<Scalar = f64>
                 + CheckedFusionAlgebra
@@ -256,7 +256,7 @@ fn compose<R, D>(legs: (GradedSpace<R>, GradedSpace<R>)) -> Compose<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra

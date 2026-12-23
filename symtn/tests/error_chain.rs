@@ -3,11 +3,12 @@
 
 use std::error::Error as StdError;
 
-use symtn::sector::{SectorId, U1Irrep};
-use symtn::typed::{
+use symtn::error::{
     BatchError, CheckedGenericPlanError, CheckedGenericStructureError,
-    CheckedGenericTensorProductError, CoreError, Error, FusionAlgebraError, OperationError,
+    CheckedGenericTensorProductError, CoreError, FusionAlgebraError, OperationError,
 };
+use symtn::sector::{SectorId, U1Irrep};
+use symtn::Error;
 
 /// The chain as a standard reporter prints it: each `Display`, outermost
 /// first.

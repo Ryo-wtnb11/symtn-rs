@@ -7,10 +7,10 @@
 //! its result, and `contract_into` nothing output-sized.
 
 use symtn::sector::charge;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 

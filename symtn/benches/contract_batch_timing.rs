@@ -8,7 +8,7 @@
 
 #[path = "../../tests/support/su2.rs"]
 mod su2;
-use symtn::typed::Dest;
+use symtn::Dest;
 use symtn_core as sector_types;
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -30,7 +30,7 @@ use contract_cases::{
 };
 use std::hint::black_box;
 use std::time::{Duration, Instant};
-use symtn::typed::{ContractPlan, ContractSpec, StackedTensorMap, TensorMap};
+use symtn::{ContractPlan, ContractSpec, StackedTensorMap, TensorMap};
 
 #[global_allocator]
 static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAllocator;

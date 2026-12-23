@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::typed::{Direction, Error, GradedSpace, TensorMap};
+use symtn::{Direction, Error, GradedSpace, TensorMap};
 
 use crate::tables::*;
 

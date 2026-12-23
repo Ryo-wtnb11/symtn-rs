@@ -60,7 +60,7 @@ fn checked_generic_lazy_polar_second_svd_failure_keeps_parent_unchanged() {
         assert!(matches!(
             result,
             Err(error) if matches!(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>(&error), Some(
-                symtn::typed::CheckedGenericPlanError::Operation(_)
+                symtn::error::CheckedGenericPlanError::Operation(_)
             ))
         ));
         // The W and P products run inside the destination batch, so the
@@ -92,7 +92,7 @@ fn checked_generic_null_dense_failure_is_typed_and_nonpublishing() {
     assert!(matches!(
         source.left_null(engine, &[0], &[1]),
         Err(error) if matches!(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>(&error), Some(
-            symtn::typed::CheckedGenericPlanError::Operation(_)
+            symtn::error::CheckedGenericPlanError::Operation(_)
         ))
     ));
     assert_eq!(calls.of(&[Kernel::Qr]), 2);
@@ -118,7 +118,7 @@ fn checked_generic_polar_provider_error_precedes_dense_work() {
     assert!(matches!(
         source.left_polar(engine, &[0], &[1]),
         Err(error) if matches!(crate::test_errors::plan_cause(&error), Some(
-            symtn::typed::CheckedGenericPlanError::Provider(ToyError::Algebra)
+            symtn::error::CheckedGenericPlanError::Provider(ToyError::Algebra)
         ))
     ));
     assert_eq!(svd_calls.of(PINV_SVD), 0);
@@ -131,8 +131,8 @@ fn checked_generic_polar_provider_error_precedes_dense_work() {
     assert!(matches!(
         refused_compact.left_polar(engine, &[0], &[1]),
         Err(error) if matches!(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>(&error), Some(
-            symtn::typed::CheckedGenericPlanError::Operation(
-                symtn::typed::OperationError::InvalidArgument {
+            symtn::error::CheckedGenericPlanError::Operation(
+                symtn::error::OperationError::InvalidArgument {
                     message: "polar input components must be finite"
                 }
             )
@@ -335,7 +335,7 @@ fn checked_generic_polar_stages_each_svd_without_publication() {
             assert!(matches!(
                 result,
                 Err(error) if matches!(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>(&error), Some(
-                    symtn::typed::CheckedGenericPlanError::Operation(_)
+                    symtn::error::CheckedGenericPlanError::Operation(_)
                 ))
             ));
         } else {

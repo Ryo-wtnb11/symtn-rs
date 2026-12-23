@@ -1,5 +1,5 @@
 use super::*;
-use symtn::typed::ExecContext;
+use symtn::ExecContext;
 
 mod network_operand_sealed {
     pub trait Sealed {}
@@ -17,7 +17,7 @@ pub trait NetworkOperand: network_operand_sealed::Sealed + Sized {
 
     #[doc(hidden)]
     fn contract_network(
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         network: &Network,
         tensors: &[&Self],
     ) -> Result<Self, Self::Error>;
@@ -114,7 +114,7 @@ where
     D: TensorScalar,
 {
     fn admit_operands(
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         tensors: &[&TensorMap<R, D, Self>],
         contracts: bool,
     ) -> Result<(), Error>;
@@ -126,7 +126,7 @@ where
 
     /// [`PlannedNetwork::execute`] of a sliced plan.
     fn execute_sliced(
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         planned: &PlannedNetwork,
         tensors: &[&TensorMap<R, D, Self>],
         payload_ceiling: usize,
@@ -140,7 +140,7 @@ where
     D: TensorScalar + Send + Sync + 'static,
 {
     fn admit_operands(
-        _engines: &mut symtn::typed::Engines<'_>,
+        _engines: &mut symtn::Engines<'_>,
         tensors: &[&TensorMap<R, D>],
         contracts: bool,
     ) -> Result<(), Error> {
@@ -148,7 +148,7 @@ where
     }
 
     fn execute_sliced(
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         planned: &PlannedNetwork,
         tensors: &[&TensorMap<R, D>],
         payload_ceiling: usize,
@@ -169,7 +169,7 @@ where
     Self: TransformExec<R, D> + ContractExec<R, D>,
 {
     fn admit_operands(
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         tensors: &[&TensorMap<R, D, Self>],
         contracts: bool,
     ) -> Result<(), Error> {
@@ -177,7 +177,7 @@ where
     }
 
     fn execute_sliced(
-        _engines: &mut symtn::typed::Engines<'_>,
+        _engines: &mut symtn::Engines<'_>,
         _planned: &PlannedNetwork,
         _tensors: &[&TensorMap<R, D, Self>],
         _payload_ceiling: usize,
@@ -200,7 +200,7 @@ where
     Self: TransformExec<R, D> + ContractExec<R, D>,
 {
     fn admit_operands(
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         tensors: &[&TensorMap<R, D, Self>],
         contracts: bool,
     ) -> Result<(), Error> {
@@ -209,7 +209,7 @@ where
     }
 
     fn execute_sliced(
-        _engines: &mut symtn::typed::Engines<'_>,
+        _engines: &mut symtn::Engines<'_>,
         _planned: &PlannedNetwork,
         _tensors: &[&TensorMap<R, D, Self>],
         _payload_ceiling: usize,
@@ -236,7 +236,7 @@ where
     Self: TransformExec<R, D> + ContractExec<R, D>,
 {
     fn admit_operands(
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         tensors: &[&TensorMap<R, D, Self>],
         contracts: bool,
     ) -> Result<(), Error> {
@@ -247,7 +247,7 @@ where
     const KEEPS_STEP_RESULTS: bool = false;
 
     fn execute_sliced(
-        _engines: &mut symtn::typed::Engines<'_>,
+        _engines: &mut symtn::Engines<'_>,
         _planned: &PlannedNetwork,
         _tensors: &[&TensorMap<R, D, Self>],
         _payload_ceiling: usize,
@@ -277,7 +277,7 @@ where
     type Error = Error;
 
     fn contract_network(
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         network: &Network,
         tensors: &[&Self],
     ) -> Result<Self, Self::Error> {

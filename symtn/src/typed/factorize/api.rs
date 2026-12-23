@@ -50,14 +50,14 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// let b: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
     /// assert_eq!(a.solve(engine, &[0], &[1], &b, &[0], &[1])?.dense_data()?, b.dense_data()?);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn solve(
         &self,
@@ -234,15 +234,15 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Qr, TensorMap};
+    /// use symtn::{GradedSpace, Qr, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 3)?;
     /// let Qr { q, r } = a.qr_compact(engine, &[0], &[1])?;
     /// let rebuilt = q.compose(engine, &r)?;
     /// assert!(rebuilt.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
@@ -331,15 +331,15 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Svd, TensorMap};
+    /// use symtn::{GradedSpace, Svd, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 4)?;
     /// let Svd { u, s, vh } = a.svd_compact(engine, &[0], &[1])?;
     /// let rebuilt = u.compose(engine, &s)?.compose(engine, &vh)?;
     /// assert!(rebuilt.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// # Leg roles
@@ -471,16 +471,16 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
+    /// use symtn::{GradedSpace, Svd, TensorMap, Truncation};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 3)])?;
     /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 4)?;
     /// let (Svd { u, s, vh }, found) = a.svd_trunc(engine, &[0], &[1], &Truncation::rank(2))?;
     /// let approximation = u.compose(engine, &s)?.compose(engine, &vh)?;
     /// let residual = a.axpby(engine, 1.0, &approximation, -1.0)?.norm(engine)?;
     /// assert!((residual - found.error).abs() < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// Leg roles are those of [`Self::svd_compact`].
@@ -588,16 +588,16 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Eigh, GradedSpace, HermitianTol, TensorMap};
+    /// use symtn::{Eigh, GradedSpace, HermitianTol, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
     /// let Eigh { d, v: eigenvectors } = a.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)?;
     /// let inverse = eigenvectors.adjoint(engine)?;
     /// let rebuilt = eigenvectors.compose(engine, &d)?.compose(engine, &inverse)?;
     /// assert!(rebuilt.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
@@ -733,9 +733,9 @@ where
     ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
     ///     TableCategory,
     /// };
-    /// use symtn::typed::{Complex64, GradedSpace, Svd, TensorMap};
+    /// use symtn::{Complex64, GradedSpace, Svd, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let category = TableCategory::fibonacci();
     /// let rule = CategoryRule::try_new(
     ///     category,
@@ -755,7 +755,7 @@ where
     /// let s = s.convert::<Complex64>(engine)?;
     /// let rebuilt = u.compose(engine, &s)?.compose(engine, &vh)?;
     /// assert!(rebuilt.axpby(engine, Complex64::ONE, &t, -Complex64::ONE)?.norm(engine)? < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
@@ -813,14 +813,14 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Lq, TensorMap};
+    /// use symtn::{GradedSpace, Lq, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 5)?;
     /// let Lq { l, q } = a.lq_compact(engine, &[0], &[1])?;
     /// assert!(l.compose(engine, &q)?.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
@@ -884,16 +884,16 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let values = (charge(0), vec![4.0, 9.0]);
     /// let s: TensorMap<_, f64> = TensorMap::diagonal(engine, &v, [values])?;
     /// assert_eq!(s.map_diagonal(engine, f64::sqrt)?.diagview(engine)?[0].values, [2.0, 3.0]);
     /// let dense: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// assert!(dense.map_diagonal(engine, f64::sqrt).is_err());
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn map_diagonal(
         &self,
@@ -956,15 +956,15 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let values = (charge(0), vec![4.0, 0.0]);
     /// let s: TensorMap<_, f64> = TensorMap::diagonal(engine, &v, [values])?;
     /// assert_eq!(s.diagonal_pow(engine, 0.5)?.diagview(engine)?[0].values, [2.0, 0.0]);
     /// assert_eq!(s.diagonal_pow(engine, -1.0)?.diagview(engine)?[0].values, [0.25, f64::INFINITY]);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn diagonal_pow(
         &self,
@@ -1319,9 +1319,9 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Eig, GradedSpace, TensorMap};
+    /// use symtn::{Eig, GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
     /// let Eig { d, v: eigenvectors } = a.eig_full(engine, &[0], &[1])?;
@@ -1329,7 +1329,7 @@ where
     /// let rebuilt = eigenvectors.compose(engine, &d)?.compose(engine, &inverse)?;
     /// let a = a.convert::<num_complex::Complex64>(engine)?;
     /// assert!(rebuilt.axpby(engine, 1.0.into(), &a, (-1.0).into())?.norm(engine)? < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
@@ -1391,14 +1391,14 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let zero: TensorMap<_, f64> = TensorMap::zeros(engine, [&v], [&v])?;
     /// let n = zero.left_null(engine, &[0], &[1])?;
     /// assert!(n.adjoint(engine)?.compose(engine, &zero)?.norm(engine)? < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// # Rank-revealing null space
@@ -1406,9 +1406,9 @@ where
     /// TensorKit's `left_null(t; alg = :svd, trunc = (; atol, rtol, maxnullity))`
     /// is a composition, not a separate operation: [`Self::svd_full`], the
     /// diagonal of its `s` padded with the rectangular zeros to `u`'s bond
-    /// ([`GradedSpace::extend_spectrum`](crate::typed::GradedSpace::extend_spectrum)), the keep-below selection
-    /// [`Truncation::below`](crate::typed::Truncation::below) (intersected with
-    /// [`Truncation::rank_smallest`](crate::typed::Truncation::rank_smallest)
+    /// ([`GradedSpace::extend_spectrum`](crate::GradedSpace::extend_spectrum)), the keep-below selection
+    /// [`Truncation::below`](crate::Truncation::below) (intersected with
+    /// [`Truncation::rank_smallest`](crate::Truncation::rank_smallest)
     /// for `maxnullity`), and [`Self::restrict_leg`] on `u`. MatrixAlgebraKit's
     /// default `trunc` is `rtol = eps(real(T))^(2/3)`. Each sector keeps its
     /// `(m_c - n_c)₊` rectangular directions plus one per singular value at
@@ -1423,9 +1423,9 @@ where
     /// ```
     /// use std::sync::Arc;
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
+    /// use symtn::{GradedSpace, Svd, TensorMap, Truncation};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let rule = Arc::new(U1FusionRule);
     /// let tall = GradedSpace::new(Arc::clone(&rule), [(charge(0), 3)])?;
     /// let short = GradedSpace::new(rule, [(charge(0), 2)])?;
@@ -1443,7 +1443,7 @@ where
     /// let n = u.restrict_leg(engine, &[(u.codomain_rank(), &null.selection)])?;
     /// assert_eq!(n.domain()[0].degeneracy(charge(0))?, 2);
     /// assert!(n.adjoint(engine)?.compose(engine, &a)?.norm(engine)? < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
@@ -1515,9 +1515,9 @@ where
     /// ```
     /// use std::sync::Arc;
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
+    /// use symtn::{GradedSpace, Svd, TensorMap, Truncation};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let rule = Arc::new(U1FusionRule);
     /// let short = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)])?;
     /// let wide = GradedSpace::new(rule, [(charge(0), 3)])?;
@@ -1535,7 +1535,7 @@ where
     /// assert_eq!(n.codomain()[0].degeneracy(charge(0))?, 2);
     /// let n_adjoint = n.adjoint(engine)?;
     /// assert!(a.compose(engine, &n_adjoint)?.norm(engine)? < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
@@ -1617,14 +1617,14 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, LeftPolar, TensorMap};
+    /// use symtn::{GradedSpace, LeftPolar, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
     /// let LeftPolar { w, p } = a.left_polar(engine, &[0], &[1])?;
     /// assert!(w.compose(engine, &p)?.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
@@ -1829,13 +1829,13 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, TensorMap};
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// use symtn::{GradedSpace, TensorMap};
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
     /// let zero: TensorMap<_, f64> = TensorMap::zeros(engine, [&v], [&v])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// assert!(zero.exp(engine, &[0], &[1])?.dense_data()?.iter().zip(id.dense_data()?).all(|(a, b)| (a - b).abs() < 1e-15));
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix

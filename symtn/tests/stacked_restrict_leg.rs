@@ -11,7 +11,7 @@ use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
 
-use symtn::typed::{GradedSpace, LegSelection, StackedTensorMap, TensorMap};
+use symtn::{GradedSpace, LegSelection, StackedTensorMap, TensorMap};
 
 use crate::stacked_fixtures as fixtures;
 
@@ -60,7 +60,7 @@ macro_rules! restrict_members {
 
 #[test]
 fn restrict_leg_equals_eager_per_member_bitwise() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     for_each_symmetry!(engine, restrict_members);
 }
 
@@ -133,7 +133,7 @@ macro_rules! multi_axis_members {
 
 #[test]
 fn multi_axis_restrict_leg_equals_sequential_one_axis_restrictions_bitwise() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     for_each_symmetry!(engine, multi_axis_members);
 }
 
@@ -185,14 +185,14 @@ macro_rules! malformed {
 
 #[test]
 fn restrict_leg_rejects_what_eager_rejects() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     for_each_symmetry!(engine, malformed);
 }
 
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn a_selection_of_another_rule_instance_is_a_rule_mismatch() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let leg = |rank: usize, trivial: LieIrrep| {
         let rule = Arc::new(
             symtn::sector::LieGroupFusionRule::generic(
@@ -211,13 +211,10 @@ fn a_selection_of_another_rule_instance_is_a_rule_mismatch() {
     let expected = member.restrict_leg(engine, &[(0, &foreign)]).unwrap_err();
     let actual = stack.restrict_leg(engine, &[(0, &foreign)]).unwrap_err();
     assert!(
-        matches!(expected, symtn::typed::Error::RuleMismatch),
+        matches!(expected, symtn::Error::RuleMismatch),
         "{expected:?}"
     );
-    assert!(
-        matches!(actual, symtn::typed::Error::RuleMismatch),
-        "{actual:?}"
-    );
+    assert!(matches!(actual, symtn::Error::RuleMismatch), "{actual:?}");
 }
 
 #[test]

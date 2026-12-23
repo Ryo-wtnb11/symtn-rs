@@ -10,16 +10,13 @@
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
-use symtn::typed::ContractSpec;
-use symtn::typed::Direction;
-use symtn::typed::Engine;
+use symtn::{ContractSpec, Direction, Engine};
 
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep, ZNFusionRule,
 };
-use symtn::typed::Complex64;
-use symtn::typed::{GradedSpace, Qr, Svd, TensorMap, Truncation};
+use symtn::{Complex64, GradedSpace, Qr, Svd, TensorMap, Truncation};
 
 use crate::fixtures;
 

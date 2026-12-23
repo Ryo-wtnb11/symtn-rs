@@ -1,12 +1,12 @@
-//! Expert layer: how a [`crate::typed::TensorMap`] is stored and executed,
+//! Expert layer: how a [`crate::TensorMap`] is stored and executed,
 //! rather than what it is mathematically.
 //!
 //! This is the one module for representation queries, block views, storage
 //! and placement, and process-wide transfer observability; structure caches
 //! are controlled through [`crate::cache`].
 //! Every tensor operation has its single public path on
-//! [`crate::typed::TensorMap`]; nothing here is a second path to one.
-//! [`crate::typed::TensorMap::diagview`] is the user-layer reader of a
+//! [`crate::TensorMap`]; nothing here is a second path to one.
+//! [`crate::TensorMap::diagview`] is the user-layer reader of a
 //! diagonal, whatever the storage.
 
 /// The keys a [`BlockRef`] and `OperationError` name a block by: its raw
@@ -103,7 +103,7 @@ where
 /// positive tolerance uses `max_offdiag <= tol * max(norm(Inf), 1)`.
 /// Negative and non-finite tolerances are rejected before every shortcut.
 /// Scale `tol` to the payload dtype, as
-/// [`FactorizationScalar`](crate::typed::FactorizationScalar) describes.
+/// [`FactorizationScalar`](crate::bounds::FactorizationScalar) describes.
 pub fn is_diagonal<R, D>(
     cx: &mut (impl ExecContext + ?Sized),
     tensor: &TensorMap<R, D>,

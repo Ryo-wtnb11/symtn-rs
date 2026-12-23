@@ -9,29 +9,29 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use symtn::__network::{
+    self, ContractExec, NetworkDegeneracyRestriction, NetworkPayloadStorage, NetworkReuseClass,
+    ProviderDetachedTensorMap, TransformExec, TypedAdjointSpace, TypedSpaceModeDispatch,
+    TypedTensorContractDispatch, TypedTensorModeDispatch, TypedTensorRootDispatch,
+    TypedTensorTransformDispatch,
+};
+#[cfg(feature = "cuda")]
+use symtn::bounds::CudaPayload;
+use symtn::bounds::TensorScalar;
+use symtn::error::FusionAlgebraError;
+#[cfg(test)]
+use symtn::error::OperationError;
 use symtn::expert::{SectorLeg, TensorStorage};
 use symtn::sector::{
     CheckedFusionAlgebra, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
     MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, RuleIdentity, SectorCodec,
     TypedSectorAdmission,
 };
-use symtn::typed::__network::{
-    self, NetworkDegeneracyRestriction, NetworkPayloadStorage, NetworkReuseClass,
-    ProviderDetachedTensorMap,
-};
-use symtn::typed::FusionAlgebraError;
-#[cfg(test)]
-use symtn::typed::OperationError;
 #[cfg(feature = "autodiff")]
-use symtn::typed::Tracked;
-use symtn::typed::{
-    ContractExec, ContractSpec, GradedSpace, TensorMap, TransformExec, TypedAdjointSpace,
-    TypedSpaceModeDispatch, TypedTensorContractDispatch, TypedTensorModeDispatch,
-    TypedTensorRootDispatch, TypedTensorTransformDispatch,
-};
+use symtn::Tracked;
+use symtn::{ContractSpec, Error, GradedSpace, TensorMap};
 #[cfg(feature = "cuda")]
-use symtn::typed::{CudaPayload, CudaStorage, Mixed};
-use symtn::typed::{Error, TensorScalar};
+use symtn::{CudaStorage, Mixed};
 
 use crate::cost::{DenseCostModel, DenseTensorInfo};
 use crate::error::{fold_lower_error, SliceError, SymmetricSliceLowerError};
@@ -98,10 +98,10 @@ pub use execute::{NetworkExecutionWorkspace, PlannedNetwork};
 ///
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{CpuEngine, GradedSpace, TensorMap};
+/// use symtn::{CpuEngine, GradedSpace, TensorMap};
 /// use symtn_network::Network;
 ///
-/// # fn main() -> Result<(), symtn::typed::Error> {
+/// # fn main() -> Result<(), symtn::Error> {
 /// let mut engine = CpuEngine::serial();
 /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
 /// // a[i, k; i, l] traced over its first codomain and domain legs, then

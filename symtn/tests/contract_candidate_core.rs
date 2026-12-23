@@ -20,12 +20,10 @@
 use crate::contract_cases;
 use crate::numerics;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 use std::hint::black_box;
-use symtn::typed::ContractSpec;
-use symtn::typed::Direction;
+use symtn::{ContractSpec, Direction};
 
 use contract_cases::{
     blas_contract_oracle, candidate_core_probes as probes, copy_c_probes, dense_oracle, fermion_u1,
@@ -34,7 +32,7 @@ use contract_cases::{
 };
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 use crate::common::completed_transformers;
 use crate::counting_alloc;
@@ -48,7 +46,7 @@ fn check<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -74,7 +72,7 @@ fn warm<R>(case: &Case<R, f64>) -> (u64, u64, u64)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -100,7 +98,7 @@ fn assert_warm_zero_copy<R>(engine: &mut dyn Engine, v: &GradedSpace<R>, symmetr
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -135,7 +133,7 @@ where
 
 #[test]
 fn zero_copy_candidates_run_no_transform_and_allocate_like_literal_core() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // Its helper serializes: sibling tests read process-global lookup counts.
     assert_warm_zero_copy(engine, &u1_non_self_dual(), "U(1)");
@@ -150,7 +148,7 @@ fn bosonic_values<D: Payload>(engine: &mut dyn Engine) {
 
 #[test]
 fn zero_copy_candidates_match_the_tensorkit_blas_contract_sequence() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // Serial: sibling tests read process-global transformer lookup counts.
     bosonic_values::<f64>(engine);
@@ -244,7 +242,7 @@ fn mixed_cases<R, D>(v: &GradedSpace<R>, w: &GradedSpace<R>) -> Vec<Case<R, D>>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -321,7 +319,7 @@ fn mixed_values<R, D>(v: &GradedSpace<R>, w: &GradedSpace<R>, symmetry: &str)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -352,7 +350,7 @@ fn assert_mixed_zero_copy<R>(v: &GradedSpace<R>, w: &GradedSpace<R>, symmetry: &
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -405,7 +403,7 @@ fn contract_then_permute<R, D>(case: &Case<R, D>, swapped: bool) -> TensorMap<R,
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -424,7 +422,7 @@ fn copy_c_steps<R, D>(case: &Case<R, D>, swapped: bool) -> (TensorMap<R, D>, Vec
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -488,7 +486,7 @@ fn assert_output_permute_budget<R>(engine: &mut dyn Engine, v: &GradedSpace<R>, 
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -521,7 +519,7 @@ where
 
 #[test]
 fn zero_copy_candidates_with_an_output_permute_allocate_like_contract_then_permute() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // Its helper serializes: sibling tests read process-global lookup counts.
     assert_output_permute_budget(engine, &u1_non_self_dual(), "U(1)");
@@ -537,7 +535,7 @@ fn uneven_swap<R, D>(v: &GradedSpace<R>, w: &GradedSpace<R>) -> Case<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -564,7 +562,7 @@ fn output_permute_values<R, D>(v: &GradedSpace<R>, w: &GradedSpace<R>, symmetry:
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -622,7 +620,7 @@ fn output_permute_bits<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -658,7 +656,7 @@ fn into_copy_c_bits<R, D>(v: &GradedSpace<R>, w: &GradedSpace<R>, symmetry: &str
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -745,7 +743,7 @@ fn contract_into_takes_the_copy_c_route_of_contract() {
 
 #[test]
 fn zero_copy_candidates_with_an_output_permute_equal_contract_then_permute_bitwise() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // Serial: sibling tests read process-global transformer lookup counts.
     output_permute_bits::<_, f64>(engine, &u1_non_self_dual(), &u1_second(), "U(1)");
@@ -928,7 +926,7 @@ fn inactive_output_cases() -> Vec<Case<symtn::sector::U1FusionRule, f64>> {
 
 #[test]
 fn large_output_from_small_operands_copies_the_operands_not_c() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     for case in large_output_cases()
         .into_iter()

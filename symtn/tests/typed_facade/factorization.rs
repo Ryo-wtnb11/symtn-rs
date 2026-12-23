@@ -32,7 +32,7 @@ fn a_spectrum_decode_failure_comes_back_as_the_codec_error() {
 
     assert!(matches!(
         tensor.svd_vals(engine, &[0, 1], &[2, 3]).unwrap_err(),
-        symtn::typed::Error::FusionAlgebra(_)
+        symtn::Error::FusionAlgebra(_)
     ));
     assert!(matches!(
         tensor
@@ -41,7 +41,7 @@ fn a_spectrum_decode_failure_comes_back_as_the_codec_error() {
             .s
             .diagview(engine)
             .unwrap_err(),
-        symtn::typed::Error::FusionAlgebra(_)
+        symtn::Error::FusionAlgebra(_)
     ));
 }
 
@@ -112,7 +112,7 @@ fn decompositions_carry_an_external_provider_with_its_own_labels() {
     assert!(spectrum.iter().all(|entry| entry.sector.0 < 3));
     assert!(spectrum.windows(2).all(|w| w[0].sector < w[1].sector));
 
-    let (_, s, _, error) = truncated_svd!(engine, tensor, symtn::typed::Truncation::full());
+    let (_, s, _, error) = truncated_svd!(engine, tensor, symtn::Truncation::full());
     assert_eq!(error, 0.0);
     assert_eq!(
         s.diagview(engine)
@@ -294,7 +294,7 @@ fn isometry_and_posdef_see_their_positive_cases() {
 
 #[test]
 fn a_non_endomorphism_is_never_hermitian_and_never_errors() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: predicates are total and false; projections have no endomorphism to
     // return and therefore reject the input.

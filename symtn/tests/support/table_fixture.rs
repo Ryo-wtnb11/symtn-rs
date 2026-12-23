@@ -10,12 +10,13 @@
 use crate::su2::su2_irrep;
 use crate::tables::*;
 use num_complex::Complex64;
+use symtn::error::FusionAlgebraError;
 use symtn::sector::{
     BraidingStyleKind, CheckedFusionAlgebra, FusionRule, FusionStyleKind,
     MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols,
     RuleIdentity, SectorCodec, SectorId, SectorOrderKey, SectorVec, U1Irrep,
 };
-use symtn::typed::{BlockFusionTrees, FusionAlgebraError};
+use symtn::BlockFusionTrees;
 
 pub fn fnv1a(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
@@ -102,7 +103,7 @@ impl<B: Base, const TILTED: bool> symtn_core::testing::Provider for Embedded<B, 
 
 impl<B: Base, const TILTED: bool> symtn::sector::TypedSectorAdmission for Embedded<B, TILTED> {
     type Sector = <Self as symtn::sector::SectorCodec>::Sector;
-    type Error = symtn::typed::FusionAlgebraError;
+    type Error = symtn::error::FusionAlgebraError;
     type Mode = symtn::sector::MultiplicityFreeAdmissionMode;
     fn typed_rule_identity(&self) -> symtn::sector::RuleIdentity {
         symtn::sector::FusionRule::rule_identity(self)
@@ -260,13 +261,13 @@ pub fn u1_sectors() -> [(U1Irrep, usize); 3] {
     [(-1, 2), (0, 1), (1, 2)].map(|(charge, n)| (U1Irrep::new(charge).unwrap(), n))
 }
 
-pub fn is_non_real_dimension(error: &symtn::typed::Error) -> bool {
+pub fn is_non_real_dimension(error: &symtn::Error) -> bool {
     matches!(
         error,
-        symtn::typed::Error::Operation(operation)
+        symtn::Error::Operation(operation)
             if matches!(
                 **operation,
-                symtn::typed::OperationError::InvalidArgument { message }
+                symtn::error::OperationError::InvalidArgument { message }
                     if message.starts_with("quantum dimension is not real")
             )
     )

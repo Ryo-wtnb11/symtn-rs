@@ -23,16 +23,14 @@
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::charge;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use symtn::sector::{
-    CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, PhysicalFusionBasis, SectorCodec,
+    CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
+    MultiplicityFreeRigidSymbols, PhysicalFusionBasis, ProductFusionRule, ProductSector,
+    SectorCodec, U1FusionRule, U1Irrep,
 };
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
-use symtn::typed::{BlockFusionTrees, ContractSpec, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, ContractSpec, GradedSpace, TensorMap};
 
 use crate::common::column_major_strides;
 pub use crate::common::Payload;
@@ -157,7 +155,7 @@ impl<R, D> Case<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -193,7 +191,7 @@ fn tensor<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -337,7 +335,7 @@ pub fn candidate_core_probes<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -393,7 +391,7 @@ pub fn copy_c_probes<R, D>(engine: &mut dyn Engine, v: &GradedSpace<R>) -> Vec<(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -431,7 +429,7 @@ pub fn poisoned_destination<R, D>(engine: &mut dyn Engine, case: &Case<R, D>) ->
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -495,7 +493,7 @@ pub fn lazy_cases<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -547,7 +545,7 @@ pub fn identity_adjoint_cases<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -657,7 +655,7 @@ pub fn fermionic_general<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -690,7 +688,7 @@ pub fn fermionic_canonical_nonuniform<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -723,7 +721,7 @@ pub fn fermionic_canonical_uniform<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -763,7 +761,7 @@ pub fn fermionic_twist_roles<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -839,7 +837,7 @@ pub fn fermionic_blas_contract_oracle<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -860,7 +858,7 @@ pub fn fermionic_blas_contract_oracle_partitioned<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -914,7 +912,7 @@ pub fn blas_contract_oracle<R, D>(engine: &mut dyn Engine, case: &Case<R, D>) ->
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -1086,20 +1084,16 @@ macro_rules! for_each_fermionic_fixture {
     ($engine:ident, $payload:ty, |$case:ident, $twist:ident| $body:block) => {{
         let fu1 = $crate::contract_cases::fermion_u1();
         let fsu2 = $crate::contract_cases::fermion_su2();
-        let twist_u1 =
-            |engine: &mut dyn symtn::typed::Engine,
-             t: &symtn::typed::TensorMap<$crate::contract_cases::FermionU1, $payload>,
-             legs: &[usize]| {
-                t.twist(engine, legs, symtn::typed::Direction::Forward)
-                    .unwrap()
-            };
-        let twist_su2 =
-            |engine: &mut dyn symtn::typed::Engine,
-             t: &symtn::typed::TensorMap<$crate::contract_cases::FermionSu2, $payload>,
-             legs: &[usize]| {
-                t.twist(engine, legs, symtn::typed::Direction::Forward)
-                    .unwrap()
-            };
+        let twist_u1 = |engine: &mut dyn symtn::Engine,
+                        t: &symtn::TensorMap<$crate::contract_cases::FermionU1, $payload>,
+                        legs: &[usize]| {
+            t.twist(engine, legs, symtn::Direction::Forward).unwrap()
+        };
+        let twist_su2 = |engine: &mut dyn symtn::Engine,
+                         t: &symtn::TensorMap<$crate::contract_cases::FermionSu2, $payload>,
+                         legs: &[usize]| {
+            t.twist(engine, legs, symtn::Direction::Forward).unwrap()
+        };
         {
             let case = $crate::contract_cases::fermionic_general(
                 $engine,
@@ -1244,7 +1238,7 @@ macro_rules! for_each_fermionic_fixture {
         }
         // `u` not dual: both lazy orderings then contract a leg that reaches
         // B's codomain dual, so each one is twisted.
-        let lazy_u1: symtn::typed::TensorMap<$crate::contract_cases::FermionU1, $payload> =
+        let lazy_u1: symtn::TensorMap<$crate::contract_cases::FermionU1, $payload> =
             $crate::contract_cases::fermionic_general($engine, &fu1, false, "", 43).lhs;
         for case in $crate::contract_cases::lazy_cases($engine, &lazy_u1, "fZ2xU1 lazy") {
             {
@@ -1253,7 +1247,7 @@ macro_rules! for_each_fermionic_fixture {
                 $body
             }
         }
-        let lazy_su2: symtn::typed::TensorMap<$crate::contract_cases::FermionSu2, $payload> =
+        let lazy_su2: symtn::TensorMap<$crate::contract_cases::FermionSu2, $payload> =
             $crate::contract_cases::fermionic_general($engine, &fsu2, false, "", 45).lhs;
         for case in $crate::contract_cases::lazy_cases($engine, &lazy_su2, "fZ2xSU2 lazy") {
             {

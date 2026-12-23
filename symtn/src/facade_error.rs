@@ -17,8 +17,8 @@ use crate::tensor_product::CheckedGenericTensorProductError;
 
 use crate::typed::{PayloadRepresentation, SignatureField};
 
-/// Error produced by the user-layer [`crate::typed::TensorMap`] /
-/// [`crate::typed::GradedSpace`] API.
+/// Error produced by the user-layer [`crate::TensorMap`] /
+/// [`crate::GradedSpace`] API.
 ///
 /// Lower-layer errors ([`CoreError`], [`OperationError`]) are passed through,
 /// except that a lower internal invariant ([`OperationError::Internal`],
@@ -126,7 +126,7 @@ pub enum Error {
     #[cfg(feature = "autodiff")]
     Autodiff(String),
     /// A factorization pullback under
-    /// [`crate::typed::DegeneracyPolicy::Strict`] received a cotangent with a
+    /// [`crate::DegeneracyPolicy::Strict`] received a cotangent with a
     /// gauge-dependent part above `gauge_atol` (feature `autodiff`): the loss
     /// depends on the arbitrary basis of a degenerate subspace, on a
     /// factor's columns past its numerical rank, or on `x^p` (`p < 1`) of a
@@ -210,7 +210,7 @@ impl PartialEq for ExternalError {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Alternative {
     /// Copy the input into an owned dense tensor with
-    /// [`crate::typed::TensorMap::materialize`] and pass that instead.
+    /// [`crate::TensorMap::materialize`] and pass that instead.
     Materialize,
 }
 

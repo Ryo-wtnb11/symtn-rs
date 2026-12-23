@@ -18,11 +18,10 @@
 
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 use num_complex::Complex64;
-use symtn::typed::{BlockFusionTrees, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, GradedSpace, TensorMap};
 
 use crate::tables::*;
 
@@ -31,7 +30,7 @@ use crate::tables::*;
 const BOUND: f64 = 256.0 * f64::EPSILON;
 
 type Ising = TensorMap<TableCategoryRule, Complex64>;
-type Transform<'a> = &'a dyn Fn(&mut dyn Engine, &Ising) -> Result<Ising, symtn::typed::Error>;
+type Transform<'a> = &'a dyn Fn(&mut dyn Engine, &Ising) -> Result<Ising, symtn::Error>;
 type Entries = BTreeMap<(BlockFusionTrees<TableObject>, Vec<usize>), Complex64>;
 
 fn hashed(
@@ -296,7 +295,7 @@ fn ising_lazy_adjoint_into_transforms_equal_the_materialized_update() {
         &mut Ising,
         Complex64,
         Complex64,
-    ) -> Result<(), symtn::typed::Error>;
+    ) -> Result<(), symtn::Error>;
     let check =
         |engine: &mut dyn Engine, what: String, op: Transform<'_>, op_into: TransformInto<'_>| {
             let start = op(engine, &seed).unwrap();

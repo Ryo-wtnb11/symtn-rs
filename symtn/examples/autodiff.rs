@@ -5,8 +5,10 @@
 //! Run with `cargo run -p symtn --features autodiff --example autodiff`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{AdRuntime, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol};
-use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
+use symtn::{
+    AdRuntime, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace, Svd, TensorMap,
+    Truncation,
+};
 
 type T = TensorMap<U1FusionRule, f64>;
 

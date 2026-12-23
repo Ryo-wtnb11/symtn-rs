@@ -16,7 +16,7 @@ use crate::common;
 use crate::common::ErrorKind as _;
 use crate::numerics;
 use crate::prepared;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use crate::braiding_probe;
 
@@ -26,14 +26,13 @@ use num_complex::{Complex32, Complex64};
 use std::sync::Arc;
 
 use braiding_probe::{ProbeSector, RealBraidingProbe};
+use symtn::error::SignatureField;
 use symtn::sector::{
     CheckedFusionAlgebra, FermionParityIrrep, MultiplicityFreeRigidSymbols, ProductSector,
     SectorCodec, U1Irrep,
 };
-use symtn::typed::Error;
-use symtn::typed::{
-    ComposePlan, ContractPlan, ContractSpec, GradedSpace, SignatureField, StackedTensorMap,
-    TensorMap,
+use symtn::{
+    ComposePlan, ContractPlan, ContractSpec, Error, GradedSpace, StackedTensorMap, TensorMap,
 };
 
 use common::Payload;
@@ -150,7 +149,7 @@ fn equivalence<R, D>(label: &str, (v, w): (GradedSpace<R>, GradedSpace<R>))
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -344,7 +343,7 @@ fn assert_members_compose<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -486,8 +485,8 @@ fn non_symmetric_composition<const ANYONIC: bool>() {
                 ContractPlan::new(engine, &lhs, &rhs, spec),
                 Err(Error::Operation(error)) if matches!(
                     *error,
-                    symtn::typed::OperationError::UnsupportedContractionBraiding {
-                        operation: symtn::typed::BraidingOp::Contraction,
+                    symtn::error::OperationError::UnsupportedContractionBraiding {
+                        operation: symtn::error::BraidingOp::Contraction,
                         style,
                     } if !style.is_symmetric()
                 )

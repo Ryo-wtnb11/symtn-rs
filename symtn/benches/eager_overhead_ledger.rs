@@ -32,14 +32,14 @@ use std::{
     time::{Duration, Instant},
 };
 use su2::{su2_irrep, su2_rule};
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 use symtn_core as sector_types;
 
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{Complex64, ContractSpec, GradedSpace, LegSelection, TensorMap};
+use symtn::{Complex64, ContractSpec, GradedSpace, LegSelection, TensorMap};
 
 #[path = "../../tests/support/counting_alloc.rs"]
 mod counting_alloc;
@@ -358,7 +358,7 @@ fn centered(count: usize) -> impl Iterator<Item = i32> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Serial: these rows time per-call overhead and single-thread kernels.
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let threads = std::env::var("LEDGER_THREADS").unwrap_or_else(|_| "one".to_string());
     match threads.as_str() {
         "one" | "default" => {}

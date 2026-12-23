@@ -213,7 +213,7 @@ impl StructureSignature {
 /// ```compile_fail
 /// use symtn::expert::TensorStorage;
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::StackedTensorMap;
+/// use symtn::StackedTensorMap;
 ///
 /// fn as_storage<S: TensorStorage<f64>>(_: &S) {}
 /// fn reject(stack: &StackedTensorMap<U1FusionRule, f64>) {
@@ -226,7 +226,7 @@ impl StructureSignature {
 /// ```
 /// use symtn::expert::TensorStorage;
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::StackedTensorMap;
+/// use symtn::StackedTensorMap;
 ///
 /// fn as_storage<S: TensorStorage<f64>>(_: &S) {}
 /// fn accept(stack: &StackedTensorMap<U1FusionRule, f64>) {

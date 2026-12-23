@@ -69,8 +69,8 @@ where
     /// ```compile_fail
     /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
     /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
-    /// use symtn::typed::TensorMap;
-    /// fn unavailable(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<Table, f64>) {
+    /// use symtn::TensorMap;
+    /// fn unavailable(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Table, f64>) {
     ///     let _ = tensor.otimes(engine, tensor);
     /// }
     /// ```
@@ -130,7 +130,7 @@ impl<'a> ContractSpec<'a> {
     /// Nothing is validated here; the contraction reports malformed axes.
     ///
     /// ```
-    /// use symtn::typed::ContractSpec;
+    /// use symtn::ContractSpec;
     ///
     /// const BOND: ContractSpec<'static> = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]);
     /// let matvec = ContractSpec::new(&[1], &[0], &[0], &[]);
@@ -466,13 +466,13 @@ where
     /// # Errors
     ///
     /// - [`Error::Operation`] with
-    ///   [`crate::typed::OperationError::UnsupportedContractionBraiding`] for
+    ///   [`crate::error::OperationError::UnsupportedContractionBraiding`] for
     ///   non-symmetric (anyonic or `NoBraiding`) providers, whatever the axes
     ///   (checked Generic alike), before any other check on `other`.
     /// - [`Error::Operation`] with
-    ///   [`crate::typed::OperationError::InvalidAxisSet`] (`tensor` `"lhs"` /
+    ///   [`crate::error::OperationError::InvalidAxisSet`] (`tensor` `"lhs"` /
     ///   `"rhs"`) for a malformed contracted-axis list, and with
-    ///   [`crate::typed::OperationError::InvalidPermutation`] for a
+    ///   [`crate::error::OperationError::InvalidPermutation`] for a
     ///   `codomain ++ domain` that is not a permutation of the open axes.
     /// - [`Error::Operation`] / [`Error::Core`] / [`Error::FusionAlgebra`] for
     ///   mismatched contracted legs, or operands whose
@@ -484,9 +484,9 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+    /// use symtn::{ContractSpec, GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(
     ///     U1FusionRule,
     ///     [(charge(0), 2), (charge(1), 1)],
@@ -503,7 +503,7 @@ where
     /// // Both open legs in the codomain: the same as permuting afterwards.
     /// let spec = ContractSpec::new(&[1], &[0], &[0, 1], &[]);
     /// assert_eq!(out.permute(engine, &[0, 1], &[])?.dense_data()?, t.contract(engine, &id, spec)?.dense_data()?);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn contract(
         &self,
@@ -593,7 +593,7 @@ where
     ///
     /// # Errors
     ///
-    /// [`crate::typed::OperationError::UnsupportedContractionBraiding`] for
+    /// [`crate::error::OperationError::UnsupportedContractionBraiding`] for
     /// non-symmetric (anyonic or `NoBraiding`) providers, as for
     /// [`Self::contract`]; [`Error::RuleMismatch`];
     /// [`Error::UnsupportedDestination`] for a lazy-adjoint or compact
@@ -785,10 +785,10 @@ where
     /// - [`Error::UnsupportedOnDevice`] for CUDA or `Mixed` storage.
     /// - [`Error::Operation`] with the malformed-spec errors of
     ///   [`Self::contract`]; then
-    ///   [`crate::typed::OperationError::InvalidAxisSet`] (`"lhs"` / `"rhs"`)
+    ///   [`crate::error::OperationError::InvalidAxisSet`] (`"lhs"` / `"rhs"`)
     ///   when a contracted set is not one boundary arc or the pairing does
     ///   not reverse orientation, and
-    ///   [`crate::typed::OperationError::InvalidPermutation`] when the output
+    ///   [`crate::error::OperationError::InvalidPermutation`] when the output
     ///   is not a rotation of the open boundary. All are reported before any
     ///   provider work.
     /// - Contracted-leg, rule-identity and provider failures as for
@@ -802,9 +802,9 @@ where
     ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
     ///     TableCategory,
     /// };
-    /// use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+    /// use symtn::{ContractSpec, GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let category = TableCategory::fibonacci();
     /// let fib = Arc::new(
     ///     CategoryRule::try_new(category, EnumeratedCodec::<MultiplicityFreeAdmissionMode>::new())
@@ -828,7 +828,7 @@ where
     /// let by_hand = h.compose(engine, &theta_t)?.transpose(engine, &[2, 0, 1], &[3])?;
     /// let residual = out.axpby(engine, Complex64::ONE, &by_hand, -Complex64::ONE)?.norm(engine)?;
     /// assert!(residual < 1e-12);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn planar_contract(
         &self,
@@ -1138,8 +1138,8 @@ where
     /// ```compile_fail
     /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
     /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
-    /// use symtn::typed::TensorMap;
-    /// fn unavailable(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<Table, f64>) {
+    /// use symtn::TensorMap;
+    /// fn unavailable(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Table, f64>) {
     ///     let _ = tensor.compose(engine, tensor);
     /// }
     /// ```

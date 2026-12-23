@@ -2,7 +2,7 @@ use super::*;
 
 /// The provider-labelled identity of one stored block: the fusion tree on each
 /// side of the tensor map, decoded through the codec — the labelled
-/// counterpart of [`crate::typed::FusionTreePairKey`], named after TensorKit's
+/// counterpart of [`crate::expert::FusionTreePairKey`], named after TensorKit's
 /// `fusiontrees(t)`.
 ///
 /// Why not `BlockSectors` / `block_sectors`: TensorKit's `blocksectors(t)` is

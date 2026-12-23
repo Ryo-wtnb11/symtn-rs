@@ -1,7 +1,6 @@
 use super::*;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 #[test]
 fn contract_matches_a_hand_computed_product_with_a_reordered_output() {
@@ -358,7 +357,7 @@ fn typed_deligne_product_rejects_a_component_identity_mismatch() {
 
     assert!(matches!(
         lhs.deligne_product(engine, &rhs, wrong).unwrap_err(),
-        symtn::typed::Error::RuleMismatch
+        symtn::Error::RuleMismatch
     ));
 }
 
@@ -384,7 +383,7 @@ fn deligne_product_checks_both_component_identities() {
     );
     assert!(matches!(
         lhs.deligne_product(engine, &rhs, wrong_left).unwrap_err(),
-        symtn::typed::Error::RuleMismatch
+        symtn::Error::RuleMismatch
     ));
     let wrong_right = Arc::new(
         symtn_sectors::ProductFusionRule::new(external_z3_tagged(0), external_z3_tagged(3))
@@ -392,7 +391,7 @@ fn deligne_product_checks_both_component_identities() {
     );
     assert!(matches!(
         lhs.deligne_product(engine, &rhs, wrong_right).unwrap_err(),
-        symtn::typed::Error::RuleMismatch
+        symtn::Error::RuleMismatch
     ));
 }
 
@@ -623,7 +622,7 @@ fn typed_deligne_product_prepares_both_embeddings_before_publishing_either() {
 
     assert!(matches!(
         lhs.deligne_product(engine, &rhs, product),
-        Err(symtn::typed::Error::FusionAlgebra(error))
+        Err(symtn::Error::FusionAlgebra(error))
             if matches!(*error, FusionAlgebraError::ProductCodec(_))
     ));
 
@@ -694,9 +693,9 @@ fn typed_contract_parallel_su2_replay_matches_serial() {
         .to_vec()
     }
 
-    let serial = run(&mut symtn::typed::CpuEngine::serial());
-    let pool = symtn::typed::Pool::builder().threads(2).build().unwrap();
-    let parallel = run(&mut symtn::typed::CpuEngine::new(pool));
+    let serial = run(&mut symtn::CpuEngine::serial());
+    let pool = symtn::Pool::builder().threads(2).build().unwrap();
+    let parallel = run(&mut symtn::CpuEngine::new(pool));
     assert_eq!(serial.len(), parallel.len());
     assert!(serial
         .iter()
@@ -727,7 +726,7 @@ fn contract_error_classes_and_their_both_defect_precedence() {
     };
     let typed: TensorMap<symtn::sector::ZNFusionRule, f64> = typed_fixture(engine);
 
-    use symtn::typed::{CoreError, OperationError};
+    use symtn::error::{CoreError, OperationError};
     fn axis_count(error: &OperationError) -> bool {
         matches!(error, OperationError::ContractAxisCountMismatch { .. })
     }
@@ -738,9 +737,9 @@ fn contract_error_classes_and_their_both_defect_precedence() {
         matches!(error, OperationError::InvalidPermutation { .. })
     }
     /// The operation-layer cause of a typed contract error.
-    fn operation(error: &symtn::typed::Error) -> &OperationError {
+    fn operation(error: &symtn::Error) -> &OperationError {
         match error {
-            symtn::typed::Error::Operation(operation) => operation,
+            symtn::Error::Operation(operation) => operation,
             other => panic!("expected an operation error, got {other:?}"),
         }
     }
@@ -860,28 +859,28 @@ fn probe_composition(row: usize, column: usize) -> f64 {
         .sum()
 }
 
-fn is_trace_braiding_refusal(error: &symtn::typed::Error) -> bool {
+fn is_trace_braiding_refusal(error: &symtn::Error) -> bool {
     matches!(
         error,
-        symtn::typed::Error::Operation(operation)
+        symtn::Error::Operation(operation)
             if matches!(
                 **operation,
-                symtn::typed::OperationError::UnsupportedContractionBraiding {
-                    operation: symtn::typed::BraidingOp::Trace,
+                symtn::error::OperationError::UnsupportedContractionBraiding {
+                    operation: symtn::error::BraidingOp::Trace,
                     ..
                 }
             )
     )
 }
 
-fn is_non_symmetric_contraction(error: &symtn::typed::Error) -> bool {
+fn is_non_symmetric_contraction(error: &symtn::Error) -> bool {
     matches!(
         error,
-        symtn::typed::Error::Operation(operation)
+        symtn::Error::Operation(operation)
             if matches!(
                 **operation,
-                symtn::typed::OperationError::UnsupportedContractionBraiding {
-                    operation: symtn::typed::BraidingOp::Contraction,
+                symtn::error::OperationError::UnsupportedContractionBraiding {
+                    operation: symtn::error::BraidingOp::Contraction,
                     style,
                 } if !style.is_symmetric()
             )
@@ -997,8 +996,8 @@ fn non_symmetric_compact_trace_rejects_like_dense_trace() {
 
 #[cfg(feature = "cuda")]
 fn assert_device_contract_entries_reject_but_compose_admits<const ANYONIC: bool>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
 ) {
     let host_lhs = probe_matrix::<ANYONIC>(1.0);
     let host_rhs = probe_matrix::<ANYONIC>(5.0);
@@ -1006,7 +1005,7 @@ fn assert_device_contract_entries_reject_but_compose_admits<const ANYONIC: bool>
     let rhs = host_rhs.place(cuda).unwrap();
     let mut destination = probe_matrix::<ANYONIC>(9.0).place(cuda).unwrap();
     let before = destination
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -1030,7 +1029,7 @@ fn assert_device_contract_entries_reject_but_compose_admits<const ANYONIC: bool>
     }
     assert_eq!(
         destination
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -1040,7 +1039,7 @@ fn assert_device_contract_entries_reject_but_compose_admits<const ANYONIC: bool>
     let composed = lhs
         .compose(cuda, &rhs)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     assert_eq!(
         composed.dense_data().unwrap(),
@@ -1060,7 +1059,7 @@ fn assert_device_contract_entries_reject_but_compose_admits<const ANYONIC: bool>
 #[ignore = "requires a real CUDA device"]
 fn non_symmetric_device_contract_entries_reject_but_compose_admits() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_device_contract_entries_reject_but_compose_admits::<false>(engine, cuda);
     assert_device_contract_entries_reject_but_compose_admits::<true>(engine, cuda);

@@ -1,7 +1,7 @@
 //! Export firewall for the `symtn` facade.
 //!
 //! Each typed operation has exactly one public path, the method on
-//! `symtn::typed::TensorMap`; lower-layer free functions and whole-crate
+//! `symtn::TensorMap`; lower-layer free functions and whole-crate
 //! re-exports are not reachable from `symtn`. The exact names each module
 //! exports are recorded by the API snapshot (`api/`); this test checks that
 //! no name is exported by two public modules.

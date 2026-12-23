@@ -37,8 +37,7 @@ use std::sync::Arc;
 use symtn::sector::charge;
 
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
-use symtn::typed::{Complex32, Complex64};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Complex32, Complex64, GradedSpace, TensorMap};
 
 use crate::numerics;
 
@@ -220,7 +219,7 @@ fn expected(
 #[test]
 #[allow(clippy::excessive_precision)]
 fn formula_and_symtn_reproduce_tensorkit_at_unit_scale() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // TensorKit f87ca7f `[norm(t, p) for p in (1, 2, 3, Inf)]`.
     let u1_big_f64 = [91.75, 13.975424859373685, 7.749999999999999, 3.5];
     let su2_f64 = [55.5, 9.656603957913982, 5.588779616741119, 2.5];
@@ -274,7 +273,7 @@ fn formula_and_symtn_reproduce_tensorkit_at_unit_scale() {
 
 #[test]
 fn unique_fusion_norms_rescale_at_1e200_and_1e_minus_200() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // TensorKit agrees here: Julia's `generic_norm2` (U1, 21 entries) and
     // OpenBLAS `nrm2` (U1_BIG, 53 entries, past NRM2_CUTOFF) both rescale.
     for s in [1e200, 1e-200] {
@@ -311,7 +310,7 @@ fn unique_fusion_norms_rescale_at_1e200_and_1e_minus_200() {
 
 #[test]
 fn fermionic_norms_rescale_across_the_range() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     for s in [1e200, 1e-200] {
         let f = tensor!(engine, fz2(), f64, |_, i| s * real_fill(i));
         assert_rows::<f64>(
@@ -361,7 +360,7 @@ fn weighted_su2_norms_stay_representable_where_tensorkit_does_not() {
 
 #[test]
 fn single_precision_norms_near_the_f32_range_edges() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // SU(2): TensorKit adds `dim(c) * norm(b)^2` in Float32 and prints
     // [5.55f31, Inf, Inf, 2.5f30] at 1e30 and [5.55f-29, 0, 0, 2.5f-30] at
     // 1e-30; symtn accumulates in f64, so the formula applies.
@@ -396,11 +395,10 @@ fn single_precision_norms_near_the_f32_range_edges() {
 
 #[test]
 fn mixed_magnitudes_keep_the_dominant_block() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // Only the charge +1 block (block 2) is scaled.
-    let plus_one = |trees: &symtn::typed::BlockFusionTrees<U1Irrep>| {
-        *trees.coupled() == U1Irrep::new(1).unwrap()
-    };
+    let plus_one =
+        |trees: &symtn::BlockFusionTrees<U1Irrep>| *trees.coupled() == U1Irrep::new(1).unwrap();
     for s in [1e200, 1e-200] {
         let t = tensor!(engine, u1(), f64, |trees, i| if plus_one(trees) {
             s * real_fill(i)

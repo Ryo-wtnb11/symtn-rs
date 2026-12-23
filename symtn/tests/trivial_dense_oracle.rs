@@ -5,9 +5,11 @@
 //! fails.
 
 use num_complex::Complex64;
-use symtn::sector::{ProductFusionRule, ProductSector, TrivialFusionRule, TrivialIrrep};
-use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{CpuEngine, GradedSpace, TensorMap, TensorScalar};
+use symtn::bounds::TensorScalar;
+use symtn::sector::{
+    ProductFusionRule, ProductSector, TrivialFusionRule, TrivialIrrep, U1FusionRule, U1Irrep,
+};
+use symtn::{CpuEngine, GradedSpace, TensorMap};
 
 use crate::legs::u1_leg;
 

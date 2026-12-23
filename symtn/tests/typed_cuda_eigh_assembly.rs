@@ -9,11 +9,11 @@
 
 #![cfg(feature = "cuda")]
 
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{Eigh, TensorMap};
+use symtn::{Eigh, TensorMap};
 
 use crate::fixtures;
 
@@ -22,7 +22,7 @@ use fixtures::{codomain_axes, domain_axes};
 use crate::legs::u1_leg;
 
 fn close(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     got: &TensorMap<U1FusionRule, f64>,
     want: &TensorMap<U1FusionRule, f64>,
 ) {
@@ -49,7 +49,7 @@ fn close(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn eigh_assembly_gemms_and_uploads_do_not_depend_on_the_tree_count() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     // The per-block route, whose assembly this pins.
     symtn_dense::set_cuda_small_factor_costs(
@@ -101,8 +101,8 @@ fn eigh_assembly_gemms_and_uploads_do_not_depend_on_the_tree_count() {
                 HermitianTol::DEFAULT,
             )
             .unwrap();
-        let d = d.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
-        let v = v.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+        let d = d.place(&mut symtn::CpuEngine::serial()).unwrap();
+        let v = v.place(&mut symtn::CpuEngine::serial()).unwrap();
         close(engine, &d, &host_d);
         let lhs = source.compose(engine, &v).unwrap();
         let rhs = v.compose(engine, &d).unwrap();

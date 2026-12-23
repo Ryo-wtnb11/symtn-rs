@@ -243,8 +243,8 @@ impl Display for ContractError {
 impl std::error::Error for ContractError {}
 
 /// `?` from a network description into the facade's error, which keeps it
-/// as the source of [`symtn::typed::Error::External`].
-impl From<ContractError> for symtn::typed::Error {
+/// as the source of [`symtn::Error::External`].
+impl From<ContractError> for symtn::Error {
     fn from(err: ContractError) -> Self {
         Self::External(err.into())
     }
@@ -332,7 +332,7 @@ impl<E: Display> Display for SymmetricSliceLowerError<E> {
 /// failure is reported as is.
 pub(crate) fn fold_lower_error<E>(error: SymmetricSliceLowerError<E>) -> E
 where
-    E: Display + From<symtn::typed::Error>,
+    E: Display + From<symtn::Error>,
 {
     let message = match error {
         SymmetricSliceLowerError::Tensor(error) => return error,
@@ -340,5 +340,5 @@ where
         SymmetricSliceLowerError::InvalidSlice(ref cause) => format!("{error}: {cause}"),
         error => error.to_string(),
     };
-    symtn::typed::Error::InvalidArgument(message).into()
+    symtn::Error::InvalidArgument(message).into()
 }

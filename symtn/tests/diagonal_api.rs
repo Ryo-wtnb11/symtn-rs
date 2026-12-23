@@ -2,11 +2,10 @@ use crate::common::ErrorKind as _;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 use symtn::sector::charge;
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::Eigh;
-use symtn::typed::{Complex64, GradedSpace, SectorSpectrum, TensorMap};
+use symtn::{Complex64, Eigh, GradedSpace, SectorSpectrum, TensorMap};
 
 #[test]
 fn typed_diagonal_preserves_canonical_positions_and_dual_leg() {

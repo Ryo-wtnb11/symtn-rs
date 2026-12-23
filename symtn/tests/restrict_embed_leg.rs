@@ -17,18 +17,17 @@ use crate::report;
 use crate::su2::{su2_irrep, su2_rule};
 use report::Report;
 use symtn::sector::charge;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use std::ops::Range;
 use std::sync::Arc;
-use symtn::typed::ContractSpec;
+use symtn::ContractSpec;
 
 use num_complex::Complex64;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep, ZNFusionRule,
 };
-use symtn::typed::BlockFusionTrees;
-use symtn::typed::{GradedSpace, LegSelection, TensorMap};
+use symtn::{BlockFusionTrees, GradedSpace, LegSelection, TensorMap};
 
 /// `(degeneracy, carrier dimension)` per sector, in the leg's physical order.
 type AxisLayout = Vec<(usize, usize)>;
@@ -767,9 +766,9 @@ fn a_compact_diagonal_restriction_other_than_one_selection_on_both_legs_is_rejec
     ] {
         assert_eq!(
             diagonal.restrict_leg(engine, &set).err().unwrap(),
-            symtn::typed::Error::Unsupported {
+            symtn::Error::Unsupported {
                 operation: "restrict_leg",
-                alternative: symtn::typed::Alternative::Materialize,
+                alternative: symtn::error::Alternative::Materialize,
             }
         );
         assert!(diagonal
@@ -1043,12 +1042,12 @@ fn a_selection_built_on_another_rule_is_a_rule_mismatch() {
     .unwrap();
     let error = source.restrict_leg(engine, &[(0, &selection)]).unwrap_err();
     assert!(
-        matches!(error, symtn::typed::Error::RuleMismatch),
+        matches!(error, symtn::Error::RuleMismatch),
         "expected a rule mismatch, got {error:?}"
     );
     assert!(matches!(
         source.embed_leg(engine, &[(0, &selection)]),
-        Err(symtn::typed::Error::RuleMismatch)
+        Err(symtn::Error::RuleMismatch)
     ));
 }
 
@@ -1309,7 +1308,7 @@ macro_rules! assert_exact_restrict_embed {
 
 #[test]
 fn restrict_and_embed_are_exact_block_copies_on_u1_legs() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let leg = u1_on(&provider, &[(-1, 3), (0, 4), (1, 5)]);
     let dual = leg.dual().unwrap();
@@ -1336,7 +1335,7 @@ fn restrict_and_embed_are_exact_block_copies_on_u1_legs() {
 
 #[test]
 fn restrict_and_embed_are_exact_block_copies_on_su2_legs() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(su2_rule());
     let leg = su2_on(&provider, &[(0, 3), (1, 4), (2, 3)]);
     let other = su2_on(&provider, &[(0, 1), (1, 2), (2, 1)]);
@@ -1358,7 +1357,7 @@ fn restrict_and_embed_are_exact_block_copies_on_su2_legs() {
 
 #[test]
 fn restrict_and_embed_are_exact_block_copies_on_fz2_u1_legs() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
@@ -1493,7 +1492,7 @@ macro_rules! assert_exact_multi_restrict {
 
 #[test]
 fn multi_axis_restrict_is_one_exact_block_copy_on_u1_su2_and_fz2_u1_legs() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let ranges = [Some(Place::Start), Some(Place::Middle), Some(Place::End)];
     let other_ranges = [Some(Place::End), None, Some(Place::Middle)];
     let single = [None, Some(Place::Single), None];
@@ -1688,7 +1687,7 @@ macro_rules! assert_compact_stays_compact {
 
 #[test]
 fn a_compact_diagonal_restricted_on_both_legs_with_one_selection_stays_compact() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let places = [Some(Place::Start), Some(Place::Middle), None];
     let gaps = [Some(Place::Ends), Some(Place::Alternate), None];
     let provider = Arc::new(U1FusionRule);
@@ -1856,7 +1855,7 @@ fn kept_positions_are_a_canonical_strictly_increasing_set() {
     for invalid in [vec![2, 1], vec![1, 1], vec![0, 5], vec![]] {
         let error = LegSelection::new(&leg, [(zero, invalid.clone())]).unwrap_err();
         assert!(
-            matches!(error, symtn::typed::Error::InvalidArgument(ref m) if m.contains(match invalid.as_slice() {
+            matches!(error, symtn::Error::InvalidArgument(ref m) if m.contains(match invalid.as_slice() {
                 [2, 1] | [1, 1] => "strictly increasing",
                 [0, 5] => "exceeds its",
                 [] => "at least one position",
@@ -1875,7 +1874,7 @@ fn kept_positions_are_a_canonical_strictly_increasing_set() {
 #[test]
 fn embed_keeps_value_bits() {
     use crate::stacked_fixtures as fixtures;
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let a = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],

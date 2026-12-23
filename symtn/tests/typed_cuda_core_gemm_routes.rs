@@ -24,7 +24,7 @@ use contract_cases::{
 };
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::{ContractPlan, Dest, StackedTensorMap, TensorMap};
+use symtn::{ContractPlan, Dest, StackedTensorMap, TensorMap};
 use symtn_dense::cost::CudaGroupedGemmCosts;
 
 /// The core GEMM routes: the device's constants, all grouped, all
@@ -72,7 +72,7 @@ fn count_mixed(route: &str, members: bool, (grouped, gemms): (u64, u64)) {
 }
 
 /// A CUDA engine on device 0 whose plans split their core GEMMs with `costs`.
-fn routed_engine(costs: Option<CudaGroupedGemmCosts>) -> symtn::typed::CudaEngine {
+fn routed_engine(costs: Option<CudaGroupedGemmCosts>) -> symtn::CudaEngine {
     let mut engine = common::cuda_engine();
     symtn_operations::set_cuda_grouped_gemm_costs(&mut engine, costs);
     engine
@@ -99,8 +99,8 @@ fn assert_route(what: &str, route: &str, (grouped, gemms): (u64, u64)) {
 }
 
 fn eager<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     route: &str,
     case: &Case<R, D>,
 ) {
@@ -116,10 +116,8 @@ fn eager<R: DeviceRule, D: DevicePayload>(
         count_mixed(route, false, (grouped, gemms));
         assert_eq!(uploads, 0, "{what}: a warm call uploads nothing");
         let (first, second) = (
-            first.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
-            second
-                .place(&mut symtn::typed::CpuEngine::serial())
-                .unwrap(),
+            first.place(&mut symtn::CpuEngine::serial()).unwrap(),
+            second.place(&mut symtn::CpuEngine::serial()).unwrap(),
         );
         numerics::assert_nonzero_slices_close(
             &what,
@@ -172,7 +170,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
             numerics::assert_nonzero_slices_close(
                 &format!("{what} into {label}"),
                 destination
-                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .place(&mut symtn::CpuEngine::serial())
                     .unwrap()
                     .dense_data()
                     .unwrap(),
@@ -184,8 +182,8 @@ fn eager<R: DeviceRule, D: DevicePayload>(
 }
 
 fn members<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     route: &str,
     case: &Case<R, D>,
 ) {
@@ -216,7 +214,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
             let (output, (grouped, gemms, uploads)) = core_submissions(|| {
                 plan.execute(cuda, &lhs_stack, &rhs_stack, &mut workspace)
                     .unwrap()
-                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .place(&mut symtn::CpuEngine::serial())
                     .unwrap()
             });
             assert_route(&what, route, (grouped, gemms));
@@ -236,8 +234,8 @@ fn members<R: DeviceRule, D: DevicePayload>(
 }
 
 fn every_fixture<D: DevicePayload>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     route: &str,
 ) {
     // C*: owned operands; L*: a lazy-adjoint operand read with the adjoint op.
@@ -270,7 +268,7 @@ fn every_fixture<D: DevicePayload>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn every_core_gemm_route_matches_the_host_in_every_dtype() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     for (route, costs) in routes() {
         let cuda = &mut routed_engine(costs);
         every_fixture::<f64>(engine, cuda, route);
@@ -292,14 +290,14 @@ fn every_core_gemm_route_matches_the_host_in_every_dtype() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn trim_releases_the_core_gemm_tables() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut common::cuda_engine();
     let (case, _) = candidate_core_probes::<_, f64>(engine, &u1_non_self_dual())
         .into_iter()
         .next()
         .unwrap();
     let (lhs, rhs) = (case.lhs.place(cuda).unwrap(), case.rhs.place(cuda).unwrap());
-    let uploads = |cuda: &mut dyn symtn::typed::Engine| {
+    let uploads = |cuda: &mut dyn symtn::Engine| {
         let before = cuda_transfer_stats();
         drop(lhs.contract(cuda, &rhs, case.spec()).unwrap());
         let after = cuda_transfer_stats();

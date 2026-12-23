@@ -7,12 +7,12 @@
 //! for `NoBraiding` in `artin_braid` and `permute`.
 
 use std::sync::Arc;
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 use crate::tables::*;
 use num_complex::Complex64;
-use symtn::typed::{ContractSpec, CoreError, Error, GradedSpace, OperationError, TensorMap};
+use symtn::error::{CoreError, OperationError};
+use symtn::{ContractSpec, Error, GradedSpace, TensorMap};
 use symtn_sectors::{BraidingStyleKind, FusionRule, SectorCodec, SectorId, ZNFusionRule};
 
 /// Rep(S₃), `anyonwiki_code [3,1,0,2,2,0,1]`: objects `1` (trivial), `2`
@@ -250,7 +250,7 @@ fn braiding_operations_are_rejected_without_touching_the_destination() {
         matches!(
             &error,
             Error::Operation(operation)
-                if matches!(**operation, OperationError::UnsupportedContractionBraiding { operation: symtn::typed::BraidingOp::Contraction, .. })
+                if matches!(**operation, OperationError::UnsupportedContractionBraiding { operation: symtn::error::BraidingOp::Contraction, .. })
         ),
         "{error:?}"
     );

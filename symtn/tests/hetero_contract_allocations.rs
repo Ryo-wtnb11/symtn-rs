@@ -8,9 +8,8 @@
 //! test is ignored without CUDA.
 #![cfg(feature = "cuda")]
 
-use symtn::expert::Device;
-use symtn::typed::{
-    ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, HeteroEngine, TensorMap,
+use symtn::{
+    ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, Device, HeteroEngine, TensorMap,
 };
 
 use crate::counting_alloc;

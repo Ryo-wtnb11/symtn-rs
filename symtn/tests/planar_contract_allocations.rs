@@ -12,13 +12,12 @@
 //! the output.
 
 use crate::counting_alloc;
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 use num_complex::Complex64;
 
 use crate::tables::*;
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 type Table = TensorMap<TableCategoryRule, Complex64>;
 

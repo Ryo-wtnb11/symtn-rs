@@ -4,7 +4,7 @@
 //! A category defined outside this workspace is a `fusion_symbols` category;
 //! [`CategoryRule`] with an [`EnumeratedCodec`] (or a [`CategoryCodec`] of
 //! its own) makes it a provider that uses the same
-//! [`crate::typed::TensorMap`] API as the built-in rules ([`U1FusionRule`],
+//! [`crate::TensorMap`] API as the built-in rules ([`U1FusionRule`],
 //! [`LieGroupFusionRule`], ...) exported here. [`TrivialFusionRule`] is the
 //! rule of tensors without symmetry (TensorKit's `Trivial`, spaces `ℂ^n`). The provider traits are sealed
 //! bounds, not an extension point. This module is the only path to each item
@@ -17,10 +17,10 @@
 //!     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
 //!     TableCategory,
 //! };
-//! use symtn::typed::{Complex64, GradedSpace, TensorMap};
+//! use symtn::{Complex64, GradedSpace, TensorMap};
 //!
-//! # fn main() -> Result<(), symtn::typed::Error> {
-//! let engine = &mut symtn::typed::CpuEngine::serial();
+//! # fn main() -> Result<(), symtn::Error> {
+//! let engine = &mut symtn::CpuEngine::serial();
 //! let category = TableCategory::fibonacci();
 //! let rule = CategoryRule::try_new(
 //!     category,
@@ -40,16 +40,17 @@
 //! A product of rules is a rule: build it with [`ProductFusionRule::new`] and
 //! write its labels as pairs (stored as [`ProductSector`]). `fZ2 ⊠ U(1)`, or
 //! any other ordered product of admitted components, then goes through the
-//! same [`GradedSpace::new`](crate::typed::GradedSpace::new) and
-//! [`TensorMap::zeros`](crate::typed::TensorMap::zeros) as a single symmetry:
+//! same [`GradedSpace::new`](crate::GradedSpace::new) and
+//! [`TensorMap::zeros`](crate::TensorMap::zeros) as a single symmetry:
 //!
 //! ```
-//! use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep};
-//! use symtn::sector::{ProductFusionRule, U1FusionRule};
-//! use symtn::typed::{Error, GradedSpace, TensorMap};
+//! use symtn::sector::{
+//!     charge, FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, U1FusionRule,
+//! };
+//! use symtn::{Error, GradedSpace, TensorMap};
 //!
 //! # fn main() -> Result<(), Error> {
-//! let engine = &mut symtn::typed::CpuEngine::serial();
+//! let engine = &mut symtn::CpuEngine::serial();
 //! let rule = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)?;
 //!
 //! let even = (FermionParityIrrep::EVEN, charge(0));

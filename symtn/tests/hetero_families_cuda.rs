@@ -6,10 +6,11 @@
 
 #![cfg(feature = "cuda")]
 
-use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
+use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{
-    BlockShape, CpuEngine, Direction, Eigh, Error, HermitianTol, Qr, Svd, TensorMap, Truncation,
+use symtn::{
+    BlockShape, CpuEngine, Device, Direction, Eigh, Error, HermitianTol, Qr, Svd, TensorMap,
+    Truncation,
 };
 
 use crate::eigh_ranking::entry;

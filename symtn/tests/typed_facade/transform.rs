@@ -75,7 +75,7 @@ fn permute_carries_a_simple_fusion_provider_with_a_complex_payload() {
 
 #[test]
 fn transpose_twice_returns_the_source_layout() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: the planar transpose is an involution — it rotates every leg once
     // round the boundary, so applying it twice restores the source spaces,
@@ -339,7 +339,7 @@ fn typed_cat_and_absorb_reject_a_foreign_rule_identity_first() {
         ours.cat(engine, &theirs, Side::Codomain).unwrap_err(),
         ours.absorb(engine, &theirs).unwrap_err(),
     ] {
-        assert!(matches!(error, symtn::typed::Error::RuleMismatch));
+        assert!(matches!(error, symtn::Error::RuleMismatch));
     }
 
     let foreign = Arc::new(external_z3_tagged(7));
@@ -354,7 +354,7 @@ fn typed_cat_and_absorb_reject_a_foreign_rule_identity_first() {
     .unwrap();
     assert!(matches!(
         ours.absorb(engine, &foreign_bad_rank).unwrap_err(),
-        symtn::typed::Error::InvalidArgument(_)
+        symtn::Error::InvalidArgument(_)
     ));
 }
 

@@ -16,8 +16,9 @@ use symtn::sector::LieIrrep;
 
 use crate::common::su_irrep;
 use num_complex::Complex64;
+use symtn::bounds::SpectrumMagnitude;
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::{GradedSpace, SectorSpectrum, SpectrumMagnitude, Truncation};
+use symtn::{GradedSpace, SectorSpectrum, Truncation};
 
 /// Weyl dimension of the SU(3) irrep with Dynkin labels `(p, q)`.
 fn su3_dim(p: i64, q: i64) -> f64 {

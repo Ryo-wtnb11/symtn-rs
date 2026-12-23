@@ -23,10 +23,10 @@ use symtn::sector::LieIrrep;
 
 use symtn::sector::TypedSectorAdmission;
 use symtn::typed::{
-    BlockFusionTrees, ContractSpec, CoupledBlock, GradedSpace, TensorMap,
     TypedTensorConstructionDispatch, TypedTensorContractDispatch, TypedTensorModeDispatch,
     TypedTensorTransformDispatch,
 };
+use symtn::{BlockFusionTrees, ContractSpec, CoupledBlock, GradedSpace, TensorMap};
 
 use crate::toy_rules;
 
@@ -35,7 +35,7 @@ use crate::common::su_irrep;
 use toy_rules::{GenericLabel, GenericToy};
 
 /// The dispatch a provider needs for the fixtures below.
-pub(crate) trait Mode<R: TypedSectorAdmission, D: symtn::typed::TensorScalar = f64>:
+pub(crate) trait Mode<R: TypedSectorAdmission, D: symtn::bounds::TensorScalar = f64>:
     TypedTensorModeDispatch<R>
     + TypedTensorConstructionDispatch<R, D>
     + TypedTensorContractDispatch<R, D>
@@ -43,7 +43,7 @@ pub(crate) trait Mode<R: TypedSectorAdmission, D: symtn::typed::TensorScalar = f
 {
 }
 
-impl<R: TypedSectorAdmission, D: symtn::typed::TensorScalar, M> Mode<R, D> for M where
+impl<R: TypedSectorAdmission, D: symtn::bounds::TensorScalar, M> Mode<R, D> for M where
     M: TypedTensorModeDispatch<R>
         + TypedTensorConstructionDispatch<R, D>
         + TypedTensorContractDispatch<R, D>
@@ -85,7 +85,7 @@ fn label_value<S: Debug>(trees: &BlockFusionTrees<S>, index: &[usize], seed: u64
     hashed_value(&text, seed)
 }
 
-fn operands<R: TypedSectorAdmission, D: symtn::typed::TensorScalar>(
+fn operands<R: TypedSectorAdmission, D: symtn::bounds::TensorScalar>(
     v: &GradedSpace<R>,
     w: &GradedSpace<R>,
     value: impl Fn(&BlockFusionTrees<R::Sector>, &[usize], u64) -> D,
@@ -99,7 +99,7 @@ where
     (a, b)
 }
 
-fn read<R, D: symtn::typed::TensorScalar>(block: &CoupledBlock<'_, R, D>) -> Vec<D> {
+fn read<R, D: symtn::bounds::TensorScalar>(block: &CoupledBlock<'_, R, D>) -> Vec<D> {
     let mut out = Vec::with_capacity(block.rows() * block.cols());
     for c in 0..block.cols() {
         for r in 0..block.rows() {
@@ -294,7 +294,7 @@ mod racah {
 
     #[test]
     fn checked_su2_staged_contraction_matches_multiplicity_free_and_dense() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let degeneracies = [(0usize, 2usize), (1, 2), (2, 1)];
 
         let mf_v =
@@ -372,11 +372,13 @@ mod racah {
 pub(crate) mod fermionic {
     use super::*;
     use crate::numerics;
+    use symtn::bounds::TensorScalar;
     use symtn::sector::{
         CheckedGenericAdmissionMode, FermionParityFusionRule, FermionParityIrrep,
         LieGroupFusionRule, MultiplicityFreeAdmissionMode, ProductFusionRule, ProductSector,
     };
-    use symtn::typed::{Complex64, Direction, TensorScalar, TypedTensorTwistDispatch};
+    use symtn::typed::TypedTensorTwistDispatch;
+    use symtn::{Complex64, Direction};
 
     pub(crate) trait FermionMode<R: TypedSectorAdmission, D: TensorScalar>:
         Mode<R, D> + TypedTensorTwistDispatch<R, D>
@@ -422,7 +424,7 @@ pub(crate) mod fermionic {
     }
 
     pub(crate) fn filled<R, D>(
-        engine: &mut dyn symtn::typed::Engine,
+        engine: &mut dyn symtn::Engine,
         codomain: &[&GradedSpace<R>],
         domain: &[&GradedSpace<R>],
         seed: u64,

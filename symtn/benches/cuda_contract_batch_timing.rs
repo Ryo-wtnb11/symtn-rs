@@ -12,7 +12,7 @@
 
 #[path = "../../tests/support/su2.rs"]
 mod su2;
-use symtn::typed::Dest;
+use symtn::Dest;
 use symtn_core as sector_types;
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -37,7 +37,7 @@ use contract_cases::{
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
-use symtn::typed::{
+use symtn::{
     ContractPlan, CpuEngine, CudaDeviceId, CudaEngine, Engine, StackedTensorMap, TensorMap,
 };
 
@@ -103,11 +103,7 @@ fn median(mut samples: Vec<Observation>) -> Observation {
 }
 
 fn dynamic_tree_release_measurement() {
-    fn run<R: DeviceRule>(
-        cpu: &mut dyn Engine,
-        cuda: &mut symtn::typed::CudaEngine,
-        case: &Case<R, f64>,
-    ) {
+    fn run<R: DeviceRule>(cpu: &mut dyn Engine, cuda: &mut symtn::CudaEngine, case: &Case<R, f64>) {
         for count in [1, 2, 17] {
             let left: Vec<_> = (0..count)
                 .map(|i| case.lhs.scale(&mut *cpu, 1.0 + i as f64 / 8.0).unwrap())

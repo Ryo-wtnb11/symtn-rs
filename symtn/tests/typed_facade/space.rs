@@ -490,8 +490,8 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
         .unwrap_err();
     assert!(matches!(
         error,
-        symtn::typed::Error::Operation(operation)
-            if matches!(*operation, symtn::typed::OperationError::UnsupportedContractionBraiding { operation: symtn::typed::BraidingOp::Contraction, .. })
+        symtn::Error::Operation(operation)
+            if matches!(*operation, symtn::error::OperationError::UnsupportedContractionBraiding { operation: symtn::error::BraidingOp::Contraction, .. })
     ));
     assert_eq!(crate::typed_facade::completed_transformers(), before);
 }
@@ -513,8 +513,8 @@ fn fibonacci_ordinary_permute_rejection_does_not_publish_a_cache_entry() {
     let error = source.permute(engine, &[0, 2, 1], &[3]).unwrap_err();
     assert!(
         matches!(
-            crate::report::cause::<symtn::typed::OperationError>(&error),
-            Some(symtn::typed::OperationError::UnsupportedBraidingStyle { .. })
+            crate::report::cause::<symtn::error::OperationError>(&error),
+            Some(symtn::error::OperationError::UnsupportedBraidingStyle { .. })
         ),
         "{error:?}"
     );
@@ -784,7 +784,7 @@ fn graded_space_reports_an_unrepresentable_label() {
     let space = z3_leg(&provider, false);
     assert!(matches!(
         space.degeneracy(Z3Charge(7)),
-        Err(symtn::typed::Error::FusionAlgebra(error))
+        Err(symtn::Error::FusionAlgebra(error))
             if matches!(*error, FusionAlgebraError::UnrepresentableSectorLabel { .. })
     ));
 }
@@ -818,7 +818,7 @@ fn graded_space_dual_surfaces_a_failing_checked_dual() {
 
     assert!(matches!(
         space.dual(),
-        Err(symtn::typed::Error::FusionAlgebra(error))
+        Err(symtn::Error::FusionAlgebra(error))
             if matches!(*error, FusionAlgebraError::InvalidSector { .. })
     ));
 }
@@ -895,7 +895,7 @@ fn graded_space_reports_labels_in_provider_sector_id_order() {
 #[test]
 fn plain_labels_reach_every_label_entry() {
     use symtn::sector::{charge, U1FusionRule};
-    use symtn::typed::{CpuEngine, LegSelection};
+    use symtn::{CpuEngine, LegSelection};
 
     let engine = &mut CpuEngine::serial();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(-1), 3)]).unwrap();
@@ -926,8 +926,8 @@ fn plain_labels_reach_every_label_entry() {
 fn rejected_plain_label_is_the_rule_error() {
     use symtn::sector::U1FusionRule;
 
-    let rejected = |result: Result<_, symtn::typed::Error>| match result {
-        Err(symtn::typed::Error::FusionAlgebra(error)) => match *error {
+    let rejected = |result: Result<_, symtn::Error>| match result {
+        Err(symtn::Error::FusionAlgebra(error)) => match *error {
             FusionAlgebraError::UnrepresentableSectorLabel { label, .. } => label,
             other => panic!("expected UnrepresentableSectorLabel, got {other:?}"),
         },

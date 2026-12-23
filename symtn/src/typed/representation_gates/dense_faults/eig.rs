@@ -220,9 +220,9 @@ fn checked_generic_eig_full_is_complex_and_reconstructs_nonnormal_inputs() {
             crate::test_errors::plan_cause::<
                 crate::typed::representation_gates::dense_faults::ToyError,
             >(&compact_error),
-            Some(symtn::typed::CheckedGenericPlanError::Operation(
-                symtn::typed::OperationError::Core(
-                    symtn::typed::CoreError::UnsupportedFusionStyle { .. }
+            Some(symtn::error::CheckedGenericPlanError::Operation(
+                symtn::error::OperationError::Core(
+                    symtn::error::CoreError::UnsupportedFusionStyle { .. }
                 )
             ))
         ),
@@ -288,7 +288,7 @@ fn checked_generic_eigh_preflights_all_sectors_and_runs_once_per_sector() {
         })
         .unwrap();
     assert!(matches!(nonhermitian
-        .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT).as_ref().err().and_then(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>), Some(symtn::typed::CheckedGenericPlanError::Operation(symtn::typed::OperationError::InvalidArgument { message })) if message.contains("Hermitian coupled-sector blocks")));
+        .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT).as_ref().err().and_then(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>), Some(symtn::error::CheckedGenericPlanError::Operation(symtn::error::OperationError::InvalidArgument { message })) if message.contains("Hermitian coupled-sector blocks")));
     assert_eq!(calls.of(EIGH_OWNED), 0);
     assert_eq!(calls.total(), 0);
 }

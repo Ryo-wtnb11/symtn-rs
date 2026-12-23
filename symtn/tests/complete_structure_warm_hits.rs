@@ -11,7 +11,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{ContractSpec, GradedSpace, LegSelection, TensorMap};
+use symtn::{ContractSpec, GradedSpace, LegSelection, TensorMap};
 
 fn assert_warm_hits(label: &str, mut call: impl FnMut() -> Vec<u64>) {
     let cold = call();
@@ -87,7 +87,7 @@ macro_rules! warm_ops {
 
 #[test]
 fn warm_eager_calls_hit_complete_structure_cache() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     symtn::cache::clear();
     warm_ops!(

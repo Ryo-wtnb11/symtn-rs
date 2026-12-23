@@ -6,10 +6,10 @@
 //! that does not describe its network is rejected when it is used.
 
 use std::sync::Arc;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{Error, GradedSpace, TensorMap};
+use symtn::{Error, GradedSpace, TensorMap};
 use symtn_network::{
     plan_cache, ContractError, ContractionPlan, Network, SliceKind, SlicePlan, SlicedPlan,
 };
@@ -160,7 +160,7 @@ fn from_text_rejects_malformed_text_with_a_contract_error() {
 #[test]
 fn load_plan_cache_drops_unparsable_entries_and_keeps_the_rest() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let corrupt = B_C_FIRST.replacen("step 1 2 3", "step 1 2 x", 1);
     let blob = cache_blob(&[("bad", &corrupt), ("good", B_C_FIRST)]);
     assert_eq!(plan_cache::load(&blob), 1);
@@ -209,7 +209,7 @@ fn load_plan_cache_resumes_at_the_next_topo_line_after_a_corrupt_entry() {
 #[test]
 fn loaded_non_greedy_order_is_replayed_instead_of_searched() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // Record the searched order to learn this network's persisted key.
     assert_eq!(plan_cache::load(""), 0);
     let tensors = chain_tensors(engine);
@@ -242,7 +242,7 @@ fn loaded_non_greedy_order_is_replayed_instead_of_searched() {
 #[test]
 fn loaded_order_for_another_network_is_rejected_when_used() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_eq!(plan_cache::load(""), 0);
     let tensors = chain_tensors(engine);
     chain().contract(engine, &tensors.each_ref()).unwrap();
@@ -337,7 +337,7 @@ fn plan_text_round_trips_labels_with_whitespace_line_breaks_and_escapes() {
 #[test]
 fn plan_cache_persists_and_replays_an_order_for_labels_needing_escapes() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // A searched entry saves and reloads byte-identically.
     assert_eq!(plan_cache::load(""), 0);
     let tensors = chain_tensors(engine);

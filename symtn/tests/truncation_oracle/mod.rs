@@ -19,15 +19,16 @@
 //!   `u^H u = 1`, `t * v = v * d`, ...), so an exactly degenerate spectrum,
 //!   whose kept basis is a free choice, is covered by the same assertions.
 //! * [`select`] is a hand implementation of each policy's documented rule
-//!   (`symtn::typed::Truncation`, TensorKit's `findtruncated`), written over
+//!   (`symtn::Truncation`, TensorKit's `findtruncated`), written over
 //!   a flat sorted candidate list rather than `select_truncation`'s
 //!   per-sector sorts and heap; it returns kept positions per sector.
 
 #![allow(dead_code)]
 
 use num_complex::Complex64;
+use symtn::bounds::SpectrumMagnitude;
 use symtn::sector::{FermionParityIrrep, ProductSector, U1Irrep};
-use symtn::typed::{SectorSpectrum, SpectrumMagnitude};
+use symtn::SectorSpectrum;
 
 /// Closed-form quantum dimension of each multiplicity-free sector type these
 /// tests use, so no weight is read back from symtn: 1 for the abelian labels,
@@ -600,7 +601,7 @@ macro_rules! singular_offers {
 #[macro_export]
 macro_rules! policies {
     ($target:expr) => {{
-        use symtn::typed::Truncation;
+        use symtn::Truncation;
         use $crate::truncation_oracle::Policy;
         let target = &$target;
         let pairs: Vec<_> = target
@@ -696,9 +697,8 @@ macro_rules! assert_kept_bond {
 macro_rules! assert_canonical_layout {
     ($engine:ident, $tensor:expr, $what:expr) => {{
         let got = &$tensor;
-        let want: symtn::typed::TensorMap<_, f64> =
-            symtn::typed::TensorMap::zeros($engine, got.codomain().iter(), got.domain().iter())
-                .unwrap();
+        let want: symtn::TensorMap<_, f64> =
+            symtn::TensorMap::zeros($engine, got.codomain().iter(), got.domain().iter()).unwrap();
         assert_eq!(
             got.subblock_count(),
             want.subblock_count(),

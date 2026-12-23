@@ -15,13 +15,13 @@ use crate::single_precision_oracle;
 #[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
 use symtn::sector::charge;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use std::hint::black_box;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{Engine, GradedSpace, TensorMap};
+use symtn::{Engine, GradedSpace, TensorMap};
 
 use single_precision_oracle::{fermion_su2_leg, u1_leg, u1_leg_with};
 
@@ -552,7 +552,7 @@ fn u1_dense_conversions_are_exact_and_keep_structure() {
 
 #[test]
 fn fermionic_su2_dense_conversions_are_exact_and_keep_structure() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let leg = fermion_su2_leg();
     assert_all_conversions!(
@@ -999,7 +999,7 @@ fn converted_lazy_adjoints_are_owned() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_su3_conversions_are_exact_and_keep_structure() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
@@ -1030,8 +1030,8 @@ fn checked_generic_su3_conversions_are_exact_and_keep_structure() {
     complex.dense_data().unwrap();
     let error = complex.qr_compact(engine, &[0, 1], &[2, 3]).unwrap_err();
     assert_eq!(
-        report::cause::<symtn::typed::OperationError>(&error),
-        Some(&symtn::typed::OperationError::InvalidArgument {
+        report::cause::<symtn::error::OperationError>(&error),
+        Some(&symtn::error::OperationError::InvalidArgument {
             message: "qr input components must be finite"
         }),
         "{error:?}"
@@ -1044,7 +1044,7 @@ fn checked_generic_su3_conversions_are_exact_and_keep_structure() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_diagonal_adjoint_converts_to_an_owned_compact_diagonal() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 

@@ -6,13 +6,13 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 use std::hint::black_box;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::common::centered;
 use crate::common::completed_transformers;
@@ -104,7 +104,7 @@ macro_rules! assert_warm_lazy_adjoint {
 
 #[test]
 fn warm_lazy_adjoint_u1_allocates_like_owned_contract() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_warm_lazy_adjoint!(
         engine,
@@ -115,14 +115,14 @@ fn warm_lazy_adjoint_u1_allocates_like_owned_contract() {
 
 #[test]
 fn warm_lazy_adjoint_su2_allocates_like_owned_contract() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_warm_lazy_adjoint!(engine, su2_rule(), (0..3).map(su2_irrep));
 }
 
 #[test]
 fn warm_lazy_adjoint_fz2_u1_allocates_like_owned_contract() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let parity = |q: i32| {
         if q.rem_euclid(2) == 0 {
