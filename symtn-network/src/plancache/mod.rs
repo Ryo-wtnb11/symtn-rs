@@ -15,36 +15,42 @@
 //! Eviction is LRU; ordinary pairwise contraction routes in `symtn-tensors`
 //! are resolved eagerly instead.
 //!
-//! Storage is per-[`Runtime`]: the configuration (set it with
-//! [`configure_plan_cache`]) and the cache state both sit in the runtime's
-//! opaque type-keyed extension slot, under this crate's own type. The
-//! operands' runtime is resolved per call, so different runtimes never share
-//! plans or counters.
+//! Ownership is split by what is kept. The plans, their configuration and
+//! their counters are one process-wide store, like the structure caches of
+//! `symtn::cache`: a plan is metadata over a bounded key set, so every
+//! thread and engine shares it. The idle execution workspaces, which hold
+//! step-result payloads (device buffers on a CUDA engine), are execution
+//! scratch and live in the engine the call ran on, next to its eager
+//! scratch ([`symtn::scratch`]): two engines never share one, and dropping
+//! an engine frees them. A CUDA-payload call keeps its workspace in the CUDA
+//! engine of its device; Host, `Mixed` and tracked calls in the engine that
+//! runs Host payloads.
+//!
+//! The bounds on what an engine keeps are the public contract of
+//! [`plan_cache`](crate::plan_cache).
 
-use std::any::{Any, TypeId};
-use std::collections::{HashMap, VecDeque};
+use std::any::Any;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use lru::LruCache;
 use symtn::expert::TensorStorage;
 use symtn::sector::TypedSectorAdmission;
 use symtn::typed::TensorMap;
-use symtn::typed::{Error, Runtime, TensorScalar};
+use symtn::typed::{Error, ExecContext, TensorScalar};
 
 mod config;
 
 pub use config::{
-    Optimizer, PlanCacheConfig, PlanCacheStats, ReplanPolicy, DEFAULT_PLAN_CACHE_CAPACITY,
-    DEFAULT_REPLAN_DRIFT_FACTOR, DEFAULT_WORKSPACE_BUDGET_BYTES,
+    Optimizer, PlanCacheConfig, PlanCacheStats, ReplanPolicy, WorkspaceStats,
+    DEFAULT_PLAN_CACHE_CAPACITY, DEFAULT_REPLAN_DRIFT_FACTOR,
 };
 
 use crate::labels::TemporaryLabel;
 use crate::network::{Network, NetworkExecutionWorkspace, NetworkModeDispatch, PlannedNetwork};
 use crate::optimizer::GreedyDenseOptimizer;
 use crate::plan::push_label;
-use symtn::typed::__network::{self, NetworkPayloadStorage};
+use symtn::typed::__network;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct OperandTopology {
@@ -66,498 +72,159 @@ struct NetworkTopology {
 
 struct CacheEntry {
     planned: Arc<PlannedNetwork>,
-    workspaces: Arc<WorkspacePools>,
     /// Flat leg dims per operand at plan time (written leg order).
     dims_snapshot: Vec<Vec<usize>>,
 }
 
-impl Drop for CacheEntry {
-    fn drop(&mut self) {
-        // Why: an executing CachedPlan can outlive map eviction/clear. Marking
-        // its pools inactive makes those late lease returns quarantine their
-        // buffers instead of repopulating an orphaned cache entry.
-        self.workspaces.deactivate_all();
-    }
-}
-
-#[derive(Default)]
-struct WorkspacePoolCounters {
-    created: AtomicU64,
-    reused: AtomicU64,
-    slot_grows: AtomicU64,
-    idle: AtomicU64,
-}
-
-struct WorkspaceBudgetState {
-    limit: usize,
-    retained: usize,
-    peak: usize,
-    admissions: u64,
-    rejections: u64,
-    evictions: u64,
-    next_ticket: u64,
-    /// The charge of every admitted idle workspace by ticket; `retained` is
-    /// their sum.
-    charges: HashMap<u64, usize>,
-    /// Tickets with their pools, least recently parked first. A ticket
-    /// released by a lease stays here until eviction skips it or an admission
-    /// that finds the queue full drops it, so its length and capacity are
-    /// O(peak idle workspaces). Why not an `LruCache`: it allocates a node per
-    /// admission, and a warm call parks one workspace per call.
-    parked: VecDeque<EvictedIdle>,
-}
-
-/// An idle workspace evicted by [`WorkspaceBudget::admit`]; its bytes are
-/// already released, and [`ErasedWorkspacePool::evict_idle`] drops it.
-type EvictedIdle = (u64, Weak<dyn ErasedWorkspacePool>);
-
-/// One Runtime-wide byte owner for every idle workspace of every plan.
+/// The idle network workspaces one engine keeps between
+/// [`Network::contract`] calls: one value in the engine's extension store
+/// (the `symtn::scratch` family), checked out for a call and checked in
+/// after it.
 ///
-/// A returning workspace that does not fit evicts idle workspaces, least
-/// recently parked first, across all pools, until it fits; only a workspace
-/// larger than the whole budget is rejected. Why not first come, first kept:
-/// a pool that parked first then holds the bytes for as long as it is not
-/// leased, and every other pool reallocates its intermediates on every call,
-/// so a call's cost would depend on which caller happened to park first and
-/// would never recover. An idle workspace's last use ended when it was parked,
-/// so least recently parked is least recently used. The tradeoff: two
-/// workspaces that do not fit together and alternate call by call evict each
-/// other on every return; such a workload needs a larger
-/// `workspace_budget_bytes`.
-struct WorkspaceBudget {
-    state: Mutex<WorkspaceBudgetState>,
+/// The store's byte limit is the only byte bound: a check-in that does not
+/// fit sheds idle workspaces of any plan and payload type until it does:
+/// first those that would not fit even alone, so that one of them does not
+/// evict the others for nothing, then the least recently parked. Why not
+/// first come, first kept: a workspace that parked first would then hold the
+/// bytes for as long as it is not leased, every other plan would reallocate
+/// its intermediates on every call, and a call's cost would depend on which
+/// caller happened to park first. The tradeoff: two workspaces that do not fit together and
+/// alternate call by call evict each other on every return; such a workload
+/// needs a larger store limit.
+#[derive(Default)]
+struct EngineWorkspaces {
+    /// Least recently parked first. At most one per plan and payload type:
+    /// the engine is `&mut` for a call, so its calls never overlap.
+    // ponytail: linear scans over this engine's idle workspaces (at most
+    // `PlanCacheConfig::capacity`); index by plan if an engine runs hundreds.
+    idle: Vec<IdleWorkspace>,
+    /// Sum of `idle[..].bytes`.
+    retained: usize,
+    /// Sum of `idle[..].shell`.
+    shells: usize,
+    stats: WorkspaceStats,
 }
 
-// The byte budget covers dimension-dependent storage retained for reuse. Plan
-// metadata, the TypeId registry, pool mutexes, and at most two idle-workspace
-// shells per plan remain under the existing plan/idle count bounds; they are
-// deliberately not mixed into this numerical-storage budget.
-
-impl WorkspaceBudget {
-    fn new(limit: usize) -> Self {
-        Self {
-            state: Mutex::new(WorkspaceBudgetState {
-                limit,
-                retained: 0,
-                peak: 0,
-                admissions: 0,
-                rejections: 0,
-                evictions: 0,
-                next_ticket: 0,
-                charges: HashMap::new(),
-                parked: VecDeque::new(),
-            }),
-        }
-    }
-
-    /// Admits `bytes` for one idle workspace of `pool`: its ticket and the
-    /// idle workspaces evicted to make room, or `None` when it alone exceeds
-    /// the budget. Amortized O(1) per admission and per evicted or released
-    /// ticket; the caller frees the evicted workspaces after releasing every
-    /// lock.
-    fn admit(
-        &self,
-        bytes: usize,
-        pool: Weak<dyn ErasedWorkspacePool>,
-    ) -> Option<(u64, Vec<EvictedIdle>)> {
-        let mut state = self
-            .state
-            .lock()
-            .expect("network workspace budget poisoned");
-        if bytes > state.limit || state.limit == 0 {
-            state.rejections = state.rejections.saturating_add(1);
-            return None;
-        }
-        let room = state.limit - bytes;
-        let mut evicted = Vec::new();
-        while state.retained > room {
-            let (ticket, victim) = state
-                .parked
-                .pop_front()
-                .expect("retained idle bytes always belong to a parked ticket");
-            let Some(charge) = state.charges.remove(&ticket) else {
-                continue;
-            };
-            state.retained -= charge;
-            state.evictions = state.evictions.saturating_add(1);
-            evicted.push((ticket, victim));
-        }
-        // Compact before a push would grow the queue, and grow only when live
-        // tickets fill more than half of it: a lease/return cycle then never
-        // allocates here after the first admission, and each compaction is
-        // paid for by the at least capacity/2 pushes since the previous one.
-        if state.parked.len() == state.parked.capacity() {
-            let WorkspaceBudgetState {
-                charges, parked, ..
-            } = &mut *state;
-            parked.retain(|(ticket, _)| charges.contains_key(ticket));
-            if 2 * parked.len() > parked.capacity() {
-                parked.reserve(parked.len());
-            }
-        }
-        let ticket = state.next_ticket;
-        state.next_ticket += 1;
-        state.charges.insert(ticket, bytes);
-        state.parked.push_back((ticket, pool));
-        state.retained += bytes;
-        state.peak = state.peak.max(state.retained);
-        state.admissions = state.admissions.saturating_add(1);
-        Some((ticket, evicted))
-    }
-
-    /// Releases `ticket`'s bytes unless an eviction already released them.
-    fn release(&self, ticket: u64, evicted: bool) {
-        let mut state = self
-            .state
-            .lock()
-            .expect("network workspace budget poisoned");
-        let Some(bytes) = state.charges.remove(&ticket) else {
-            return;
-        };
-        state.retained = state
-            .retained
-            .checked_sub(bytes)
-            .expect("workspace budget release exceeds retained bytes");
-        if evicted {
-            state.evictions = state.evictions.saturating_add(1);
-        }
-    }
-
-    fn set_limit(&self, limit: usize) {
-        self.state
-            .lock()
-            .expect("network workspace budget poisoned")
-            .limit = limit;
-    }
-
-    fn reset_statistics(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .expect("network workspace budget poisoned");
-        debug_assert_eq!(state.retained, 0);
-        state.retained = 0;
-        state.peak = 0;
-        state.admissions = 0;
-        state.rejections = 0;
-        state.evictions = 0;
-    }
-
-    fn snapshot(&self) -> (usize, usize, u64, u64, u64) {
-        let state = self
-            .state
-            .lock()
-            .expect("network workspace budget poisoned");
-        (
-            state.retained,
-            state.peak,
-            state.admissions,
-            state.rejections,
-            state.evictions,
-        )
-    }
+struct IdleWorkspace {
+    /// The plan this workspace replays. Why a `Weak` and not the plan's
+    /// address or token: it keeps the address from being reused while the
+    /// entry lives, and it tells a dead plan's entry apart, which a cold
+    /// create drops.
+    plan: Weak<PlannedNetwork>,
+    /// [`NetworkExecutionWorkspace::retained_idle_bytes`].
+    bytes: usize,
+    /// The box's own allocation.
+    shell: usize,
+    workspace: Box<dyn Any + Send>,
 }
 
-struct WorkspacePools {
-    pools: Mutex<LruCache<TypeId, Arc<dyn ErasedWorkspacePool>>>,
-    counters: Arc<WorkspacePoolCounters>,
-    budget: Arc<WorkspaceBudget>,
-    accepting: AtomicBool,
-}
-
-struct WorkspacePool<R, D, S = Vec<D>>
-where
-    R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D>,
-    D: TensorScalar,
-    S: NetworkPayloadStorage<D>,
-{
-    available: Mutex<Vec<IdleWorkspace<R, D, S>>>,
-    counters: Arc<WorkspacePoolCounters>,
-    budget: Arc<WorkspaceBudget>,
-    registered: AtomicBool,
-    /// This pool as the budget's eviction handle for its idle workspaces.
-    this: Weak<dyn ErasedWorkspacePool>,
-}
-
-struct IdleWorkspace<R, D, S = Vec<D>>
-where
-    R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D>,
-    D: TensorScalar,
-    S: NetworkPayloadStorage<D>,
-{
-    workspace: NetworkExecutionWorkspace<R, D, S>,
-    ticket: u64,
-}
-
-const MAX_IDLE_WORKSPACES_PER_PLAN: usize = 2;
-// Empty typed pool shells have no reuse value beyond the plan-wide number of
-// buffers that can remain idle, so the same bound caps the TypeId registry.
-
-trait ErasedWorkspacePool: Any + Send + Sync {
-    fn as_any_arc(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>;
-    fn deactivate(&self);
-    /// Drops the idle workspace `ticket` if it is still parked here; its
-    /// bytes were already released by the budget.
-    fn evict_idle(&self, ticket: u64);
-}
-
-struct WorkspaceLease<R, D, S = Vec<D>>
-where
-    R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D>,
-    D: TensorScalar,
-    S: NetworkPayloadStorage<D>,
-{
-    pool: Arc<WorkspacePool<R, D, S>>,
-    workspace: Option<NetworkExecutionWorkspace<R, D, S>>,
-    recyclable: bool,
-}
-
-impl Default for WorkspacePools {
-    fn default() -> Self {
-        Self::new(Arc::new(WorkspaceBudget::new(
-            DEFAULT_WORKSPACE_BUDGET_BYTES,
-        )))
+impl EngineWorkspaces {
+    /// What the engine's store is charged.
+    fn charge(&self) -> usize {
+        self.retained
+            .saturating_add(self.shells)
+            .saturating_add(self.list_bytes())
     }
-}
 
-impl WorkspacePools {
-    fn new(budget: Arc<WorkspaceBudget>) -> Self {
-        Self {
-            pools: Mutex::new(LruCache::new(lru_capacity(MAX_IDLE_WORKSPACES_PER_PLAN))),
-            counters: Arc::new(WorkspacePoolCounters::default()),
-            budget,
-            accepting: AtomicBool::new(true),
+    fn list_bytes(&self) -> usize {
+        self.idle.capacity() * std::mem::size_of::<IdleWorkspace>()
+    }
+
+    /// The store-limit shed: evicts every workspace that would not fit
+    /// `budget` even alone, then the least recently parked ones until the
+    /// charge fits.
+    fn shed(&mut self, budget: usize) {
+        // An entry alone is still charged next to the list's own storage.
+        let entries = budget.saturating_sub(self.list_bytes());
+        self.stats.workspace_byte_evictions +=
+            self.drop_where(|idle| idle.bytes.saturating_add(idle.shell) > entries);
+        while self.charge() > budget && !self.idle.is_empty() {
+            self.evict_oldest();
         }
     }
 
-    fn unpooled() -> Self {
-        Self::new(Arc::new(WorkspaceBudget::new(0)))
+    fn evict_oldest(&mut self) {
+        let idle = self.idle.remove(0);
+        self.release(&idle);
+        self.stats.workspace_byte_evictions += 1;
     }
 
-    fn deactivate_all(&self) {
-        self.accepting.store(false, Ordering::SeqCst);
-        self.rotate_all();
+    fn release(&mut self, idle: &IdleWorkspace) {
+        self.retained -= idle.bytes;
+        self.shells -= idle.shell;
     }
 
-    fn rotate_all(&self) {
-        let mut pools = self.pools.lock().expect("network pool registry poisoned");
-        while let Some((_, pool)) = pools.pop_lru() {
-            pool.deactivate();
+    /// The idle workspace of `plan` and type `W`, if this engine keeps one,
+    /// with the plan handle it was parked under.
+    fn take<W: Any + Send>(
+        &mut self,
+        plan: &Arc<PlannedNetwork>,
+    ) -> Option<(Weak<PlannedNetwork>, Box<W>)> {
+        let index = self.idle.iter().rposition(|idle| {
+            std::ptr::eq(idle.plan.as_ptr(), Arc::as_ptr(plan)) && idle.workspace.is::<W>()
+        })?;
+        let idle = self.idle.remove(index);
+        self.release(&idle);
+        let workspace = idle.workspace.downcast().ok()?;
+        Some((idle.plan, workspace))
+    }
+
+    /// Drops the idle workspaces of plans no cache entry or running call
+    /// holds any more. O(idle), paid only when a call creates a workspace.
+    fn drop_dead_plans(&mut self) {
+        self.drop_where(|idle| idle.plan.strong_count() == 0);
+    }
+
+    /// Drops the idle workspaces `matches` selects; how many it dropped.
+    fn drop_where(&mut self, matches: impl Fn(&IdleWorkspace) -> bool) -> u64 {
+        let dropped: Vec<_> = self.idle.extract_if(.., |idle| matches(idle)).collect();
+        for idle in &dropped {
+            self.release(idle);
+        }
+        dropped.len() as u64
+    }
+
+    /// Evicts least recently parked workspaces until at most `max_idle` are
+    /// left.
+    fn bound(&mut self, max_idle: NonZeroUsize) {
+        while self.idle.len() > max_idle.get() {
+            self.evict_oldest();
         }
     }
 
-    /// The pool serving one `(provider, dtype, storage)` triple.
-    ///
-    /// Storage is part of the key: a Host and a device execution of the same
-    /// topology and `(R, D)` are different workspace types, and the erased
-    /// registry must never hand one to the other.
-    fn pool<R, D, S>(&self) -> Arc<WorkspacePool<R, D, S>>
-    where
-        R: TypedSectorAdmission + Send + Sync,
-        R::Mode: NetworkModeDispatch<R, D>,
-        D: TensorScalar + Send + Sync + 'static,
-        S: NetworkPayloadStorage<D> + Send + Sync,
-    {
-        if !self.accepting.load(Ordering::SeqCst) {
-            return self.new_pool(false);
-        }
-        let key = TypeId::of::<(R, D, S)>();
-        let mut pools = self.pools.lock().expect("network pool registry poisoned");
-        if !self.accepting.load(Ordering::SeqCst) {
-            return self.new_pool(false);
-        }
-        if let Some(pool) = pools.get(&key) {
-            return Arc::clone(pool)
-                .as_any_arc()
-                .downcast::<WorkspacePool<R, D, S>>()
-                .expect("workspace TypeId mapped to the wrong pool type");
-        }
-        let pool = self.new_pool(true);
-        if let Some((_, evicted)) =
-            pools.push(key, Arc::clone(&pool) as Arc<dyn ErasedWorkspacePool>)
-        {
-            evicted.deactivate();
-        }
-        pool
+    fn park(&mut self, idle: IdleWorkspace) {
+        self.retained += idle.bytes;
+        self.shells += idle.shell;
+        self.idle.push(idle);
     }
 
-    fn new_pool<R, D, S>(&self, registered: bool) -> Arc<WorkspacePool<R, D, S>>
-    where
-        R: TypedSectorAdmission + Send + Sync,
-        R::Mode: NetworkModeDispatch<R, D>,
-        D: TensorScalar + Send + Sync + 'static,
-        S: NetworkPayloadStorage<D> + Send + Sync,
-    {
-        Arc::new_cyclic(|this| WorkspacePool {
-            available: Mutex::new(Vec::new()),
-            counters: Arc::clone(&self.counters),
-            budget: Arc::clone(&self.budget),
-            registered: AtomicBool::new(registered),
-            this: this.clone(),
-        })
-    }
-}
-
-impl<R, D, S> ErasedWorkspacePool for WorkspacePool<R, D, S>
-where
-    R: TypedSectorAdmission + Send + Sync,
-    R::Mode: NetworkModeDispatch<R, D>,
-    D: TensorScalar + Send + Sync + 'static,
-    S: NetworkPayloadStorage<D> + Send + Sync,
-{
-    fn as_any_arc(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
-        self
-    }
-
-    fn deactivate(&self) {
-        self.registered.store(false, Ordering::SeqCst);
-        let mut available = self
-            .available
-            .lock()
-            .expect("network workspace pool poisoned");
-        let removed = available.len() as u64;
-        for idle in available.drain(..) {
-            self.budget.release(idle.ticket, true);
-        }
-        self.counters.idle.fetch_sub(removed, Ordering::SeqCst);
-    }
-
-    fn evict_idle(&self, ticket: u64) {
-        let evicted = {
-            let mut available = self
-                .available
-                .lock()
-                .expect("network workspace pool poisoned");
-            let Some(index) = available.iter().position(|idle| idle.ticket == ticket) else {
-                return;
-            };
-            self.counters.idle.fetch_sub(1, Ordering::SeqCst);
-            available.remove(index)
-        };
-        drop(evicted);
-    }
-}
-
-impl<R, D, S> WorkspacePool<R, D, S>
-where
-    R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D>,
-    D: TensorScalar,
-    S: NetworkPayloadStorage<D>,
-{
-    fn lease(self: &Arc<Self>) -> WorkspaceLease<R, D, S> {
-        let workspace = {
-            let mut available = self
-                .available
-                .lock()
-                .expect("network workspace pool poisoned");
-            let idle = available.pop();
-            if let Some(idle) = idle {
-                self.budget.release(idle.ticket, false);
-                self.counters.idle.fetch_sub(1, Ordering::SeqCst);
-                Some(idle.workspace)
-            } else {
-                None
-            }
-        };
-        let workspace = match workspace {
-            Some(workspace) => {
-                self.counters.reused.fetch_add(1, Ordering::Relaxed);
-                workspace
-            }
-            None => {
-                self.counters.created.fetch_add(1, Ordering::Relaxed);
-                NetworkExecutionWorkspace::default()
-            }
-        };
-        WorkspaceLease {
-            pool: Arc::clone(self),
-            workspace: Some(workspace),
-            recyclable: false,
+    fn stats(&self) -> WorkspaceStats {
+        WorkspaceStats {
+            idle_workspaces: self.idle.len(),
+            retained_workspace_bytes: self.retained,
+            ..self.stats
         }
     }
 }
 
-impl<R, D, S> WorkspaceLease<R, D, S>
-where
-    R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D>,
-    D: TensorScalar,
-    S: NetworkPayloadStorage<D>,
-{
-    fn workspace(&mut self) -> &mut NetworkExecutionWorkspace<R, D, S> {
-        self.workspace
-            .as_mut()
-            .expect("workspace lease always owns a workspace")
-    }
-
-    fn commit_recycling(&mut self) {
-        self.recyclable = true;
-    }
-}
-
-impl<R, D, S> Drop for WorkspaceLease<R, D, S>
-where
-    R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D>,
-    D: TensorScalar,
-    S: NetworkPayloadStorage<D>,
-{
-    fn drop(&mut self) {
-        if std::thread::panicking() || !self.recyclable {
-            self.workspace.take();
-            return;
-        }
-        if let Some(mut workspace) = self.workspace.take() {
-            workspace.clear_slots();
-            workspace.park_runtime_owners();
-            let mut available = self
-                .pool
-                .available
-                .lock()
-                .expect("network workspace pool poisoned");
-            if !self.pool.registered.load(Ordering::SeqCst) {
-                return;
-            }
-            let reserved = self
-                .pool
-                .counters
-                .idle
-                .try_update(Ordering::SeqCst, Ordering::SeqCst, |idle| {
-                    (idle < MAX_IDLE_WORKSPACES_PER_PLAN as u64).then_some(idle + 1)
-                })
-                .is_ok();
-            if !reserved {
-                return;
-            }
-            let charge = workspace.retained_idle_bytes();
-            let Some((ticket, evicted)) = self.pool.budget.admit(charge, self.pool.this.clone())
-            else {
-                self.pool.counters.idle.fetch_sub(1, Ordering::SeqCst);
-                return;
-            };
-            // Parked before this pool's lock is released, so an eviction of
-            // `ticket` by another return finds it.
-            available.push(IdleWorkspace { workspace, ticket });
-            drop(available);
-            // Why outside every lock: each victim takes its own pool's lock
-            // (possibly this one) and frees its buffers.
-            for (ticket, pool) in evicted {
-                if let Some(pool) = pool.upgrade() {
-                    pool.evict_idle(ticket);
-                }
-            }
-        }
-    }
+/// The idle-workspace statistics of the engine `cx` runs its Host payloads
+/// on, for the [`Network::contract`] calls it kept state for since it was
+/// built or [`symtn::scratch::trim`]med: pass a CPU or CUDA engine itself.
+/// A `HeteroEngine` reports its CPU engine, which keeps its Host and `Mixed`
+/// calls' workspaces; its CUDA-payload calls keep theirs in the CUDA engine
+/// of their device. All zero on an engine that keeps no extension store.
+pub fn workspace_stats(cx: &mut (impl ExecContext + ?Sized)) -> WorkspaceStats {
+    __network::peek_engine_value(cx, |kept: Option<&EngineWorkspaces>| {
+        kept.map_or_else(WorkspaceStats::default, EngineWorkspaces::stats)
+    })
 }
 
 #[derive(Clone)]
 pub(crate) struct CachedPlan {
     planned: Arc<PlannedNetwork>,
-    workspaces: Arc<WorkspacePools>,
+    /// How many idle workspaces an engine keeps (`PlanCacheConfig::capacity`);
+    /// `None` while the cache is disabled: the call keeps nothing.
+    max_idle: Option<NonZeroUsize>,
 }
 
 impl CachedPlan {
@@ -578,47 +245,83 @@ impl CachedPlan {
         tensors: &[&TensorMap<R, D, S>],
     ) -> Result<TensorMap<R, D, S>, Error>
     where
-        R: TypedSectorAdmission + Send + Sync,
+        R: TypedSectorAdmission + Send + Sync + 'static,
         R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar + Send + Sync + 'static,
-        S: crate::network::NetworkOperandStorage<R, D>,
+        S: crate::network::NetworkOperandStorage<R, D> + 'static,
     {
-        self.execute_leased(tensors, |planned, tensors, workspace| {
+        self.execute_leased(engines, tensors, |planned, engines, tensors, workspace| {
             planned.execute_admitted(engines, tensors, workspace)
         })
     }
 
-    /// One lease lifecycle for every placement: take a workspace from this
-    /// plan's `(R, D, S)` pool, run `execute`, and recycle only on success so a
-    /// failed or panicking step quarantines the buffers it may have touched.
+    /// One lease lifecycle for every placement: take the engine's workspace
+    /// for this plan and `(R, D, S)` from its [`EngineWorkspaces`], run
+    /// `execute`, and park the workspace back only on success, so a failed
+    /// step quarantines the buffers it may have touched. The engine's value
+    /// is out of its store for the call: a panic drops it, freeing that
+    /// engine's idle workspaces.
     fn execute_leased<R, D, S>(
         &self,
+        engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
         execute: impl FnOnce(
             &PlannedNetwork,
+            &mut symtn::typed::Engines<'_>,
             &[&TensorMap<R, D, S>],
             &mut NetworkExecutionWorkspace<R, D, S>,
         ) -> Result<TensorMap<R, D, S>, Error>,
     ) -> Result<TensorMap<R, D, S>, Error>
     where
-        R: TypedSectorAdmission + Send + Sync,
+        R: TypedSectorAdmission + Send + Sync + 'static,
         R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar + Send + Sync + 'static,
-        S: NetworkPayloadStorage<D> + Send + Sync,
+        S: __network::NetworkPayloadStorage<D> + Send + Sync + 'static,
     {
-        let pool = self.workspaces.pool::<R, D, S>();
-        let mut lease = pool.lease();
-        let previous_capacity = lease.workspace().slot_capacity();
-        let result = execute(&self.planned, tensors, lease.workspace());
-        if lease.workspace().slot_capacity() > previous_capacity {
-            self.workspaces
-                .counters
-                .slot_grows
-                .fetch_add(1, Ordering::Relaxed);
+        let Some(max_idle) = self.max_idle else {
+            let mut workspace = NetworkExecutionWorkspace::default();
+            return execute(&self.planned, engines, tensors, &mut workspace);
+        };
+        let mut kept: EngineWorkspaces =
+            __network::checkout_engine_value(engines, tensors).unwrap_or_default();
+        let (plan, mut workspace) =
+            match kept.take::<NetworkExecutionWorkspace<R, D, S>>(&self.planned) {
+                Some(kept_workspace) => {
+                    kept.stats.workspace_reuses += 1;
+                    kept_workspace
+                }
+                None => {
+                    kept.stats.workspaces_created += 1;
+                    kept.drop_dead_plans();
+                    (Arc::downgrade(&self.planned), Box::default())
+                }
+            };
+        let previous_capacity = workspace.slot_capacity();
+        let result = execute(&self.planned, engines, tensors, &mut workspace);
+        if workspace.slot_capacity() > previous_capacity {
+            kept.stats.workspace_slot_grows += 1;
         }
         if result.is_ok() {
-            lease.commit_recycling();
+            workspace.clear_slots();
+            workspace.park_runtime_owners();
+            let idle = IdleWorkspace {
+                plan,
+                bytes: workspace.retained_idle_bytes(),
+                shell: std::mem::size_of::<NetworkExecutionWorkspace<R, D, S>>(),
+                workspace,
+            };
+            kept.park(idle);
         }
+        // Outside the success branch: a failed call also applies a capacity
+        // lowered since the engine's last one.
+        kept.bound(max_idle);
+        __network::checkin_engine_value(
+            engines,
+            tensors,
+            kept,
+            EngineWorkspaces::charge,
+            EngineWorkspaces::shed,
+        );
         result
     }
 }
@@ -640,36 +343,24 @@ struct PlanCache {
     /// collision is a miss, never another network's plan.
     network_aliases: LruCache<u64, Vec<NetworkAlias>>,
     /// Persisted contraction orders keyed by stable topology text (see
-    /// [`topology_text`]), populated by [`load_plan_cache`] and grown on
+    /// [`topology_text`]), populated by [`load`] and grown on
     /// every fresh search. A disk hit skips the (cold) optimal-order search
     /// entirely — the plancache analog of `@tensoropt`'s compile-time bake.
     /// LRU-bounded by `PlanCacheConfig::capacity`, like `map`.
     disk: LruCache<String, crate::plan::ContractionPlan>,
-    /// Whether cross-process persistence is in use. Set by [`load_plan_cache`]
+    /// Whether cross-process persistence is in use. Set by [`load`]
     /// (the application's opt-in) and only then is `disk` consulted/grown.
     /// Off by default so the in-memory replan behavior is byte-identical when
     /// persistence is not used: a persisted order recorded from an early
     /// non-degenerate search must not silently replace a later drift-replan's
     /// fresh search, which the truncation basis (hence energy) depends on.
     persist: bool,
-    /// One Runtime-wide owner shared by every resident typed workspace pool.
-    workspace_budget: Arc<WorkspaceBudget>,
 }
 
 struct NetworkAlias {
     topology: Arc<NetworkTopology>,
     dims_snapshot: Vec<Vec<usize>>,
     planned: Weak<PlannedNetwork>,
-    workspaces: Weak<WorkspacePools>,
-}
-
-impl NetworkAlias {
-    fn cached(&self) -> Option<CachedPlan> {
-        Some(CachedPlan {
-            planned: self.planned.upgrade()?,
-            workspaces: self.workspaces.upgrade()?,
-        })
-    }
 }
 
 /// Whether `topology` is the topology [`topology_for`] would build for
@@ -714,7 +405,8 @@ fn network_alias_hash(network: &Network, optimizer: &Optimizer) -> u64 {
 }
 
 /// [`Network::contract`]'s plan lookup: the network's alias, else the
-/// shared topology entry, else a persisted or fresh plan.
+/// shared topology entry, else a persisted or fresh plan. The optimizer is
+/// the configured one, read in the lookup's lock acquisition.
 ///
 /// Hits, misses, promotions and aliases record the lookup, not the
 /// execution, so the caller decides every metadata rejection of its operands
@@ -727,7 +419,6 @@ fn network_alias_hash(network: &Network, optimizer: &Optimizer) -> u64 {
 pub(crate) fn get_or_plan_network<R, D, S>(
     network: &Network,
     tensors: &[&TensorMap<R, D, S>],
-    optimizer: &Optimizer,
 ) -> Result<CachedPlan, Error>
 where
     R: TypedSectorAdmission,
@@ -735,51 +426,52 @@ where
     D: TensorScalar,
     S: TensorStorage<D>,
 {
-    let Some(runtime) = tensors.first().map(|tensor| tensor.runtime()) else {
+    if tensors.is_empty() {
         return Err(Error::InvalidArgument(
             "network execution requires at least one operand".to_string(),
         ));
-    };
-    let key = network_alias_hash(network, optimizer);
-    let lookup = with_plan_cache(runtime, |config, slot| -> Result<Lookup, Error> {
+    }
+    let lookup = with_plan_cache(|config, cache| -> Result<Lookup, Error> {
+        let optimizer = &config.optimizer;
         if !config.enabled {
-            return Ok(Lookup::Disabled);
+            return Ok(Lookup::Disabled(optimizer.clone()));
         }
-        let Some(cache) = existing_cache_mut(slot) else {
-            return Ok(Lookup::Miss);
-        };
+        let key = network_alias_hash(network, optimizer);
+        let miss = || Ok(Lookup::Miss(key, optimizer.clone()));
         let Some(aliases) = cache.network_aliases.peek(&key) else {
-            return Ok(Lookup::Miss);
+            return miss();
         };
         let Some(alias) = aliases
             .iter()
             .find(|alias| topology_matches(&alias.topology, network, tensors, optimizer))
         else {
-            return Ok(Lookup::Miss);
+            return miss();
         };
         if needs_replan_tensors(config.replan, &alias.dims_snapshot, tensors)? {
-            return Ok(Lookup::Miss);
+            return miss();
         }
-        let Some(cached) = alias.cached() else {
-            return Ok(Lookup::Miss);
+        let Some(planned) = alias.planned.upgrade() else {
+            return miss();
         };
         let topology = alias.topology.clone();
         cache.network_aliases.promote(&key);
-        Ok(match promote_if_resident(cache, &topology, cached) {
-            Some(cached) => Lookup::Hit(cached),
-            None => Lookup::Miss,
-        })
+        match promote_if_resident(cache, &topology, planned) {
+            Some(planned) => Ok(Lookup::Hit(CachedPlan {
+                planned,
+                max_idle: Some(lru_capacity(config.capacity)),
+            })),
+            None => miss(),
+        }
     })?;
-    match lookup {
+    let (key, optimizer) = match lookup {
         Lookup::Hit(cached) => return Ok(cached),
-        Lookup::Disabled => return plan_uncached(network, tensors, optimizer),
-        Lookup::Miss => {}
-    }
+        Lookup::Disabled(optimizer) => return plan_uncached(network, tensors, &optimizer),
+        Lookup::Miss(key, optimizer) => (key, optimizer),
+    };
     plan_through_topology(
-        runtime,
         network,
         tensors,
-        optimizer,
+        &optimizer,
         |cache, dims_snapshot, topology, cached, capacity| {
             if cache.network_aliases.cap() != capacity {
                 cache.network_aliases.resize(capacity);
@@ -788,7 +480,6 @@ where
                 topology,
                 dims_snapshot,
                 planned: Arc::downgrade(&cached.planned),
-                workspaces: Arc::downgrade(&cached.workspaces),
             };
             let aliases = cache.network_aliases.get_or_insert_mut(key, Vec::new);
             match aliases
@@ -810,12 +501,6 @@ fn lru_capacity(capacity: usize) -> NonZeroUsize {
 
 impl Default for PlanCache {
     fn default() -> Self {
-        Self::new(DEFAULT_WORKSPACE_BUDGET_BYTES)
-    }
-}
-
-impl PlanCache {
-    fn new(workspace_budget_bytes: usize) -> Self {
         Self {
             hits: 0,
             misses: 0,
@@ -825,7 +510,6 @@ impl PlanCache {
             network_aliases: LruCache::new(lru_capacity(DEFAULT_PLAN_CACHE_CAPACITY)),
             disk: LruCache::new(lru_capacity(DEFAULT_PLAN_CACHE_CAPACITY)),
             persist: false,
-            workspace_budget: Arc::new(WorkspaceBudget::new(workspace_budget_bytes)),
         }
     }
 }
@@ -874,161 +558,84 @@ fn topology_text(topology: &NetworkTopology) -> String {
     text
 }
 
-// The cache lives in the runtime's `Any + Send` extension slot; plans are
-// step lists + label vectors, so this holds by construction.
-const _: fn() = || {
-    fn assert_send<T: Send>() {}
-    assert_send::<PlanCacheHome>();
-};
-
-/// What this crate keeps in the runtime's extension slot: the configuration
-/// and the lazily claimed cache, under one lock acquisition so the
-/// network hot path resolves enable/replan policy and the lookup together.
+/// The process's one plan cache: the configuration and the cache under one
+/// lock, so the network hot path resolves enable/replan policy, the
+/// optimizer and the lookup together.
 #[derive(Default)]
 struct PlanCacheHome {
     config: PlanCacheConfig,
-    cache: Option<PlanCache>,
+    cache: PlanCache,
 }
 
-/// Configuration and cache of `runtime` under the runtime's one extension
-/// lock. Do not run tensor operations inside `f`.
-fn with_plan_cache<T>(
-    runtime: &Runtime,
-    f: impl FnOnce(&PlanCacheConfig, &mut Option<PlanCache>) -> T,
-) -> T {
-    __network::with_extension_slot(runtime, |slot| {
-        let home = slot.get_or_insert_with(PlanCacheHome::default);
-        f(&home.config, &mut home.cache)
-    })
+static PLAN_CACHE: LazyLock<Mutex<PlanCacheHome>> = LazyLock::new(Default::default);
+
+/// Runs `f` on the configuration and cache under the process-wide lock. Do
+/// not run tensor operations inside `f`. A panic inside it poisons the cache
+/// for the process; none of the closures runs user code or a tensor
+/// operation.
+fn with_plan_cache<T>(f: impl FnOnce(&PlanCacheConfig, &mut PlanCache) -> T) -> T {
+    let mut home = PLAN_CACHE.lock().expect("network plan cache poisoned");
+    let PlanCacheHome { config, cache } = &mut *home;
+    f(config, cache)
 }
 
-/// Stores `config` and lets `f` adapt the cache to the change from the
-/// previous configuration, atomically.
-fn replace_plan_cache_config<T>(
-    runtime: &Runtime,
-    config: PlanCacheConfig,
-    f: impl FnOnce(&PlanCacheConfig, &PlanCacheConfig, &mut Option<PlanCache>) -> T,
-) -> T {
-    __network::with_extension_slot(runtime, |slot| {
-        let home = slot.get_or_insert_with(PlanCacheHome::default);
-        let result = f(&home.config, &config, &mut home.cache);
-        home.config = config;
-        result
-    })
+/// Snapshot of the process's contraction-plan-cache configuration.
+pub fn config() -> PlanCacheConfig {
+    with_plan_cache(|config, _| config.clone())
 }
 
-/// Snapshot of `runtime`'s contraction-plan-cache configuration.
-pub fn plan_cache_config(runtime: &Runtime) -> PlanCacheConfig {
-    with_plan_cache(runtime, |config, _| config.clone())
-}
-
-/// The runtime slot's cache, claimed (created) on first use.
-fn cache_mut(slot: &mut Option<PlanCache>, workspace_budget_bytes: usize) -> &mut PlanCache {
-    slot.get_or_insert_with(|| PlanCache::new(workspace_budget_bytes))
-}
-
-/// Read/write access that preserves an unclaimed runtime extension slot.
-/// Rejected device plans must not make an otherwise-cold runtime own an empty
-/// cache merely by probing it.
-fn existing_cache_mut(slot: &mut Option<PlanCache>) -> Option<&mut PlanCache> {
-    slot.as_mut()
-}
-
-/// Replaces the runtime's plan-cache configuration; the one setter (the getter
-/// is [`plan_cache_config`]).
+/// Replaces the process's plan-cache configuration; the one setter (the
+/// getter is [`config()`]).
 ///
 /// Retention: compiled plans survive every transition that keeps the cache
-/// enabled, so re-tuning a live runtime never forces a re-plan. Disabling
-/// drops all plans; lowering `capacity` evicts least-recently-used plans to
-/// fit; lowering `workspace_budget_bytes` releases idle workspace storage
-/// synchronously. Raising either bound retains everything.
-pub fn configure_plan_cache(runtime: &Runtime, config: PlanCacheConfig) {
-    replace_plan_cache_config(runtime, config, |previous, next, slot| {
-        let Some(cache) = existing_cache_mut(slot) else {
-            return;
-        };
-        // Before the shrink rotation, so no recycle reserves against the old
-        // limit after the idle storage is released.
-        cache
-            .workspace_budget
-            .set_limit(next.workspace_budget_bytes);
-
-        if previous.enabled && !next.enabled {
-            cache.map.clear();
-            cache.network_aliases.clear();
-        } else {
-            if next.workspace_budget_bytes < previous.workspace_budget_bytes {
-                for (_, entry) in cache.map.iter() {
-                    entry.workspaces.rotate_all();
-                }
-            }
-
-            if next.capacity < previous.capacity {
-                let capacity = lru_capacity(next.capacity);
-                cache.map.resize(capacity);
-                cache.network_aliases.resize(capacity);
-                cache.disk.resize(capacity);
-            }
-        }
-    });
+/// enabled, so re-tuning never forces a re-plan. Disabling drops all plans
+/// and later calls keep nothing, but no engine is reached: what an engine
+/// already keeps stays until [`symtn::scratch::trim`] or its drop;
+/// lowering `capacity` evicts least-recently-used plans to fit, and each
+/// engine keeps at most `capacity` idle workspaces from its next call on.
+/// The idle workspaces' bytes are bounded by each engine's extension store
+/// (see [`plan_cache`](crate::plan_cache)).
+pub fn configure(config: PlanCacheConfig) {
+    let mut home = PLAN_CACHE.lock().expect("network plan cache poisoned");
+    let PlanCacheHome {
+        config: previous,
+        cache,
+    } = &mut *home;
+    if previous.enabled && !config.enabled {
+        cache.map.clear();
+        cache.network_aliases.clear();
+    } else if config.capacity < previous.capacity {
+        let capacity = lru_capacity(config.capacity);
+        cache.map.resize(capacity);
+        cache.network_aliases.resize(capacity);
+        cache.disk.resize(capacity);
+    }
+    *previous = config;
 }
 
-/// Hit/miss/re-plan counters and the current entry count.
-pub fn plan_cache_stats(runtime: &Runtime) -> PlanCacheStats {
-    with_plan_cache(runtime, |config, slot| {
-        let cache = cache_mut(slot, config.workspace_budget_bytes);
-        let (workspaces_created, workspace_reuses, workspace_slot_grows) =
-            cache
-                .map
-                .iter()
-                .fold((0, 0, 0), |(created, reused, grows), (_, entry)| {
-                    (
-                        created + entry.workspaces.counters.created.load(Ordering::Relaxed),
-                        reused + entry.workspaces.counters.reused.load(Ordering::Relaxed),
-                        grows + entry.workspaces.counters.slot_grows.load(Ordering::Relaxed),
-                    )
-                });
-        let idle_workspaces = cache
-            .map
-            .iter()
-            .map(|(_, entry)| entry.workspaces.counters.idle.load(Ordering::Relaxed) as usize)
-            .sum();
-        let (
-            retained_workspace_bytes,
-            peak_retained_workspace_bytes,
-            workspace_byte_admissions,
-            workspace_byte_rejections,
-            workspace_byte_evictions,
-        ) = cache.workspace_budget.snapshot();
-        PlanCacheStats {
-            hits: cache.hits,
-            misses: cache.misses,
-            replans: cache.replans,
-            entries: cache.map.len(),
-            persisted_orders: cache.disk.len(),
-            workspaces_created,
-            workspace_reuses,
-            workspace_slot_grows,
-            topology_materializations: cache.topology_materializations,
-            idle_workspaces,
-            retained_workspace_bytes,
-            peak_retained_workspace_bytes,
-            workspace_byte_admissions,
-            workspace_byte_rejections,
-            workspace_byte_evictions,
-        }
+/// The process's hit/miss/re-plan counters and current entry counts. The
+/// idle workspaces are counted per engine by [`workspace_stats`].
+pub fn stats() -> PlanCacheStats {
+    with_plan_cache(|_, cache| PlanCacheStats {
+        hits: cache.hits,
+        misses: cache.misses,
+        replans: cache.replans,
+        entries: cache.map.len(),
+        persisted_orders: cache.disk.len(),
+        topology_materializations: cache.topology_materializations,
     })
 }
 
 /// Drops every cached plan and resets the counters (not the configuration).
 ///
-/// This includes the persisted orders loaded by [`load_plan_cache`] or
-/// recorded since, and it turns persistence off until the next
-/// [`load_plan_cache`], so the next miss searches afresh. Files the
-/// application wrote from [`save_plan_cache`] are not touched.
-pub fn clear_plan_cache(runtime: &Runtime) {
-    with_plan_cache(runtime, |config, slot| {
-        let cache = cache_mut(slot, config.workspace_budget_bytes);
+/// This includes the persisted orders loaded by [`load`] or recorded since,
+/// and it turns persistence off until the next [`load`], so the next miss
+/// searches afresh. Files the application wrote from [`save`] are not
+/// touched. No engine is reached: an engine drops the idle workspaces of dead
+/// plans when a later call creates a workspace on it; before that,
+/// [`symtn::scratch::trim`] or dropping the engine frees them.
+pub fn clear() {
+    with_plan_cache(|_, cache| {
         cache.map.clear();
         cache.network_aliases.clear();
         cache.disk.clear();
@@ -1037,18 +644,16 @@ pub fn clear_plan_cache(runtime: &Runtime) {
         cache.misses = 0;
         cache.replans = 0;
         cache.topology_materializations = 0;
-        cache.workspace_budget.reset_statistics();
     });
 }
 
 /// Serialize the persisted contraction orders (topology text + plan) to a
 /// versioned text blob for the application to write to a cache file. Restore
-/// it in a later process with [`load_plan_cache`] before the first contraction
+/// it in a later process with [`load`] before the first contraction
 /// to skip the cold optimal-order search. The order is topology-only and thus
 /// dimension-independent, so one saved file serves every χ.
-pub fn save_plan_cache(runtime: &Runtime) -> String {
-    with_plan_cache(runtime, |config, slot| {
-        let cache = cache_mut(slot, config.workspace_budget_bytes);
+pub fn save() -> String {
+    with_plan_cache(|_, cache| {
         let mut text = String::from(PLAN_CACHE_FILE_VERSION);
         text.push('\n');
         // Sort at save rather than switching `disk` to an ordered map: saving
@@ -1076,7 +681,7 @@ pub fn save_plan_cache(runtime: &Runtime) -> String {
     })
 }
 
-/// Restore orders saved by [`save_plan_cache`]. A blob whose version header
+/// Restore orders saved by [`save`]. A blob whose version header
 /// does not match this build is ignored (returns 0): a stale file would
 /// replay now-suboptimal orders and silently drift truncation, so it is
 /// dropped rather than trusted. Returns the number of orders parsed.
@@ -1090,15 +695,15 @@ pub fn save_plan_cache(runtime: &Runtime) -> String {
 ///
 /// The persisted store is bounded by `PlanCacheConfig::capacity` entries
 /// with least-recently-used eviction, the same bound as the compiled plans;
-/// a larger file keeps its last `capacity` orders. [`clear_plan_cache`]
+/// a larger file keeps its last `capacity` orders. [`clear`]
 /// empties it and turns persistence off.
 ///
 /// Loading any blob with a matching header, even an empty one, turns
-/// persistence on for this runtime. From then on a topology that has a
+/// persistence on for the process. From then on a topology that has a
 /// persisted order replays it instead of searching, on a cold miss *and* on a
 /// [`ReplanPolicy::DriftFactor`] drift-replan: drift still rebuilds the plan
 /// for the current dimensions, but it does not re-search the order.
-pub fn load_plan_cache(runtime: &Runtime, text: &str) -> usize {
+pub fn load(text: &str) -> usize {
     let mut lines = text.lines();
     // An empty blob is a fresh persistence file (first run): activate
     // persistence and load nothing. A non-empty blob with a mismatched version
@@ -1108,8 +713,7 @@ pub fn load_plan_cache(runtime: &Runtime, text: &str) -> usize {
     if header.is_some() && header != Some(PLAN_CACHE_FILE_VERSION) {
         return 0;
     }
-    with_plan_cache(runtime, |config, slot| {
-        let cache = cache_mut(slot, config.workspace_budget_bytes);
+    with_plan_cache(|config, cache| {
         // The application opted into persistence: from now on record and reuse
         // orders through the disk map (even if this file was empty).
         cache.persist = true;
@@ -1250,10 +854,11 @@ where
 }
 
 enum Lookup {
-    /// Caching is off; execute uncached.
-    Disabled,
+    /// Caching is off; execute uncached with the configured optimizer.
+    Disabled(Optimizer),
     Hit(CachedPlan),
-    Miss,
+    /// The alias key and the configured optimizer.
+    Miss(u64, Optimizer),
 }
 
 /// Confirms the alias still points at the resident cache entry AND promotes it
@@ -1267,18 +872,15 @@ enum Lookup {
 fn promote_if_resident(
     cache: &mut PlanCache,
     topology: &Arc<NetworkTopology>,
-    cached: CachedPlan,
-) -> Option<CachedPlan> {
-    let resident = match cache.map.get(topology) {
-        Some(entry) => {
-            Arc::ptr_eq(&entry.planned, &cached.planned)
-                && Arc::ptr_eq(&entry.workspaces, &cached.workspaces)
-        }
-        None => false,
-    };
+    planned: Arc<PlannedNetwork>,
+) -> Option<Arc<PlannedNetwork>> {
+    let resident = cache
+        .map
+        .get(topology)
+        .is_some_and(|entry| Arc::ptr_eq(&entry.planned, &planned));
     if resident {
         cache.hits += 1;
-        Some(cached)
+        Some(planned)
     } else {
         None
     }
@@ -1331,7 +933,7 @@ where
     })
 }
 
-/// One uncached plan, for a Runtime whose plan cache is disabled.
+/// One uncached plan, for a process whose plan cache is disabled.
 fn plan_uncached<R, D, S>(
     network: &Network,
     tensors: &[&TensorMap<R, D, S>],
@@ -1345,7 +947,7 @@ where
 {
     Ok(CachedPlan {
         planned: Arc::new(plan_fresh(network, tensors, optimizer)?),
-        workspaces: Arc::new(WorkspacePools::unpooled()),
+        max_idle: None,
     })
 }
 
@@ -1354,7 +956,6 @@ where
 /// topology. `install_alias` records the caller's alias to the plan it
 /// returns, with the planning-time dims that alias measures drift from.
 fn plan_through_topology<R, D, S>(
-    runtime: &Runtime,
     network: &Network,
     tensors: &[&TensorMap<R, D, S>],
     optimizer: &Optimizer,
@@ -1387,10 +988,7 @@ where
         Replan,
         Miss,
     }
-    let outcome = with_plan_cache(runtime, |config, slot| -> Result<Outcome, Error> {
-        let Some(cache) = existing_cache_mut(slot) else {
-            return Ok(Outcome::Miss);
-        };
+    let outcome = with_plan_cache(|config, cache| -> Result<Outcome, Error> {
         // `peek` inspects without touching LRU order, so a stale entry that will
         // be replanned does not count as a use; a genuine hit is promoted to
         // most-recently-used with an O(1) `promote`.
@@ -1398,7 +996,7 @@ where
             Some(entry) if !needs_replan(config.replan, &entry.dims_snapshot, &dims) => {
                 let planned = CachedPlan {
                     planned: Arc::clone(&entry.planned),
-                    workspaces: Arc::clone(&entry.workspaces),
+                    max_idle: Some(lru_capacity(config.capacity)),
                 };
                 let snapshot = entry.dims_snapshot.clone();
                 cache.hits += 1;
@@ -1410,9 +1008,9 @@ where
         }
     })?;
     if let Outcome::Hit(planned, snapshot) = outcome {
-        with_plan_cache(runtime, |config, slot| {
+        with_plan_cache(|config, cache| {
             install_alias(
-                cache_mut(slot, config.workspace_budget_bytes),
+                cache,
                 snapshot,
                 topology,
                 &planned,
@@ -1430,13 +1028,11 @@ where
     // persistence is off the disk map is never touched, keeping in-memory
     // replan numerics byte-identical.
     let topo_key = topology_text(&topology);
-    let disk_plan = with_plan_cache(runtime, |_, slot| {
-        existing_cache_mut(slot).and_then(|cache| {
-            cache
-                .persist
-                .then(|| cache.disk.get(&topo_key).cloned())
-                .flatten()
-        })
+    let disk_plan = with_plan_cache(|_, cache| {
+        cache
+            .persist
+            .then(|| cache.disk.get(&topo_key).cloned())
+            .flatten()
     });
     let (planned, fresh_plan_copy) = match disk_plan {
         Some(plan) => (Arc::new(network.plan_with(tensors, plan)?), None),
@@ -1451,18 +1047,12 @@ where
             (fresh, plan_copy)
         }
     };
-    let workspace_budget = with_plan_cache(runtime, |config, slot| {
-        Arc::clone(&cache_mut(slot, config.workspace_budget_bytes).workspace_budget)
-    });
-    let candidate = CachedPlan {
-        planned,
-        workspaces: Arc::new(WorkspacePools::new(workspace_budget)),
-    };
-    let winner = with_plan_cache(runtime, |config, slot| -> Result<CachedPlan, Error> {
-        let cache = cache_mut(slot, config.workspace_budget_bytes);
+    let winner = with_plan_cache(|config, cache| -> Result<CachedPlan, Error> {
         if !config.enabled {
-            candidate.workspaces.deactivate_all();
-            return Ok(candidate.clone());
+            return Ok(CachedPlan {
+                planned,
+                max_idle: None,
+            });
         }
         let capacity = lru_capacity(config.capacity);
         if cache.map.cap() != capacity {
@@ -1473,7 +1063,7 @@ where
                 cache.hits += 1;
                 let cached = CachedPlan {
                     planned: Arc::clone(&entry.planned),
-                    workspaces: Arc::clone(&entry.workspaces),
+                    max_idle: Some(lru_capacity(config.capacity)),
                 };
                 (cached, entry.dims_snapshot.clone())
             }
@@ -1491,12 +1081,14 @@ where
                     Outcome::Replan => cache.replans += 1,
                     _ => cache.misses += 1,
                 }
-                let cached = candidate.clone();
+                let cached = CachedPlan {
+                    planned: Arc::clone(&planned),
+                    max_idle: Some(lru_capacity(config.capacity)),
+                };
                 cache.map.put(
                     topology.clone(),
                     CacheEntry {
                         planned: Arc::clone(&cached.planned),
-                        workspaces: Arc::clone(&cached.workspaces),
                         dims_snapshot: dims.clone(),
                     },
                 );

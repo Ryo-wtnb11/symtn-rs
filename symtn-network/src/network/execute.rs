@@ -61,12 +61,13 @@ pub(super) struct CompiledStep {
 ///
 /// The stored payload destinations are private implementation details. Host
 /// replay in both modes overwrites compatible intermediate buffers through
-/// `contract_into`, and parks them in the plan-cache pool between calls. The
+/// `contract_into`; under [`Network::contract`] the engine keeps the workspace
+/// between calls. The
 /// final tensor leaves the workspace in both modes.
 ///
 /// `S` is the operand payload storage and defaults to Host `Vec<D>`. A device
-/// storage uses the same ownership, parking, quarantine, reuse and budget
-/// model.
+/// storage uses the same ownership, parking, quarantine, reuse and byte
+/// accounting.
 ///
 /// A sliced plan ([`PlannedNetwork::slices`]) is metered against the
 /// workspace's payload ceiling ([`Self::with_payload_ceiling`], unbounded by
@@ -355,14 +356,6 @@ where
         self.last_slice_stats
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_test_slot_capacity(capacity: usize) -> Self {
-        Self {
-            slots: Vec::with_capacity(capacity),
-            ..Self::default()
-        }
-    }
-
     fn clear_replay_state(&mut self) {
         self.slots.clear();
         self.producers.clear();
@@ -415,8 +408,8 @@ where
     ///
     /// This charges dense destination allocation capacities and every
     /// workspace-owned Vec backing. Each parked destination also charges its
-    /// complete provider-neutral validated layout conservatively; the Runtime
-    /// budget therefore remains a ceiling even if that workspace is the last
+    /// complete provider-neutral validated layout conservatively; the engine
+    /// store's limit therefore remains a ceiling even if that workspace is the last
     /// owner of a shared layout descendant. The operand residencies each step
     /// recorded are charged the same way, block layouts included.
     /// Runtime/provider owners are detached while idle; the provider-neutral

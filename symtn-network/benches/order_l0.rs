@@ -91,7 +91,7 @@ use network_fixtures::{
 };
 use symtn::typed::{CpuEngine, Pool, Runtime};
 use symtn_network::{
-    clear_plan_cache, ContractionStep, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
+    plan_cache, ContractionStep, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
     GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, NetworkIR,
 };
 use tenferro_cpu::{CpuBatchPolicy, CpuBatchStrategy};
@@ -254,13 +254,13 @@ struct Ctx {
 /// a new value, as a clear drops the plan cache's idle workspaces.
 static CLEARS: AtomicUsize = AtomicUsize::new(0);
 
-/// Each clear drops the structure caches, the runtime's plan cache and
+/// Each clear drops the structure caches, the process's plan cache and
 /// (through [`CLEARS`]) every cell's workspace. Host only: no transfers.
 const HOOKS: Hooks<Ctx> = Hooks {
-    clear: |c| {
+    clear: |_| {
         CLEARS.fetch_add(1, Relaxed);
         symtn::cache::clear();
-        clear_plan_cache(&c.runtime);
+        plan_cache::clear();
     },
     window_start: || {},
     window_end: || [0, 0],

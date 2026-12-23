@@ -259,28 +259,3 @@ fn cache_concurrency_with_a_racing_clear() {
         assert_converged(&built, 0, None);
     });
 }
-
-#[test]
-fn global_clear_takes_no_runtime_or_device_lock() {
-    // Isolated: this clear is process-global and would land inside siblings'
-    // warm-up-to-measurement windows.
-    if crate::test_cache::run_isolated_or_return(
-        "SYMTN_GLOBAL_CLEAR_TAKES_NO_RUNTIME_LOCK_ISOLATED",
-        "cache_concurrency_tests::global_clear_takes_no_runtime_or_device_lock",
-    ) {
-        return;
-    }
-    // What: `symtn::cache::clear` is semantic only. With this Runtime's own
-    // lock (its extension slot) held, a clear still completes.
-    let runtime = runtime();
-    runtime.with_extension_slot(|_| {
-        let (done, finished) = mpsc::channel();
-        std::thread::spawn(move || {
-            crate::cache::clear();
-            done.send(()).unwrap();
-        });
-        finished
-            .recv_timeout(Duration::from_secs(60))
-            .expect("the global clear waited on a Runtime lock");
-    });
-}

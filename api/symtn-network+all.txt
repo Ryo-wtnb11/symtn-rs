@@ -6,6 +6,14 @@ pub use symtn_network::omeco::DecompositionType
 pub use symtn_network::omeco::Initializer
 pub use symtn_network::omeco::ScoreFunction
 pub use symtn_network::omeco::TreeSA
+pub mod symtn_network::plan_cache
+pub fn symtn_network::plan_cache::clear()
+pub fn symtn_network::plan_cache::config() -> symtn_network::PlanCacheConfig
+pub fn symtn_network::plan_cache::configure(symtn_network::PlanCacheConfig)
+pub fn symtn_network::plan_cache::load(&str) -> usize
+pub fn symtn_network::plan_cache::save() -> alloc::string::String
+pub fn symtn_network::plan_cache::stats() -> symtn_network::PlanCacheStats
+pub fn symtn_network::plan_cache::workspace_stats(&mut impl symtn::typed::exec_context::ExecContext + ?core::marker::Sized) -> symtn_network::WorkspaceStats
 #[non_exhaustive] pub enum symtn_network::ContractError
 pub symtn_network::ContractError::DimensionMismatch
 pub symtn_network::ContractError::DimensionMismatch::actual: usize
@@ -357,7 +365,6 @@ pub symtn_network::PlanCacheConfig::capacity: usize
 pub symtn_network::PlanCacheConfig::enabled: bool
 pub symtn_network::PlanCacheConfig::optimizer: symtn_network::Optimizer
 pub symtn_network::PlanCacheConfig::replan: symtn_network::ReplanPolicy
-pub symtn_network::PlanCacheConfig::workspace_budget_bytes: usize
 impl core::clone::Clone for symtn_network::PlanCacheConfig
 pub fn symtn_network::PlanCacheConfig::clone(&self) -> symtn_network::PlanCacheConfig
 impl core::default::Default for symtn_network::PlanCacheConfig
@@ -367,19 +374,10 @@ pub fn symtn_network::PlanCacheConfig::fmt(&self, &mut core::fmt::Formatter<'_>)
 pub struct symtn_network::PlanCacheStats
 pub symtn_network::PlanCacheStats::entries: usize
 pub symtn_network::PlanCacheStats::hits: u64
-pub symtn_network::PlanCacheStats::idle_workspaces: usize
 pub symtn_network::PlanCacheStats::misses: u64
-pub symtn_network::PlanCacheStats::peak_retained_workspace_bytes: usize
 pub symtn_network::PlanCacheStats::persisted_orders: usize
 pub symtn_network::PlanCacheStats::replans: u64
-pub symtn_network::PlanCacheStats::retained_workspace_bytes: usize
 pub symtn_network::PlanCacheStats::topology_materializations: u64
-pub symtn_network::PlanCacheStats::workspace_byte_admissions: u64
-pub symtn_network::PlanCacheStats::workspace_byte_evictions: u64
-pub symtn_network::PlanCacheStats::workspace_byte_rejections: u64
-pub symtn_network::PlanCacheStats::workspace_reuses: u64
-pub symtn_network::PlanCacheStats::workspace_slot_grows: u64
-pub symtn_network::PlanCacheStats::workspaces_created: u64
 impl core::clone::Clone for symtn_network::PlanCacheStats
 pub fn symtn_network::PlanCacheStats::clone(&self) -> symtn_network::PlanCacheStats
 impl core::clone::TrivialClone for symtn_network::PlanCacheStats
@@ -601,9 +599,28 @@ pub fn symtn_network::TensorNode::eq(&self, &symtn_network::TensorNode) -> bool
 impl core::fmt::Debug for symtn_network::TensorNode
 pub fn symtn_network::TensorNode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_network::TensorNode
+pub struct symtn_network::WorkspaceStats
+pub symtn_network::WorkspaceStats::idle_workspaces: usize
+pub symtn_network::WorkspaceStats::retained_workspace_bytes: usize
+pub symtn_network::WorkspaceStats::workspace_byte_evictions: u64
+pub symtn_network::WorkspaceStats::workspace_reuses: u64
+pub symtn_network::WorkspaceStats::workspace_slot_grows: u64
+pub symtn_network::WorkspaceStats::workspaces_created: u64
+impl core::clone::Clone for symtn_network::WorkspaceStats
+pub fn symtn_network::WorkspaceStats::clone(&self) -> symtn_network::WorkspaceStats
+impl core::clone::TrivialClone for symtn_network::WorkspaceStats
+impl core::cmp::Eq for symtn_network::WorkspaceStats
+pub fn symtn_network::WorkspaceStats::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_network::WorkspaceStats
+pub fn symtn_network::WorkspaceStats::eq(&self, &symtn_network::WorkspaceStats) -> bool
+impl core::default::Default for symtn_network::WorkspaceStats
+pub fn symtn_network::WorkspaceStats::default() -> symtn_network::WorkspaceStats
+impl core::fmt::Debug for symtn_network::WorkspaceStats
+pub fn symtn_network::WorkspaceStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_network::WorkspaceStats
+impl core::marker::StructuralPartialEq for symtn_network::WorkspaceStats
 pub const symtn_network::DEFAULT_PLAN_CACHE_CAPACITY: usize
 pub const symtn_network::DEFAULT_REPLAN_DRIFT_FACTOR: f64
-pub const symtn_network::DEFAULT_WORKSPACE_BUDGET_BYTES: usize
 pub trait symtn_network::DenseContractionOptimizer
 pub fn symtn_network::DenseContractionOptimizer::optimize(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ContractionStep>>
 pub fn symtn_network::DenseContractionOptimizer::slice(&self, &symtn_network::NetworkIR, &symtn_network::ContractionPlan, &symtn_network::DenseCostModel) -> symtn_network::Result<core::option::Option<symtn_network::SlicePlan>>
@@ -636,10 +653,4 @@ impl<R, D, S> symtn_network::NetworkOperand for symtn::typed::tensor_repr::Tenso
 pub type symtn::typed::tensor_repr::TensorMap<R, D, S>::Error = symtn::error::Error
 pub fn symtn::typed::tensor_repr::TensorMap<R, D, S>::__contract_operand(&self) -> &Self
 pub fn symtn::typed::tensor_repr::TensorMap<R, D, S>::contract_network(&mut symtn::typed::exec_context::Engines<'_>, &symtn_network::Network, &[&Self]) -> core::result::Result<Self, Self::Error>
-pub fn symtn_network::clear_plan_cache(&symtn::runtime::Runtime)
-pub fn symtn_network::configure_plan_cache(&symtn::runtime::Runtime, symtn_network::PlanCacheConfig)
-pub fn symtn_network::load_plan_cache(&symtn::runtime::Runtime, &str) -> usize
-pub fn symtn_network::plan_cache_config(&symtn::runtime::Runtime) -> symtn_network::PlanCacheConfig
-pub fn symtn_network::plan_cache_stats(&symtn::runtime::Runtime) -> symtn_network::PlanCacheStats
-pub fn symtn_network::save_plan_cache(&symtn::runtime::Runtime) -> alloc::string::String
 pub type symtn_network::Result<T> = core::result::Result<T, symtn_network::ContractError>

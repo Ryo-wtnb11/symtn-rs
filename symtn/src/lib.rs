@@ -25,8 +25,9 @@
 //! execution scratch in the caller's CPU engine between calls ([`scratch`]).
 //! The dense provider is Tenferro's faer-backed CPU stack
 //! (`cpu-faer`). A [`typed::Runtime`] holds prepared structural state only:
-//! the per-rule contraction/tree-transform contexts, reusable scratch, and
-//! the contraction-plan cache `symtn-network` keys by network topology.
+//! the per-rule contraction/tree-transform contexts and reusable scratch.
+//! `symtn-network` keeps its contraction plans in one process-wide store and
+//! the idle step results of a network call in the engine that ran it.
 //!
 //! **Parallelism.** One engine runs one operation at a time; to run
 //! operations concurrently, hold one engine per thread and share the

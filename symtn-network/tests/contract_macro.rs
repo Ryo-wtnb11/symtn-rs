@@ -1,7 +1,7 @@
 //! `contract!`: every written form builds the same `Network` as the
 //! equivalent `Network::new` call and returns the same result.
 //!
-//! "Same `Network`" is observed through the Runtime's plan cache, whose key
+//! "Same `Network`" is observed through the process's plan cache, whose key
 //! hashes every `Network` field (labels, `conj`, splits, output, output
 //! split): after the macro plans once (a miss), the equivalent
 //! `Network::new` contraction is a hit and adds no entry. A `Network` that
@@ -13,14 +13,14 @@ use symtn::typed::Engine;
 
 use symtn::sector::U1FusionRule;
 use symtn::typed::{Complex64, GradedSpace, Runtime, TensorMap};
-use symtn_network::{contract, plan_cache_stats, Network};
+use symtn_network::{contract, plan_cache, Network};
 
 use crate::legs::su2_leg_2_2_1;
 
 /// Asserts the call ran exactly one more contraction through an existing
 /// cached plan (`hit`) or through a new one.
-fn assert_cache(runtime: &Runtime, before: (u64, u64), hit: bool) {
-    let stats = plan_cache_stats(runtime);
+fn assert_cache(before: (u64, u64), hit: bool) {
+    let stats = plan_cache::stats();
     let expected = if hit {
         (before.0 + 1, before.1)
     } else {
@@ -29,8 +29,8 @@ fn assert_cache(runtime: &Runtime, before: (u64, u64), hit: bool) {
     assert_eq!((stats.hits, stats.misses), expected);
 }
 
-fn counts(runtime: &Runtime) -> (u64, u64) {
-    let stats = plan_cache_stats(runtime);
+fn counts() -> (u64, u64) {
+    let stats = plan_cache::stats();
     (stats.hits, stats.misses)
 }
 
@@ -52,6 +52,7 @@ macro_rules! forms {
     ($name:ident, $d:ty, $space:expr) => {
         #[test]
         fn $name() {
+            let _cache = crate::plan_cache_serial();
             let engine = &mut symtn::typed::CpuEngine::serial();
             let runtime = Runtime::new();
             let v = $space;
@@ -68,10 +69,10 @@ macro_rules! forms {
             let b = rand(engine, &[&v], &[&v], 2);
 
             // `:=` with `;` on every list.
-            let before = counts(&runtime);
+            let before = counts();
             let c = contract!(engine, [i; k] := a[i; j] * b[j; k]).unwrap();
-            assert_cache(&runtime, before, false);
-            let before = counts(&runtime);
+            assert_cache(before, false);
+            let before = counts();
             let expected = Network::new(
                 [["i", "j"], ["j", "k"]],
                 [false, false],
@@ -82,28 +83,28 @@ macro_rules! forms {
             .unwrap()
             .contract(engine, &[&a, &b])
             .unwrap();
-            assert_cache(&runtime, before, true);
+            assert_cache(before, true);
             assert_eq!((c.codomain(), c.domain()), (expected.codomain(), expected.domain()));
             assert_eq!(c.dense_data().unwrap(), expected.dense_data().unwrap());
 
             // A nested tuple field chain (`0.0` lexes as one float) is the
             // same operand.
             let tup = ((a.clone(),),);
-            let before = counts(&runtime);
+            let before = counts();
             let nested = contract!(engine, [i; k] := tup.0.0[i; j] * b[j; k]).unwrap();
-            assert_cache(&runtime, before, true);
+            assert_cache(before, true);
             assert_eq!(nested.dense_data().unwrap(), expected.dense_data().unwrap());
 
             // An output without `;`: every output leg in the codomain;
             // labels separated by spaces build the same network.
             let x = rand(engine, &[&v], &[&v], 3);
             let y = rand(engine, &[&v], &[&v, &v], 4);
-            let before = counts(&runtime);
+            let before = counts();
             let t = contract!(engine, [a, b, c] := x[a; i] * y[i; b, c]).unwrap();
-            assert_cache(&runtime, before, false);
-            let before = counts(&runtime);
+            assert_cache(before, false);
+            let before = counts();
             let spaced = contract!(engine, [a b c] := x[a; i] * y[i; b c]).unwrap();
-            assert_cache(&runtime, before, true);
+            assert_cache(before, true);
             let all_codomain = |engine: &mut dyn Engine, output_split| {
                 Network::new(
                     [vec!["a", "i"], vec!["i", "b", "c"]],
@@ -116,24 +117,24 @@ macro_rules! forms {
                 .contract(engine, &[&x, &y])
                 .unwrap()
             };
-            let before = counts(&runtime);
+            let before = counts();
             let expected = all_codomain(engine, None);
-            assert_cache(&runtime, before, true);
+            assert_cache(before, true);
             assert_eq!((t.codomain_rank(), t.domain_rank()), (3, 0));
             assert_eq!(t.dense_data().unwrap(), expected.dense_data().unwrap());
             assert_eq!(spaced.dense_data().unwrap(), expected.dense_data().unwrap());
             // Negative control: an explicit output split is another network.
-            let before = counts(&runtime);
+            let before = counts();
             all_codomain(engine, Some(3));
-            assert_cache(&runtime, before, false);
+            assert_cache(before, false);
 
             // No left-hand side: the scalar, through the rank-0 tensor.
             let psi = rand(engine, &[&v], &[&v, &v], 5);
             let h = rand(engine, &[&v], &[&v], 6);
-            let before = counts(&runtime);
+            let before = counts();
             let e: $d = contract!(engine, conj(psi)[p; l, r] * h[p; q] * psi[q; l, r]).unwrap();
-            assert_cache(&runtime, before, false);
-            let before = counts(&runtime);
+            assert_cache(before, false);
+            let before = counts();
             let expected = Network::new(
                 [vec!["p", "l", "r"], vec!["p", "q"], vec!["q", "l", "r"]],
                 [true, false, false],
@@ -144,13 +145,13 @@ macro_rules! forms {
             .unwrap()
             .contract(engine, &[&psi, &h, &psi])
             .unwrap();
-            assert_cache(&runtime, before, true);
+            assert_cache(before, true);
             assert_eq!(e, expected.scalar(engine).unwrap());
 
             // `[] :=` keeps the rank-0 tensor; its network is the scalar's.
-            let before = counts(&runtime);
+            let before = counts();
             let rank0 = contract!(engine, [] := conj(psi)[p; l, r] * h[p; q] * psi[q; l, r]).unwrap();
-            assert_cache(&runtime, before, true);
+            assert_cache(before, true);
             assert_eq!(rank0.rank(), 0);
             assert_eq!(rank0.scalar(engine).unwrap(), e);
 
@@ -158,13 +159,13 @@ macro_rules! forms {
             // chain, and a `?` expression yielding a reference.
             let svd = Svd { u: a.clone() };
             let w = vec![b.clone()];
-            let before = counts(&runtime);
+            let before = counts();
             let d = parenthesized(engine, &svd, &w).unwrap();
-            assert_cache(&runtime, before, false);
-            let before = counts(&runtime);
+            assert_cache(before, false);
+            let before = counts();
             let bare = contract!(engine, [i; k] := svd.u[i; s] * conj(w[0])[k; s]).unwrap();
-            assert_cache(&runtime, before, true);
-            let before = counts(&runtime);
+            assert_cache(before, true);
+            let before = counts();
             let expected = Network::new(
                 [["i", "s"], ["k", "s"]],
                 [false, true],
@@ -175,14 +176,14 @@ macro_rules! forms {
             .unwrap()
             .contract(engine, &[&a, &b])
             .unwrap();
-            assert_cache(&runtime, before, true);
+            assert_cache(before, true);
             assert_eq!(d.dense_data().unwrap(), expected.dense_data().unwrap());
             assert_eq!(bare.dense_data().unwrap(), expected.dense_data().unwrap());
 
             // Every operand's split is checked at run time, before the plan
             // lookup: a misplaced `;`, and a list without `;` (all codomain)
             // on a tensor with a domain leg.
-            let before = counts(&runtime);
+            let before = counts();
             let misplaced = contract!(engine, [i, k] := a[i, j;] * b[j; k]).unwrap_err();
             assert!(
                 misplaced
@@ -197,7 +198,7 @@ macro_rules! forms {
                     .contains("operand 1 puts 2 label(s) before `;` but the tensor's codomain rank is 1"),
                 "{unsplit}"
             );
-            assert_eq!(counts(&runtime), before);
+            assert_eq!(counts(), before);
         }
     };
 }

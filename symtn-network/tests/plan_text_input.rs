@@ -1,7 +1,7 @@
 //! Malformed serialized plans and plan-cache blobs have a defined outcome.
 //!
 //! `ContractionPlan::from_text` rejects text it cannot restore with
-//! `ContractError`; `load_plan_cache` drops entries it cannot parse and keeps
+//! `ContractError`; `plan_cache::load` drops entries it cannot parse and keeps
 //! the rest; a persisted order is replayed rather than re-searched, and one
 //! that does not describe its network is rejected when it is used.
 
@@ -11,8 +11,7 @@ use symtn::typed::Engine;
 use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
 use symtn_network::{
-    load_plan_cache, plan_cache_stats, save_plan_cache, ContractError, ContractionPlan, Network,
-    SliceKind, SlicePlan, SlicedPlan,
+    plan_cache, ContractError, ContractionPlan, Network, SliceKind, SlicePlan, SlicedPlan,
 };
 
 use crate::network_support;
@@ -49,8 +48,10 @@ fn chain_tensors(engine: &mut dyn Engine, runtime: &Runtime) -> [TensorMap<U1Fus
 }
 
 /// The version line this build writes, taken from an empty save.
+/// The version line every saved blob starts with.
 fn file_header() -> String {
-    save_plan_cache(&Runtime::new())
+    let saved = plan_cache::save();
+    format!("{}\n", saved.lines().next().unwrap())
 }
 
 fn cache_blob(entries: &[(&str, &str)]) -> String {
@@ -66,6 +67,7 @@ fn cache_blob(entries: &[(&str, &str)]) -> String {
 
 #[test]
 fn from_text_restores_a_hand_written_plan_exactly() {
+    let _cache = crate::plan_cache_serial();
     let plan = ContractionPlan::from_text(B_C_FIRST).unwrap();
     assert_eq!(plan.tensor_count(), 3);
     assert_eq!(plan.steps().len(), 2);
@@ -74,6 +76,7 @@ fn from_text_restores_a_hand_written_plan_exactly() {
 
 #[test]
 fn from_text_rejects_malformed_text_with_a_contract_error() {
+    let _cache = crate::plan_cache_serial();
     let replace = |from: &str, to: &str| B_C_FIRST.replacen(from, to, 1);
     // ponytail: the reasons are only distinguishable by message text; a typed
     // reason per case belongs to the error-taxonomy work.
@@ -156,16 +159,13 @@ fn from_text_rejects_malformed_text_with_a_contract_error() {
 
 #[test]
 fn load_plan_cache_drops_unparsable_entries_and_keeps_the_rest() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let corrupt = B_C_FIRST.replacen("step 1 2 3", "step 1 2 x", 1);
     let blob = cache_blob(&[("bad", &corrupt), ("good", B_C_FIRST)]);
-    let runtime = Runtime::new();
-    assert_eq!(load_plan_cache(&runtime, &blob), 1);
-    assert_eq!(plan_cache_stats(&runtime).persisted_orders, 1);
-    assert_eq!(
-        save_plan_cache(&runtime),
-        cache_blob(&[("good", B_C_FIRST)])
-    );
+    assert_eq!(plan_cache::load(&blob), 1);
+    assert_eq!(plan_cache::stats().persisted_orders, 1);
+    assert_eq!(plan_cache::save(), cache_blob(&[("good", B_C_FIRST)]));
 
     // A blob from another file version is ignored and does not turn
     // persistence on: a later search is not recorded.
@@ -173,15 +173,18 @@ fn load_plan_cache_drops_unparsable_entries_and_keeps_the_rest() {
     let stale_header = format!("{} stale\n", header.trim_end());
     let stale = cache_blob(&[("good", B_C_FIRST)]).replacen(&header, &stale_header, 1);
     assert_ne!(stale_header, header);
+    // A later process: an empty cache, persistence off.
+    plan_cache::clear();
     let runtime = Runtime::new();
-    assert_eq!(load_plan_cache(&runtime, &stale), 0);
+    assert_eq!(plan_cache::load(&stale), 0);
     let tensors = chain_tensors(engine, &runtime);
     chain().contract(engine, &tensors.each_ref()).unwrap();
-    assert_eq!(plan_cache_stats(&runtime).persisted_orders, 0);
+    assert_eq!(plan_cache::stats().persisted_orders, 0);
 }
 
 #[test]
 fn load_plan_cache_resumes_at_the_next_topo_line_after_a_corrupt_entry() {
+    let _cache = crate::plan_cache_serial();
     let header = file_header();
     let expected = cache_blob(&[("a", B_C_FIRST), ("c", B_C_FIRST)]);
     let entries = expected.strip_prefix(&header).unwrap();
@@ -196,22 +199,24 @@ fn load_plan_cache_resumes_at_the_next_topo_line_after_a_corrupt_entry() {
         "TOPO b\nPLAN 999\ntensor_count 3\n",
     ] {
         let blob = format!("{header}{first}{corrupt}{last}");
-        let runtime = Runtime::new();
-        assert_eq!(load_plan_cache(&runtime, &blob), 2, "{corrupt:?}");
-        assert_eq!(plan_cache_stats(&runtime).persisted_orders, 2);
-        assert_eq!(save_plan_cache(&runtime), expected, "{corrupt:?}");
+        // Each blob is loaded into an empty cache, as by a fresh process.
+        plan_cache::clear();
+        assert_eq!(plan_cache::load(&blob), 2, "{corrupt:?}");
+        assert_eq!(plan_cache::stats().persisted_orders, 2);
+        assert_eq!(plan_cache::save(), expected, "{corrupt:?}");
     }
 }
 
 #[test]
 fn loaded_non_greedy_order_is_replayed_instead_of_searched() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     // Record the searched order to learn this network's persisted key.
     let searched = Runtime::new();
-    assert_eq!(load_plan_cache(&searched, ""), 0);
+    assert_eq!(plan_cache::load(""), 0);
     let tensors = chain_tensors(engine, &searched);
     let expected = chain().contract(engine, &tensors.each_ref()).unwrap();
-    let saved = save_plan_cache(&searched);
+    let saved = plan_cache::save();
     let topology = saved.lines().nth(1).unwrap().strip_prefix("TOPO ").unwrap();
     let blob = cache_blob(&[(topology, B_C_FIRST)]);
     assert_ne!(
@@ -219,13 +224,15 @@ fn loaded_non_greedy_order_is_replayed_instead_of_searched() {
         "the search must pick another order than A (B C)"
     );
 
+    // A later process: an empty cache.
+    plan_cache::clear();
     let replayed = Runtime::new();
-    assert_eq!(load_plan_cache(&replayed, &blob), 1);
+    assert_eq!(plan_cache::load(&blob), 1);
     let tensors = chain_tensors(engine, &replayed);
     let actual = chain().contract(engine, &tensors.each_ref()).unwrap();
     // A fresh search would have recorded its own order over the loaded one.
-    assert_eq!(save_plan_cache(&replayed), blob);
-    assert_eq!(plan_cache_stats(&replayed).misses, 1);
+    assert_eq!(plan_cache::save(), blob);
+    assert_eq!(plan_cache::stats().misses, 1);
     // Both orders compute the same product; each entry sums 2 x 2 terms.
     numerics::assert_slices_close(
         "A (B C) against the searched order",
@@ -237,20 +244,23 @@ fn loaded_non_greedy_order_is_replayed_instead_of_searched() {
 
 #[test]
 fn loaded_order_for_another_network_is_rejected_when_used() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let searched = Runtime::new();
-    assert_eq!(load_plan_cache(&searched, ""), 0);
+    assert_eq!(plan_cache::load(""), 0);
     let tensors = chain_tensors(engine, &searched);
     chain().contract(engine, &tensors.each_ref()).unwrap();
-    let saved = save_plan_cache(&searched);
+    let saved = plan_cache::save();
     let topology = saved.lines().nth(1).unwrap().strip_prefix("TOPO ").unwrap();
 
     // Parses, but its first step claims labels the chain never produces:
     // B C contracted over `k` leaves `j l`, not `k l`.
     let wrong_labels = B_C_FIRST.replacen("3 32 \"j\"", "3 32 \"k\"", 1);
+    // A later process: an empty cache.
+    plan_cache::clear();
     let runtime = Runtime::new();
     assert_eq!(
-        load_plan_cache(&runtime, &cache_blob(&[(topology, &wrong_labels)])),
+        plan_cache::load(&cache_blob(&[(topology, &wrong_labels)])),
         1
     );
     let tensors = chain_tensors(engine, &runtime);
@@ -285,6 +295,7 @@ fn odd_b_c_first() -> String {
 
 #[test]
 fn plan_text_round_trips_labels_with_whitespace_line_breaks_and_escapes() {
+    let _cache = crate::plan_cache_serial();
     let text = odd_b_c_first();
     let plan = ContractionPlan::from_text(&text).unwrap();
     let [i, j, _, l] = ODD;
@@ -330,27 +341,31 @@ fn plan_text_round_trips_labels_with_whitespace_line_breaks_and_escapes() {
 
 #[test]
 fn plan_cache_persists_and_replays_an_order_for_labels_needing_escapes() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     // A searched entry saves and reloads byte-identically.
     let searched = Runtime::new();
-    assert_eq!(load_plan_cache(&searched, ""), 0);
+    assert_eq!(plan_cache::load(""), 0);
     let tensors = chain_tensors(engine, &searched);
     let expected = odd_chain().contract(engine, &tensors.each_ref()).unwrap();
-    let saved = save_plan_cache(&searched);
+    let saved = plan_cache::save();
     assert_eq!(saved.lines().filter(|l| l.starts_with("TOPO ")).count(), 1);
-    let reloaded = Runtime::new();
-    assert_eq!(load_plan_cache(&reloaded, &saved), 1);
-    assert_eq!(save_plan_cache(&reloaded), saved);
+    // A later process: an empty cache loads the saved orders.
+    plan_cache::clear();
+    assert_eq!(plan_cache::load(&saved), 1);
+    assert_eq!(plan_cache::save(), saved);
 
     // A non-searched order under that key is replayed, not re-searched.
     let topology = saved.lines().nth(1).unwrap().strip_prefix("TOPO ").unwrap();
     let blob = cache_blob(&[(topology, &odd_b_c_first())]);
     assert_ne!(saved, blob);
+    // A later process: an empty cache.
+    plan_cache::clear();
     let replayed = Runtime::new();
-    assert_eq!(load_plan_cache(&replayed, &blob), 1);
+    assert_eq!(plan_cache::load(&blob), 1);
     let tensors = chain_tensors(engine, &replayed);
     let actual = odd_chain().contract(engine, &tensors.each_ref()).unwrap();
-    assert_eq!(save_plan_cache(&replayed), blob);
+    assert_eq!(plan_cache::save(), blob);
     numerics::assert_slices_close(
         "A (B C) against the searched order",
         actual.dense_data().unwrap(),
@@ -377,6 +392,7 @@ slice internal "x\nEND_SLICE_PLAN\nBEGIN_SLICE_PLAN"
 
 #[test]
 fn slice_plan_text_round_trips_labels_with_whitespace_line_breaks_and_escapes() {
+    let _cache = crate::plan_cache_serial();
     let slice = SlicePlan::from_text(ODD_SLICE).unwrap();
     let [i, j, _, l] = ODD;
     assert_eq!(

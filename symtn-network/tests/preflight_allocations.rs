@@ -65,7 +65,7 @@ fn pair_network() -> Network {
 #[test]
 fn a_warm_network_contract_allocates_no_more_than_its_replay() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     let runtime = Runtime::new();
     let [a, b, c] = u1_operands(engine, &runtime);
     let network = pair_network();
@@ -133,7 +133,7 @@ fn a_warm_network_contract_allocates_no_more_than_its_replay() {
 #[test]
 fn planned_and_sliced_executions_reject_non_symmetric_braiding_first() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     let runtime = Runtime::new();
     let leg = GradedSpace::new(RealBraidingProbe::<true>, [(ProbeSector, 2)]).unwrap();
     let lhs =

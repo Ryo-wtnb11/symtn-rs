@@ -5,7 +5,7 @@
 //! An operand is its codomain and domain labels, as `t[i, j; k]` writes them:
 //! `op(&["i", "j"], &["k"])`; `conj(op(..))` reads it through its adjoint.
 //! `net(&[op(..), ..], &[codomain..], &[domain..])` builds the network,
-//! and `.contract(&[&t, ..])` runs it through the Runtime's plan cache.
+//! and `.contract(&[&t, ..])` runs it through the process's plan cache.
 
 #![allow(dead_code)]
 

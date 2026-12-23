@@ -41,6 +41,13 @@
 //! purged on the next miss of that engine; [`crate::cache::clear`] does not
 //! reach engines, and [`trim`] releases everything at once.
 //!
+//! `symtn-network`'s `Network::contract` keeps the idle workspaces of its
+//! calls (their step results; for CUDA payloads device buffers, kept in the
+//! CUDA engine of their device) in the same store, bounded by its limits
+//! alone: [`engine_stats`] counts their bytes, [`trim`] releases them, and
+//! dropping the engine frees them. `symtn_network::plan_cache::workspace_stats`
+//! reports them alone.
+//!
 //! This is execution workspace, not semantic cache: it changes cost, never
 //! results. It is separate from the process-global structure caches of
 //! [`crate::cache`].
@@ -71,6 +78,11 @@
 //! report grows later is governed by the store's own least-recently-used
 //! eviction, which may evict this scratch.
 //!
+//! A check-in sheds only its own slot, never another. When eager scratch and
+//! network workspaces together exceed the limit, whichever was kept first stays
+//! and the other is reallocated on every call: raise the limit for such a
+//! workload.
+//!
 //! A known larger working set is made eligible by raising the store's byte
 //! limit through tenferro's own procedure:
 //!
@@ -91,9 +103,12 @@
 //!
 //! The CPU and CUDA engines keep state; on any other engine
 //! [`engine_stats`] is all zero and [`trim`] does nothing. A CUDA engine's state
+//! (its eager device state and the network workspaces of CUDA-payload calls)
 //! lives in that engine alone: two engines on one device never share it, and
-//! it is dropped with the engine. The CUDA engine raises its limit the same
-//! way as the CPU engine above. `CpuEngine::reset_buffer_pool` leaves these
+//! it is dropped with the engine. A `HeteroEngine` keeps the network
+//! workspaces of Host and `Mixed` calls in its CPU engine, an `AdSession`
+//! those of tracked calls in its engine. The CUDA engine raises its limit the
+//! same way as the CPU engine above. `CpuEngine::reset_buffer_pool` leaves these
 //! entries intact; `CpuEngine::clear_runtime_caches` releases the entire
 //! extension store, including scratch and calibration. Slot access moves the
 //! store out and restores it before entering numerical execution; taking a

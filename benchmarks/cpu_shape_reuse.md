@@ -46,10 +46,10 @@ protocols and is not interpreted as private workspace capacity.
 
 The explicit workspace's private retained capacity is not publicly observable.
 `live_idle_bytes` is process-wide and may include runtime or provider caches;
-it is not attributed to `NetworkExecutionWorkspace`. The macro plan-cache
-`retained_workspace_bytes` and `peak_retained_workspace_bytes` describe idle
-macro-cache retention, not the active allocator peak of this explicit plan, so
-they are not reported. Copy/pack calls and bytes are `NA`: there is no public
+it is not attributed to `NetworkExecutionWorkspace`. The per-engine
+`plan_cache::workspace_stats` field `retained_workspace_bytes` describes idle
+`Network::contract` retention, not the active allocator peak of this explicit
+plan, so it is not reported. Copy/pack calls and bytes are `NA`: there is no public
 direct counter, and allocator traffic is not used as a proxy. The harness
 asserts the selected `(A, B)` then `(C, AB)` plan. Its execution enters
 `PlannedNetwork::execute` and the multiplicity-free

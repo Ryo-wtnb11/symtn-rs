@@ -1,4 +1,4 @@
-//! `Network::contract`: eager contraction through the Runtime's plan cache,
+//! `Network::contract`: eager contraction through the process's plan cache,
 //! checked against an independent pairwise oracle, explicit
 //! `plan` + `execute`, and an equal network built anew, which shares its
 //! cached plan.
@@ -9,10 +9,7 @@ use symtn::sector::charge;
 
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule};
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
-use symtn_network::{
-    clear_plan_cache, load_plan_cache, plan_cache_stats, save_plan_cache, GreedyDenseOptimizer,
-    Network, NetworkExecutionWorkspace,
-};
+use symtn_network::{plan_cache, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
 use crate::network_support;
 use network_support::{conj, net, op};
@@ -55,6 +52,7 @@ macro_rules! paths {
     ($name:ident, $space:expr) => {
         #[test]
         fn $name() {
+            let _cache = crate::plan_cache_serial();
             let engine = &mut symtn::typed::CpuEngine::serial();
             let runtime = Runtime::new();
             let v = $space;
@@ -191,6 +189,7 @@ fn u1_space(dim: usize) -> GradedSpace<U1FusionRule> {
 
 #[test]
 fn contract_shares_the_topology_cache_and_counts_hits() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let v = u1_space(2);
@@ -200,15 +199,15 @@ fn contract_shares_the_topology_cache_and_counts_hits() {
     let network = chain();
 
     let first = network.contract(engine, &[&a, &b, &c]).unwrap();
-    let cold = plan_cache_stats(&runtime);
+    let cold = plan_cache::stats();
     assert_eq!((cold.misses, cold.hits, cold.entries), (1, 0, 1));
-    assert_eq!(cold.workspaces_created, 1);
+    assert_eq!(plan_cache::workspace_stats(engine).workspaces_created, 1);
 
     // The network's own alias.
     let second = network.contract(engine, &[&a, &b, &c]).unwrap();
-    let warm = plan_cache_stats(&runtime);
+    let warm = plan_cache::stats();
     assert_eq!((warm.misses, warm.hits, warm.entries), (1, 1, 1));
-    assert_eq!(warm.workspace_reuses, 1);
+    assert_eq!(plan_cache::workspace_stats(engine).workspace_reuses, 1);
     assert_eq!(first.dense_data().unwrap(), second.dense_data().unwrap());
 
     // Equal networks built anew over the same topology
@@ -221,7 +220,7 @@ fn contract_shares_the_topology_cache_and_counts_hits() {
     )
     .contract(engine, &[&a, &b, &c])
     .unwrap();
-    let shared = plan_cache_stats(&runtime);
+    let shared = plan_cache::stats();
     assert_eq!((shared.misses, shared.hits, shared.entries), (1, 3, 1));
 
     // Another topology is another entry.
@@ -234,17 +233,18 @@ fn contract_shares_the_topology_cache_and_counts_hits() {
     )
     .unwrap();
     other.contract(engine, &[&a, &b, &c]).unwrap();
-    let after = plan_cache_stats(&runtime);
+    let after = plan_cache::stats();
     assert_eq!((after.misses, after.entries), (2, 2));
 
-    clear_plan_cache(&runtime);
-    assert_eq!(plan_cache_stats(&runtime), Default::default());
+    plan_cache::clear();
+    assert_eq!(plan_cache::stats(), Default::default());
     network.contract(engine, &[&a, &b, &c]).unwrap();
-    assert_eq!(plan_cache_stats(&runtime).misses, 1);
+    assert_eq!(plan_cache::stats().misses, 1);
 }
 
 #[test]
 fn contract_rejects_before_the_lookup_and_leaves_the_cache_unchanged() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let v = u1_space(2);
@@ -256,7 +256,7 @@ fn contract_rejects_before_the_lookup_and_leaves_the_cache_unchanged() {
     let rank3 = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v, &v], 24).unwrap();
     let network = chain();
     network.contract(engine, &[&a, &b, &c]).unwrap();
-    let before = plan_cache_stats(&runtime);
+    let before = plan_cache::stats();
 
     for (what, reason, tensors) in [
         ("operand count", "operands but 2 tensors", vec![&a, &b]),
@@ -273,7 +273,7 @@ fn contract_rejects_before_the_lookup_and_leaves_the_cache_unchanged() {
                 .is_invalid_argument(reason),
             "{what}"
         );
-        assert_eq!(plan_cache_stats(&runtime), before, "{what}");
+        assert_eq!(plan_cache::stats(), before, "{what}");
     }
 
     let foreign = Runtime::new();
@@ -281,33 +281,36 @@ fn contract_rejects_before_the_lookup_and_leaves_the_cache_unchanged() {
     assert!(network
         .contract(engine, &[&a, &b, &elsewhere])
         .is_runtime_mismatch());
-    assert_eq!(plan_cache_stats(&runtime), before);
+    assert_eq!(plan_cache::stats(), before);
 }
 
 #[test]
 fn contract_orders_round_trip_through_save_and_load() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let first = Runtime::new();
-    assert_eq!(load_plan_cache(&first, ""), 0);
+    assert_eq!(plan_cache::load(""), 0);
     let v = u1_space(2);
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &first, [&v], [&v], 40).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(engine, &first, [&v], [&v], 41).unwrap();
     let c = TensorMap::<_, f64>::rand_with_seed(engine, &first, [&v], [&v], 42).unwrap();
     let expected = chain().contract(engine, &[&a, &b, &c]).unwrap();
-    let saved = save_plan_cache(&first);
+    let saved = plan_cache::save();
     assert!(saved.contains("TOPO "));
-    assert_eq!(plan_cache_stats(&first).persisted_orders, 1);
+    assert_eq!(plan_cache::stats().persisted_orders, 1);
 
+    // A later process: an empty cache loads the saved order.
+    plan_cache::clear();
     let second = Runtime::new();
-    assert_eq!(load_plan_cache(&second, &saved), 1);
+    assert_eq!(plan_cache::load(&saved), 1);
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &second, [&v], [&v], 40).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(engine, &second, [&v], [&v], 41).unwrap();
     let c = TensorMap::<_, f64>::rand_with_seed(engine, &second, [&v], [&v], 42).unwrap();
     let actual = chain().contract(engine, &[&a, &b, &c]).unwrap();
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
-    // The second runtime keeps exactly the loaded order under the same
+    // The cache keeps exactly the loaded order under the same
     // topology text. Greedy search is deterministic, so replay of a loaded
     // order over a fresh search is shown by
     // `plan_text_input.rs::loaded_non_greedy_order_is_replayed_instead_of_searched`.
-    assert_eq!(save_plan_cache(&second), saved);
+    assert_eq!(plan_cache::save(), saved);
 }

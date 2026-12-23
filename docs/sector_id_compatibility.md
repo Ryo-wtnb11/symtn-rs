@@ -85,7 +85,7 @@ cannot reuse one codec's layouts or transforms for another; see
 [layering](layering.md#inside-symtn). symtn persists no tree-transform plans.
 Application caches keyed by raw IDs must be rebuilt from semantic labels.
 
-`symtn-network::{save_plan_cache, load_plan_cache}` is separate: explicit
+`symtn_network::plan_cache::{save, load}` is separate: explicit
 persistence stores topology-derived optimizer output, not lowered tree
 transforms.
 

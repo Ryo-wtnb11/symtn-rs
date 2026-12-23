@@ -18,7 +18,7 @@ use crate::network_support::{net, op};
 
 #[test]
 fn warm_network_contract_allocates_no_route_scratch() {
-    let _serial = counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     let runtime = Runtime::new();
     let engine = &mut CpuEngine::serial();
     let space = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
@@ -96,7 +96,7 @@ fn warm_network_contract_allocates_no_route_scratch() {
 /// anything temporary-sized.
 #[test]
 fn warm_mixed_route_network_allocates_no_step_scratch() {
-    let _serial = counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     let runtime = Runtime::new();
     let engine = &mut CpuEngine::serial();
     let full = heff_u1(engine, &runtime, 16, false);

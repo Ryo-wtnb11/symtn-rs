@@ -938,8 +938,17 @@ per call; it is dropped whole only when the rest alone does not fit.
 drop and each cold call. Movement
 widths live in that context's replay workspace. Movement constants use
 another typed entry under the same bounded store and trim
-lifecycle; retaining either payload never replaces the other. Structural
-and plan caches take short lookup and publication locks.
+lifecycle; retaining either payload never replaces the other. The idle
+workspaces of `symtn-network`'s `Network::contract` (its step results, device
+buffers on a CUDA engine, kept in that device's CUDA engine) are a third entry
+of the same store, released by the same `trim` and dropped with the engine;
+the network plans themselves are one process-wide store. The store's limit is
+their only byte bound. Approved tradeoff: they have no dedicated budget (a
+Runtime used to keep up to 128 MiB of them), so they share the store's 64 MiB
+default with eager scratch, and a larger working set sheds its least recently
+parked workspaces and reallocates them until the limit is raised as
+[`symtn::scratch`](../symtn/src/scratch.rs) shows. Structural and plan caches take short lookup and
+publication locks.
 
 A CUDA operation borrows the caller's `CudaEngine` for its duration and
 stores nothing of it. The engine owns its stream, its allocation domain and

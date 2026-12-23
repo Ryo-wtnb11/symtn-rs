@@ -30,7 +30,8 @@ use symtn::expert::Device;
 use symtn::sector::U1FusionRule;
 use symtn::typed::{CpuEngine, HeteroEngine, Mixed, Runtime, TensorMap};
 use symtn_network::{
-    LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork, TemporaryLabel,
+    plan_cache, LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork,
+    TemporaryLabel,
 };
 
 use crate::fixtures::{at, block_bytes, hetero, moved, G, H};
@@ -251,4 +252,41 @@ fn intermediates_deterministic() {
         assert_eq!(devices(&out), result);
         assert_close(cpu, &out, &want, chain_terms(&host));
     }
+}
+
+/// A CUDA-payload call on a `HeteroEngine` keeps its workspace in the CUDA
+/// engine of its device, not in the CPU engine, and trimming the CUDA engine
+/// releases it; a Host call on the same context keeps its own in the CPU
+/// engine.
+#[test]
+#[ignore = "needs CUDA"]
+fn workspace_kept_by_payload_engine() {
+    let mut hx = hetero();
+    let host = operands(hx.cpu_mut());
+    let device = [0, 1, 2].map(|i| host[i].place(hx.cuda_mut(0).unwrap()).unwrap());
+    let idle = |hx: &mut HeteroEngine| {
+        (
+            plan_cache::workspace_stats(hx.cpu_mut()).idle_workspaces,
+            plan_cache::workspace_stats(hx.cuda_mut(0).unwrap()).idle_workspaces,
+        )
+    };
+    let network = chain();
+    for _ in 0..2 {
+        network
+            .contract(&mut hx, &[&device[0], &device[1], &device[2]])
+            .unwrap();
+    }
+    assert_eq!(idle(&mut hx), (0, 1));
+    let cuda = hx.cuda_mut(0).unwrap();
+    assert_eq!(plan_cache::workspace_stats(&mut *cuda).workspace_reuses, 1);
+
+    network
+        .contract(&mut hx, &[&host[0], &host[1], &host[2]])
+        .unwrap();
+    assert_eq!(idle(&mut hx), (1, 1));
+
+    let cuda = hx.cuda_mut(0).unwrap();
+    symtn::scratch::trim(&mut *cuda);
+    assert_eq!(symtn::scratch::engine_stats(cuda).retained_bytes, 0);
+    assert_eq!(idle(&mut hx), (1, 0));
 }

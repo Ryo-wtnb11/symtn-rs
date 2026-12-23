@@ -15,7 +15,7 @@ use symtn::sector::{
 use symtn::typed::{AdRuntime, AdSession, Complex64, CpuEngine, GradedSpace, TensorRule, Tracked};
 
 use super::*;
-use crate::{contract, plan_cache_config, plan_cache_stats, GreedyDenseOptimizer};
+use crate::{contract, plan_cache, GreedyDenseOptimizer};
 
 /// The finite-difference step; every loss here is at most quadratic in the
 /// step, so the central difference is exact up to rounding.
@@ -306,9 +306,7 @@ where
             .1
             .push(detached(s.vjp(&out, &x, &self.c), s).unwrap());
         results.1.push(s.value(&out).unwrap());
-        let optimizer = plan_cache_config(x.runtime()).optimizer;
-        let cached =
-            crate::plancache::get_or_plan_network(&four(), &four_operands, &optimizer).unwrap();
+        let cached = crate::plancache::get_or_plan_network(&four(), &four_operands).unwrap();
         let workspace = &mut NetworkExecutionWorkspace::default();
         let mut executed = Vec::new();
         for _ in 0..2 {
@@ -442,8 +440,7 @@ where
     R::Mode: NetworkModeDispatch<R, D>,
     D: Num,
 {
-    let optimizer = plan_cache_config(tensors[0].runtime()).optimizer;
-    let cached = crate::plancache::get_or_plan_network(network, tensors, &optimizer).unwrap();
+    let cached = crate::plancache::get_or_plan_network(network, tensors).unwrap();
     let planned = cached.planned();
     assert!(
         planned.schedule.steps.len() >= 2,
@@ -590,6 +587,13 @@ fn network_derivatives_su3() {
 /// leaving the plan cache untouched.
 #[test]
 fn tracked_sliced_execution_refused() {
+    // Isolated: the plan counters are process-wide.
+    if crate::isolation::run_isolated_or_return(
+        "SYMTN_NETWORK_TRACKED_SLICED_EXECUTION_REFUSED",
+        "network::autodiff_tests::tracked_sliced_execution_refused",
+    ) {
+        return;
+    }
     let engine = &mut CpuEngine::serial();
     let f = fixture::<U1FusionRule, f64>(engine, &u1_leg(), vec![1.0], |_| 1.0);
     let net = four();
@@ -611,9 +615,9 @@ fn tracked_sliced_execution_refused() {
         }
     );
     let refs: Vec<_> = operands.iter().collect();
-    let before = plan_cache_stats(refs[0].runtime());
+    let before = plan_cache::stats();
     let error = net.contract(engine, &refs).unwrap_err();
     assert!(matches!(error, Error::InvalidArgument(_)), "{error:?}");
-    let after = plan_cache_stats(refs[0].runtime());
+    let after = plan_cache::stats();
     assert_eq!((after.hits, after.misses), (before.hits, before.misses));
 }

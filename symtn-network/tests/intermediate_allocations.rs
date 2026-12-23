@@ -80,10 +80,11 @@ fn warm_cached_pool_reuses_receiver_sized_dense_payloads() {
 
     // Depending on the greedy tie break, the sole receiver is either 5x11
     // (A*B) or 7x11 (A*C). Both are distinct from the 11x11 escaped output.
-    // After the pool is warm the receiver itself is reused, and the engine
-    // keeps the step's `copyC` temporary, so a warm call allocates nothing
-    // receiver-sized; released, the temporary is the one receiver-sized
-    // allocation.
+    // After the engine is warm the receiver itself is reused from the
+    // engine's idle workspace, and the engine keeps the step's `copyC`
+    // temporary, so a warm call allocates nothing receiver-sized. `trim`
+    // releases both, so the next call allocates the receiver and the
+    // temporary again.
     let receiver_sized = |engine: &mut dyn Engine| {
         let mut calls = 0;
         for receiver_elements in [5 * 11, 7 * 11] {
@@ -115,7 +116,7 @@ fn warm_cached_pool_reuses_receiver_sized_dense_payloads() {
     };
     assert_eq!(receiver_sized(engine), 0);
     symtn::scratch::trim(engine);
-    assert_eq!(receiver_sized(engine), 1);
+    assert_eq!(receiver_sized(engine), 2);
 }
 
 struct CountingAllocator;
@@ -1009,16 +1010,13 @@ where
     D: AllocationScalar,
 {
     use symtn::sector::LieGroupFusionRule;
-    use symtn_network::{configure_plan_cache, PlanCacheConfig};
+    use symtn_network::{plan_cache, PlanCacheConfig};
 
     let runtime = Runtime::new();
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            enabled: cached,
-            ..Default::default()
-        },
-    );
+    plan_cache::configure(PlanCacheConfig {
+        enabled: cached,
+        ..Default::default()
+    });
     let provider = Arc::new(symtn_core::testing::su_lie_rule(2));
     let fundamental = provider.category().irrep(&[1]).unwrap();
     let leg = GradedSpace::new(provider, [(fundamental, chi + 1)]).unwrap();

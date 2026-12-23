@@ -19,7 +19,7 @@ use symtn::sector::{
 };
 use symtn::typed::FusionAlgebraError;
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
-use symtn_network::{plan_cache_stats, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
+use symtn_network::{plan_cache, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
 use crate::network_support;
 use network_support::{net, op};
@@ -106,7 +106,7 @@ fn ordinary_network_and_workspace_reuse<R>(
 
     // This is workspace reuse only.  The public contract intentionally makes
     // no promise that output payload allocations themselves are reused.
-    let cold = plan_cache_stats(runtime);
+    let cold = plan_cache::workspace_stats(engine);
     let cached_first = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["k"], &["i"])
         .contract(engine, &[&lhs, &rhs])
         .unwrap();
@@ -115,10 +115,11 @@ fn ordinary_network_and_workspace_reuse<R>(
         .unwrap();
     assert_same(&cached_first, &expected, space.rule(), terms);
     assert_same(&cached_second, &expected, space.rule(), terms);
-    assert!(plan_cache_stats(runtime).workspace_reuses > cold.workspace_reuses);
+    assert!(plan_cache::workspace_stats(engine).workspace_reuses > cold.workspace_reuses);
 }
 #[test]
 fn multiplicity_free_public_network_path_matches_typed_oracles() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
 

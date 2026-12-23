@@ -11,9 +11,8 @@ use symtn::sector::LieGroupFusionRule;
 use symtn::typed::{BlockFusionTrees, CheckedGenericPlanError, GradedSpace, TensorMap};
 use symtn::typed::{Complex64, ContractSpec, Runtime, TensorScalar};
 use symtn_network::{
-    configure_plan_cache, plan_cache_config, plan_cache_stats, GreedyDenseOptimizer,
-    LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlanCacheConfig, PlannedNetwork,
-    Sliced, TemporaryLabel, TensorId,
+    plan_cache, GreedyDenseOptimizer, LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace,
+    PlanCacheConfig, PlannedNetwork, Sliced, TemporaryLabel, TensorId,
 };
 
 use crate::injected_generic::{InjectedError, InjectedGeneric};
@@ -311,7 +310,7 @@ fn assert_sun_network<D: OracleScalar + Send + Sync + 'static>(
 #[test]
 fn sun_checked_generic_network_matches_manual_explicit_greedy_cached_and_replay() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     // What: provider-neutral SU(N) conformance over μ=2 keys, both payload
     // dtypes, three operands, nontrivial final order, replay, and concurrency.
     for (n, label) in [(3, vec![1, 1]), (4, vec![1, 0, 1])] {
@@ -323,7 +322,7 @@ fn sun_checked_generic_network_matches_manual_explicit_greedy_cached_and_replay(
 #[test]
 fn sun_checked_generic_mixed_slice_preserves_outer_multiplicity_keys() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     let runtime = Runtime::new();
     let provider = Arc::new(symtn_core::testing::su_lie_rule(3));
     let label = provider.category().irrep(&[1, 1]).unwrap();
@@ -481,7 +480,7 @@ fn cold_query_count(engine: &mut dyn Engine, operands: usize, permute_output: bo
 #[test]
 fn checked_generic_fermionic_network_forwards_to_facade_contract() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     // What: eager and planned network contraction forward Fermionic checked
     // operands to the facade. Bosonic is the unchanged admission control;
     // the inner SU(3) rule has unit twists, so this is not a sign oracle.
@@ -527,7 +526,7 @@ fn checked_generic_fermionic_network_forwards_to_facade_contract() {
 #[test]
 fn checked_generic_failures_stay_typed_and_workspace_recovers_at_every_step() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     const ISOLATED: &str = "SYMTN_CHECKED_GENERIC_NETWORK_FAILURES_ISOLATED";
     if crate::isolation::run_isolated_or_return(
         ISOLATED,
@@ -579,7 +578,7 @@ fn checked_generic_failures_stay_typed_and_workspace_recovers_at_every_step() {
 #[test]
 fn checked_generic_trace_provider_failure_stays_typed_and_recovers() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     // What: a provider error inside `trace_pairs`, the first step of the
     // two-step trace-then-network form, returns the typed provider error,
     // and the same trace succeeds once the provider recovers.
@@ -606,7 +605,7 @@ fn checked_generic_trace_provider_failure_stays_typed_and_recovers() {
 #[test]
 fn checked_generic_scalar_empty_outer_product_and_single_permute_follow_ordinary_ops() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     let runtime = Runtime::new();
     let provider = Arc::new(InjectedGeneric::new());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su3_octet(), 1)]).unwrap();
@@ -699,7 +698,7 @@ fn checked_generic_scalar_empty_outer_product_and_single_permute_follow_ordinary
 #[test]
 fn checked_generic_cache_modes_dtype_pools_and_lazy_operands_match_direct_authority() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     let runtime = Runtime::new();
     let provider = Arc::new(InjectedGeneric::new());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su3_octet(), 1)]).unwrap();
@@ -734,18 +733,15 @@ fn checked_generic_cache_modes_dtype_pools_and_lazy_operands_match_direct_author
             .dense_data()
             .unwrap()
     );
-    let stats = plan_cache_stats(&runtime);
+    let stats = plan_cache::stats();
     assert!(stats.hits >= 2);
     assert_eq!(stats.entries, 1);
-    assert_eq!(stats.workspaces_created, 2);
+    assert_eq!(plan_cache::workspace_stats(engine).workspaces_created, 2);
 
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            enabled: false,
-            ..plan_cache_config(&runtime)
-        },
-    );
+    plan_cache::configure(PlanCacheConfig {
+        enabled: false,
+        ..plan_cache::config()
+    });
     let uncached = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&a64, &b64])
         .unwrap();
@@ -802,7 +798,7 @@ fn checked_generic_cache_modes_dtype_pools_and_lazy_operands_match_direct_author
 #[test]
 fn checked_warm_replay_matches_eager_chain_and_multiplicity_free_su2() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     // What: a checked Generic replay that overwrites its retained step
     // destinations (`contract_into`) gives the eager chain's values and the
     // multiplicity-free SU(2) replay of the same spin-½ blocks.
@@ -915,7 +911,7 @@ fn checked_warm_replay_matches_eager_chain_and_multiplicity_free_su2() {
 #[test]
 fn checked_destination_reuse_queries_no_more_provider_symbols_than_a_fresh_replay() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     // What: overwriting the kept step destinations (`contract_into`) stages
     // the same contractions as the returning replay, so a replay through a
     // kept workspace asks the provider for no more symbols than one through a
@@ -961,21 +957,17 @@ fn checked_destination_reuse_queries_no_more_provider_symbols_than_a_fresh_repla
 
     // The plan-cache lease re-attaches the parked destinations; that replay
     // asks no more symbols than the same call with the cache disabled.
-    let runtime = tensors[0].runtime().clone();
     let network = injected_network(4, true);
     drop(network.contract(engine, &refs).unwrap());
     symtn::cache::clear();
     provider.reset_symbols();
     let leased = network.contract(engine, &refs).unwrap();
     let leased_calls = provider.symbol_calls.load(Ordering::SeqCst);
-    assert_eq!(plan_cache_stats(&runtime).workspace_reuses, 1);
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            enabled: false,
-            ..plan_cache_config(&runtime)
-        },
-    );
+    assert_eq!(plan_cache::workspace_stats(engine).workspace_reuses, 1);
+    plan_cache::configure(PlanCacheConfig {
+        enabled: false,
+        ..plan_cache::config()
+    });
     symtn::cache::clear();
     provider.reset_symbols();
     let uncached = network.contract(engine, &refs).unwrap();
@@ -997,12 +989,12 @@ fn checked_destination_reuse_queries_no_more_provider_symbols_than_a_fresh_repla
 #[test]
 fn parked_checked_workspace_releases_provider_and_reattaches_only_to_its_runtime() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     // What: a checked destination parked by the plan-cache pool keeps no
     // provider, is re-attached to the current call's provider on the next
     // lease, and the parked payload rebinds only to the Runtime it came from.
     use symtn::typed::{__network, Error};
-    use symtn_network::plan_cache_stats;
+    use symtn_network::plan_cache;
 
     let runtime = Runtime::new();
     let chain = |engine: &mut dyn Engine, provider: &Arc<LieGroupFusionRule>, seed: u64| {
@@ -1039,7 +1031,7 @@ fn parked_checked_workspace_releases_provider_and_reattaches_only_to_its_runtime
     let current = chain(engine, &current_provider, 30);
     let output = contract(engine, &current);
     assert!(std::ptr::eq(output.rule(), current_provider.as_ref()));
-    assert_eq!(plan_cache_stats(&runtime).workspace_reuses, 1);
+    assert_eq!(plan_cache::workspace_stats(engine).workspace_reuses, 1);
     let expected = current[0]
         .contract(
             engine,

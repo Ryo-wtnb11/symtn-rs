@@ -1,4 +1,4 @@
-//! The seam `symtn-network` drives: runtime extension state, parked
+//! The seam `symtn-network` drives: values kept in the home engine, parked
 //! destinations, and the slicing and replay hooks of `Network` execution.
 //!
 //! Not part of the facade. Every item here exists for `symtn-network`, which
@@ -11,17 +11,70 @@ use crate::sector::RuleIdentity;
 
 pub use super::network_seam::NetworkDegeneracyRestriction;
 pub use super::tensor_repr::{NetworkPayloadStorage, NetworkReuseClass, RuntimeDetachedTensorMap};
-pub use crate::runtime::{ExtensionSlot, RuntimeIdentity};
+pub use crate::runtime::RuntimeIdentity;
 
 /// Non-owning identity of `runtime`, for state parked outside an execution.
 pub fn runtime_identity(runtime: &Runtime) -> RuntimeIdentity {
     runtime.identity()
 }
 
-/// Locked access to the runtime's extension state. Do not run tensor
-/// operations inside `f`: the extension mutex is held for its duration.
-pub fn with_extension_slot<T>(runtime: &Runtime, f: impl FnOnce(&mut ExtensionSlot) -> T) -> T {
-    runtime.with_extension_slot(f)
+/// The engine that keeps the state of a network call on `tensors`
+/// ([`NetworkPayloadStorage::network_home`]). It depends only on the set and
+/// the operands, so a call's checkout and check-in meet the same engine.
+fn network_home<'a, R, D, S>(
+    engines: &'a mut Engines<'_>,
+    tensors: &[&TensorMap<R, D, S>],
+) -> &'a mut dyn Engine
+where
+    S: NetworkPayloadStorage<D>,
+{
+    let first = tensors
+        .iter()
+        .find_map(|tensor| match tensor.storage_body().data.as_ref() {
+            TypedData::Dense(data) => Some(data),
+            TypedData::Diagonal(_) => None,
+        });
+    S::network_home(engines, first)
+}
+
+/// Takes the value of type `T` that the home engine of a network call on
+/// `tensors` keeps (see [`checkin_engine_value`]) out of it; `None` when none
+/// is kept.
+pub fn checkout_engine_value<T: Send + 'static, R, D, S>(
+    engines: &mut Engines<'_>,
+    tensors: &[&TensorMap<R, D, S>],
+) -> Option<T>
+where
+    S: NetworkPayloadStorage<D>,
+{
+    symtn_dense::engine_slot::checkout(network_home(engines, tensors))
+}
+
+/// Keeps `value` in the extension store of the home engine of a network call
+/// on `tensors`: the CUDA engine of the operands' device for CUDA payloads,
+/// else the engine that runs Host payloads (a single engine, a
+/// `HeteroEngine`'s CPU engine, an `AdSession`'s engine). Admitted, shed or
+/// dropped under that store's limits as `symtn_dense::engine_slot::checkin`
+/// decides.
+pub fn checkin_engine_value<T: Send + 'static, R, D, S>(
+    engines: &mut Engines<'_>,
+    tensors: &[&TensorMap<R, D, S>],
+    value: T,
+    charge: fn(&T) -> usize,
+    shed: fn(&mut T, usize),
+) where
+    S: NetworkPayloadStorage<D>,
+{
+    symtn_dense::engine_slot::checkin(network_home(engines, tensors), value, charge, shed);
+}
+
+/// Reads the value of type `T` that the engine running `cx`'s Host payloads
+/// keeps, without taking it out.
+pub fn peek_engine_value<T: Send + 'static, O>(
+    cx: &mut (impl ExecContext + ?Sized),
+    f: impl FnOnce(Option<&T>) -> O,
+) -> O {
+    symtn_dense::engine_slot::peek(cx.engines().host(), f)
 }
 
 /// The device ordinal of the caller's CUDA engine, once every payload of

@@ -3,20 +3,20 @@
 //! `Network::plan` + `PlannedNetwork::execute` on them gives `contract!`'s
 //! result.
 //!
-//! "Same `Network`" is observed through the Runtime's plan cache, whose key
+//! "Same `Network`" is observed through the process's plan cache, whose key
 //! hashes every `Network` field: after `contract!` plans once (a miss),
 //! `Network::contract` of the `network!` pair is a hit and adds no entry.
 
 use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{Complex64, Engine, GradedSpace, Runtime, TensorMap};
 use symtn_network::{
-    contract, network, plan_cache_stats, GreedyDenseOptimizer, NetworkExecutionWorkspace,
+    contract, network, plan_cache, GreedyDenseOptimizer, NetworkExecutionWorkspace,
 };
 
 use crate::legs::su2_leg_2_2_1;
 
-fn counts(runtime: &Runtime) -> (u64, u64) {
-    let stats = plan_cache_stats(runtime);
+fn counts() -> (u64, u64) {
+    let stats = plan_cache::stats();
     (stats.hits, stats.misses)
 }
 
@@ -35,9 +35,9 @@ macro_rules! same {
         let borrowed: Vec<*const _> =
             operands.iter().map(|operand| ::std::ptr::from_ref(*operand)).collect();
         assert_eq!(borrowed, written);
-        let before = counts(&$runtime);
+        let before = counts();
         let cached = network.contract($engine, &operands).unwrap();
-        assert_eq!(counts(&$runtime), (before.0 + 1, before.1));
+        assert_eq!(counts(), (before.0 + 1, before.1));
         let planned = network.plan(&operands, &GreedyDenseOptimizer).unwrap();
         let mut workspace = NetworkExecutionWorkspace::default();
         let executed = planned.execute($engine, &operands, &mut workspace).unwrap();
@@ -60,6 +60,7 @@ macro_rules! forms {
     ($name:ident, $d:ty, $space:expr) => {
         #[test]
         fn $name() {
+            let _cache = crate::plan_cache_serial();
             let engine = &mut symtn::typed::CpuEngine::serial();
             let runtime = Runtime::new();
             let v = $space;
@@ -116,9 +117,9 @@ macro_rules! forms {
             let scalar: $d =
                 contract!(engine, conj(psi)[p; l, r] * h[p; q] * psi[q; l, r]).unwrap();
             let (network, operands) = network!(conj(psi)[p; l, r] * h[p; q] * psi[q; l, r]);
-            let before = counts(&runtime);
+            let before = counts();
             let scalar_network = network.contract(engine, &operands).unwrap();
-            assert_eq!(counts(&runtime), (before.0 + 1, before.1));
+            assert_eq!(counts(), (before.0 + 1, before.1));
             assert_eq!(scalar_network.scalar(engine).unwrap(), scalar);
             assert_eq!(rank0.rank(), 0);
         }
