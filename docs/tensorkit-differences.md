@@ -98,17 +98,20 @@ this page records intentional differences.
   to a real `p`, with four differences. A tracked payload is dense, so the
   diagonal is a checked precondition (an off-diagonal entry is
   `InvalidArgument`), not a type. A negative power of a value with
-  `|x| < rank_atol` is zero, the elementwise rule of TensorKit's `pinv` with
-  the absolute tolerance `rank_atol` alone (`pinv(d; atol)` itself cuts at
-  `max(atol, √eps · n · max|d|)`), where `inv(d)` is infinite. Through
+  `|x| < rank_atol` is zero, as TensorKit's `pinv(d; atol = rank_atol)` (an
+  `atol > 0` sets its relative tolerance to zero), where `inv(d)` is
+  infinite. Through
   such a cut, a first-order tangent records a `Caution` under either policy
   and is never refused, while a cotangent is `GaugeDependentCotangent` under
   `Strict` and a `Caution` under `Broadened`; TensorKit's `rrule` returns an
   infinite derivative. Only a real diagonal is accepted; TensorKit applies `sqrt.` to
   complex data. A negative value with a non-integer `p` is `InvalidArgument`,
   as Julia's `DomainError`. On Host storage `diagonal_pow` takes a compact
-  diagonal and has no cut: a negative power of an exact zero is the IEEE
-  result, as `inv(d)`; the other refusals are the tracked ones.
+  diagonal and has no cut: for a real scalar type a negative power of an
+  exact zero is the IEEE result, as `inv(d)`. For a complex scalar type
+  the value is raised as a real number, so a zero gives `+∞ + 0i`, where
+  Julia's `inv(0.0 + 0.0im)` is `NaN + NaN·im`. The other refusals are the
+  tracked ones.
 - **Distinct `flip` legs.** Repeated legs are `InvalidArgument` before provider
   queries. `twist` applies one factor per occurrence. Why: `flip` is not an
   involution (flipping a leg twice scales each block by `χ_a·θ_a` or

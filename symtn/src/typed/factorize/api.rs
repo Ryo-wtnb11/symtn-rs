@@ -919,12 +919,14 @@ where
     /// `Tracked` storage (feature `autodiff`) alike.
     ///
     /// This is TensorKit's elementwise `sqrt(d)` and `inv(d)` of a
-    /// `DiagonalTensorMap` (TensorKit 0.17.5 `tensors/diagonal.jl:391-393`
-    /// and `:362`), generalized to a real `p`; QSpace has no diagonal-power
-    /// entry (its `Class/@QSpace/sqrt.m` is `p = 0.5` alone). The result is a
-    /// compact diagonal on the receiver's space. A negative power of an exact
-    /// zero is the IEEE `powf` result (`+∞` for `+0.0`), as TensorKit's
-    /// `inv(d)`; the `Tracked` method instead cuts a negative power of
+    /// `DiagonalTensorMap` (TensorKit 0.17.5 `tensors/diagonal.jl:391-397`,
+    /// the matrix-function `@eval` loop, and `:362`), generalized to a real
+    /// `p`; QSpace has no diagonal-power entry (its `Class/@QSpace/sqrt.m` is
+    /// `p = 0.5` alone). The result is a compact diagonal on the receiver's
+    /// space. For a real `D`, a negative power of an exact zero is the IEEE
+    /// `powf` result (`+∞` for `+0.0`), as TensorKit's `inv(d)`; a complex
+    /// `D` is raised as its real part, so a zero gives `+∞ + 0i` where Julia's
+    /// `inv(0.0 + 0.0im)` is `NaN + NaN·im`. The `Tracked` method instead cuts a negative power of
     /// `|x| < rank_atol` to zero, because a Host tensor has no session
     /// tolerance. The values are raised in `f64` and rounded to `D` once,
     /// as on `Tracked` storage.

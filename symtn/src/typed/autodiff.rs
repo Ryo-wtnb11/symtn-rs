@@ -331,9 +331,8 @@ pub struct FactorizationAdTol {
     /// term, exactly as MatrixAlgebraKit's `inv_safe` cut does (`svd.jl:85`).
     /// [`TensorMap::diagonal_pow`] takes a negative power, and every
     /// derivative factor `x^(p−k)` with `p − k < 0`, of a value with `|x| <
-    /// rank_atol` as zero: TensorKit's elementwise `pinv` rule with this
-    /// absolute tolerance alone, not `pinv(d; atol)`'s `max(atol, √eps · n ·
-    /// max|d|)`.
+    /// rank_atol` as zero: TensorKit's `pinv(d; atol = rank_atol)`, whose
+    /// `atol > 0` sets its relative tolerance to zero.
     pub rank_atol: f64,
     /// The largest gauge-dependent cotangent component accepted; finite and
     /// non-negative.

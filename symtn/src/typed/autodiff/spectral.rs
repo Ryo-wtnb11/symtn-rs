@@ -128,13 +128,12 @@ pub(super) enum Kernel {
     /// `δ_ij g⁽ᵏ⁾(λ_i)`, the real part taken, `g(x) = x^p`:
     /// `p(p−1)…(p−k+1) x^(p−k)`, zero where that falling factorial is,
     /// and zero where `p − k < 0` and `|x| < rank_atol` (the power of
-    /// `inv_safe(x, rank_atol)`): the elementwise rule of TensorKit's `pinv`,
-    /// `abs(x) < tol ? zero(x) : pinv(x)` (`src/tensors/diagonal.jl:375`),
-    /// with the absolute `tol = rank_atol` alone, where `pinv(d; atol)`
-    /// itself takes `tol = max(atol, √eps · n · max|d|)` (`:366-378`). At
-    /// order 0 with no block it is `x^p` itself, TensorKit's elementwise
-    /// `sqrt(d)` and `inv(d)` of a `DiagonalTensorMap` (`diagonal.jl:357,
-    /// 384-390`). All of `X`.
+    /// `inv_safe(x, rank_atol)`): the elementwise rule of TensorKit 0.17.5's
+    /// `pinv(d; atol = rank_atol)`, `abs(x) < tol ? zero(x) : pinv(x)`
+    /// (`src/tensors/diagonal.jl:376`), whose `atol > 0` sets `rtol = 0` and
+    /// so `tol = rank_atol` (`:371-375`). At order 0 with no block it is
+    /// `x^p` itself, TensorKit's elementwise `sqrt(d)` and `inv(d)` of a
+    /// `DiagonalTensorMap` (`diagonal.jl:362, 391-397`). All of `X`.
     DiagPow(Power),
 }
 
@@ -1586,11 +1585,10 @@ where
     /// the same values except below `rank_atol`.
     ///
     /// A negative power of a value with `|x| < rank_atol` (the session's
-    /// [`FactorizationAdTol::rank_atol`]) is zero: the elementwise rule of
-    /// TensorKit's `pinv` with the absolute tolerance `rank_atol` alone
-    /// (TensorKit's `pinv(d; atol)` takes `max(atol, √eps · n · max|d|)`
-    /// for `n` stored values), where TensorKit's `inv(d)` and the Host
-    /// method are the IEEE result (infinite at an exact zero);
+    /// [`FactorizationAdTol::rank_atol`]) is zero, as TensorKit's
+    /// `pinv(d; atol = rank_atol)` (an `atol > 0` sets its relative
+    /// tolerance to zero), where TensorKit's `inv(d)` and the Host
+    /// method are the IEEE result (infinite at a real exact zero);
     /// elsewhere the value
     /// is TensorKit's elementwise `sqrt`/`inv` of a `DiagonalTensorMap`.
     /// Every derivative `p(p−1)…(p−k+1) x^(p−k)` is cut the same way. A

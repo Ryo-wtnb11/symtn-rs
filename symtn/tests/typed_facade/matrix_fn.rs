@@ -199,8 +199,10 @@ fn diagonal_pow_on_host_is_the_elementwise_ieee_power() {
     let _serial = crate::counting_alloc::serial();
     // What: Host `diagonal_pow(p)` is `x.powf(p)` of every stored value on the
     // receiver's bond, an exact zero included (IEEE, no tolerance cut), and a
-    // negative value takes an integer power. Oracle: `map_diagonal` with
-    // `f64::powf`, bitwise, and the IEEE `pow(±0, p)` literals.
+    // negative value takes an integer power; `f32` is raised in `f64` and
+    // rounded once, and a complex payload on the real line is raised as a
+    // real. Oracle: `map_diagonal` with `f64::powf`, bitwise, and the IEEE
+    // `pow(±0, p)` literals.
     let runtime = runtime();
     let q = |charge| symtn::sector::U1Irrep::new(charge).unwrap();
     let bond = GradedSpace::new(symtn::sector::U1FusionRule, [(q(0), 3), (q(1), 2)])
@@ -226,6 +228,58 @@ fn diagonal_pow_on_host_is_the_elementwise_ieee_power() {
         for (power, oracle) in power.iter().zip(&oracle) {
             assert_eq!(power.sector, oracle.sector);
             assert_eq!(bits_f64(&power.values), bits_f64(&oracle.values));
+        }
+    }
+    // `f32` is raised in `f64` and rounded once, not raised in `f32`.
+    let single: TensorMap<_, f32> = TensorMap::diagonal(
+        engine,
+        &runtime,
+        &bond,
+        spectra(&[(q(0), &[4.0, 0.3, 0.0][..]), (q(-1), &[1e-30, 7.0][..])]),
+    )
+    .unwrap();
+    let p = -0.5;
+    let power = single.diagonal_pow(engine, p).unwrap();
+    let oracle = single
+        .map_diagonal(engine, |x| (f64::from(x).powf(p)) as f32)
+        .unwrap();
+    for (power, oracle) in power
+        .diagview(engine)
+        .unwrap()
+        .iter()
+        .zip(&oracle.diagview(engine).unwrap())
+    {
+        let bits = |values: &[f32]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&power.values), bits(&oracle.values));
+    }
+    // A complex payload on the real line, a negative value under integer `p`.
+    let c = |re| Complex64::new(re, 0.0);
+    let complex: TensorMap<_, Complex64> = TensorMap::diagonal(
+        engine,
+        &runtime,
+        &bond,
+        [
+            (q(0), vec![c(4.0), c(-2.0), c(0.3)]),
+            (q(-1), vec![c(-0.5), c(7.0)]),
+        ],
+    )
+    .unwrap();
+    for p in [-1.0, 3.0] {
+        let power = complex.diagonal_pow(engine, p).unwrap();
+        let oracle = complex.map_diagonal(engine, |z| c(z.re.powf(p))).unwrap();
+        for (power, oracle) in power
+            .diagview(engine)
+            .unwrap()
+            .iter()
+            .zip(&oracle.diagview(engine).unwrap())
+        {
+            let bits = |values: &[Complex64]| {
+                values
+                    .iter()
+                    .map(|z| (z.re.to_bits(), z.im.to_bits()))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(bits(&power.values), bits(&oracle.values));
         }
     }
     let mut at_zero = |p: f64, zero: f64| {
