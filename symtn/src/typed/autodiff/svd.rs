@@ -227,10 +227,7 @@ fn svd_pushforward<R, D>(
 ) -> Result<Vec<AdValue>, SemanticAdError>
 where
     R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R>
-        + TypedAdjointSpace<R>
-        + TypedTensorContractDispatch<R, D>
-        + TypedTensorRootDispatch<R>,
+    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D> + TypedTensorRootDispatch<R>,
     D: FactorizationScalar,
 {
     let mut tangents = vec![AdValue::Absent; 3];

@@ -1017,8 +1017,8 @@ fn spectral_sum_against_oracle() {
 /// A sum runs only the terms its emitter builds; any other is refused as an
 /// internal error rather than computed by a pass that does not handle it: a
 /// tangent check, a cotangent check off the gap factor, a complement factor,
-/// no block, the adjoint part off the blocks across the rank, and a rank
-/// mask on the diagonal kernel.
+/// no block, a block read twice or with weight zero, the adjoint part off
+/// the blocks across the rank, and a rank mask on the diagonal kernel.
 #[test]
 fn spectral_sum_other_terms_refused() {
     let engine = &mut CpuEngine::serial();
@@ -1032,6 +1032,8 @@ fn spectral_sum_other_terms_refused() {
         (checked(Kernel::InvCol, Check::Cotangent), vec![(0, 1.0)]),
         (spec(Kernel::RankCol, 0, Part::All), vec![(0, 1.0)]),
         (spec(Kernel::Sum, 0, Part::All), vec![]),
+        (spec(Kernel::Sum, 0, Part::All), vec![(0, 1.0), (0, 1.0)]),
+        (spec(Kernel::Sum, 0, Part::All), vec![(0, 0.0)]),
         (spec(Kernel::Sum, 0, Part::Adjoint), vec![(0, 1.0)]),
         (ranked(Kernel::RankDiagRe, 0, Part::All), vec![(0, 1.0)]),
     ];

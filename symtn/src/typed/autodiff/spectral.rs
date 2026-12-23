@@ -738,13 +738,16 @@ impl SpectralScaleOp {
         }
         let mut admitted_terms = Vec::with_capacity(terms.len());
         for term in terms {
-            if !term.spec.reads_spectrum()
-                || term.operands.is_empty()
-                || term.operands.iter().any(|&(input, _)| input >= inputs)
-            {
+            // Distinct blocks with nonzero weights, which every op the rules
+            // derive from the sum keeps.
+            let operands = &term.operands;
+            let weighted = operands.iter().enumerate().all(|(n, &(input, c))| {
+                input < inputs && c != 0.0 && operands[..n].iter().all(|&(seen, _)| seen != input)
+            });
+            if !term.spec.reads_spectrum() || operands.is_empty() || !weighted {
                 return Err(Error::Internal(
                     "a term of a sum of spectral factors reads the spectrum and at least one of \
-                     its own blocks",
+                     its own blocks, each once with a nonzero weight",
                 ));
             }
             // What no sum is built with: a complement factor, whose silence on
@@ -899,21 +902,16 @@ impl SpectralScaleOp {
     }
 
     /// The transpose toward block `input`: each term reading it, transposed,
-    /// on the cotangent with the sum of its coefficients there.
+    /// on the cotangent with its coefficient there.
     fn transposed_toward(&self, input: usize) -> Option<Self> {
         let terms: Vec<Term> = self
             .terms
             .iter()
             .filter_map(|term| {
-                let c: Vec<f64> = term
-                    .operands
-                    .iter()
-                    .filter(|&&(i, _)| i == input)
-                    .map(|&(_, c)| c)
-                    .collect();
-                (!c.is_empty()).then(|| Term {
+                let &(_, c) = term.operands.iter().find(|&&(i, _)| i == input)?;
+                Some(Term {
                     spec: term.spec.transposed(),
-                    operands: vec![(0, c.iter().sum())],
+                    operands: vec![(0, c)],
                 })
             })
             .collect();
@@ -930,37 +928,31 @@ impl SpectralScaleOp {
     /// and the op on them, each term one order up ([`Spectral::next`]) on
     /// its `C(Σ c X_i) = Σ c (a X_i δΛ + b δΛ X_i)`, `[a, b]` its
     /// [`Spectral::sides`]. Terms that read one block share its products; a
-    /// product whose weights all vanish is left out, as is a term left with
-    /// none.
+    /// term constant in `D` reads none and is left out.
     fn along_spectrum(
         &self,
         role: SemanticAdRuleRole,
     ) -> Result<(Vec<(usize, usize)>, Self), SemanticAdError> {
-        // Per product, its weight in every term.
-        let mut products: Vec<((usize, usize), Vec<f64>)> = Vec::new();
-        for (t, term) in self.terms.iter().enumerate() {
+        let mut products: Vec<(usize, usize)> = Vec::new();
+        let mut terms = Vec::new();
+        for term in self.terms.iter() {
+            let mut operands = Vec::new();
             for &(input, c) in &term.operands {
                 for (side, a) in term.spec.sides().into_iter().enumerate() {
-                    let at = products
+                    if a == 0.0 {
+                        continue;
+                    }
+                    let product = (side, input);
+                    let slot = products
                         .iter()
-                        .position(|(product, _)| *product == (side, input))
+                        .position(|&seen| seen == product)
                         .unwrap_or_else(|| {
-                            products.push(((side, input), vec![0.0; self.terms.len()]));
+                            products.push(product);
                             products.len() - 1
                         });
-                    products[at].1[t] += c * a;
+                    operands.push((slot, c * a));
                 }
             }
-        }
-        products.retain(|(_, weights)| weights.iter().any(|&w| w != 0.0));
-        let mut terms = Vec::new();
-        for (t, term) in self.terms.iter().enumerate() {
-            let operands: Vec<(usize, f64)> = products
-                .iter()
-                .enumerate()
-                .map(|(slot, (_, weights))| (slot, weights[t]))
-                .filter(|&(_, w)| w != 0.0)
-                .collect();
             if !operands.is_empty() {
                 terms.push(Term {
                     spec: term.spec.next(role)?,
@@ -974,7 +966,7 @@ impl SpectralScaleOp {
             judged: None,
             ..self.clone()
         };
-        Ok((products.into_iter().map(|(at, _)| at).collect(), next))
+        Ok((products, next))
     }
 
     /// The product `X·Λ` (`side` 0) or `Λ·X` (`side` 1).
@@ -1298,8 +1290,17 @@ fn columns<D: TensorScalar>(
                 let spec = term.spec;
                 let reads = &reads[next..next + term.operands.len()];
                 next += reads.len();
-                z.fill(zero);
-                for &(at, weight) in reads {
+                let Some((&(first, weight), rest)) = reads.split_first() else {
+                    return Err(tenferro_tensor::Error::invalid_argument(
+                        SPECTRAL_SCALE_FAMILY,
+                        "terms",
+                        "a term weights at least one block",
+                    ));
+                };
+                for (z, &x) in z.iter_mut().zip(line(first)) {
+                    *z = x.scale_by_coefficient(weight);
+                }
+                for &(at, weight) in rest {
                     for (z, &x) in z.iter_mut().zip(line(at)) {
                         *z = *z + x.scale_by_coefficient(weight);
                     }
@@ -1591,9 +1592,13 @@ impl SemanticLinearTransposeRule for SpectralScaleRule {
             let mut factors: Vec<(SpectralScaleOp, ProgramValue)> = Vec::new();
             let mut total = None;
             for (slot, (side, input)) in products.into_iter().enumerate() {
-                let Some(factor) = next.transposed_toward(slot) else {
-                    continue;
-                };
+                let factor = next.transposed_toward(slot).ok_or_else(|| {
+                    invariant(
+                        SPECTRAL_SCALE_FAMILY,
+                        role,
+                        "a term reads every product with the spectrum's tangent",
+                    )
+                })?;
                 let shared = factors
                     .iter()
                     .find_map(|(emitted, w)| factor.ratio(emitted).map(|r| (r, *w)));
