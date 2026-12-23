@@ -79,6 +79,102 @@ where
     }
 }
 
+impl<R, D> TensorMap<R, D, CudaStorage<D>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
+    D: CudaPayload,
+{
+    /// The device `norm(t, 2)` of owned CUDA storage, in the payload's real
+    /// dtype: [`cuda_block_norms`] over the packed coupled-sector regions,
+    /// each weighted by `dim(c)`, rescued by the maximum magnitude through
+    /// [`rescaled_power_norm`] as the Host norm is.
+    fn norm_cuda(
+        &self,
+        engines: &mut Engines<'_>,
+        x: &CudaStorage<D>,
+    ) -> Result<<D as FactorScalar>::Real, Error> {
+        let space = self.logical_space().space();
+        let provider = self.logical_space().provider();
+        let regions = sector_regions(space.structure(), space.nout())?;
+        let weights = regions
+            .iter()
+            .map(|region| {
+                <R::Mode as TypedSpaceModeDispatch<R>>::dim(EXEC, provider, region.coupled())
+            })
+            .collect::<Result<Vec<f64>, Error>>()?;
+        let blocks: Vec<_> = regions
+            .iter()
+            .map(|region| (region.range().start, region.rows() * region.cols()))
+            .collect();
+        let engine = crate::typed::cuda_engine(engines, x);
+        let pass = |engine: &mut dyn Engine, scale| {
+            let values = cuda_block_norms(engine, x, &blocks, scale)?;
+            Ok::<_, Error>(weighted_block_norms(
+                weights
+                    .iter()
+                    .zip(values)
+                    .map(|(&w, (sum, max))| (w, sum, max)),
+            ))
+        };
+        let (sum, max) = pass(&mut *engine, NormReal::from_f64(1.0))?;
+        rescaled_power_norm(
+            sum,
+            2.0,
+            || max,
+            |scale| pass(&mut *engine, scale).map(|(sum, _)| sum),
+        )
+    }
+}
+
+/// `(Σ_b weight_b · sum_b, max_b max_b)` in block order from zero, in the
+/// norm's real dtype: the device norm's combination of per-block values, as
+/// TensorKit's `_norm` adds `dim(c) * norm(b)^2` (`linalg.jl:266-270`).
+pub(super) fn weighted_block_norms<F: NormReal>(
+    values: impl IntoIterator<Item = (f64, F, F)>,
+) -> (F, F) {
+    values
+        .into_iter()
+        .fold((F::ZERO, F::ZERO), |(total, peak), (weight, sum, max)| {
+            (
+                total + F::from_f64(weight) * sum,
+                super::numeric::max_propagating_nan(peak, max),
+            )
+        })
+}
+
+/// One block's `(sum, max)` in the real dtype of a `D` norm.
+pub(super) type BlockNorm<D> = (<D as FactorScalar>::Real, <D as FactorScalar>::Real);
+
+/// Per `(offset, len)` block of `x`, `(Σ_i |x_i / scale|², max_i
+/// max(|re x_i|, |im x_i|))` in the payload's real dtype, `scale = 1` for
+/// the unscaled sum: one [`symtn_dense::cuda_block_norms`] launch and one
+/// download, whatever the block count, plus one table upload on the
+/// engine's first call with a block structure. The maximum is within a
+/// factor `√2` below `max |x_i|`, which the rescue's scale may be.
+pub(super) fn cuda_block_norms<D: CudaPayload>(
+    engine: &mut dyn Engine,
+    x: &CudaStorage<D>,
+    blocks: &[(usize, usize)],
+    scale: <D as FactorScalar>::Real,
+) -> Result<Vec<BlockNorm<D>>, Error> {
+    let mut lease = crate::runtime::cuda_call(engine)?;
+    let (cuda, tables) = lease.split_block_dots();
+    ensure_cuda_owns(cuda, "norm", &[&x.0])?;
+    let values = symtn_dense::cuda_block_norms::<D>(cuda, tables, &x.0, blocks, scale.into())
+        .map_err(|err| Error::from(symtn_tensors::OperationError::Dense(err)))?;
+    #[cfg(test)]
+    if blocks.iter().any(|&(_, len)| len > 0) {
+        probe::hit(probe::Event::CudaReductionDownload);
+    }
+    // Each value is a value of the real dtype carried in an `f64`, so the
+    // narrowing is exact.
+    Ok(values
+        .into_iter()
+        .map(|(sum, max)| (NormReal::from_f64(sum), NormReal::from_f64(max)))
+        .collect())
+}
+
 /// `sum_b weight_b * <lhs_b, rhs_b>` over the `(offset, len, weight)`
 /// blocks of two buffers on one engine, **conjugate-linear in `lhs`** like
 /// the Host `coupled_region_inner`, returned in the wide `f64` lane.
@@ -87,8 +183,7 @@ where
 ///
 /// Like the Host `coupled_region_inner`, which widens every entry, the sum
 /// accumulates in `f64` within *and* across blocks at every payload dtype,
-/// so an `f32`/`Complex32` result is finite wherever the Host's is, for
-/// `norm` and `inner` alike.
+/// so an `f32`/`Complex32` result is finite wherever the Host's is.
 ///
 /// * **Within one block** the sum runs on the device in one launch for all
 ///   blocks ([`symtn_dense::cuda_block_dots`]): each term is the Host's
@@ -170,7 +265,7 @@ where
     type Norm = <D as FactorScalar>::Real;
     type Inner = D;
 
-    fn host_norm(_: ExecToken, _: f64) -> Result<Self::Norm, Error> {
+    fn host_norm(_: ExecToken, _: <D as FactorScalar>::Real) -> Result<Self::Norm, Error> {
         Err(Error::Internal("a device tensor has no compact arm"))
     }
 
@@ -190,11 +285,7 @@ where
             )));
         }
         let storage = t.direct_cuda_storage("norm")?;
-        // `<t, t>` is real up to rounding; the norm is its real part's root,
-        // matching the Host norm.
-        Ok(<D as FactorScalar>::Real::from_real(
-            t.weighted_inner_cuda(engines, storage, storage)?.re.sqrt(),
-        ))
+        t.norm_cuda(engines, storage)
     }
 
     fn dense_inner(

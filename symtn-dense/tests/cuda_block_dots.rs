@@ -1,7 +1,9 @@
 //! Device block dot products (`cuda_block_dots`): one value
 //! `Σ_i conj(lhs[lo + i]) · rhs[p][ro + i]` per block, accumulated in `f64`
 //! at every payload dtype, conjugating the left operand, in the documented
-//! order bit for bit, and refusing a block past an operand.
+//! order bit for bit, and refusing a block past an operand. Device block
+//! norm sums (`cuda_block_norms`): `(Σ_i |x_i / scale|², max_i max(|re|,
+//! |im|))` per block in the payload's real lane.
 //!
 //! Exact-sum fixtures hold small integers, so every partial sum is an exact
 //! `f64` and any grouping gives the same bits; the oracle is the same sum in
@@ -14,8 +16,8 @@
 
 use num_complex::{Complex32, Complex64};
 use symtn_dense::{
-    cuda_block_dots, cuda_transfer_stats, CudaBlockDotTables, CudaDenseContext, CudaDenseStorage,
-    CudaScalar, DenseError,
+    cuda_block_dots, cuda_block_norms, cuda_transfer_stats, CudaBlockDotTables, CudaDenseContext,
+    CudaDenseStorage, CudaScalar, DenseError,
 };
 
 /// One cold call: an engine cache of its own, so every call builds and
@@ -293,4 +295,68 @@ fn warm_call_uploads_nothing() {
         got,
         vec![Complex64::new(12.0, 0.0), Complex64::new(20000.0, 0.0)]
     );
+}
+
+/// Integer-valued blocks of every length class give the exact per-block sum
+/// of squares and the largest component magnitude, for every payload dtype;
+/// an empty block is `(0, 0)`. Every partial sum is below `2^24`, so exact in
+/// `f32` too.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn norm_exact_sums() {
+    fn case<D: Payload>(ctx: &mut CudaDenseContext, name: &str) {
+        let total: usize = LENGTHS.iter().map(|len| len + 3).sum();
+        let values: Vec<(i64, i64)> = (0..total)
+            .map(left)
+            .map(|(re, im)| (re, if D::COMPLEX { im } else { 0 }))
+            .collect();
+        let data: Vec<D> = values.iter().map(|&(re, im)| D::of(re, im)).collect();
+        let x = CudaDenseStorage::upload::<D>(ctx, &data).unwrap();
+        let mut blocks = Vec::new();
+        let mut offset = 0;
+        for &len in &LENGTHS {
+            blocks.push((offset, len));
+            offset += len + 3;
+        }
+        let got = cuda_block_norms::<D>(ctx, &mut CudaBlockDotTables::default(), &x, &blocks, 1.0)
+            .unwrap();
+        let want: Vec<(f64, f64)> = blocks
+            .iter()
+            .map(|&(offset, len)| {
+                values[offset..offset + len].iter().fold(
+                    (0.0, 0.0),
+                    |(sum, max): (f64, f64), &(re, im)| {
+                        (
+                            sum + (re * re + im * im) as f64,
+                            max.max(re.abs().max(im.abs()) as f64),
+                        )
+                    },
+                )
+            })
+            .collect();
+        assert_eq!(got, want, "{name}");
+    }
+    let mut engine = engine();
+    let mut ctx = context(&mut engine);
+    case::<f32>(&mut ctx, "f32");
+    case::<f64>(&mut ctx, "f64");
+    case::<Complex32>(&mut ctx, "Complex32");
+    case::<Complex64>(&mut ctx, "Complex64");
+}
+
+/// An `f32` block sums in `f32`: four entries `2^64` square past `f32::MAX`,
+/// so the unscaled sum is `inf`, and divided by `2^64` it is exactly `4`.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn norm_single_precision_lane() {
+    let mut engine = engine();
+    let mut ctx = context(&mut engine);
+    let big = 2f32.powi(64);
+    let src = CudaDenseStorage::upload::<f32>(&ctx, &[big; 4]).unwrap();
+    let mut tables = CudaBlockDotTables::default();
+    let unscaled = cuda_block_norms::<f32>(&mut ctx, &mut tables, &src, &[(0, 4)], 1.0).unwrap();
+    assert_eq!(unscaled, vec![(f64::INFINITY, f64::from(big))]);
+    let scaled =
+        cuda_block_norms::<f32>(&mut ctx, &mut tables, &src, &[(0, 4)], f64::from(big)).unwrap();
+    assert_eq!(scaled, vec![(4.0, f64::from(big))]);
 }

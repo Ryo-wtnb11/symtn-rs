@@ -274,6 +274,33 @@ impl<R, D: symtn_matrixalgebra::FactorScalar> symtn_matrixalgebra::seam::MatrixF
 pub type symtn_matrixalgebra::seam::op::Inv::Output = symtn_matrixalgebra::BoundDynFactor<R, D>
 impl<R, D: symtn_matrixalgebra::FactorScalar> symtn_matrixalgebra::seam::MatrixFunctionOp<R, D> for symtn_matrixalgebra::seam::op::Solve<'_, R, D>
 pub type symtn_matrixalgebra::seam::op::Solve<'_, R, D>::Output = symtn_matrixalgebra::BoundDynFactor<R, D>
+pub trait symtn_matrixalgebra::seam::NormReal: core::marker::Copy + core::cmp::PartialOrd + core::marker::Send + core::marker::Sync + core::convert::Into<f64> + core::ops::arith::Add<Output = Self> + core::ops::arith::Mul<Output = Self> + core::ops::arith::Div<Output = Self>
+pub const symtn_matrixalgebra::seam::NormReal::NAN: Self
+pub const symtn_matrixalgebra::seam::NormReal::UNSCALED_POWER_SUM_MIN: Self
+pub const symtn_matrixalgebra::seam::NormReal::ZERO: Self
+pub fn symtn_matrixalgebra::seam::NormReal::from_f64(f64) -> Self
+pub fn symtn_matrixalgebra::seam::NormReal::is_finite(self) -> bool
+pub fn symtn_matrixalgebra::seam::NormReal::is_nan(self) -> bool
+pub fn symtn_matrixalgebra::seam::NormReal::powf(self, Self) -> Self
+pub fn symtn_matrixalgebra::seam::NormReal::sqrt(self) -> Self
+impl symtn_matrixalgebra::truncation::NormReal for f32
+pub const f32::NAN: Self
+pub const f32::UNSCALED_POWER_SUM_MIN: Self
+pub const f32::ZERO: Self
+pub fn f32::from_f64(f64) -> Self
+pub fn f32::is_finite(self) -> bool
+pub fn f32::is_nan(self) -> bool
+pub fn f32::powf(self, Self) -> Self
+pub fn f32::sqrt(self) -> Self
+impl symtn_matrixalgebra::truncation::NormReal for f64
+pub const f64::NAN: Self
+pub const f64::UNSCALED_POWER_SUM_MIN: Self
+pub const f64::ZERO: Self
+pub fn f64::from_f64(f64) -> Self
+pub fn f64::is_finite(self) -> bool
+pub fn f64::is_nan(self) -> bool
+pub fn f64::powf(self, Self) -> Self
+pub fn f64::sqrt(self) -> Self
 pub fn symtn_matrixalgebra::seam::admit_compact_diagonal<M, R, D>(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, &[symtn_matrixalgebra::SectorSpectrum<D>]) -> core::result::Result<(), <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
 pub fn symtn_matrixalgebra::seam::ascending_eigh_order(&[f64], &mut [usize]) -> bool
 pub fn symtn_matrixalgebra::seam::axpby_axis_by_spectrum_into<D, V>(&symtn_tensors::contract::dynamic_space::DynamicFusionMapSpace, &mut [D], &[D], core::option::Option<usize>, &[symtn_matrixalgebra::SectorSpectrum<V>], impl core::ops::function::Fn(V) -> D, D, D) -> core::result::Result<(), symtn_operations::error::OperationError> where D: symtn_matrixalgebra::FactorScalar, V: core::marker::Copy
@@ -292,7 +319,7 @@ pub fn symtn_matrixalgebra::seam::qr_compact_regions<E, D>(&mut dyn tenferro_ten
 pub fn symtn_matrixalgebra::seam::rectangular_diagonal_bond_tensor<A, R, D>(&A, &[symtn_matrixalgebra::SectorSpectrum], &alloc::collections::btree::map::BTreeMap<symtn_sectors::SectorId, usize>, &alloc::collections::btree::map::BTreeMap<symtn_sectors::SectorId, usize>) -> core::result::Result<symtn_matrixalgebra::BoundDynFactor<R, D>, <A as symtn_matrixalgebra::seam::FactorSpaceAuthority>::Error> where A: symtn_matrixalgebra::seam::FactorSpaceAuthority<R>, <A as symtn_matrixalgebra::seam::FactorSpaceAuthority>::Error: core::convert::From<<A as symtn_matrixalgebra::seam::FactorSpaceAuthority>::RootError>, D: symtn_matrixalgebra::FactorScalar
 pub fn symtn_matrixalgebra::seam::require_finite_eigh_input<D: symtn_matrixalgebra::FactorScalar>(&[D]) -> core::result::Result<(), symtn_operations::error::OperationError>
 pub fn symtn_matrixalgebra::seam::require_finite_factor_input<D: symtn_matrixalgebra::FactorScalar>(&[D], symtn_matrixalgebra::seam::FactorFamily) -> core::result::Result<(), symtn_operations::error::OperationError>
-pub fn symtn_matrixalgebra::seam::rescaled_power_norm<E>(f64, f64, impl core::ops::function::FnOnce() -> f64, impl core::ops::function::FnOnce(f64) -> core::result::Result<f64, E>) -> core::result::Result<f64, E>
+pub fn symtn_matrixalgebra::seam::rescaled_power_norm<F: symtn_matrixalgebra::truncation::NormReal, E>(F, f64, impl core::ops::function::FnOnce() -> F, impl core::ops::function::FnOnce(F) -> core::result::Result<F, E>) -> core::result::Result<F, E>
 pub fn symtn_matrixalgebra::seam::scale_axis_by_spectrum_mapped<D, V>(&symtn_tensors::contract::dynamic_space::DynamicFusionMapSpace, &mut [D], core::option::Option<usize>, &[symtn_matrixalgebra::SectorSpectrum<V>], impl core::ops::function::Fn(V) -> D) -> core::result::Result<(), symtn_operations::error::OperationError> where D: symtn_matrixalgebra::FactorScalar, V: core::marker::Copy
 pub fn symtn_matrixalgebra::seam::spectrum_bond<M, R, V>(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, &[symtn_matrixalgebra::SectorSpectrum<V>]) -> core::result::Result<symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
 pub fn symtn_matrixalgebra::seam::svd_compact_regions<E, D>(&mut dyn tenferro_tensor::backend::Engine, &mut E, &[D], &symtn_matrixalgebra::seam::CompactFactorPlan) -> core::result::Result<(alloc::vec::Vec<D>, alloc::vec::Vec<D>, alloc::vec::Vec<symtn_matrixalgebra::SectorSpectrum>), symtn_operations::error::OperationError> where E: symtn_dense::executor::DenseExecutor + ?core::marker::Sized, D: symtn_matrixalgebra::FactorScalar
@@ -372,7 +399,34 @@ impl<'a> core::clone::TrivialClone for symtn_matrixalgebra::truncation::Weighted
 impl<'a> core::fmt::Debug for symtn_matrixalgebra::truncation::WeightedSpectrum<'a>
 pub fn symtn_matrixalgebra::truncation::WeightedSpectrum<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::marker::Copy for symtn_matrixalgebra::truncation::WeightedSpectrum<'a>
-pub fn symtn_matrixalgebra::truncation::rescaled_power_norm<E>(f64, f64, impl core::ops::function::FnOnce() -> f64, impl core::ops::function::FnOnce(f64) -> core::result::Result<f64, E>) -> core::result::Result<f64, E>
+pub trait symtn_matrixalgebra::truncation::NormReal: core::marker::Copy + core::cmp::PartialOrd + core::marker::Send + core::marker::Sync + core::convert::Into<f64> + core::ops::arith::Add<Output = Self> + core::ops::arith::Mul<Output = Self> + core::ops::arith::Div<Output = Self>
+pub const symtn_matrixalgebra::truncation::NormReal::NAN: Self
+pub const symtn_matrixalgebra::truncation::NormReal::UNSCALED_POWER_SUM_MIN: Self
+pub const symtn_matrixalgebra::truncation::NormReal::ZERO: Self
+pub fn symtn_matrixalgebra::truncation::NormReal::from_f64(f64) -> Self
+pub fn symtn_matrixalgebra::truncation::NormReal::is_finite(self) -> bool
+pub fn symtn_matrixalgebra::truncation::NormReal::is_nan(self) -> bool
+pub fn symtn_matrixalgebra::truncation::NormReal::powf(self, Self) -> Self
+pub fn symtn_matrixalgebra::truncation::NormReal::sqrt(self) -> Self
+impl symtn_matrixalgebra::truncation::NormReal for f32
+pub const f32::NAN: Self
+pub const f32::UNSCALED_POWER_SUM_MIN: Self
+pub const f32::ZERO: Self
+pub fn f32::from_f64(f64) -> Self
+pub fn f32::is_finite(self) -> bool
+pub fn f32::is_nan(self) -> bool
+pub fn f32::powf(self, Self) -> Self
+pub fn f32::sqrt(self) -> Self
+impl symtn_matrixalgebra::truncation::NormReal for f64
+pub const f64::NAN: Self
+pub const f64::UNSCALED_POWER_SUM_MIN: Self
+pub const f64::ZERO: Self
+pub fn f64::from_f64(f64) -> Self
+pub fn f64::is_finite(self) -> bool
+pub fn f64::is_nan(self) -> bool
+pub fn f64::powf(self, Self) -> Self
+pub fn f64::sqrt(self) -> Self
+pub fn symtn_matrixalgebra::truncation::rescaled_power_norm<F: symtn_matrixalgebra::truncation::NormReal, E>(F, f64, impl core::ops::function::FnOnce() -> F, impl core::ops::function::FnOnce(F) -> core::result::Result<F, E>) -> core::result::Result<F, E>
 pub fn symtn_matrixalgebra::truncation::select_truncation(&[symtn_matrixalgebra::truncation::WeightedSpectrum<'_>], &symtn_matrixalgebra::truncation::Truncation, &symtn_sectors::rule_identity::RuleIdentity, impl core::ops::function::Fn(symtn_sectors::SectorId) -> symtn_sectors::algebra::SectorOrderKey) -> core::result::Result<symtn_matrixalgebra::truncation::TruncationDecision, symtn_matrixalgebra::truncation::TruncationError>
 pub enum symtn_matrixalgebra::TruncationError
 pub symtn_matrixalgebra::TruncationError::InvalidPolicy

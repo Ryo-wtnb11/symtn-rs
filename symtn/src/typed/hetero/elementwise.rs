@@ -20,7 +20,8 @@
 //! `inner` has no lazy-adjoint kernel.
 
 use super::super::cuda_scalar::{
-    cuda_axpby_read_into, cuda_block_inners, cuda_combine_into, CudaOrientedRead,
+    cuda_axpby_read_into, cuda_block_inners, cuda_block_norms, cuda_combine_into,
+    weighted_block_norms, CudaOrientedRead,
 };
 use super::super::cuda_storage::CudaAdmission;
 use super::super::cuda_transfer::cuda_adjoint_lowering;
@@ -596,6 +597,160 @@ where
     ))
 }
 
+/// One pass of a Mixed `norm(t, 2)`: [`NormPass::Sum`] by a scale (`1` for
+/// the unscaled sum) or [`NormPass::Max`].
+#[derive(Clone, Copy)]
+enum NormPass<F> {
+    Sum(F),
+    Max,
+}
+
+/// `norm(t, 2)` of a Mixed payload in the payload's real dtype: each part's
+/// per-block sums of squares on its own device (the Host part across the
+/// CPU slot's team), weighted by `dim(c)` and added from zero in global
+/// block order, then [`rescaled_power_norm`]'s rescue, whose maximum and
+/// scaled sum are one more pass each.
+fn mixed_norm<R, D>(
+    engines: &mut Engines<'_>,
+    t: &TensorMap<R, D, Mixed<D>>,
+    x: &Mixed<D>,
+) -> Result<<D as FactorScalar>::Real, Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
+    D: CudaPayload,
+{
+    let residency = &x.residency;
+    let regions = sector_regions(&residency.structure, residency.nout)?;
+    let provider = t.logical_space().provider();
+    let weights = regions
+        .iter()
+        .map(|region| <R::Mode as TypedSpaceModeDispatch<R>>::dim(EXEC, provider, region.coupled()))
+        .collect::<Result<Vec<f64>, Error>>()?;
+    let staging = Staging::new(engines, x, residency)?;
+    let engines = std::cell::RefCell::new(engines);
+    let pass = |kind: NormPass<<D as FactorScalar>::Real>| -> Result<_, Error> {
+        let inputs = parts(x, Some(&staging))?;
+        let mut engines = engines.borrow_mut();
+        let partials = run_stage(
+            engines.stage(),
+            inputs,
+            |label, operands: Operands<'_, D>, engine| {
+                let fault = part_fault(residency, label);
+                match operands {
+                    Operands::Host(data, Some(y)) => {
+                        host_block_norms(engine, data, &y, kind).map_err(fault)
+                    }
+                    Operands::Cuda(storage, Some(y)) => {
+                        let scale = match kind {
+                            NormPass::Sum(scale) => scale,
+                            NormPass::Max => NormReal::from_f64(1.0),
+                        };
+                        let blocks: Vec<_> = y.blocks.iter().map(|b| (b.at, b.len)).collect();
+                        let values =
+                            cuda_block_norms(engine, storage, &blocks, scale).map_err(fault)?;
+                        Ok(y.blocks
+                            .iter()
+                            .zip(values)
+                            .map(|(b, (sum, max))| match kind {
+                                NormPass::Sum(_) => (b.block, sum),
+                                NormPass::Max => (b.block, max),
+                            })
+                            .collect())
+                    }
+                    Operands::Host(_, None) | Operands::Cuda(_, None) => {
+                        Err(fault(Error::Internal("norm part without its staged read")))
+                    }
+                }
+            },
+        )?;
+        let mut values: Vec<_> = partials
+            .into_iter()
+            .flat_map(|(_, values)| values)
+            .collect();
+        values.sort_by_key(|&(block, _)| block);
+        let (sum, max) = weighted_block_norms(
+            values
+                .into_iter()
+                .map(|(block, value)| (weights[block], value, value)),
+        );
+        Ok(match kind {
+            NormPass::Sum(_) => sum,
+            NormPass::Max => max,
+        })
+    };
+    let sum = pass(NormPass::Sum(NormReal::from_f64(1.0)))?;
+    // `rescaled_power_norm` takes an infallible scale; a failed maximum
+    // returns NaN there (which ends the rescue) and is reported here.
+    let mut failed = None;
+    let norm = rescaled_power_norm(
+        sum,
+        2.0,
+        || {
+            pass(NormPass::Max).unwrap_or_else(|error| {
+                failed = Some(error);
+                NormReal::NAN
+            })
+        },
+        |scale| pass(NormPass::Sum(scale)),
+    )?;
+    match failed {
+        Some(error) => Err(error),
+        None => Ok(norm),
+    }
+}
+
+/// Per block of a Host part, in block order: the sum of `|x / scale|²` or
+/// the maximum magnitude, in the payload's real dtype, split into the fixed
+/// chunks of the engine's team as [`host_block_inners`] splits it. A block
+/// split across chunks adds (or maximizes) its pieces in chunk order.
+fn host_block_norms<D: CudaPayload>(
+    engine: &mut dyn Engine,
+    x: &[D],
+    y: &Read<'_, [D]>,
+    kind: NormPass<<D as FactorScalar>::Real>,
+) -> Result<Vec<(usize, <D as FactorScalar>::Real)>, Error> {
+    let blocks = &y.blocks;
+    let combine = |a, b| match kind {
+        NormPass::Sum(_) => a + b,
+        NormPass::Max => super::super::numeric::max_propagating_nan(a, b),
+    };
+    let chunks = symtn_operations::host_pool::vector_region(engine, x.len(), |exec| {
+        symtn_operations::host_vector::reduce_chunks(x.len(), exec, |chunk| {
+            let first = blocks.partition_point(|block| block.at + block.len <= chunk.start);
+            let mut values: SmallVec<[(usize, <D as FactorScalar>::Real); 4]> = SmallVec::new();
+            for block in &blocks[first..] {
+                if block.at >= chunk.end {
+                    break;
+                }
+                let start = block.at.max(chunk.start);
+                let end = (block.at + block.len).min(chunk.end);
+                if start >= end {
+                    continue;
+                }
+                let piece = &x[start..end];
+                let value = match kind {
+                    NormPass::Sum(scale) if scale == NormReal::from_f64(1.0) => {
+                        lane_sum(piece, |value: D| value.abs2_real())
+                    }
+                    NormPass::Sum(scale) => lane_sum(piece, |value: D| value.scaled_abs2(scale)),
+                    NormPass::Max => max_abs(piece.iter().copied()),
+                };
+                values.push((block.block, value));
+            }
+            values
+        })
+    })??;
+    let mut values: Vec<(usize, <D as FactorScalar>::Real)> = Vec::with_capacity(blocks.len());
+    for (block, value) in chunks.into_iter().flatten() {
+        match values.last_mut() {
+            Some(last) if last.0 == block => last.1 = combine(last.1, value),
+            _ => values.push((block, value)),
+        }
+    }
+    Ok(values)
+}
+
 /// The per-block values of every part, summed from zero in ascending
 /// global block order.
 ///
@@ -673,7 +828,7 @@ where
     type Norm = <D as FactorScalar>::Real;
     type Inner = D;
 
-    fn host_norm(_: ExecToken, _: f64) -> Result<Self::Norm, Error> {
+    fn host_norm(_: ExecToken, _: <D as FactorScalar>::Real) -> Result<Self::Norm, Error> {
         Err(Error::Internal("a device tensor has no compact arm"))
     }
 
@@ -694,10 +849,7 @@ where
         }
         let x = owned(t, "norm")?;
         admit_operands(engines, "norm", &[x])?;
-        // `<t, t>` is real up to rounding; the norm is its real part's root.
-        Ok(<D as FactorScalar>::Real::from_real(
-            weighted_inner(engines, t, x, x)?.re.sqrt(),
-        ))
+        mixed_norm(engines, t, x)
     }
 
     fn dense_inner(

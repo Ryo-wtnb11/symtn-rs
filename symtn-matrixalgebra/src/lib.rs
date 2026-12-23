@@ -68,7 +68,7 @@ pub mod seam {
         EIGH_EIGENVALUE_CHECK, EIGH_NOT_HERMITIAN, EIGH_NOT_SQUARE,
     };
     pub use crate::matrix_functions::{matrix_function, MatrixFunctionOp, MatrixFunctionSource};
-    pub use crate::truncation::rescaled_power_norm;
+    pub use crate::truncation::{rescaled_power_norm, NormReal};
 }
 
 // The unit tests drive the typed wrappers, which have no consumer outside

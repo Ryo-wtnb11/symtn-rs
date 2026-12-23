@@ -14,9 +14,9 @@
 //! * transfer is **bit exact** at every dtype — a byte-for-byte round trip;
 //! * elementwise arithmetic and the structural transforms are compared at
 //!   `8 * sqrt(n) * eps(real(D)) * scale`, `n` the number of terms combined;
-//! * the reductions accumulate in `f64` on the device like the host
-//!   (`weighted_inner_cuda`, for `norm` and `inner`), so
-//!   `inner` is compared under the workspace rule of
+//! * `inner` accumulates in `f64` on the device like the host
+//!   (`weighted_inner_cuda`), and `norm` in the payload's real dtype like
+//!   the host (`norm_cuda`), so `inner` is compared under the workspace rule of
 //!   `docs/testing_numerics.md`; the range cases are pinned by
 //!   `device_norm_matches_the_host_where_a_payload_sum_would_overflow_or_underflow`
 //!   and `device_inner_matches_the_host_where_single_precision_products_overflow`.
@@ -533,9 +533,10 @@ where
     (tensor, stored)
 }
 
-/// The device `norm` accumulates in `f64` like the Host, so it neither
-/// saturates where every entry is finite nor underflows where every square is
-/// below the payload's subnormal range.
+/// The device `norm` computes in the payload's real dtype and rescales an
+/// out-of-range sum like the Host, so it neither saturates where every entry
+/// is finite nor underflows where every square is below the payload's
+/// subnormal range.
 ///
 /// Two fixtures per provider, both derived from the `f32` lane's own limits:
 ///
@@ -545,7 +546,7 @@ where
 /// * **tiny** — `|x| = sqrt(f32::MIN_POSITIVE) * f32::EPSILON`, whose square
 ///   is below the smallest `f32` subnormal and rounds to zero.
 ///
-/// Oracles: the Host `norm` (wide accumulation, independent code path) and a
+/// Oracles: the Host `norm` (independent code path) and a
 /// hand value `|x| * sqrt(W)`, `W = sum_c dim(c) * len_c`, which the caller
 /// computes from the leg's sectors and degeneracies. For `[leg] <- [leg]`
 /// every coupled sector `c` is one leg sector of degeneracy `d_c`, so its
@@ -571,8 +572,8 @@ fn assert_norm_is_overflow_and_underflow_safe<R, D>(
         let (host, magnitude) = constant_magnitude::<R, D>(engine, runtime, leg, fixture);
         let n = host.dense_data().unwrap().len();
         let device = host.place(cuda).unwrap();
-        // Both norms are f64 sums of exactly widened squares.
-        let wide_tolerance = 4.0 * n as f64 * f64::EPSILON;
+        // Both norms are rescaled sums in the payload's real dtype.
+        let wide_tolerance = 4.0 * n as f64 * D::EPS;
 
         let host_norm = host.norm(engine).map(Into::<f64>::into).unwrap();
         let hand = magnitude * hand_weight.sqrt();

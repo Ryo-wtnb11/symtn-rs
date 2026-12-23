@@ -1,7 +1,8 @@
-//! Per-block conjugate dot products of two CUDA buffers in one launch of
-//! symtn's own kernel (`block_dot.cu`), accumulated in `f64` at every
-//! payload dtype. Its only `unsafe` is the launch call, documented with the
-//! invariant that makes it sound.
+//! Per-block conjugate dot products of two CUDA buffers, accumulated in
+//! `f64` at every payload dtype, and per-block norm sums of one buffer,
+//! accumulated in the payload's real lane, each in one launch of symtn's own
+//! kernel (`block_dot.cu`). Its only `unsafe` is the launch call, shared by
+//! both and documented with the invariant that makes it sound.
 
 use std::ffi::c_void;
 
@@ -10,8 +11,9 @@ use super::raw_session::{self, in_session, TfResult};
 use super::*;
 use crate::cuda_dot_table::{DotTable, RHS_PIECES, TILE_WORDS};
 
-/// The block-dot kernel's source; its entries are indexed by
-/// [`CudaScalar::OPERAND_SLOT`].
+/// The block-dot kernel's source; its dot entries are indexed by
+/// [`CudaScalar::OPERAND_SLOT`], its norm entries by [`NORM_ENTRIES`] plus
+/// that slot.
 pub(super) struct BlockDotKernel;
 
 impl KernelSource for BlockDotKernel {
@@ -26,13 +28,20 @@ impl KernelSource for BlockDotKernel {
         "symtn_block_dot_f64",
         "symtn_block_dot_c32",
         "symtn_block_dot_c64",
+        "symtn_block_norm_f32",
+        "symtn_block_norm_f64",
+        "symtn_block_norm_c32",
+        "symtn_block_norm_c64",
     ];
 }
 
+/// The index of the first norm entry in [`BlockDotKernel::ENTRIES`].
+const NORM_ENTRIES: usize = 4;
+
 const OP: &str = "cuda_block_dots";
 
-/// The kernel parameter block; field order and layout match `Args<T>` in
-/// `block_dot.cu` (addresses as `u64`).
+/// The kernel parameter block of every entry; field order and layout match
+/// `Args<T>` in `block_dot.cu` (addresses as `u64`).
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct BlockDotArgs {
@@ -40,6 +49,8 @@ struct BlockDotArgs {
     rhs: [u64; RHS_PIECES],
     table: u64,
     results: u64,
+    /// The norm entries' divisor; the dot entries do not read it.
+    scale: f64,
 }
 
 /// `Σ_i conj(lhs[lo + i]) · rhs[p][ro + i]` per block `(lo, p, ro, len)`,
@@ -95,7 +106,6 @@ struct BlockDotArgs {
 /// compute the same per-block products; neither has a cross-block device
 /// reduction.
 #[doc(hidden)]
-#[allow(unsafe_code)]
 pub fn cuda_block_dots<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     tables: &mut CudaBlockDotTables,
@@ -103,6 +113,86 @@ pub fn cuda_block_dots<D: CudaScalar>(
     rhs: &[&CudaDenseStorage],
     blocks: &[(usize, usize, usize, usize)],
 ) -> Result<Vec<Complex64>, DenseError> {
+    let values = launch_tiles::<D, _>(
+        ctx,
+        tables,
+        lhs,
+        rhs,
+        blocks,
+        D::OPERAND_SLOT,
+        1.0,
+        |table, words| table.combine(words, blocks.len()),
+    )?;
+    Ok(values.unwrap_or_else(|| vec![Complex64::new(0.0, 0.0); blocks.len()]))
+}
+
+/// `(Σ_i |x_i / scale|², max_i max(|re x_i|, |im x_i|))` per block
+/// `(offset, len)` of `x`, in block order, `|x_i|²` for `scale = 1`: one
+/// launch and one download, whatever the block count, and no transfer when
+/// every block is empty (each block is then `(0, 0)`).
+///
+/// Every value is computed in the payload's real lane `D::Real` (`f32` for
+/// `f32`/`Complex32`) and is exactly a value of that lane, carried in an
+/// `f64`; `scale` must be one too. Components are divided by `scale` before
+/// they are squared, as BLAS `nrm2` scales, so a caller that saw the
+/// unscaled sum leave the lane's range can rescale by the maximum.
+///
+/// # Accumulation order
+///
+/// That of [`cuda_block_dots`], in the lane instead of `f64`: thread `t` of
+/// a 4096-element tile adds its terms `t, t + 256, …` in ascending order
+/// from zero, the 256 thread values are combined by a fixed pairwise tree,
+/// and a block's tile values are combined on the host in ascending tile
+/// order from zero, each sum rounded to the lane. A replay is bitwise
+/// reproducible on any device.
+///
+/// The block table is the one [`cuda_block_dots`] keeps for the blocks
+/// `(offset, 0, offset, len)`, so the two share cache entries; the errors
+/// are its errors for `lhs = rhs = x`.
+#[doc(hidden)]
+pub fn cuda_block_norms<D: CudaScalar>(
+    ctx: &mut CudaDenseContext,
+    tables: &mut CudaBlockDotTables,
+    x: &CudaDenseStorage,
+    blocks: &[(usize, usize)],
+    scale: f64,
+) -> Result<Vec<(f64, f64)>, DenseError> {
+    let dots: Vec<_> = blocks
+        .iter()
+        .map(|&(offset, len)| (offset, 0, offset, len))
+        .collect();
+    let values = launch_tiles::<D, _>(
+        ctx,
+        tables,
+        x,
+        &[x],
+        &dots,
+        NORM_ENTRIES + D::OPERAND_SLOT,
+        scale,
+        |table, words| {
+            table.combine_norms(words, blocks.len(), |sum| {
+                <D as TenferroScalar>::Real::narrow(sum).widen()
+            })
+        },
+    )?;
+    Ok(values.unwrap_or_else(|| vec![(0.0, 0.0); blocks.len()]))
+}
+
+/// One launch of kernel entry `entry` over the tiles of `blocks` and the
+/// download of its tile words, combined by `combine`; `None` when no block
+/// is non-empty. See [`cuda_block_dots`] for the checks, the table cache
+/// and the errors.
+#[allow(unsafe_code, clippy::too_many_arguments)]
+fn launch_tiles<D: CudaScalar, T>(
+    ctx: &mut CudaDenseContext,
+    tables: &mut CudaBlockDotTables,
+    lhs: &CudaDenseStorage,
+    rhs: &[&CudaDenseStorage],
+    blocks: &[(usize, usize, usize, usize)],
+    entry: usize,
+    scale: f64,
+    combine: impl FnOnce(&DotTable, &[f64]) -> T,
+) -> Result<Option<T>, DenseError> {
     if rhs.len() > RHS_PIECES {
         return Err(DenseError::Unsupported {
             op: OP,
@@ -120,10 +210,10 @@ pub fn cuda_block_dots<D: CudaScalar>(
     for piece in rhs {
         ensure_payload_dtype::<D>(OP, piece)?;
     }
-    let Some(entry) = tables.prepare(ctx, blocks, |table| covers(table, lhs, rhs))? else {
-        return Ok(vec![Complex64::new(0.0, 0.0); blocks.len()]);
+    let Some(cached) = tables.prepare(ctx, blocks, |table| covers(table, lhs, rhs))? else {
+        return Ok(None);
     };
-    let tiles = entry.table.tiles;
+    let tiles = cached.table.tiles;
     let result_words = tiles as usize * TILE_WORDS;
     let capability = capability(ctx);
     let error = |message: String| raw_session::runtime_error(OP, message);
@@ -138,23 +228,25 @@ pub fn cuda_block_dots<D: CudaScalar>(
         for (slot, piece) in rhs_addresses.iter_mut().zip(rhs).skip(1) {
             *slot = address(piece)?;
         }
-        let table_typed = entry
+        let table_typed = cached
             .device
             .as_typed::<i64>()
             .ok_or_else(|| error("the block-dot table is not i64".into()))?;
-        let results_typed = f64::typed(&entry.results.tensor)
+        let results_typed = f64::typed(&cached.results.tensor)
             .ok_or_else(|| error("the results are not f64".into()))?;
         let mut args = BlockDotArgs {
             lhs: address(lhs)?,
             rhs: rhs_addresses,
             table: session.tensor(table_typed)?.raw_ptr() as u64,
             results: session.tensor_mut(results_typed)?.raw_ptr() as u64,
+            scale,
         };
         let mut params = [(&mut args as *mut BlockDotArgs).cast::<c_void>()];
-        // SAFETY: the function is entry `D::OPERAND_SLOT` of this engine's
-        // block-dot module (the resource store is per engine, and the raw
-        // scope makes its context current); `params` holds one pointer to a
-        // `BlockDotArgs`, the layout of that entry's `Args<T>`, alive for
+        // SAFETY: the function is entry `entry` of this engine's block-dot
+        // module (the resource store is per engine, and the raw scope makes
+        // its context current), and both callers pass the entry of dtype
+        // `D`, whose `Args<T>` is `T = D`; `params` holds one pointer to a
+        // `BlockDotArgs`, the layout of every entry's `Args<T>`, alive for
         // this call. Every address is a registered allocation of this
         // runtime (`Session::tensor`/`tensor_mut`); the table and the
         // results belong to this engine's cache entry, whose key includes
@@ -174,7 +266,7 @@ pub fn cuda_block_dots<D: CudaScalar>(
         unsafe {
             nvrtc_module::launch(
                 OP,
-                module.function(D::OPERAND_SLOT),
+                module.function(entry),
                 (tiles, 1, 1),
                 0,
                 session.stream().raw_handle(),
@@ -182,7 +274,7 @@ pub fn cuda_block_dots<D: CudaScalar>(
             )
         }
     })?;
-    let words = download_scalars::<f64>(ctx, &entry.results.tensor)?;
+    let words = download_scalars::<f64>(ctx, &cached.results.tensor)?;
     if words.len() < result_words {
         return Err(cuda_error(
             OP,
@@ -192,7 +284,7 @@ pub fn cuda_block_dots<D: CudaScalar>(
             ),
         ));
     }
-    Ok(entry.table.combine(&words, blocks.len()))
+    Ok(Some(combine(&cached.table, &words)))
 }
 
 /// Every job of `table` lies inside `lhs` and inside the rhs buffer it

@@ -1,9 +1,11 @@
 //! Where the reductions accumulate, and what that is allowed to change.
 //!
-//! `inner`, `norm`, `tr` and the compact full trace sum over a whole coupled
-//! region, so they accumulate in `WideScalar::Wide` — the payload type itself
-//! for `f64`/`Complex64`, double precision for `f32`/`Complex32`. Two things
-//! need pinning, and neither is reachable through the widened-input oracle in
+//! `inner`, `tr` and the compact full trace sum over a whole coupled region,
+//! so they accumulate in `WideScalar::Wide` — the payload type itself for
+//! `f64`/`Complex64`, double precision for `f32`/`Complex32`. `norm` is
+//! computed in the payload's real dtype, as TensorKit's is, and rescales a
+//! sum that leaves that dtype's range. Two things need pinning, and neither
+//! is reachable through the widened-input oracle in
 //! `single_precision_base.rs`, whose tolerance is far larger than the
 //! difference between a wide and a narrow accumulator.
 //!
@@ -33,7 +35,8 @@
 //!    the other component non-dyadic so the result is nonzero and the
 //!    conjugation direction shows in its sign.
 //!
-//! 2. **Single precision really does accumulate wide.** The fixture is one
+//! 2. **Single-precision `inner` and `tr` really do accumulate wide.** The
+//!    fixture is one
 //!    entry of `8192.0f32` and the rest `1.0f32`. `8192^2` is `2^26`, whose
 //!    `f32` spacing is 8, so a narrow accumulator swallows every `1.0` that
 //!    follows and returns exactly `2^26`, while a double accumulator returns
@@ -45,9 +48,10 @@
 //!    entry and partial sum is an integer below `2^53`, so every summation
 //!    order gives the same bits.
 //!
-//! A third case pins range rather than precision: entries of `1e20f32` square
-//! to `1e40`, far past the `f32` maximum of about `3.4e38`. `norm` must be
-//! finite in every storage form.
+//! Single-precision `norm` is pinned against the exact oracle within the `f32`
+//! rule, and for range: entries of `1e20f32` square to `1e40`, far past the
+//! `f32` maximum of about `3.4e38`, and entries of `1e-25f32` square to `0`
+//! in `f32`; the norm is still the hand value in every storage form.
 
 use crate::su2::{su2_irrep, su2_rule};
 use std::collections::HashMap;
@@ -502,7 +506,7 @@ fn mixed_compact_dense_single_precision_cancellation_accumulates_wide() {
 }
 
 #[test]
-fn single_precision_reductions_accumulate_in_double() {
+fn single_precision_inner_tr_accumulate_wide() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
     let leg = wide_leg();
@@ -531,17 +535,6 @@ fn single_precision_reductions_accumulate_in_double() {
         expected as f32,
         "dense inner"
     );
-    // `norm` rounds the root of the wide sum to `f32` once.
-    assert_eq!(
-        dense.norm(engine).unwrap(),
-        expected.sqrt() as f32,
-        "dense norm"
-    );
-    assert_ne!(
-        dense.norm(engine).unwrap(),
-        narrow_sum(dense_entries).sqrt()
-    );
-
     // The lazy-adjoint operands run `oriented_fusion_inner`, a different
     // kernel with its own per-block and cross-block accumulators.
     let lazy = dense.adjoint(engine).unwrap();
@@ -563,11 +556,6 @@ fn single_precision_reductions_accumulate_in_double() {
         compact_expected as f32,
         "compact inner"
     );
-    assert_eq!(
-        compact.norm(engine).unwrap(),
-        compact_expected.sqrt() as f32,
-        "compact norm"
-    );
 
     // Compact `tr` and the compact full trace sum the values themselves, which
     // are exact here; what they must not do is disagree with each other.
@@ -585,7 +573,7 @@ fn single_precision_reductions_accumulate_in_double() {
 }
 
 #[test]
-fn complex32_reductions_accumulate_in_double() {
+fn complex32_inner_accumulates_wide() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
     let leg = wide_leg();
@@ -602,11 +590,6 @@ fn complex32_reductions_accumulate_in_double() {
         expected,
         "dense inner"
     );
-    assert_eq!(
-        dense.norm(engine).unwrap(),
-        wide_sum(dense_entries).sqrt() as f32,
-        "dense norm"
-    );
     let lazy = dense.adjoint(engine).unwrap();
     assert_eq!(
         lazy.inner(engine, &lazy).unwrap(),
@@ -615,44 +598,106 @@ fn complex32_reductions_accumulate_in_double() {
     );
 }
 
+/// Single-precision `norm`, computed in `f32`, equals the exact oracle
+/// `sqrt(2^26 + n - 1)` within the `f32` rule, `n` entries as `terms`, on
+/// every storage form and on `Complex32`.
 #[test]
-fn single_precision_norm_stays_finite_where_a_narrow_accumulator_overflows() {
+fn single_precision_norm_matches_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // 1e20^2 = 1e40, past the f32 maximum of ~3.4e38: a narrow accumulator
-    // saturates to +inf and the storage form would decide the answer.
     let runtime = host_runtime();
-    let leg = leg();
-    let value = 1e20f32;
-    assert!(
-        (value * value).is_infinite(),
-        "the fixture must overflow an f32 accumulator"
+    let leg = wide_leg();
+    let dense_entries = 32 * 32;
+    let dense: TensorMap<U1FusionRule, f32> =
+        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
+            if index == [0, 0] {
+                PEAK
+            } else {
+                1.0
+            }
+        })
+        .unwrap();
+    let want = wide_sum(dense_entries).sqrt() as f32;
+    numerics::assert_close(
+        "dense norm",
+        dense.norm(engine).unwrap(),
+        want,
+        dense_entries,
+    );
+    numerics::assert_close(
+        "lazy adjoint norm",
+        dense.adjoint(engine).unwrap().norm(engine).unwrap(),
+        want,
+        dense_entries,
+    );
+    numerics::assert_close(
+        "c32 dense norm",
+        dense
+            .convert::<Complex32>(engine)
+            .unwrap()
+            .norm(engine)
+            .unwrap(),
+        want,
+        dense_entries,
     );
 
-    let dense: TensorMap<U1FusionRule, f32> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| value).unwrap();
+    let mut values = vec![1.0f32; 32];
+    values[0] = PEAK;
     let compact: TensorMap<U1FusionRule, f32> =
-        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![value; 4])]).unwrap();
+        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), values)]).unwrap();
+    numerics::assert_close(
+        "compact norm",
+        compact.norm(engine).unwrap(),
+        wide_sum(32).sqrt() as f32,
+        32,
+    );
+}
 
-    for (what, norm) in [
-        ("dense", dense.norm(engine).unwrap()),
-        ("compact", compact.norm(engine).unwrap()),
-        (
-            "lazy adjoint",
-            dense.adjoint(engine).unwrap().norm(engine).unwrap(),
-        ),
-    ] {
-        assert!(norm.is_finite(), "{what} norm overflowed: {norm}");
-    }
-    // `inner` returns the payload type, and `4 * 4 * 1e40` genuinely exceeds
-    // the `f32` range, so `+inf` there is the correct narrowing of a finite
-    // wide accumulator rather than an accumulator that saturated. `norm`
-    // above is what distinguishes the two, since it returns `f64`.
-    let lazy = dense.adjoint(engine).unwrap();
-    for (what, value) in [
-        ("dense inner", dense.inner(engine, &dense).unwrap()),
-        ("lazy adjoint inner", lazy.inner(engine, &lazy).unwrap()),
-    ] {
-        assert!(value.is_infinite(), "{what}: {value}");
+/// Single-precision `norm` rescales a sum of squares that leaves the `f32`
+/// range, so it returns the representable hand value: `1e20 · sqrt(n)` over
+/// `n` entries of `1e20` (whose squares overflow `f32`) and `1e-25 · sqrt(n)`
+/// over entries of `1e-25` (whose squares are `0` in `f32`). Dense and lazy
+/// adjoint storage hold `16` entries, compact storage `4`.
+#[test]
+fn single_precision_norm_rescues_range() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let runtime = host_runtime();
+    let leg = leg();
+    for value in [1e20f32, 1e-25] {
+        assert!(
+            (value * value).is_infinite() || value * value == 0.0,
+            "the fixture must leave the f32 range when squared"
+        );
+        let dense: TensorMap<U1FusionRule, f32> =
+            TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| value).unwrap();
+        let compact: TensorMap<U1FusionRule, f32> =
+            TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![value; 4])]).unwrap();
+        for (what, norm, n) in [
+            ("dense", dense.norm(engine).unwrap(), 16),
+            ("compact", compact.norm(engine).unwrap(), 4),
+            (
+                "lazy adjoint",
+                dense.adjoint(engine).unwrap().norm(engine).unwrap(),
+                16,
+            ),
+            (
+                "c32 dense",
+                dense
+                    .convert::<Complex32>(engine)
+                    .unwrap()
+                    .norm(engine)
+                    .unwrap(),
+                16,
+            ),
+        ] {
+            // Relative: the workspace rule's `max(1, scale)` would make the
+            // `1e-25` row pass for a zero norm.
+            let hand = f64::from(value) * (n as f64).sqrt();
+            let bound = 32.0 * (n as f64).sqrt() * f64::from(f32::EPSILON) * hand;
+            assert!(
+                (f64::from(norm) - hand).abs() <= bound,
+                "{what} {value:e}: {norm:e} against {hand:e}"
+            );
+        }
     }
 }
 

@@ -346,7 +346,7 @@ pub use symtn_matrixalgebra::{Truncation, TruncationError, TruncationSpace};
 /// expansion and projection name it as a bound.
 pub use symtn_tensors::RecouplingCoefficientAction;
 
-use symtn_matrixalgebra::seam::rescaled_power_norm;
+use symtn_matrixalgebra::seam::{rescaled_power_norm, NormReal};
 use symtn_matrixalgebra::BoundDynFactor;
 
 use crate::runtime::RuntimeIdentity;
@@ -392,7 +392,7 @@ pub(crate) use numeric::{
     absorb_compact_source, absorb_mapped, coupled_region_inner, coupled_region_weighted_sum,
     multiplicity_free_dim, sector_regions, validate_norm_p, weighted_trace,
 };
-use numeric::{max_abs, scaled_power};
+use numeric::{lane_sum, max_abs, scaled_power};
 mod block_layout;
 pub(crate) mod probe;
 use block_layout::uncoupled_sector_of_leg;

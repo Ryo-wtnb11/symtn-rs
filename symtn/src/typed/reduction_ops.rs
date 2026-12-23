@@ -79,7 +79,9 @@ where
 }
 
 /// The largest stored magnitude of a compact spectrum, as [`max_abs`].
-fn spectrum_max_abs<D: TensorScalar>(spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>]) -> f64 {
+fn spectrum_max_abs<D: TensorScalar>(
+    spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
+) -> <D as FactorScalar>::Real {
     max_abs(
         spectrum
             .iter()
@@ -87,21 +89,24 @@ fn spectrum_max_abs<D: TensorScalar>(spectrum: &[symtn_matrixalgebra::SectorSpec
     )
 }
 
-/// `Σ_c dim(c) · Σ_k term(s_{c,k})` over a compact spectrum: the stored
-/// diagonal of each coupled block, whose off-diagonal zeros add nothing to
-/// any power sum with `p > 0`.
+/// `Σ_c dim(c) · Σ_k term(s_{c,k})` over a compact spectrum, in the norm's
+/// real dtype: the stored diagonal of each coupled block, whose off-diagonal
+/// zeros add nothing to any power sum with `p > 0`.
 fn spectrum_weighted_sum<D, E>(
     spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
     mut weight_of: impl FnMut(SectorId) -> Result<f64, E>,
-    term: impl Fn(D) -> f64,
-) -> Result<f64, E>
+    term: impl Fn(D) -> <D as FactorScalar>::Real,
+) -> Result<<D as FactorScalar>::Real, E>
 where
     D: TensorScalar,
 {
-    spectrum.iter().try_fold(0.0, |total, entry| {
-        Ok(total
-            + weight_of(entry.sector)? * entry.values.iter().map(|&value| term(value)).sum::<f64>())
-    })
+    spectrum
+        .iter()
+        .try_fold(<D as FactorScalar>::Real::ZERO, |total, entry| {
+            Ok(total
+                + <D as FactorScalar>::Real::from_f64(weight_of(entry.sector)?)
+                    * lane_sum(&entry.values, &term))
+        })
 }
 
 /// The dimension-weighted dense inner product `Σ_c dim(c) * <a_c, b_c>`, with
@@ -224,14 +229,18 @@ where
     ///
     /// The norm has the payload's real dtype, TensorKit's
     /// `real(scalartype(t))`: `f32` for `f32` and `Complex32`, `f64` for
-    /// `f64` and `Complex64`. Every storage sums in `f64` and rounds the
-    /// finished norm to that dtype once, as [`Self::inner`] does.
+    /// `f64` and `Complex64`, and every storage computes it in that dtype:
+    /// the sums, the `dim(c)` weighting and the root, as TensorKit's
+    /// `_norm` reduces from `zero(real(scalartype(t)))`. Unique-fusion
+    /// providers reduce the whole payload as one vector (TensorKit's
+    /// `norm(t.data, p)`).
     ///
-    /// The Host norm does not overflow or underflow while the norm itself is
-    /// representable: when the unscaled sum of squares leaves the `f64` range,
-    /// two more passes rescale every entry by the largest magnitude, as Julia's
-    /// `LinearAlgebra.generic_norm2` does. An entry of NaN magnitude `|x|` gives
-    /// NaN; otherwise an infinite magnitude gives `inf`.
+    /// The norm does not overflow or underflow while the norm itself is
+    /// representable in that dtype: when the unscaled sum of powers leaves
+    /// its range, two more passes rescale every entry by the largest
+    /// magnitude, as Julia's `LinearAlgebra.generic_norm2` does. An entry of
+    /// NaN magnitude `|x|` gives NaN; otherwise an infinite magnitude gives
+    /// `inf`.
     ///
     /// `p == Inf` follows Julia's NaN-propagating `max`: a payload holding
     /// any NaN, including a complex entry whose real or imaginary part alone
@@ -241,15 +250,13 @@ where
     ///
     /// # CUDA storage
     ///
-    /// The device norm accumulates in `f64` at every payload dtype, within
-    /// and across coupled sectors, like the Host norm: an `f32`/`Complex32`
-    /// entry is widened per element inside the one block-dot launch, with no
-    /// copy of the payload, and the finished norm is rounded once. A call
-    /// makes one launch and one download, whatever the sector count; the engine keeps the block table, so only
-    /// its first call on a block structure also uploads one. Unlike the Host
-    /// norm, an `f64`/`Complex64` device sum is not rescaled: it returns
-    /// `inf` once the squared norm exceeds `f64::MAX` and loses accuracy
-    /// below `f64::MIN_POSITIVE`.
+    /// The device norm, like the Host norm, sums in the payload's real dtype
+    /// within and across coupled sectors and rescues an out-of-range sum the
+    /// same way, its rescale dividing by the largest component magnitude. A
+    /// call makes one launch and one download, whatever the sector count,
+    /// and two more of each only when the sum left the range; the engine
+    /// keeps the block table, so only its first call on a block structure
+    /// also uploads one.
     ///
     /// On tracked storage (feature `autodiff`) the `p = 2` norm is recorded
     /// and returned as an `AdScalar` of the same real dtype; its gradient at
@@ -514,21 +521,41 @@ where
     }
 }
 
-/// `Σ_c dim(c) · Σ_{x ∈ block_c} term(x)` of one dense payload: on the
-/// calling thread for a serial `exec` ([`coupled_region_weighted_sum`]),
-/// split across it otherwise.
-fn region_power_sum<D, E>(
+/// `Σ_c dim(c) · Σ_{x ∈ block_c} term(x)` of one dense payload in the norm's
+/// real dtype, with TensorKit's `UniqueFusion` specialization
+/// (`linalg.jl:279`, `norm(t.data, p)`): every `dim(c) == 1`, so the whole
+/// buffer is one sum and no dimension is read. A serial `exec` reduces on the
+/// calling thread ([`coupled_region_weighted_sum`] or [`lane_sum`]); any
+/// other splits the flat payload across it, the chunk partials added in
+/// chunk order.
+#[allow(clippy::too_many_arguments)]
+fn power_sum<D, E>(
+    unique: bool,
     structure: &BlockStructure,
     nout: usize,
     data: &[D],
     weight_of: impl FnMut(SectorId) -> Result<f64, E>,
     exec: Exec<'_>,
-    term: impl Fn(D) -> f64 + Sync,
-) -> Result<f64, E>
+    term: impl Fn(D) -> <D as FactorScalar>::Real + Sync,
+) -> Result<<D as FactorScalar>::Real, E>
 where
     D: TensorScalar,
     E: From<Error>,
 {
+    if unique {
+        if exec.is_serial() {
+            return Ok(lane_sum(data, &term));
+        }
+        let partials = symtn_operations::host_vector::reduce_chunks(data.len(), exec, |chunk| {
+            lane_sum(&data[chunk], &term)
+        })
+        .map_err(Error::from)?;
+        return Ok(partials
+            .into_iter()
+            .fold(<D as FactorScalar>::Real::ZERO, |total, partial| {
+                total + partial
+            }));
+    }
     if exec.is_serial() {
         return coupled_region_weighted_sum(structure, nout, data, weight_of, term);
     }
@@ -538,8 +565,8 @@ where
         data.len(),
         weight_of,
         exec,
-        0.0,
-        |piece, weight| weight * data[piece].iter().map(|&value| term(value)).sum::<f64>(),
+        <D as FactorScalar>::Real::ZERO,
+        |piece, weight| <D as FactorScalar>::Real::from_f64(weight) * lane_sum(&data[piece], &term),
     )
 }
 
@@ -549,30 +576,27 @@ fn compact_norm<R, D>(
     spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
     provider: &R,
     p: f64,
-) -> Result<f64, Error>
+) -> Result<<D as FactorScalar>::Real, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
     D: TensorScalar,
 {
-    if p == 2.0 {
-        return rescaled_power_norm(
-            compact_inner(spectrum, spectrum, run_cached_dim(provider))?.re,
-            2.0,
-            || spectrum_max_abs(spectrum),
-            |max| {
-                spectrum_weighted_sum(spectrum, run_cached_dim(provider), |value| {
-                    scaled_power(value, max, 2.0)
-                })
-            },
-        );
-    }
     if p.is_infinite() {
         return Ok(spectrum_max_abs(spectrum));
     }
-    let power = |value: D| value.widen_complex().norm().powf(p);
+    let sum = if p == 2.0 {
+        spectrum_weighted_sum(spectrum, run_cached_dim(provider), |value: D| {
+            value.abs2_real()
+        })?
+    } else {
+        let p_real = <D as FactorScalar>::Real::from_f64(p);
+        spectrum_weighted_sum(spectrum, run_cached_dim(provider), |value: D| {
+            value.abs_real().powf(p_real)
+        })?
+    };
     rescaled_power_norm(
-        spectrum_weighted_sum(spectrum, run_cached_dim(provider), power)?,
+        sum,
         p,
         || spectrum_max_abs(spectrum),
         |max| {
@@ -604,7 +628,9 @@ where
 
     /// A compact arm's norm as [`Self::Norm`]. Reached only after `as_host`
     /// returned `Some`, so a storage without Host tensors never builds one.
-    fn host_norm(_: ExecToken, value: f64) -> Result<Self::Norm, Error>;
+    fn host_norm(_: ExecToken, value: <D as FactorScalar>::Real) -> Result<Self::Norm, Error>
+    where
+        D: FactorScalar;
 
     /// A compact arm's inner product as [`Self::Inner`], as
     /// [`Self::host_norm`].
@@ -637,8 +663,11 @@ where
     type Norm = <D as FactorScalar>::Real;
     type Inner = D;
 
-    fn host_norm(_: ExecToken, value: f64) -> Result<<D as FactorScalar>::Real, Error> {
-        Ok(<D as FactorScalar>::Real::from_real(value))
+    fn host_norm(
+        _: ExecToken,
+        value: <D as FactorScalar>::Real,
+    ) -> Result<<D as FactorScalar>::Real, Error> {
+        Ok(value)
     }
 
     fn host_inner(_: ExecToken, value: D) -> Result<D, Error> {
@@ -668,7 +697,6 @@ where
             run_cached_dim(provider),
             p,
         )
-        .map(<D as FactorScalar>::Real::from_real)
     }
 
     fn dense_inner(
@@ -753,7 +781,8 @@ where
 }
 
 /// The owned dense Host kernel of `norm(t, p)`, `p` validated, shared by
-/// [`ReduceExec::dense_norm`] and the tracked `norm` executor.
+/// [`ReduceExec::dense_norm`] and the tracked `norm` executor: every pass in
+/// the payload's real dtype.
 pub(super) fn host_dense_norm<D, E>(
     engine: &mut dyn Engine,
     unique: bool,
@@ -762,7 +791,7 @@ pub(super) fn host_dense_norm<D, E>(
     data: &[D],
     weight_of: impl FnMut(SectorId) -> Result<f64, E>,
     p: f64,
-) -> Result<f64, E>
+) -> Result<<D as FactorScalar>::Real, E>
 where
     D: TensorScalar,
     E: From<Error>,
@@ -774,7 +803,7 @@ where
     // maximum and scaled sum.
     vector_region(engine, data.len(), |exec| {
         let exec = std::cell::RefCell::new(exec);
-        let max = || -> Result<f64, Error> {
+        let max = || -> Result<<D as FactorScalar>::Real, Error> {
             let mut exec = exec.borrow_mut();
             if exec.is_serial() {
                 Ok(max_abs(data.iter().copied()))
@@ -782,23 +811,32 @@ where
                 super::numeric::chunked_max_abs(data, exec.reborrow())
             }
         };
-        let weighted_sum =
-            |term: &dyn Fn(Exec<'_>) -> Result<f64, E>| term(exec.borrow_mut().reborrow());
         if p.is_infinite() {
             return Ok(max()?);
         }
         let sum = if p == 2.0 {
-            // Why not `t.inner(t)`: it narrows the wide sum to `D`, which
-            // for `f32`/`Complex32` rounds `|t|²` to single precision and can
-            // leave it subnormal, above the rescaling threshold.
             let mut exec = exec.borrow_mut();
-            dense_weighted_inner(unique, structure, nout, data, data, weight, exec.reborrow())?.re
+            power_sum(
+                unique,
+                structure,
+                nout,
+                data,
+                weight,
+                exec.reborrow(),
+                |value: D| value.abs2_real(),
+            )?
         } else {
-            weighted_sum(&|exec| {
-                region_power_sum(structure, nout, data, weight, exec, |value: D| {
-                    value.widen_complex().norm().powf(p)
-                })
-            })?
+            let p_real = <D as FactorScalar>::Real::from_f64(p);
+            let mut exec = exec.borrow_mut();
+            power_sum(
+                unique,
+                structure,
+                nout,
+                data,
+                weight,
+                exec.reborrow(),
+                |value: D| value.abs_real().powf(p_real),
+            )?
         };
         // `rescaled_power_norm` takes an infallible scale; a failed
         // maximum returns NaN there (which ends the rescue) and is
@@ -810,15 +848,20 @@ where
             || {
                 max().unwrap_or_else(|error| {
                     failed = Some(error);
-                    f64::NAN
+                    <D as FactorScalar>::Real::NAN
                 })
             },
             |max| {
-                weighted_sum(&|exec| {
-                    region_power_sum(structure, nout, data, weight, exec, |value: D| {
-                        scaled_power(value, max, p)
-                    })
-                })
+                let mut exec = exec.borrow_mut();
+                power_sum(
+                    unique,
+                    structure,
+                    nout,
+                    data,
+                    weight,
+                    exec.reborrow(),
+                    |value: D| scaled_power(value, max, p),
+                )
             },
         )?;
         match failed {

@@ -645,7 +645,8 @@ fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Policy) -> Vec<Vec<
             // needs `rtol > 1`, so discarding everything is the right answer
             // and stays unscaled.
             let in_range = bound.is_infinite()
-                || (budget >= UNSCALED_POWER_SUM_MIN && (budget * slack).is_finite());
+                || (budget >= <f64 as NormReal>::UNSCALED_POWER_SUM_MIN
+                    && (budget * slack).is_finite());
             let units = (!in_range).then(|| BudgetUnits::new(*rtol, norm));
             let budget = units.map_or(budget, |units| units.budget);
             // Slack for the rounding of the two quantities compared, both of
@@ -1555,10 +1556,69 @@ impl Ord for DescendingCandidate {
     }
 }
 
-/// An unscaled power sum at or above this is accurate to rounding: any term
-/// that underflowed is below `f64::MIN_POSITIVE`, under `EPSILON` relative to
-/// the sum.
-const UNSCALED_POWER_SUM_MIN: f64 = f64::MIN_POSITIVE / f64::EPSILON;
+/// The real dtype a norm is computed in: `f32` for single-precision
+/// payloads, `f64` for double, as TensorKit's `real(scalartype(t))`.
+#[doc(hidden)]
+pub trait NormReal:
+    Copy
+    + PartialOrd
+    + Send
+    + Sync
+    + Into<f64>
+    + core::ops::Add<Output = Self>
+    + core::ops::Mul<Output = Self>
+    + core::ops::Div<Output = Self>
+{
+    const ZERO: Self;
+    const NAN: Self;
+    /// An unscaled power sum at or above this is accurate to rounding: any
+    /// term that underflowed is below `MIN_POSITIVE`, under `EPSILON`
+    /// relative to the sum.
+    const UNSCALED_POWER_SUM_MIN: Self;
+    /// `value` rounded to this dtype.
+    fn from_f64(value: f64) -> Self;
+    fn sqrt(self) -> Self;
+    fn powf(self, p: Self) -> Self;
+    fn is_finite(self) -> bool;
+    fn is_nan(self) -> bool;
+}
+
+macro_rules! norm_real {
+    ($t:ty) => {
+        impl NormReal for $t {
+            const ZERO: Self = 0.0;
+            const NAN: Self = <$t>::NAN;
+            const UNSCALED_POWER_SUM_MIN: Self = <$t>::MIN_POSITIVE / <$t>::EPSILON;
+
+            #[inline]
+            fn from_f64(value: f64) -> Self {
+                value as $t
+            }
+
+            #[inline]
+            fn sqrt(self) -> Self {
+                <$t>::sqrt(self)
+            }
+
+            #[inline]
+            fn powf(self, p: Self) -> Self {
+                <$t>::powf(self, p)
+            }
+
+            #[inline]
+            fn is_finite(self) -> bool {
+                <$t>::is_finite(self)
+            }
+
+            #[inline]
+            fn is_nan(self) -> bool {
+                <$t>::is_nan(self)
+            }
+        }
+    };
+}
+norm_real!(f32);
+norm_real!(f64);
 
 /// A finite-`p` norm from its unscaled weighted power sum `sum`, rescaled when
 /// `sum` overflowed or underflowed.
@@ -1576,30 +1636,33 @@ const UNSCALED_POWER_SUM_MIN: f64 = f64::MIN_POSITIVE / f64::EPSILON;
 /// two below it (the truncation norms pass its power-of-two floor, so the
 /// scaled pass divides exactly).
 ///
+/// Every quantity is in `F`, the norm's real dtype, and so is the range the
+/// rescue protects: an `f32` sum rescales once it leaves the `f32` range.
+///
 /// Callers sum over all coupled sectors with one global scale. TensorKit's
 /// non-UniqueFusion `_norm` instead adds `dim(c) * norm(b, p)^p` unscaled, so
 /// it returns `Inf` or `0` once one weighted block power leaves the range even
 /// though the norm itself is representable; symtn returns the representable
 /// value.
 #[doc(hidden)]
-pub fn rescaled_power_norm<E>(
-    sum: f64,
+pub fn rescaled_power_norm<F: NormReal, E>(
+    sum: F,
     p: f64,
-    scale: impl FnOnce() -> f64,
-    scaled_sum: impl FnOnce(f64) -> Result<f64, E>,
-) -> Result<f64, E> {
-    let root = |sum: f64| {
+    scale: impl FnOnce() -> F,
+    scaled_sum: impl FnOnce(F) -> Result<F, E>,
+) -> Result<F, E> {
+    let root = |sum: F| {
         if p == 2.0 {
             sum.sqrt()
         } else {
-            sum.powf(p.recip())
+            sum.powf(F::from_f64(p.recip()))
         }
     };
-    if p <= 1.0 || (sum.is_finite() && sum >= UNSCALED_POWER_SUM_MIN) {
+    if p <= 1.0 || (sum.is_finite() && sum >= F::UNSCALED_POWER_SUM_MIN) {
         return Ok(root(sum));
     }
     let scale = scale();
-    if scale == 0.0 || !scale.is_finite() {
+    if scale == F::ZERO || !scale.is_finite() {
         return Ok(scale);
     }
     Ok(scale * root(scaled_sum(scale)?))
@@ -1645,7 +1708,7 @@ fn weighted_norm(spectra: &[WeightedSpectrum<'_>], summed: impl Fn(usize, usize)
         }
         max
     };
-    rescaled_power_norm::<std::convert::Infallible>(
+    rescaled_power_norm::<f64, std::convert::Infallible>(
         weighted_square_sum(spectra, &summed, |value| value * value),
         2.0,
         || {

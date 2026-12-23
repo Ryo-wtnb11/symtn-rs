@@ -466,10 +466,11 @@ impl<T> AdPayload for T {}
 /// `Wide: FactorScalar` because the typed reductions form conjugated products
 /// in the accumulator and widen it to `Complex64` at the end.
 ///
-/// TensorKit reaches comparable accuracy differently — `LinearAlgebra.norm`
-/// scales each block — so accumulating wide is a deliberate symtn choice.
+/// `inner` and `tr` accumulate wide; `norm` computes in the real dtype
+/// `Self::Real` instead, as TensorKit does, through `abs2_real`,
+/// `abs_real` and `scaled_abs2`, and scales an out-of-range sum.
 pub(crate) trait ScalarOps:
-    FactorScalar
+    FactorScalar<Real: NormReal>
     + symtn_tensors::RecouplingCoefficientAction<f64>
     + symtn_tensors::ZeroBytes
     + symtn_tensors::WideScalar<Wide: FactorScalar>
@@ -484,6 +485,13 @@ pub(crate) trait ScalarOps:
     fn ctx_of(ctxs: &mut Ctxs) -> Result<&mut Ctx<Self>, Error>;
     fn rand_unit(state: &mut u64) -> Self;
     fn abs_value(self) -> f64;
+    /// `|x|²` in the norm's real dtype `Self::Real`: `re² + im²`.
+    fn abs2_real(self) -> <Self as FactorScalar>::Real;
+    /// `|x|` in `Self::Real`, the complex modulus by `hypot`.
+    fn abs_real(self) -> <Self as FactorScalar>::Real;
+    /// `|x / scale|²` in `Self::Real`, each component divided before it is
+    /// squared (BLAS `nrm2`): `re² + im²` first is the overflow avoided.
+    fn scaled_abs2(self, scale: <Self as FactorScalar>::Real) -> <Self as FactorScalar>::Real;
     fn exp_value(self) -> Self;
     fn recip_value(self) -> Self;
     /// Whether `self` has exactly the bits of `Self::one()`: `1 - 0i` does

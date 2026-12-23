@@ -4,6 +4,22 @@ use symtn_operations::host_pool::Exec;
 use symtn_operations::host_vector;
 
 impl ScalarOps for f64 {
+    #[inline]
+    fn abs2_real(self) -> Self {
+        self * self
+    }
+
+    #[inline]
+    fn abs_real(self) -> Self {
+        self.abs()
+    }
+
+    #[inline]
+    fn scaled_abs2(self, scale: Self) -> Self {
+        let value = self / scale;
+        value * value
+    }
+
     fn is_exact_one(self) -> bool {
         self.to_bits() == 1.0_f64.to_bits()
     }
@@ -159,6 +175,22 @@ pub(super) fn julia_complex32_reciprocal_wide(c: f64, d: f64) -> (f64, f64) {
 }
 
 impl ScalarOps for num_complex::Complex64 {
+    #[inline]
+    fn abs2_real(self) -> f64 {
+        self.re * self.re + self.im * self.im
+    }
+
+    #[inline]
+    fn abs_real(self) -> f64 {
+        self.norm()
+    }
+
+    #[inline]
+    fn scaled_abs2(self, scale: f64) -> f64 {
+        let (re, im) = (self.re / scale, self.im / scale);
+        re * re + im * im
+    }
+
     fn is_exact_one(self) -> bool {
         self.re.to_bits() == 1.0_f64.to_bits() && self.im.to_bits() == 0.0_f64.to_bits()
     }
@@ -191,6 +223,22 @@ impl ScalarOps for num_complex::Complex64 {
 }
 
 impl ScalarOps for f32 {
+    #[inline]
+    fn abs2_real(self) -> Self {
+        self * self
+    }
+
+    #[inline]
+    fn abs_real(self) -> Self {
+        self.abs()
+    }
+
+    #[inline]
+    fn scaled_abs2(self, scale: Self) -> Self {
+        let value = self / scale;
+        value * value
+    }
+
     fn is_exact_one(self) -> bool {
         self.to_bits() == 1.0_f32.to_bits()
     }
@@ -219,6 +267,22 @@ impl ScalarOps for f32 {
 }
 
 impl ScalarOps for num_complex::Complex32 {
+    #[inline]
+    fn abs2_real(self) -> f32 {
+        self.re * self.re + self.im * self.im
+    }
+
+    #[inline]
+    fn abs_real(self) -> f32 {
+        self.norm()
+    }
+
+    #[inline]
+    fn scaled_abs2(self, scale: f32) -> f32 {
+        let (re, im) = (self.re / scale, self.im / scale);
+        re * re + im * im
+    }
+
     fn is_exact_one(self) -> bool {
         self.re.to_bits() == 1.0_f32.to_bits() && self.im.to_bits() == 0.0_f32.to_bits()
     }
@@ -392,11 +456,56 @@ where
 
 /// The largest entry magnitude as [`max_abs`], split across `exec`; the
 /// NaN-propagating maximum is exact, so the value equals [`max_abs`]'s.
-pub(super) fn chunked_max_abs<D: ScalarOps>(data: &[D], exec: Exec<'_>) -> Result<f64, Error> {
+pub(super) fn chunked_max_abs<D: ScalarOps>(
+    data: &[D],
+    exec: Exec<'_>,
+) -> Result<<D as FactorScalar>::Real, Error> {
     let partials = host_vector::reduce_chunks(data.len(), exec, |chunk| {
         max_abs(data[chunk].iter().copied())
     })?;
-    Ok(partials.into_iter().fold(0.0, max_propagating_nan))
+    Ok(partials
+        .into_iter()
+        .fold(NormReal::ZERO, max_propagating_nan))
+}
+
+/// `Σ term(x)` over `data` in `F`, the norm's real dtype: blocks of
+/// [`LANE_SUM_BLOCK`] elements each summed in the eight lanes and fixed
+/// pairwise combine of [`wide_conj_dot`], the block sums added in order.
+///
+/// Why blocks: a sum held in `F = f32` gains a rounding error of about one
+/// `f32` ulp of the running sum per term, so one lane over a long payload
+/// grows its error with `len / 8`; blocked, it grows with the block length
+/// plus the block count, at one lane combine per block.
+#[inline]
+pub(super) fn lane_sum<D: Copy, F: NormReal>(data: &[D], term: impl Fn(D) -> F) -> F {
+    data.chunks(LANE_SUM_BLOCK)
+        .fold(F::ZERO, |total, block| total + lane_block_sum(block, &term))
+}
+
+/// Elements of one [`lane_sum`] block: 128 terms per lane.
+const LANE_SUM_BLOCK: usize = 1024;
+
+#[inline]
+fn lane_block_sum<D: Copy, F: NormReal>(data: &[D], term: impl Fn(D) -> F) -> F {
+    const LANES: usize = 8;
+    let mut sums = [F::ZERO; LANES];
+    let (chunks, remainder) = data.as_chunks::<LANES>();
+    for chunk in chunks {
+        for i in 0..LANES {
+            sums[i] = sums[i] + term(chunk[i]);
+        }
+    }
+    for (i, &value) in remainder.iter().enumerate() {
+        sums[i] = sums[i] + term(value);
+    }
+    let mut width = LANES;
+    while width > 1 {
+        for i in 0..width / 2 {
+            sums[i] = sums[2 * i] + sums[2 * i + 1];
+        }
+        width /= 2;
+    }
+    sums[0]
 }
 
 /// Quantum-dimension-weighted region inner product `sum_c dim(c) * <a_c, b_c>`
@@ -624,9 +733,9 @@ pub(crate) fn validate_norm_p(p: f64) -> Result<(), Error> {
 /// payload poisoned by a single NaN would fold to a finite magnitude and hide
 /// the overflow that produced it. TensorKit reduces with `mapreduce(max, …)`
 /// (`src/tensors/linalg.jl:_norm`), and Julia's `max` propagates NaN.
-pub(super) fn max_propagating_nan(accumulator: f64, magnitude: f64) -> f64 {
+pub(super) fn max_propagating_nan<F: NormReal>(accumulator: F, magnitude: F) -> F {
     if accumulator.is_nan() || magnitude.is_nan() {
-        f64::NAN
+        F::NAN
     } else if magnitude > accumulator {
         magnitude
     } else {
@@ -635,20 +744,16 @@ pub(super) fn max_propagating_nan(accumulator: f64, magnitude: f64) -> f64 {
 }
 
 /// `Σ_c dim(c) · Σ_{x ∈ block_c} term(x)` over the coupled-sector regions of
-/// one dense payload: the weighted sum under TensorKit `_norm(blocks(t), p, 0)`
-/// (`linalg.jl:261-270`) for finite `p > 0`.
-///
-/// Why no `UniqueFusion` whole-buffer fast path like `dense_weighted_inner`'s (`reduction_ops.rs`): that
-/// one exists to reach a single BLAS-shaped dot, and an entrywise `|x|^p`
-/// reduction has no such kernel to reach. The region walk is a partition of the
-/// same buffer, so the element count is identical either way.
+/// one dense payload, in the norm's real dtype: the weighted sum under
+/// TensorKit `_norm(blocks(t), p, 0)` (`linalg.jl:266-270`) for finite
+/// `p > 0`, each block's sum weighted in that dtype.
 pub(crate) fn coupled_region_weighted_sum<D, W, E>(
     structure: &BlockStructure,
     nout: usize,
     data: &[D],
     mut weight_of: W,
-    term: impl Fn(D) -> f64,
-) -> Result<f64, E>
+    term: impl Fn(D) -> <D as FactorScalar>::Real,
+) -> Result<<D as FactorScalar>::Real, E>
 where
     D: ScalarOps,
     W: FnMut(SectorId) -> Result<f64, E>,
@@ -661,40 +766,42 @@ where
         );
     }
 
-    let mut total = 0.0;
+    let mut total = <D as FactorScalar>::Real::ZERO;
     for region in regions.iter() {
         let block = data.get(region.range()).ok_or_else(|| {
             internal_layout_error("coupled-sector region exceeds the scalar buffer")
         })?;
-        let partial: f64 = block.iter().map(|&value| term(value)).sum();
-        total += weight_of(region.coupled())? * partial;
+        let partial = lane_sum(block, &term);
+        total = total + <D as FactorScalar>::Real::from_f64(weight_of(region.coupled())?) * partial;
     }
     Ok(total)
 }
 
-/// The largest entry magnitude, NaN-propagating like Julia's `normInf`.
-pub(super) fn max_abs<D: ScalarOps>(values: impl IntoIterator<Item = D>) -> f64 {
-    // Why `widen_complex().norm()` rather than an f64/c64 match: the widening
-    // is exact and `Complex64::new(x, 0.0).norm()` is exactly `|x|`, so one
-    // expression covers every payload dtype.
+/// The largest entry magnitude in the real dtype, NaN-propagating like
+/// Julia's `normInf`.
+pub(super) fn max_abs<D: ScalarOps>(
+    values: impl IntoIterator<Item = D>,
+) -> <D as FactorScalar>::Real {
     values
         .into_iter()
-        .map(|value| value.widen_complex().norm())
-        .fold(0.0, max_propagating_nan)
+        .map(ScalarOps::abs_real)
+        .fold(NormReal::ZERO, max_propagating_nan)
 }
 
-/// `|x / max|^p` of one entry, in `f64`.
+/// `|x / max|^p` of one entry, in the real dtype.
 ///
 /// For `p == 2` the components are divided and squared separately, like
-/// BLAS `dznrm2`: `hypot` first would add a square root per entry, and
-/// `re² + im²` before dividing is the overflow being avoided.
-pub(super) fn scaled_power<D: ScalarOps>(value: D, max: f64, p: f64) -> f64 {
-    let value = value.widen_complex();
+/// BLAS `nrm2` ([`ScalarOps::scaled_abs2`]): `hypot` first would add a
+/// square root per entry.
+pub(super) fn scaled_power<D: ScalarOps>(
+    value: D,
+    max: <D as FactorScalar>::Real,
+    p: f64,
+) -> <D as FactorScalar>::Real {
     if p == 2.0 {
-        let (re, im) = (value.re / max, value.im / max);
-        re * re + im * im
+        value.scaled_abs2(max)
     } else {
-        (value.norm() / max).powf(p)
+        (value.abs_real() / max).powf(<D as FactorScalar>::Real::from_f64(p))
     }
 }
 

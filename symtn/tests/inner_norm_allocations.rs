@@ -402,18 +402,16 @@ fn warmed_su3_checked_inner_and_norm_allocate_only_through_the_provider() {
     }
 }
 
-/// Checked-Generic `norm` of single-precision payloads accumulates in `f64`,
-/// rescales from that wide sum and rounds the finished norm to `f32` once.
+/// Checked-Generic `norm` of single-precision payloads, computed in `f32`,
+/// agrees with an independent oracle to `f32` rounding, also where `|t|²`
+/// is `f32`-subnormal (`x1e-24`, `x1e-25`) and the rescue must rescale.
 ///
 /// Oracle: the same `f32` entries widened exactly into an `f64` tensor, whose
-/// norm cannot overflow or underflow at these magnitudes. A single-precision
-/// payload therefore must agree to `f64` rounding — the workspace rule at
-/// `f64` epsilon, relative to the result, with the entry count as `terms` —
-/// plus the one final rounding to `f32` (half an `f32` ulp), which a sum
-/// accumulated in `f32` (dropping most unit terms beside `8192²`, or far
-/// worse once `|t|²` is `f32`-subnormal) cannot meet.
+/// norm cannot overflow or underflow at these magnitudes. The bound is the
+/// workspace rule at `f32` epsilon, relative to the result, with the entry
+/// count as `terms`.
 #[test]
-fn checked_generic_single_precision_norm_accumulates_wide() {
+fn checked_generic_single_precision_norm() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
@@ -477,8 +475,7 @@ fn checked_generic_single_precision_norm_accumulates_wide() {
                 complex64.norm(engine).unwrap(),
             ),
         ] {
-            let rounding = 0.5 * f64::from(f32::EPSILON) * want;
-            let bound = 32.0 * terms.sqrt() * f64::EPSILON * want + rounding;
+            let bound = 32.0 * terms.sqrt() * f64::from(f32::EPSILON) * want;
             assert!(
                 want > 0.0 && (got - want).abs() <= bound,
                 "{what} {row}: {got:e} against {want:e} (tolerance {bound:e})"
@@ -492,8 +489,8 @@ fn checked_generic_single_precision_norm_accumulates_wide() {
             Complex32::new(x, 0.5 * x)
         });
     }
-    // One `8192` among ones: `8192^2 = 2^26` has `f32` spacing 8, so an `f32`
-    // rounding of the sum drops most of the unit terms.
+    // One `8192` among ones: `8192^2 = 2^26` has `f32` spacing 8, so the
+    // unit terms beside it round away; the norm stays within the bound.
     check("8192 among ones", &|_, indices| {
         let x = if indices.iter().all(|&index| index == 0) {
             8192.0
