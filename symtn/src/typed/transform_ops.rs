@@ -511,7 +511,6 @@ where
     /// order being cuTENSOR's rather than the Host kernel's.
     ///
     /// ```
-    ///
     /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
     ///

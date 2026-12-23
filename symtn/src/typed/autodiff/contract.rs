@@ -290,6 +290,9 @@ trait PayloadContract: std::fmt::Debug + Send + Sync {
     ) -> Result<ProgramValue, SemanticAdError>;
 }
 
+/// A pullback contraction and its two inputs, in order.
+type ContractPullback = (Arc<dyn PayloadContract>, [ProgramValue; 2]);
+
 /// `kind` of `operands` (each as [`ContractOperand`] prepares it),
 /// publishing on `target`, by `route` when the recording kept one.
 ///
@@ -597,13 +600,12 @@ where
     /// flag lazily, so no `adjoint` op is emitted. No operand of a `compose`
     /// carries a twist (`mul!` has none, and [`ContractOp::compose`] and
     /// this arm build none).
-    #[allow(clippy::type_complexity)]
     fn pullback(
         &self,
         slot: usize,
         delta: ProgramValue,
         other: ProgramValue,
-    ) -> Result<(Arc<dyn PayloadContract>, [ProgramValue; 2]), FacadeError<R>> {
+    ) -> Result<ContractPullback, FacadeError<R>> {
         match self.kind.spec() {
             Some(spec) => {
                 let inputs = if slot == 0 {

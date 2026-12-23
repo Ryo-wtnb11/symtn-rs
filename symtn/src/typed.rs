@@ -451,7 +451,7 @@ use space::{
     require_restriction_set, require_selected_leg_of, restricted_space, restriction_runs,
     sector_of, space_with_replaced_legs,
 };
-pub use space::{GradedSpace, IntoProviderArc, LegSelection, TruncatedSelection};
+pub use space::{GradedSpace, IntoRuleArc, LegSelection, TruncatedSelection};
 use symtn_core::IntoSector;
 mod fusion_tree;
 use fusion_tree::{

@@ -195,7 +195,6 @@ pub use symtn_macros::contract;
 /// operand that creates a temporary is for [`contract!`].
 ///
 /// ```
-/// use std::sync::Arc;
 /// use symtn::sector::{charge, U1FusionRule};
 /// use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, TensorMap};
 /// use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace};
@@ -203,10 +202,7 @@ pub use symtn_macros::contract;
 /// # fn main() -> Result<(), Error> {
 /// let mut engine = CpuEngine::serial();
 /// let runtime = Runtime::new();
-/// let v = GradedSpace::new(
-///     Arc::new(U1FusionRule),
-///     [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
-/// )?;
+/// let v = GradedSpace::new(U1FusionRule, [(charge(-1), 1), (charge(0), 2), (charge(1), 1)])?;
 /// let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 1)?;
 /// let b = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 2)?;
 /// let (network, operands) = network!([i; k] := a[i; j] * conj(b)[k; j]);

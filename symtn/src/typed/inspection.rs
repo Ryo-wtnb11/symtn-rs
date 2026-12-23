@@ -243,7 +243,6 @@ where
     /// required.
     ///
     /// ```
-    ///
     /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
     ///

@@ -945,14 +945,14 @@ where
         beta: D,
     ) -> Result<(), Self::FacadeError> {
         let output_axes = spec.output_axes();
+        // Why a clone: the destination's storage is borrowed mutably below.
+        let target = destination.logical_space().clone();
         contract_staged_checked_generic::<R, D, S, _, _>(
             engines,
             [lhs.contract_side(), rhs.contract_side()],
             contract_request(spec, &output_axes, planar),
-            move |staged| {
-                staged.require_destination(destination.logical_space().space())?;
-                Ok(destination_storage_mut(destination)?)
-            },
+            Some(&target),
+            move || destination_storage_mut(destination),
             |engines, replay, destination| {
                 S::contract_into(engines, EXEC, replay, lhs, rhs, destination, alpha, beta)
             },
@@ -986,16 +986,14 @@ where
             engines,
             [ContractInput::direct(lhs), ContractInput::direct(rhs)],
             crate::typed::contract_or_compose_request(spec, &output_axes),
-            |_| Ok(()),
+            None,
+            || Ok(()),
             |_, replay, ()| Ok(PlannedRoute(replay.resolution.clone())),
         )
     }
 
     /// The recorded `route` replayed on the Host into `target`, else
-    /// [`contract_staged_checked_generic`] checked against `target`. Why no
-    /// resident-route probe: checked Generic routes are planned under the
-    /// call's transaction and published only by its commit, so none is
-    /// resident to replay.
+    /// [`contract_staged_checked_generic`] checked against `target`.
     #[cfg(feature = "autodiff")]
     fn contract_payloads(
         _: ExecToken,
@@ -1031,30 +1029,34 @@ where
             engines,
             inputs,
             crate::typed::contract_or_compose_request(spec, &output_axes),
-            |staged| Ok(staged.require_destination(target.space())?),
+            Some(target),
+            || Ok(()),
             |engines, staged, ()| replay(engines, staged.lease, staged.resolution),
         )
         .map(|(_, data)| data)
     }
 }
 
-/// A checked Generic staged contraction.
-type CheckedGenericStaged<'a, R> =
-    symtn_tensors::StagedContract<'a, R, symtn_tensors::CheckedContractStage<'a, R>>;
-
 /// The one checked Generic contraction and composition body on any storage:
-/// stage the destination, `admit` it (an `_into` entry's destination
-/// checks), route ([`symtn_tensors::StagedContract::route`]), run the storage's `kernel` on
+/// stage the destination and check it against `target`, `admit` (an
+/// `_into` entry's destination ownership), route
+/// ([`symtn_tensors::StagedContract::route`]), run the storage's `kernel` on
 /// the route's replay on the engine's context, then commit and publish what
 /// the route staged. `S` picks the engine that plans and replays. Planning
 /// and the commit run outside the lease: the checked planner reads no
 /// context.
-#[allow(clippy::type_complexity)]
+///
+/// Why always staged, unlike the multiplicity-free
+/// `contract_resident_or_staged_multiplicity_free`: checked Generic routes
+/// are planned under the call's transaction and published only by its
+/// commit, so no resident route exists to replay; a recorded route travels
+/// with its recording instead (`contract_payloads`).
 fn contract_staged_checked_generic<'a, R, D, S, X, T>(
     engines: &mut Engines<'_>,
     [lhs, rhs]: [ContractInput<'a, R>; 2],
     request: symtn_tensors::ContractRequest<'a>,
-    admit: impl FnOnce(&CheckedGenericStaged<'_, R>) -> Result<X, FacadeError<R>>,
+    target: Option<&BoundDynamicFusionMapSpace<R>>,
+    admit: impl FnOnce() -> Result<X, Error>,
     kernel: impl FnOnce(
         &mut Engines<'_>,
         ContractReplay<'_, D, f64>,
@@ -1080,7 +1082,10 @@ where
         rhs.staged(&adjoints[1]),
         request,
     )?;
-    let admitted = admit(&staged)?;
+    if let Some(target) = target {
+        staged.require_destination(target.space())?;
+    }
+    let admitted = admit()?;
     let resolution = staged.route(crate::typed::resolve_engine::<S>(engines))?;
     let value = crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         kernel(
@@ -1117,7 +1122,8 @@ where
         engines,
         [lhs.contract_side(), rhs.contract_side()],
         request,
-        |_| Ok(()),
+        None,
+        || Ok(()),
         |engines, replay, ()| S::contract_owned(engines, EXEC, replay, lhs, rhs),
     )
 }

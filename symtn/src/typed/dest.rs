@@ -10,7 +10,6 @@ use super::TensorScalar;
 /// `(1, 0)` and `(1, 1)`; each operation documents how it treats `beta = 0`.
 ///
 /// ```
-///
 /// use symtn::sector::{charge, U1FusionRule};
 /// use symtn::typed::{Dest, GradedSpace, Runtime, TensorMap};
 ///

@@ -45,7 +45,6 @@ where
 /// on the device:
 ///
 /// ```no_run
-///
 /// use symtn::sector::charge;
 /// use symtn::sector::U1FusionRule;
 /// use symtn::typed::{CpuEngine, CudaDeviceId, CudaEngine, Runtime, Svd, TensorMap, Truncation};

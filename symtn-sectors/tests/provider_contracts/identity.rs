@@ -109,9 +109,10 @@ fn product_identity_composes_factor_identities_under_the_codec() {
             .rule_identity()
     );
     // Codec.
-    let custom = ProductFusionRule::<ZNFusionRule, U1FusionRule, ParityProductCodec>::with_codec(
+    let custom = ProductFusionRule::with_codec(
         ZNFusionRule::new(2).unwrap(),
         U1FusionRule,
+        ParityProductCodec,
     )
     .unwrap();
     assert_ne!(z2_u1.rule_identity(), custom.rule_identity());

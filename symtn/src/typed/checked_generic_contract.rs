@@ -1,22 +1,60 @@
 use super::*;
 
-impl<R, D> TypedTensorTraceDispatch<R, D> for MultiplicityFreeAdmissionMode
-where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
-        + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + SectorCodec,
-    D: TensorScalar,
-{
-    fn trace<S: TraceExec<R, D>>(
-        _: ExecToken,
+/// The per-mode part of the one trace body: [`symtn_tensors`]'s staging and
+/// resident lookup for the mode, and the mode's map of a storage kernel's
+/// error. The provided methods are the body itself, which each mode's
+/// [`TypedTensorTraceDispatch`] forwards to.
+trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
+    fn trace_exec_error(error: TransformExecError) -> Self::FacadeError;
+
+    /// The compiled trace resident for `axes` of `source` onto `target`.
+    #[cfg(feature = "autodiff")]
+    fn resident_trace(
+        source: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        target: &BoundDynamicFusionMapSpace<R>,
+    ) -> Option<symtn_tensors::TensorTraceFusionStructure<f64>>;
+
+    /// Stage `axes` of `space`, compile, run `kernel` (given `read`'s answer
+    /// for a single-scalar destination), commit.
+    fn stage_trace<D, T>(
+        space: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+        kernel: impl FnOnce(
+            &symtn_tensors::TensorTraceFusionStructure<f64>,
+            Option<D>,
+            usize,
+        ) -> Result<T, TransformExecError>,
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, T), Self::FacadeError>;
+
+    /// Stage `axes` of `source` against `destination`, compile, `admit`, run
+    /// `kernel`, commit.
+    #[allow(clippy::too_many_arguments)]
+    fn stage_trace_into<D, X, T>(
+        source: &BoundDynamicFusionMapSpace<R>,
+        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+        destination: &symtn_tensors::DynamicFusionMapSpace,
+        admit: impl FnOnce() -> Result<X, Error>,
+        kernel: impl FnOnce(
+            &symtn_tensors::TensorTraceFusionStructure<f64>,
+            Option<D>,
+            X,
+        ) -> Result<T, TransformExecError>,
+    ) -> Result<T, Self::FacadeError>;
+
+    /// [`TypedTensorTraceDispatch::trace`].
+    fn trace_owned_body<D: TensorScalar, S: TraceExec<R, D>>(
         engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
         read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
-        trace_staged_multiplicity_free(
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
+        Self::stage_trace(
             &source.storage_body().space,
             axes,
             dst_nout,
@@ -35,8 +73,9 @@ where
         )
     }
 
-    fn trace_into<S: TraceExec<R, D>>(
-        _: ExecToken,
+    /// [`TypedTensorTraceDispatch::trace_into`].
+    #[allow(clippy::too_many_arguments)]
+    fn trace_into_body<D: TensorScalar, S: TraceExec<R, D>>(
         engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
         read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
@@ -45,9 +84,9 @@ where
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
         beta: D,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Self::FacadeError> {
         let destination_space = destination.logical_space().space().clone();
-        symtn_tensors::tensortrace_into_multiplicity_free_with(
+        Self::stage_trace_into(
             &source.storage_body().space,
             read,
             axes,
@@ -65,8 +104,224 @@ where
                     alpha,
                     beta,
                 )
-                .map_err(Error::from)
             },
+        )
+    }
+
+    /// [`TypedTensorTraceDispatch::traced_space`].
+    #[cfg(feature = "autodiff")]
+    fn traced_space_body<D>(
+        source: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+        Self::stage_trace(source, axes, dst_nout, |_| None::<D>, |_, _, _| Ok(()))
+            .map(|(space, ())| space)
+    }
+
+    /// [`TypedTensorTraceDispatch::trace_payload`].
+    #[cfg(feature = "autodiff")]
+    fn trace_payload_body<D: TensorScalar>(
+        engines: &mut Engines<'_>,
+        source: &BoundDynamicFusionMapSpace<R>,
+        target: &BoundDynamicFusionMapSpace<R>,
+        payload: &[D],
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+    ) -> Result<Vec<D>, Self::FacadeError> {
+        let kernel = |engines: &mut Engines<'_>, structure: &_, nout| {
+            host_trace_owned(engines, structure, nout, source, payload, D::from_real(1.0))
+        };
+        if let Some(structure) = Self::resident_trace(source, axes, target) {
+            return kernel(engines, &structure, dst_nout).map_err(Self::trace_exec_error);
+        }
+        #[cfg(test)]
+        super::probe::hit(super::probe::Event::TraceStaged);
+        Self::stage_trace_into(
+            source,
+            |_| None::<D>,
+            axes,
+            dst_nout,
+            target.space(),
+            || Ok(()),
+            |structure, _, ()| kernel(engines, structure, dst_nout),
+        )
+    }
+}
+
+impl<R> TraceStaging<R> for MultiplicityFreeAdmissionMode
+where
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+        + MultiplicityFreeRigidSymbols<Scalar = f64>
+        + CheckedFusionAlgebra,
+{
+    fn trace_exec_error(error: TransformExecError) -> Error {
+        Error::from(error)
+    }
+
+    #[cfg(feature = "autodiff")]
+    fn resident_trace(
+        source: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        target: &BoundDynamicFusionMapSpace<R>,
+    ) -> Option<symtn_tensors::TensorTraceFusionStructure<f64>> {
+        symtn_tensors::resident_trace_multiplicity_free(source, axes, target)
+    }
+
+    fn stage_trace<D, T>(
+        space: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+        kernel: impl FnOnce(
+            &symtn_tensors::TensorTraceFusionStructure<f64>,
+            Option<D>,
+            usize,
+        ) -> Result<T, TransformExecError>,
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, T), Error> {
+        let stage = symtn_tensors::tensortrace_stage_multiplicity_free(space, axes, dst_nout)?;
+        symtn_tensors::tensortrace_multiplicity_free_with(
+            stage,
+            read,
+            |structure, compact, nout| {
+                kernel(structure, compact, nout)
+                    .map_err(<Self as TraceStaging<R>>::trace_exec_error)
+            },
+        )
+    }
+
+    fn stage_trace_into<D, X, T>(
+        source: &BoundDynamicFusionMapSpace<R>,
+        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+        destination: &symtn_tensors::DynamicFusionMapSpace,
+        admit: impl FnOnce() -> Result<X, Error>,
+        kernel: impl FnOnce(
+            &symtn_tensors::TensorTraceFusionStructure<f64>,
+            Option<D>,
+            X,
+        ) -> Result<T, TransformExecError>,
+    ) -> Result<T, Error> {
+        symtn_tensors::tensortrace_into_multiplicity_free_with(
+            source,
+            read,
+            axes,
+            dst_nout,
+            destination,
+            admit,
+            |structure, compact, admitted| {
+                kernel(structure, compact, admitted)
+                    .map_err(<Self as TraceStaging<R>>::trace_exec_error)
+            },
+        )
+    }
+}
+
+impl<R> TraceStaging<R> for CheckedGenericAdmissionMode
+where
+    R: TypedSectorAdmission<
+            Error = <R as CheckedGenericFusion>::Error,
+            Mode = CheckedGenericAdmissionMode,
+        > + CheckedGenericPivotal<Scalar = f64>,
+{
+    fn trace_exec_error(error: TransformExecError) -> Self::FacadeError {
+        checked_generic_exec_error(error)
+    }
+
+    #[cfg(feature = "autodiff")]
+    fn resident_trace(
+        source: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        target: &BoundDynamicFusionMapSpace<R>,
+    ) -> Option<symtn_tensors::TensorTraceFusionStructure<f64>> {
+        symtn_tensors::resident_trace_checked_generic(source, axes, target)
+    }
+
+    fn stage_trace<D, T>(
+        space: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+        kernel: impl FnOnce(
+            &symtn_tensors::TensorTraceFusionStructure<f64>,
+            Option<D>,
+            usize,
+        ) -> Result<T, TransformExecError>,
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, T), Self::FacadeError> {
+        let stage = symtn_tensors::tensortrace_stage_checked_generic(space, axes, dst_nout)?;
+        symtn_tensors::tensortrace_checked_generic_with(stage, read, |structure, compact, nout| {
+            kernel(structure, compact, nout).map_err(<Self as TraceStaging<R>>::trace_exec_error)
+        })
+    }
+
+    fn stage_trace_into<D, X, T>(
+        source: &BoundDynamicFusionMapSpace<R>,
+        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+        destination: &symtn_tensors::DynamicFusionMapSpace,
+        admit: impl FnOnce() -> Result<X, Error>,
+        kernel: impl FnOnce(
+            &symtn_tensors::TensorTraceFusionStructure<f64>,
+            Option<D>,
+            X,
+        ) -> Result<T, TransformExecError>,
+    ) -> Result<T, Self::FacadeError> {
+        symtn_tensors::tensortrace_into_checked_generic_with(
+            source,
+            read,
+            axes,
+            dst_nout,
+            destination,
+            || admit().map_err(Self::FacadeError::from),
+            |structure, compact, admitted| {
+                kernel(structure, compact, admitted)
+                    .map_err(<Self as TraceStaging<R>>::trace_exec_error)
+            },
+        )
+    }
+}
+
+impl<R, D> TypedTensorTraceDispatch<R, D> for MultiplicityFreeAdmissionMode
+where
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+        + MultiplicityFreeRigidSymbols<Scalar = f64>
+        + CheckedFusionAlgebra
+        + SectorCodec,
+    D: TensorScalar,
+{
+    fn trace<S: TraceExec<R, D>>(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &TensorMap<R, D, S>,
+        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
+        Self::trace_owned_body(engines, source, read, axes, dst_nout)
+    }
+
+    fn trace_into<S: TraceExec<R, D>>(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &TensorMap<R, D, S>,
+        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+        destination: &mut TensorMap<R, D, S>,
+        alpha: D,
+        beta: D,
+    ) -> Result<(), Error> {
+        Self::trace_into_body(
+            engines,
+            source,
+            read,
+            axes,
+            dst_nout,
+            destination,
+            alpha,
+            beta,
         )
     }
 
@@ -77,8 +332,7 @@ where
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
-        trace_staged_multiplicity_free(source, axes, dst_nout, |_| None::<D>, |_, _, _| Ok(()))
-            .map(|(space, ())| space)
+        Self::traced_space_body::<D>(source, axes, dst_nout)
     }
 
     #[cfg(feature = "autodiff")]
@@ -91,49 +345,8 @@ where
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<Vec<D>, Error> {
-        let kernel = |engines: &mut Engines<'_>, structure: &_, nout| {
-            host_trace_owned(engines, structure, nout, source, payload, D::from_real(1.0))
-        };
-        if let Some(structure) =
-            symtn_tensors::resident_trace_multiplicity_free(source, axes, target)
-        {
-            return Ok(kernel(engines, &structure, dst_nout)?);
-        }
-        #[cfg(test)]
-        super::probe::hit(super::probe::Event::TraceStaged);
-        symtn_tensors::tensortrace_into_multiplicity_free_with(
-            source,
-            |_| None::<D>,
-            axes,
-            dst_nout,
-            target.space(),
-            || Ok(()),
-            |structure, _, ()| Ok(kernel(engines, structure, dst_nout)?),
-        )
+        Self::trace_payload_body(engines, source, target, payload, axes, dst_nout)
     }
-}
-
-/// The one multiplicity-free owned trace body: stage `axes` of `space`,
-/// compile, run `kernel` (given `read`'s answer for a single-scalar
-/// destination), commit.
-fn trace_staged_multiplicity_free<R, D, T>(
-    space: &BoundDynamicFusionMapSpace<R>,
-    axes: symtn_tensors::TensorTraceAxisSpec<'_>,
-    dst_nout: usize,
-    read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
-    kernel: impl FnOnce(
-        &symtn_tensors::TensorTraceFusionStructure<f64>,
-        Option<D>,
-        usize,
-    ) -> Result<T, TransformExecError>,
-) -> Result<(BoundDynamicFusionMapSpace<R>, T), Error>
-where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
-{
-    let stage = symtn_tensors::tensortrace_stage_multiplicity_free(space, axes, dst_nout)?;
-    symtn_tensors::tensortrace_multiplicity_free_with(stage, read, |structure, compact, nout| {
-        kernel(structure, compact, nout).map_err(Error::from)
-    })
 }
 
 impl<R, D> TypedTensorTraceDispatch<R, D> for CheckedGenericAdmissionMode
@@ -152,23 +365,7 @@ where
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
-        trace_staged_checked_generic(
-            &source.storage_body().space,
-            axes,
-            dst_nout,
-            read,
-            |structure, compact, nout| {
-                S::trace_owned(
-                    engines,
-                    EXEC,
-                    structure,
-                    nout,
-                    compact,
-                    source,
-                    D::from_real(1.0),
-                )
-            },
-        )
+        Self::trace_owned_body(engines, source, read, axes, dst_nout)
     }
 
     fn trace_into<S: TraceExec<R, D>>(
@@ -182,27 +379,15 @@ where
         alpha: D,
         beta: D,
     ) -> Result<(), Self::FacadeError> {
-        let destination_space = destination.logical_space().space().clone();
-        symtn_tensors::tensortrace_into_checked_generic_with(
-            &source.storage_body().space,
+        Self::trace_into_body(
+            engines,
+            source,
             read,
             axes,
             dst_nout,
-            &destination_space,
-            || destination_storage_mut(destination).map_err(Self::FacadeError::from),
-            |structure, compact, destination| {
-                S::trace_into(
-                    engines,
-                    EXEC,
-                    structure,
-                    compact,
-                    source,
-                    destination,
-                    alpha,
-                    beta,
-                )
-                .map_err(checked_generic_exec_error)
-            },
+            destination,
+            alpha,
+            beta,
         )
     }
 
@@ -213,8 +398,7 @@ where
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
-        trace_staged_checked_generic(source, axes, dst_nout, |_| None::<D>, |_, _, _| Ok(()))
-            .map(|(space, ())| space)
+        Self::traced_space_body::<D>(source, axes, dst_nout)
     }
 
     #[cfg(feature = "autodiff")]
@@ -227,53 +411,8 @@ where
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<Vec<D>, Self::FacadeError> {
-        let kernel = |engines: &mut Engines<'_>, structure: &_, nout| {
-            host_trace_owned(engines, structure, nout, source, payload, D::from_real(1.0))
-        };
-        if let Some(structure) = symtn_tensors::resident_trace_checked_generic(source, axes, target)
-        {
-            return kernel(engines, &structure, dst_nout).map_err(checked_generic_exec_error);
-        }
-        #[cfg(test)]
-        super::probe::hit(super::probe::Event::TraceStaged);
-        symtn_tensors::tensortrace_into_checked_generic_with(
-            source,
-            |_| None::<D>,
-            axes,
-            dst_nout,
-            target.space(),
-            || Ok(()),
-            |structure, _, ()| {
-                kernel(engines, structure, dst_nout).map_err(checked_generic_exec_error)
-            },
-        )
+        Self::trace_payload_body(engines, source, target, payload, axes, dst_nout)
     }
-}
-
-/// The one checked Generic owned trace body, as
-/// [`trace_staged_multiplicity_free`], committed and published only after
-/// `kernel` succeeds.
-fn trace_staged_checked_generic<R, D, T>(
-    space: &BoundDynamicFusionMapSpace<R>,
-    axes: symtn_tensors::TensorTraceAxisSpec<'_>,
-    dst_nout: usize,
-    read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
-    kernel: impl FnOnce(
-        &symtn_tensors::TensorTraceFusionStructure<f64>,
-        Option<D>,
-        usize,
-    ) -> Result<T, TransformExecError>,
-) -> Result<(BoundDynamicFusionMapSpace<R>, T), FacadeError<R>>
-where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericPivotal<Scalar = f64>,
-{
-    let stage = symtn_tensors::tensortrace_stage_checked_generic(space, axes, dst_nout)?;
-    symtn_tensors::tensortrace_checked_generic_with(stage, read, |structure, compact, nout| {
-        kernel(structure, compact, nout).map_err(checked_generic_exec_error)
-    })
 }
 
 /// The storage kernels of the one `trace_pairs` / `trace_pairs_into` body:
@@ -817,6 +956,16 @@ where
     }
 }
 
+/// Where a multiplicity-free contraction writes: the `target` a resident
+/// route was planned into, or the staged destination.
+// Why not box the staged arm: this is one stack temporary of one call, and
+// a box would allocate on every staged contraction.
+#[allow(clippy::large_enum_variant)]
+enum MultiplicityFreeDestination<'t, 's, R> {
+    Resident(&'t BoundDynamicFusionMapSpace<R>),
+    Staged(symtn_tensors::StagedContract<'s, R, symtn_tensors::MultiplicityFreeContractStage<R>>),
+}
+
 /// The one multiplicity-free contraction and composition body, on any
 /// storage and for every coefficient lane (TensorKit `tensorcontract!` has
 /// no symbol-type dispatch). Into an existing `target`, the resident route
@@ -826,7 +975,8 @@ where
 /// context ([`route_multiplicity_free`]). Then `admit` (an `_into` entry's
 /// destination ownership), the storage's `kernel` on the route's replay,
 /// and the commit, which is `target` when there is one. `S` picks the
-/// engine that plans and replays.
+/// engine that plans and replays. Checked Generic has no resident arm
+/// ([`super::mode_dispatch`]'s `contract_staged_checked_generic`).
 ///
 /// What a hit skips, and why it is safe: the staging and its operand checks
 /// are a function of what the route key fixes, and the key's destination is
@@ -834,7 +984,7 @@ where
 /// structure. A hit needs every stored length to be its space's, which the
 /// staging otherwise reports.
 #[allow(private_bounds)]
-fn contract_multiplicity_free_in<'a, R, D, S, X, T>(
+fn contract_resident_or_staged_multiplicity_free<'a, R, D, S, X, T>(
     engines: &mut Engines<'_>,
     [lhs, rhs]: [ContractInput<'a, R>; 2],
     request: symtn_tensors::ContractRequest<'a>,
@@ -853,76 +1003,81 @@ where
     S: ContractExec<R, D>,
 {
     let operands = (lhs.operand(), rhs.operand());
-    let resident = target
-        .filter(|_| lhs.stored_len_matches() && rhs.stored_len_matches())
-        .map(|target| {
-            symtn_tensors::resident_contract_route(target, operands.0, operands.1, request)
-        })
-        .transpose()?
-        .flatten();
+    let resident = match target {
+        Some(target) if lhs.stored_len_matches() && rhs.stored_len_matches() => {
+            symtn_tensors::resident_contract_route(target, operands.0, operands.1, request)?
+                .map(|route| (target, route))
+        }
+        _ => None,
+    };
     #[cfg(test)]
     if resident.is_some() {
         super::probe::hit(super::probe::Event::ContractRouteProbe);
     }
     crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
-        let miss = match (resident, target) {
-            (Some(symtn_tensors::ResidentRoute::Hit(resolution)), Some(target)) => {
-                let admitted = admit()?;
-                let destination = (target.space(), target.space().required_len());
-                let value = kernel(
-                    engines,
-                    ContractReplay::new::<MultiplicityFreeTreeLane>(
-                        lease,
-                        &resolution,
-                        destination,
-                        operands,
-                    ),
-                    admitted,
+        let adjoints;
+        let (resolution, admitted, destination) = match resident {
+            Some((target, symtn_tensors::ResidentRoute::Hit(resolution))) => (
+                resolution,
+                admit()?,
+                MultiplicityFreeDestination::Resident(target),
+            ),
+            resident => {
+                let miss = match resident {
+                    Some((_, symtn_tensors::ResidentRoute::Miss(miss))) => {
+                        #[cfg(test)]
+                        super::probe::hit(super::probe::Event::ContractRoutePlanned);
+                        Some(miss)
+                    }
+                    _ => None,
+                };
+                adjoints = [
+                    lhs.lazy_adjoint::<MultiplicityFreeAdmissionMode>()?,
+                    rhs.lazy_adjoint::<MultiplicityFreeAdmissionMode>()?,
+                ];
+                let mut staged = symtn_tensors::StagedContract::multiplicity_free(
+                    lhs.staged(&adjoints[0]),
+                    rhs.staged(&adjoints[1]),
+                    request,
                 )?;
-                return Ok((target.clone(), value));
+                if let Some(target) = target {
+                    staged.require_destination(target.space())?;
+                }
+                let admitted = admit()?;
+                let resolution = route_multiplicity_free::<R, D>(
+                    crate::typed::resolve_engine::<S>(engines),
+                    lease,
+                    &mut staged,
+                    miss.as_ref(),
+                )?;
+                if let Some(miss) = miss {
+                    miss.publish(staged.destination(), &resolution);
+                }
+                (
+                    resolution,
+                    admitted,
+                    MultiplicityFreeDestination::Staged(staged),
+                )
             }
-            (Some(symtn_tensors::ResidentRoute::Miss(miss)), _) => {
-                #[cfg(test)]
-                super::probe::hit(super::probe::Event::ContractRoutePlanned);
-                Some(miss)
-            }
-            _ => None,
         };
-        let adjoints = [
-            lhs.lazy_adjoint::<MultiplicityFreeAdmissionMode>()?,
-            rhs.lazy_adjoint::<MultiplicityFreeAdmissionMode>()?,
-        ];
-        let mut staged = symtn_tensors::StagedContract::multiplicity_free(
-            lhs.staged(&adjoints[0]),
-            rhs.staged(&adjoints[1]),
-            request,
-        )?;
-        if let Some(target) = target {
-            staged.require_destination(target.space())?;
-        }
-        let admitted = admit()?;
-        let resolution = route_multiplicity_free::<R, D>(
-            crate::typed::resolve_engine::<S>(engines),
-            lease,
-            &mut staged,
-            miss.as_ref(),
-        )?;
-        if let Some(miss) = miss {
-            miss.publish(staged.destination(), &resolution);
-        }
+        let written = match &destination {
+            MultiplicityFreeDestination::Resident(target) => {
+                (target.space(), target.space().required_len())
+            }
+            MultiplicityFreeDestination::Staged(staged) => {
+                (staged.destination(), staged.destination_len())
+            }
+        };
         let value = kernel(
             engines,
-            ContractReplay::new::<MultiplicityFreeTreeLane>(
-                lease,
-                &resolution,
-                (staged.destination(), staged.destination_len()),
-                operands,
-            ),
+            ContractReplay::new::<MultiplicityFreeTreeLane>(lease, &resolution, written, operands),
             admitted,
         )?;
-        let space = match target {
-            Some(target) => target.clone(),
-            None => staged.commit(&resolution)?,
+        let space = match (target, destination) {
+            (None, MultiplicityFreeDestination::Staged(staged)) => staged.commit(&resolution)?,
+            (Some(target), _) | (None, MultiplicityFreeDestination::Resident(target)) => {
+                target.clone()
+            }
         };
         Ok((space, value))
     })
@@ -944,7 +1099,7 @@ where
 {
     #[cfg(test)]
     super::probe::hit(super::probe::Event::ContractSeamCall);
-    contract_multiplicity_free_in::<R, D, S, _, _>(
+    contract_resident_or_staged_multiplicity_free::<R, D, S, _, _>(
         engines,
         [lhs.contract_side(), rhs.contract_side()],
         request,
@@ -1006,7 +1161,7 @@ where
     let output_axes = spec.output_axes();
     // Why a clone: the destination's storage is borrowed mutably below.
     let target = destination.logical_space().clone();
-    contract_multiplicity_free_in::<R, D, S, _, _>(
+    contract_resident_or_staged_multiplicity_free::<R, D, S, _, _>(
         engines,
         [lhs.contract_side(), rhs.contract_side()],
         contract_request(spec, &output_axes, planar),
@@ -1062,7 +1217,7 @@ where
         contract_owned_multiplicity_free(engines, lhs, rhs, symtn_tensors::ContractRequest::Compose)
     }
 
-    /// [`contract_multiplicity_free_in`] with no replay. The route it plans
+    /// [`contract_resident_or_staged_multiplicity_free`] with no replay. The route it plans
     /// stays in the resident route cache, which the executor probes.
     #[cfg(feature = "autodiff")]
     fn contracted_space(
@@ -1072,7 +1227,7 @@ where
         spec: Option<ContractSpec<'_>>,
     ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         let output_axes = spec.map(ContractSpec::output_axes);
-        contract_multiplicity_free_in::<R, Self, Vec<Self>, _, _>(
+        contract_resident_or_staged_multiplicity_free::<R, Self, Vec<Self>, _, _>(
             engines,
             [ContractInput::direct(lhs), ContractInput::direct(rhs)],
             crate::typed::contract_or_compose_request(spec, &output_axes),
@@ -1083,7 +1238,7 @@ where
         .map(|(space, ())| space)
     }
 
-    /// [`contract_multiplicity_free_in`] into `target`, replayed on the
+    /// [`contract_resident_or_staged_multiplicity_free`] into `target`, replayed on the
     /// Host.
     #[cfg(feature = "autodiff")]
     fn contract_payloads(
@@ -1095,7 +1250,7 @@ where
         #[cfg(test)]
         super::probe::hit(super::probe::Event::ContractSeamCall);
         let output_axes = spec.map(ContractSpec::output_axes);
-        contract_multiplicity_free_in::<R, Self, Vec<Self>, _, _>(
+        contract_resident_or_staged_multiplicity_free::<R, Self, Vec<Self>, _, _>(
             engines,
             [ContractInput::payload(lhs), ContractInput::payload(rhs)],
             crate::typed::contract_or_compose_request(spec, &output_axes),

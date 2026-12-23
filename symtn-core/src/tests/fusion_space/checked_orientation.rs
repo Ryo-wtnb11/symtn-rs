@@ -126,7 +126,12 @@ fn checked_select_and_permute_reject_a_malformed_id_when_orientation_needs_it() 
     #[cfg(target_pointer_width = "64")]
     {
         type Rule = ProductFusionRule<U1FusionRule, ZNFusionRule, TensorKitProductCodec>;
-        let product_rule = Rule::with_codec(U1FusionRule, ZNFusionRule::new(2).unwrap()).unwrap();
+        let product_rule = Rule::with_codec(
+            U1FusionRule,
+            ZNFusionRule::new(2).unwrap(),
+            TensorKitProductCodec,
+        )
+        .unwrap();
         let product_min = TensorKitProductCodec::encode(excluded_u1_id(), z2_odd());
         let product_hom = FusionTreeHomSpace::new(
             FusionProductSpace::new([SectorLeg::new([(product_min, 1)], false)]),

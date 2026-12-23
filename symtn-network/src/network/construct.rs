@@ -143,9 +143,11 @@ impl Network {
     /// An invalid-argument error when a given [`ContractionPlan`] does not
     /// describe this network (its tensor count, output labels, or step
     /// result labels differ from the lowered inputs), when a sliced label is
-    /// not in the network, when a [`crate::Sliced::to_width`] target is
-    /// unreachable ([`ContractError::SliceWidthUnreachable`]), or when a
-    /// [`crate::SlicedPlan`]'s slicing does not lower against these tensors.
+    /// not in the network, or when a [`crate::SlicedPlan`]'s slicing does
+    /// not lower against these tensors. An unreachable
+    /// [`crate::Sliced::to_width`] target is
+    /// [`ContractError::SliceWidthUnreachable`], kept as the source of
+    /// [`Error::External`].
     pub fn plan<R, D, S>(
         &self,
         tensors: &[&TensorMap<R, D, S>],
@@ -194,7 +196,11 @@ impl Network {
             }
             plan => plan.map_err(invalid)?,
         };
-        let sliced = match optimizer.slice(&ir, &plan, &cost).map_err(invalid)? {
+        let slice = match optimizer.slice(&ir, &plan, &cost) {
+            Err(error @ ContractError::SliceWidthUnreachable { .. }) => Err(Error::from(error)),
+            slice => slice.map_err(invalid),
+        };
+        let sliced = match slice? {
             Some(slice) if !slice.is_empty() => {
                 let legs = spaces
                     .iter()

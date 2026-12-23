@@ -541,7 +541,7 @@ where
         }
         let left = L::read_key(input)?;
         let right = R::read_key(input)?;
-        Self::with_codec(left, right).map_err(unbuildable)
+        Self::under_codec(left, right).map_err(unbuildable)
     }
     fn label_len(&self) -> usize {
         self.left_rule().label_len() + self.right_rule().label_len()

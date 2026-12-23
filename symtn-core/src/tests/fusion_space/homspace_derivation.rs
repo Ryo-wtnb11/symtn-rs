@@ -756,11 +756,8 @@ fn oriented_composed_leg_membership_is_linear_in_dual_operations() {
     );
 
     let product_rule = DualCountingRule::new(
-        ProductFusionRule::<U1FusionRule, FermionParityFusionRule, TensorKitProductCodec>::with_codec(
-            U1FusionRule,
-            FermionParityFusionRule,
-        )
-        .unwrap(),
+        ProductFusionRule::with_codec(U1FusionRule, FermionParityFusionRule, TensorKitProductCodec)
+            .unwrap(),
     );
     assert_oriented_validation_dual_calls_are_linear(
         &product_rule,

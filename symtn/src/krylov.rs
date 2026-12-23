@@ -93,7 +93,6 @@
 //!   error back to itself, any other as [`crate::typed::Error::External`].
 //!
 //! ```
-//!
 //! use symtn::krylov::{self, Lanczos, Which, Workspace};
 //! use symtn::sector::{charge, U1FusionRule};
 //! use symtn::typed::{Dest, ExecContext, GradedSpace, Runtime, TensorMap};

@@ -101,15 +101,15 @@ where
     /// labels, or a pair of these for a product rule. A bare integer is not
     /// a label: write `[(charge(0), 2)]`, not `[(0, 2)]`, which fails to
     /// compile with a type mismatch naming the rule's label type. Input order
-    /// does not affect the result: sectors are stored in the provider's
+    /// does not affect the result: sectors are stored in the rule's
     /// [`crate::sector::SectorId`] order, and zero-degeneracy entries are
     /// omitted. Call [`Self::dual`] to construct the dual space.
     ///
-    /// The space retains `provider`, given by value or as an [`Arc`]. For a
+    /// The space retains `rule`, given by value or as an [`Arc`]. For a
     /// rule that carries tables, clone one [`Arc`] into several independently
     /// constructed spaces to share one allocation (and its performance
     /// cache); spaces derived from an existing space ([`Self::dual`],
-    /// [`Self::fuse`], [`Self::unitspace`]) already share its provider.
+    /// [`Self::fuse`], [`Self::unitspace`]) already share its rule.
     ///
     /// ```
     /// use std::sync::Arc;
@@ -134,21 +134,21 @@ where
     /// Returns the rule's label error for a value that names no label, and
     /// an error for duplicate labels or two labels with the same encoded id.
     pub fn new<L, M>(
-        provider: impl IntoProviderArc<R>,
+        rule: impl IntoRuleArc<R>,
         pairs: impl IntoIterator<Item = (L, usize)>,
     ) -> Result<Self, FacadeError<R>>
     where
         L: IntoSector<R, M>,
     {
-        let provider = provider.into_provider_arc();
+        let rule = rule.into_rule_arc();
         let pairs = pairs
             .into_iter()
-            .map(|(label, degeneracy)| Ok((sector_of(provider.as_ref(), label)?, degeneracy)))
+            .map(|(label, degeneracy)| Ok((sector_of(rule.as_ref(), label)?, degeneracy)))
             .collect::<Result<Vec<_>, FacadeError<R>>>()?;
         // Why duplicate detection precedes `SectorLeg::try_new`: the leg only
         // ever sees encoded ids, so its own duplicate error can only name a
         // `SectorId`. Diagnosing here lets the caller see the label it wrote,
-        // and separates a caller duplicate from a provider whose codec aliases
+        // and separates a caller duplicate from a rule whose codec aliases
         // two labels onto one id — the leg cannot tell those apart at all.
         let mut sorted: Vec<&R::Sector> = pairs.iter().map(|(label, _)| label).collect();
         sorted.sort_unstable();
@@ -163,11 +163,9 @@ where
         let mut encoded = Vec::with_capacity(pairs.len());
         for (label, degeneracy) in &pairs {
             encoded.push((
-                TypedSectorAdmission::try_encode_label(provider.as_ref(), label).map_err(
-                    |error| {
-                        <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
-                    },
-                )?,
+                TypedSectorAdmission::try_encode_label(rule.as_ref(), label).map_err(|error| {
+                    <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
+                })?,
                 label,
                 *degeneracy,
             ));
@@ -187,7 +185,10 @@ where
             false,
         )
         .map_err(|error| FacadeError::<R>::from(Error::InvalidArgument(error.to_string())))?;
-        Ok(Self { provider, leg })
+        Ok(Self {
+            provider: rule,
+            leg,
+        })
     }
 
     /// Returns sector labels parallel to [`Self::degeneracies`] in stored id
@@ -647,26 +648,26 @@ where
     }
 }
 
-/// A rule given by value or already shared as an [`Arc`]: the provider
+/// A rule given by value or already shared as an [`Arc`]: the rule
 /// argument of [`GradedSpace::new`].
 ///
 /// Why not `Into<Arc<R>>`: for an `Arc<R>` argument it is satisfied with
 /// both `R` and `Arc<R>` as the rule (`From<T> for Arc<T>` and the reflexive
 /// `From<T> for T`), so a call whose labels do not pin the rule cannot be
 /// inferred. Bounding both impls by [`TypedSectorAdmission`] leaves one.
-pub trait IntoProviderArc<R> {
+pub trait IntoRuleArc<R> {
     /// The rule behind a shared pointer.
-    fn into_provider_arc(self) -> Arc<R>;
+    fn into_rule_arc(self) -> Arc<R>;
 }
 
-impl<R: TypedSectorAdmission> IntoProviderArc<R> for R {
-    fn into_provider_arc(self) -> Arc<R> {
+impl<R: TypedSectorAdmission> IntoRuleArc<R> for R {
+    fn into_rule_arc(self) -> Arc<R> {
         Arc::new(self)
     }
 }
 
-impl<R: TypedSectorAdmission> IntoProviderArc<R> for Arc<R> {
-    fn into_provider_arc(self) -> Arc<R> {
+impl<R: TypedSectorAdmission> IntoRuleArc<R> for Arc<R> {
+    fn into_rule_arc(self) -> Arc<R> {
         self
     }
 }

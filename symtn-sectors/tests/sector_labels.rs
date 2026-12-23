@@ -309,11 +309,9 @@ fn product_codec_round_trips_component_labels() {
 #[test]
 fn product_codec_reports_the_codec_rejection_it_hit() {
     // What: codec rejection stays distinct from a factor's label rejection.
-    let rule = ProductFusionRule::<_, _, ParityProductCodec>::with_codec(
-        U1FusionRule,
-        FermionParityFusionRule,
-    )
-    .unwrap();
+    let rule =
+        ProductFusionRule::with_codec(U1FusionRule, FermionParityFusionRule, ParityProductCodec)
+            .unwrap();
     assert_eq!(
         SectorCodec::decode_sector(&rule, SectorId::new(5)),
         Err(FusionAlgebraError::ProductCodec(

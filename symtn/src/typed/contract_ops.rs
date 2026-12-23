@@ -489,7 +489,6 @@ where
     ///   [`GenericTensorError::Plan`] and currently accept direct-owned inputs.
     ///
     /// ```
-    ///
     /// use symtn::sector::{charge, U1FusionRule};
     /// use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
     ///

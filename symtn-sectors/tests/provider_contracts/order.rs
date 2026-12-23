@@ -365,11 +365,8 @@ fn product_keys_concatenate_factors_and_order_by_degree_then_lex() {
     let cantor =
         symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap();
     let custom =
-        ProductFusionRule::<U1FusionRule, FermionParityFusionRule, ParityProductCodec>::with_codec(
-            U1FusionRule,
-            FermionParityFusionRule,
-        )
-        .unwrap();
+        ProductFusionRule::with_codec(U1FusionRule, FermionParityFusionRule, ParityProductCodec)
+            .unwrap();
     let labels = [
         (-1, FermionParityIrrep::EVEN),
         (1, FermionParityIrrep::ODD),
