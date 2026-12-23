@@ -74,28 +74,10 @@ fn cuda_pair<R>(
         .unwrap();
     let after_cached = plan_cache_stats(runtime);
     let manual = lhs_cuda
-        .contract(
-            cuda,
-            &rhs_cuda,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cuda, &rhs_cuda, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let host_oracle = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert_eq!(actual.placement(), lhs_cuda.placement());
     assert!(std::ptr::eq(actual.provider(), lhs_cuda.provider()));
@@ -303,27 +285,9 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
         .execute(cuda, &refs, &mut NetworkExecutionWorkspace::default())
         .unwrap();
     let manual = tensors[0]
-        .contract(
-            cuda,
-            &tensors[1],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cuda, &tensors[1], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
-        .contract(
-            cuda,
-            &tensors[2],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cuda, &tensors[2], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let chain_cached = net(
         &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
@@ -384,16 +348,7 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     let conj_manual = tensors[0]
         .adjoint(cuda)
         .unwrap()
-        .contract(
-            cuda,
-            &tensors[1],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cuda, &tensors[1], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let conj_cached = net(
         &[conj(op(&["k"], &["i"])), op(&["k"], &["j"])],
@@ -600,16 +555,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
         .execute(cuda, &refs, &mut NetworkExecutionWorkspace::default())
         .unwrap();
     let host_oracle = host[0]
-        .contract(
-            engine,
-            &host[1],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &host[1], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert_eq!(executed.placement(), device[0].placement());
     numerics::assert_entries_close(
@@ -630,27 +576,9 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     .contract(cuda, &[&(device[0]), &(device[1]), &(device[2])])
     .unwrap();
     let chain_oracle = host[0]
-        .contract(
-            engine,
-            &host[1],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &host[1], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
-        .contract(
-            engine,
-            &host[2],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &host[2], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     numerics::assert_entries_close(
         "device network",
@@ -688,16 +616,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     let conj_oracle = host[0]
         .adjoint(engine)
         .unwrap()
-        .contract(
-            engine,
-            &host[1],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &host[1], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     numerics::assert_entries_close(
         "device network",
@@ -882,19 +801,10 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
             .unwrap()
             .dense_data()
             .unwrap(),
-        a0.contract(
-            engine,
-            &b0,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
-        .unwrap()
-        .dense_data()
-        .unwrap(),
+        a0.contract(engine, &b0, ContractSpec::new(&[1], &[0], &[0], &[1]))
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         2,
     );
     let after_first = plan_cache_stats(&runtime);
@@ -909,19 +819,10 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
             .unwrap()
             .dense_data()
             .unwrap(),
-        a3.contract(
-            engine,
-            &b3,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
-        .unwrap()
-        .dense_data()
-        .unwrap(),
+        a3.contract(engine, &b3, ContractSpec::new(&[1], &[0], &[0], &[1]))
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         2,
     );
 
@@ -1003,50 +904,14 @@ fn cuda_chain_reuse_matches_returning<R>(
 {
     let (host, device) = cuda_chain_tensors(engine, cuda, runtime, space, seed);
     let returning = device[0]
-        .contract(
-            cuda,
-            &device[1],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cuda, &device[1], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
-        .contract(
-            cuda,
-            &device[2],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cuda, &device[2], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let host_oracle = host[0]
-        .contract(
-            engine,
-            &host[1],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &host[1], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
-        .contract(
-            engine,
-            &host[2],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &host[2], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let cold = net(
         &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
@@ -1133,23 +998,13 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
         .contract(
             engine,
             &device[1],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
         )
         .unwrap()
         .contract(
             engine,
             &device[2],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
         )
         .unwrap();
     drop(
@@ -1403,27 +1258,9 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
     {
         let (host, device) = cuda_chain_tensors_at::<R, D>(engine, cuda, runtime, space, seed);
         let oracle = host[0]
-            .contract(
-                engine,
-                &host[1],
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
+            .contract(engine, &host[1], ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap()
-            .contract(
-                engine,
-                &host[2],
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
+            .contract(engine, &host[2], ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap();
         let cold = net(
             &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
@@ -2718,28 +2555,10 @@ mod checked_generic {
     /// The same contraction as two eager pairwise steps on the Host.
     fn chain<D: Payload>(cpu: &mut dyn Engine, a: &Host<D>, b: &Host<D>, c: &Host<D>) -> Host<D> {
         let ab = a
-            .contract(
-                cpu,
-                b,
-                &ContractSpec {
-                    lhs: &[2],
-                    rhs: &[0],
-                    codomain: &[0, 1],
-                    domain: &[2, 3],
-                },
-            )
+            .contract(cpu, b, ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]))
             .unwrap();
-        ab.contract(
-            cpu,
-            c,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[1, 0],
-                domain: &[2, 3],
-            },
-        )
-        .unwrap()
+        ab.contract(cpu, c, ContractSpec::new(&[2], &[0], &[1, 0], &[2, 3]))
+            .unwrap()
     }
 
     fn checked_network<D: Payload>(

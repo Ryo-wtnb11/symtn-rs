@@ -931,13 +931,13 @@ impl PlannedNetwork {
             );
             let retained_payloads = meter.as_ref().map(|_| intermediate_payloads(intermediates));
             let buffer = &mut intermediates[step_index].output;
-            let spec = ContractSpec {
-                lhs: &step.lhs_contract_axes,
-                rhs: &step.rhs_contract_axes,
-                codomain: &step.codomain,
-                domain: &step.domain,
-            };
-            let contracted = contract_step(engines, lhs, rhs, buffer, &spec)?;
+            let spec = ContractSpec::new(
+                &step.lhs_contract_axes,
+                &step.rhs_contract_axes,
+                &step.codomain,
+                &step.domain,
+            );
+            let contracted = contract_step(engines, lhs, rhs, buffer, spec)?;
             if let Some(meter) = meter.as_deref_mut() {
                 let mut payloads =
                     retained_payloads.expect("meter requires retained payload snapshot");

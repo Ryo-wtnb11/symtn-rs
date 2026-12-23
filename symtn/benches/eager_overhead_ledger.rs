@@ -263,12 +263,7 @@ macro_rules! ledger {
             };
             let open: Vec<usize> = (0..rank).collect();
             let (open_codomain, open_domain) = open.split_at(rank - 1);
-            let one_leg = ContractSpec {
-                lhs: &[0],
-                rhs: &[1],
-                codomain: open_codomain,
-                domain: open_domain,
-            };
+            let one_leg = ContractSpec::new(&[0], &[1], open_codomain, open_domain);
             let mut coupled: Vec<_> = (0..a.subblock_count())
                 .map(|i| a.subblock_fusion_trees(i).map(|t| t.coupled().clone()))
                 .collect::<Result<_, _>>()?;
@@ -292,7 +287,7 @@ macro_rules! ledger {
                 black_box(&a).compose($engine, &square).unwrap()
             });
             run_op(config, &prefix, "contract", || {
-                black_box(&a).contract($engine, &matrix, &one_leg).unwrap()
+                black_box(&a).contract($engine, &matrix, one_leg).unwrap()
             });
             run_op(config, &prefix, "permute", || {
                 black_box(&a)
@@ -350,7 +345,7 @@ macro_rules! ledger {
             });
             run_op(config, &prefix, "contract_conj", || {
                 black_box(&lazy)
-                    .contract($engine, &matrix, &one_leg)
+                    .contract($engine, &matrix, one_leg)
                     .unwrap()
             });
             run_op(config, &prefix, "compose_conj", || {

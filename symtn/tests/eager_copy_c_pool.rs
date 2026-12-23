@@ -45,39 +45,34 @@ fn split_moving_eager_contract_keeps_its_copy_c_temporary_in_the_engine() {
     let output_bytes = 13 * 17 * 23 * size_of::<f64>();
     // `r` joins the codomain and `q` moves to the domain: a split move, which
     // no GEMM writes directly (copyC).
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 2],
-        domain: &[1],
-    };
+    let spec = ContractSpec::new(&[2], &[0], &[0, 2], &[1]);
     // What: cold, the result and the temporary, never an operand-sized copy
     // or a second temporary; warm, the result alone.
     assert_eq!(
-        sized_allocs(output_bytes, || a.contract(engine, &b, &spec).unwrap()),
+        sized_allocs(output_bytes, || a.contract(engine, &b, spec).unwrap()),
         2
     );
     for _ in 0..3 {
         assert_eq!(
-            sized_allocs(output_bytes, || a.contract(engine, &b, &spec).unwrap()),
+            sized_allocs(output_bytes, || a.contract(engine, &b, spec).unwrap()),
             1
         );
     }
 
     // What: `contract_into` takes the same route: the temporary when cold,
     // nothing output-sized when warm.
-    let mut destination = a.contract(engine, &b, &spec).unwrap();
+    let mut destination = a.contract(engine, &b, spec).unwrap();
     symtn::scratch::trim(engine);
     assert_eq!(
         sized_allocs(output_bytes, || a
-            .contract_into(engine, &b, &spec, Dest::overwrite(&mut destination))
+            .contract_into(engine, &b, spec, Dest::overwrite(&mut destination))
             .unwrap()),
         1
     );
     for _ in 0..3 {
         assert_eq!(
             sized_allocs(output_bytes, || a
-                .contract_into(engine, &b, &spec, Dest::overwrite(&mut destination))
+                .contract_into(engine, &b, spec, Dest::overwrite(&mut destination))
                 .unwrap()),
             0
         );
@@ -86,27 +81,18 @@ fn split_moving_eager_contract_keeps_its_copy_c_temporary_in_the_engine() {
     // What: trim releases the temporary, so the next call is cold again.
     symtn::scratch::trim(engine);
     assert_eq!(
-        sized_allocs(output_bytes, || a.contract(engine, &b, &spec).unwrap()),
+        sized_allocs(output_bytes, || a.contract(engine, &b, spec).unwrap()),
         2
     );
 
     // What: bit-identical to the literal copyC sequence spelled with public
     // operations — the default-split contraction, then the permute.
     let two_step = a
-        .contract(
-            engine,
-            &b,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
-        )
+        .contract(engine, &b, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
         .unwrap()
         .permute(engine, &[0, 2], &[1])
         .unwrap();
-    let fused = a.contract(engine, &b, &spec).unwrap();
+    let fused = a.contract(engine, &b, spec).unwrap();
     assert_eq!(fused.codomain(), two_step.codomain());
     assert_eq!(fused.domain(), two_step.domain());
     assert_eq!(fused.dense_data().unwrap(), two_step.dense_data().unwrap());

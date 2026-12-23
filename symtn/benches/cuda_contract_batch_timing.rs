@@ -118,7 +118,7 @@ fn dynamic_tree_release_measurement() {
             let lhs = StackedTensorMap::pack(&left).unwrap().place(cuda).unwrap();
             let rhs = StackedTensorMap::pack(&right).unwrap().place(cuda).unwrap();
             let (plan, compile) =
-                observe(|| ContractPlan::new(&mut *cuda, &lhs, &rhs, &case.spec()).unwrap());
+                observe(|| ContractPlan::new(&mut *cuda, &lhs, &rhs, case.spec()).unwrap());
             let (mut workspace, reserve) = observe(|| plan.workspace().unwrap());
             let (_, cold) = observe(|| {
                 black_box(
@@ -156,7 +156,7 @@ fn dynamic_tree_release_measurement() {
                 .collect();
             let eager = median_of(&mut || {
                 for (a, b) in &eager_inputs {
-                    black_box(a.contract(&mut *cuda, b, &case.spec()).unwrap());
+                    black_box(a.contract(&mut *cuda, b, case.spec()).unwrap());
                 }
             });
             eprintln!(
@@ -217,7 +217,7 @@ fn direct_core_release_measurement() {
                 )
             });
             let (plan, compile) =
-                observe(|| ContractPlan::new(&mut *cuda, &lhs, &rhs, &case.spec()).unwrap());
+                observe(|| ContractPlan::new(&mut *cuda, &lhs, &rhs, case.spec()).unwrap());
             let (mut workspace, reserve) = observe(|| plan.workspace().unwrap());
             let (_, cold_returned) = observe(|| {
                 black_box(
@@ -282,7 +282,7 @@ fn direct_core_release_measurement() {
                     .map(|_| {
                         observe(|| {
                             for (a, b) in &eager_inputs {
-                                black_box(a.contract(&mut *cuda, b, &case.spec()).unwrap());
+                                black_box(a.contract(&mut *cuda, b, case.spec()).unwrap());
                             }
                         })
                         .1
@@ -346,7 +346,7 @@ fn signed_core_release_measurement() {
                 )
             });
             let (plan, compile) =
-                observe(|| ContractPlan::new(&mut *cuda, &lhs, &rhs, &case.spec()).unwrap());
+                observe(|| ContractPlan::new(&mut *cuda, &lhs, &rhs, case.spec()).unwrap());
             let (mut workspace, reserve) = observe(|| plan.workspace().unwrap());
             let (_, cold) = observe(|| {
                 black_box(
@@ -409,7 +409,7 @@ fn signed_core_release_measurement() {
                     .map(|_| {
                         observe(|| {
                             for (a, b) in &eager_inputs {
-                                black_box(a.contract(&mut *cuda, b, &case.spec()).unwrap());
+                                black_box(a.contract(&mut *cuda, b, case.spec()).unwrap());
                             }
                         })
                         .1

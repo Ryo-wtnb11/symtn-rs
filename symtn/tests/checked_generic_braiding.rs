@@ -1218,12 +1218,7 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
+    let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
     use symtn::typed::BraidingOp::Contraction;
     for (tag, braiding, refused, rotated) in [
         (22, BraidingStyleKind::Bosonic, false, false),
@@ -1233,12 +1228,7 @@ where
         (24, BraidingStyleKind::Anyonic, true, true),
     ] {
         let spec = if rotated {
-            ContractSpec {
-                lhs: &[0],
-                rhs: &[1],
-                codomain: &[1],
-                domain: &[0],
-            }
+            ContractSpec::new(&[0], &[1], &[1], &[0])
         } else {
             spec
         };
@@ -1293,7 +1283,7 @@ where
                 "contract",
                 refused,
                 false,
-                lhs.contract(engine, &rhs, &spec)
+                lhs.contract(engine, &rhs, spec)
                     .map(|out| out.dense_data().unwrap().to_vec()),
             ),
             (
@@ -1303,7 +1293,7 @@ where
                 lhs.contract_into(
                     engine,
                     &rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(ordinary_dst, D::from_real(1.0), D::from_real(0.0)),
                 )
                 .map(|()| ordinary_dst.dense_data().unwrap().to_vec()),
@@ -1312,7 +1302,7 @@ where
                 "planar_contract",
                 false,
                 true,
-                lhs.planar_contract(engine, &rhs, &spec)
+                lhs.planar_contract(engine, &rhs, spec)
                     .map(|out| out.dense_data().unwrap().to_vec()),
             ),
             (
@@ -1322,7 +1312,7 @@ where
                 lhs.planar_contract_into(
                     engine,
                     &rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(planar_dst, D::from_real(1.0), D::from_real(0.0)),
                 )
                 .map(|()| planar_dst.dense_data().unwrap().to_vec()),
@@ -1594,24 +1584,14 @@ fn checked_contract_twist_failure_keeps_destination_and_staged_owners_unpublishe
                 filled(&[&v, &v], &[], 1.0),
                 filled(&[], &[&v, &v], 3.0),
                 filled(&[&v], &[&v], -7.0),
-                ContractSpec {
-                    lhs: &[1],
-                    rhs: &[1],
-                    codomain: &[0],
-                    domain: &[1],
-                },
+                ContractSpec::new(&[1], &[1], &[0], &[1]),
             )
         } else {
             (
                 filled(&[&v, &v], &[&dual, &dual], 1.0),
                 filled(&[&dual, &dual], &[&v], 3.0),
                 filled(&[&v, &v], &[&v], -7.0),
-                ContractSpec {
-                    lhs: &[2, 3],
-                    rhs: &[0, 1],
-                    codomain: &[0, 1],
-                    domain: &[2],
-                },
+                ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2]),
             )
         };
         // Coupled-region metadata is charged lazily to the existing source
@@ -1626,7 +1606,7 @@ fn checked_contract_twist_failure_keeps_destination_and_staged_owners_unpublishe
         let result = a.contract_into(
             engine,
             &b,
-            &spec,
+            spec,
             Dest::scaled(
                 &mut destination,
                 Complex64::new(1.0, 0.0),

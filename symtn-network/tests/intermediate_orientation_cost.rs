@@ -71,26 +71,12 @@ fn split_moving_intermediate_retains_one_buffer_and_one_transform() {
         .unwrap()
     };
     let oracle = a
-        .contract(
-            engine,
-            &b,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1, 2, 3],
-            },
-        )
+        .contract(engine, &b, ContractSpec::new(&[1], &[0], &[0], &[1, 2, 3]))
         .unwrap()
         .contract(
             engine,
             &t,
-            &ContractSpec {
-                lhs: &[1, 2],
-                rhs: &[0, 1],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
+            ContractSpec::new(&[1, 2], &[0, 1], &[0, 1], &[2]),
         )
         .unwrap();
     for _ in 0..2 {

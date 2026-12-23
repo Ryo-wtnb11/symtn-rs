@@ -77,7 +77,7 @@ pub(super) fn contract_step<R, D, S>(
     lhs: &TensorMap<R, D, S>,
     rhs: &TensorMap<R, D, S>,
     destination: &mut Option<TensorMap<R, D, S>>,
-    spec: &ContractSpec<'_>,
+    spec: ContractSpec<'_>,
 ) -> Result<StepOutput<TensorMap<R, D, S>>, FacadeError<R>>
 where
     R: TypedSectorAdmission,

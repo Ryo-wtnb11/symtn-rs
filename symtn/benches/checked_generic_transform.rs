@@ -179,17 +179,12 @@ macro_rules! su2_control {
             }
         };
         let (codomain_axes, domain_axes, levels, split) = transform_axes;
-        let spec = symtn::typed::ContractSpec {
-            lhs: contract_spec_axes.0,
-            rhs: contract_spec_axes.1,
-            codomain: contract_codomain,
-            domain: contract_domain,
-        };
+        let spec = symtn::typed::ContractSpec::new(contract_spec_axes.0, contract_spec_axes.1, contract_codomain, contract_domain);
         let mut apply = || match $operation {
             "permute" => source.permute(engine, codomain_axes, domain_axes).unwrap(),
             "braid" => source.braid(engine, codomain_axes, domain_axes, levels).unwrap(),
             "repartition" => source.repartition(engine, split).unwrap(),
-            "contract" => source.contract(engine, &other, &spec).unwrap(),
+            "contract" => source.contract(engine, &other, spec).unwrap(),
             _ => panic!("unknown operation: {}", $operation),
         };
         let (first, first_allocations, first_bytes, first_ns) = measure_value(&mut apply);

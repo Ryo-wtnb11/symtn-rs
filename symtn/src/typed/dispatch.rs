@@ -378,7 +378,7 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
         engines: &mut Engines<'_>,
         lhs: &TensorMap<R, Self, S>,
         rhs: &TensorMap<R, Self, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
@@ -387,7 +387,7 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
         engines: &mut Engines<'_>,
         lhs: &TensorMap<R, Self, S>,
         rhs: &TensorMap<R, Self, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
         destination: &mut TensorMap<R, Self, S>,
         alpha: Self,
@@ -405,7 +405,7 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
         engines: &mut Engines<'_>,
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
-        spec: Option<&ContractSpec<'_>>,
+        spec: Option<ContractSpec<'_>>,
     ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
 
     #[cfg(feature = "autodiff")]
@@ -413,7 +413,7 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
         engines: &mut Engines<'_>,
         operands: [PayloadOperand<'_, R, Self>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
-        spec: Option<&ContractSpec<'_>>,
+        spec: Option<ContractSpec<'_>>,
     ) -> Result<Vec<Self>, Error>;
 }
 
@@ -546,7 +546,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
 
@@ -564,7 +564,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
@@ -599,7 +599,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
-        spec: Option<&ContractSpec<'_>>,
+        spec: Option<ContractSpec<'_>>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, Self::ContractRoute), Self::FacadeError>;
 
     /// The Host payload [`Self::contract`] (with `spec`) or [`Self::compose`]
@@ -614,7 +614,7 @@ where
         engines: &mut Engines<'_>,
         operands: [PayloadOperand<'_, R, D>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
-        spec: Option<&ContractSpec<'_>>,
+        spec: Option<ContractSpec<'_>>,
         route: Option<&Self::ContractRoute>,
     ) -> Result<Vec<D>, Self::FacadeError>;
 }

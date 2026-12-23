@@ -198,15 +198,10 @@ fn planar_operations<D: Payload>(
     let theta = Host::<D>::rand_with_seed(cpu, &runtime, [&b, &v, &v], [&b], 2).unwrap();
     let terms = theta.dense_data().unwrap().len();
     let (dh, dtheta) = (h.place(cuda).unwrap(), theta.place(cuda).unwrap());
-    let spec = ContractSpec {
-        lhs: &[2, 3],
-        rhs: &[1, 2],
-        codomain: &[2, 0, 1],
-        domain: &[3],
-    };
+    let spec = ContractSpec::new(&[2, 3], &[1, 2], &[2, 0, 1], &[3]);
     // `planar_contract` has no device route: the refusal comes before any
     // work, and its crossing-free steps run on the device instead.
-    let refused = dh.planar_contract(cuda, &dtheta, &spec).unwrap_err();
+    let refused = dh.planar_contract(cuda, &dtheta, spec).unwrap_err();
     assert!(
         matches!(
             &refused,
@@ -226,7 +221,7 @@ fn planar_operations<D: Payload>(
     })
     .place(&mut symtn::typed::CpuEngine::serial())
     .unwrap();
-    let host = h.planar_contract(cpu, &theta, &spec).unwrap();
+    let host = h.planar_contract(cpu, &theta, spec).unwrap();
     assert_same(
         &format!("{what}: planar_contract by device steps"),
         &by_steps,
@@ -349,16 +344,7 @@ fn device_fusion_only_refuses_every_operation_that_needs_r() {
         .place(cuda)
         .unwrap();
     let error = source
-        .contract(
-            cuda,
-            &other,
-            &ContractSpec {
-                lhs: &[0],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
-        )
+        .contract(cuda, &other, ContractSpec::new(&[0], &[0], &[0, 1], &[2]))
         .unwrap_err();
     assert!(
         matches!(

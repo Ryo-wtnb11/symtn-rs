@@ -539,28 +539,10 @@ fn temporary_contracted_order_worker(engine: &mut dyn Engine) {
         unreachable!()
     };
     let t = x
-        .contract(
-            engine,
-            y,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
-        )
+        .contract(engine, y, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
         .unwrap();
     let s = p
-        .contract(
-            engine,
-            q,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1, 2],
-            },
-        )
+        .contract(engine, q, ContractSpec::new(&[1], &[0], &[0], &[1, 2]))
         .unwrap();
     let t_bytes = std::mem::size_of_val(t.dense_data().unwrap());
 
@@ -587,17 +569,8 @@ fn temporary_contracted_order_worker(engine: &mut dyn Engine) {
             vec![2],
             labels(&["d", "a"]),
             vec![step(0, 1, 3, &["a", "b", "c"]), step(2, 3, 4, &["d", "a"])],
-            z.contract(
-                engine,
-                &t,
-                &ContractSpec {
-                    lhs: &[1, 2],
-                    rhs: &[2, 1],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
-            .unwrap(),
+            z.contract(engine, &t, ContractSpec::new(&[1, 2], &[2, 1], &[0], &[1]))
+                .unwrap(),
         ),
         (
             "lhs temporary",
@@ -605,17 +578,8 @@ fn temporary_contracted_order_worker(engine: &mut dyn Engine) {
             vec![3],
             labels(&["a", "d"]),
             vec![step(0, 1, 3, &["a", "b", "c"]), step(3, 2, 4, &["a", "d"])],
-            t.contract(
-                engine,
-                w,
-                &ContractSpec {
-                    lhs: &[1, 2],
-                    rhs: &[0, 1],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
-            .unwrap(),
+            t.contract(engine, w, ContractSpec::new(&[1, 2], &[0, 1], &[0], &[1]))
+                .unwrap(),
         ),
         (
             "both temporaries",
@@ -627,17 +591,8 @@ fn temporary_contracted_order_worker(engine: &mut dyn Engine) {
                 step(2, 3, 5, &["d", "c", "b"]),
                 step(5, 4, 6, &["d", "a"]),
             ],
-            s.contract(
-                engine,
-                &t,
-                &ContractSpec {
-                    lhs: &[1, 2],
-                    rhs: &[2, 1],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
-            .unwrap(),
+            s.contract(engine, &t, ContractSpec::new(&[1, 2], &[2, 1], &[0], &[1]))
+                .unwrap(),
         ),
     ];
     for (name, extra_labels, extra_inputs, output, steps, oracle) in cases {
@@ -896,18 +851,8 @@ fn overwrite_network() -> (Network, ContractionPlan) {
     (network, plan)
 }
 
-const OVERWRITE_FIRST_SPEC: ContractSpec<'static> = ContractSpec {
-    lhs: &[1],
-    rhs: &[0],
-    codomain: &[1],
-    domain: &[0],
-};
-const OVERWRITE_SECOND_SPEC: ContractSpec<'static> = ContractSpec {
-    lhs: &[1],
-    rhs: &[0],
-    codomain: &[0],
-    domain: &[1],
-};
+const OVERWRITE_FIRST_SPEC: ContractSpec<'static> = ContractSpec::new(&[1], &[0], &[1], &[0]);
+const OVERWRITE_SECOND_SPEC: ContractSpec<'static> = ContractSpec::new(&[1], &[0], &[0], &[1]);
 
 /// Warms `execute` and prints three measured replays. A fresh workspace per
 /// call (`reuse = false`) is the returning-allocation control.
@@ -983,9 +928,9 @@ where
     let refs = [&tensors[0], &tensors[1], &tensors[2]];
     let planned = network.plan(&refs, &plan).unwrap();
     let oracle = tensors[0]
-        .contract(engine, &tensors[1], &OVERWRITE_FIRST_SPEC)
+        .contract(engine, &tensors[1], OVERWRITE_FIRST_SPEC)
         .unwrap()
-        .contract(engine, &tensors[2], &OVERWRITE_SECOND_SPEC)
+        .contract(engine, &tensors[2], OVERWRITE_SECOND_SPEC)
         .unwrap()
         .dense_data()
         .unwrap()
@@ -1038,9 +983,9 @@ where
     let refs = [&tensors[0], &tensors[1], &tensors[2]];
     let planned = network.plan(&refs, &plan).unwrap();
     let oracle = tensors[0]
-        .contract(engine, &tensors[1], &OVERWRITE_FIRST_SPEC)
+        .contract(engine, &tensors[1], OVERWRITE_FIRST_SPEC)
         .unwrap()
-        .contract(engine, &tensors[2], &OVERWRITE_SECOND_SPEC)
+        .contract(engine, &tensors[2], OVERWRITE_SECOND_SPEC)
         .unwrap()
         .dense_data()
         .unwrap()
@@ -1091,9 +1036,9 @@ where
     });
     let refs = [&tensors[0], &tensors[1], &tensors[2]];
     let oracle = tensors[0]
-        .contract(engine, &tensors[1], &OVERWRITE_FIRST_SPEC)
+        .contract(engine, &tensors[1], OVERWRITE_FIRST_SPEC)
         .unwrap()
-        .contract(engine, &tensors[2], &OVERWRITE_SECOND_SPEC)
+        .contract(engine, &tensors[2], OVERWRITE_SECOND_SPEC)
         .unwrap()
         .dense_data()
         .unwrap()

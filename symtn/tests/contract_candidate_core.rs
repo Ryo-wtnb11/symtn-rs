@@ -84,7 +84,7 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut call = || {
         black_box(&case.lhs)
-            .contract(engine, &case.rhs, &case.spec())
+            .contract(engine, &case.rhs, case.spec())
             .unwrap()
     };
     symtn::cache::clear();
@@ -476,12 +476,12 @@ where
                 .contract(
                     engine,
                     &case.lhs,
-                    &ContractSpec {
-                        lhs: &case.rhs_axes,
-                        rhs: &case.lhs_axes,
-                        codomain: &identity[..rhs_open],
-                        domain: &identity[rhs_open..],
-                    },
+                    ContractSpec::new(
+                        &case.rhs_axes,
+                        &case.lhs_axes,
+                        &identity[..rhs_open],
+                        &identity[rhs_open..],
+                    ),
                 )
                 .unwrap(),
             Box::new(move |axis| {
@@ -499,12 +499,12 @@ where
                 .contract(
                     engine,
                     &case.rhs,
-                    &ContractSpec {
-                        lhs: &case.lhs_axes,
-                        rhs: &case.rhs_axes,
-                        codomain: &identity[..lhs_open],
-                        domain: &identity[lhs_open..],
-                    },
+                    ContractSpec::new(
+                        &case.lhs_axes,
+                        &case.rhs_axes,
+                        &identity[..lhs_open],
+                        &identity[lhs_open..],
+                    ),
                 )
                 .unwrap(),
             Box::new(|axis| axis),
@@ -732,7 +732,7 @@ where
                 .contract_into(
                     engine,
                     &case.rhs,
-                    &case.spec(),
+                    case.spec(),
                     Dest::scaled(&mut actual, alpha, beta),
                 )
                 .unwrap();
@@ -748,7 +748,7 @@ where
                 .contract_into(
                     engine,
                     &case.rhs,
-                    &case.spec(),
+                    case.spec(),
                     Dest::scaled(destination, D::entry(1.0, 0.0), D::entry(0.0, 0.0)),
                 )
                 .unwrap();
@@ -1003,7 +1003,7 @@ fn large_output_from_small_operands_copies_the_operands_not_c() {
         let (result, large) =
             counting_alloc::measure_matching(output_bytes as usize..=usize::MAX, || {
                 black_box(&case.lhs)
-                    .contract(engine, &case.rhs, &case.spec())
+                    .contract(engine, &case.rhs, case.spec())
                     .unwrap()
             });
         drop(result);

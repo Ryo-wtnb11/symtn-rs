@@ -22,13 +22,8 @@ fn assert_direct_contract_and_compose<R>(
     let rhs_axes: Vec<_> = (0..rhs.codomain_rank()).collect();
     let output_axes: Vec<_> = (0..lhs.codomain_rank() + rhs.domain_rank()).collect();
     let (codomain, domain) = output_axes.split_at(lhs.codomain_rank());
-    let spec = ContractSpec {
-        lhs: &lhs_axes,
-        rhs: &rhs_axes,
-        codomain,
-        domain,
-    };
-    let expected_contract = lhs.contract(engine, rhs, &spec).unwrap();
+    let spec = ContractSpec::new(&lhs_axes, &rhs_axes, codomain, domain);
+    let expected_contract = lhs.contract(engine, rhs, spec).unwrap();
     let expected_compose = lhs.compose(engine, rhs).unwrap();
     let provider = lhs.provider() as *const R;
     let runtime = symtn::typed::__network::runtime_identity(lhs.runtime());
@@ -36,7 +31,7 @@ fn assert_direct_contract_and_compose<R>(
     let rhs_device = rhs.place(cuda).unwrap();
 
     let contract = lhs_device
-        .contract(cuda, &rhs_device, &spec)
+        .contract(cuda, &rhs_device, spec)
         .unwrap()
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
@@ -190,28 +185,10 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
     // the Host's own error, and a permuted output is the Host's result.
     assert_eq!(
         device
-            .contract(
-                cuda,
-                &device,
-                &ContractSpec {
-                    lhs: &[0],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1]
-                }
-            )
+            .contract(cuda, &device, ContractSpec::new(&[0], &[0], &[0], &[1]))
             .unwrap_err(),
-        host.contract(
-            engine,
-            &host,
-            &ContractSpec {
-                lhs: &[0],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
-        )
-        .unwrap_err()
+        host.contract(engine, &host, ContractSpec::new(&[0], &[0], &[0], &[1]))
+            .unwrap_err()
     );
     let close = |actual: &[f64], expected: &[f64]| {
         assert_eq!(actual.len(), expected.len());
@@ -221,34 +198,16 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
     };
     close(
         device
-            .contract(
-                cuda,
-                &device,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[1],
-                    domain: &[0],
-                },
-            )
+            .contract(cuda, &device, ContractSpec::new(&[1], &[0], &[1], &[0]))
             .unwrap()
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
-        host.contract(
-            engine,
-            &host,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[1],
-                domain: &[0],
-            },
-        )
-        .unwrap()
-        .dense_data()
-        .unwrap(),
+        host.contract(engine, &host, ContractSpec::new(&[1], &[0], &[1], &[0]))
+            .unwrap()
+            .dense_data()
+            .unwrap(),
     );
     let lazy_host = host.adjoint(engine).unwrap();
     let expected_lazy_compose = lazy_host.compose(engine, &host).unwrap();
@@ -269,28 +228,10 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         structural_snapshot(&expected_lazy_compose)
     );
     let lazy_general = lazy
-        .contract(
-            cuda,
-            &device,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[1],
-                domain: &[0],
-            },
-        )
+        .contract(cuda, &device, ContractSpec::new(&[1], &[0], &[1], &[0]))
         .unwrap();
     let expected_lazy_general = lazy_host
-        .contract(
-            engine,
-            &host,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[1],
-                domain: &[0],
-            },
-        )
+        .contract(engine, &host, ContractSpec::new(&[1], &[0], &[1], &[0]))
         .unwrap();
     close(
         lazy_general
@@ -401,19 +342,14 @@ fn assert_c64_contract_and_compose<R>(
     let rhs_axes: Vec<_> = (0..rhs.codomain_rank()).collect();
     let output_axes: Vec<_> = (0..lhs.codomain_rank() + rhs.domain_rank()).collect();
     let (codomain, domain) = output_axes.split_at(lhs.codomain_rank());
-    let spec = ContractSpec {
-        lhs: &lhs_axes,
-        rhs: &rhs_axes,
-        codomain,
-        domain,
-    };
-    let expected_contract = lhs.contract(engine, rhs, &spec).unwrap();
+    let spec = ContractSpec::new(&lhs_axes, &rhs_axes, codomain, domain);
+    let expected_contract = lhs.contract(engine, rhs, spec).unwrap();
     let expected_compose = lhs.compose(engine, rhs).unwrap();
     let lhs_device = lhs.place(cuda).unwrap();
     let rhs_device = rhs.place(cuda).unwrap();
 
     let contract = lhs_device
-        .contract(cuda, &rhs_device, &spec)
+        .contract(cuda, &rhs_device, spec)
         .unwrap()
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
@@ -569,22 +505,12 @@ fn typed_cuda_c64_contract_and_compose_match_host() {
     let lhs = host_lhs.place(cuda).unwrap();
     let rhs = host_rhs.place(cuda).unwrap();
     for spec in [
-        ContractSpec {
-            lhs: &[0],
-            rhs: &[1],
-            codomain: &[0],
-            domain: &[1],
-        },
-        ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[1],
-            domain: &[0],
-        },
+        ContractSpec::new(&[0], &[1], &[0], &[1]),
+        ContractSpec::new(&[1], &[0], &[1], &[0]),
     ] {
-        let expected = host_lhs.contract(engine, &host_rhs, &spec).unwrap();
+        let expected = host_lhs.contract(engine, &host_rhs, spec).unwrap();
         let actual = lhs
-            .contract(cuda, &rhs, &spec)
+            .contract(cuda, &rhs, spec)
             .unwrap()
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
@@ -647,16 +573,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     .unwrap();
 
     let expected = lhs
-        .contract(
-            cuda,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cuda, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let expected_data = expected
         .place(&mut symtn::typed::CpuEngine::serial())
@@ -685,12 +602,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     lhs.contract_into(
         cuda,
         &rhs,
-        &ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[0],
-            domain: &[1],
-        },
+        ContractSpec::new(&[1], &[0], &[0], &[1]),
         Dest::overwrite(&mut destination),
     )
     .unwrap();
@@ -756,12 +668,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         lhs.contract_into(
             cuda,
             &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
             Dest::overwrite(&mut lhs_alias),
         )
         .is_err(),
@@ -782,12 +689,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         .contract_into(
             cuda,
             &rhs,
-            &ContractSpec {
-                lhs: &[0],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            },
+            ContractSpec::new(&[0], &[0], &[0], &[1]),
             Dest::overwrite(&mut adjoint_alias),
         )
         .is_err());
@@ -828,12 +730,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         lhs.contract_into(
             cuda,
             &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
             Dest::overwrite(&mut wrong_space),
         )
         .is_err(),
@@ -855,12 +752,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         lhs.contract_into(
             cuda,
             &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
             Dest::overwrite(&mut destination),
         ),
         &destination,
@@ -871,12 +763,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     lhs.contract_into(
         cuda,
         &rhs,
-        &ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[0],
-            domain: &[1],
-        },
+        ContractSpec::new(&[1], &[0], &[0], &[1]),
         Dest::scaled(&mut destination, 2.0, 0.5),
     )
     .unwrap();
@@ -920,28 +807,14 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     .place(cuda)
     .unwrap();
     let empty_expected = empty_lhs
-        .contract(
-            cuda,
-            &empty_rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cuda, &empty_rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let mut empty_destination = poisoned(engine, cuda);
     empty_lhs
         .contract_into(
             cuda,
             &empty_rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
             Dest::overwrite(&mut empty_destination),
         )
         .unwrap();
@@ -1004,12 +877,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         .contract_into(
             cuda,
             &zero_rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
             Dest::overwrite(&mut zero_destination),
         )
         .unwrap();
@@ -1020,16 +888,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
             .dense_data()
             .unwrap(),
         zero_lhs
-            .contract(
-                cuda,
-                &zero_rhs,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1]
-                }
-            )
+            .contract(cuda, &zero_rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap()
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()

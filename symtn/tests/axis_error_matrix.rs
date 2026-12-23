@@ -87,39 +87,24 @@ macro_rules! eager_matrix {
                 &linear,
                 4,
             );
-            let spec = ContractSpec {
-                lhs: &[2, 3],
-                rhs: &[0, 1],
-                codomain: &codomain,
-                domain: &domain,
-            };
+            let spec = ContractSpec::new(&[2, 3], &[0, 1], &codomain, &domain);
             permutation(
-                &facade(t.contract($engine, t, &spec).unwrap_err()),
+                &facade(t.contract($engine, t, spec).unwrap_err()),
                 &linear,
                 4,
             );
         }
         for axes in [vec![2, 9], vec![2, 2]] {
-            let spec = ContractSpec {
-                lhs: &axes,
-                rhs: &[0, 1],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            };
+            let spec = ContractSpec::new(&axes, &[0, 1], &[0, 1], &[2, 3]);
             subset(
-                &facade(t.contract($engine, t, &spec).unwrap_err()),
+                &facade(t.contract($engine, t, spec).unwrap_err()),
                 "lhs",
                 &axes,
                 4,
             );
-            let spec = ContractSpec {
-                lhs: &[2, 3],
-                rhs: &axes,
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            };
+            let spec = ContractSpec::new(&[2, 3], &axes, &[0, 1], &[2, 3]);
             subset(
-                &facade(t.contract($engine, t, &spec).unwrap_err()),
+                &facade(t.contract($engine, t, spec).unwrap_err()),
                 "rhs",
                 &axes,
                 4,
@@ -186,30 +171,20 @@ macro_rules! into_matrix {
                 &linear,
                 4,
             );
-            let spec = ContractSpec {
-                lhs: &[2, 3],
-                rhs: &[0, 1],
-                codomain: &codomain,
-                domain: &domain,
-            };
+            let spec = ContractSpec::new(&[2, 3], &[0, 1], &codomain, &domain);
             let mut destination = fresh($engine);
             permutation(
-                &t.contract_into($engine, t, &spec, Dest::scaled(&mut destination, one, zero))
+                &t.contract_into($engine, t, spec, Dest::scaled(&mut destination, one, zero))
                     .unwrap_err(),
                 &linear,
                 4,
             );
         }
         for axes in [vec![2, 9], vec![2, 2]] {
-            let spec = ContractSpec {
-                lhs: &axes,
-                rhs: &[0, 1],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            };
+            let spec = ContractSpec::new(&axes, &[0, 1], &[0, 1], &[2, 3]);
             let mut destination = fresh($engine);
             subset(
-                &t.contract_into($engine, t, &spec, Dest::scaled(&mut destination, one, zero))
+                &t.contract_into($engine, t, spec, Dest::scaled(&mut destination, one, zero))
                     .unwrap_err(),
                 "lhs",
                 &axes,

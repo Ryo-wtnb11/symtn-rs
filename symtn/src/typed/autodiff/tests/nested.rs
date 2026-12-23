@@ -126,7 +126,7 @@ where
             &|s, x| {
                 let target = s.constant(&target).unwrap();
                 let adjoint = x.adjoint(s).unwrap();
-                let y = x.contract(s, &adjoint, &SPEC_TWO).unwrap();
+                let y = x.contract(s, &adjoint, SPEC_TWO).unwrap();
                 target.inner(s, &y).unwrap()
             },
             &|e, case| {
@@ -138,7 +138,7 @@ where
             engine,
             &|s, x| {
                 let adjoint = x.adjoint(s).unwrap();
-                let y = x.contract(s, &adjoint, &SPEC_TWO).unwrap();
+                let y = x.contract(s, &adjoint, SPEC_TWO).unwrap();
                 y.inner(s, &y).unwrap()
             },
             &|e, case| {
@@ -240,7 +240,7 @@ where
     D: TensorScalar,
 {
     let adjoint = b.adjoint(engine).unwrap();
-    a.contract(engine, &adjoint, &SPEC_TWO).unwrap()
+    a.contract(engine, &adjoint, SPEC_TWO).unwrap()
 }
 
 /// Every second-order composition through every linear and scalar rule, on

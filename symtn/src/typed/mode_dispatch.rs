@@ -856,7 +856,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         D::contract(engines, lhs, rhs, spec, planar)
@@ -867,7 +867,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
@@ -894,7 +894,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
-        spec: Option<&ContractSpec<'_>>,
+        spec: Option<ContractSpec<'_>>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, Self::ContractRoute), Error> {
         Ok((D::contracted_space(engines, lhs, rhs, spec)?, ()))
     }
@@ -905,7 +905,7 @@ where
         engines: &mut Engines<'_>,
         operands: [PayloadOperand<'_, R, D>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
-        spec: Option<&ContractSpec<'_>>,
+        spec: Option<ContractSpec<'_>>,
         _: Option<&Self::ContractRoute>,
     ) -> Result<Vec<D>, Error> {
         D::contract_payloads(engines, operands, target, spec)
@@ -925,7 +925,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
         let output_axes = spec.output_axes();
@@ -938,7 +938,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
@@ -979,7 +979,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
-        spec: Option<&ContractSpec<'_>>,
+        spec: Option<ContractSpec<'_>>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, Self::ContractRoute), Self::FacadeError> {
         let output_axes = spec.map(ContractSpec::output_axes);
         contract_staged_checked_generic::<R, D, Vec<D>, _, _>(
@@ -1002,7 +1002,7 @@ where
         engines: &mut Engines<'_>,
         [lhs, rhs]: [PayloadOperand<'_, R, D>; 2],
         target: &BoundDynamicFusionMapSpace<R>,
-        spec: Option<&ContractSpec<'_>>,
+        spec: Option<ContractSpec<'_>>,
         route: Option<&Self::ContractRoute>,
     ) -> Result<Vec<D>, Self::FacadeError> {
         let inputs = [ContractInput::payload(lhs), ContractInput::payload(rhs)];

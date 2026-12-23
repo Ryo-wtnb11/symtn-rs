@@ -22,7 +22,7 @@ macro_rules! contracted {
         let case = &$case;
         let lhs = <$backend>::upload($device, &case.lhs);
         let rhs = <$backend>::upload($device, &case.rhs);
-        let result = lhs.contract($device, &rhs, &case.spec()).unwrap();
+        let result = lhs.contract($device, &rhs, case.spec()).unwrap();
         <$backend>::download($device, &result)
     }};
 }
@@ -41,7 +41,7 @@ macro_rules! overwritten {
         lhs.contract_into(
             $device,
             &rhs,
-            &case.spec(),
+            case.spec(),
             Dest::scaled(
                 &mut destination,
                 <$d>::entry(1.0, 0.0),

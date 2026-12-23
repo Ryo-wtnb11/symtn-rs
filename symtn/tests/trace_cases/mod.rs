@@ -126,12 +126,7 @@ where
         .contract(
             engine,
             &identity,
-            &ContractSpec {
-                lhs: &lhs_axes,
-                rhs: &rhs_axes,
-                codomain: &axes,
-                domain: &[],
-            },
+            ContractSpec::new(&lhs_axes, &rhs_axes, &axes, &[]),
         )
         .unwrap();
     let codomain = tensor.codomain_rank()

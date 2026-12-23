@@ -176,16 +176,11 @@ where
         let (codomain, domain) = self
             .output_axes
             .split_at(self.lhs.rank() - self.lhs_axes.len());
-        ContractSpec {
-            lhs: &self.lhs_axes,
-            rhs: &self.rhs_axes,
-            codomain,
-            domain,
-        }
+        ContractSpec::new(&self.lhs_axes, &self.rhs_axes, codomain, domain)
     }
 
     pub fn host(&self, engine: &mut dyn Engine) -> TensorMap<R, D> {
-        self.lhs.contract(engine, &self.rhs, &self.spec()).unwrap()
+        self.lhs.contract(engine, &self.rhs, self.spec()).unwrap()
     }
 }
 
@@ -1084,7 +1079,7 @@ pub fn fz2_tensorkit_loops<T>(
     engine: &mut dyn Engine,
     runtime: &Runtime,
     lift: impl Fn(TensorMap<FermionParityFusionRule, f64>) -> T,
-    contract: impl Fn(&mut dyn Engine, &T, &T, &ContractSpec<'_>) -> T,
+    contract: impl Fn(&mut dyn Engine, &T, &T, ContractSpec<'_>) -> T,
     scalar: impl Fn(&mut dyn Engine, T) -> f64,
 ) -> Vec<(&'static str, f64, f64)> {
     let a = lift(fz2_map(engine, runtime, 1.0, 4.0));
@@ -1094,23 +1089,13 @@ pub fn fz2_tensorkit_loops<T>(
     // `x[i; j] y[j; i]`: x's domain against y's codomain, x's codomain
     // against y's domain.
     let close = |engine: &mut dyn Engine, x: &T, y: &T| {
-        let spec = ContractSpec {
-            lhs: &[1, 0],
-            rhs: &[0, 1],
-            codomain: &[],
-            domain: &[],
-        };
-        let closed = contract(engine, x, y, &spec);
+        let spec = ContractSpec::new(&[1, 0], &[0, 1], &[], &[]);
+        let closed = contract(engine, x, y, spec);
         scalar(engine, closed)
     };
     let chain = |engine: &mut dyn Engine, x: &T, y: &T| {
-        let spec = ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[0],
-            domain: &[1],
-        };
-        contract(engine, x, y, &spec)
+        let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
+        contract(engine, x, y, spec)
     };
     let (ab, as_, sa) = (
         chain(engine, &a, &b),

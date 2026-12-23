@@ -50,35 +50,17 @@ fn mixed_output_partition_costs_no_permute_pass() {
     let (a, b) = operands(engine);
     assert_eq!(
         output_sized_allocs(|| a
-            .contract(
-                engine,
-                &b,
-                &ContractSpec {
-                    lhs: &[2],
-                    rhs: &[0],
-                    codomain: &[0, 1],
-                    domain: &[2]
-                }
-            )
+            .contract(engine, &b, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
             .unwrap()),
         1
     );
     let (a, b) = operands(engine);
     assert_eq!(
         output_sized_allocs(|| {
-            a.contract(
-                engine,
-                &b,
-                &ContractSpec {
-                    lhs: &[2],
-                    rhs: &[0],
-                    codomain: &[0, 1],
-                    domain: &[2],
-                },
-            )
-            .unwrap()
-            .permute(engine, &[0, 2], &[1])
-            .unwrap()
+            a.contract(engine, &b, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
+                .unwrap()
+                .permute(engine, &[0, 2], &[1])
+                .unwrap()
         }),
         2
     );
@@ -86,17 +68,8 @@ fn mixed_output_partition_costs_no_permute_pass() {
     let (a, b) = operands(engine);
     let moved = |engine: &mut dyn Engine| {
         output_sized_allocs(|| {
-            a.contract(
-                engine,
-                &b,
-                &ContractSpec {
-                    lhs: &[2],
-                    rhs: &[0],
-                    codomain: &[0, 2],
-                    domain: &[1],
-                },
-            )
-            .unwrap()
+            a.contract(engine, &b, ContractSpec::new(&[2], &[0], &[0, 2], &[1]))
+                .unwrap()
         })
     };
     // Cold, the result and the copyC temporary; warm, the result.

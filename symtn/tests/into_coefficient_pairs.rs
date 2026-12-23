@@ -260,76 +260,66 @@ macro_rules! suite {
             // Contraction with an output permutation and split, and with a
             // lazy-adjoint left operand.
             let rhs = rand($engine, &[&v, &w], &[&v], 3);
-            let spec = ContractSpec {
-                lhs: &[2, 3],
-                rhs: &[0, 1],
-                codomain: &[2, 0],
-                domain: &[1],
-            };
+            let spec = ContractSpec::new(&[2, 3], &[0, 1], &[2, 0], &[1]);
             let before = t2
-                .contract($engine, &rhs, &spec)
+                .contract($engine, &rhs, spec)
                 .unwrap()
                 .scale($engine, D::real(0.5))
                 .unwrap();
             check_into!(
                 $engine,
                 &what("contract_into"),
-                t.contract($engine, &rhs, &spec).unwrap(),
+                t.contract($engine, &rhs, spec).unwrap(),
                 before,
                 alpha,
                 beta,
                 |d: &mut TensorMap<_, D>| t.contract_into(
                     $engine,
                     &rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(d, alpha, beta)
                 ),
                 32
             );
             let before = lazy
-                .contract($engine, &rhs, &spec)
+                .contract($engine, &rhs, spec)
                 .unwrap()
                 .scale($engine, D::real(0.5))
                 .unwrap();
             check_into!(
                 $engine,
                 &what("lazy contract_into"),
-                lazy.contract($engine, &rhs, &spec).unwrap(),
+                lazy.contract($engine, &rhs, spec).unwrap(),
                 before,
                 alpha,
                 beta,
                 |d: &mut TensorMap<_, D>| lazy.contract_into(
                     $engine,
                     &rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(d, alpha, beta)
                 ),
                 32
             );
 
             // Planar contraction in the composition order.
-            let planar = ContractSpec {
-                lhs: &[2, 3],
-                rhs: &[0, 1],
-                codomain: &[0, 1],
-                domain: &[2],
-            };
+            let planar = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2]);
             let before = t2
-                .planar_contract($engine, &rhs, &planar)
+                .planar_contract($engine, &rhs, planar)
                 .unwrap()
                 .scale($engine, D::real(0.5))
                 .unwrap();
             check_into!(
                 $engine,
                 &what("planar_contract_into"),
-                t.planar_contract($engine, &rhs, &planar).unwrap(),
+                t.planar_contract($engine, &rhs, planar).unwrap(),
                 before,
                 alpha,
                 beta,
                 |d: &mut TensorMap<_, D>| t.planar_contract_into(
                     $engine,
                     &rhs,
-                    &planar,
+                    planar,
                     Dest::scaled(d, alpha, beta)
                 ),
                 32
@@ -340,13 +330,8 @@ macro_rules! suite {
         // coupled sectors it misses are never written by a GEMM.
         let lhs = rand($engine, &[&v], &[&bond], 4);
         let rhs = rand($engine, &[&bond], &[&v], 5);
-        let spec = ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[0],
-            domain: &[1],
-        };
-        let eager = lhs.contract($engine, &rhs, &spec).unwrap();
+        let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
+        let eager = lhs.contract($engine, &rhs, spec).unwrap();
         let prior = rand($engine, &[&v], &[&v], 6);
         let unreached: Vec<usize> = eager
             .dense_data()
@@ -376,7 +361,7 @@ macro_rules! suite {
                 |d: &mut TensorMap<_, D>| lhs.contract_into(
                     $engine,
                     &rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(d, alpha, beta)
                 ),
                 8
@@ -389,7 +374,7 @@ macro_rules! suite {
         lhs.contract_into(
             $engine,
             &rhs,
-            &spec,
+            spec,
             Dest::scaled(&mut destination, D::alpha(), D::real(1.0)),
         )
         .unwrap();
@@ -461,7 +446,7 @@ macro_rules! suite {
                 |d: &mut TensorMap<_, D>| nan_lhs.contract_into(
                     $engine,
                     &rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(d, zero, beta)
                 ),
                 2
@@ -475,7 +460,7 @@ macro_rules! suite {
             lhs.contract_into(
                 $engine,
                 &rhs,
-                &spec,
+                spec,
                 Dest::scaled(&mut destination, alpha, D::real(0.0)),
             )
             .unwrap();
@@ -552,7 +537,7 @@ macro_rules! suite {
             lhs.contract_into(
                 $engine,
                 &rhs,
-                &spec,
+                spec,
                 Dest::scaled(&mut destination, D::real(1.0), D::real(0.0))
             ),
             Err(Error::DestinationShared)
@@ -707,21 +692,11 @@ macro_rules! device_suite {
         let rhs = rand(engine, &[&v, &w], &[&v], 3);
         let (dt, drhs) = (t.place(cuda).unwrap(), rhs.place(cuda).unwrap());
         let (lazy, dlazy) = (t.adjoint(engine).unwrap(), dt.adjoint(cuda).unwrap());
-        let spec = ContractSpec {
-            lhs: &[2, 3],
-            rhs: &[0, 1],
-            codomain: &[2, 0],
-            domain: &[1],
-        };
+        let spec = ContractSpec::new(&[2, 3], &[0, 1], &[2, 0], &[1]);
         let lhs = rand(engine, &[&v], &[&bond], 4);
         let prhs = rand(engine, &[&bond], &[&v], 5);
         let (dlhs, dprhs) = (lhs.place(cuda).unwrap(), prhs.place(cuda).unwrap());
-        let partial = ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[0],
-            domain: &[1],
-        };
+        let partial = ContractSpec::new(&[1], &[0], &[0], &[1]);
         let prior_partial = rand(engine, &[&v], &[&v], 6);
         let nan = D::real(f64::NAN);
         for (alpha, beta) in coefficients::<D>() {
@@ -830,40 +805,40 @@ macro_rules! device_suite {
             );
             same!(
                 &what("contract_into"),
-                t2.contract(engine, &rhs, &spec)
+                t2.contract(engine, &rhs, spec)
                     .unwrap()
                     .scale(engine, D::real(0.5))
                     .unwrap(),
                 |d: &mut TensorMap<_, D>| t.contract_into(
                     engine,
                     &rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(d, alpha, beta)
                 ),
                 |d: &mut TensorMap<_, D, _>| dt.contract_into(
                     cuda,
                     &drhs,
-                    &spec,
+                    spec,
                     Dest::scaled(d, alpha, beta)
                 ),
                 32
             );
             same!(
                 &what("lazy contract_into"),
-                lazy.contract(engine, &rhs, &spec)
+                lazy.contract(engine, &rhs, spec)
                     .unwrap()
                     .scale(engine, D::real(0.5))
                     .unwrap(),
                 |d: &mut TensorMap<_, D>| lazy.contract_into(
                     engine,
                     &rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(d, alpha, beta)
                 ),
                 |d: &mut TensorMap<_, D, _>| dlazy.contract_into(
                     cuda,
                     &drhs,
-                    &spec,
+                    spec,
                     Dest::scaled(d, alpha, beta)
                 ),
                 32
@@ -874,13 +849,13 @@ macro_rules! device_suite {
                 |d: &mut TensorMap<_, D>| lhs.contract_into(
                     engine,
                     &prhs,
-                    &partial,
+                    partial,
                     Dest::scaled(d, alpha, beta)
                 ),
                 |d: &mut TensorMap<_, D, _>| dlhs.contract_into(
                     cuda,
                     &dprhs,
-                    &partial,
+                    partial,
                     Dest::scaled(d, alpha, beta)
                 ),
                 8
@@ -892,13 +867,13 @@ macro_rules! device_suite {
                     |d: &mut TensorMap<_, D>| lhs.contract_into(
                         engine,
                         &prhs,
-                        &partial,
+                        partial,
                         Dest::scaled(d, alpha, beta)
                     ),
                     |d: &mut TensorMap<_, D, _>| dlhs.contract_into(
                         cuda,
                         &dprhs,
-                        &partial,
+                        partial,
                         Dest::scaled(d, alpha, beta)
                     ),
                     8
@@ -925,20 +900,20 @@ macro_rules! device_suite {
                 );
                 same!(
                     &what("NaN lazy contract_into"),
-                    lazy.contract(engine, &rhs, &spec)
+                    lazy.contract(engine, &rhs, spec)
                         .unwrap()
                         .scale(engine, nan)
                         .unwrap(),
                     |d: &mut TensorMap<_, D>| lazy.contract_into(
                         engine,
                         &rhs,
-                        &spec,
+                        spec,
                         Dest::scaled(d, alpha, beta)
                     ),
                     |d: &mut TensorMap<_, D, _>| dlazy.contract_into(
                         cuda,
                         &drhs,
-                        &spec,
+                        spec,
                         Dest::scaled(d, alpha, beta)
                     ),
                     32
@@ -1054,17 +1029,17 @@ macro_rules! device_suite {
             );
             same!(
                 &what("contract_into"),
-                t2.contract(engine, &rhs, &spec).unwrap(),
+                t2.contract(engine, &rhs, spec).unwrap(),
                 |d: &mut TensorMap<_, D>| t.contract_into(
                     engine,
                     &nan_rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(d, zero, beta)
                 ),
                 |d: &mut TensorMap<_, D, _>| dt.contract_into(
                     cuda,
                     &dnan_rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(d, zero, beta)
                 ),
                 2

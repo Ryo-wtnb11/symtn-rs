@@ -32,7 +32,7 @@ fn assert_members_are_eager(
     dst: &StackedTensorMap<U1FusionRule, f64>,
     lhs: &StackedTensorMap<U1FusionRule, f64>,
     rhs: &StackedTensorMap<U1FusionRule, f64>,
-    spec: &ContractSpec<'_>,
+    spec: ContractSpec<'_>,
     members: usize,
 ) {
     for member in 0..members {
@@ -70,12 +70,7 @@ fn check_members(
     let w = GradedSpace::new(rule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&w], 5).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&w], [&v], 6).unwrap();
-    let spec = ContractSpec {
-        lhs: lhs_axes,
-        rhs: &[0],
-        codomain,
-        domain: &[2],
-    };
+    let spec = ContractSpec::new(lhs_axes, &[0], codomain, &[2]);
     let mut plan_and_workspace = None;
     for members in [1, 2, 17, 1] {
         let mut lhs = StackedTensorMap::pack(&vec![&a; members]).unwrap();
@@ -85,7 +80,7 @@ fn check_members(
         lhs.storage = exact(lhs_len, 1);
         rhs.storage = exact(rhs_len, 3);
         let (plan, workspace) = plan_and_workspace.get_or_insert_with(|| {
-            let plan = ContractPlan::new(engine, &lhs, &rhs, &spec).unwrap();
+            let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
             let workspace = plan.workspace().unwrap();
             (plan, workspace)
         });
@@ -93,11 +88,11 @@ fn check_members(
         assert!(!plan.resolution.is_dynamic_tree(), "{name}");
         plan.execute(engine, &lhs, &rhs, workspace).unwrap();
         let mut dst = workspace.take_output().unwrap();
-        assert_members_are_eager(engine, name, &dst, &lhs, &rhs, &spec, members);
+        assert_members_are_eager(engine, name, &dst, &lhs, &rhs, spec, members);
         dst.storage.fill(f64::NAN);
         plan.execute_into(engine, &lhs, &rhs, Dest::overwrite(&mut dst), workspace)
             .unwrap();
-        assert_members_are_eager(engine, name, &dst, &lhs, &rhs, &spec, members);
+        assert_members_are_eager(engine, name, &dst, &lhs, &rhs, spec, members);
     }
 }
 

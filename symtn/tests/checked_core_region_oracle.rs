@@ -58,14 +58,7 @@ const RHS_AXES: [usize; 2] = [1, 3];
 const CODOMAIN: [usize; 2] = [2, 0];
 const DOMAIN: [usize; 2] = [1, 3];
 
-fn spec() -> ContractSpec<'static> {
-    ContractSpec {
-        lhs: &LHS_AXES,
-        rhs: &RHS_AXES,
-        codomain: &CODOMAIN,
-        domain: &DOMAIN,
-    }
-}
+const SPEC: ContractSpec<'static> = ContractSpec::new(&LHS_AXES, &RHS_AXES, &CODOMAIN, &DOMAIN);
 
 /// A value in `[-3.9, 3.9]` fixed by `text` and `seed` (FNV-1a).
 fn hashed_value(text: &str, seed: u64) -> f64 {
@@ -151,7 +144,7 @@ where
     let b_p = b.permute(engine, &[1, 3], &[0, 2]).unwrap();
     let core = a_p.compose(engine, &b_p).unwrap();
     if check_steps {
-        let c = a.contract(engine, b, &spec()).unwrap();
+        let c = a.contract(engine, b, SPEC).unwrap();
         let steps = core.permute(engine, &CODOMAIN, &DOMAIN).unwrap();
         assert_eq!(c.codomain(), steps.codomain(), "{what}: codomain");
         assert_eq!(c.domain(), steps.domain(), "{what}: domain");
@@ -314,7 +307,7 @@ mod racah {
             GradedSpace::new(su2_rule(), degeneracies.map(|(s, n)| (su2_irrep(s), n))).unwrap();
         let mf_w = mf_v.dual().unwrap();
         let (a, b) = operands(&runtime, &mf_v, &mf_w, su2_value);
-        let mf = a.contract(engine, &b, &spec()).unwrap();
+        let mf = a.contract(engine, &b, SPEC).unwrap();
 
         // Physical dense oracle of the multiplicity-free result.
         let (pa, pb, pc) = (
@@ -362,7 +355,7 @@ mod racah {
         let w = v.dual().unwrap();
         let (a, b) = operands(&runtime, &v, &w, sun_value);
         assert!(block_product_case("SU(2)", &a, &b, true) >= 2);
-        let checked = a.contract(engine, &b, &spec()).unwrap();
+        let checked = a.contract(engine, &b, SPEC).unwrap();
 
         let checked = entries(&checked, sun_spin);
         let mf = entries(&mf, su2_spin);
@@ -490,13 +483,8 @@ pub(crate) mod fermionic {
             let middle = if uniform { [&dual, &dual] } else { [&v, &dual] };
             let a = filled(engine, &runtime, &[&v, &v], &middle, 3, value);
             let b = filled(engine, &runtime, &middle, &[&v], 7, value);
-            let spec = ContractSpec {
-                lhs: &[2, 3],
-                rhs: &[0, 1],
-                codomain: &[0, 1],
-                domain: &[2],
-            };
-            let got = a.contract(engine, &b, &spec).unwrap();
+            let spec = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2]);
+            let got = a.contract(engine, &b, spec).unwrap();
             let untwisted = a.compose(engine, &b).unwrap();
             let mut differs = false;
             let mut multiplicity = false;
@@ -698,13 +686,8 @@ pub(crate) mod fermionic {
                     .unwrap()
                     .permute(engine, &output[..split], &output[split..])
                     .unwrap();
-                let spec = ContractSpec {
-                    lhs: ca,
-                    rhs: cb,
-                    codomain: &output[..split],
-                    domain: &output[split..],
-                };
-                let got = a.contract(engine, b, &spec).unwrap();
+                let spec = ContractSpec::new(ca, cb, &output[..split], &output[split..]);
+                let got = a.contract(engine, b, spec).unwrap();
                 let terms = a
                     .dense_data()
                     .map_or_else(|_| parent_a.dense_data().unwrap().len(), |d| d.len())

@@ -380,12 +380,7 @@ macro_rules! ops_rows {
                 .expect("b");
             (a, b)
         };
-        let spec = ContractSpec {
-            lhs: &[0],
-            rhs: &[1],
-            codomain: &[0, 1, 2],
-            domain: &[3],
-        };
+        let spec = ContractSpec::new(&[0], &[1], &[0, 1, 2], &[3]);
         let apply = |engine: &mut dyn Engine,
                      op: Op,
                      (a, b): &(TensorMap<_, f64>, TensorMap<_, f64>),
@@ -393,7 +388,7 @@ macro_rules! ops_rows {
             Op::Permute => drop(black_box(
                 a.permute(engine, &[1, 2], &[3, 0]).expect("permute"),
             )),
-            Op::Contract => drop(black_box(a.contract(engine, b, &spec).expect("contract"))),
+            Op::Contract => drop(black_box(a.contract(engine, b, spec).expect("contract"))),
             Op::Network => drop(black_box(net.contract(engine, &[a, b]).expect("network"))),
         };
         for (op, op_name) in [

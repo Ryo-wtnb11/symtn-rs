@@ -213,12 +213,7 @@ where
                 (identity.logical_space(), false, identity.dense_data()?),
             ],
             &self.source,
-            Some(&ContractSpec {
-                lhs: &[],
-                rhs: &[],
-                codomain,
-                domain,
-            }),
+            Some(ContractSpec::new(&[], &[], codomain, domain)),
             None,
         )
     }

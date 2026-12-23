@@ -60,12 +60,7 @@ fn warm_working_sets_never_evict() {
         a.contract(
             engine,
             &matrix,
-            &ContractSpec {
-                lhs: &[0],
-                rhs: &[1],
-                codomain: &[0, 1, 2],
-                domain: &[3],
-            },
+            ContractSpec::new(&[0], &[1], &[0, 1, 2], &[3]),
         )
         .unwrap();
     });
@@ -107,12 +102,7 @@ fn warm_working_sets_never_evict() {
                 .contract(
                     engine,
                     &pair[1],
-                    &ContractSpec {
-                        lhs: &[2],
-                        rhs: &[0],
-                        codomain: &[0, 1],
-                        domain: &[2, 3],
-                    },
+                    ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]),
                 )
                 .unwrap();
             theta.repartition(engine, 2).unwrap();

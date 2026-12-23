@@ -90,7 +90,7 @@ where
         engines,
         lhs.logical_space(),
         rhs.logical_space(),
-        kind.spec().as_ref(),
+        kind.spec(),
     )?;
     let map = ContractMap::<R, D> {
         runtime: lhs.runtime.clone(),
@@ -125,7 +125,7 @@ enum ContractKind {
 }
 
 impl ContractKind {
-    fn of(spec: &ContractSpec<'_>) -> Self {
+    fn of(spec: ContractSpec<'_>) -> Self {
         Self::Contract {
             lhs: spec.lhs.to_vec(),
             rhs: spec.rhs.to_vec(),
@@ -141,12 +141,7 @@ impl ContractKind {
                 rhs,
                 codomain,
                 domain,
-            } => Some(ContractSpec {
-                lhs,
-                rhs,
-                codomain,
-                domain,
-            }),
+            } => Some(ContractSpec::new(lhs, rhs, codomain, domain)),
             Self::Compose => None,
         }
     }
@@ -487,7 +482,7 @@ where
                 (&b.space, b.adjoint, rhs_twisted.as_deref().unwrap_or(rhs)),
             ],
             &self.target,
-            self.kind.spec().as_ref(),
+            self.kind.spec(),
             self.route.as_ref(),
         )
     }

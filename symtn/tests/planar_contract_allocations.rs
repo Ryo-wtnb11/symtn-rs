@@ -51,12 +51,7 @@ fn planar_contract_owns_only_its_output() {
         // transposed, the output in core order.
         Geometry {
             rhs: &b,
-            spec: ContractSpec {
-                lhs: &[0, 2],
-                rhs: &[2, 0],
-                codomain: &[0, 1],
-                domain: &[3, 2],
-            },
+            spec: ContractSpec::new(&[0, 2], &[2, 0], &[0, 1], &[3, 2]),
             lhs_steps: (&[1, 3], &[0, 2]),
             rhs_steps: (&[2, 0], &[3, 1]),
             output_steps: None,
@@ -64,12 +59,7 @@ fn planar_contract_owns_only_its_output() {
         // The golden-chain step: `self` in place, the output rotated.
         Geometry {
             rhs: &theta,
-            spec: ContractSpec {
-                lhs: &[2, 3],
-                rhs: &[1, 2],
-                codomain: &[2, 0, 1],
-                domain: &[3],
-            },
+            spec: ContractSpec::new(&[2, 3], &[1, 2], &[2, 0, 1], &[3]),
             lhs_steps: (&[0, 1], &[2, 3]),
             rhs_steps: (&[1, 2], &[0, 3]),
             output_steps: Some((&[2, 0, 1], &[3])),
@@ -85,7 +75,7 @@ fn planar_contract_owns_only_its_output() {
     {
         let lhs_core = a.transpose(engine, lhs_steps.0, lhs_steps.1).unwrap();
         let rhs_core = rhs.transpose(engine, rhs_steps.0, rhs_steps.1).unwrap();
-        let mut out = a.planar_contract(engine, rhs, &spec).unwrap();
+        let mut out = a.planar_contract(engine, rhs, spec).unwrap();
         let payload = std::mem::size_of::<Complex64>()
             * [&a, rhs, &out]
                 .iter()
@@ -101,8 +91,8 @@ fn planar_contract_owns_only_its_output() {
             }
         };
         for _ in 0..2 {
-            drop(a.planar_contract(engine, rhs, &spec).unwrap());
-            a.planar_contract_into(engine, rhs, &spec, Dest::overwrite(&mut out))
+            drop(a.planar_contract(engine, rhs, spec).unwrap());
+            a.planar_contract_into(engine, rhs, spec, Dest::overwrite(&mut out))
                 .unwrap();
             drop(hand(engine, &lhs_core, &rhs_core));
         }
@@ -110,15 +100,15 @@ fn planar_contract_owns_only_its_output() {
             drop(lhs_core.compose(engine, &rhs_core).unwrap())
         });
         let warm_into = payloads(payload, || {
-            a.planar_contract_into(engine, rhs, &spec, Dest::overwrite(&mut out))
+            a.planar_contract_into(engine, rhs, spec, Dest::overwrite(&mut out))
                 .unwrap()
         });
         let warm = payloads(payload, || {
-            drop(a.planar_contract(engine, rhs, &spec).unwrap())
+            drop(a.planar_contract(engine, rhs, spec).unwrap())
         });
         symtn::scratch::trim(engine);
         let cold = payloads(payload, || {
-            drop(a.planar_contract(engine, rhs, &spec).unwrap())
+            drop(a.planar_contract(engine, rhs, spec).unwrap())
         });
         let hand_written = payloads(payload, || {
             let lhs = a.transpose(engine, lhs_steps.0, lhs_steps.1).unwrap();

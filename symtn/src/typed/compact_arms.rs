@@ -201,7 +201,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         other: &Self,
-        spec: &ContractSpec<'_>,
+        spec: ContractSpec<'_>,
         destination: &mut Self,
         alpha: D,
         beta: D,

@@ -16,20 +16,15 @@ fn main() -> Result<(), Error> {
 
     // Contract a's domain leg (axis 2) with b's codomain leg (axis 0). Open
     // legs are numbered a's first, then b's: the result is V V <- V.
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 1],
-        domain: &[2],
-    };
-    let ab = a.contract(engine, &b, &spec)?;
+    let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
+    let ab = a.contract(engine, &b, spec)?;
     let composed = a.compose(engine, &b)?;
     assert!(ab.axpby(engine, 1.0, &composed, -1.0)?.norm(engine, 2.0)? < 1e-12);
 
     // `_into` writes into an existing tensor: here twice, accumulating.
     let mut c = ab.zeros_like(engine)?;
-    a.contract_into(engine, &b, &spec, Dest::overwrite(&mut c))?;
-    a.contract_into(engine, &b, &spec, Dest::accumulate(&mut c))?;
+    a.contract_into(engine, &b, spec, Dest::overwrite(&mut c))?;
+    a.contract_into(engine, &b, spec, Dest::accumulate(&mut c))?;
     let twice = ab.scale(engine, 2.0)?;
     assert!(c.axpby(engine, 1.0, &twice, -1.0)?.norm(engine, 2.0)? < 1e-12);
 

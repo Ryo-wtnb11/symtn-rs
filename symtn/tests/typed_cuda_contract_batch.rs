@@ -59,7 +59,7 @@ fn check_signed_core<R: DeviceRule, D: DevicePayload>(
         .unwrap()
         .place(cuda)
         .unwrap();
-    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, &base.spec()).unwrap();
+    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, base.spec()).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let mut other = plan.workspace().unwrap();
     let mut expected_gemms = None;
@@ -187,7 +187,7 @@ fn check_signed_core<R: DeviceRule, D: DevicePayload>(
                 .lhs
                 .place(cuda)
                 .unwrap()
-                .contract(cuda, &rhs_device, &member.spec())
+                .contract(cuda, &rhs_device, member.spec())
                 .unwrap()
                 .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap();
@@ -478,7 +478,7 @@ fn signed_core_zeroes_inactive_blocks_after_poisoning() {
         .unwrap()
         .place(cuda)
         .unwrap();
-    let plan = ContractPlan::new(engine, &lhs, &rhs, &case.spec()).unwrap();
+    let plan = ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let poison = poisoned_destination(engine, &case);
     for count in [1, 2, 17] {
@@ -669,7 +669,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
         .unwrap()
         .place(cuda)
         .unwrap();
-    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, &case.spec()).unwrap();
+    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, case.spec()).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let mut second = plan.workspace().unwrap();
     let mut warm_gemms = None;
@@ -728,7 +728,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
             let eager = left
                 .place(cuda)
                 .unwrap()
-                .contract(cuda, &right_device, &case.spec())
+                .contract(cuda, &right_device, case.spec())
                 .unwrap()
                 .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap();
@@ -856,12 +856,7 @@ fn swapped_core_uses_rhs_stride_and_nondefault_split() {
         TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&v], [&w], fill(171)).unwrap();
     let rhs =
         TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&x, &x], [&v], fill(172)).unwrap();
-    let spec = ContractSpec {
-        lhs: &[0],
-        rhs: &[2],
-        codomain: &[1, 2],
-        domain: &[0],
-    };
+    let spec = ContractSpec::new(&[0], &[2], &[1, 2], &[0]);
     let left = StackedTensorMap::pack(&[&lhs, &lhs])
         .unwrap()
         .place(cuda)
@@ -870,7 +865,7 @@ fn swapped_core_uses_rhs_stride_and_nondefault_split() {
         .unwrap()
         .place(cuda)
         .unwrap();
-    let plan = ContractPlan::new(engine, &left, &right, &spec).unwrap();
+    let plan = ContractPlan::new(engine, &left, &right, spec).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let actual = plan
         .execute(cuda, &left, &right, &mut workspace)
@@ -909,7 +904,7 @@ fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
         .unwrap()
         .place(cuda)
         .unwrap();
-    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, &case.spec()).unwrap();
+    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, case.spec()).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let oracle = blas_contract_oracle(engine, &case);
     // Template allocations of the first `execute_into` per B on this fresh
@@ -1026,7 +1021,7 @@ fn a_workspace_moved_to_another_engine_rebuilds_its_device_state() {
     };
     let poison = poisoned_destination(engine, &case);
     let (lhs, rhs) = stacks(first);
-    let plan = ContractPlan::new(engine, &lhs, &rhs, &case.spec()).unwrap();
+    let plan = ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let mut run = |cuda: &mut symtn::typed::CudaEngine| {
         let (lhs, rhs) = stacks(cuda);
@@ -1080,8 +1075,8 @@ fn invalid_bindings_preserve_poisoned_destination() {
         .unwrap()
         .place(cuda)
         .unwrap();
-    let plan = ContractPlan::new(engine, &lhs, &rhs, &case.spec()).unwrap();
-    let other = ContractPlan::new(engine, &lhs, &rhs, &case.spec()).unwrap();
+    let plan = ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap();
+    let other = ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let mut foreign = other.workspace().unwrap();
     let poison = poisoned_destination(engine, &case);
@@ -1206,7 +1201,7 @@ fn negative_only_signed_core_matches_literal_twist() {
         .unwrap()
         .place(cuda)
         .unwrap();
-    let plan = ContractPlan::new(engine, &left, &right, &case.spec()).unwrap();
+    let plan = ContractPlan::new(engine, &left, &right, case.spec()).unwrap();
     let actual = plan
         .execute(cuda, &left, &right, &mut plan.workspace().unwrap())
         .unwrap()
@@ -1257,7 +1252,7 @@ fn copy_c_nonzero_single_public_admission() {
                 .unwrap()
                 .place(cuda)
                 .unwrap();
-            let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, &case.spec())
+            let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, case.spec())
                 .expect("nonzero Single CopyC must be admitted");
             let mut workspace = plan.workspace().unwrap();
             let mut other = plan.workspace().unwrap();
@@ -1322,7 +1317,7 @@ fn copy_c_nonzero_single_public_admission() {
                         .lhs
                         .place(cuda)
                         .unwrap()
-                        .contract(cuda, &rhs_device, &member.spec())
+                        .contract(cuda, &rhs_device, member.spec())
                         .unwrap()
                         .place(&mut symtn::typed::CpuEngine::serial())
                         .unwrap();
@@ -1379,7 +1374,7 @@ fn copy_c_nonzero_single_public_admission() {
                     .collect();
                 let (_, eager) = observe(|| {
                     for (left, right, spec) in &eager_inputs {
-                        black_box(left.contract(cuda, right, spec).unwrap());
+                        black_box(left.contract(cuda, right, *spec).unwrap());
                     }
                 });
                 eprintln!(
@@ -1492,7 +1487,7 @@ fn check_dynamic_tree<R: DeviceRule, D: DevicePayload>(
         engine,
         &stack(cuda, &one, true),
         &stack(cuda, &one, false),
-        &case.spec(),
+        case.spec(),
     )
     .unwrap_or_else(|error| panic!("{}: DynamicTree must be admitted: {error:?}", case.name));
     let mut workspace = plan.workspace().unwrap();
@@ -1553,7 +1548,7 @@ fn check_dynamic_tree<R: DeviceRule, D: DevicePayload>(
                 .lhs
                 .place(cuda)
                 .unwrap()
-                .contract(cuda, &rhs_device, &member.spec())
+                .contract(cuda, &rhs_device, member.spec())
                 .unwrap()
                 .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap();
@@ -1649,7 +1644,7 @@ fn check_dynamic_tree<R: DeviceRule, D: DevicePayload>(
             .collect();
         let (_, eager) = observe(|| {
             for (left, right) in &eager_inputs {
-                black_box(left.contract(cuda, right, &case.spec()).unwrap());
+                black_box(left.contract(cuda, right, case.spec()).unwrap());
             }
         });
         eprintln!(
@@ -1900,7 +1895,7 @@ fn dynamic_tree_multi_transform_stays_unsupported() {
         .place(cuda)
         .unwrap();
     assert!(matches!(
-        ContractPlan::new(engine, &left, &right, &case.spec()),
+        ContractPlan::new(engine, &left, &right, case.spec()),
         Err(Error::UnsupportedOnDevice(_))
     ));
 }
@@ -1919,13 +1914,8 @@ fn nonsymmetric_braiding_is_rejected_before_cuda_execution() {
         .unwrap()
         .place(cuda)
         .unwrap();
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
-    assert!(matches!(ContractPlan::new(engine, &stack, &stack, &spec),
+    let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
+    assert!(matches!(ContractPlan::new(engine, &stack, &stack, spec),
     Err(Error::Operation(error)) if matches!(*error,
         symtn::typed::OperationError::UnsupportedContractionBraiding {
             operation: symtn::typed::BraidingOp::Contraction,
@@ -1949,7 +1939,7 @@ fn assert_dest_modes_on_device<R: DeviceRule, D: DevicePayload>(
     what: &str,
     lhs: &[TensorMap<R, D>],
     rhs: &[TensorMap<R, D>],
-    spec: Option<&ContractSpec<'_>>,
+    spec: Option<ContractSpec<'_>>,
     modes: &[(D, D)],
 ) -> Vec<(u64, u64)> {
     let (zero, one) = (D::entry(0.0, 0.0), D::entry(1.0, 0.0));
@@ -2092,14 +2082,7 @@ fn prepared_execute_into_applies_every_dest_mode_per_member_on_device() {
             let rhs = members(engine, &case.rhs, 0.5, count);
             let spec = (!compose).then(|| case.spec());
             per_count.push(assert_dest_modes_on_device(
-                engine,
-                cuda,
-                runtime,
-                case.name,
-                &lhs,
-                &rhs,
-                spec.as_ref(),
-                modes,
+                engine, cuda, runtime, case.name, &lhs, &rhs, spec, modes,
             ));
             let poisoned: Vec<_> = lhs.iter().map(|t| t.scale(engine, nan).unwrap()).collect();
             let zero_alpha: Vec<_> = modes
@@ -2114,7 +2097,7 @@ fn prepared_execute_into_applies_every_dest_mode_per_member_on_device() {
                 case.name,
                 &poisoned,
                 &rhs,
-                spec.as_ref(),
+                spec,
                 &zero_alpha,
             );
         }

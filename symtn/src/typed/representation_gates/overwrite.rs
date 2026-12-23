@@ -90,14 +90,9 @@ fn assert_contract_overwrite_matches<R, D>(
     D: TensorScalar + core::fmt::Debug + crate::test_numerics::numerics::Numeric,
 {
     let (codomain, domain) = output_axes.split_at(lhs.rank() - lhs_axes.len());
-    let spec = ContractSpec {
-        lhs: lhs_axes,
-        rhs: rhs_axes,
-        codomain,
-        domain,
-    };
+    let spec = ContractSpec::new(lhs_axes, rhs_axes, codomain, domain);
     let expected = lhs
-        .contract(engine, rhs, &spec)
+        .contract(engine, rhs, spec)
         .unwrap_or_else(|error| panic!("{label} returning oracle failed: {error:?}"));
     let lhs_before = lhs.dense_data().unwrap().to_vec();
     let rhs_before = rhs.dense_data().unwrap().to_vec();
@@ -112,7 +107,7 @@ fn assert_contract_overwrite_matches<R, D>(
         lhs.contract_into(
             engine,
             rhs,
-            &spec,
+            spec,
             Dest::scaled(&mut destination, alpha, D::from_real(0.0)),
         )
         .unwrap_or_else(|error| panic!("{label} ordered overwrite failed: {error:?}"));
@@ -120,7 +115,7 @@ fn assert_contract_overwrite_matches<R, D>(
         lhs.contract_into(
             engine,
             rhs,
-            &spec,
+            spec,
             Dest::scaled(&mut destination, alpha, D::from_real(0.0)),
         )
         .unwrap_or_else(|error| panic!("{label} overwrite failed: {error:?}"));
@@ -604,12 +599,7 @@ fn typed_contract_overwrite_matches_provider_scalar_and_order_matrix() {
         .contract(
             engine,
             &cu1,
-            &ContractSpec {
-                lhs: &[3],
-                rhs: &[0],
-                codomain: &[5, 1, 3],
-                domain: &[0, 4, 2],
-            },
+            ContractSpec::new(&[3], &[0], &[5, 1, 3], &[0, 4, 2]),
         )
         .unwrap();
     assert!(cu1_expected.dense_data().unwrap().contains(&0.0));
@@ -643,16 +633,7 @@ fn typed_contract_overwrite_accepts_lazy_and_compact_inputs_without_warming_adjo
     let lazy_lhs = lhs.adjoint(engine).unwrap();
     let lazy_rhs = rhs.adjoint(engine).unwrap();
     let expected = lazy_lhs
-        .contract(
-            engine,
-            &lazy_rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &lazy_rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let mut destination = expected.zeros_like(engine).unwrap();
     poison_destination(&mut destination);
@@ -660,7 +641,7 @@ fn typed_contract_overwrite_accepts_lazy_and_compact_inputs_without_warming_adjo
         .contract_into(
             engine,
             &lazy_rhs,
-            &RANK_TWO_COMPOSE,
+            RANK_TWO_COMPOSE,
             Dest::overwrite(&mut destination),
         )
         .unwrap();
@@ -677,23 +658,14 @@ fn typed_contract_overwrite_accepts_lazy_and_compact_inputs_without_warming_adjo
     let Svd { u, s, .. } = lhs.svd_compact(engine, &[0], &[1]).unwrap();
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     let expected = u
-        .contract(
-            engine,
-            &s,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &s, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let mut destination = expected.zeros_like(engine).unwrap();
     poison_destination(&mut destination);
     u.contract_into(
         engine,
         &s,
-        &RANK_TWO_COMPOSE,
+        RANK_TWO_COMPOSE,
         Dest::overwrite(&mut destination),
     )
     .unwrap();
@@ -722,16 +694,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
     })
     .unwrap();
     let expected = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let destination = |engine: &mut dyn Engine| {
         let mut destination = expected.zeros_like(engine).unwrap();
@@ -746,10 +709,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         lhs.contract_into(
             engine,
             &rhs,
-            &ContractSpec {
-                lhs: &[9],
-                ..RANK_TWO_COMPOSE
-            },
+            ContractSpec::new(&[9], &[0], &[0], &[1]),
             Dest::overwrite(&mut foreign),
         )
         .unwrap_err(),
@@ -769,10 +729,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         lhs.contract_into(
             engine,
             &foreign_rhs,
-            &ContractSpec {
-                lhs: &[9],
-                ..RANK_TWO_COMPOSE
-            },
+            ContractSpec::new(&[9], &[0], &[0], &[1]),
             Dest::overwrite(&mut rejected),
         )
         .unwrap_err(),
@@ -781,25 +738,14 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
     assert_eq!(f64_destination_state(engine, &rejected), before);
 
     for spec in [
-        ContractSpec {
-            lhs: &[1, 1],
-            rhs: &[0, 0],
-            codomain: &[],
-            domain: &[],
-        },
-        ContractSpec {
-            lhs: &[2],
-            ..RANK_TWO_COMPOSE
-        },
-        ContractSpec {
-            domain: &[0],
-            ..RANK_TWO_COMPOSE
-        },
+        ContractSpec::new(&[1, 1], &[0, 0], &[], &[]),
+        ContractSpec::new(&[2], &[0], &[0], &[1]),
+        ContractSpec::new(&[1], &[0], &[0], &[0]),
     ] {
         let mut rejected = destination(engine);
         let before = f64_destination_state(engine, &rejected);
         assert!(lhs
-            .contract_into(engine, &rhs, &spec, Dest::overwrite(&mut rejected))
+            .contract_into(engine, &rhs, spec, Dest::overwrite(&mut rejected))
             .fails_in_operation(|e| {
                 matches!(
                     e,
@@ -823,7 +769,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         .contract_into(
             engine,
             &bad_rhs,
-            &RANK_TWO_COMPOSE,
+            RANK_TWO_COMPOSE,
             Dest::overwrite(&mut rejected)
         )
         .fails_in_operation(|e| matches!(e, OperationError::Core(_))));
@@ -840,7 +786,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         .contract_into(
             engine,
             &rhs,
-            &RANK_TWO_COMPOSE,
+            RANK_TWO_COMPOSE,
             Dest::overwrite(&mut wrong_layout)
         )
         .fails_in_operation(|e| matches!(e, OperationError::SpaceMismatch { .. })));
@@ -860,7 +806,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         let rejection = bad_lhs.contract_into(
             engine,
             &bad_rhs,
-            &RANK_TWO_COMPOSE,
+            RANK_TWO_COMPOSE,
             Dest::overwrite(&mut rejected),
         );
         if malformed == "destination" {
@@ -882,7 +828,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         .contract_into(
             engine,
             &rhs,
-            &RANK_TWO_COMPOSE,
+            RANK_TWO_COMPOSE,
             Dest::overwrite(&mut lhs_alias)
         )
         .is_destination_shared());
@@ -898,7 +844,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         .contract_into(
             engine,
             &rhs,
-            &RANK_TWO_COMPOSE,
+            RANK_TWO_COMPOSE,
             Dest::overwrite(&mut rhs_alias)
         )
         .is_destination_shared());
@@ -911,7 +857,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         .contract_into(
             engine,
             &rhs,
-            &RANK_TWO_COMPOSE,
+            RANK_TWO_COMPOSE,
             Dest::overwrite(&mut shared_body)
         )
         .is_destination_shared());
@@ -927,7 +873,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         .contract_into(
             engine,
             &rhs,
-            &RANK_TWO_COMPOSE,
+            RANK_TWO_COMPOSE,
             Dest::overwrite(&mut shared_payload)
         )
         .is_destination_shared());
@@ -943,7 +889,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         .contract_into(
             engine,
             &rhs,
-            &RANK_TWO_COMPOSE,
+            RANK_TWO_COMPOSE,
             Dest::overwrite(&mut lazy_destination)
         )
         .is_unsupported_destination(PayloadRepresentation::LazyAdjoint));
@@ -959,7 +905,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         .contract_into(
             engine,
             &rhs,
-            &RANK_TWO_COMPOSE,
+            RANK_TWO_COMPOSE,
             Dest::overwrite(&mut compact_destination)
         )
         .is_unsupported_destination(PayloadRepresentation::CompactDiagonal));
@@ -985,16 +931,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
     let z3_rhs =
         TensorMap::from_subblock_fn(engine, &runtime, [&z3_leg], [&z3_leg], |_, _| 2.0).unwrap();
     let mut rejected = z2_lhs
-        .contract(
-            engine,
-            &z2_rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &z2_rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
         .zeros_like(engine)
         .unwrap();
@@ -1005,7 +942,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
             .contract_into(
                 engine,
                 &z3_rhs,
-                &RANK_TWO_COMPOSE,
+                RANK_TWO_COMPOSE,
                 Dest::overwrite(&mut rejected)
             )
             .unwrap_err(),
@@ -1016,16 +953,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
     let z3_lhs =
         TensorMap::from_subblock_fn(engine, &runtime, [&z3_leg], [&z3_leg], |_, _| 1.0).unwrap();
     let mut z3_destination = z3_lhs
-        .contract(
-            engine,
-            &z3_rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &z3_rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
         .zeros_like(engine)
         .unwrap();
@@ -1036,7 +964,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
             .contract_into(
                 engine,
                 &z2_rhs,
-                &RANK_TWO_COMPOSE,
+                RANK_TWO_COMPOSE,
                 Dest::overwrite(&mut z3_destination)
             )
             .unwrap_err(),
@@ -1092,12 +1020,7 @@ fn typed_contract_overwrite_handles_unmatched_sectors_and_reuses_runtime_cache()
         .contract(
             engine,
             &source,
-            &ContractSpec {
-                lhs: &[3],
-                rhs: &[0],
-                codomain: &axes[..3],
-                domain: &axes[3..],
-            },
+            ContractSpec::new(&[3], &[0], &axes[..3], &axes[3..]),
         )
         .unwrap();
     crate::cache::clear();
@@ -1107,12 +1030,7 @@ fn typed_contract_overwrite_handles_unmatched_sectors_and_reuses_runtime_cache()
         .contract_into(
             engine,
             &source,
-            &ContractSpec {
-                lhs: &[3],
-                rhs: &[0],
-                codomain: &axes[..3],
-                domain: &axes[3..],
-            },
+            ContractSpec::new(&[3], &[0], &axes[..3], &axes[3..]),
             Dest::overwrite(&mut first),
         )
         .unwrap();
@@ -1123,12 +1041,7 @@ fn typed_contract_overwrite_handles_unmatched_sectors_and_reuses_runtime_cache()
         .contract_into(
             engine,
             &source,
-            &ContractSpec {
-                lhs: &[3],
-                rhs: &[0],
-                codomain: &axes[..3],
-                domain: &axes[3..],
-            },
+            ContractSpec::new(&[3], &[0], &axes[..3], &axes[3..]),
             Dest::overwrite(&mut second),
         )
         .unwrap();

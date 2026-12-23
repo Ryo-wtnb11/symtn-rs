@@ -62,16 +62,7 @@ fn u1_contract_measurement<D: TensorScalar + std::fmt::Debug>(seed: u64) {
     let rhs: TensorMap<_, D> =
         TensorMap::rand_with_seed(engine, &runtime, [&bond], [&open], seed + 1).unwrap();
     let warm = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let payload_len = warm.dense_data().unwrap().len();
     assert_eq!(payload_len, 3 * 3 + 3 * 3 + 2 * 2);
@@ -81,17 +72,8 @@ fn u1_contract_measurement<D: TensorScalar + std::fmt::Debug>(seed: u64) {
     let mut output = None;
     let measurement = measure(payload_bytes, || {
         output = Some(black_box(
-            lhs.contract(
-                engine,
-                &rhs,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
-            .unwrap(),
+            lhs.contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
+                .unwrap(),
         ));
     });
     let output = output.unwrap();
@@ -193,22 +175,17 @@ fn moved_output_allocations(r: &[(i32, usize)]) -> (usize, (u64, u64)) {
         TensorMap::rand_with_seed(engine, &runtime, [&p, &q], [&c], 1_212_501).unwrap();
     let rhs: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, &runtime, [&c], [&r], 1_212_502).unwrap();
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 2],
-        domain: &[1],
-    };
-    let mut destination = lhs.contract(engine, &rhs, &spec).unwrap();
-    lhs.contract_into(engine, &rhs, &spec, Dest::overwrite(&mut destination))
+    let spec = ContractSpec::new(&[2], &[0], &[0, 2], &[1]);
+    let mut destination = lhs.contract(engine, &rhs, spec).unwrap();
+    lhs.contract_into(engine, &rhs, spec, Dest::overwrite(&mut destination))
         .unwrap();
     let payload_len = destination.dense_data().unwrap().len();
     let payload_bytes = std::mem::size_of_val(destination.dense_data().unwrap());
     let owned = measure(payload_bytes, || {
-        black_box(lhs.contract(engine, &rhs, &spec).unwrap());
+        black_box(lhs.contract(engine, &rhs, spec).unwrap());
     });
     let into = measure(payload_bytes, || {
-        lhs.contract_into(engine, &rhs, &spec, Dest::overwrite(&mut destination))
+        lhs.contract_into(engine, &rhs, spec, Dest::overwrite(&mut destination))
             .unwrap();
     });
     (

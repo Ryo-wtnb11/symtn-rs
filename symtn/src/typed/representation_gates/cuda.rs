@@ -73,13 +73,8 @@ where
     let rhs_axes: Vec<_> = (0..rhs.codomain_rank()).collect();
     let output_axes: Vec<_> = (0..lhs.codomain_rank() + rhs.domain_rank()).collect();
     let (codomain, domain) = output_axes.split_at(lhs.codomain_rank());
-    let spec = ContractSpec {
-        lhs: &lhs_axes,
-        rhs: &rhs_axes,
-        codomain,
-        domain,
-    };
-    let expected_contract = lhs.contract(cpu, rhs, &spec).unwrap();
+    let spec = ContractSpec::new(&lhs_axes, &rhs_axes, codomain, domain);
+    let expected_contract = lhs.contract(cpu, rhs, spec).unwrap();
     let expected_compose = lhs.compose(cpu, rhs).unwrap();
     let provider = lhs.provider() as *const R;
     let runtime = lhs.runtime().identity();
@@ -99,7 +94,7 @@ where
         let lhs_device = device_operand(lhs, lhs_adjoint);
         let rhs_device = device_operand(rhs, rhs_adjoint);
         let contract = lhs_device
-            .contract(cuda, &rhs_device, &spec)
+            .contract(cuda, &rhs_device, spec)
             .unwrap()
             .place(&mut crate::typed::CpuEngine::serial())
             .unwrap();
@@ -418,12 +413,7 @@ fn typed_cuda_complex_payload_costs_the_same_device_calls_as_f64() {
             .contract(
                 cuda,
                 &real_device,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1]
-                }
+                ContractSpec::new(&[1], &[0], &[0], &[1])
             )
             .unwrap()),
         untouched
@@ -433,12 +423,7 @@ fn typed_cuda_complex_payload_costs_the_same_device_calls_as_f64() {
             .contract(
                 cuda,
                 &complex_device,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1]
-                }
+                ContractSpec::new(&[1], &[0], &[0], &[1])
             )
             .unwrap()),
         untouched
@@ -466,16 +451,7 @@ fn typed_cuda_lazy_adjoint_contract_and_compose_match_rectangular_host_oracles()
     })
     .unwrap();
     let expected_contract = lhs
-        .contract(
-            cpu,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cpu, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let expected_compose = lhs.compose(cpu, &rhs).unwrap();
 
@@ -497,16 +473,7 @@ fn typed_cuda_lazy_adjoint_contract_and_compose_match_rectangular_host_oracles()
             let lhs_device = device_operand(&lhs, lhs_adjoint);
             let rhs_device = device_operand(&rhs, rhs_adjoint);
             let contracted = lhs_device
-                .contract(
-                    cuda,
-                    &rhs_device,
-                    &ContractSpec {
-                        lhs: &[1],
-                        rhs: &[0],
-                        codomain: &[0],
-                        domain: &[1],
-                    },
-                )
+                .contract(cuda, &rhs_device, ContractSpec::new(&[1], &[0], &[0], &[1]))
                 .unwrap();
             let composed = lhs_device.compose(cuda, &rhs_device).unwrap();
             let contracted = contracted
@@ -575,16 +542,7 @@ fn typed_cuda_lazy_adjoint_preserves_fermionic_contract_sign() {
         let lhs_device = device_operand(&lhs, lhs_adjoint);
         let rhs_device = device_operand(&rhs, rhs_adjoint);
         let contract = lhs_device
-            .contract(
-                cuda,
-                &rhs_device,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
+            .contract(cuda, &rhs_device, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap()
             .place(&mut crate::typed::CpuEngine::serial())
             .unwrap();
@@ -698,13 +656,8 @@ fn device_and_host_operations_refuse_the_other_engine_kind() {
         before.dense_data().unwrap()
     );
 
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
-    let error = host.contract(cuda, &host, &spec).unwrap_err();
+    let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
+    let error = host.contract(cuda, &host, spec).unwrap_err();
     assert!(error_chain(&error).contains("CPU engine"), "{error}");
 }
 
@@ -741,16 +694,7 @@ fn device_contraction_leaves_the_tree_transform_cache_unchanged() {
 
     let before = crate::test_cache::completed();
     let product = lhs
-        .contract(
-            cuda,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(cuda, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert_eq!(product.placement(), Placement::Cuda(0));
     assert_eq!(crate::test_cache::completed(), before);
@@ -778,12 +722,7 @@ fn typed_cuda_into_rejects_another_engines_destination_untouched() {
     let host_t = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&v, &w], [&v, &w], 1).unwrap();
     let host_rhs = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&v, &w], [&v], 2).unwrap();
     let (t, rhs) = (host_t.place(cuda).unwrap(), host_rhs.place(cuda).unwrap());
-    let spec = ContractSpec {
-        lhs: &[2, 3],
-        rhs: &[0, 1],
-        codomain: &[2, 0],
-        domain: &[1],
-    };
+    let spec = ContractSpec::new(&[2, 3], &[0, 1], &[2, 0], &[1]);
     let oracle = &mut crate::typed::CpuEngine::serial();
     type Device = TensorMap<U1FusionRule, f64, CudaStorage<f64>>;
     let bits = |device: &Device| -> Vec<u64> {
@@ -855,8 +794,8 @@ fn typed_cuda_into_rejects_another_engines_destination_untouched() {
     );
     check(
         "contract_into",
-        host_t.contract(oracle, &host_rhs, &spec).unwrap(),
-        &|e, d| t.contract_into(e, &rhs, &spec, Dest::scaled(d, 1.0, 0.5)),
+        host_t.contract(oracle, &host_rhs, spec).unwrap(),
+        &|e, d| t.contract_into(e, &rhs, spec, Dest::scaled(d, 1.0, 0.5)),
     );
     check("axpby_into", host_t.clone(), &|e, d| {
         t.axpby_into(e, Dest::scaled(d, 1.0, 0.5))

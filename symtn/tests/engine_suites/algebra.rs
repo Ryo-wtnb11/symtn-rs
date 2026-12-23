@@ -90,11 +90,11 @@ on_each_engine! {
             .unwrap();
         let rhs = TensorMap::from_subblock_fn(engine, &runtime, [&odd_dual], [&odd], |_, _| 3.0)
             .unwrap();
-        let spec = ContractSpec { lhs: &[1], rhs: &[0], codomain: &[0], domain: &[1] };
+        let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
 
         let lhs = B::upload(device, &lhs);
         let rhs = B::upload(device, &rhs);
-        let contracted = lhs.contract(device, &rhs, &spec).unwrap();
+        let contracted = lhs.contract(device, &rhs, spec).unwrap();
         assert_eq!(B::download(device, &contracted).dense_data().unwrap(), [-6.0]);
         let composed = lhs.compose(device, &rhs).unwrap();
         assert_eq!(B::download(device, &composed).dense_data().unwrap(), [6.0]);
@@ -145,10 +145,10 @@ on_each_engine! {
 
         let a_device = B::upload(device, &a);
         let b_device = B::upload(device, &b);
-        let spec = ContractSpec { lhs: &[1], rhs: &[0], codomain: &[0], domain: &[1] };
+        let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
         let lazy = a_device.adjoint(device).unwrap();
         let composed = lazy.compose(device, &b_device).unwrap();
-        let contracted = lazy.contract(device, &b_device, &spec).unwrap();
+        let contracted = lazy.contract(device, &b_device, spec).unwrap();
         for (label, result) in [
             ("compose", B::download(device, &composed)),
             ("contract", B::download(device, &contracted)),

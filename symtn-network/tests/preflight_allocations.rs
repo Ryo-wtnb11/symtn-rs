@@ -157,17 +157,8 @@ fn planned_and_sliced_executions_reject_non_symmetric_braiding_first() {
         .unwrap();
 
     let (contract_count, contract) = allocations(|| {
-        lhs.contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
-        .map(drop)
+        lhs.contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
+            .map(drop)
     });
     let contract = contract.unwrap_err().to_string();
 

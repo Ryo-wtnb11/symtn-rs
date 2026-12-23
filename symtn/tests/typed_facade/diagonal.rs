@@ -230,82 +230,39 @@ fn compose_declines_a_compact_arm_it_cannot_prove() {
 /// legs must agree on their duality flag), and `s · t` the mirror.
 const DIAGONAL_CONTRACT_CASES: &[(&str, bool, ContractSpec<'static>)] = &[
     // `t · s`, identity output order: the scaled leg stays last.
-    (
-        "t*s",
-        true,
-        ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain: &[0, 1],
-            domain: &[2],
-        },
-    ),
+    ("t*s", true, ContractSpec::new(&[2], &[0], &[0, 1], &[2])),
     // The same, with the output order moving the scaled leg across the split.
     (
         "t*s reordered",
         true,
-        ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain: &[2, 0],
-            domain: &[1],
-        },
+        ContractSpec::new(&[2], &[0], &[2, 0], &[1]),
     ),
     // A split of another size: one codomain leg.
     (
         "t*s resplit",
         true,
-        ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain: &[1],
-            domain: &[2, 0],
-        },
+        ContractSpec::new(&[2], &[0], &[1], &[2, 0]),
     ),
     // `s · t`: `s`'s domain axis against `t`'s leading codomain axis, so the
     // scaled leg comes first and the destination is `[v] <- [v, v]`.
-    (
-        "s*t",
-        false,
-        ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[0],
-            domain: &[1, 2],
-        },
-    ),
+    ("s*t", false, ContractSpec::new(&[1], &[0], &[0], &[1, 2])),
     (
         "s*t reordered",
         false,
-        ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[1],
-            domain: &[2, 0],
-        },
+        ContractSpec::new(&[1], &[0], &[1], &[2, 0]),
     ),
     // Every open leg in the codomain.
     (
         "s*t resplit",
         false,
-        ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[2, 0, 1],
-            domain: &[],
-        },
+        ContractSpec::new(&[1], &[0], &[2, 0, 1], &[]),
     ),
     // `s · t` on `t`'s second codomain axis: the arm's leg position is free
     // within the preserved side.
     (
         "s*t inner leg",
         false,
-        ContractSpec {
-            lhs: &[1],
-            rhs: &[1],
-            codomain: &[0],
-            domain: &[1, 2],
-        },
+        ContractSpec::new(&[1], &[1], &[0], &[1, 2]),
     ),
     // Declined by the arm — `s`'s *codomain* axis against `t`'s domain axis is
     // admissible but is not one of the two proved geometries — and computed
@@ -313,12 +270,7 @@ const DIAGONAL_CONTRACT_CASES: &[(&str, bool, ContractSpec<'static>)] = &[
     (
         "s*t dense fallback",
         false,
-        ContractSpec {
-            lhs: &[0],
-            rhs: &[2],
-            codomain: &[0],
-            domain: &[1, 2],
-        },
+        ContractSpec::new(&[0], &[2], &[0], &[1, 2]),
     ),
 ];
 
@@ -351,12 +303,7 @@ fn compact_contract_identity_output_does_not_publish_a_transform_cache_entry() {
         .contract(
             engine,
             &spectrum,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2]),
         )
         .unwrap();
 
@@ -395,76 +342,30 @@ fn diagonal_contract_preserves_left_provider_authority_on_every_compact_arm() {
             let right_dense = forced_dense(&right_d);
 
             let actual = [
-                left.contract(
-                    $engine,
-                    &right_d,
-                    &ContractSpec {
-                        lhs: &[1],
-                        rhs: &[0],
-                        codomain: &[0],
-                        domain: &[1],
-                    },
-                )
-                .unwrap(),
-                right_d
-                    .contract(
-                        $engine,
-                        &left,
-                        &ContractSpec {
-                            lhs: &[1],
-                            rhs: &[0],
-                            codomain: &[0],
-                            domain: &[1],
-                        },
-                    )
+                left.contract($engine, &right_d, ContractSpec::new(&[1], &[0], &[0], &[1]))
                     .unwrap(),
                 right_d
-                    .contract(
-                        $engine,
-                        &left_d,
-                        &ContractSpec {
-                            lhs: &[1],
-                            rhs: &[0],
-                            codomain: &[0],
-                            domain: &[1],
-                        },
-                    )
+                    .contract($engine, &left, ContractSpec::new(&[1], &[0], &[0], &[1]))
+                    .unwrap(),
+                right_d
+                    .contract($engine, &left_d, ContractSpec::new(&[1], &[0], &[0], &[1]))
                     .unwrap(),
             ];
             let expected = [
                 left.contract(
                     $engine,
                     &right_dense,
-                    &ContractSpec {
-                        lhs: &[1],
-                        rhs: &[0],
-                        codomain: &[0],
-                        domain: &[1],
-                    },
+                    ContractSpec::new(&[1], &[0], &[0], &[1]),
                 )
                 .unwrap(),
                 right_dense
-                    .contract(
-                        $engine,
-                        &left,
-                        &ContractSpec {
-                            lhs: &[1],
-                            rhs: &[0],
-                            codomain: &[0],
-                            domain: &[1],
-                        },
-                    )
+                    .contract($engine, &left, ContractSpec::new(&[1], &[0], &[0], &[1]))
                     .unwrap(),
                 right_dense
                     .contract(
                         $engine,
                         &left_dense,
-                        &ContractSpec {
-                            lhs: &[1],
-                            rhs: &[0],
-                            codomain: &[0],
-                            domain: &[1],
-                        },
+                        ContractSpec::new(&[1], &[0], &[0], &[1]),
                     )
                     .unwrap(),
             ];
@@ -534,36 +435,18 @@ fn complex_diagonal_contract_matches_the_typed_dense_route() {
         } else {
             (&typed_s, &typed, &dense_s, &typed)
         };
-        let expected = dense_lhs.contract(engine, dense_rhs, &spec).unwrap();
-        let got = fast_lhs.contract(engine, fast_rhs, &spec).unwrap();
+        let expected = dense_lhs.contract(engine, dense_rhs, spec).unwrap();
+        let got = fast_lhs.contract(engine, fast_rhs, spec).unwrap();
         assert_same_legs(&got.codomain(), &expected.codomain());
         assert_same_legs(&got.domain(), &expected.domain());
         assert_data_close_c64(got.dense_data().unwrap(), expected.dense_data().unwrap());
     }
 
     let expected = dense_s
-        .contract(
-            engine,
-            &dense_s,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &dense_s, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let got = typed_s
-        .contract(
-            engine,
-            &typed_s,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &typed_s, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert_same_legs(&got.codomain(), &expected.codomain());
     assert_same_legs(&got.domain(), &expected.domain());
@@ -611,24 +494,14 @@ fn the_diagonal_contract_arm_keeps_fermionic_signs() {
             .contract(
                 engine,
                 dense_rhs,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &output_axes[..1],
-                    domain: &output_axes[1..],
-                },
+                ContractSpec::new(&[1], &[0], &output_axes[..1], &output_axes[1..]),
             )
             .unwrap();
         let got = fast_lhs
             .contract(
                 engine,
                 fast_rhs,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &output_axes[..1],
-                    domain: &output_axes[1..],
-                },
+                ContractSpec::new(&[1], &[0], &output_axes[..1], &output_axes[1..]),
             )
             .unwrap();
         assert_same_legs(&got.codomain(), &expected.codomain());
@@ -641,28 +514,10 @@ fn the_diagonal_contract_arm_keeps_fermionic_signs() {
     }
 
     let expected = dense_s
-        .contract(
-            engine,
-            &dense_s,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &dense_s, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let got = typed_s
-        .contract(
-            engine,
-            &typed_s,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &typed_s, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert_same_legs(&got.codomain(), &expected.codomain());
     assert_same_legs(&got.domain(), &expected.domain());
@@ -704,16 +559,7 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
 
     // `s`'s domain leg is non-dual, `typed`'s leading codomain leg is dual.
     assert!(s
-        .contract(
-            engine,
-            &typed,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
-        )
+        .contract(engine, &typed, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .err()
         .unwrap()
         .report()
@@ -725,16 +571,7 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
     let dual_domain =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&dual], typed_fill_value).unwrap();
     assert!(dual_domain
-        .contract(
-            engine,
-            &s,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
-        )
+        .contract(engine, &s, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .err()
         .unwrap()
         .report()
@@ -762,28 +599,14 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
         .contract(
             engine,
             &narrow_bond,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
+            ContractSpec::new(&[1], &[0], &[0], &[1])
         )
         .err()
         .unwrap()
         .report()
         .contains("leg degeneracy mismatch"));
     assert!(narrow_bond
-        .contract(
-            engine,
-            &wide,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
-        )
+        .contract(engine, &wide, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .err()
         .unwrap()
         .report()
@@ -795,42 +618,22 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
     assert!(matches!(typed
         .contract(engine,
             &s,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[]
-            }
+            ContractSpec::new(&[1], &[0], &[0], &[])
         ), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 2, .. })));
     assert!(matches!(typed
         .contract(engine,
             &s,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[1],
-                domain: &[1]
-            }
+            ContractSpec::new(&[1], &[0], &[1], &[1])
         ), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 2, .. })));
     assert!(matches!(wide
         .contract(engine,
             &s,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[2]
-            }
+            ContractSpec::new(&[1], &[0], &[0], &[2])
         ), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 2, .. })));
     assert!(matches!(typed
         .contract(engine,
             &s,
-            &ContractSpec {
-                lhs: &[9],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1]
-            }
+            ContractSpec::new(&[9], &[0], &[0], &[1])
         ), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidAxisSet { tensor: "lhs", .. })));
 }
 
@@ -913,22 +716,22 @@ fn the_diagonal_contract_arm_is_its_own_dense_route_on_every_axis_pattern() {
                         let dense = t.contract(
                             engine,
                             &s_dense,
-                            &ContractSpec {
-                                lhs: &[lhs_axis],
-                                rhs: &[rhs_axis],
-                                codomain: &output_axes[..2],
-                                domain: &output_axes[2..],
-                            },
+                            ContractSpec::new(
+                                &[lhs_axis],
+                                &[rhs_axis],
+                                &output_axes[..2],
+                                &output_axes[2..],
+                            ),
                         );
                         let fast = t.contract(
                             engine,
                             &s,
-                            &ContractSpec {
-                                lhs: &[lhs_axis],
-                                rhs: &[rhs_axis],
-                                codomain: &output_axes[..2],
-                                domain: &output_axes[2..],
-                            },
+                            ContractSpec::new(
+                                &[lhs_axis],
+                                &[rhs_axis],
+                                &output_axes[..2],
+                                &output_axes[2..],
+                            ),
                         );
                         let label =
                             format!("t*s split={split} {lhs_axis}/{rhs_axis} {output_axes:?}");
@@ -957,22 +760,22 @@ fn the_diagonal_contract_arm_is_its_own_dense_route_on_every_axis_pattern() {
                         let dense = s_dense.contract(
                             engine,
                             &t,
-                            &ContractSpec {
-                                lhs: &[rhs_axis],
-                                rhs: &[lhs_axis],
-                                codomain: &output_axes[..1],
-                                domain: &output_axes[1..],
-                            },
+                            ContractSpec::new(
+                                &[rhs_axis],
+                                &[lhs_axis],
+                                &output_axes[..1],
+                                &output_axes[1..],
+                            ),
                         );
                         let fast = s.contract(
                             engine,
                             &t,
-                            &ContractSpec {
-                                lhs: &[rhs_axis],
-                                rhs: &[lhs_axis],
-                                codomain: &output_axes[..1],
-                                domain: &output_axes[1..],
-                            },
+                            ContractSpec::new(
+                                &[rhs_axis],
+                                &[lhs_axis],
+                                &output_axes[..1],
+                                &output_axes[1..],
+                            ),
                         );
                         let label =
                             format!("s*t split={split} {rhs_axis}/{lhs_axis} {output_axes:?}");
@@ -1010,22 +813,22 @@ fn the_diagonal_contract_arm_is_its_own_dense_route_on_every_axis_pattern() {
                     let dense = s_dense.contract(
                         engine,
                         &s_dense,
-                        &ContractSpec {
-                            lhs: &[lhs_axis],
-                            rhs: &[rhs_axis],
-                            codomain: &output_axes[..1],
-                            domain: &output_axes[1..],
-                        },
+                        ContractSpec::new(
+                            &[lhs_axis],
+                            &[rhs_axis],
+                            &output_axes[..1],
+                            &output_axes[1..],
+                        ),
                     );
                     let fast = s.contract(
                         engine,
                         &s,
-                        &ContractSpec {
-                            lhs: &[lhs_axis],
-                            rhs: &[rhs_axis],
-                            codomain: &output_axes[..1],
-                            domain: &output_axes[1..],
-                        },
+                        ContractSpec::new(
+                            &[lhs_axis],
+                            &[rhs_axis],
+                            &output_axes[..1],
+                            &output_axes[1..],
+                        ),
                     );
                     let label = format!("s*s {lhs_axis}/{rhs_axis} {output_axes:?}");
                     match (dense, fast) {
@@ -1276,12 +1079,7 @@ fn compact_is_posdef_matches_the_forced_dense_route_for_a_hermitian_c64_spectrum
         .contract(
             engine,
             &real_adjoint,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]),
         )
         .unwrap();
     let hermitian = square.repartition(engine, 2).unwrap();

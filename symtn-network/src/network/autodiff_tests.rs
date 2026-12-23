@@ -464,13 +464,13 @@ where
     for step in &planned.schedule.steps {
         let lhs = slots[step.lhs_slot].take().unwrap();
         let rhs = slots[step.rhs_slot].take().unwrap();
-        let spec = ContractSpec {
-            lhs: &step.lhs_contract_axes,
-            rhs: &step.rhs_contract_axes,
-            codomain: &step.codomain,
-            domain: &step.domain,
-        };
-        slots[step.result_slot] = Some(lhs.contract(s, &rhs, &spec).unwrap());
+        let spec = ContractSpec::new(
+            &step.lhs_contract_axes,
+            &step.rhs_contract_axes,
+            &step.codomain,
+            &step.domain,
+        );
+        slots[step.result_slot] = Some(lhs.contract(s, &rhs, spec).unwrap());
     }
     let result = slots[planned.schedule.final_slot].take().unwrap();
     match &planned.schedule.final_permutation {

@@ -39,50 +39,11 @@ use table_fixture::*;
 
 type Table = TensorMap<TableCategoryRule, Complex64>;
 
-fn spec<'a>(
-    lhs: &'a [usize],
-    rhs: &'a [usize],
-    codomain: &'a [usize],
-    domain: &'a [usize],
-) -> ContractSpec<'a> {
-    ContractSpec {
-        lhs,
-        rhs,
-        codomain,
-        domain,
-    }
-}
-
-const G1: ContractSpec<'static> = ContractSpec {
-    lhs: &[2, 3],
-    rhs: &[0, 1],
-    codomain: &[0, 1],
-    domain: &[2, 3],
-};
-const G2: ContractSpec<'static> = ContractSpec {
-    lhs: &[0, 2],
-    rhs: &[2, 0],
-    codomain: &[0, 1],
-    domain: &[3, 2],
-};
-const G3: ContractSpec<'static> = ContractSpec {
-    lhs: &[2, 3],
-    rhs: &[1, 2],
-    codomain: &[2, 0, 1],
-    domain: &[3],
-};
-const G4: ContractSpec<'static> = ContractSpec {
-    lhs: &[0, 1, 2, 3],
-    rhs: &[2, 3, 0, 1],
-    codomain: &[],
-    domain: &[],
-};
-const G5: ContractSpec<'static> = ContractSpec {
-    lhs: &[],
-    rhs: &[],
-    codomain: &[0, 2],
-    domain: &[1, 3],
-};
+const G1: ContractSpec<'static> = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]);
+const G2: ContractSpec<'static> = ContractSpec::new(&[0, 2], &[2, 0], &[0, 1], &[3, 2]);
+const G3: ContractSpec<'static> = ContractSpec::new(&[2, 3], &[1, 2], &[2, 0, 1], &[3]);
+const G4: ContractSpec<'static> = ContractSpec::new(&[0, 1, 2, 3], &[2, 3, 0, 1], &[], &[]);
+const G5: ContractSpec<'static> = ContractSpec::new(&[], &[], &[0, 2], &[1, 3]);
 
 fn close(got: f64, want: f64) -> bool {
     (got - want).abs() <= 4096.0 * f64::EPSILON * want.abs().max(1.0)
@@ -203,7 +164,7 @@ fn geometries_match(case: &Case, rotated: &Rotated) {
     // G1, the composition geometry, is `compose` itself.
     let (a, b) = (case.filled("a1", 2, 2), case.filled("b1", 2, 2));
     assert_eq!(
-        a.planar_contract(engine, &b, &G1)
+        a.planar_contract(engine, &b, G1)
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -219,18 +180,18 @@ fn geometries_match(case: &Case, rotated: &Rotated) {
         .unwrap()
         .compose(engine, &b_transpose)
         .unwrap();
-    assert_entries_close("g2", &a.planar_contract(engine, &b, &G2).unwrap(), &steps);
+    assert_entries_close("g2", &a.planar_contract(engine, &b, G2).unwrap(), &steps);
 
     let (h, theta) = (case.filled("h3", 2, 2), case.filled("t3", 3, 1));
     case.assert_matches(
         "g3",
-        &h.planar_contract(engine, &theta, &G3).unwrap(),
+        &h.planar_contract(engine, &theta, G3).unwrap(),
         rotated.g3,
     );
 
     // G4: `A[a b; c d] * B[c d; a b]` closes into the planar trace `tr(A B)`.
     let (a, b) = (case.filled("a4", 2, 2), case.filled("b4", 2, 2));
-    let c4 = a.planar_contract(engine, &b, &G4).unwrap();
+    let c4 = a.planar_contract(engine, &b, G4).unwrap();
     assert_eq!((c4.codomain_rank(), c4.domain_rank()), (0, 0));
     let scalar = c4.dense_data().unwrap();
     assert_eq!(scalar.len(), 1);
@@ -244,17 +205,17 @@ fn geometries_match(case: &Case, rotated: &Rotated) {
     let (a, b) = (case.filled("a5", 1, 1), case.filled("b5", 1, 1));
     assert_entries_close(
         "g5",
-        &a.planar_contract(engine, &b, &G5).unwrap(),
+        &a.planar_contract(engine, &b, G5).unwrap(),
         &a.otimes(engine, &b).unwrap(),
     );
 
     // `θ[l s1 s2; a] * conj(θ[l s1 s2; b])`: conj is the lazy adjoint.
     let theta = case.filled("t6", 3, 1);
-    let g6 = spec(&[0, 1, 2], &[1, 2, 3], &[0], &[1]);
+    let g6 = ContractSpec::new(&[0, 1, 2], &[1, 2, 3], &[0], &[1]);
     let theta_adjoint = theta.adjoint(engine).unwrap();
     case.assert_matches(
         "g6",
-        &theta.planar_contract(engine, &theta_adjoint, &g6).unwrap(),
+        &theta.planar_contract(engine, &theta_adjoint, g6).unwrap(),
         rotated.g6,
     );
 }
@@ -276,20 +237,20 @@ fn into_is_alpha_planar_plus_beta(case: &Case) {
     let (a, b) = (case.filled("a1", 2, 2), case.filled("b1", 2, 2));
     let d1 = case.filled("d1", 2, 2);
     let mut got = case.filled("d1", 2, 2);
-    a.planar_contract_into(engine, &b, &G1, Dest::scaled(&mut got, alpha, beta))
+    a.planar_contract_into(engine, &b, G1, Dest::scaled(&mut got, alpha, beta))
         .unwrap();
     let want = a
-        .planar_contract(engine, &b, &G1)
+        .planar_contract(engine, &b, G1)
         .unwrap()
         .axpby(engine, alpha, &d1, beta)
         .unwrap();
     assert_entries_close("into g1", &got, &want);
 
     let (h, theta) = (case.filled("h3", 2, 2), case.filled("t3", 3, 1));
-    let c3 = h.planar_contract(engine, &theta, &G3).unwrap();
+    let c3 = h.planar_contract(engine, &theta, G3).unwrap();
     let d3 = case.filled_like("d3", &c3);
     let mut got = case.filled_like("d3", &c3);
-    h.planar_contract_into(engine, &theta, &G3, Dest::scaled(&mut got, alpha, beta))
+    h.planar_contract_into(engine, &theta, G3, Dest::scaled(&mut got, alpha, beta))
         .unwrap();
     assert_entries_close(
         "into g3",
@@ -315,22 +276,22 @@ fn non_planar_specs_are_rejected(case: &Case) {
     let rejected = [
         (
             "same_orientation",
-            spec(&[2, 0], &[2, 0], &[0, 1], &[2, 3]),
+            ContractSpec::new(&[2, 0], &[2, 0], &[0, 1], &[2, 3]),
             "rhs",
         ),
         (
             "not_an_arc",
-            spec(&[0, 3], &[0, 1], &[0, 1], &[2, 3]),
+            ContractSpec::new(&[0, 3], &[0, 1], &[0, 1], &[2, 3]),
             "lhs",
         ),
         (
             "not_a_rotation",
-            spec(&[0, 2], &[2, 0], &[1, 0], &[3, 2]),
+            ContractSpec::new(&[0, 2], &[2, 0], &[1, 0], &[3, 2]),
             "",
         ),
     ];
     for (name, spec, side) in rejected {
-        let error = a.planar_contract(engine, &b, &spec).unwrap_err();
+        let error = a.planar_contract(engine, &b, spec).unwrap_err();
         match (side, &error) {
             ("", Error::Operation(op)) => assert!(
                 matches!(**op, OperationError::InvalidPermutation { .. }),
@@ -345,7 +306,7 @@ fn non_planar_specs_are_rejected(case: &Case) {
         let mut destination = case.filled("dst", 2, 2);
         let before = destination.dense_data().unwrap().to_vec();
         let into = a
-            .planar_contract_into(engine, &b, &spec, Dest::accumulate(&mut destination))
+            .planar_contract_into(engine, &b, spec, Dest::accumulate(&mut destination))
             .unwrap_err();
         assert_eq!(into, error, "{name}: the destination form reports the same");
         let after = destination.dense_data().unwrap();
@@ -375,7 +336,7 @@ fn ordinary_contract_still_rejects_anyonic_rules() {
     let case = Case::fibonacci();
     let (a, b) = (case.filled("a2", 2, 2), case.filled("b2", 2, 2));
     assert!(matches!(
-        a.contract(engine, &b, &G2).unwrap_err(),
+        a.contract(engine, &b, G2).unwrap_err(),
         Error::Operation(op) if matches!(*op, OperationError::UnsupportedContractionBraiding { operation: symtn::typed::BraidingOp::Contraction, .. })
     ));
 }
@@ -388,15 +349,15 @@ fn malformed_specs_report_the_contract_errors() {
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 1).unwrap();
     for spec in [
-        spec(&[2], &[0, 1], &[0, 1], &[2, 3]),
-        spec(&[2, 2], &[0, 1], &[0, 1], &[2, 3]),
-        spec(&[2, 4], &[0, 1], &[0, 1], &[2, 3]),
-        spec(&[2, 3], &[0, 1], &[0, 0], &[2, 3]),
-        spec(&[2, 3], &[0, 1], &[0, 1], &[2]),
+        ContractSpec::new(&[2], &[0, 1], &[0, 1], &[2, 3]),
+        ContractSpec::new(&[2, 2], &[0, 1], &[0, 1], &[2, 3]),
+        ContractSpec::new(&[2, 4], &[0, 1], &[0, 1], &[2, 3]),
+        ContractSpec::new(&[2, 3], &[0, 1], &[0, 0], &[2, 3]),
+        ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2]),
     ] {
         assert_eq!(
-            a.planar_contract(engine, &a, &spec).unwrap_err(),
-            a.contract(engine, &a, &spec).unwrap_err(),
+            a.planar_contract(engine, &a, spec).unwrap_err(),
+            a.contract(engine, &a, spec).unwrap_err(),
             "{spec:?}"
         );
     }
@@ -414,27 +375,27 @@ macro_rules! bosonic_planar_is_contract {
         let (a, b) = (rank4($engine, 1), rank4($engine, 2));
         let cases = [(&a, &b, G1), (&a, &b, G2), (&a, &theta, G3), (&a, &b, G4)];
         for (lhs, rhs, spec) in cases {
-            let planar = lhs.planar_contract($engine, rhs, &spec).unwrap();
-            let ordinary = lhs.contract($engine, rhs, &spec).unwrap();
+            let planar = lhs.planar_contract($engine, rhs, spec).unwrap();
+            let ordinary = lhs.contract($engine, rhs, spec).unwrap();
             assert_eq!(planar.dense_data().unwrap(), ordinary.dense_data().unwrap());
-            let mut into = lhs.contract($engine, rhs, &spec).unwrap();
-            lhs.planar_contract_into($engine, rhs, &spec, Dest::scaled(&mut into, 0.5, -1.25))
+            let mut into = lhs.contract($engine, rhs, spec).unwrap();
+            lhs.planar_contract_into($engine, rhs, spec, Dest::scaled(&mut into, 0.5, -1.25))
                 .unwrap();
-            let mut want = lhs.contract($engine, rhs, &spec).unwrap();
-            lhs.contract_into($engine, rhs, &spec, Dest::scaled(&mut want, 0.5, -1.25))
+            let mut want = lhs.contract($engine, rhs, spec).unwrap();
+            lhs.contract_into($engine, rhs, spec, Dest::scaled(&mut want, 0.5, -1.25))
                 .unwrap();
             assert_eq!(into.dense_data().unwrap(), want.dense_data().unwrap());
         }
         let (x, y) = (rank2($engine, 3), rank2($engine, 4));
         assert_eq!(
-            x.planar_contract($engine, &y, &G5).unwrap().dense_data().unwrap(),
-            x.contract($engine, &y, &G5).unwrap().dense_data().unwrap()
+            x.planar_contract($engine, &y, G5).unwrap().dense_data().unwrap(),
+            x.contract($engine, &y, G5).unwrap().dense_data().unwrap()
         );
         // Planarity is checked for Bosonic rules too (as `@planar`).
         assert!(matches!(a
-            .planar_contract($engine, &b, &spec(&[0, 2], &[2, 0], &[1, 0], &[3, 2])), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 4, .. })));
+            .planar_contract($engine, &b, ContractSpec::new(&[0, 2], &[2, 0], &[1, 0], &[3, 2])), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 4, .. })));
         assert!(a
-            .contract($engine, &b, &spec(&[0, 2], &[2, 0], &[1, 0], &[3, 2]))
+            .contract($engine, &b, ContractSpec::new(&[0, 2], &[2, 0], &[1, 0], &[3, 2]))
             .is_ok());
     }};
 }
@@ -518,8 +479,8 @@ fn fermionic_planar_contract_is_twist_free_and_matches_tensorkit() {
         .unwrap()
     };
     let (x, y) = (filled("fx"), filled("fy"));
-    let cyclic = spec(&[1, 3], &[3, 1], &[0, 3], &[1, 2]);
-    let e = x.planar_contract(engine, &y, &cyclic).unwrap();
+    let cyclic = ContractSpec::new(&[1, 3], &[3, 1], &[0, 3], &[1, 2]);
+    let e = x.planar_contract(engine, &y, cyclic).unwrap();
 
     let norm = 5.503717993001285;
     assert!(close(e.norm(engine, 2.0).unwrap(), norm), "fz2 planar norm");
@@ -555,7 +516,7 @@ fn fermionic_planar_contract_is_twist_free_and_matches_tensorkit() {
     }
 
     // `@tensor` / `contract` is the other morphism here.
-    let ordinary = x.contract(engine, &y, &cyclic).unwrap();
+    let ordinary = x.contract(engine, &y, cyclic).unwrap();
     let tensor_norm = 5.87234692240772;
     assert!(
         close(ordinary.norm(engine, 2.0).unwrap(), tensor_norm),
@@ -616,8 +577,8 @@ fn fermionic_u1_planar_contract_is_the_explicit_steps() {
     let v = fermionic_u1_space();
     let x = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 21).unwrap();
     let y = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 22).unwrap();
-    let cyclic = spec(&[1, 3], &[3, 1], &[0, 3], &[1, 2]);
-    let planar = x.planar_contract(engine, &y, &cyclic).unwrap();
+    let cyclic = ContractSpec::new(&[1, 3], &[3, 1], &[0, 3], &[1, 2]);
+    let planar = x.planar_contract(engine, &y, cyclic).unwrap();
     let y_transpose = y.transpose(engine, &[1, 3], &[0, 2]).unwrap();
     let steps = x
         .transpose(engine, &[2, 0], &[3, 1])
@@ -629,7 +590,7 @@ fn fermionic_u1_planar_contract_is_the_explicit_steps() {
     let scale = planar.norm(engine, 2.0).unwrap();
     let (got, want) = (planar.dense_data().unwrap(), steps.dense_data().unwrap());
     assert!(max_distance(got, want) <= 1e-12 * scale.max(1.0), "steps");
-    let ordinary = x.contract(engine, &y, &cyclic).unwrap();
+    let ordinary = x.contract(engine, &y, cyclic).unwrap();
     assert!(
         max_distance(got, ordinary.dense_data().unwrap()) > 1e-3 * scale,
         "the supertrace twist distinguishes contract"
@@ -638,9 +599,9 @@ fn fermionic_u1_planar_contract_is_the_explicit_steps() {
     // `θ[l s1 s2; a] * conj(θ[l s1 s2; b])` through the lazy adjoint.
     let theta =
         TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v, &v], [&v], 23).unwrap();
-    let g6 = spec(&[0, 1, 2], &[1, 2, 3], &[0], &[1]);
+    let g6 = ContractSpec::new(&[0, 1, 2], &[1, 2, 3], &[0], &[1]);
     let theta_adjoint = theta.adjoint(engine).unwrap();
-    let planar = theta.planar_contract(engine, &theta_adjoint, &g6).unwrap();
+    let planar = theta.planar_contract(engine, &theta_adjoint, g6).unwrap();
     let materialized = theta.adjoint(engine).unwrap().materialize(engine).unwrap();
     let materialized_transpose = materialized.transpose(engine, &[3, 2, 1], &[0]).unwrap();
     let explicit = theta
@@ -655,7 +616,7 @@ fn fermionic_u1_planar_contract_is_the_explicit_steps() {
         "lazy adjoint steps"
     );
     let theta_adjoint = theta.adjoint(engine).unwrap();
-    let ordinary = theta.contract(engine, &theta_adjoint, &g6).unwrap();
+    let ordinary = theta.contract(engine, &theta_adjoint, g6).unwrap();
     assert!(
         max_distance(got, ordinary.dense_data().unwrap()) > 1e-3 * scale,
         "the supertrace twist distinguishes contract on the adjoint"
@@ -684,7 +645,7 @@ fn fermionic_planar_contract_into_is_alpha_steps_plus_beta() {
         .unwrap()
     };
     let (x, y) = (filled("fx", 2, 2), filled("fy", 2, 2));
-    let cyclic = spec(&[1, 3], &[3, 1], &[0, 3], &[1, 2]);
+    let cyclic = ContractSpec::new(&[1, 3], &[3, 1], &[0, 3], &[1, 2]);
     let (alpha, beta) = (Complex64::new(0.5, -0.25), Complex64::new(1.5, 0.75));
     let y_transpose = y.transpose(engine, &[1, 3], &[0, 2]).unwrap();
     let steps = x
@@ -694,7 +655,7 @@ fn fermionic_planar_contract_into_is_alpha_steps_plus_beta() {
         .unwrap()
         .transpose(engine, &[1, 3], &[0, 2])
         .unwrap();
-    let ordinary = x.contract(engine, &y, &cyclic).unwrap();
+    let ordinary = x.contract(engine, &y, cyclic).unwrap();
     let initial = TensorMap::<_, Complex64>::from_subblock_fn(
         engine,
         &runtime,
@@ -714,7 +675,7 @@ fn fermionic_planar_contract_into_is_alpha_steps_plus_beta() {
     x.planar_contract_into(
         engine,
         &y,
-        &cyclic,
+        cyclic,
         Dest::scaled(&mut destination, alpha, beta),
     )
     .unwrap();
@@ -765,7 +726,7 @@ mod checked_fermionic {
         let b = filled(engine, &runtime, &[v, v], &[v, v], 31, value);
         // Every output entry is bilinear in these original source entries.
         let terms = a.dense_data().unwrap().len() * b.dense_data().unwrap().len();
-        let composition = a.planar_contract(engine, &b, &G1).unwrap();
+        let composition = a.planar_contract(engine, &b, G1).unwrap();
         compare(
             "checked planar composition",
             &composition,
@@ -773,7 +734,7 @@ mod checked_fermionic {
             terms,
         );
 
-        let cyclic = spec(&[1, 3], &[3, 1], &[0, 3], &[1, 2]);
+        let cyclic = ContractSpec::new(&[1, 3], &[3, 1], &[0, 3], &[1, 2]);
         let bp = b.transpose(engine, &[1, 3], &[0, 2]).unwrap();
         let steps = a
             .transpose(engine, &[2, 0], &[3, 1])
@@ -782,9 +743,9 @@ mod checked_fermionic {
             .unwrap()
             .transpose(engine, &[1, 3], &[0, 2])
             .unwrap();
-        let got = a.planar_contract(engine, &b, &cyclic).unwrap();
+        let got = a.planar_contract(engine, &b, cyclic).unwrap();
         compare("checked planar rotated transposes", &got, &steps, terms);
-        let ordinary = a.contract(engine, &b, &cyclic).unwrap();
+        let ordinary = a.contract(engine, &b, cyclic).unwrap();
         assert!(
             got.dense_data()
                 .unwrap()
@@ -797,7 +758,7 @@ mod checked_fermionic {
         let lazy = parent.adjoint(engine).unwrap();
         compare(
             "checked planar lazy operand",
-            &lazy.planar_contract(engine, &b, &cyclic).unwrap(),
+            &lazy.planar_contract(engine, &b, cyclic).unwrap(),
             &steps,
             terms,
         );
@@ -829,7 +790,7 @@ mod checked_fermionic {
                 }
             }
         }
-        let got = a.planar_contract(engine, &b, &G4).unwrap();
+        let got = a.planar_contract(engine, &b, G4).unwrap();
         let terms = a.dense_data().unwrap().len() * b.dense_data().unwrap().len();
         numerics::assert_close(
             "checked planar closed loop",

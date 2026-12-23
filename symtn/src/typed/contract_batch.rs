@@ -143,7 +143,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         lhs: &StackedTensorMap<R, D, S>,
         rhs: &StackedTensorMap<R, D, S>,
-        spec: &super::super::ContractSpec<'_>,
+        spec: super::super::ContractSpec<'_>,
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         Self::new_impl(engines, lhs, rhs, spec)
@@ -153,7 +153,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &StackedTensorMap<R, D, S>,
         rhs: &StackedTensorMap<R, D, S>,
-        spec: &super::super::ContractSpec<'_>,
+        spec: super::super::ContractSpec<'_>,
     ) -> Result<Self, Error> {
         Self::prepare(engines, lhs, rhs, Some(spec))
     }
@@ -167,7 +167,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &StackedTensorMap<R, D, S>,
         rhs: &StackedTensorMap<R, D, S>,
-        spec: Option<&super::super::ContractSpec<'_>>,
+        spec: Option<super::super::ContractSpec<'_>>,
     ) -> Result<Self, Error> {
         if !lhs.runtime.same_runtime(&rhs.runtime) {
             return Err(Error::RuntimeMismatch);

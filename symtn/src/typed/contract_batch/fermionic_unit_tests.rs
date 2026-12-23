@@ -105,15 +105,15 @@ where
         ("C2p", [0, 1], [2, 3], [3, 2, 1, 0], 1, true, false),
     ];
     for (name, lhs_axes, rhs_axes, output, split, copy_c, swapped_expected) in cases {
-        let spec = super::super::super::ContractSpec {
-            lhs: &lhs_axes,
-            rhs: &rhs_axes,
-            codomain: &output[..split],
-            domain: &output[split..],
-        };
+        let spec = super::super::super::ContractSpec::new(
+            &lhs_axes,
+            &rhs_axes,
+            &output[..split],
+            &output[split..],
+        );
         let left = StackedTensorMap::pack(&[&a]).unwrap();
         let right = StackedTensorMap::pack(&[&b]).unwrap();
-        let plan = ContractPlan::new(engine, &left, &right, &spec).unwrap();
+        let plan = ContractPlan::new(engine, &left, &right, spec).unwrap();
         assert_eq!(plan.copy_c().is_some(), copy_c, "{name}");
         assert!(!plan.resolution.is_dynamic_tree(), "{name}");
         let mut jobs_per_member = 0;
@@ -275,13 +275,8 @@ fn signed_direct_can_leave_inactive_destination_blocks() {
         TensorMap::<_, f64>::from_subblock_fn(cpu, &runtime, [&wd], [&v], |_, _| 1.0).unwrap();
     let left = StackedTensorMap::pack(&[&lhs]).unwrap();
     let right = StackedTensorMap::pack(&[&rhs]).unwrap();
-    let spec = super::super::super::ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
-    let plan = ContractPlan::new(cpu, &left, &right, &spec).unwrap();
+    let spec = super::super::super::ContractSpec::new(&[1], &[0], &[0], &[1]);
+    let plan = ContractPlan::new(cpu, &left, &right, spec).unwrap();
     let core = plan.resolution.direct_core().unwrap().0;
     core.require_identity_signed_direct_replay().unwrap();
     assert!(core.require_identity_direct_replay().is_err());
@@ -289,12 +284,8 @@ fn signed_direct_can_leave_inactive_destination_blocks() {
     // Member Core and CopyC admit the signed core; only a DynamicTree
     // core must be unit.
     plan.resolution.admit_cuda_members().unwrap();
-    let reversed = super::super::super::ContractSpec {
-        codomain: &[1],
-        domain: &[0],
-        ..spec
-    };
-    let copy_c = ContractPlan::new(cpu, &left, &right, &reversed).unwrap();
+    let reversed = super::super::super::ContractSpec::new(&[1], &[0], &[1], &[0]);
+    let copy_c = ContractPlan::new(cpu, &left, &right, reversed).unwrap();
     assert!(copy_c.copy_c().is_some());
     copy_c.resolution.admit_cuda_members().unwrap();
 }
@@ -329,17 +320,17 @@ where
         .unwrap()
     });
     let split = codomains[0].len() + domains[0].len() - lhs_axes.len();
-    let spec = super::super::super::ContractSpec {
-        lhs: lhs_axes,
-        rhs: rhs_axes,
-        codomain: &output[..split],
-        domain: &output[split..],
-    };
+    let spec = super::super::super::ContractSpec::new(
+        lhs_axes,
+        rhs_axes,
+        &output[..split],
+        &output[split..],
+    );
     let plan = ContractPlan::new(
         cpu,
         &StackedTensorMap::pack(&[&a]).unwrap(),
         &StackedTensorMap::pack(&[&b]).unwrap(),
-        &spec,
+        spec,
     )
     .unwrap();
     (
@@ -471,13 +462,9 @@ fn check_signed_classes<R>(
     let lhs_axes = [usize::from(!swapped_expected)];
     let rhs_axes = [usize::from(swapped_expected)];
     let output = if swapped_expected { [1, 0] } else { [0, 1] };
-    let spec = super::super::super::ContractSpec {
-        lhs: &lhs_axes,
-        rhs: &rhs_axes,
-        codomain: &output[..1],
-        domain: &output[1..],
-    };
-    let plan = ContractPlan::new(engine, &left, &right, &spec).unwrap();
+    let spec =
+        super::super::super::ContractSpec::new(&lhs_axes, &rhs_axes, &output[..1], &output[1..]);
+    let plan = ContractPlan::new(engine, &left, &right, spec).unwrap();
     assert!(plan.copy_c().is_none());
     assert!(!plan.resolution.is_dynamic_tree());
     let (core, swapped) = plan.resolution.direct_core().unwrap();

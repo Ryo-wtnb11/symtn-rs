@@ -87,18 +87,13 @@ fn row(codomain: &[usize], reach: i32) -> Row {
     .unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&w], 5).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&w], [&v], 6).unwrap();
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain,
-        domain: &[2],
-    };
-    let mut out = a.contract(engine, &b, &spec).unwrap();
-    a.contract_into(engine, &b, &spec, Dest::overwrite(&mut out))
+    let spec = ContractSpec::new(&[2], &[0], codomain, &[2]);
+    let mut out = a.contract(engine, &b, spec).unwrap();
+    a.contract_into(engine, &b, spec, Dest::overwrite(&mut out))
         .unwrap();
     let mut builds = plan_builds();
     let eager_warm = calls(|| {
-        a.contract_into(engine, &b, &spec, Dest::overwrite(&mut out))
+        a.contract_into(engine, &b, spec, Dest::overwrite(&mut out))
             .unwrap()
     });
     let mut warm_plan_builds = plan_builds() - builds;
@@ -106,7 +101,7 @@ fn row(codomain: &[usize], reach: i32) -> Row {
     let mut member = |members: usize| {
         let lhs = StackedTensorMap::pack(&vec![&a; members]).unwrap();
         let rhs = StackedTensorMap::pack(&vec![&b; members]).unwrap();
-        let plan = ContractPlan::new(engine, &lhs, &rhs, &spec).unwrap();
+        let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
         // A first workspace admits the plans, so the cold call below
         // measures only what a new workspace allocates for itself.
         let mut workspace = plan.workspace().unwrap();
@@ -213,19 +208,14 @@ fn eager_complex_copy_c_scratch_is_allocator_zeroed() {
     let b = TensorMap::<_, Complex64>::rand_with_seed(engine, &runtime, [&w], [&v], 6).unwrap();
     // The swapped codomain is a CopyC route: the core writes a default-layout
     // temporary of the output's size, then permutes it into `out`.
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[1, 0],
-        domain: &[2],
-    };
-    let mut out = a.contract(engine, &b, &spec).unwrap();
+    let spec = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
+    let mut out = a.contract(engine, &b, spec).unwrap();
     let out_bytes = std::mem::size_of_val(out.dense_data().unwrap());
-    a.contract_into(engine, &b, &spec, Dest::overwrite(&mut out))
+    a.contract_into(engine, &b, spec, Dest::overwrite(&mut out))
         .unwrap();
     let into = |engine: &mut symtn_dense::CpuEngine, out: &mut TensorMap<_, Complex64>| {
         counting_alloc::measure_matching(out_bytes..=out_bytes, || {
-            a.contract_into(engine, &b, &spec, Dest::overwrite(out))
+            a.contract_into(engine, &b, spec, Dest::overwrite(out))
                 .unwrap()
         })
         .1

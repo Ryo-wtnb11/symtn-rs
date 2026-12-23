@@ -48,12 +48,7 @@ fn rank3(cpu: &mut CpuEngine, runtime: &Runtime) -> TensorMap<U1FusionRule, f64>
 
 /// `f[1]` (a codomain leg) with `f†[2]` (the same leg in the domain): a
 /// twisted fermionic contraction.
-const TWISTED: ContractSpec<'static> = ContractSpec {
-    lhs: &[1],
-    rhs: &[2],
-    codomain: &[0, 2],
-    domain: &[1, 3],
-};
+const TWISTED: ContractSpec<'static> = ContractSpec::new(&[1], &[2], &[0, 2], &[1, 3]);
 
 /// `(H2D, D2H)` bytes of `M` on the device and `N` on the Host: `N`'s
 /// block 1 up, `M`'s blocks 0 and 2 down.
@@ -131,18 +126,13 @@ fn output_follows_core() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hetero();
     let [m, n] = pair(cpu);
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[1],
-        domain: &[0],
-    };
-    let expected = m.contract(cpu, &n, &spec).unwrap();
+    let spec = ContractSpec::new(&[1], &[0], &[1], &[0]);
+    let expected = m.contract(cpu, &n, spec).unwrap();
     let mm = m.place(&mut hx.by(|_| G)).unwrap();
     let mn = n.place(&mut hx.by(|_| H)).unwrap();
-    mm.contract(&mut hx, &mn, &spec).unwrap();
+    mm.contract(&mut hx, &mn, spec).unwrap();
     let mut out = None;
-    let warm = moved(|| out = Some(mm.contract(&mut hx, &mn, &spec).unwrap()));
+    let warm = moved(|| out = Some(mm.contract(&mut hx, &mn, spec).unwrap()));
     let out = out.unwrap();
     assert_eq!(warm, device_m_staging(&m, &n));
     assert_eq!(out.residency().devices(), [H, H, G]);
@@ -162,7 +152,7 @@ fn into_keeps_residency() {
     let [m, n] = pair(cpu);
     let start = m.compose(cpu, &n).unwrap().scale(cpu, 3.0).unwrap();
     let mut expected = start.scale(cpu, 1.0).unwrap();
-    m.contract_into(cpu, &n, &COMPOSE, Dest::scaled(&mut expected, 2.0, 0.5))
+    m.contract_into(cpu, &n, COMPOSE, Dest::scaled(&mut expected, 2.0, 0.5))
         .unwrap();
     let mm = m.place(&mut hx.by(at([H, G, H]))).unwrap();
     let mn = n.place(&mut hx.by(at([H, G, H]))).unwrap();
@@ -171,7 +161,7 @@ fn into_keeps_residency() {
     mm.contract_into(
         &mut hx,
         &mn,
-        &COMPOSE,
+        COMPOSE,
         Dest::scaled(&mut destination, 2.0, 0.5),
     )
     .unwrap();
@@ -180,7 +170,7 @@ fn into_keeps_residency() {
         mm.contract_into(
             &mut hx,
             &mn,
-            &COMPOSE,
+            COMPOSE,
             Dest::scaled(&mut destination, 2.0, 0.5),
         )
         .unwrap();
@@ -206,18 +196,13 @@ fn copied_operand_sites() {
     let mut hx = hetero();
     let [m, n] = pair(cpu);
     let nt = n.transpose(cpu, &[1], &[0]).unwrap();
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[1],
-        codomain: &[0],
-        domain: &[1],
-    };
-    let expected = m.contract(cpu, &nt, &spec).unwrap();
+    let spec = ContractSpec::new(&[1], &[1], &[0], &[1]);
+    let expected = m.contract(cpu, &nt, spec).unwrap();
     let mm = m.place(&mut hx.by(|_| G)).unwrap();
     let mn = nt.place(&mut hx.by(|_| H)).unwrap();
-    mm.contract(&mut hx, &mn, &spec).unwrap();
+    mm.contract(&mut hx, &mn, spec).unwrap();
     let mut out = None;
-    let warm = moved(|| out = Some(mm.contract(&mut hx, &mn, &spec).unwrap()));
+    let warm = moved(|| out = Some(mm.contract(&mut hx, &mn, spec).unwrap()));
     let out = out.unwrap();
     let mb = block_bytes(&m);
     // `N'`'s sector-1 block is its block 2 in block order (0, -1, 1).
@@ -242,10 +227,10 @@ fn copied_transforms_resident() {
                 $a.place(&mut hx.by(|_| G)).unwrap(),
                 $b.place(&mut hx.by(|_| G)).unwrap(),
             );
-            ma.contract(&mut hx, &mb, &$spec).unwrap();
+            ma.contract(&mut hx, &mb, $spec).unwrap();
             for _ in 0..2 {
                 let warm = moved(|| {
-                    ma.contract(&mut hx, &mb, &$spec).unwrap();
+                    ma.contract(&mut hx, &mb, $spec).unwrap();
                 });
                 assert_eq!(warm, (0, 0));
             }
@@ -254,16 +239,10 @@ fn copied_transforms_resident() {
     let runtime = Runtime::new();
     let x = rank3(cpu, &runtime);
     let xa = x.adjoint(cpu).unwrap();
-    let spec = |lhs, rhs, codomain, domain| ContractSpec {
-        lhs,
-        rhs,
-        codomain,
-        domain,
-    };
     let [m, n] = pair(cpu);
     let nt = n.transpose(cpu, &[1], &[0]).unwrap();
-    warm_moves_nothing!(m, nt, spec(&[1], &[1], &[0], &[1]));
-    warm_moves_nothing!(x, xa, spec(&[0, 1], &[1, 2], &[0], &[1]));
+    warm_moves_nothing!(m, nt, ContractSpec::new(&[1], &[1], &[0], &[1]));
+    warm_moves_nothing!(x, xa, ContractSpec::new(&[0, 1], &[1, 2], &[0], &[1]));
     let (fv, fw) = fz2_u1_legs();
     let f: TensorMap<_, f64> =
         TensorMap::rand_with_seed(cpu, &runtime, [&fv, &fw], [&fv], 9).unwrap();
@@ -285,7 +264,7 @@ fn split_matches_host() {
     let mut hx = hetero();
     macro_rules! check {
         ($a:expr, $b:expr, $spec:expr, $d:ty) => {{
-            let (a, b, spec) = (&$a, &$b, &$spec);
+            let (a, b, spec) = (&$a, &$b, $spec);
             let (ma, mb) = (
                 a.place(&mut hx.by(alternating)).unwrap(),
                 b.place(&mut hx.by(alternating)).unwrap(),
@@ -316,17 +295,11 @@ fn split_matches_host() {
             assert_tensors_close!(cpu, destination.place(cpu).unwrap(), expected);
         }};
     }
-    let spec = |lhs, rhs, codomain, domain| ContractSpec {
-        lhs,
-        rhs,
-        codomain,
-        domain,
-    };
 
     let runtime = Runtime::new();
     let x = rank3(cpu, &runtime);
     let xa = x.adjoint(cpu).unwrap();
-    check!(x, xa, spec(&[2], &[0], &[3, 0], &[1, 2]), f64);
+    check!(x, xa, ContractSpec::new(&[2], &[0], &[3, 0], &[1, 2]), f64);
     let mx = x.place(&mut hx.by(alternating)).unwrap();
     let mxa = mx.adjoint(&mut hx).unwrap();
     assert_tensors_close!(
@@ -339,7 +312,7 @@ fn split_matches_host() {
     let s: TensorMap<_, f64> =
         TensorMap::rand_with_seed(cpu, &runtime, [&s, &s], [&s], 11).unwrap();
     let sa = s.adjoint(cpu).unwrap();
-    check!(s, sa, spec(&[1], &[2], &[0, 3], &[2, 1]), f64);
+    check!(s, sa, ContractSpec::new(&[1], &[2], &[0, 3], &[2, 1]), f64);
 
     let (fv, fw) = fz2_u1_legs();
     let f: TensorMap<_, f64> =
@@ -364,12 +337,7 @@ fn split_matches_host() {
 
 /// `lhs[2]` with `rhs[0]` for a `[L, L] ← [L]` and an `[L] ← [L, L]`.
 #[cfg(feature = "cgc-gen")]
-const COMPOSE_2: ContractSpec<'static> = ContractSpec {
-    lhs: &[2],
-    rhs: &[0],
-    codomain: &[0, 1],
-    domain: &[2, 3],
-};
+const COMPOSE_2: ContractSpec<'static> = ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]);
 
 /// A Mixed composition between warm all-device compositions evicts
 /// nothing: the all-device call after it still moves nothing.
@@ -412,7 +380,7 @@ fn foreign_part_refused() {
     let moved = moved(|| {
         result = Some((
             mm.compose(&mut other, &mn).map(|_| ()),
-            mm.contract_into(&mut other, &mn, &COMPOSE, Dest::overwrite(&mut destination)),
+            mm.contract_into(&mut other, &mn, COMPOSE, Dest::overwrite(&mut destination)),
         ));
     });
     let (owned, into) = result.unwrap();

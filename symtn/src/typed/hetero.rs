@@ -350,8 +350,8 @@ impl Eq for Residency {}
 ///     let _ = t.repartition(hx, 0);
 ///     let _ = t.trace_pairs(hx, &[(0, 1)]);
 ///     let _ = t.compose(hx, t);
-///     let spec = symtn::typed::ContractSpec { lhs: &[1], rhs: &[0], codomain: &[0], domain: &[1] };
-///     let _ = t.contract(hx, t, &spec);
+///     let spec = symtn::typed::ContractSpec::new(&[1], &[0], &[0], &[1]);
+///     let _ = t.contract(hx, t, spec);
 /// }
 /// ```
 ///
@@ -362,7 +362,7 @@ impl Eq for Residency {}
 /// fn no_mixed_plan(
 ///     hx: &mut HeteroEngine,
 ///     s: &StackedTensorMap<U1FusionRule, f64, Mixed<f64>>,
-///     spec: &ContractSpec<'_>,
+///     spec: ContractSpec<'_>,
 /// ) {
 ///     let _ = ContractPlan::new(hx, s, s, spec);
 /// }

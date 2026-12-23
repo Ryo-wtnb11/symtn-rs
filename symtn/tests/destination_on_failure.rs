@@ -125,25 +125,10 @@ macro_rules! u1_suite {
         let host_rhs = TensorMap::<_, f64>::rand_with_seed($engine, rt, [&v, &w], [&v], 2).unwrap();
         let (t, rhs) = (lift($ops, &host_t), lift($ops, &host_rhs));
         let lazy = t.adjoint($ops).unwrap();
-        let spec = ContractSpec {
-            lhs: &[2, 3],
-            rhs: &[0, 1],
-            codomain: &[2, 0],
-            domain: &[1],
-        };
-        let bad_spec = ContractSpec {
-            lhs: &[2, 9],
-            rhs: &[0, 1],
-            codomain: &[2, 0],
-            domain: &[1],
-        };
+        let spec = ContractSpec::new(&[2, 3], &[0, 1], &[2, 0], &[1]);
+        let bad_spec = ContractSpec::new(&[2, 9], &[0, 1], &[2, 0], &[1]);
         // Pairs `t`'s domain `v` with `rhs`'s codomain `w`: not mutually dual.
-        let undual_spec = ContractSpec {
-            lhs: &[2, 3],
-            rhs: &[1, 0],
-            codomain: &[2, 0],
-            domain: &[1],
-        };
+        let undual_spec = ContractSpec::new(&[2, 3], &[1, 0], &[2, 0], &[1]);
         let fresh = |e: &mut _, like: &TensorMap<_, f64>| lift(e, &sentinel!(rt, like));
         let foreign = |e: &mut _, like: &TensorMap<_, f64>| lift(e, &sentinel!(other_rt, like));
         // Wrong space: every leg dualized.
@@ -178,7 +163,7 @@ macro_rules! u1_suite {
         let transposed = host_t.transpose($engine, &[1, 3], &[0, 2]).unwrap();
         let repartitioned = host_t.repartition($engine, 1).unwrap();
         let traced = host_t.trace_pairs($engine, &[(0, 2)]).unwrap();
-        let contracted = host_t.contract($engine, &host_rhs, &spec).unwrap();
+        let contracted = host_t.contract($engine, &host_rhs, spec).unwrap();
         let mut fixture_destination = fresh($ops, &permuted);
 
         // The fixtures are valid: the unmodified call succeeds.
@@ -220,7 +205,7 @@ macro_rules! u1_suite {
         t.contract_into(
             $ops,
             &rhs,
-            &spec,
+            spec,
             Dest::scaled(&mut fixture_destination, 1.0, 0.5),
         )
         .unwrap();
@@ -513,28 +498,28 @@ macro_rules! u1_suite {
             format!("{op} runtime"),
             foreign($ops, &contracted),
             Error::RuntimeMismatch,
-            |d: &mut _| t.contract_into($ops, &rhs, &spec, Dest::scaled(d, 1.0, 0.5))
+            |d: &mut _| t.contract_into($ops, &rhs, spec, Dest::scaled(d, 1.0, 0.5))
         );
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
             format!("{op} space"),
             wrong($ops, &contracted),
             SpaceMismatch,
-            |d: &mut _| t.contract_into($ops, &rhs, &spec, Dest::scaled(d, 1.0, 0.5))
+            |d: &mut _| t.contract_into($ops, &rhs, spec, Dest::scaled(d, 1.0, 0.5))
         );
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
             format!("{op} leg out of range"),
             fresh($ops, &contracted),
             _,
-            |d: &mut _| t.contract_into($ops, &rhs, &bad_spec, Dest::scaled(d, 1.0, 0.5))
+            |d: &mut _| t.contract_into($ops, &rhs, bad_spec, Dest::scaled(d, 1.0, 0.5))
         );
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
             format!("{op} legs not dual"),
             fresh($ops, &contracted),
             _,
-            |d: &mut _| t.contract_into($ops, &rhs, &undual_spec, Dest::scaled(d, 1.0, 0.5))
+            |d: &mut _| t.contract_into($ops, &rhs, undual_spec, Dest::scaled(d, 1.0, 0.5))
         );
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
@@ -543,7 +528,7 @@ macro_rules! u1_suite {
             Error::DestinationShared,
             |d: &mut _| {
                 let lhs = d.clone();
-                lhs.contract_into($engine, &rhs, &spec, Dest::scaled(d, 1.0, 0.5))
+                lhs.contract_into($engine, &rhs, spec, Dest::scaled(d, 1.0, 0.5))
             }
         );
         rejects!(
@@ -551,7 +536,7 @@ macro_rules! u1_suite {
             format!("{op} shared"),
             fresh($ops, &contracted),
             Error::DestinationShared,
-            shared!(|d: &mut _| t.contract_into($ops, &rhs, &spec, Dest::scaled(d, 1.0, 0.5)))
+            shared!(|d: &mut _| t.contract_into($ops, &rhs, spec, Dest::scaled(d, 1.0, 0.5)))
         );
         // The request is staged before the destination is read, and the
         // destination's space is checked before its sharing.
@@ -566,14 +551,14 @@ macro_rules! u1_suite {
                         symtn::typed::CoreError::ContractedLegDualityMismatch { .. }
                     )
                 ),
-            |d: &mut _| t.contract_into($ops, &rhs, &undual_spec, Dest::scaled(d, 1.0, 0.5))
+            |d: &mut _| t.contract_into($ops, &rhs, undual_spec, Dest::scaled(d, 1.0, 0.5))
         );
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
             format!("{op} wrong space before shared"),
             wrong($ops, &contracted),
             SpaceMismatch,
-            shared!(|d: &mut _| t.contract_into($ops, &rhs, &spec, Dest::scaled(d, 1.0, 0.5)))
+            shared!(|d: &mut _| t.contract_into($ops, &rhs, spec, Dest::scaled(d, 1.0, 0.5)))
         );
 
         // axpby_into
@@ -670,12 +655,7 @@ macro_rules! rule_suite {
                 ),
             )
         };
-        let spec = ContractSpec {
-            lhs: &[2, 3],
-            rhs: &[0, 1],
-            codomain: &[0, 1],
-            domain: &[2, 3],
-        };
+        let spec = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]);
         rejects!(
             |dst: &_| ($snap)(&mut *$ops, dst),
             "permute_into rule",
@@ -722,7 +702,7 @@ macro_rules! rule_suite {
             "contract_into rule",
             rank4($ops, &b),
             Error::RuleMismatch,
-            |d: &mut _| t.contract_into($ops, &t, &spec, Dest::scaled(d, 1.0, 0.5))
+            |d: &mut _| t.contract_into($ops, &t, spec, Dest::scaled(d, 1.0, 0.5))
         );
         // `axpby_into` compares the operand spaces, which carry the rule.
         rejects!(
@@ -737,7 +717,7 @@ macro_rules! rule_suite {
         t.contract_into(
             $ops,
             &t,
-            &spec,
+            spec,
             Dest::scaled(&mut fixture_destination, 1.0, 0.5),
         )
         .unwrap();
@@ -854,12 +834,7 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
         },
         |d: &mut _| t.axpby_into(engine, Dest::scaled(d, 1.0, 0.5))
     );
-    let unit = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
+    let unit = ContractSpec::new(&[1], &[0], &[0], &[1]);
     rejects!(
         diag_snap,
         "contract_into compact dst",
@@ -867,7 +842,7 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
         Error::UnsupportedDestination {
             representation: PayloadRepresentation::CompactDiagonal
         },
-        |d: &mut _| t.contract_into(engine, &t, &unit, Dest::scaled(d, 1.0, 0.5))
+        |d: &mut _| t.contract_into(engine, &t, unit, Dest::scaled(d, 1.0, 0.5))
     );
 
     // A lazy-adjoint destination: its parent's bytes are the destination's.
@@ -916,7 +891,7 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
         Error::UnsupportedDestination {
             representation: PayloadRepresentation::LazyAdjoint
         },
-        |d: &mut _| t.contract_into(engine, &t, &unit, Dest::scaled(d, 1.0, 0.5))
+        |d: &mut _| t.contract_into(engine, &t, unit, Dest::scaled(d, 1.0, 0.5))
     );
 
     // A compact source traced over its only pair is read from the compiled
@@ -1167,13 +1142,8 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
     let t = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &w], [&v], 1).unwrap();
     let r = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v], [&w], 2).unwrap();
     let undual = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&w], [&w], 4).unwrap();
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 2],
-        domain: &[1],
-    };
-    let contracted = t.contract(engine, &r, &spec).unwrap();
+    let spec = ContractSpec::new(&[2], &[0], &[0, 2], &[1]);
+    let contracted = t.contract(engine, &r, spec).unwrap();
     let fresh = |rt: &Runtime| sentinel!(rt, contracted);
     let su3 = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
@@ -1187,10 +1157,10 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
     let wrong = sentinel!(&rt, t);
     let into = |engine: &mut dyn symtn::typed::Engine,
                 d: &mut TensorMap<LieGroupFusionRule, f64>| {
-        t.contract_into(engine, &r, &spec, Dest::scaled(d, 1.0, 0.5))
+        t.contract_into(engine, &r, spec, Dest::scaled(d, 1.0, 0.5))
     };
 
-    t.contract_into(engine, &r, &spec, Dest::scaled(&mut fresh(&rt), 1.0, 0.5))
+    t.contract_into(engine, &r, spec, Dest::scaled(&mut fresh(&rt), 1.0, 0.5))
         .unwrap();
     rejects!(
         host_snap,
@@ -1228,7 +1198,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         GenericTensorError::Facade(Error::DestinationShared),
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let lhs = d.clone();
-            lhs.contract_into(engine, &r, &spec, Dest::scaled(d, 1.0, 0.5))
+            lhs.contract_into(engine, &r, spec, Dest::scaled(d, 1.0, 0.5))
         }
     );
     rejects!(
@@ -1238,7 +1208,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         GenericTensorError::Facade(Error::DestinationShared),
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let lazy = d.adjoint(engine).unwrap();
-            t.contract_into(engine, &lazy, &spec, Dest::scaled(d, 1.0, 0.5))
+            t.contract_into(engine, &lazy, spec, Dest::scaled(d, 1.0, 0.5))
         }
     );
     rejects!(
@@ -1249,7 +1219,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         |d: &mut TensorMap<LieGroupFusionRule, f64>| t.contract_into(
             engine,
             &undual,
-            &spec,
+            spec,
             Dest::scaled(d, 1.0, 0.5)
         )
     );
@@ -1263,7 +1233,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         |d: &mut TensorMap<LieGroupFusionRule, f64>| t.contract_into(
             engine,
             &undual,
-            &spec,
+            spec,
             Dest::scaled(d, 1.0, 0.5)
         )
     );
@@ -1634,12 +1604,7 @@ fn every_device_into_leaves_a_rejected_destination_bit_identical() {
                      _: &TensorMap<U1FusionRule, f64, CudaStorage<f64>>| {
         device_snap(e, &parent)
     };
-    let unit = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
+    let unit = ContractSpec::new(&[1], &[0], &[0], &[1]);
     rejects!(
         |dst: &_| lazy_snap(cuda, dst),
         "device permute_into lazy dst",
@@ -1677,7 +1642,7 @@ fn every_device_into_leaves_a_rejected_destination_bit_identical() {
         |d: &mut _| device_square.contract_into(
             cuda,
             &device_square,
-            &unit,
+            unit,
             Dest::scaled(d, 1.0, 0.5)
         )
     );

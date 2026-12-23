@@ -41,14 +41,7 @@ fn expectation() -> Network {
     .unwrap()
 }
 
-fn matrix() -> ContractSpec<'static> {
-    ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    }
-}
+const MATRIX: ContractSpec<'static> = ContractSpec::new(&[1], &[0], &[0], &[1]);
 
 fn close(actual: &[f64], expected: &[f64]) {
     assert_eq!(actual.len(), expected.len());
@@ -71,9 +64,9 @@ macro_rules! paths {
 
             // The chain.
             let oracle = a
-                .contract(engine, &b, &matrix())
+                .contract(engine, &b, MATRIX)
                 .unwrap()
-                .contract(engine, &c, &matrix())
+                .contract(engine, &c, MATRIX)
                 .unwrap();
             let network = chain();
             let planned = network
@@ -115,16 +108,7 @@ macro_rules! paths {
                 TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v, &v], 4).unwrap();
             let h = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 5).unwrap();
             let h_psi = h
-                .contract(
-                    engine,
-                    &psi,
-                    &ContractSpec {
-                        lhs: &[1],
-                        rhs: &[0],
-                        codomain: &[0],
-                        domain: &[1, 2],
-                    },
-                )
+                .contract(engine, &psi, ContractSpec::new(&[1], &[0], &[0], &[1, 2]))
                 .unwrap();
             let oracle = psi
                 .adjoint(engine)
@@ -132,12 +116,7 @@ macro_rules! paths {
                 .contract(
                     engine,
                     &h_psi,
-                    &ContractSpec {
-                        lhs: &[2, 0, 1],
-                        rhs: &[0, 1, 2],
-                        codomain: &[],
-                        domain: &[],
-                    },
+                    ContractSpec::new(&[2, 0, 1], &[0, 1, 2], &[], &[]),
                 )
                 .unwrap()
                 .scalar(engine)

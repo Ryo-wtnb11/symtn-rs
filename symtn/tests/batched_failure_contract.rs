@@ -139,7 +139,8 @@ fn compose_failures_leave_no_output_and_the_next_call_recovers() {
     assert_members("taken", &workspace.take_output().unwrap(), &expected);
 }
 
-fn contract_case(spec: &ContractSpec<'_>, label: &str) {
+fn contract_case(codomain: [usize; 2], label: &str) {
+    let spec = ContractSpec::new(&[2], &[0], &codomain, &[2]);
     let engine = &mut symtn_dense::CpuEngine::serial();
     let expected = eager_members(|a, b| a.contract(engine, b, spec).unwrap());
     let runtime = Runtime::new();
@@ -166,7 +167,7 @@ fn contract_case(spec: &ContractSpec<'_>, label: &str) {
         &expected,
     );
 
-    let order = [spec.codomain[0], spec.codomain[1]];
+    let order = codomain;
     let mut short = short_destination(&runtime, order);
     assert!(plan
         .execute_into(
@@ -188,24 +189,8 @@ fn contract_case(spec: &ContractSpec<'_>, label: &str) {
 #[test]
 fn contract_failures_leave_no_output_and_the_next_call_recovers() {
     // The direct Core route and the CopyC route (a permuted codomain).
-    contract_case(
-        &ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain: &[0, 1],
-            domain: &[2],
-        },
-        "direct",
-    );
-    contract_case(
-        &ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain: &[1, 0],
-            domain: &[2],
-        },
-        "copyC",
-    );
+    contract_case([0, 1], "direct");
+    contract_case([1, 0], "copyC");
 }
 
 #[cfg(feature = "cuda")]
@@ -265,14 +250,9 @@ mod cuda {
         assert!(workspace.take_output().is_none(), "compose execute_into");
 
         for (codomain, label) in [([0, 1], "direct"), ([1, 0], "copyC")] {
-            let spec = ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &codomain,
-                domain: &[2],
-            };
-            let expected = eager_members(|a, b| a.contract(engine, b, &spec).unwrap());
-            let plan = ContractPlan::new(cuda, &lhs, &rhs, &spec).unwrap();
+            let spec = ContractSpec::new(&[2], &[0], &codomain, &[2]);
+            let expected = eager_members(|a, b| a.contract(engine, b, spec).unwrap());
+            let plan = ContractPlan::new(cuda, &lhs, &rhs, spec).unwrap();
             let mut workspace = plan.workspace().unwrap();
             plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
             assert!(plan.execute(cuda, &rhs, &lhs, &mut workspace).is_err());

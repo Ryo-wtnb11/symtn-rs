@@ -254,16 +254,7 @@ fn braiding_operations_are_rejected_without_touching_the_destination() {
 
     let other = seeded(&runtime, &[&mixed], &[&mixed], 14);
     let error = source
-        .contract(
-            engine,
-            &other,
-            &ContractSpec {
-                lhs: &[0],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
-        )
+        .contract(engine, &other, ContractSpec::new(&[0], &[0], &[0, 1], &[2]))
         .unwrap_err();
     assert!(
         matches!(

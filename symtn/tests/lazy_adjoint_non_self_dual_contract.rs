@@ -116,12 +116,12 @@ mod u1 {
         })
     }
 
-    /// `Σ_k a[open_a, k] b[open_b, k]`, output axes `spec.codomain ++
-    /// spec.domain` over the joint open legs `(open_a, open_b)`.
+    /// `Σ_k a[open_a, k] b[open_b, k]`, output axes `codomain ++
+    /// domain` over the joint open legs `(open_a, open_b)`.
     fn contract_dense(
         a: &PhysicalDense<Complex64>,
         b: &PhysicalDense<Complex64>,
-        spec: &ContractSpec<'_>,
+        [lhs, rhs, codomain, domain]: [&[usize]; 4],
     ) -> Vec<Complex64> {
         let (sa, sb) = (strides(&a.shape), strides(&b.shape));
         let open = |shape: &[usize], contracted: &[usize]| {
@@ -129,16 +129,16 @@ mod u1 {
                 .filter(|axis| !contracted.contains(axis))
                 .collect::<Vec<_>>()
         };
-        let (open_a, open_b) = (open(&a.shape, spec.lhs), open(&b.shape, spec.rhs));
+        let (open_a, open_b) = (open(&a.shape, lhs), open(&b.shape, rhs));
         let joint: Vec<(usize, usize)> = open_a
             .iter()
             .map(|&axis| (a.shape[axis], sa[axis]))
             .chain(open_b.iter().map(|&axis| (b.shape[axis], 0)))
             .collect();
-        let output_axes = [spec.codomain, spec.domain].concat();
+        let output_axes = [codomain, domain].concat();
         let output_shape: Vec<usize> = output_axes.iter().map(|&j| joint[j].0).collect();
         let output_strides = strides(&output_shape);
-        let summed: Vec<usize> = spec.lhs.iter().map(|&axis| a.shape[axis]).collect();
+        let summed: Vec<usize> = lhs.iter().map(|&axis| a.shape[axis]).collect();
         let joint_shape: Vec<usize> = joint.iter().map(|&(n, _)| n).collect();
         let mut out = vec![Complex64::new(0.0, 0.0); output_shape.iter().product()];
         for j in indices(&joint_shape) {
@@ -151,7 +151,7 @@ mod u1 {
             let mut total = Complex64::new(0.0, 0.0);
             for k in indices(&summed) {
                 let (mut ia, mut ib) = (base_a, base_b);
-                for (p, (&xa, &xb)) in spec.lhs.iter().zip(spec.rhs).enumerate() {
+                for (p, (&xa, &xb)) in lhs.iter().zip(rhs).enumerate() {
                     ia += k[p] * sa[xa];
                     ib += k[p] * sb[xb];
                 }
@@ -189,12 +189,8 @@ mod u1 {
             bra(engine, 3),
             bra(engine, 4),
         );
-        let spec = ContractSpec {
-            lhs: &[2, 0],
-            rhs: &[0, 2],
-            codomain: &[1],
-            domain: &[0],
-        };
+        let axes: [&[usize]; 4] = [&[2, 0], &[0, 2], &[1], &[0]];
+        let spec = ContractSpec::new(axes[0], axes[1], axes[2], axes[3]);
         let dense = |engine: &mut dyn Engine, t: &TensorMap<U1FusionRule, Complex64>| {
             t.to_physical_dense(engine).unwrap()
         };
@@ -224,11 +220,11 @@ mod u1 {
         ];
         for (what, a, b, a_dense, b_dense) in cases {
             let actual = a
-                .contract(engine, b, &spec)
+                .contract(engine, b, spec)
                 .unwrap()
                 .to_physical_dense(engine)
                 .unwrap();
-            let expected = contract_dense(&a_dense, &b_dense, &spec);
+            let expected = contract_dense(&a_dense, &b_dense, axes);
             assert_eq!(actual.shape, [6, 6], "{what}: shape (dim V = 2 + 1 + 3)");
             assert_close(what, &actual.data, &expected);
         }
@@ -302,12 +298,7 @@ mod su3 {
             bra(engine, 3),
             bra(engine, 4),
         );
-        let spec = ContractSpec {
-            lhs: &[1, 2],
-            rhs: &[0, 1],
-            codomain: &[0],
-            domain: &[1],
-        };
+        let spec = ContractSpec::new(&[1, 2], &[0, 1], &[0], &[1]);
         let (p_adj, r_adj) = (p.adjoint(engine).unwrap(), r.adjoint(engine).unwrap());
         type Oracle<'a> = &'a dyn Fn(&LieIrrep) -> Matrix;
         let cases: [(&str, _, _, Oracle); 3] = [
@@ -322,7 +313,7 @@ mod su3 {
             }),
         ];
         for (what, a, b, oracle) in cases {
-            let result = a.contract(engine, b, &spec).unwrap();
+            let result = a.contract(engine, b, spec).unwrap();
             let sectors: Vec<LieIrrep> = p.blocks().unwrap().map(|(c, _)| c).collect();
             assert_eq!(result.blocks().unwrap().len(), sectors.len(), "{what}");
             assert!(sectors.contains(&fundamental), "{what}: 3 is coupled");

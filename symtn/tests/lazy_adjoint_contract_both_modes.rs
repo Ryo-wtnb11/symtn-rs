@@ -188,58 +188,52 @@ macro_rules! contract_rows {
             }};
         }
         // `a = t'`: [V] <- [V, V], `t`: [V, V] <- [V].
-        let spec = |lhs, rhs, codomain, domain| ContractSpec {
-            lhs,
-            rhs,
-            codomain,
-            domain,
-        };
         row!("a·t core (t'·t)", |a| a.contract(
             $engine,
             t,
-            &spec(&[1, 2], &[0, 1], &[0], &[1])
+            ContractSpec::new(&[1, 2], &[0, 1], &[0], &[1])
         ));
         row!("t·a core", |a| t.contract(
             $engine,
             a,
-            &spec(&[2], &[0], &[0, 1], &[2, 3])
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3])
         ));
         row!("a·a", |a| a.contract(
             $engine,
             a,
-            &spec(&[1], &[0], &[0, 1], &[2, 3])
+            ContractSpec::new(&[1], &[0], &[0, 1], &[2, 3])
         ));
         // Both operands conjugate and bend: each `a` contracts its codomain
         // leg against the other's domain leg.
         row!("a·a mixed legs", |a| a.contract(
             $engine,
             a,
-            &spec(&[0, 1], &[1, 0], &[1], &[0])
+            ContractSpec::new(&[0, 1], &[1, 0], &[1], &[0])
         ));
         row!("a·t reversed contracted order", |a| a.contract(
             $engine,
             t,
-            &spec(&[2, 1], &[1, 0], &[0], &[1])
+            ContractSpec::new(&[2, 1], &[1, 0], &[0], &[1])
         ));
         row!("a·t permuted output", |a| a.contract(
             $engine,
             t,
-            &spec(&[1, 2], &[0, 1], &[], &[1, 0])
+            ContractSpec::new(&[1, 2], &[0, 1], &[], &[1, 0])
         ));
         row!("t·a permuted output", |a| t.contract(
             $engine,
             a,
-            &spec(&[2], &[0], &[3, 0], &[2, 1])
+            ContractSpec::new(&[2], &[0], &[3, 0], &[2, 1])
         ));
         row!("a·t mixed legs", |a| a.contract(
             $engine,
             t,
-            &spec(&[0, 1], &[2, 0], &[0], &[1])
+            ContractSpec::new(&[0, 1], &[2, 0], &[0], &[1])
         ));
         row!("t·a mixed legs", |a| t.contract(
             $engine,
             a,
-            &spec(&[2, 0], &[0, 1], &[1], &[0])
+            ContractSpec::new(&[2, 0], &[0, 1], &[1], &[0])
         ));
         // `a` is a core operand as is (identity transform) while `t`
         // is permuted, so the DynamicTree core reads `a`'s parent with a
@@ -249,12 +243,12 @@ macro_rules! contract_rows {
         row!("a·u identity adjoint, transformed u", |a| a.contract(
             $engine,
             &u,
-            &spec(&[1, 2], &[0, 1], &[0], &[1])
+            ContractSpec::new(&[1, 2], &[0, 1], &[0], &[1])
         ));
         row!("w·a identity adjoint, transformed w", |a| w.contract(
             $engine,
             a,
-            &spec(&[0], &[0], &[0, 1], &[2, 3])
+            ContractSpec::new(&[0], &[0], &[0, 1], &[2, 3])
         ));
         // M1 (keep `a`'s contracted order: `a` free, `t` permuted)
         // and m2 (keep `t`'s: `a` permuted) both cost |t| under TensorKit
@@ -263,7 +257,7 @@ macro_rules! contract_rows {
         row!("a·t identity adjoint, reversed t order", |a| a.contract(
             $engine,
             t,
-            &spec(&[1, 2], &[1, 0], &[0], &[1])
+            ContractSpec::new(&[1, 2], &[1, 0], &[0], &[1])
         ));
         row!("a∘t", |a| a.compose($engine, t));
         row!("t∘a", |a| t.compose($engine, a));

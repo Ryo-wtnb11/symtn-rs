@@ -116,28 +116,10 @@ fn mixed_compact_add_does_not_materialize_the_lazy_operand() {
         let expected = eager_lhs.compose(engine, eager_rhs).unwrap();
         assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
         let actual = lhs
-            .contract(
-                engine,
-                rhs,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
+            .contract(engine, rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap();
         let expected = eager_lhs
-            .contract(
-                engine,
-                eager_rhs,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
+            .contract(engine, eager_rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap();
         assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
     }
@@ -680,52 +662,16 @@ fn compact_arms_never_densify_their_spectrum_operand() {
     let _ = d.pinv(engine, &[0], &[1], 1e-12).unwrap();
     let _ = d.map_diagonal(engine, |x| x.abs().sqrt()).unwrap();
     let _ = tensor
-        .contract(
-            engine,
-            &d,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &d, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let _ = tensor
-        .contract(
-            engine,
-            &d,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[1],
-                domain: &[0],
-            },
-        )
+        .contract(engine, &d, ContractSpec::new(&[1], &[0], &[1], &[0]))
         .unwrap();
     let _ = d
-        .contract(
-            engine,
-            &tensor,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &tensor, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let _ = d
-        .contract(
-            engine,
-            &d,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &d, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let _ = d.permute(engine, &[1], &[0]).unwrap();
     let _ = d.transpose(engine, &[1], &[0]).unwrap();
@@ -773,13 +719,8 @@ fn checked_compact_arms_never_densify_their_spectrum_operand() {
         (&d, &vh, &[0][..], &[1][..]),
         (&d, &d, &[0][..], &[1][..]),
     ] {
-        let spec = ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain,
-            domain,
-        };
-        let _ = lhs.contract(engine, rhs, &spec).unwrap();
+        let spec = ContractSpec::new(&[1], &[0], codomain, domain);
+        let _ = lhs.contract(engine, rhs, spec).unwrap();
     }
     // The rank-(1,1) swap stays compact and the braid reads the spectrum.
     let swapped = d.permute(engine, &[1], &[0]).unwrap();

@@ -104,16 +104,7 @@ fn u1_index_contraction_trace_and_decomposition_paths_are_executable() {
     numerics::assert_slices_close(
         "identity contraction",
         identity
-            .contract(
-                engine,
-                &tensor,
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
-            )
+            .contract(engine, &tensor, ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap()
             .dense_data()
             .unwrap(),

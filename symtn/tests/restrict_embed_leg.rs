@@ -1113,24 +1113,14 @@ fn restriction_commutes_with_permute_and_with_a_contraction_over_an_untouched_le
         .contract(
             engine,
             &partner,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2]),
         )
         .unwrap();
     let contract_then_restrict = source
         .contract(
             engine,
             &partner,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2]),
         )
         .unwrap()
         .restrict_leg(engine, &[(0, &selection)])

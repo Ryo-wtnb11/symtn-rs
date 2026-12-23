@@ -116,7 +116,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
     let spec = case.spec();
     let host = case.host(engine);
     let (lhs, rhs) = (case.lhs.place(cuda).unwrap(), case.rhs.place(cuda).unwrap());
-    let (device, cold) = delta(|| lhs.contract(cuda, &rhs, &spec).unwrap());
+    let (device, cold) = delta(|| lhs.contract(cuda, &rhs, spec).unwrap());
     assert_bit_equal(
         &format!("{name} contract"),
         device
@@ -126,7 +126,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
             .unwrap(),
         host.dense_data().unwrap(),
     );
-    let (_, warm) = delta(|| lhs.contract(cuda, &rhs, &spec).unwrap());
+    let (_, warm) = delta(|| lhs.contract(cuda, &rhs, spec).unwrap());
     assert_eq!(
         warm[4..],
         cold[4..],
@@ -169,7 +169,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
                 .contract_into(
                     engine,
                     &case.rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(&mut expected, alpha, beta),
                 )
                 .unwrap();
@@ -178,7 +178,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
                 lhs.contract_into(
                     cuda,
                     &rhs,
-                    &spec,
+                    spec,
                     Dest::scaled(&mut destination, alpha, beta),
                 )
                 .unwrap()
@@ -343,10 +343,10 @@ fn members<R: DeviceRule, D: DevicePayload>(
         engine,
         &lhs_one.place(cuda).unwrap(),
         &rhs_one.place(cuda).unwrap(),
-        &spec,
+        spec,
     )
     .unwrap();
-    let host_plan = ContractPlan::new(engine, &lhs_one, &rhs_one, &spec).unwrap();
+    let host_plan = ContractPlan::new(engine, &lhs_one, &rhs_one, spec).unwrap();
     for sequence in [&[1usize, 2, 17, 1][..], &[4, 2, 4]] {
         let mut high_water = 0;
         let mut workspace = plan.workspace().unwrap();
@@ -421,7 +421,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
                     .lhs
                     .place(cuda)
                     .unwrap()
-                    .contract(cuda, &rhs_device, &spec)
+                    .contract(cuda, &rhs_device, spec)
                     .unwrap()
                     .place(&mut symtn::typed::CpuEngine::serial())
                     .unwrap();

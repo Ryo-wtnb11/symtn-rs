@@ -26,21 +26,16 @@ fn warm_bytes(d: usize) -> u64 {
     let v = u1_leg(&[(-1, d), (0, d), (1, d)]);
     let x =
         TensorMap::<_, f64>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v, &v], 3).unwrap();
-    let spec = ContractSpec {
-        lhs: &[3, 2],
-        rhs: &[1, 0],
-        codomain: &[1, 0],
-        domain: &[3, 2],
-    };
+    let spec = ContractSpec::new(&[3, 2], &[1, 0], &[1, 0], &[3, 2]);
     let host = |_| Device::Host;
     let mx = x.place(&mut hx.by(host)).unwrap();
     let mut destination = x
-        .contract(cpu, &x, &spec)
+        .contract(cpu, &x, spec)
         .unwrap()
         .place(&mut hx.by(host))
         .unwrap();
     let mut call = |hx: &mut HeteroEngine| {
-        mx.contract_into(hx, &mx, &spec, Dest::scaled(&mut destination, 2.0, 0.5))
+        mx.contract_into(hx, &mx, spec, Dest::scaled(&mut destination, 2.0, 0.5))
             .unwrap()
     };
     call(&mut hx);
@@ -80,13 +75,8 @@ fn folded_no_device_temporary() {
     let [v, w, u, _] = zigzag_u1_legs();
     let m: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, &runtime, [&v], [&w], 5).unwrap();
     let n: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, &runtime, [&w], [&u], 6).unwrap();
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[1],
-        domain: &[0],
-    };
-    let start = m.contract(cpu, &n, &spec).unwrap();
+    let spec = ContractSpec::new(&[1], &[0], &[1], &[0]);
+    let start = m.contract(cpu, &n, spec).unwrap();
 
     let (mm, mn) = (
         m.place(&mut hx.by(|_| G)).unwrap(),
@@ -97,7 +87,7 @@ fn folded_no_device_temporary() {
         mm.contract_into(
             &mut hx,
             &mn,
-            &spec,
+            spec,
             Dest::scaled(&mut mixed_destination, 2.0, 0.5),
         )
         .unwrap()
@@ -110,7 +100,7 @@ fn folded_no_device_temporary() {
         cm.contract_into(
             &mut cuda,
             &cn,
-            &spec,
+            spec,
             Dest::scaled(&mut cuda_destination, 2.0, 0.5),
         )
         .unwrap()
@@ -120,7 +110,7 @@ fn folded_no_device_temporary() {
     // `warm_device_allocs` made three calls from `start`.
     let mut expected = start.scale(cpu, 1.0).unwrap();
     for _ in 0..3 {
-        m.contract_into(cpu, &n, &spec, Dest::scaled(&mut expected, 2.0, 0.5))
+        m.contract_into(cpu, &n, spec, Dest::scaled(&mut expected, 2.0, 0.5))
             .unwrap();
     }
     assert_tensors_close!(cpu, mixed_destination.place(cpu).unwrap(), expected);

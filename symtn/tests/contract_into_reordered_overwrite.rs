@@ -133,30 +133,12 @@ fn assert_reordered_overwrite<R, D>(
     let old_lhs = matrix::<_, D>(runtime, space, space, 11.0, sector_tag);
     let old_rhs = matrix::<_, D>(runtime, space, space, 12.0, sector_tag);
     let mut destination = old_lhs
-        .contract(
-            engine,
-            &old_rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[1],
-                domain: &[0],
-            },
-        )
+        .contract(engine, &old_rhs, ContractSpec::new(&[1], &[0], &[1], &[0]))
         .unwrap();
     let lhs = matrix::<_, D>(runtime, space, space, 111.0, sector_tag);
     let rhs = matrix::<_, D>(runtime, space, space, 112.0, sector_tag);
     let expected = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[1],
-                domain: &[0],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[1], &[0]))
         .unwrap();
     let assert_oracle = |actual: &TensorMap<R, D>| {
         assert_eq!(actual.subblock_count(), space.sectors().unwrap().len());
@@ -202,12 +184,7 @@ fn assert_reordered_overwrite<R, D>(
     lhs.contract_into(
         engine,
         &rhs,
-        &ContractSpec {
-            lhs: &[1],
-            rhs: &[0],
-            codomain: &[1],
-            domain: &[0],
-        },
+        ContractSpec::new(&[1], &[0], &[1], &[0]),
         Dest::scaled(&mut destination, D::from_real(1.0), D::from_real(0.0)),
     )
     .unwrap();

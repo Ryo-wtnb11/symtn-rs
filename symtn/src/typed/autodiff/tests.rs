@@ -663,7 +663,7 @@ fn unsupported_refused() {
             let (x, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
             let mut y = s.variable(&fixture.a.cotangent)?;
             let mut permuted = x.permute(s, &[1, 0], &[2])?;
-            let mut c = x.contract(s, &b, &SPEC_TWO)?;
+            let mut c = x.contract(s, &b, SPEC_TWO)?;
             let t = s.variable(&traced.x)?;
             let mut trace = t.trace_pairs(s, spec.pairs)?;
             Ok::<_, Error>([
@@ -678,12 +678,12 @@ fn unsupported_refused() {
                     "permute_into, braid_into, transpose_into and repartition_into",
                 ),
                 (
-                    x.contract_into(s, &b, &SPEC_TWO, Dest::scaled(&mut c, 1.0, 0.0))
+                    x.contract_into(s, &b, SPEC_TWO, Dest::scaled(&mut c, 1.0, 0.0))
                         .unwrap_err(),
                     "contract_into",
                 ),
                 (
-                    x.planar_contract(s, &b, &SPEC_TWO).unwrap_err(),
+                    x.planar_contract(s, &b, SPEC_TWO).unwrap_err(),
                     "planar_contract and planar_contract_into",
                 ),
                 (
@@ -1567,21 +1567,11 @@ where
 
 /// Two contracted pairs, `(A1, B2)` and `(A2, B0)`, and the open legs
 /// swapped across the boundary: `C = B1 ← A0`.
-const SPEC_TWO: ContractSpec<'static> = ContractSpec {
-    lhs: &[1, 2],
-    rhs: &[2, 0],
-    codomain: &[1],
-    domain: &[0],
-};
+const SPEC_TWO: ContractSpec<'static> = ContractSpec::new(&[1, 2], &[2, 0], &[1], &[0]);
 
 /// One contracted pair `(A2, B0)` and a mixed output order: `C = B2 ⊗ A0 ←
 /// A1 ⊗ B1`.
-const SPEC_ONE: ContractSpec<'static> = ContractSpec {
-    lhs: &[2],
-    rhs: &[0],
-    codomain: &[3, 0],
-    domain: &[1, 2],
-};
+const SPEC_ONE: ContractSpec<'static> = ContractSpec::new(&[2], &[0], &[3, 0], &[1, 2]);
 
 /// TensorKit's `tensorcontract!` pullback of [`SPEC_TWO`], derived by hand
 /// from `ext/TensorKitChainRulesCoreExt/tensoroperations.jl:60-150` with
@@ -1600,24 +1590,8 @@ const SPEC_ONE: ContractSpec<'static> = ContractSpec {
 ///   `(1, 0, 2)`.
 fn spec_two_pullbacks() -> [(ContractSpec<'static>, &'static [usize]); 2] {
     [
-        (
-            ContractSpec {
-                lhs: &[0],
-                rhs: &[2],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
-            &[0, 1],
-        ),
-        (
-            ContractSpec {
-                lhs: &[1],
-                rhs: &[1],
-                codomain: &[0, 2],
-                domain: &[1],
-            },
-            &[1],
-        ),
+        (ContractSpec::new(&[0], &[2], &[0, 1], &[2]), &[0, 1]),
+        (ContractSpec::new(&[1], &[1], &[0, 2], &[1]), &[1]),
     ]
 }
 
@@ -1626,12 +1600,7 @@ fn spec_two_pullbacks() -> [(ContractSpec<'static>, &'static [usize]); 2] {
 /// leg of its second operand (`B†1`, the dual of `B0`; `ΔC2`, carrying
 /// `A2`), so its own supertrace twist is exercised, and `tA` twists the
 /// dual open `A2`.
-const SPEC_OPEN_DUAL: ContractSpec<'static> = ContractSpec {
-    lhs: &[1],
-    rhs: &[1],
-    codomain: &[0, 2],
-    domain: &[1, 3],
-};
+const SPEC_OPEN_DUAL: ContractSpec<'static> = ContractSpec::new(&[1], &[1], &[0, 2], &[1, 3]);
 
 /// [`spec_two_pullbacks`] for [`SPEC_OPEN_DUAL`]: `pA = ((0, 2), (1,))`,
 /// `pB = ((1,), (0, 2))`, `pAB = ((0, 2), (1, 3))`, `ipAB = (0, 2, 1, 3)`,
@@ -1648,24 +1617,8 @@ const SPEC_OPEN_DUAL: ContractSpec<'static> = ContractSpec {
 ///   (0, 1, 2)`.
 fn spec_open_dual_pullbacks() -> [(ContractSpec<'static>, &'static [usize]); 2] {
     [
-        (
-            ContractSpec {
-                lhs: &[1, 3],
-                rhs: &[1, 0],
-                codomain: &[0, 2],
-                domain: &[1],
-            },
-            &[2],
-        ),
-        (
-            ContractSpec {
-                lhs: &[1, 0],
-                rhs: &[0, 2],
-                codomain: &[1, 0],
-                domain: &[2],
-            },
-            &[2, 1],
-        ),
+        (ContractSpec::new(&[1, 3], &[1, 0], &[0, 2], &[1]), &[2]),
+        (ContractSpec::new(&[1, 0], &[0, 2], &[1, 0], &[2]), &[2, 1]),
     ]
 }
 
@@ -1678,23 +1631,10 @@ fn spec_open_dual_pullbacks() -> [(ContractSpec<'static>, &'static [usize]); 2] 
 fn spec_one_pullbacks() -> [(ContractSpec<'static>, &'static [usize]); 2] {
     [
         (
-            ContractSpec {
-                lhs: &[3, 0],
-                rhs: &[2, 0],
-                codomain: &[0, 1],
-                domain: &[2],
-            },
+            ContractSpec::new(&[3, 0], &[2, 0], &[0, 1], &[2]),
             &[0, 1, 2],
         ),
-        (
-            ContractSpec {
-                lhs: &[1, 2],
-                rhs: &[1, 2],
-                codomain: &[0, 2],
-                domain: &[1],
-            },
-            &[],
-        ),
+        (ContractSpec::new(&[1, 2], &[1, 2], &[0, 2], &[1]), &[]),
     ]
 }
 
@@ -1713,7 +1653,7 @@ where
 {
     let tb = b.twist(engine, legs, Direction::Forward).unwrap();
     let tb = tb.adjoint(engine).unwrap();
-    y.contract(engine, &tb, spec).unwrap()
+    y.contract(engine, &tb, *spec).unwrap()
 }
 
 /// `ΔB = contract(twist(A, legs)†, ΔC, spec)`.
@@ -1731,7 +1671,7 @@ where
     let ta = a.twist(engine, legs, Direction::Forward).unwrap();
     ta.adjoint(engine)
         .unwrap()
-        .contract(engine, y, spec)
+        .contract(engine, y, *spec)
         .unwrap()
 }
 
@@ -1756,18 +1696,18 @@ where
             engine,
             |s, x| {
                 let b = s.constant(b).unwrap();
-                x.contract(s, &b, &spec).unwrap()
+                x.contract(s, &b, spec).unwrap()
             },
-            |e, x| x.contract(e, b, &spec).unwrap(),
+            |e, x| x.contract(e, b, spec).unwrap(),
             |e, y| pullback_a(e, y, b, &pullbacks[0]),
         );
         fixture.b.check_transform(
             engine,
             |s, x| {
                 let a = s.constant(a).unwrap();
-                a.contract(s, x, &spec).unwrap()
+                a.contract(s, x, spec).unwrap()
             },
-            |e, x| a.contract(e, x, &spec).unwrap(),
+            |e, x| a.contract(e, x, spec).unwrap(),
             |e, y| pullback_b(e, y, a, &pullbacks[1]),
         );
     }
@@ -1815,22 +1755,17 @@ where
     D: TensorScalar + Numeric,
 {
     let m = &fixture.m.x;
-    let spec = ContractSpec {
-        lhs: &[2, 3],
-        rhs: &[0, 1],
-        codomain: &[0, 1],
-        domain: &[2],
-    };
+    let spec = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2]);
     fixture.a.check_scalar(
         engine,
         |s, x| {
             let m = s.constant(m).unwrap();
             let xm = x.compose(s, &m).unwrap();
-            xm.contract(s, x, &spec).unwrap().norm(s, 2.0).unwrap()
+            xm.contract(s, x, spec).unwrap().norm(s, 2.0).unwrap()
         },
         |e, x| {
             let xm = x.compose(e, m).unwrap();
-            Complex64::new(xm.contract(e, x, &spec).unwrap().norm(e, 2.0).unwrap(), 0.0)
+            Complex64::new(xm.contract(e, x, spec).unwrap().norm(e, 2.0).unwrap(), 0.0)
         },
     );
 }
@@ -1899,13 +1834,13 @@ fn compose_derivatives_fibonacci() {
     let untracked = fixture
         .a
         .x
-        .contract(engine, &fixture.b.x, &SPEC_TWO)
+        .contract(engine, &fixture.b.x, SPEC_TWO)
         .unwrap_err();
     let ad = AdRuntime::new().unwrap();
     let tracked = ad
         .session(engine, |s| {
             let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
-            Ok::<_, Error>(a.contract(s, &b, &SPEC_TWO).unwrap_err())
+            Ok::<_, Error>(a.contract(s, &b, SPEC_TWO).unwrap_err())
         })
         .unwrap();
     assert_eq!(tracked, untracked);
@@ -1923,12 +1858,12 @@ fn contract_one_seam_call() {
     ad.session(engine, |s| {
         let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
         let calls = crate::typed::probe::record();
-        let c = a.contract(s, &b, &SPEC_TWO)?;
+        let c = a.contract(s, &b, SPEC_TWO)?;
         assert_eq!(calls.get(crate::typed::probe::Event::ContractSeamCall), 1);
         let cotangent = fixture
             .a
             .cotangent
-            .contract(&mut *s.engine, &fixture.b.x, &SPEC_TWO)?;
+            .contract(&mut *s.engine, &fixture.b.x, SPEC_TWO)?;
         let calls = crate::typed::probe::record();
         s.vjp(&c, &a, &cotangent)?;
         assert_eq!(calls.get(crate::typed::probe::Event::ContractSeamCall), 1);
@@ -1950,7 +1885,7 @@ fn recorded_checked_contract_stages_nothing() {
     let ad = AdRuntime::new().unwrap();
     ad.session(engine, |s| {
         let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
-        let c = a.contract(s, &b, &SPEC_TWO).unwrap();
+        let c = a.contract(s, &b, SPEC_TWO).unwrap();
         let calls = record();
         s.jvp(&c, &a, &fixture.a.delta)?;
         assert_eq!(calls.get(Event::CheckedContractStaged), 0);
@@ -1984,9 +1919,9 @@ where
                 let cotangent = fixture
                     .a
                     .cotangent
-                    .contract(&mut *s.engine, other, &SPEC_TWO)
+                    .contract(&mut *s.engine, other, SPEC_TWO)
                     .unwrap();
-                (a.contract(s, &b, &SPEC_TWO).unwrap(), cotangent)
+                (a.contract(s, &b, SPEC_TWO).unwrap(), cotangent)
             };
             let mut run = || {
                 let calls = crate::typed::probe::record();
@@ -2091,19 +2026,14 @@ fn warm_contracted_space_resolves_no_lane() {
     let bond = GradedSpace::new(rule, [(charge(0), 4)]).unwrap();
     let a = TensorMap::<_, f64>::zeros(engine, &runtime, [&open, &open], [&bond]).unwrap();
     let b = TensorMap::<_, f64>::zeros(engine, &runtime, [&bond], [&open]).unwrap();
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 2],
-        domain: &[1],
-    };
+    let spec = ContractSpec::new(&[2], &[0], &[0, 2], &[1]);
     let mut space = || {
         <MultiplicityFreeAdmissionMode as TypedTensorContractDispatch<_, f64>>::contracted_space(
             crate::typed::EXEC,
             &mut engine.engines(),
             a.logical_space(),
             b.logical_space(),
-            Some(&spec),
+            Some(spec),
         )
         .unwrap()
     };
@@ -2256,12 +2186,7 @@ where
         .contract(
             engine,
             &e,
-            &ContractSpec {
-                lhs: &[],
-                rhs: &[],
-                codomain: spec.codomain,
-                domain: spec.domain,
-            },
+            ContractSpec::new(&[], &[], spec.codomain, spec.domain),
         )
         .unwrap()
 }

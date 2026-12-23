@@ -64,16 +64,7 @@ where
         .plan(&tensors, &GreedyDenseOptimizer)
         .unwrap();
     let expected = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let mut workspace = NetworkExecutionWorkspace::default();
     for _ in 0..2 {
@@ -577,16 +568,7 @@ fn planning_conjugation_uses_checked_effective_duals_without_reading_storage() {
             .execute(engine, &refs, &mut Default::default())
             .unwrap();
         let expected = adjoint
-            .contract(
-                engine,
-                &b,
-                &ContractSpec {
-                    lhs: &[2],
-                    rhs: &[0],
-                    codomain: &[0, 1],
-                    domain: &[2, 3],
-                },
-            )
+            .contract(engine, &b, ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]))
             .unwrap();
         assert_eq!(actual.codomain(), vec![y.clone(), x0.dual().unwrap()]);
         assert_eq!(actual.domain(), vec![z0.clone(), z1.clone()]);
@@ -739,12 +721,7 @@ fn single_scalar_split_and_heterogeneous_final_permutation() {
         .contract(
             engine,
             &rhs,
-            &ContractSpec {
-                lhs: &[2],
-                rhs: &[0],
-                codomain: &[0, 1],
-                domain: &[2, 3],
-            },
+            ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]),
         )
         .unwrap()
         .permute(engine, &[3, 0], &[1, 2])
@@ -868,12 +845,7 @@ fn workspace_drift_and_provider_allocation_changes_do_not_leave_stale_results() 
             .contract(
                 engine,
                 operands[1],
-                &ContractSpec {
-                    lhs: &[1],
-                    rhs: &[0],
-                    codomain: &[0],
-                    domain: &[1],
-                },
+                ContractSpec::new(&[1], &[0], &[0], &[1]),
             )
             .unwrap();
         assert_same(engine, &actual, &expected);
@@ -884,16 +856,7 @@ fn workspace_drift_and_provider_allocation_changes_do_not_leave_stale_results() 
         .is_runtime_mismatch());
     let plan_execute = &plan.execute(engine, &[&a1, &b1], &mut workspace).unwrap();
     let a1_contract = &a1
-        .contract(
-            engine,
-            &b1,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &b1, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert_same(engine, plan_execute, a1_contract);
 
@@ -911,16 +874,7 @@ fn workspace_drift_and_provider_allocation_changes_do_not_leave_stale_results() 
         .execute(engine, &[&a2, &b2], &mut workspace)
         .unwrap();
     let a2_contract = &a2
-        .contract(
-            engine,
-            &b2,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &b2, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert_same(engine, second_plan_execute, a2_contract);
 }
@@ -939,16 +893,7 @@ fn one_plan_replays_concurrently_with_distinct_workspaces() {
         .plan(&[&lhs, &rhs], &GreedyDenseOptimizer)
         .unwrap();
     let expected = lhs
-        .contract(
-            engine,
-            &rhs,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     std::thread::scope(|scope| {
         let handles = (0..4)
@@ -1011,23 +956,13 @@ fn fermionic_greedy_chain_keeps_intermediate_on_the_expression_left() {
         .contract(
             engine,
             &tensors[1],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
         )
         .unwrap()
         .contract(
             engine,
             &tensors[2],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
+            ContractSpec::new(&[1], &[0], &[0], &[1]),
         )
         .unwrap();
     let planned_execute = &planned
@@ -1085,40 +1020,13 @@ fn fermionic_interleaved_subtrees_keep_expression_order_and_signs() {
     );
 
     let ac = a
-        .contract(
-            engine,
-            &c,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &c, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let bd = b
-        .contract(
-            engine,
-            &d,
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &d, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     let manual = ac
-        .contract(
-            engine,
-            &bd,
-            &ContractSpec {
-                lhs: &[],
-                rhs: &[],
-                codomain: &[0, 2],
-                domain: &[1, 3],
-            },
-        )
+        .contract(engine, &bd, ContractSpec::new(&[], &[], &[0, 2], &[1, 3]))
         .unwrap();
     let planned_execute = &planned
         .execute(engine, &refs, &mut Default::default())
@@ -1214,37 +1122,14 @@ fn greedy_order_and_four_site_ring_match_manual_typed_oracles() {
         .plan(&ring_refs, &GreedyDenseOptimizer)
         .unwrap();
     let manual = ring[0]
-        .contract(
-            engine,
-            &ring[1],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &ring[1], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
-        .contract(
-            engine,
-            &ring[2],
-            &ContractSpec {
-                lhs: &[1],
-                rhs: &[0],
-                codomain: &[0],
-                domain: &[1],
-            },
-        )
+        .contract(engine, &ring[2], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
         .contract(
             engine,
             &ring[3],
-            &ContractSpec {
-                lhs: &[1, 0],
-                rhs: &[0, 1],
-                codomain: &[],
-                domain: &[],
-            },
+            ContractSpec::new(&[1, 0], &[0, 1], &[], &[]),
         )
         .unwrap();
     let actual = planned

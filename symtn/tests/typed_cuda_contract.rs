@@ -53,7 +53,7 @@ fn check<R, D>(
         .lhs
         .place(cuda)
         .unwrap()
-        .contract(cuda, &rhs_device, &case.spec())
+        .contract(cuda, &rhs_device, case.spec())
         .unwrap()
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
@@ -147,14 +147,14 @@ fn identity_adjoint_operands_are_borrowed_by_the_device_dynamic_tree() {
                 .lhs
                 .materialize(engine)
                 .unwrap()
-                .contract(engine, &rhs, &case.spec())
+                .contract(engine, &rhs, case.spec())
                 .unwrap();
             let rhs_device = case.rhs.place(cuda).unwrap();
             let device = case
                 .lhs
                 .place(cuda)
                 .unwrap()
-                .contract(cuda, &rhs_device, &case.spec())
+                .contract(cuda, &rhs_device, case.spec())
                 .unwrap()
                 .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap();
@@ -201,7 +201,7 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
             let host = case.host(engine);
             let lhs = case.lhs.place(cuda).unwrap();
             let rhs = case.rhs.place(cuda).unwrap();
-            let device = lhs.contract(cuda, &rhs, &case.spec()).unwrap();
+            let device = lhs.contract(cuda, &rhs, case.spec()).unwrap();
             numerics::assert_nonzero_slices_close(
                 &name,
                 device
@@ -227,7 +227,7 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
             lhs.contract_into(
                 cuda,
                 &rhs,
-                &case.spec(),
+                case.spec(),
                 Dest::scaled(&mut destination, alpha, beta),
             )
             .unwrap();
@@ -277,7 +277,7 @@ fn device_contract<R: DeviceRule, D: DevicePayload>(
     case.lhs
         .place(cuda)
         .unwrap()
-        .contract(cuda, &rhs_device, &case.spec())
+        .contract(cuda, &rhs_device, case.spec())
         .unwrap()
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
@@ -333,22 +333,22 @@ fn rejections_happen_before_any_device_work_and_match_the_host() {
     let lhs = host_lhs.place(cuda).unwrap();
     let rhs = host_rhs.place(cuda).unwrap();
     let stranger = u1_rank_five::<f64>(engine, &other).rhs.place(cuda).unwrap();
-    let _ = lhs.contract(cuda, &rhs, &case.spec()).unwrap();
+    let _ = lhs.contract(cuda, &rhs, case.spec()).unwrap();
     // Malformed: an axis out of range, a repeated axis, an output order that
     // is not a permutation, and a pairing of two equal (not dual) legs.
     let (errors, counters) = counted_with(|| {
         let mut errors = Vec::new();
         for spec in malformed_rank_five_specs() {
             let expected = host_lhs
-                .contract(engine, host_rhs, &spec)
+                .contract(engine, host_rhs, spec)
                 .unwrap_err()
                 .report();
-            let actual = lhs.contract(cuda, &rhs, &spec).unwrap_err().report();
+            let actual = lhs.contract(cuda, &rhs, spec).unwrap_err().report();
             assert_eq!(actual, expected, "device error text must be the Host's");
             errors.push(actual);
         }
         errors.push(
-            lhs.contract(cuda, &stranger, &case.spec())
+            lhs.contract(cuda, &stranger, case.spec())
                 .unwrap_err()
                 .to_string(),
         );
@@ -378,15 +378,11 @@ fn check_splits<R: DeviceRule + std::fmt::Debug, D: DevicePayload>(
     for order in &orders {
         for split in 0..=order.len() {
             let (codomain, domain) = order.split_at(split);
-            let spec = ContractSpec {
-                codomain,
-                domain,
-                ..case.spec()
-            };
+            let spec = ContractSpec::new(&case.lhs_axes, &case.rhs_axes, codomain, domain);
             let label = format!("{} {codomain:?} <- {domain:?}", case.name);
-            let host = case.lhs.contract(engine, &case.rhs, &spec).unwrap();
+            let host = case.lhs.contract(engine, &case.rhs, spec).unwrap();
             let device = lhs
-                .contract(cuda, &rhs, &spec)
+                .contract(cuda, &rhs, spec)
                 .unwrap()
                 .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap();
@@ -406,7 +402,7 @@ fn check_splits<R: DeviceRule + std::fmt::Debug, D: DevicePayload>(
             lhs.contract_into(
                 cuda,
                 &rhs,
-                &spec,
+                spec,
                 Dest::scaled(&mut destination, D::entry(1.0, 0.0), D::entry(0.0, 0.0)),
             )
             .unwrap();
@@ -483,7 +479,7 @@ fn check_scaled_into<R: DeviceRule, D: DevicePayload>(
             .contract_into(
                 engine,
                 &case.rhs,
-                &spec,
+                spec,
                 Dest::scaled(&mut expected, alpha, beta),
             )
             .unwrap();
@@ -491,7 +487,7 @@ fn check_scaled_into<R: DeviceRule, D: DevicePayload>(
         lhs.contract_into(
             cuda,
             &rhs,
-            &spec,
+            spec,
             Dest::scaled(&mut destination, alpha, beta),
         )
         .unwrap();
@@ -548,30 +544,10 @@ fn scaled_contract_into_matches_the_host_on_core_and_adjoint_operands_at_every_d
 /// pairing of two equal (not dual) legs.
 fn malformed_rank_five_specs() -> [ContractSpec<'static>; 4] {
     [
-        ContractSpec {
-            lhs: &[3, 7],
-            rhs: &[0, 3],
-            codomain: &[2, 0, 4],
-            domain: &[1, 3],
-        },
-        ContractSpec {
-            lhs: &[3, 3],
-            rhs: &[0, 3],
-            codomain: &[2, 0, 4],
-            domain: &[1, 3],
-        },
-        ContractSpec {
-            lhs: &[3, 1],
-            rhs: &[0, 3],
-            codomain: &[2, 0, 4],
-            domain: &[1, 1],
-        },
-        ContractSpec {
-            lhs: &[0],
-            rhs: &[0],
-            codomain: &[0, 1, 2, 3],
-            domain: &[4, 5, 6],
-        },
+        ContractSpec::new(&[3, 7], &[0, 3], &[2, 0, 4], &[1, 3]),
+        ContractSpec::new(&[3, 3], &[0, 3], &[2, 0, 4], &[1, 3]),
+        ContractSpec::new(&[3, 1], &[0, 3], &[2, 0, 4], &[1, 1]),
+        ContractSpec::new(&[0], &[0], &[0, 1, 2, 3], &[4, 5, 6]),
     ]
 }
 
@@ -594,7 +570,7 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
     let poison =
         |engine: &mut dyn symtn::typed::Engine| case.host(engine).scale(engine, 7.5).unwrap();
     let poison_data = poison(engine).dense_data().unwrap().to_vec();
-    let _ = lhs.contract(cuda, &rhs, &case.spec()).unwrap();
+    let _ = lhs.contract(cuda, &rhs, case.spec()).unwrap();
     let device_text = |text: String| text.replace("host storage", "CUDA storage");
 
     // Host-shared rejections, each against a fresh poisoned destination:
@@ -617,13 +593,13 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
             .contract_into(
                 engine,
                 host_rhs,
-                &spec,
+                spec,
                 Dest::overwrite(&mut host_destination),
             )
             .unwrap_err()
             .report();
         let (actual, counters) = counted_with(|| {
-            lhs.contract_into(cuda, &rhs, &spec, Dest::overwrite(&mut destination))
+            lhs.contract_into(cuda, &rhs, spec, Dest::overwrite(&mut destination))
                 .unwrap_err()
                 .report()
         });
@@ -647,14 +623,14 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
     let (errors, counters) = counted_with(|| {
         let spec = case.spec();
         let mut errors = vec![
-            lhs.contract_into(cuda, &stranger, &spec, Dest::overwrite(&mut destination))
+            lhs.contract_into(cuda, &stranger, spec, Dest::overwrite(&mut destination))
                 .unwrap_err(),
-            lhs.contract_into(cuda, &rhs, &spec, Dest::overwrite(&mut destination))
+            lhs.contract_into(cuda, &rhs, spec, Dest::overwrite(&mut destination))
                 .unwrap_err(),
         ];
         let mut lhs_alias = lhs.clone();
         errors.push(
-            lhs.contract_into(cuda, &rhs, &spec, Dest::overwrite(&mut lhs_alias))
+            lhs.contract_into(cuda, &rhs, spec, Dest::overwrite(&mut lhs_alias))
                 .unwrap_err(),
         );
         errors

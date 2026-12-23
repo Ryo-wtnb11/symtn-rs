@@ -28,13 +28,8 @@ fn a_failure_after_the_output_is_taken_keeps_it_unobservable() {
         .storage
         .truncate(corrupt.member_len * corrupt.members);
     for (codomain, copy_c) in [([0, 1], false), ([1, 0], true)] {
-        let spec = super::super::super::ContractSpec {
-            lhs: &[2],
-            rhs: &[0],
-            codomain: &codomain,
-            domain: &[2],
-        };
-        let plan = ContractPlan::new(engine, &lhs, &rhs, &spec).unwrap();
+        let spec = super::super::super::ContractSpec::new(&[2], &[0], &codomain, &[2]);
+        let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
         assert_eq!(plan.copy_c().is_some(), copy_c);
         let mut workspace = plan.workspace().unwrap();
         let expected = plan
@@ -106,13 +101,8 @@ fn cuda_copy_c_failure_keeps_the_temporary_and_the_output() {
         .unwrap()
         .place(cuda)
         .unwrap();
-    let spec = super::super::super::ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[1, 0],
-        domain: &[2],
-    };
-    let plan = ContractPlan::new(cuda, &lhs, &rhs, &spec).unwrap();
+    let spec = super::super::super::ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
+    let plan = ContractPlan::new(cuda, &lhs, &rhs, spec).unwrap();
     assert!(plan.copy_c().is_some());
     let mut workspace = plan.workspace().unwrap();
     let expected = plan

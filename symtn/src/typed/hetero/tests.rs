@@ -98,14 +98,9 @@ fn host_op_on_cpu_engine() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let tensor = fixture(cpu);
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
-    let expected = tensor.contract(cpu, &tensor, &spec).unwrap();
-    let actual = tensor.contract(&mut hx, &tensor, &spec).unwrap();
+    let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
+    let expected = tensor.contract(cpu, &tensor, spec).unwrap();
+    let actual = tensor.contract(&mut hx, &tensor, spec).unwrap();
     assert_eq!(bits(cpu, &actual), bits(cpu, &expected));
 }
 
@@ -1468,20 +1463,20 @@ macro_rules! same_on_host_part {
             a.place(&mut $hx.by(|_| Device::Host)).unwrap(),
             b.place(&mut $hx.by(|_| Device::Host)).unwrap(),
         );
-        let host = a.contract($cpu, b, spec).unwrap();
-        let mixed = ma.contract(&mut $hx, &mb, spec).unwrap();
+        let host = a.contract($cpu, b, *spec).unwrap();
+        let mixed = ma.contract(&mut $hx, &mb, *spec).unwrap();
         assert!(mixed.residency().devices().iter().all(|&d| d == Device::Host));
         assert_same(&mixed.place($cpu).unwrap(), &host);
         $(
             let start = host.scale($cpu, <$d>::from(3.0)).unwrap();
             let mut expected = start.scale($cpu, <$d>::from(1.0)).unwrap();
-            a.contract_into($cpu, b, spec, Dest::scaled(&mut expected, 2.0.into(), 0.5.into()))
+            a.contract_into($cpu, b, *spec, Dest::scaled(&mut expected, 2.0.into(), 0.5.into()))
                 .unwrap();
             let mut destination = start.place(&mut $hx.by(|_| Device::Host)).unwrap();
             ma.contract_into(
                 &mut $hx,
                 &mb,
-                spec,
+                *spec,
                 Dest::scaled(&mut destination, 2.0.into(), 0.5.into()),
             )
             .unwrap();
@@ -1508,21 +1503,21 @@ fn assert_same<R, D: TensorScalar + std::fmt::Debug>(
 fn contractions_of_a_host_part() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
-    let spec = |lhs, rhs, codomain, domain| ContractSpec {
-        lhs,
-        rhs,
-        codomain,
-        domain,
-    };
 
     // U(1) `[V, V*] ← [V]`.
     let x = rank3(cpu);
     let xa = x.adjoint(cpu).unwrap();
     same_on_host_part!(cpu, hx, x, xa, compose);
-    same_on_host_part!(cpu, hx, x, xa, spec(&[2], &[0], &[0, 1], &[2, 3]), into: f64);
-    same_on_host_part!(cpu, hx, x, xa, spec(&[2], &[0], &[3, 0], &[1, 2]), into: f64);
-    same_on_host_part!(cpu, hx, x, xa, spec(&[0, 1], &[1, 2], &[0], &[1]), into: f64);
-    same_on_host_part!(cpu, hx, xa, x, spec(&[1], &[0], &[0, 2], &[3, 1]));
+    same_on_host_part!(cpu, hx, x, xa, ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]), into: f64);
+    same_on_host_part!(cpu, hx, x, xa, ContractSpec::new(&[2], &[0], &[3, 0], &[1, 2]), into: f64);
+    same_on_host_part!(cpu, hx, x, xa, ContractSpec::new(&[0, 1], &[1, 2], &[0], &[1]), into: f64);
+    same_on_host_part!(
+        cpu,
+        hx,
+        xa,
+        x,
+        ContractSpec::new(&[1], &[0], &[0, 2], &[3, 1])
+    );
 
     // SU(2) `[V, V] ← [V]`.
     {
@@ -1536,7 +1531,7 @@ fn contractions_of_a_host_part() {
             TensorMap::<_, f64>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v], 11).unwrap();
         let sa = s.adjoint(cpu).unwrap();
         same_on_host_part!(cpu, hx, s, sa, compose);
-        same_on_host_part!(cpu, hx, s, sa, spec(&[1], &[2], &[0, 3], &[2, 1]), into: f64);
+        same_on_host_part!(cpu, hx, s, sa, ContractSpec::new(&[1], &[2], &[0, 3], &[2, 1]), into: f64);
     }
 
     // fZ2 ⊠ U(1) `[V, W] ← [V]`: pairing a codomain leg with a domain leg
@@ -1544,10 +1539,10 @@ fn contractions_of_a_host_part() {
     let f = fermionic::<f64>(cpu);
     let fa = f.adjoint(cpu).unwrap();
     same_on_host_part!(cpu, hx, f, fa, compose);
-    same_on_host_part!(cpu, hx, f, fa, spec(&[1], &[2], &[0, 2], &[1, 3]), into: f64);
+    same_on_host_part!(cpu, hx, f, fa, ContractSpec::new(&[1], &[2], &[0, 2], &[1, 3]), into: f64);
     let c = fermionic::<num_complex::Complex64>(cpu);
     let ca = c.adjoint(cpu).unwrap();
-    same_on_host_part!(cpu, hx, c, ca, spec(&[1], &[2], &[0, 2], &[1, 3]), into: num_complex::Complex64);
+    same_on_host_part!(cpu, hx, c, ca, ContractSpec::new(&[1], &[2], &[0, 2], &[1, 3]), into: num_complex::Complex64);
 
     #[cfg(feature = "cgc-gen")]
     {
@@ -1626,25 +1621,15 @@ fn one_checkout_per_stage() {
         .unwrap()
         .place(&mut hx.by(split))
         .unwrap();
-    let compose = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[0],
-        domain: &[1],
-    };
+    let compose = ContractSpec::new(&[1], &[0], &[0], &[1]);
     // Codomain legs from both operands: only an output transform orders them.
-    let interleaved = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[3, 0],
-        domain: &[1, 2],
-    };
+    let interleaved = ContractSpec::new(&[2], &[0], &[3, 0], &[1, 2]);
     let ra = r.adjoint(cpu).unwrap();
     let (dr, dra) = (
         r.place(&mut hx.by(|_| G)).unwrap(),
         ra.place(&mut hx.by(|_| G)).unwrap(),
     );
-    let interleaved_host = r.contract(cpu, &ra, &interleaved).unwrap();
+    let interleaved_host = r.contract(cpu, &ra, interleaved).unwrap();
     let mut interleaved_into = interleaved_host.place(&mut hx.by(split)).unwrap();
     let mut folded_into = interleaved_host.place(&mut hx.by(|_| G)).unwrap();
 
@@ -1662,12 +1647,12 @@ fn one_checkout_per_stage() {
     };
     assert_eq!(checkouts(&mut hx, permute), k);
     let one_stage = |hx: &mut HeteroEngine| {
-        mx.contract_into(hx, &mx, &compose, Dest::overwrite(&mut composed))
+        mx.contract_into(hx, &mx, compose, Dest::overwrite(&mut composed))
             .unwrap()
     };
     assert_eq!(checkouts(&mut hx, one_stage), k);
     let folded = |hx: &mut HeteroEngine| {
-        dr.contract_into(hx, &dra, &interleaved, Dest::overwrite(&mut folded_into))
+        dr.contract_into(hx, &dra, interleaved, Dest::overwrite(&mut folded_into))
             .unwrap()
     };
     assert_eq!(checkouts(&mut hx, folded), k);
@@ -1675,7 +1660,7 @@ fn one_checkout_per_stage() {
         dr.contract_into(
             hx,
             &dra,
-            &interleaved,
+            interleaved,
             Dest::overwrite(&mut interleaved_into),
         )
         .unwrap()

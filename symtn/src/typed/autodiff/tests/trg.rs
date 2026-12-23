@@ -53,17 +53,11 @@ fn trg_ln_z(
         // `A (W S ← b)`, `B (b ← N E)`, `C (S E ← b')`, `D (b' ← W N)`.
         let (a, b) = split(s, &[0, 1], &[2, 3])?;
         let (c, d) = split(s, &[1, 3], &[0, 2])?;
-        let spec = |lhs, rhs, codomain, domain| ContractSpec {
-            lhs,
-            rhs,
-            codomain,
-            domain,
-        };
         // `X (B.b, D.b' ← D.N, B.N)` over `D.W–B.E`.
-        let x = d.contract(s, &b, &spec(&[1], &[2], &[2, 0], &[1, 3]))?;
+        let x = d.contract(s, &b, ContractSpec::new(&[1], &[2], &[2, 0], &[1, 3]))?;
         // `Y (A.S, C.S ← C.b', A.b)` over `C.E–A.W`.
-        let y = c.contract(s, &a, &spec(&[1], &[0], &[2, 0], &[1, 3]))?;
-        t = x.contract(s, &y, &spec(&[2, 3], &[0, 1], &[0, 1], &[2, 3]))?;
+        let y = c.contract(s, &a, ContractSpec::new(&[1], &[0], &[2, 0], &[1, 3]))?;
+        t = x.contract(s, &y, ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]))?;
     }
     Ok((ln_z.expect("at least one normalization"), kept))
 }
