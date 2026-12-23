@@ -691,14 +691,11 @@ fn single_scalar_split_and_heterogeneous_final_permutation() {
     let scalar_from_lhs = scalar_plan
         .execute(engine, &[&tensor, &other], &mut Default::default())
         .unwrap();
-    assert!(std::ptr::eq(scalar_from_lhs.provider(), tensor.provider()));
+    assert!(std::ptr::eq(scalar_from_lhs.rule(), tensor.rule()));
     let scalar_from_other_lhs = scalar_plan
         .execute(engine, &[&other, &tensor], &mut Default::default())
         .unwrap();
-    assert!(std::ptr::eq(
-        scalar_from_other_lhs.provider(),
-        other.provider()
-    ));
+    assert!(std::ptr::eq(scalar_from_other_lhs.rule(), other.rule()));
 
     let (a, b, bond, c, d) = (space(2), space(3), space(4), space(5), space(6));
     let lhs =

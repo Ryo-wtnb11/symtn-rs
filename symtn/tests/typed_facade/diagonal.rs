@@ -336,7 +336,7 @@ fn diagonal_contract_preserves_left_provider_authority_on_every_compact_arm() {
                     .unwrap();
             let left_d = left.svd_compact($engine, &[0], &[1]).unwrap().s;
             let right_d = right.svd_compact($engine, &[0], &[1]).unwrap().s;
-            assert!(!std::ptr::eq(left.provider(), right.provider()));
+            assert!(!std::ptr::eq(left.rule(), right.rule()));
 
             let left_dense = forced_dense(&left_d);
             let right_dense = forced_dense(&right_d);
@@ -369,7 +369,7 @@ fn diagonal_contract_preserves_left_provider_authority_on_every_compact_arm() {
                     )
                     .unwrap(),
             ];
-            let providers = [left.provider(), right_d.provider(), right_d.provider()];
+            let providers = [left.rule(), right_d.rule(), right_d.rule()];
 
             for (index, arm) in ["t*D", "D*t", "D*D"].into_iter().enumerate() {
                 let (actual, expected) = (&actual[index], &expected[index]);
@@ -382,7 +382,7 @@ fn diagonal_contract_preserves_left_provider_authority_on_every_compact_arm() {
                     $name
                 );
                 assert!(
-                    std::ptr::eq(actual.provider(), providers[index]),
+                    std::ptr::eq(actual.rule(), providers[index]),
                     "{} {arm} lost left authority",
                     $name
                 );

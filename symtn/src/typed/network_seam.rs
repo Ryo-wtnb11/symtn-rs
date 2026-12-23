@@ -59,11 +59,11 @@ where
                 ))
                 .into());
             }
-            TypedSectorAdmission::try_decode_label(self.provider(), *authority_sector).map_err(
+            TypedSectorAdmission::try_decode_label(self.rule(), *authority_sector).map_err(
                 |error| <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error),
             )?;
             let effective_sector = if *partner {
-                TypedSectorAdmission::try_dual_id(self.provider(), *authority_sector).map_err(
+                TypedSectorAdmission::try_dual_id(self.rule(), *authority_sector).map_err(
                     |error| {
                         <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
                     },
@@ -84,7 +84,7 @@ where
                 (*effective_axis, true)
             };
             let logical_sector = if dualized {
-                TypedSectorAdmission::try_dual_id(self.provider(), effective_sector).map_err(
+                TypedSectorAdmission::try_dual_id(self.rule(), effective_sector).map_err(
                     |error| {
                         <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
                     },
@@ -184,11 +184,11 @@ where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorRootDispatch<R>,
     {
-        let identity = TypedSectorAdmission::typed_rule_identity(self.provider());
+        let identity = TypedSectorAdmission::typed_rule_identity(self.rule());
         if codomain
             .iter()
             .chain(domain)
-            .any(|leg| TypedSectorAdmission::typed_rule_identity(leg.provider()) != identity)
+            .any(|leg| TypedSectorAdmission::typed_rule_identity(leg.rule()) != identity)
         {
             return Err(Error::RuleMismatch.into());
         }

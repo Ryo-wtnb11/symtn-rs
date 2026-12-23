@@ -193,7 +193,7 @@ macro_rules! assert_dual_diagonal_qr_lq {
         for result in results {
             let (phase, magnitude, qr) = result.unwrap();
             for factor in [&phase, &magnitude] {
-                assert!(std::ptr::eq(factor.provider(), input.provider()));
+                assert!(std::ptr::eq(factor.rule(), input.rule()));
                 assert_eq!(factor.codomain(), input.codomain());
                 assert_eq!(factor.domain(), input.domain());
                 assert!(
@@ -312,7 +312,7 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
          phase: &TensorMap<CheckedOnlyToy, Complex64>,
          magnitude: &TensorMap<CheckedOnlyToy, Complex64>| {
             for factor in [phase, magnitude] {
-                assert!(std::ptr::eq(factor.provider(), provider.as_ref()));
+                assert!(std::ptr::eq(factor.rule(), provider.as_ref()));
                 assert_eq!(factor.codomain(), input.codomain());
                 assert_eq!(factor.domain(), input.domain());
                 assert!(

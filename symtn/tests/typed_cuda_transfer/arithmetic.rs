@@ -42,8 +42,8 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         .dense_data()
         .unwrap()
         .to_vec();
-    let lhs_provider = lhs.provider() as *const U1FusionRule;
-    let rhs_provider = rhs.provider() as *const U1FusionRule;
+    let lhs_provider = lhs.rule() as *const U1FusionRule;
+    let rhs_provider = rhs.rule() as *const U1FusionRule;
     let runtime_id = symtn::typed::__network::runtime_identity(&runtime);
     let lhs_device = lhs.place(cuda).unwrap();
     let rhs_device = rhs.place(cuda).unwrap();
@@ -59,7 +59,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
             actual.materialize(engine).unwrap().dense_data().unwrap(),
             expected.materialize(engine).unwrap().dense_data().unwrap()
         );
-        assert!(std::ptr::eq(actual.provider(), lhs_provider));
+        assert!(std::ptr::eq(actual.rule(), lhs_provider));
         assert!(runtime_id.matches(actual.runtime()));
         assert_eq!(structural_snapshot(&actual), structural_snapshot(&lhs));
     }
@@ -83,8 +83,8 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
             .dense_data()
             .unwrap()
     );
-    assert!(std::ptr::eq(actual_add.provider(), lhs_provider));
-    assert!(!std::ptr::eq(actual_add.provider(), rhs_provider));
+    assert!(std::ptr::eq(actual_add.rule(), lhs_provider));
+    assert!(!std::ptr::eq(actual_add.rule(), rhs_provider));
     assert!(runtime_id.matches(actual_add.runtime()));
     assert_eq!(structural_snapshot(&actual_add), structural_snapshot(&lhs));
     assert_eq!(
@@ -313,8 +313,8 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
             .dense_data()
             .unwrap()
     );
-    assert!(std::ptr::eq(lazy_add.provider(), lhs_provider));
-    assert!(!std::ptr::eq(lazy_add.provider(), rhs_provider));
+    assert!(std::ptr::eq(lazy_add.rule(), lhs_provider));
+    assert!(!std::ptr::eq(lazy_add.rule(), rhs_provider));
     assert!(lazy_zero
         .materialize(engine)
         .unwrap()
@@ -325,7 +325,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     // One lazy and one owned operand: the Host rule, an owned
     // result on the receiver's provider.
     let mixed = lhs_lazy.axpby(cuda, alpha, &rhs_device, beta).unwrap();
-    assert!(std::ptr::eq(mixed.provider(), lhs_provider));
+    assert!(std::ptr::eq(mixed.rule(), lhs_provider));
     let expected = lhs
         .adjoint(engine)
         .unwrap()

@@ -32,8 +32,8 @@ fn assert_checked_generic_eig_reconstruction(
     v: &TensorMap<CheckedOnlyToy, Complex64>,
 ) {
     let engine = &mut crate::typed::CpuEngine::serial();
-    assert!(std::ptr::eq(d.provider(), source.provider()));
-    assert!(std::ptr::eq(v.provider(), source.provider()));
+    assert!(std::ptr::eq(d.rule(), source.rule()));
+    assert!(std::ptr::eq(v.rule(), source.rule()));
     assert!(symtn::typed::__network::runtime_identity(d.runtime()).matches(source.runtime()));
     assert!(symtn::typed::__network::runtime_identity(v.runtime()).matches(source.runtime()));
     assert_eq!(v.codomain(), source.codomain());
@@ -111,7 +111,7 @@ fn checked_generic_eig_dense_failure_preserves_the_source() {
         ))
     ));
     assert_eq!(source.dense_data().unwrap(), before);
-    assert!(std::ptr::eq(source.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(source.rule(), provider.as_ref()));
 }
 #[test]
 fn checked_generic_eig_full_is_complex_and_reconstructs_nonnormal_inputs() {
@@ -256,7 +256,7 @@ fn checked_generic_eigh_dense_failure_preserves_the_source() {
     ));
     assert_eq!(calls.of(EIGH_OWNED), 1);
     assert_eq!(source.dense_data().unwrap(), before);
-    assert!(std::ptr::eq(source.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(source.rule(), provider.as_ref()));
 }
 #[test]
 fn checked_generic_eigh_preflights_all_sectors_and_runs_once_per_sector() {

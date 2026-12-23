@@ -80,7 +80,7 @@ fn cuda_pair<R>(
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
     assert_eq!(actual.placement(), lhs_cuda.placement());
-    assert!(std::ptr::eq(actual.provider(), lhs_cuda.provider()));
+    assert!(std::ptr::eq(actual.rule(), lhs_cuda.rule()));
     assert_eq!(actual.codomain(), host_oracle.codomain());
     assert_eq!(actual.domain(), host_oracle.domain());
     // Device GEMM order is the kernel's, so device results agree with the
@@ -409,10 +409,7 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     let single_cached = net(&[conj(op(&["k"], &["i"]))], &["i"], &["k"])
         .contract(cuda, &[&(tensors[0])])
         .unwrap();
-    assert!(std::ptr::eq(
-        single_actual.provider(),
-        tensors[0].provider()
-    ));
+    assert!(std::ptr::eq(single_actual.rule(), tensors[0].rule()));
     assert_eq!(single_actual.codomain(), single_expected.codomain());
     assert_eq!(single_actual.domain(), single_expected.domain());
     assert_eq!(
@@ -491,7 +488,7 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     assert_eq!(scalar.rank(), 0);
     assert!(scalar.codomain().is_empty());
     assert!(scalar.domain().is_empty());
-    assert!(std::ptr::eq(scalar.provider(), ket.provider()));
+    assert!(std::ptr::eq(scalar.rule(), ket.rule()));
     // Macro and planned network are two device paths for one length-2 inner
     // product; they agree within the tolerance rule.
     numerics::assert_slices_close(
@@ -1693,7 +1690,7 @@ fn assert_general_networks_match_host<R, D>(
         let what = format!("{provider} {name}");
         for (phase, result) in [("cold", cold), ("warm", warm)] {
             assert_eq!(result.placement(), device.a.placement(), "{what} {phase}");
-            assert!(std::ptr::eq(result.provider(), host.provider()), "{what}");
+            assert!(std::ptr::eq(result.rule(), host.rule()), "{what}");
             assert_eq!(result.codomain(), host.codomain(), "{what} {phase}");
             assert_eq!(result.domain(), host.domain(), "{what} {phase}");
             assert_close_dyn(

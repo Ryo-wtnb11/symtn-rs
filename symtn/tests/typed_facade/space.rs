@@ -468,7 +468,7 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
 
     assert_data_close_c64(cold.dense_data().unwrap(), expected.dense_data().unwrap());
     assert_data_close_c64(warm.dense_data().unwrap(), expected.dense_data().unwrap());
-    assert!(std::ptr::eq(cold.provider(), lhs.provider()));
+    assert!(std::ptr::eq(cold.rule(), lhs.rule()));
     // The cold composition keeps its resolved route; the warm one answers
     // from it and adds nothing.
     assert_eq!(after_cold.admissions(), before.admissions() + 1);
@@ -590,7 +590,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
         [(symtn::sector::U1Irrep::new(0).unwrap(), 1)],
     )
     .unwrap();
-    assert!(std::ptr::eq(shared.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(shared.rule(), provider.as_ref()));
     assert_eq!(shared.sectors().unwrap(), ordinary.sectors().unwrap());
     assert_eq!(shared.degeneracies(), ordinary.degeneracies());
     assert_eq!(shared.is_dual(), ordinary.is_dual());
@@ -600,7 +600,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     )
     .and_then(|space| space.dual())
     .unwrap();
-    assert!(std::ptr::eq(dual.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(dual.rule(), provider.as_ref()));
     assert_eq!(
         dual.sectors().unwrap(),
         [symtn::sector::U1Irrep::new(-1).unwrap()]
@@ -627,7 +627,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     );
 
     let unit = dual.unitspace().unwrap();
-    assert!(std::ptr::eq(unit.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(unit.rule(), provider.as_ref()));
     assert!(!unit.is_dual());
     assert_eq!(
         unit.sectors().unwrap(),

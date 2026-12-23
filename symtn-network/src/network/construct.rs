@@ -587,7 +587,7 @@ impl Network {
         S: TensorStorage<D>,
     {
         debug_assert_eq!(tensors.len(), self.inputs.len());
-        let rule_identity = TypedSectorAdmission::typed_rule_identity(tensors[0].provider());
+        let rule_identity = TypedSectorAdmission::typed_rule_identity(tensors[0].rule());
         let mut lowered_labels = Vec::with_capacity(tensors.len());
         let mut infos = Vec::with_capacity(tensors.len());
         let mut lowered_spaces = Vec::with_capacity(tensors.len());

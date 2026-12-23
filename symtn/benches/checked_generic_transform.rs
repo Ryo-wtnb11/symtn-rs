@@ -348,7 +348,7 @@ fn main() {
     for _ in 0..7 {
         let (repeated, allocations, bytes, ns) = measure_value(|| apply(&source));
         assert_same_checked_tensor(&repeated, &first);
-        assert!(std::ptr::eq(repeated.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(repeated.rule(), provider.as_ref()));
         repeat_ns.push(ns);
         repeat_allocations.push(allocations);
         repeat_bytes.push(bytes);
@@ -365,7 +365,7 @@ fn main() {
     );
     assert!(runtime_after_first.entries() > runtime_before.entries());
     assert!(runtime_after_repeat.hits() > runtime_after_first.hits());
-    assert!(std::ptr::eq(first.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(first.rule(), provider.as_ref()));
 }
 
 fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {

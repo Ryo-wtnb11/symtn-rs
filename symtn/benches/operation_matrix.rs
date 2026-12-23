@@ -732,7 +732,7 @@ fn assert_public_fixture<T: OrientedScalar>(
 
 macro_rules! assert_same_tensor {
     ($engine:ident, $actual:expr, $expected:expr, $authority:expr) => {{
-        assert!(std::ptr::eq($actual.provider(), $authority.provider()));
+        assert!(std::ptr::eq($actual.rule(), $authority.rule()));
         assert_eq!($actual.codomain(), $expected.codomain());
         assert_eq!($actual.domain(), $expected.domain());
         assert_eq!($actual.subblock_count(), $expected.subblock_count());
@@ -1728,8 +1728,8 @@ fn assert_mf_eig<D>(
 where
     D: HarnessScalar<Eig = Complex64> + symtn::typed::TensorScalar,
 {
-    assert!(std::ptr::eq(source.provider(), d.provider()));
-    assert!(std::ptr::eq(source.provider(), v.provider()));
+    assert!(std::ptr::eq(source.rule(), d.rule()));
+    assert!(std::ptr::eq(source.rule(), v.rule()));
     let d = &d.materialize(engine)?;
     assert_eq!(
         (

@@ -17,9 +17,9 @@ where
         // Equal identities, rather than pointer equality, let separately
         // allocated providers interoperate. This guard precedes every provider
         // query and layout-admission stage.
-        let expected_identity = TypedSectorAdmission::typed_rule_identity(first.provider());
+        let expected_identity = TypedSectorAdmission::typed_rule_identity(first.rule());
         for leg in rest {
-            let actual_identity = TypedSectorAdmission::typed_rule_identity(leg.provider());
+            let actual_identity = TypedSectorAdmission::typed_rule_identity(leg.rule());
             if actual_identity != expected_identity {
                 return Err(FacadeError::<R>::from(Error::RuleMismatch));
             }

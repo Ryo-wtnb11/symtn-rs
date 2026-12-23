@@ -382,13 +382,13 @@ fn sun_checked_generic_unit_insert_remove_preserves_authority_and_payload() {
         let inserted = source
             .insert_unit(engine, 0, Side::Domain, symtn::typed::Duality::Plain)
             .unwrap();
-        assert!(std::ptr::eq(inserted.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(inserted.rule(), provider.as_ref()));
         assert_eq!(
             inserted.dense_data().unwrap().as_ptr(),
             source.dense_data().unwrap().as_ptr()
         );
         let removed = inserted.remove_unit(engine, 0).unwrap();
-        assert!(std::ptr::eq(removed.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(removed.rule(), provider.as_ref()));
         assert_eq!(
             removed.dense_data().unwrap().as_ptr(),
             source.dense_data().unwrap().as_ptr()
@@ -406,7 +406,7 @@ fn sun_checked_generic_unit_insert_remove_preserves_authority_and_payload() {
                 Side::Domain => inserted.domain()[0].clone(),
             };
             assert!(unit.is_dual(), "{seam:?}");
-            assert!(std::ptr::eq(inserted.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(inserted.rule(), provider.as_ref()));
             assert_eq!(
                 inserted.dense_data().unwrap().as_ptr(),
                 source.dense_data().unwrap().as_ptr()
@@ -569,7 +569,7 @@ fn checked_only_contract_and_compose_keep_left_authority() {
             .unwrap(),
         source.compose(engine, &identity).unwrap(),
     ] {
-        assert!(std::ptr::eq(output.provider(), left_provider.as_ref()));
+        assert!(std::ptr::eq(output.rule(), left_provider.as_ref()));
         assert_eq!(output.dense_data().unwrap(), source.dense_data().unwrap());
         for index in 0..source.subblock_count() {
             assert_eq!(
@@ -675,7 +675,7 @@ fn checked_only_identity_transforms_make_no_provider_queries() {
         source.transpose(engine, &[0, 1], &[2]).unwrap(),
         source.repartition(engine, 2).unwrap(),
     ] {
-        assert!(std::ptr::eq(output.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(output.rule(), provider.as_ref()));
         assert_eq!(
             output.dense_data().unwrap().as_ptr(),
             source.dense_data().unwrap().as_ptr()
@@ -851,7 +851,7 @@ fn checked_only_otimes_matches_fixed_heterogeneous_nonunit_oracle() {
         provider.reset_commit_spy();
     }
     let output = lhs.otimes(engine, &rhs).unwrap();
-    assert!(std::ptr::eq(output.provider(), first.as_ref()));
+    assert!(std::ptr::eq(output.rule(), first.as_ref()));
     // The sector-structure cache key and the final commit guard
     // reuse the identity the checked walk admitted.
     assert_eq!(first.identity_queries.load(Ordering::Relaxed), 2);
@@ -961,7 +961,7 @@ fn checked_only_otimes_matches_fixed_heterogeneous_nonunit_oracle() {
     first.f_queries.store(0, Ordering::Relaxed);
     first.reset_commit_spy();
     let complex = complex_lhs.otimes(engine, &complex_rhs).unwrap();
-    assert!(std::ptr::eq(complex.provider(), first.as_ref()));
+    assert!(std::ptr::eq(complex.rule(), first.as_ref()));
     for (actual, expected) in complex.dense_data().unwrap().iter().zip(EXPECTED_DATA) {
         assert!((*actual - Complex64::new(5.0, -1.0) * expected).norm() <= 1e-12);
     }
@@ -1055,8 +1055,8 @@ fn checked_generic_cat_admits_once_and_queries_only_left_before_commit() {
 
     let output = lhs.cat(engine, &rhs, Side::Domain).unwrap();
 
-    assert!(std::ptr::eq(output.provider(), left_provider.as_ref()));
-    assert!(!std::ptr::eq(output.provider(), right_provider.as_ref()));
+    assert!(std::ptr::eq(output.rule(), left_provider.as_ref()));
+    assert!(!std::ptr::eq(output.rule(), right_provider.as_ref()));
     assert_eq!(left_provider.commit_count.load(Ordering::Relaxed), 1);
     assert_eq!(left_provider.postcommit_queries.load(Ordering::Relaxed), 0);
     assert_eq!(
@@ -1280,8 +1280,8 @@ fn assert_sun_cat_case<D>(
     )
     .unwrap();
     let domain = domain_lhs.cat(engine, &domain_rhs, Side::Domain).unwrap();
-    assert!(std::ptr::eq(domain.provider(), left_provider.as_ref()));
-    assert!(!std::ptr::eq(domain.provider(), right_provider.as_ref()));
+    assert!(std::ptr::eq(domain.rule(), left_provider.as_ref()));
+    assert!(!std::ptr::eq(domain.rule(), right_provider.as_ref()));
     assert_eq!(domain.domain()[0].degeneracy(&label).unwrap(), 3);
     assert_sun_cat_values(&domain, &domain_lhs, &domain_rhs, 2, 1, value);
     let domain_rhs_adjoint = domain_rhs.adjoint(engine).unwrap();
@@ -1320,7 +1320,7 @@ fn assert_sun_cat_case<D>(
     let codomain = codomain_lhs
         .cat(engine, &codomain_rhs, Side::Codomain)
         .unwrap();
-    assert!(std::ptr::eq(codomain.provider(), left_provider.as_ref()));
+    assert!(std::ptr::eq(codomain.rule(), left_provider.as_ref()));
     assert_eq!(codomain.codomain()[0].degeneracy(&label).unwrap(), 3);
     assert_sun_cat_values(&codomain, &codomain_lhs, &codomain_rhs, 0, 1, value);
     let codomain_rhs_adjoint = codomain_rhs.adjoint(engine).unwrap();
@@ -1400,7 +1400,7 @@ fn sun_adjoint_multiplicity_transforms_round_trip_labels_vertices_and_payload() 
                 .unwrap(),
             tensor.compose(engine, &identity).unwrap(),
         ] {
-            assert!(std::ptr::eq(output.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(output.rule(), provider.as_ref()));
             assert_eq!(output.dense_data().unwrap(), tensor.dense_data().unwrap());
             for index in 0..tensor.subblock_count() {
                 assert_eq!(
@@ -1411,7 +1411,7 @@ fn sun_adjoint_multiplicity_transforms_round_trip_labels_vertices_and_payload() 
         }
 
         let product = tensor.otimes(engine, &tensor).unwrap();
-        assert!(std::ptr::eq(product.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(product.rule(), provider.as_ref()));
         let (expected_len, expected_sum, expected_weighted, expected_prefix): (
             usize,
             f64,
@@ -1516,7 +1516,7 @@ fn sun_adjoint_multiplicity_transforms_round_trip_labels_vertices_and_payload() 
                 .transpose(engine, &[2, 1], &[0])
                 .unwrap(),
         ] {
-            assert!(std::ptr::eq(restored.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(restored.rule(), provider.as_ref()));
             assert_eq!(snapshot(&restored), source_snapshot);
             for (actual, expected) in restored
                 .dense_data()
@@ -1574,8 +1574,8 @@ fn sun_checked_generic_transforms_reuse_the_runtime_completed_store() {
             assert_eq!(warm.misses(), 1);
             assert_eq!(warm.hits(), 1);
             assert_eq!(repeated.dense_data().unwrap(), first.dense_data().unwrap());
-            assert!(std::ptr::eq(first.provider(), provider.as_ref()));
-            assert!(std::ptr::eq(repeated.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(first.rule(), provider.as_ref()));
+            assert!(std::ptr::eq(repeated.rule(), provider.as_ref()));
             for index in 0..first.subblock_count() {
                 assert_eq!(
                     repeated.subblock_fusion_trees(index).unwrap(),
@@ -1667,7 +1667,7 @@ macro_rules! assert_checked_lazy_adjoint_matches_literal {
             match (actual, expected) {
                 (Ok(actual), Ok(expected)) => {
                     succeeded += 1;
-                    assert!(std::ptr::eq(actual.provider(), parent.provider()));
+                    assert!(std::ptr::eq(actual.rule(), parent.rule()));
                     common::assert_same_tensor(
                         &snapshot!($engine, actual),
                         &snapshot!($engine, expected),

@@ -88,7 +88,7 @@ fn degeneracies(leg: &GradedSpace<TableCategoryRule>) -> Vec<(u16, usize)> {
         .into_iter()
         .map(|sector| {
             (
-                table_label(leg.provider(), &sector),
+                table_label(leg.rule(), &sector),
                 leg.degeneracy(sector).unwrap(),
             )
         })
@@ -163,7 +163,7 @@ impl Case {
             &self.runtime,
             vec![v; codomain],
             vec![v; domain],
-            |trees, index| entry(v.provider(), tag, trees, index),
+            |trees, index| entry(v.rule(), tag, trees, index),
         )
         .unwrap()
     }
@@ -178,7 +178,7 @@ impl Case {
             .iter()
             .map(|entry| {
                 entry.values.iter().map(|&x| f(x)).sum::<S>()
-                    * (self.dim)(table_label(self.v.provider(), &entry.sector))
+                    * (self.dim)(table_label(self.v.rule(), &entry.sector))
             })
             .sum()
     }
@@ -189,7 +189,7 @@ impl Case {
             .iter()
             .map(|entry| {
                 (
-                    table_label(self.v.provider(), &entry.sector),
+                    table_label(self.v.rule(), &entry.sector),
                     entry.values.len(),
                 )
             })
@@ -310,7 +310,7 @@ fn assert_rank_nullity(
         .map(|&(label, states)| {
             let rank = spectra
                 .iter()
-                .filter(|entry| table_label(case.v.provider(), &entry.sector) == label)
+                .filter(|entry| table_label(case.v.rule(), &entry.sector) == label)
                 .flat_map(|entry| entry.values.iter())
                 .filter(|&&s| s > 1.0e-12 * largest)
                 .count();
@@ -565,7 +565,7 @@ fn truncate_by_hand(
             entry
                 .values
                 .iter()
-                .map(|&s| (s, table_label(case.v.provider(), &entry.sector)))
+                .map(|&s| (s, table_label(case.v.rule(), &entry.sector)))
         })
         .collect();
     flat.sort_by(|x, y| y.0.total_cmp(&x.0));
@@ -912,7 +912,7 @@ fn projector_chain(runtime: &Runtime, w: &GradedSpace<TableCategoryRule>, length
     let projector: Table =
         TensorMap::from_subblock_fn(engine, runtime, [w, w], [w, w], |trees, _| {
             Complex64::new(
-                (table_label(w.provider(), trees.coupled()) == 1) as u8 as f64,
+                (table_label(w.rule(), trees.coupled()) == 1) as u8 as f64,
                 0.0,
             )
         })
@@ -1122,7 +1122,7 @@ fn ising_sigma_chain_matches_free_fermions() {
             .iter()
             .map(|entry| {
                 (
-                    table_label(sigma.provider(), &entry.sector),
+                    table_label(sigma.rule(), &entry.sector),
                     entry.values.as_slice(),
                 )
             })

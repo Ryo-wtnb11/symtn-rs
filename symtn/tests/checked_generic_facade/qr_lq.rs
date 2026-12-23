@@ -19,8 +19,8 @@ fn sun_checked_generic_compact_qr_preserves_provider_and_reconstructs() {
         .unwrap();
 
     let Qr { q, r } = source.qr_compact(engine, &[0], &[1]).unwrap();
-    assert!(std::ptr::eq(q.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(r.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(q.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(r.rule(), provider.as_ref()));
     let rebuilt = q.compose(engine, &r).unwrap();
     assert!(rebuilt
         .dense_data()
@@ -34,8 +34,8 @@ fn sun_checked_generic_compact_qr_preserves_provider_and_reconstructs() {
         q: complex_q,
         r: complex_r,
     } = complex.qr_compact(engine, &[0], &[1]).unwrap();
-    assert!(std::ptr::eq(complex_q.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(complex_r.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(complex_q.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(complex_r.rule(), provider.as_ref()));
     let complex_rebuilt = complex_q.compose(engine, &complex_r).unwrap();
     assert!(complex_rebuilt
         .dense_data()
@@ -64,8 +64,8 @@ fn sun_checked_generic_compact_lq_preserves_provider_and_reconstructs() {
         .unwrap();
 
     let Lq { l, q } = source.lq_compact(engine, &[0], &[1]).unwrap();
-    assert!(std::ptr::eq(l.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(q.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(l.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(q.rule(), provider.as_ref()));
     let rebuilt = l.compose(engine, &q).unwrap();
     assert!(rebuilt
         .dense_data()
@@ -79,8 +79,8 @@ fn sun_checked_generic_compact_lq_preserves_provider_and_reconstructs() {
         l: complex_l,
         q: complex_q,
     } = complex.lq_compact(engine, &[0], &[1]).unwrap();
-    assert!(std::ptr::eq(complex_l.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(complex_q.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(complex_l.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(complex_q.rule(), provider.as_ref()));
     let complex_rebuilt = complex_l.compose(engine, &complex_q).unwrap();
     assert!(complex_rebuilt
         .dense_data()
@@ -109,8 +109,8 @@ fn sun_checked_generic_full_qr_preserves_provider_and_reconstructs() {
         .unwrap();
 
     let Qr { q, r } = source.qr_full(engine, &[0], &[1]).unwrap();
-    assert!(std::ptr::eq(q.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(r.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(q.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(r.rule(), provider.as_ref()));
     let rebuilt = q.compose(engine, &r).unwrap();
     assert!(rebuilt
         .dense_data()
@@ -124,8 +124,8 @@ fn sun_checked_generic_full_qr_preserves_provider_and_reconstructs() {
         q: complex_q,
         r: complex_r,
     } = complex.qr_full(engine, &[0], &[1]).unwrap();
-    assert!(std::ptr::eq(complex_q.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(complex_r.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(complex_q.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(complex_r.rule(), provider.as_ref()));
     let complex_rebuilt = complex_q.compose(engine, &complex_r).unwrap();
     assert!(complex_rebuilt
         .dense_data()

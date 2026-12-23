@@ -85,7 +85,7 @@ where
             self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
         }
-        let provider = self.provider();
+        let provider = self.rule();
         let braiding = <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, provider);
         if braiding == symtn_core::BraidingStyleKind::NoBraiding {
             // A unit leg twists by one; any other has no twist to apply.
@@ -332,7 +332,7 @@ where
         if legs.is_empty() {
             return Ok(self.clone());
         }
-        if <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.provider())
+        if <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.rule())
             == symtn_core::BraidingStyleKind::NoBraiding
         {
             let leg = legs[0];
@@ -395,7 +395,7 @@ where
         let nout = self.codomain_rank();
         let values = <R::Mode as TypedTensorFlipDispatch<R, D>>::pivotal_values(
             EXEC,
-            self.provider(),
+            self.rule(),
             space.space().structure(),
             nout,
             occurrences,

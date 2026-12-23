@@ -130,7 +130,7 @@ in_both_modes! {
         assert_eq!((inverse.codomain_rank(), inverse.domain_rank()), (2, 1));
         assert_eq!(inverse.codomain(), source.domain());
         assert_eq!(inverse.domain(), source.codomain());
-        assert!(std::ptr::eq(inverse.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(inverse.rule(), provider.as_ref()));
         // Hand oracle: the inverse of `2·1` is `1/2·1` on the swapped spaces.
         let expected: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, &runtime, [&x, &unit], [&x], |_, ij| {
@@ -338,7 +338,7 @@ in_both_modes! {
             let pseudo = source.pinv(engine, &[0], &[1], rcond).unwrap();
             assert_eq!(pseudo.codomain(), source.domain());
             assert_eq!(pseudo.domain(), source.codomain());
-            assert!(std::ptr::eq(pseudo.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(pseudo.rule(), provider.as_ref()));
             assert_moore_penrose!(engine, source, &pseudo);
         }
         let complex = wide
@@ -488,7 +488,7 @@ in_both_modes! {
         M::reset_queries(&provider);
         let direct = source.exp(engine, &[0], &[1]).unwrap();
         M::assert_no_queries(&provider);
-        assert!(std::ptr::eq(direct.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(direct.rule(), provider.as_ref()));
         assert_eq!(direct.codomain(), source.codomain());
         assert_eq!(direct.domain(), source.domain());
         dense_close(

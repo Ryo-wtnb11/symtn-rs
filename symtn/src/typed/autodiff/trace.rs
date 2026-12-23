@@ -101,7 +101,7 @@ where
         .collect::<Result<Vec<_>, _>>()?;
     // The twist of a bosonic rule is the identity: skipped by its braiding
     // style, a capability of the provider.
-    let bosonic = <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, t.provider())
+    let bosonic = <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, t.rule())
         == symtn_core::BraidingStyleKind::Bosonic;
     let twist = if bosonic {
         Vec::new()

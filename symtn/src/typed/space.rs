@@ -47,8 +47,8 @@ where
     R: TypedSectorAdmission,
 {
     fn eq(&self, other: &Self) -> bool {
-        TypedSectorAdmission::typed_rule_identity(self.provider())
-            == TypedSectorAdmission::typed_rule_identity(other.provider())
+        TypedSectorAdmission::typed_rule_identity(self.rule())
+            == TypedSectorAdmission::typed_rule_identity(other.rule())
             && self.leg == other.leg
     }
 }
@@ -64,7 +64,7 @@ where
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
             .debug_struct("GradedSpace")
-            .field("rule", self.provider())
+            .field("rule", self.rule())
             .field("sectors", &SectorMap(self))
             .field("dual", &self.is_dual())
             .finish()
@@ -77,7 +77,7 @@ impl<R: TypedSectorAdmission> core::fmt::Debug for SectorMap<'_, R> {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let mut map = formatter.debug_map();
         for (&id, degeneracy) in self.0.leg.sectors().iter().zip(self.0.degeneracies()) {
-            match TypedSectorAdmission::try_decode_label(self.0.provider(), id) {
+            match TypedSectorAdmission::try_decode_label(self.0.rule(), id) {
                 Ok(label) => map.entry(&label, degeneracy),
                 Err(_) => map.entry(&id, degeneracy),
             };
@@ -209,7 +209,7 @@ where
     /// Returns a sector's degeneracy, or zero when the provider can encode the
     /// label but the space does not contain it.
     pub fn degeneracy<M>(&self, sector: impl IntoSector<R, M>) -> Result<usize, FacadeError<R>> {
-        let sector = sector_of(self.provider(), sector)?;
+        let sector = sector_of(self.rule(), sector)?;
         let id = TypedSectorAdmission::try_encode_label(self.provider.as_ref(), &sector).map_err(
             |error| <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error),
         )?;
@@ -305,7 +305,7 @@ where
         let mut total = 0.0;
         for (&sector, &degeneracy) in self.leg.sectors().iter().zip(self.leg.degeneracies()) {
             total += degeneracy as f64
-                * <R::Mode as TypedSpaceModeDispatch<R>>::dim(EXEC, self.provider(), sector)?;
+                * <R::Mode as TypedSpaceModeDispatch<R>>::dim(EXEC, self.rule(), sector)?;
         }
         Ok(total)
     }
@@ -313,8 +313,8 @@ where
     /// Returns the non-dual unit space: the provider's vacuum sector with
     /// degeneracy one and the same provider instance as this space.
     pub fn unitspace(&self) -> Result<Self, FacadeError<R>> {
-        let vacuum = <R::Mode as TypedSpaceModeDispatch<R>>::vacuum(EXEC, self.provider());
-        TypedSectorAdmission::try_decode_label(self.provider(), vacuum).map_err(|error| {
+        let vacuum = <R::Mode as TypedSpaceModeDispatch<R>>::vacuum(EXEC, self.rule());
+        TypedSectorAdmission::try_decode_label(self.rule(), vacuum).map_err(|error| {
             <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
         })?;
         let leg = SectorLeg::try_new([(vacuum, 1)], false)
@@ -341,7 +341,7 @@ where
         let product = FusionProductSpace::new([self.leg.clone(), other.leg.clone()]);
         let fused = <R::Mode as TypedTensorModeDispatch<R>>::coupled_block_dimensions_structure(
             EXEC,
-            self.provider(),
+            self.rule(),
             &product,
         )
         .map_err(|error| match error {
@@ -353,7 +353,7 @@ where
             ),
         })?;
         for &sector in fused.keys() {
-            TypedSectorAdmission::try_decode_label(self.provider(), sector).map_err(|error| {
+            TypedSectorAdmission::try_decode_label(self.rule(), sector).map_err(|error| {
                 <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
             })?;
         }
@@ -381,8 +381,8 @@ where
     }
 
     fn require_same_identity(&self, other: &Self) -> Result<(), FacadeError<R>> {
-        if TypedSectorAdmission::typed_rule_identity(self.provider())
-            != TypedSectorAdmission::typed_rule_identity(other.provider())
+        if TypedSectorAdmission::typed_rule_identity(self.rule())
+            != TypedSectorAdmission::typed_rule_identity(other.rule())
         {
             return Err(FacadeError::<R>::from(Error::RuleMismatch));
         }
@@ -435,7 +435,7 @@ where
     {
         let mut given = std::collections::BTreeMap::new();
         for entry in spectra {
-            let sector = TypedSectorAdmission::try_encode_label(self.provider(), &entry.sector)
+            let sector = TypedSectorAdmission::try_encode_label(self.rule(), &entry.sector)
                 .map_err(|error| {
                     <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
                 })?;
@@ -587,7 +587,7 @@ where
         }
         let mut encoded = Vec::with_capacity(spectra.len());
         for entry in spectra {
-            let sector = TypedSectorAdmission::try_encode_label(self.provider(), &entry.sector)
+            let sector = TypedSectorAdmission::try_encode_label(self.rule(), &entry.sector)
                 .map_err(|error| {
                     <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
                 })?;
@@ -623,7 +623,7 @@ where
         }
         let decision = <R::Mode as TypedTruncationDispatch<R>>::decide_bond_truncation(
             EXEC,
-            self.provider(),
+            self.rule(),
             &encoded,
             truncation,
         )?;
@@ -714,9 +714,9 @@ impl<R> GradedSpace<R> {
         self.leg.is_dual()
     }
 
-    /// Returns the provider bound to this space.
+    /// Returns the rule bound to this space.
     #[inline]
-    pub fn provider(&self) -> &R {
+    pub fn rule(&self) -> &R {
         self.provider.as_ref()
     }
 
@@ -846,7 +846,7 @@ where
     {
         let pairs = pairs
             .into_iter()
-            .map(|(label, positions)| Ok((sector_of(parent.provider(), label)?, positions)))
+            .map(|(label, positions)| Ok((sector_of(parent.rule(), label)?, positions)))
             .collect::<Result<Vec<_>, FacadeError<R>>>()?;
         if pairs.is_empty() {
             return Err(Error::InvalidArgument(
@@ -869,9 +869,10 @@ where
 
         let mut entries = Vec::with_capacity(pairs.len());
         for (label, positions) in pairs {
-            let id = TypedSectorAdmission::try_encode_label(parent.provider(), &label).map_err(
-                |error| <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error),
-            )?;
+            let id =
+                TypedSectorAdmission::try_encode_label(parent.rule(), &label).map_err(|error| {
+                    <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
+                })?;
             let degeneracy = parent.leg().degeneracy(id).ok_or_else(|| {
                 FacadeError::<R>::from(Error::InvalidArgument(format!(
                     "sector {label:?} is absent from the selected leg"
@@ -971,8 +972,8 @@ where
         &self,
         sector: impl IntoSector<R, M>,
     ) -> Result<Vec<usize>, FacadeError<R>> {
-        let sector = sector_of(self.parent.provider(), sector)?;
-        let id = TypedSectorAdmission::try_encode_label(self.parent.provider(), &sector).map_err(
+        let sector = sector_of(self.parent.rule(), sector)?;
+        let id = TypedSectorAdmission::try_encode_label(self.parent.rule(), &sector).map_err(
             |error| <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error),
         )?;
         if self.parent.leg().degeneracy(id).is_none() {
@@ -1012,7 +1013,7 @@ where
         .into());
     }
     if TypedSectorAdmission::typed_rule_identity(space.provider())
-        != TypedSectorAdmission::typed_rule_identity(expected.provider())
+        != TypedSectorAdmission::typed_rule_identity(expected.rule())
     {
         return Err(Error::RuleMismatch.into());
     }

@@ -139,7 +139,7 @@ fn assert_contract_compose_compact_laws_hold<R>(
         terms,
     );
     assert!(
-        std::ptr::eq(ordered_contract.provider(), typed.0.provider()),
+        std::ptr::eq(ordered_contract.rule(), typed.0.rule()),
         "{what}: contract lost left provider authority"
     );
     assert_nonzero(what, ordered_contract.dense_data().unwrap());
@@ -185,7 +185,7 @@ fn assert_contract_compose_compact_laws_hold<R>(
         terms,
     );
     assert!(
-        std::ptr::eq(composed.provider(), typed.0.provider()),
+        std::ptr::eq(composed.rule(), typed.0.rule()),
         "{what}: compose lost left provider authority"
     );
     let bound = numerics::tolerance::<f64>(
@@ -226,7 +226,7 @@ fn assert_contract_compose_compact_laws_hold<R>(
     assert_same_legs(&typed_absorbed.codomain(), &typed_u.codomain());
     assert_same_legs(&typed_absorbed.domain(), &typed_s.domain());
     assert!(
-        std::ptr::eq(typed_absorbed.provider(), typed.0.provider()),
+        std::ptr::eq(typed_absorbed.rule(), typed.0.rule()),
         "{what}: absorption lost left provider authority"
     );
     assert_nonzero(what, typed_absorbed.dense_data().unwrap());
@@ -248,7 +248,7 @@ fn assert_contract_compose_compact_laws_hold<R>(
         reconstructed.dense_data().unwrap(),
         typed.0.dense_data().unwrap(),
     );
-    assert!(std::ptr::eq(reconstructed.provider(), typed.0.provider()));
+    assert!(std::ptr::eq(reconstructed.rule(), typed.0.rule()));
 }
 
 #[test]
@@ -314,7 +314,7 @@ fn the_fermionic_product_compose_is_contract_against_a_twisted_right_operand() {
     // factors', and hard-coding the parity sign here would quietly assume the
     // U(1) and SU(2) factors contribute one.
     let (leg_p, leg_q) = fz2_u1_su2_typed_legs();
-    let rule = leg_p.provider().clone();
+    let rule = leg_p.rule().clone();
     let mut next = 99.0;
     let twisted_b = TensorMap::from_subblock_fn(
         engine,
@@ -542,7 +542,7 @@ fn assert_reductions_and_factorizations_hold<R>(
         "{what}: svd_vals is vacuously zero"
     );
     let codomain = typed.0.codomain();
-    let provider = codomain[0].provider();
+    let provider = codomain[0].rule();
     let spectral_weight: f64 = typed_spectrum
         .iter()
         .map(|entry| {

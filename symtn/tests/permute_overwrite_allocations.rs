@@ -70,7 +70,7 @@ fn cached_permute_overwrite_does_not_allocate_on_the_caller_thread() {
 
     assert_eq!(cost, (0, 0));
     assert_eq!(destination.dense_data().unwrap().as_ptr(), destination_data);
-    assert!(std::ptr::eq(destination.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(destination.rule(), provider.as_ref()));
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn cached_u1_permute_overwrite_does_not_allocate_on_the_caller_thread() {
 
     assert_eq!(cost, (0, 0));
     assert_eq!(destination.dense_data().unwrap().as_ptr(), destination_data);
-    assert!(std::ptr::eq(destination.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(destination.rule(), provider.as_ref()));
 }
 
 /// Caller-thread allocation calls of one warm `into` call, after three
@@ -280,7 +280,7 @@ fn cached_planar_overwrites_do_not_allocate_on_the_caller_thread() {
         }),
         (0, 0)
     );
-    assert!(std::ptr::eq(full.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(explicit.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(repartitioned.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(full.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(explicit.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(repartitioned.rule(), provider.as_ref()));
 }

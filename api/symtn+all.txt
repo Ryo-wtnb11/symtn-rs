@@ -942,7 +942,7 @@ pub fn symtn::typed::GradedSpace<R>::to_bytes(&self) -> core::result::Result<all
 impl<R> symtn::typed::GradedSpace<R>
 pub fn symtn::typed::GradedSpace<R>::degeneracies(&self) -> &[usize]
 pub fn symtn::typed::GradedSpace<R>::is_dual(&self) -> bool
-pub fn symtn::typed::GradedSpace<R>::provider(&self) -> &R
+pub fn symtn::typed::GradedSpace<R>::rule(&self) -> &R
 impl<R> core::clone::Clone for symtn::typed::GradedSpace<R>
 pub fn symtn::typed::GradedSpace<R>::clone(&self) -> Self
 impl<R> core::cmp::Eq for symtn::typed::GradedSpace<R> where R: symtn_sectors::algebra::TypedSectorAdmission
@@ -1170,8 +1170,8 @@ pub fn symtn::typed::TensorMap<R, D, S>::codomain(&self) -> alloc::vec::Vec<symt
 pub fn symtn::typed::TensorMap<R, D, S>::codomain_rank(&self) -> usize
 pub fn symtn::typed::TensorMap<R, D, S>::domain(&self) -> alloc::vec::Vec<symtn::typed::GradedSpace<R>>
 pub fn symtn::typed::TensorMap<R, D, S>::domain_rank(&self) -> usize
-pub fn symtn::typed::TensorMap<R, D, S>::provider(&self) -> &R
 pub fn symtn::typed::TensorMap<R, D, S>::rank(&self) -> usize
+pub fn symtn::typed::TensorMap<R, D, S>::rule(&self) -> &R
 pub fn symtn::typed::TensorMap<R, D, S>::runtime(&self) -> &symtn::typed::Runtime
 pub fn symtn::typed::TensorMap<R, D, S>::subblock(&self, usize) -> core::result::Result<symtn_core::block_structure::content::BlockRef<'_>, symtn::typed::Error>
 pub fn symtn::typed::TensorMap<R, D, S>::subblock_count(&self) -> usize
@@ -1799,8 +1799,8 @@ pub trait symtn::typed::TypedPersistenceCodec<R> where R: symtn_sectors::algebra
 pub type symtn::typed::TypedPersistenceCodec::Error: core::error::Error + core::marker::Send + core::marker::Sync + 'static
 pub fn symtn::typed::TypedPersistenceCodec::decode_sector(&self, &R, &[u8]) -> core::result::Result<<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector, Self::Error>
 pub fn symtn::typed::TypedPersistenceCodec::encode_sector(&self, &R, &<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector) -> core::result::Result<alloc::vec::Vec<u8>, Self::Error>
-pub fn symtn::typed::TypedPersistenceCodec::provider_key(&self, &R) -> core::result::Result<alloc::vec::Vec<u8>, Self::Error>
-pub fn symtn::typed::TypedPersistenceCodec::resolve_provider(&self, &[u8]) -> core::result::Result<alloc::sync::Arc<R>, Self::Error>
+pub fn symtn::typed::TypedPersistenceCodec::resolve_rule(&self, &[u8]) -> core::result::Result<alloc::sync::Arc<R>, Self::Error>
+pub fn symtn::typed::TypedPersistenceCodec::rule_key(&self, &R) -> core::result::Result<alloc::vec::Vec<u8>, Self::Error>
 pub trait symtn::typed::TypedSpaceModeDispatch<R> where R: symtn_sectors::algebra::TypedSectorAdmission: symtn::typed::TypedTensorModeDispatch<R>
 pub fn symtn::typed::TypedSpaceModeDispatch::dim(symtn::typed::storage::sealed::ExecToken, &R, symtn_sectors::SectorId) -> core::result::Result<f64, <Self as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError>
 pub fn symtn::typed::TypedSpaceModeDispatch::vacuum(symtn::typed::storage::sealed::ExecToken, &R) -> symtn_sectors::SectorId

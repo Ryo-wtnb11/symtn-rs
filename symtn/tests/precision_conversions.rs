@@ -159,7 +159,7 @@ macro_rules! assert_same_structure {
             $what
         );
         assert!(
-            std::ptr::eq(got.provider(), source.provider()),
+            std::ptr::eq(got.rule(), source.rule()),
             "{}: the provider Arc must be shared, not rebuilt",
             $what
         );

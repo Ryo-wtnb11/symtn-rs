@@ -12,7 +12,7 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
 {
-    let provider = source.provider() as *const R;
+    let provider = source.rule() as *const R;
     let runtime = symtn::typed::__network::runtime_identity(source.runtime());
     let structure = structural_snapshot(&source);
     let expected = source.dense_data().unwrap().to_vec();
@@ -24,7 +24,7 @@ where
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
 
-    assert!(std::ptr::eq(restored.provider(), provider));
+    assert!(std::ptr::eq(restored.rule(), provider));
     assert!(runtime.matches(restored.runtime()));
     assert_eq!(restored.dense_data().unwrap(), expected);
     assert_eq!(structural_snapshot(&restored), structure);
@@ -111,7 +111,7 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
 {
-    let provider = source.provider() as *const R;
+    let provider = source.rule() as *const R;
     let runtime = symtn::typed::__network::runtime_identity(source.runtime());
     let structure = structural_snapshot(&source);
     let expected = source.dense_data().unwrap().to_vec();
@@ -127,7 +127,7 @@ where
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
 
-    assert!(std::ptr::eq(restored.provider(), provider));
+    assert!(std::ptr::eq(restored.rule(), provider));
     assert!(runtime.matches(restored.runtime()));
     assert_eq!(restored.dense_data().unwrap(), expected);
     assert_eq!(structural_snapshot(&restored), structure);

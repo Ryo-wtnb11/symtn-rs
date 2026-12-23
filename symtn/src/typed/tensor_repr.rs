@@ -538,9 +538,9 @@ impl<R, D, S> TensorMap<R, D, S> {
         }
     }
 
-    /// The provider allocation that owns this tensor's categorical layout.
+    /// The rule that owns this tensor's categorical layout.
     #[inline]
-    pub fn provider(&self) -> &R {
+    pub fn rule(&self) -> &R {
         self.logical_space().provider()
     }
 

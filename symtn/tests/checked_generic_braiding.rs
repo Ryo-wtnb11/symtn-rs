@@ -475,7 +475,7 @@ where
         &[CheckedPivotalToy::unit(), CheckedPivotalToy::x()]
     );
     provider.finish_observation();
-    assert!(std::ptr::eq(codomain.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(codomain.rule(), provider.as_ref()));
     assert_ne!(
         codomain.dense_data().unwrap().as_ptr(),
         source.dense_data().unwrap().as_ptr()
@@ -526,7 +526,7 @@ where
             .unwrap(),
         direct.materialize(engine).unwrap().dense_data().unwrap()
     );
-    assert!(std::ptr::eq(lazy_twisted.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(lazy_twisted.rule(), provider.as_ref()));
     assert_eq!(source.dense_data().unwrap(), before);
 }
 
@@ -653,7 +653,7 @@ fn checked_generic_twist_handles_nobraiding_bosonic_and_staged_identity_sharing(
         identity_twist.dense_data().unwrap().as_ptr(),
         identity_tensor.dense_data().unwrap().as_ptr()
     );
-    assert!(std::ptr::eq(identity_twist.provider(), identity.as_ref()));
+    assert!(std::ptr::eq(identity_twist.rule(), identity.as_ref()));
 }
 
 fn assert_flip_nontrivial_case<D>(value: impl Fn(usize) -> D + Copy)
@@ -674,7 +674,7 @@ where
     assert_eq!(provider.twist_queries.load(Ordering::Relaxed), 2);
     assert_eq!(provider.post_stage_queries.load(Ordering::Relaxed), 0);
     provider.finish_observation();
-    assert!(std::ptr::eq(codomain.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(codomain.rule(), provider.as_ref()));
     assert_eq!(
         codomain.codomain()[0].is_dual(),
         !source.codomain()[0].is_dual()
@@ -739,7 +739,7 @@ where
     );
     assert_eq!(lazy_flipped.codomain(), direct.codomain());
     assert_eq!(lazy_flipped.domain(), direct.domain());
-    assert!(std::ptr::eq(lazy_flipped.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(lazy_flipped.rule(), provider.as_ref()));
     assert!(
         symtn::typed::__network::runtime_identity(lazy_flipped.runtime()).matches(direct.runtime())
     );
@@ -904,7 +904,7 @@ fn assert_sun_identity_case<D>(
         source.dense_data().unwrap().as_ptr()
     );
     assert_eq!(twisted.dense_data().unwrap(), source.dense_data().unwrap());
-    assert!(std::ptr::eq(twisted.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(twisted.rule(), provider.as_ref()));
     assert_eq!(twisted.codomain(), source.codomain());
     assert_eq!(twisted.domain(), source.domain());
     assert_eq!(twisted.subblock_count(), source.subblock_count());
@@ -964,7 +964,7 @@ fn assert_sun_flip_case<D>(
     )
     .unwrap();
     let flipped = source.flip(engine, &[0, 2], Direction::Forward).unwrap();
-    assert!(std::ptr::eq(flipped.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(flipped.rule(), provider.as_ref()));
     assert!(flipped.codomain()[0].is_dual());
     assert!(flipped.codomain()[2].is_dual());
     assert_eq!(flipped.dense_data().unwrap(), source.dense_data().unwrap());
@@ -1155,7 +1155,7 @@ fn assert_compose_any_braiding<D>(
         let composed = lhs
             .compose(engine, rhs)
             .unwrap_or_else(|error| panic!("{braiding:?}: {error:?}"));
-        assert!(std::ptr::eq(composed.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(composed.rule(), provider.as_ref()));
         assert_eq!(composed.codomain(), lhs.codomain());
         assert_eq!(composed.domain(), rhs.domain());
         assert_compose_oracle(lhs, rhs, &composed);

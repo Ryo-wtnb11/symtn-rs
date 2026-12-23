@@ -618,7 +618,7 @@ where
         let what = format!("{symmetry} {} [{}]", case.name, D::NAME);
         let host = case.host(engine);
         // What: the left-authority provider rule holds after a swap.
-        assert!(std::ptr::eq(host.provider(), case.lhs.provider()), "{what}");
+        assert!(std::ptr::eq(host.rule(), case.lhs.rule()), "{what}");
         assert_eq!(host.codomain_rank(), case.lhs.rank() - case.lhs_axes.len());
         numerics::assert_nonzero_slices_close(
             &what,

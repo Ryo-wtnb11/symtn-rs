@@ -36,7 +36,7 @@ in_both_modes! {
 
         for (forward, inverse) in [([1, 0, 2], [1, 0, 2]), ([1, 2, 0], [2, 0, 1])] {
             let there = source.permute(engine, &forward, &[]).unwrap();
-            assert!(std::ptr::eq(there.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(there.rule(), provider.as_ref()));
             assert_ne!(there.dense_data().unwrap(), source.dense_data().unwrap());
             let back = there.permute(engine, &inverse, &[]).unwrap();
             assert_eq!(back.codomain(), source.codomain());
@@ -55,7 +55,7 @@ in_both_modes! {
 
             for levels in [[0, 1, 2], [2, 1, 0]] {
                 let braided = source.braid(engine, &forward, &[], &levels).unwrap();
-                assert!(std::ptr::eq(braided.provider(), provider.as_ref()));
+                assert!(std::ptr::eq(braided.rule(), provider.as_ref()));
                 assert_eq!(braided.dense_data().unwrap(), there.dense_data().unwrap());
             }
         }

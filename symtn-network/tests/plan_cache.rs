@@ -90,7 +90,7 @@ fn parked_host_workspace_releases_provider_and_rebinds_exact_current_arc() {
     let output = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&c, &d])
         .unwrap();
-    assert!(std::ptr::eq(output.provider(), current_provider.as_ref()));
+    assert!(std::ptr::eq(output.rule(), current_provider.as_ref()));
     assert_eq!(plan_cache_stats(&runtime).workspace_reuses, 1);
 }
 

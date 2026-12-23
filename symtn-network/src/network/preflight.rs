@@ -15,7 +15,7 @@ where
         return Ok(None);
     };
     let runtime = __network::runtime_identity(first.runtime());
-    let identity = TypedSectorAdmission::typed_rule_identity(first.provider());
+    let identity = TypedSectorAdmission::typed_rule_identity(first.rule());
     for tensor in tensors.iter().skip(1) {
         match_operand_identity(&runtime, &identity, tensor)?;
     }
@@ -36,7 +36,7 @@ where
     if !runtime.matches(tensor.runtime()) {
         return Err(Error::RuntimeMismatch.into());
     }
-    if *identity != TypedSectorAdmission::typed_rule_identity(tensor.provider()) {
+    if *identity != TypedSectorAdmission::typed_rule_identity(tensor.rule()) {
         return Err(Error::RuleMismatch.into());
     }
     Ok(())
@@ -150,7 +150,7 @@ where
             };
             let written = label(operand, axis);
             if !__network::network_legs_contract(
-                first.provider(),
+                first.rule(),
                 &identity,
                 leg(previous_operand, previous_axis)?,
                 leg(operand, axis)?,
@@ -212,7 +212,7 @@ where
     let Some(first) = tensors.first().filter(|_| contracts) else {
         return Ok(());
     };
-    let braiding = <R::Mode as NetworkModeDispatch<R, D>>::braiding_style(first.provider());
+    let braiding = <R::Mode as NetworkModeDispatch<R, D>>::braiding_style(first.rule());
     symtn::typed::admit_braiding(symtn::typed::BraidingOp::Contraction, braiding)
         .map_err(|error| FacadeError::<R>::from(Error::from(error)))
 }
@@ -236,7 +236,7 @@ where
     };
     for (label, (lhs_slot, lhs_axis), (rhs_slot, rhs_axis)) in pairs {
         if !__network::network_legs_contract(
-            first.provider(),
+            first.rule(),
             identity,
             lowered_leg(tensors, conj, *lhs_slot, *lhs_axis)?,
             lowered_leg(tensors, conj, *rhs_slot, *rhs_axis)?,

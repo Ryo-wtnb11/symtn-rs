@@ -105,7 +105,7 @@ fn authority_provider<D>(
     let mut authorities = tensors
         .iter()
         .enumerate()
-        .map(|(index, tensor)| (TensorId::new(index), tensor.provider() as *const _))
+        .map(|(index, tensor)| (TensorId::new(index), tensor.rule() as *const _))
         .collect::<HashMap<_, _>>();
     for step in planned.plan().steps() {
         let authority = authorities[&step.lhs()];
@@ -154,7 +154,7 @@ fn assert_sun_network<D: OracleScalar + Send + Sync + 'static>(
             D::value(17)
         })
         .unwrap();
-    assert!(!std::ptr::eq(lhs.provider(), middle.provider()));
+    assert!(!std::ptr::eq(lhs.rule(), middle.rule()));
 
     let chain = lhs
         .contract(
@@ -187,7 +187,7 @@ fn assert_sun_network<D: OracleScalar + Send + Sync + 'static>(
         let authority = authority_provider(planned, &tensors);
         for _ in 0..2 {
             let actual = planned.execute(engine, &tensors, &mut workspace).unwrap();
-            assert_eq!(actual.provider() as *const _, authority);
+            assert_eq!(actual.rule() as *const _, authority);
             assert_same(&actual, &expected);
         }
     }
@@ -239,7 +239,7 @@ fn assert_sun_network<D: OracleScalar + Send + Sync + 'static>(
         .execute(engine, &drift_refs, &mut separate_a)
         .unwrap();
     assert_eq!(
-        drift.provider() as *const _,
+        drift.rule() as *const _,
         authority_provider(&explicit, &drift_refs)
     );
     assert_same(&drift, &expected);
@@ -267,7 +267,7 @@ fn assert_sun_network<D: OracleScalar + Send + Sync + 'static>(
     .contract(engine, &[&lhs, &middle, &tail])
     .unwrap();
     assert_eq!(
-        cached_first.provider() as *const _,
+        cached_first.rule() as *const _,
         authority_provider(&greedy, &tensors)
     );
     assert_same(&cached_first, &expected);
@@ -364,7 +364,7 @@ fn sun_checked_generic_mixed_slice_preserves_outer_multiplicity_keys() {
     let mut workspace = NetworkExecutionWorkspace::default();
     let actual = sliced.execute(engine, &tensors, &mut workspace).unwrap();
     assert!(workspace.last_slice_stats().unwrap().peak_total_bytes() > 0);
-    assert_eq!(actual.provider() as *const _, provider.as_ref() as *const _);
+    assert_eq!(actual.rule() as *const _, provider.as_ref() as *const _);
     assert_same(&actual, &expected);
 }
 
@@ -602,7 +602,7 @@ fn checked_generic_trace_provider_failure_stays_typed_and_recovers() {
 
     provider.reset_symbols();
     let traced = tensor.trace_pairs(engine, &[(0, 1)]).unwrap();
-    assert_eq!(traced.provider() as *const _, provider.as_ref() as *const _);
+    assert_eq!(traced.rule() as *const _, provider.as_ref() as *const _);
 }
 
 #[test]
@@ -1040,7 +1040,7 @@ fn parked_checked_workspace_releases_provider_and_reattaches_only_to_its_runtime
     let current_provider = Arc::new(symtn_core::testing::su_lie_rule(2));
     let current = chain(engine, &current_provider, 30);
     let output = contract(engine, &current);
-    assert!(std::ptr::eq(output.provider(), current_provider.as_ref()));
+    assert!(std::ptr::eq(output.rule(), current_provider.as_ref()));
     assert_eq!(plan_cache_stats(&runtime).workspace_reuses, 1);
     let expected = current[0]
         .contract(
@@ -1068,7 +1068,7 @@ fn parked_checked_workspace_releases_provider_and_reattaches_only_to_its_runtime
     ));
     parked.can_attach(&runtime, &authority).unwrap();
     let attached = parked.attach_runtime(&runtime, &authority).unwrap();
-    assert!(std::ptr::eq(attached.provider(), current_provider.as_ref()));
+    assert!(std::ptr::eq(attached.rule(), current_provider.as_ref()));
     assert_same(&attached, &expected);
 }
 

@@ -19,7 +19,7 @@ fn checked_generic_diagonal_is_compact_canonical_and_provider_owned() {
         [(Label::X, vec![2.0, 3.0]), (Label::Vacuum, vec![1.0])],
     )
     .unwrap();
-    assert!(std::ptr::eq(real.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(real.rule(), provider.as_ref()));
     assert_eq!(real.codomain()[0], bond);
     assert_eq!(real.domain()[0], bond);
     assert_eq!(
@@ -38,7 +38,7 @@ fn checked_generic_diagonal_is_compact_canonical_and_provider_owned() {
         ]
     );
     let adjoint = real.adjoint(engine).unwrap();
-    assert!(std::ptr::eq(adjoint.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(adjoint.rule(), provider.as_ref()));
     assert!(
         symtn::typed::__network::network_reuse_class(&adjoint, false) == NetworkReuseClass::Compact
     );
@@ -73,7 +73,7 @@ fn checked_generic_diagonal_is_compact_canonical_and_provider_owned() {
         ],
     )
     .unwrap();
-    assert!(std::ptr::eq(complex.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(complex.rule(), provider.as_ref()));
     assert_eq!(
         complex
             .adjoint(engine)
@@ -218,7 +218,7 @@ fn sun_checked_generic_diagonal_constructs_standalone_compact_blocks() {
         let diagonal =
             TensorMap::<_, f64>::diagonal(engine, &runtime, &bond, [(adjoint, vec![2.0, 3.0])])
                 .unwrap();
-        assert!(std::ptr::eq(diagonal.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(diagonal.rule(), provider.as_ref()));
         assert!(symtn::expert::diagonal_spectrum(engine, &diagonal)
             .unwrap()
             .is_some());
@@ -246,14 +246,14 @@ fn checked_generic_space_algebra_keeps_multiplicity_dimensions_and_failures_type
     assert_ne!(dim, 6.0);
     let fused = left.fuse(&right).unwrap();
     assert_eq!(fused.degeneracy(Label::X).unwrap(), 12);
-    assert!(std::ptr::eq(fused.provider(), provider.as_ref()));
-    assert!(!std::ptr::eq(fused.provider(), rhs_provider.as_ref()));
+    assert!(std::ptr::eq(fused.rule(), provider.as_ref()));
+    assert!(!std::ptr::eq(fused.rule(), rhs_provider.as_ref()));
     let summed = left.oplus(&right).unwrap();
     assert_eq!(summed.degeneracy(Label::X).unwrap(), 5);
-    assert!(std::ptr::eq(summed.provider(), provider.as_ref()));
-    assert!(!std::ptr::eq(summed.provider(), rhs_provider.as_ref()));
+    assert!(std::ptr::eq(summed.rule(), provider.as_ref()));
+    assert!(!std::ptr::eq(summed.rule(), rhs_provider.as_ref()));
     let unit = left.unitspace().unwrap();
-    assert!(std::ptr::eq(unit.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(unit.rule(), provider.as_ref()));
     assert_eq!(unit.degeneracy(Label::Vacuum).unwrap(), 1);
 
     let foreign_provider = Arc::new(CheckedOnlyToy::new_space_probe(8));
@@ -301,7 +301,7 @@ fn checked_only_provider_uses_ordinary_typed_ownership_and_vertices() {
 
     let tensor: TensorMap<_, f64> =
         TensorMap::zeros(engine, &runtime, [&left, &right], [&right]).unwrap();
-    assert!(std::ptr::eq(tensor.provider(), first.as_ref()));
+    assert!(std::ptr::eq(tensor.rule(), first.as_ref()));
     assert_eq!(tensor.rank(), 3);
     assert_eq!(tensor.subblock_count(), 2);
     let vertices: Vec<_> = (0..tensor.subblock_count())
@@ -319,7 +319,7 @@ fn checked_only_provider_uses_ordinary_typed_ownership_and_vertices() {
     assert_eq!(left.sectors().unwrap(), [Label::X]);
 
     let clone = tensor.clone();
-    assert!(std::ptr::eq(clone.provider(), first.as_ref()));
+    assert!(std::ptr::eq(clone.rule(), first.as_ref()));
     assert_eq!(
         clone.dense_data().unwrap().as_ptr(),
         tensor.dense_data().unwrap().as_ptr()
@@ -490,7 +490,7 @@ fn checked_only_provider_roundtrips_through_typed_cuda_without_algebra_dispatch(
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
 
-    assert!(std::ptr::eq(restored.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(restored.rule(), provider.as_ref()));
     assert_eq!(restored.dense_data().unwrap(), expected);
     assert_eq!(structure(&restored), expected_structure);
     assert_eq!(vertex_restored.dense_data().unwrap(), expected_vertex_data);

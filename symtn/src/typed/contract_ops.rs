@@ -746,12 +746,12 @@ where
     fn admit_braiding(&self, op: BraidingOp) -> Result<(), Error> {
         Ok(symtn_tensors::admit_braiding(
             op,
-            <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.provider()),
+            <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.rule()),
         )?)
     }
 
     fn is_bosonic(&self) -> bool {
-        <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.provider())
+        <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.rule())
             == symtn_core::BraidingStyleKind::Bosonic
     }
 

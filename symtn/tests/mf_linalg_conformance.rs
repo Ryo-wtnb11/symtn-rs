@@ -67,7 +67,7 @@ macro_rules! assert_complex_close {
 
 macro_rules! assert_provider {
     ($provider:expr; $($tensor:expr),+ $(,)?) => {
-        $(assert!(std::ptr::eq($tensor.provider(), $provider.as_ref()));)+
+        $(assert!(std::ptr::eq($tensor.rule(), $provider.as_ref()));)+
     };
 }
 

@@ -650,8 +650,7 @@ where
         engines: &mut Engines<'_>,
         pairs: &[(usize, usize)],
     ) -> Result<Self, FacadeError<R>> {
-        let braiding =
-            <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.provider());
+        let braiding = <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.rule());
         let Some(source) = trace_source(self, braiding, pairs)? else {
             return Ok(self.clone());
         };
@@ -751,8 +750,7 @@ where
         {
             return Err(Error::RuleMismatch.into());
         }
-        let braiding =
-            <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.provider());
+        let braiding = <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.rule());
         let Some(source) = trace_source(self, braiding, pairs)? else {
             return Ok(axpby_into_checked(engines, self, destination, alpha, beta)?);
         };

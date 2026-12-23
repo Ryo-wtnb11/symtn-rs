@@ -441,7 +441,7 @@ fn assert_sun_checked_generic_pinv<D>(
             .any(|vertex| vertex.get() > 1)
     }));
     let pseudo = source.pinv(engine, &[0, 1], &[2, 3], 1e-12).unwrap();
-    assert!(std::ptr::eq(pseudo.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(pseudo.rule(), provider.as_ref()));
     assert_eq!(pseudo.codomain(), source.domain());
     assert_eq!(pseudo.domain(), source.codomain());
     let expected: TensorMap<_, D> = TensorMap::from_subblock_fn(

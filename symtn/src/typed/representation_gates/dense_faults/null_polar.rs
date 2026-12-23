@@ -101,7 +101,7 @@ fn checked_generic_null_dense_failure_is_typed_and_nonpublishing() {
     assert_eq!(calls.of(&[Kernel::Qr]), 2);
     assert_eq!(calls.of(PINV_SVD), 0);
     assert_eq!(source.dense_data().unwrap(), before);
-    assert!(std::ptr::eq(source.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(source.rule(), provider.as_ref()));
 }
 #[test]
 fn checked_generic_polar_provider_error_precedes_dense_work() {
@@ -180,8 +180,8 @@ fn checked_only_compact_diagonal_polar_is_direct() {
         assert_eq!(svd_calls.of(PINV_SVD), 0);
         assert_eq!(gemm_calls.of(Kernel::GEMM), 0);
         assert_eq!(gemm_calls.total(), 0);
-        assert!(std::ptr::eq(w.provider(), provider.as_ref()));
-        assert!(std::ptr::eq(p.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(w.rule(), provider.as_ref()));
+        assert!(std::ptr::eq(p.rule(), provider.as_ref()));
         assert_eq!(w.codomain(), source.codomain());
         assert_eq!(w.domain(), source.domain());
         assert!(w.dense_data().is_err());
@@ -207,8 +207,8 @@ fn checked_only_compact_diagonal_polar_is_direct() {
                 let RightPolar { p, wh } = source.right_polar(engine, &[0], &[1]).unwrap();
                 (wh, p)
             };
-            assert!(std::ptr::eq(w.provider(), provider.as_ref()));
-            assert!(std::ptr::eq(p.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(w.rule(), provider.as_ref()));
+            assert!(std::ptr::eq(p.rule(), provider.as_ref()));
             assert_eq!(w.codomain(), source.codomain());
             assert_eq!(w.domain(), source.domain());
             assert_eq!(p.codomain(), source.domain());
@@ -354,8 +354,8 @@ fn checked_generic_polar_stages_each_svd_without_publication() {
             ));
         } else {
             let LeftPolar { w, p } = result.unwrap();
-            assert!(std::ptr::eq(w.provider(), provider.as_ref()));
-            assert!(std::ptr::eq(p.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(w.rule(), provider.as_ref()));
+            assert!(std::ptr::eq(p.rule(), provider.as_ref()));
         }
         assert_eq!(svd_calls.of(PINV_SVD), expected_svd);
         assert_eq!(gemm_calls.of(Kernel::GEMM), expected_gemm);

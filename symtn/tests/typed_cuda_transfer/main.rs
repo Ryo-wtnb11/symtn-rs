@@ -342,10 +342,10 @@ fn assert_cuda_svd_result<R>(
         + CheckedFusionAlgebra
         + SectorCodec,
 {
-    let provider = source.provider() as *const R;
+    let provider = source.rule() as *const R;
     let runtime = symtn::typed::__network::runtime_identity(source.runtime());
     for factor in [&factors.u, &factors.s, &factors.vh] {
-        assert!(std::ptr::eq(factor.provider(), provider));
+        assert!(std::ptr::eq(factor.rule(), provider));
         assert!(runtime.matches(factor.runtime()));
         assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
     }
@@ -451,10 +451,10 @@ fn assert_device_factor_handles<R, const N: usize>(
 ) where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
 {
-    let provider = source.provider() as *const R;
+    let provider = source.rule() as *const R;
     let runtime = symtn::typed::__network::runtime_identity(source.runtime());
     for factor in factors {
-        assert!(std::ptr::eq(factor.provider(), provider));
+        assert!(std::ptr::eq(factor.rule(), provider));
         assert!(runtime.matches(factor.runtime()));
         assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
     }
