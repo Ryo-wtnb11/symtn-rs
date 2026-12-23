@@ -9,6 +9,13 @@
 use super::*;
 use crate::sector::RuleIdentity;
 
+pub use super::{
+    ContractExec, TransformExec, TypedAdjointSpace, TypedSpaceModeDispatch,
+    TypedTensorContractDispatch, TypedTensorModeDispatch, TypedTensorRootDispatch,
+    TypedTensorTransformDispatch,
+};
+pub use symtn_tensors::admit_braiding;
+
 pub use super::network_seam::NetworkDegeneracyRestriction;
 pub use super::tensor_repr::{NetworkPayloadStorage, NetworkReuseClass, ProviderDetachedTensorMap};
 

@@ -6,8 +6,8 @@ use num_complex::{Complex32, Complex64};
 
 use symtn_tensors::{DenseTreeTransformOperations, TensorContractFusionExecutionContext};
 
-use crate::error::Error;
 use crate::typed::ScalarOps;
+use crate::Error;
 
 #[cfg(feature = "cuda")]
 mod cuda;

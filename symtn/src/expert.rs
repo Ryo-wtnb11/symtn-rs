@@ -9,6 +9,12 @@
 //! [`crate::typed::TensorMap::diagview`] is the user-layer reader of a
 //! diagonal, whatever the storage.
 
+/// The keys a [`BlockRef`] and `OperationError` name a block by: its raw
+/// engine-level identity. [`crate::TensorMap::subblock_fusion_trees`] reads the
+/// same trees with the rule's own labels.
+pub use symtn_core::{
+    BlockKey, BlockKeyKind, FusionTreeGroupKey, FusionTreeKey, FusionTreePairKey, OpaqueBlockKey,
+};
 /// Block views returned by `TensorMap::subblock(s)`, and the placement and
 /// storage contracts of a tensor's buffer.
 pub use symtn_core::{

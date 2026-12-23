@@ -55,11 +55,12 @@ pub use abelian::{TrivialFusionRule, TrivialIrrep, U1FusionRule};
 mod enumerated;
 pub use enumerated::{CU1FusionRule, FermionParityFusionRule, ZNFusionRule};
 pub use fusion_symbols::{
+    category::{BraidingStyle, FusionCategory, FusionStyle},
     fermion::FermionParityIrrep,
     finite::{ZNError, ZNIrrep},
     lie::{
-        spin, CU1Error, CU1Irrep, GroupError, GroupId, HalfInt, HalfIntError, LieError, LieIrrep,
-        U1Error, U1Irrep,
+        spin, CU1Error, CU1Irrep, GroupError, GroupId, HalfInt, HalfIntError, LieError, LieGroup,
+        LieIrrep, U1Error, U1Irrep,
     },
     table::{TableCategory, TableError, TableObject},
 };

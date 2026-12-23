@@ -10,7 +10,7 @@ use symtn_core::U1FusionRule;
 
 use super::probe::{self, Event};
 use super::{GradedSpace, Side, TensorMap};
-use crate::error::{Alternative, Error};
+use crate::{error::Alternative, Error};
 
 /// Runs `f` and returns its value with the number of entries into adjoint
 /// payload materialization it made.

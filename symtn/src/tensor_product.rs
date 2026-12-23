@@ -14,8 +14,8 @@ use symtn_tensors::{
     TreeTransformOperation, TreeTransformOperationKind, TreeTransformStructure,
 };
 
-use crate::error::Error;
 use crate::typed::ScalarOps;
+use crate::Error;
 
 /// Reports a broken internal invariant (a symtn bug, not a misuse) as
 /// [`Error::Internal`].

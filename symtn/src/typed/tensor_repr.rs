@@ -157,10 +157,9 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 /// independent of the provider's real categorical coefficient scalar — the
 /// same separation TensorKit makes between a tensor's `T` and its sector type.
 ///
-/// `S` is the owned payload storage and defaults to [`Vec<D>`]. Its
-/// placement is diagnostic metadata from [`TensorStorage::placement`], not an
-/// operation-dispatch mechanism; the current arithmetic impls remain on the
-/// default host storage.
+/// `S` is the owned payload storage and defaults to [`Vec<D>`] on the Host.
+/// [`TensorMap::placement`] reports where it lies; no operation dispatches on
+/// that value.
 ///
 /// Host readback exists only when the storage implements
 /// [`HostReadableStorage`]:
@@ -201,6 +200,118 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 ///
 /// Cloning is cheap: the shared body is reference-counted, and cloning does
 /// not require `S: Clone`.
+///
+/// # Operations
+///
+/// Host storage has every operation. The main ones:
+///
+/// - construction: [`TensorMap::zeros`], [`TensorMap::from_subblock_fn`],
+///   [`TensorMap::rand_with_seed`], [`TensorMap::isomorphism`],
+///   [`TensorMap::isometry`];
+/// - inspection: [`TensorMap::codomain`], [`TensorMap::domain`],
+///   [`TensorMap::rank`], [`TensorMap::codomain_rank`],
+///   [`TensorMap::domain_rank`], [`TensorMap::leg_dims`],
+///   [`TensorMap::block`], [`TensorMap::blocks`], [`TensorMap::subblock`],
+///   [`TensorMap::subblock_count`], [`TensorMap::subblock_fusion_trees`],
+///   [`TensorMap::dense_data`], [`TensorMap::scalar`];
+/// - index manipulation: [`TensorMap::permute`], [`TensorMap::braid`],
+///   [`TensorMap::transpose`], [`TensorMap::repartition`],
+///   [`TensorMap::twist`], [`TensorMap::flip`], [`TensorMap::insert_unit`],
+///   [`TensorMap::remove_unit`];
+/// - contraction: [`TensorMap::contract`], [`TensorMap::compose`],
+///   [`TensorMap::otimes`], [`TensorMap::tr`], [`TensorMap::trace_pairs`];
+/// - linear algebra: [`TensorMap::axpby`], [`TensorMap::scale`],
+///   [`TensorMap::norm`], [`TensorMap::inner`], [`TensorMap::adjoint`];
+/// - factorizations: [`TensorMap::svd_compact`], [`TensorMap::svd_full`],
+///   [`TensorMap::svd_vals`], [`TensorMap::svd_trunc`],
+///   [`TensorMap::qr_compact`], [`TensorMap::qr_full`],
+///   [`TensorMap::lq_compact`], [`TensorMap::lq_full`],
+///   [`TensorMap::left_polar`], [`TensorMap::right_polar`],
+///   [`TensorMap::left_null`], [`TensorMap::right_null`],
+///   [`TensorMap::eigh_full`], [`TensorMap::eigh_vals`],
+///   [`TensorMap::eig_full`], [`TensorMap::eig_vals`];
+/// - truncation of any factorization: [`TensorMap::diagview`],
+///   [`GradedSpace::find_truncated`], [`GradedSpace::truncspace`], and
+///   [`TensorMap::restrict_leg`] with a [`LegSelection`] of kept degeneracy
+///   positions per sector, contiguous or not;
+/// - matrix functions: [`TensorMap::exp`], [`TensorMap::inv`],
+///   [`TensorMap::pinv`], [`TensorMap::solve`], and the elementwise [`TensorMap::map_diagonal`] on
+///   compact diagonals;
+/// - concatenation: [`TensorMap::cat`], [`TensorMap::absorb`];
+/// - scalar conversion, never implicit: [`TensorMap::convert`] (exact
+///   widenings and the two lossy narrowings), [`TensorMap::zeros_like`],
+///   [`TensorMap::real`], [`TensorMap::imag`].
+///
+/// [`TensorMap::subblock`] is the engine-level view: the
+/// [`BlockRef`](crate::expert::BlockRef) it returns carries the raw
+/// [`BlockKey`](crate::typed::BlockKey). [`TensorMap::subblock_fusion_trees`]
+/// reads the same block with the rule's own labels.
+///
+/// **Device execution** is a storage type, not a runtime switch:
+/// `TensorMap<R, D, CudaStorage<D>>` (feature `cuda`, created by an explicit
+/// [`TensorMap::place`] on a `CudaEngine` and left by `place` on a
+/// [`CpuEngine`]) shares the Host operation bodies and
+/// supplies only its own kernels. The device
+/// surface is narrower than Host: an operation whose kernel is not implemented
+/// for `CudaStorage` does not exist for it rather than falling back to Host.
+/// The [crate documentation](crate) describes device synchronization.
+///
+/// # Compact diagonal storage
+///
+/// For Host providers, the `s` factor from `svd_compact` is compact (and stays
+/// compact through `restrict_leg` on both legs). The `d` factor of `eigh_full`
+/// and `eig_full`, for multiplicity-free and checked `Generic` providers
+/// alike, and the `s` factor of `svd_full` when every sector is square, are
+/// compact as well.
+/// A compact factor holds `Σ_c k_c` values rather than the `Σ_c k_c²`
+/// block-diagonal buffer it would fill, which is what TensorKit's
+/// `DiagonalTensorMap` is. It is a storage property and not a type: no signature
+/// mentions it, [`TensorMap::dense_data`] refuses it (call
+/// [`TensorMap::materialize`] for the dense buffer), and the operations that can exploit
+/// it — [`TensorMap::compose`], admitted bond-scaling [`TensorMap::contract`],
+/// [`TensorMap::cat`], [`TensorMap::absorb`], [`TensorMap::scale`],
+/// [`TensorMap::axpby`], [`TensorMap::adjoint`],
+/// [`TensorMap::trace_pairs`] on its full-pair arm, and the reductions — do so
+/// silently. Rank-(1,1) [`TensorMap::permute`] and [`TensorMap::transpose`]
+/// swaps keep the compact result; an admitted [`TensorMap::braid`] reads the
+/// compact source directly and publishes a dense result. The transform
+/// `*_into` entries write a compact source's transformed diagonal into their
+/// destination under the same single-term bijection proof. Other transform and
+/// contraction geometries use the documented dense route.
+///
+/// # Persistence
+///
+/// [`GradedSpace::to_bytes`] and [`TensorMap::to_bytes`] write a versioned
+/// snapshot of a Host `Vec` space or tensor over a built-in rule (the
+/// [`PersistedRule`] implementors); `from_bytes` rebuilds the rule from the
+/// file and validates every label, layout and resource count against
+/// [`DecodeLimits`] before allocating. The snapshot stores semantic labels and
+/// reduced blocks, never a [`crate::sector::SectorId`]. A rule defined outside
+/// symtn persists through the `_with` forms and a [`TypedPersistenceCodec`].
+/// The byte layout is in `docs/persistence.md` of the repository.
+///
+/// # Deliberately absent
+///
+/// - The rest of the matrix-function family (trigonometric and hyperbolic
+///   members, `log`, `sylvester`, a general `sqrt`). Right solves and integer
+///   powers are compositions of [`TensorMap::adjoint`], [`TensorMap::solve`],
+///   [`TensorMap::inv`] and [`TensorMap::compose`] (the zeroth power is
+///   [`TensorMap::isomorphism`] of the domain onto itself), and elementwise
+///   maps of a compact spectrum go through [`TensorMap::map_diagonal`]; the
+///   power [`TensorMap::diagonal_pow`] is the one that Host and `Tracked`
+///   storage share.
+///   General endomorphism `sqrt` additionally needs a Schur seam that does not
+///   exist below this facade.
+/// - Operator overloads (`impl Add`, `impl Mul`): they cannot return `Result`,
+///   and panicking operators would contradict the passthrough-error contract.
+/// - `conj`, which stays design-gated on its open correctness question for
+///   non-self-dual sectors. [`TensorMap::adjoint`] is the TensorKit-style lazy
+///   parent view for dense storage. A compact diagonal, in either admission
+///   mode, keeps its direct `O(Σ_c k_c)` conjugation path.
+/// - Some outer multiplicity factorizations. Checked `Generic` providers
+///   have provider-neutral SVD/QR/LQ, shape-based null spaces, and the admitted
+///   matrix-function subset; each operation documents its own lazy-adjoint and
+///   compact-storage boundary.
 pub struct TensorMap<R, D, S = Vec<D>> {
     pub(super) repr: TypedTensorRepr<R, D, S>,
 }

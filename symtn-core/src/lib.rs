@@ -31,6 +31,10 @@ use smallvec::SmallVec;
 pub use symtn_sectors::CheckedGenericAdmissionMode;
 pub use symtn_sectors::{charge, spin, Charge};
 pub use symtn_sectors::{
+    BraidingStyle, CU1Error, FusionCategory, FusionStyle, GroupError, GroupId, HalfIntError,
+    LieError, LieGroup, LieGroupFusionRule, LieGroupFusionRuleError, LieIrrep, U1Error, ZNError,
+};
+pub use symtn_sectors::{
     BraidingStyleKind, CU1FusionRule, CU1Irrep, CanonicalUnitAdmission, CanonicalUnitFusionRule,
     CategoricalScalar, CategoryAdapterError, CategoryAdmissionError, CategoryCodec,
     CategoryFailure, CategoryOperation, CategoryProvider, CategoryRule,
@@ -45,10 +49,6 @@ pub use symtn_sectors::{
     SectorOrderKey, SectorVec, SymbolShapeError, TableCategory, TableError, TableObject,
     TensorKitProductCodec, TrivialFusionRule, TrivialIrrep, TypedSectorAdmission, U1FusionRule,
     U1Irrep, UncertifiedUnitAdmission, ZNFusionRule, ZNIrrep,
-};
-pub use symtn_sectors::{
-    CU1Error, GroupError, GroupId, HalfIntError, LieError, LieGroupFusionRule,
-    LieGroupFusionRuleError, LieIrrep, U1Error, ZNError,
 };
 #[cfg(any(test, feature = "testing"))]
 pub use symtn_sectors::{GenericFusionSymbols, GenericRigidSymbols};

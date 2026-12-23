@@ -42,8 +42,8 @@ use super::{
     LegSelection, RealOf, SectorSpectrum, TensorMap, TensorScalar, TypedData, TypedSectorAdmission,
     TypedTensorBody, TypedTensorRepr, TypedTensorRootDispatch, TypedTensorTransformDispatch, EXEC,
 };
-use crate::error::Error;
 use crate::tensor_product::internal_layout_error;
+use crate::Error;
 
 #[path = "contract_batch.rs"]
 mod contract_batch;

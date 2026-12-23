@@ -40,7 +40,7 @@ fn a_failure_after_the_output_is_taken_keeps_it_unobservable() {
 
         // Only the route executor compares the payload with the plan's
         // operand structure.
-        let Err(crate::error::Error::Operation(error)) = plan
+        let Err(crate::Error::Operation(error)) = plan
             .execute(engine, &corrupt, &rhs, &mut workspace)
             .map(|_| ())
         else {
