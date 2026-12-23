@@ -6,6 +6,7 @@
 //! differentiate again.
 
 use symtn_dense::{DenseView, DenseViewMut};
+use symtn_matrixalgebra::seam::FactorSource;
 use symtn_operations::DenseBlockScalar;
 
 use super::spectral::Check;
@@ -73,10 +74,14 @@ where
             + TypedTruncationDispatch<R>,
     {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let tol = session_tol(engines)?;
             // The compact SVD of `t`'s value, which the recorded op takes as
             // constants: the op differentiates it from `t` itself.
-            let value = untracked(t, payload(t)?)?;
-            let compact = <Vec<D> as FactorExec<R, D>>::svd_compact(engines, EXEC, &value)?;
+            let compact = with_payload(t, |data| {
+                let space = t.logical_space();
+                let source = FactorSource::Dense(BoundDynamicTensorRef::try_new(space, data)?);
+                TensorMap::svd_compact_of(engines, space, source)
+            })?;
             // The kept set is discrete: it is decided on the detached spectrum.
             let spectra = compact.s.diagview(&mut *engines)?;
             let found = compact.s.domain()[0].find_truncated(&spectra, truncation)?;
@@ -85,7 +90,7 @@ where
                 payload_spectrum(engines, &compact.s)?,
                 compact.vh,
             ];
-            let kept = super::svd::record_trunc(engines, t, compact, &found.selection)?;
+            let kept = super::svd::record_trunc(engines, t, compact, &found.selection, tol)?;
             Ok((kept, found))
         })
     }
@@ -185,14 +190,14 @@ pub(super) fn session_tol(engines: &mut Engines<'_>) -> Result<FactorizationAdTo
     })
 }
 
-/// `t`'s payload, read by `check`: the untracked call's input checks.
-pub(super) fn check_payload<R, D: TensorScalar>(
+/// `t`'s payload, borrowed and read by `read`.
+pub(super) fn with_payload<R, D: TensorScalar, T>(
     t: &TensorMap<R, D, Tracked>,
-    check: impl FnOnce(&[D]) -> Result<(), Error>,
-) -> Result<(), Error> {
+    read: impl FnOnce(&[D]) -> Result<T, Error>,
+) -> Result<T, Error> {
     let value = payload(t)?;
     let guard = value.value().map_err(ad_error)?;
-    check(guard.as_slice::<D>().map_err(ad_error)?)
+    read(guard.as_slice::<D>().map_err(ad_error)?)
 }
 
 /// Records the factorization `kind` of `t`'s payload onto the staged
@@ -376,12 +381,13 @@ where
     /// Equality of the family's own fields.
     fn same(&self, other: &Self) -> bool;
 
-    /// The untracked factorization of `t` on its current split, one tensor
-    /// per output.
+    /// The Host factorization of `source` on its space `space`, one tensor
+    /// per output: the body the untracked call runs.
     fn factorize(
         &self,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        space: &BoundDynamicFusionMapSpace<R>,
+        source: FactorSource<'_, R, D>,
     ) -> Result<Vec<TensorMap<R, D>>, Error>;
 
     /// [`PayloadFactor::linearize`] of `map`.
@@ -404,12 +410,6 @@ where
         cotangents: &[AdValue],
         tol: FactorizationAdTol,
     ) -> Result<ProgramValue, SemanticAdError>;
-}
-
-/// The legs of a tensor's current split: `(codomain, domain)` axes.
-pub(super) fn current_split<R, D>(t: &TensorMap<R, D>) -> (Vec<usize>, Vec<usize>) {
-    let (nout, rank) = (t.codomain_rank(), t.rank());
-    ((0..nout).collect(), (nout..rank).collect())
 }
 
 impl<R, D, K> PayloadFactor for FactorMap<R, D, K>
@@ -466,10 +466,12 @@ where
         input: &TensorRead<'_>,
     ) -> tenferro_tensor::Result<Vec<Tensor>> {
         let fail = failure(FACTOR_FAMILY);
-        let t = host(&self.source, input.as_slice::<D>()?.to_vec());
+        let source = BoundDynamicTensorRef::try_new(&self.source, input.as_slice::<D>()?)
+            .map_err(|error| fail(&error))?;
+        let source = FactorSource::Dense(source);
         let factors = self
             .kind
-            .factorize(&mut Engines::single(engine), &t)
+            .factorize(&mut Engines::single(engine), &self.source, source)
             .map_err(|error| fail(&error))?;
         if factors.len() != self.outputs.len()
             || factors

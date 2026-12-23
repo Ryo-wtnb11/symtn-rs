@@ -1339,7 +1339,8 @@ fn factor_bad_input_refused() {
     check_bad_input::<PolarOp<false>, _, _>(engine, &tall.a.with_data(data));
 }
 
-/// A tracked factorization needs the session's tolerances.
+/// A tracked factorization needs the session's tolerances, `svd_trunc`
+/// before it reads its input: a nonfinite one gets the same refusal.
 #[test]
 fn tolerance_required() {
     let engine = &mut CpuEngine::serial();
@@ -1347,11 +1348,20 @@ fn tolerance_required() {
     let ad = AdRuntime::new().unwrap();
     let s = &mut ad.session(engine).unwrap();
     let a = s.variable(&fixture.a).unwrap();
-    let refused = EighOp::tracked(s, &a).unwrap_err();
-    assert!(
-        matches!(&refused, Error::InvalidArgument(reason) if reason.contains("set_factorization_tol")),
-        "{refused:?}"
-    );
+    let mut data = fixture.a.dense_data().unwrap().to_vec();
+    data[0] = f64::NAN;
+    let nonfinite = s.variable(&fixture.a.with_data(data)).unwrap();
+    for refused in [
+        EighOp::tracked(s, &a).unwrap_err(),
+        nonfinite
+            .svd_trunc(s, &[0], &[1], &Truncation::rank(1))
+            .unwrap_err(),
+    ] {
+        assert!(
+            matches!(&refused, Error::InvalidArgument(reason) if reason.contains("set_factorization_tol")),
+            "{refused:?}"
+        );
+    }
 }
 
 #[test]

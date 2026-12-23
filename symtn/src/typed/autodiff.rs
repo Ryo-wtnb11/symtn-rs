@@ -1661,13 +1661,6 @@ fn host_tensor<D: TensorScalar>(data: &[D]) -> Result<Tensor, Error> {
     Tensor::from_vec_col_major(vec![data.len()], data.to_vec()).map_err(ad_error)
 }
 
-/// The Host tensor on `space` holding `data`.
-fn host<R, D>(space: &BoundDynamicFusionMapSpace<R>, data: Vec<D>) -> TensorMap<R, D> {
-    TensorMap {
-        repr: owned_repr(TypedTensorBody::dense(space.clone(), data)),
-    }
-}
-
 /// The Host tensor on `like`'s logical space holding `value`.
 fn untracked<R, D: TensorScalar>(
     like: &TensorMap<R, D, Tracked>,
@@ -1678,7 +1671,10 @@ fn untracked<R, D: TensorScalar>(
     if data.len() != like.logical_space().space().required_len() {
         return Err(Error::Internal("a tracked payload has its space's length"));
     }
-    Ok(host(like.logical_space(), data.to_vec()))
+    let body = TypedTensorBody::dense(like.logical_space().clone(), data.to_vec());
+    Ok(TensorMap {
+        repr: owned_repr(body),
+    })
 }
 
 /// The layout a weighted reduction reads: the block structure, its codomain

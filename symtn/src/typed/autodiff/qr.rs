@@ -14,12 +14,12 @@ use std::marker::PhantomData;
 
 use super::contract::ContractOp;
 use super::factor::{
-    check_payload, current_split, record_factor, session_tol, FactorKind, FactorMap,
-    FactorOperation, FACTOR_FAMILY,
+    record_factor, session_tol, with_payload, FactorKind, FactorMap, FactorOperation, FACTOR_FAMILY,
 };
 use super::spectral::Check;
 use super::triangular::{Mask, RankMaskOp, TriangularSolveOp};
 use super::*;
+use symtn_matrixalgebra::seam::{op, FactorSource};
 
 /// Records `qr_compact` (or, with `lq`, `lq_compact`) of `t`'s current
 /// split as one factorization op: the untracked call's input checks
@@ -42,7 +42,7 @@ where
 {
     let tol = session_tol(engines)?;
     let source = t.logical_space();
-    check_payload(t, |data| {
+    with_payload(t, |data| {
         let family = if lq {
             symtn_matrixalgebra::seam::FactorFamily::Lq
         } else {
@@ -95,14 +95,14 @@ where
     fn factorize(
         &self,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        _: &BoundDynamicFusionMapSpace<R>,
+        source: FactorSource<'_, R, D>,
     ) -> Result<Vec<TensorMap<R, D>>, Error> {
-        let (rows, cols) = current_split(t);
         Ok(if self.lq {
-            let Lq { l, q } = t.lq_compact(engines, &rows, &cols)?;
+            let Lq { l, q } = TensorMap::lq_of(engines, op::LqCompact, source)?;
             vec![l, q]
         } else {
-            let Qr { q, r } = t.qr_compact(engines, &rows, &cols)?;
+            let Qr { q, r } = TensorMap::qr_of(engines, op::QrCompact, source)?;
             vec![q, r]
         })
     }

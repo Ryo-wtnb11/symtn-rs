@@ -28,14 +28,15 @@ use num_complex::Complex64;
 
 use super::contract::ContractOp;
 use super::factor::{
-    check_payload, current_split, hash_tol, payload_spectrum, publish_spectrum, record_factor,
-    regions, session_tol, FactorKind, FactorMap, FactorOperation, FACTOR_FAMILY,
+    hash_tol, payload_spectrum, publish_spectrum, record_factor, regions, session_tol,
+    with_payload, FactorKind, FactorMap, FactorOperation, FACTOR_FAMILY,
 };
 use super::leg::{leg_op, LegOp};
 use super::phase::infinitesimal_phases;
 use super::spectral::{BondPositions, Check, Kernel, Part, Spectral, SpectralScaleOp, Term};
 use super::*;
 use crate::typed::factorize::{svd_bond_legs, SpectrumMap};
+use symtn_matrixalgebra::seam::FactorSource;
 
 pub(super) const KEPT_SVD_FAMILY: &str = "symtn.kept_svd.v1";
 
@@ -61,7 +62,7 @@ where
 {
     let tol = session_tol(engines)?;
     let source = t.logical_space();
-    check_payload(t, |data| {
+    with_payload(t, |data| {
         let family = symtn_matrixalgebra::seam::FactorFamily::Svd;
         Ok(symtn_matrixalgebra::seam::require_finite_factor_input(
             data, family,
@@ -103,10 +104,10 @@ where
     fn factorize(
         &self,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        space: &BoundDynamicFusionMapSpace<R>,
+        source: FactorSource<'_, R, D>,
     ) -> Result<Vec<TensorMap<R, D>>, Error> {
-        let (rows, cols) = current_split(t);
-        let Svd { u, s, vh } = t.svd_compact(&mut *engines, &rows, &cols)?;
+        let Svd { u, s, vh } = TensorMap::svd_compact_of(engines, space, source)?;
         Ok(vec![u, payload_spectrum(engines, &s)?, vh])
     }
 
@@ -542,13 +543,15 @@ where
 
 /// Records tracked `svd_trunc` of `t`: [`KeptSvdOp`] on `t` and its
 /// untracked compact SVD `compact`, `[u, s, vh]` (which enters as constants), cut to
-/// `selection` of the bond. Returns the kept factors.
+/// `selection` of the bond, under the session's tolerances `tol`. Returns
+/// the kept factors.
 #[allow(clippy::type_complexity)]
 pub(super) fn record_trunc<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
     compact: [TensorMap<R, D>; 3],
     selection: &LegSelection<R>,
+    tol: FactorizationAdTol,
 ) -> Result<Svd<TensorMap<R, D, Tracked>, SpectrumMap<R, D, Tracked>>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
@@ -558,7 +561,6 @@ where
         + TypedTensorRootDispatch<R>,
     D: FactorizationScalar,
 {
-    let tol = session_tol(engines)?;
     let spaces = compact
         .each_ref()
         .map(|factor| factor.logical_space().clone());
