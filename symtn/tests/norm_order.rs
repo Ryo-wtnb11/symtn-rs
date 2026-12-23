@@ -158,7 +158,7 @@ fn every_arm_matches_the_dimension_weighted_entrywise_norm() {
         su2_c64.norm_with(engine, p)
     });
     assert_hand("su2_c32", &su2_complex, 1.0, 1e-6, |p| {
-        su2_c32.norm_with(engine, p)
+        su2_c32.norm_with(engine, p).map(f64::from)
     });
     assert_hand("huge", &su2_real, 1e200, tol, |p| huge.norm_with(engine, p));
     assert_hand("tiny", &u1_complex, 1e-200, tol, |p| {
@@ -170,6 +170,32 @@ fn every_arm_matches_the_dimension_weighted_entrywise_norm() {
     assert_hand("adjoint", &su2_complex, 1.0, tol, |p| {
         adjoint.norm_with(engine, p)
     });
+}
+
+/// The norm of a single-precision payload has its real dtype `f32`
+/// (TensorKit `real(scalartype(t))`), within `f32` rounding of the hand
+/// value; `normalize` divides by it in `f32`.
+#[test]
+fn single_precision_norm_is_f32() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let rt = host_runtime();
+    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let entry = |i: &[usize]| (1 + 2 * i[0] + i[1]) as f32;
+    // `[[1, 2], [3, 4]]`: `sqrt(1 + 4 + 9 + 16)`.
+    let real: TensorMap<U1FusionRule, f32> =
+        TensorMap::from_subblock_fn(engine, &rt, [&v], [&v], |_, i| entry(i)).unwrap();
+    let norm: f32 = real.norm(engine).unwrap();
+    assert!((norm - 30.0_f32.sqrt()).abs() <= f32::EPSILON * 30.0_f32.sqrt());
+    // `(1 + 2i)` times the same entries: `sqrt(5 * 30)`.
+    let complex: TensorMap<U1FusionRule, Complex32> =
+        TensorMap::from_subblock_fn(engine, &rt, [&v], [&v], |_, i| {
+            Complex32::new(entry(i), 2.0 * entry(i))
+        })
+        .unwrap();
+    let norm: f32 = complex.norm(engine).unwrap();
+    assert!((norm - 150.0_f32.sqrt()).abs() <= f32::EPSILON * 150.0_f32.sqrt());
+    let unit: f32 = complex.normalize(engine).unwrap().norm(engine).unwrap();
+    assert!((unit - 1.0).abs() <= 4.0 * f32::EPSILON);
 }
 
 #[test]

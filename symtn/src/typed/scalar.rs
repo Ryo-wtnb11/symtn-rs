@@ -31,9 +31,10 @@ use super::*;
 /// coefficients and a single-precision payload remains a compile-time
 /// boundary.
 ///
-/// [`TensorMap::norm`] returns `f64` for every payload dtype and accumulate in `f64`;
-/// [`TensorMap::inner`] and [`TensorMap::tr`] return the
-/// payload type, as TensorKit's do, but also sum in double precision.
+/// [`TensorMap::norm`] returns the payload's real dtype (`f32` for `f32` and
+/// `Complex32`), [`TensorMap::inner`] and [`TensorMap::tr`] the payload type,
+/// as TensorKit's do; all three sum in double precision and round the
+/// finished result to that type once.
 ///
 /// Tolerances are the caller's: the predicates that take a `tol` have no
 /// default, and a tolerance chosen for `f64` (`1e-12` in the examples of this

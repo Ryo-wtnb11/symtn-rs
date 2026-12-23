@@ -813,11 +813,12 @@ impl<D: TensorScalar> AdScalar<D> {
 /// the norm, `recip` and scale-by rules (TensorKit has no `normalize` rule
 /// and differentiates `scale(t, inv(norm(t)))` the same way). A zero norm is
 /// refused as on the Host.
-impl<R, D> ScaleByInverse<R, D, Tracked> for AdScalar<f64>
+impl<R, D, F> ScaleByInverse<R, D, Tracked> for AdScalar<F>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
-    D: TensorScalar,
+    D: TensorScalar + FactorScalar<Real = F>,
+    F: TensorScalar + Into<f64>,
 {
     fn scale_by_inverse(
         self,
@@ -851,10 +852,10 @@ where
 }
 
 /// `factor · t` through `symtn.scale_by.v1`, `factor` cast to the payload
-/// dtype. A cast, not a checked convert: an `f32` payload rounds the `f64`
-/// norm of `normalize` once, exactly as the untracked `normalize` rounds its
-/// reciprocal; [`TensorMap::scale`] passes a factor of the payload dtype, so
-/// the cast records nothing there.
+/// dtype. A cast, not a checked convert: the only factor of another dtype is
+/// `normalize`'s reciprocal norm, real of the payload's precision, which
+/// embeds exactly into a complex payload; [`TensorMap::scale`] passes a
+/// factor of the payload dtype, so the cast records nothing there.
 fn scaled_by<R, D, F>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
@@ -996,10 +997,10 @@ where
     R::Mode: TypedSpaceModeDispatch<R>,
     D: TensorScalar,
 {
-    type Norm = AdScalar<f64>;
+    type Norm = AdScalar<<D as FactorScalar>::Real>;
     type Inner = AdScalar<D>;
 
-    fn host_norm(_: ExecToken, _: f64) -> Result<AdScalar<f64>, Error> {
+    fn host_norm(_: ExecToken, _: f64) -> Result<Self::Norm, Error> {
         Err(Error::Internal("a tracked tensor has no compact arm"))
     }
 
@@ -1012,7 +1013,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         p: f64,
-    ) -> Result<AdScalar<f64>, FacadeError<R>> {
+    ) -> Result<Self::Norm, FacadeError<R>> {
         // TensorKit's norm rule is for `p = 2` only.
         if p != 2.0 {
             return Err(unsupported("norm with p != 2").into());
@@ -1926,7 +1927,7 @@ impl AdjointOp {
     }
 }
 
-/// `norm(x, 2)`, an `f64` like the untracked norm for every payload dtype.
+/// `norm(x, 2)`, of the payload's real dtype like the untracked norm.
 #[derive(Clone, Debug)]
 struct NormOp(Weighted);
 
@@ -2418,9 +2419,18 @@ impl SymtnOp for NormOp {
 
     fn output_meta(
         &self,
-        _: &mut ExtensionShapeContext<'_>,
+        ctx: &mut ExtensionShapeContext<'_>,
     ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
-        Ok((DType::F64, Vec::new()))
+        Ok((real_dtype(ctx.input_dtype(0)?), Vec::new()))
+    }
+}
+
+/// The real dtype of a payload dtype's precision: TensorKit's
+/// `real(scalartype(t))`, the dtype of its `norm`.
+fn real_dtype(dtype: DType) -> DType {
+    match dtype {
+        DType::F32 | DType::C32 => DType::F32,
+        _ => DType::F64,
     }
 }
 
@@ -2742,7 +2752,7 @@ fn execute_norm(
     let [input] = exact(NORM_FAMILY, inputs)?;
     with_dtype!(input.dtype(), NORM_FAMILY, |D| {
         let layout = &op.0;
-        scalar_output(
+        scalar_output(<D as FactorScalar>::Real::from_real(
             host_dense_norm(
                 engine,
                 layout.unique,
@@ -2753,7 +2763,7 @@ fn execute_norm(
                 2.0,
             )
             .map_err(failed(NORM_FAMILY))?,
-        )
+        ))
     })
 }
 
@@ -3689,37 +3699,36 @@ impl SemanticLinearTransposeRule for ScaleByRule {
 #[derive(Debug)]
 struct NormRule;
 
-/// `hypot(n, eps)` of the `f64` norm `n` of a `payload` payload.
+/// `hypot(n, eps)` of the norm `n` of a `payload` payload, in `n`'s real
+/// dtype.
 fn regularized_norm(
     builder: &mut SemanticProgramBuilder,
     n: ProgramValue,
     payload: DType,
 ) -> Result<ProgramValue, SemanticAdError> {
-    let eps = match payload {
-        DType::F32 | DType::C32 => f64::from(f32::EPSILON),
+    let real = real_dtype(payload);
+    let constant = |builder: &mut SemanticProgramBuilder, value: f64| {
+        let bytes = match real {
+            DType::F32 => (value as f32).to_le_bytes().to_vec(),
+            _ => value.to_le_bytes().to_vec(),
+        };
+        Ok::<_, SemanticAdError>(
+            builder.add_op(CoreSemanticOp::Constant { dtype: real, bytes }, &[])?[0],
+        )
+    };
+    let eps = match real {
+        DType::F32 => f64::from(f32::EPSILON),
         _ => f64::EPSILON,
     };
-    let eps = builder.add_op(
-        CoreSemanticOp::Constant {
-            dtype: DType::F64,
-            bytes: eps.to_le_bytes().to_vec(),
-        },
-        &[],
-    )?[0];
+    let eps = constant(builder, eps)?;
     // `m·sqrt(1 + (r/m)²)` with `m = max(n, eps)`, `r = min(n, eps)`: the
     // textbook `sqrt(n² + eps²)` overflows to `inf` (and a zero gradient)
-    // once `n` passes about `1.3e154`.
+    // once `n` passes the square root of its dtype's largest value.
     let large = builder.add_op(CoreSemanticOp::Maximum, &[n, eps])?[0];
     let small = builder.add_op(CoreSemanticOp::Minimum, &[n, eps])?[0];
     let ratio = builder.add_op(CoreSemanticOp::Div, &[small, large])?[0];
     let square = builder.add_op(CoreSemanticOp::Mul, &[ratio, ratio])?[0];
-    let one = builder.add_op(
-        CoreSemanticOp::Constant {
-            dtype: DType::F64,
-            bytes: 1.0_f64.to_le_bytes().to_vec(),
-        },
-        &[],
-    )?[0];
+    let one = constant(builder, 1.0)?;
     let sum = builder.add_op(CoreSemanticOp::Add, &[one, square])?[0];
     let root = builder.add_op(CoreSemanticOp::Sqrt, &[sum])?[0];
     Ok(builder.add_op(CoreSemanticOp::Mul, &[large, root])?[0])
@@ -3741,7 +3750,7 @@ impl SemanticLinearizeRule for NormRule {
                 let x = request.primal_inputs()[0];
                 let dtype = builder.value_metadata(x)?.dtype();
                 let dot = emit(builder, InnerOp(op.0.clone()), &[x, tangent])?;
-                let dot = convert(builder, dot, dtype, DType::F64)?;
+                let dot = convert(builder, dot, dtype, real_dtype(dtype))?;
                 let h = regularized_norm(builder, request.primal_outputs()[0], dtype)?;
                 AdValue::Value(builder.add_op(CoreSemanticOp::Div, &[dot, h])?[0])
             }
@@ -3772,7 +3781,7 @@ impl SemanticLinearTransposeRule for NormRule {
                 let dtype = request.primal_input_meta(0)?.dtype();
                 let h = regularized_norm(builder, request.primal_output_value(0)?, dtype)?;
                 let factor = builder.add_op(CoreSemanticOp::Div, &[cotangent, h])?[0];
-                let factor = convert(builder, factor, DType::F64, dtype)?;
+                let factor = convert(builder, factor, real_dtype(dtype), dtype)?;
                 AdValue::Value(scale_by(builder, &op.0, x, factor)?)
             }
             _ => AdValue::Absent,

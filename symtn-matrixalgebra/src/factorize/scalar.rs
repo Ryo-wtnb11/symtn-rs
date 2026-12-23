@@ -8,7 +8,7 @@ pub trait FactorScalar: DenseRecouplingScalar + ZeroBytes + sealed::DenseIo {
     /// Output scalar of the general (non-Hermitian) eigendecomposition.
     type Eig: FactorScalar;
     /// Real scalar used by singular-value/eigenvalue outputs.
-    type Real: DenseRecouplingScalar + Into<f64>;
+    type Real: FactorScalar<Real = Self::Real> + Into<f64>;
 
     fn from_real(value: f64) -> Self;
     /// Widens to `Complex64` (general eigenvalue bookkeeping).

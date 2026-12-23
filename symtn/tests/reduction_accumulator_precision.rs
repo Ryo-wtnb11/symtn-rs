@@ -531,11 +531,15 @@ fn single_precision_reductions_accumulate_in_double() {
         expected as f32,
         "dense inner"
     );
-    // `norm` returns f64, so it shows the accumulator without narrowing.
-    assert_eq!(dense.norm(engine).unwrap(), expected.sqrt(), "dense norm");
+    // `norm` rounds the root of the wide sum to `f32` once.
+    assert_eq!(
+        dense.norm(engine).unwrap(),
+        expected.sqrt() as f32,
+        "dense norm"
+    );
     assert_ne!(
         dense.norm(engine).unwrap(),
-        f64::from(narrow_sum(dense_entries)).sqrt()
+        narrow_sum(dense_entries).sqrt()
     );
 
     // The lazy-adjoint operands run `oriented_fusion_inner`, a different
@@ -561,7 +565,7 @@ fn single_precision_reductions_accumulate_in_double() {
     );
     assert_eq!(
         compact.norm(engine).unwrap(),
-        compact_expected.sqrt(),
+        compact_expected.sqrt() as f32,
         "compact norm"
     );
 
@@ -600,7 +604,7 @@ fn complex32_reductions_accumulate_in_double() {
     );
     assert_eq!(
         dense.norm(engine).unwrap(),
-        wide_sum(dense_entries).sqrt(),
+        wide_sum(dense_entries).sqrt() as f32,
         "dense norm"
     );
     let lazy = dense.adjoint(engine).unwrap();

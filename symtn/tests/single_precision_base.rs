@@ -66,19 +66,19 @@ macro_rules! base_suite {
 
                 assert_scalars_agree(
                     "norm",
-                    Complex64::new(a.norm(engine).unwrap(), 0.0),
+                    Complex64::new(a.norm(engine).map(Into::<f64>::into).unwrap(), 0.0),
                     Complex64::new(wa.norm(engine).unwrap(), 0.0),
                     terms,
                 );
                 assert_scalars_agree(
                     "norm(Inf)",
-                    Complex64::new(a.norm_with(engine, f64::INFINITY).unwrap(), 0.0),
+                    Complex64::new(a.norm_with(engine, f64::INFINITY).map(Into::<f64>::into).unwrap(), 0.0),
                     Complex64::new(wa.norm_with(engine, f64::INFINITY).unwrap(), 0.0),
                     1,
                 );
                 assert_scalars_agree(
                     "norm(3)",
-                    Complex64::new(a.norm_with(engine, 3.0).unwrap(), 0.0),
+                    Complex64::new(a.norm_with(engine, 3.0).map(Into::<f64>::into).unwrap(), 0.0),
                     Complex64::new(wa.norm_with(engine, 3.0).unwrap(), 0.0),
                     terms,
                 );
@@ -310,7 +310,7 @@ let a_adjoint = &a.adjoint(engine).unwrap();
                 }
                 assert_scalars_agree(
                     "compact norm",
-                    Complex64::new(compact.norm(engine).unwrap(), 0.0),
+                    Complex64::new(compact.norm(engine).map(Into::<f64>::into).unwrap(), 0.0),
                     Complex64::new(wide_compact.norm(engine).unwrap(), 0.0),
                     terms,
                 );
@@ -461,7 +461,7 @@ mod checked_generic {
 
                     assert_scalars_agree(
                         "norm",
-                        Complex64::new(a.norm(engine).unwrap(), 0.0),
+                        Complex64::new(a.norm(engine).map(Into::<f64>::into).unwrap(), 0.0),
                         Complex64::new(wa.norm(engine).unwrap(), 0.0),
                         terms,
                     );

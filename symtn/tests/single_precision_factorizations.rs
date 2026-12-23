@@ -162,8 +162,12 @@ macro_rules! assert_reconstruction {
             .axpby($engine, one::<$narrow>(), expected, minus_one::<$narrow>())
             .unwrap()
             .norm($engine)
+            .map(Into::<f64>::into)
             .unwrap();
-        let bound = tolerance($terms, expected.norm($engine).unwrap());
+        let bound = tolerance(
+            $terms,
+            expected.norm($engine).map(Into::<f64>::into).unwrap(),
+        );
         assert!(
             residual <= bound,
             "{}: residual {residual:e} exceeds tolerance {bound:e}",
@@ -547,6 +551,7 @@ macro_rules! factor_checks {
             .axpby($engine, one::<$narrow>(), &tall, minus_one::<$narrow>())
             .unwrap()
             .norm($engine)
+            .map(Into::<f64>::into)
             .unwrap();
         assert!(
             (residual - truncated.error).abs() <= tolerance(terms, truncated.error),
@@ -662,8 +667,9 @@ macro_rules! factor_checks {
             .compose($engine, &tall)
             .unwrap()
             .norm($engine)
+            .map(Into::<f64>::into)
             .unwrap();
-        let bound = tolerance(terms, tall.norm($engine).unwrap()) * kappa;
+        let bound = tolerance(terms, tall.norm($engine).map(Into::<f64>::into).unwrap()) * kappa;
         assert!(
             annihilated <= bound,
             "{name}: left_null does not annihilate the fixture, \
@@ -688,8 +694,10 @@ macro_rules! factor_checks {
             .compose($engine, &right_adjoint)
             .unwrap()
             .norm($engine)
+            .map(Into::<f64>::into)
             .unwrap();
-        let bound = tolerance(terms, short.norm($engine).unwrap()) * short_kappa;
+        let bound =
+            tolerance(terms, short.norm($engine).map(Into::<f64>::into).unwrap()) * short_kappa;
         assert!(
             annihilated <= bound,
             "{name}: right_null does not annihilate the fixture, \
@@ -728,7 +736,8 @@ macro_rules! factor_checks {
                 .unwrap()
                 .iter()
                 .flat_map(|entry| &entry.values)
-                .all(|&value| value >= -tolerance(terms, p.norm($engine).unwrap())),
+                .all(|&value| value
+                    >= -tolerance(terms, p.norm($engine).map(Into::<f64>::into).unwrap())),
             "{name}: the left polar positive factor must be positive semidefinite"
         );
         assert_payloads_agree_scaled(

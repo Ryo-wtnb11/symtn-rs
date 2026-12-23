@@ -129,14 +129,14 @@ use crate::typed::{
 };
 
 // One impl per payload dtype: krylov's `Real<D>` comes from a sealed trait,
-// and the `f64` norm narrows to it with a plain cast.
+// which the payload's norm dtype matches only per concrete dtype.
 macro_rules! vector {
     ($d:ty, $real:ty) => {
         impl<R, S> Vector for TensorMap<R, $d, S>
         where
             R: TypedSectorAdmission,
             R::Mode: TypedTensorModeDispatch<R> + TypedSpaceModeDispatch<R> + TypedAdjointSpace<R>,
-            S: ElementwiseExec<R, $d> + ReduceExec<R, $d, Norm = f64, Inner = $d>,
+            S: ElementwiseExec<R, $d> + ReduceExec<R, $d, Norm = $real, Inner = $d>,
         {
             type Scalar = $d;
             type Error = FacadeError<R>;
@@ -166,7 +166,7 @@ macro_rules! vector {
             }
 
             fn norm(&self, engine: &mut Self::Context) -> Result<$real, Self::Error> {
-                Ok(TensorMap::norm(self, engine)? as $real)
+                TensorMap::norm(self, engine)
             }
 
             fn axpby(

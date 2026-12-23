@@ -100,6 +100,7 @@ fn assert_residual<R, D>(
         .axpby(engine, D::entry(1.0, 0.0), expected, D::entry(-1.0, 0.0))
         .unwrap()
         .norm(engine)
+        .map(Into::<f64>::into)
         .unwrap();
     assert!(
         residual <= bound,
@@ -262,7 +263,7 @@ fn assert_device_svd_matches_host<R, D>(
         .unwrap()
         .len()
         .max(1);
-    let norm = source.norm(engine).unwrap();
+    let norm = source.norm(engine).map(Into::<f64>::into).unwrap();
     assert!(norm > 0.0, "the SVD fixture [{}] is vacuous", D::NAME);
     let bound = tolerance::<D>(terms, norm, kappa);
 
@@ -444,7 +445,7 @@ fn assert_device_qr_matches_host<R, D>(
     let source = fixture::<R, D>(engine, runtime, codomain, domain);
     let kappa = measured_kappa::<R, D>(engine, runtime, codomain, domain, &POSITIVE);
     let terms = source.dense_data().unwrap().len().max(1);
-    let norm = source.norm(engine).unwrap();
+    let norm = source.norm(engine).map(Into::<f64>::into).unwrap();
     let bound = tolerance::<D>(terms, norm, kappa);
 
     let Qr {
@@ -554,7 +555,7 @@ fn assert_device_qr_laws<R, D>(
 {
     let runtime = source.runtime();
     let terms = source.dense_data().unwrap().len().max(1);
-    let norm = source.norm(engine).unwrap();
+    let norm = source.norm(engine).map(Into::<f64>::into).unwrap();
     let bound = tolerance::<D>(terms, norm, 1.0);
     let Qr {
         q: host_q,
@@ -796,7 +797,7 @@ fn assert_device_eigh_matches_host<R, D>(
         .unwrap()
         .len()
         .max(1);
-    let norm = source.norm(engine).unwrap();
+    let norm = source.norm(engine).map(Into::<f64>::into).unwrap();
     let bound = tolerance::<D>(terms, norm, kappa);
 
     let Eigh {
@@ -1127,7 +1128,11 @@ fn assert_truncation_composition<R, D>(
     let source = fixture::<R, D>(engine, runtime, leg, leg);
     let kappa = measured_kappa::<R, D>(engine, runtime, leg, leg, &POSITIVE);
     let terms = source.dense_data().unwrap().len().max(1);
-    let bound = tolerance::<D>(terms, source.norm(engine).unwrap(), kappa);
+    let bound = tolerance::<D>(
+        terms,
+        source.norm(engine).map(Into::<f64>::into).unwrap(),
+        kappa,
+    );
 
     let expected = {
         let Svd { u, s, vh } = source
@@ -1520,7 +1525,7 @@ fn assert_shared_plan_matches_host<R, D>(
     let source =
         TensorMap::<R, D>::rand_with_seed(engine, runtime, codomain, [domain], seed).unwrap();
     let terms = source.dense_data().unwrap().len().max(1);
-    let norm = source.norm(engine).unwrap();
+    let norm = source.norm(engine).map(Into::<f64>::into).unwrap();
     let (mut largest, mut smallest) = (0.0_f64, f64::INFINITY);
     for entry in &source
         .svd_vals(engine, &codomain_axes(&source), &domain_axes(&source))
@@ -1629,7 +1634,7 @@ fn assert_shared_plan_matches_host<R, D>(
         .unwrap();
     for (hermitian, what) in [(gram, "A A^H"), (shifted, "A A^H + 1")] {
         let terms = hermitian.dense_data().unwrap().len().max(1);
-        let scale = hermitian.norm(engine).unwrap();
+        let scale = hermitian.norm(engine).map(Into::<f64>::into).unwrap();
         let Eigh {
             d: host_d,
             v: host_v,

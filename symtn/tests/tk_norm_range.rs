@@ -126,10 +126,19 @@ macro_rules! norms {
     ($engine:ident, $tensor:expr) => {{
         let tensor = &$tensor;
         [
-            tensor.norm_with($engine, 1.0).unwrap(),
-            tensor.norm($engine).unwrap(),
-            tensor.norm_with($engine, 3.0).unwrap(),
-            tensor.norm_with($engine, f64::INFINITY).unwrap(),
+            tensor
+                .norm_with($engine, 1.0)
+                .map(Into::<f64>::into)
+                .unwrap(),
+            tensor.norm($engine).map(Into::<f64>::into).unwrap(),
+            tensor
+                .norm_with($engine, 3.0)
+                .map(Into::<f64>::into)
+                .unwrap(),
+            tensor
+                .norm_with($engine, f64::INFINITY)
+                .map(Into::<f64>::into)
+                .unwrap(),
         ]
     }};
 }

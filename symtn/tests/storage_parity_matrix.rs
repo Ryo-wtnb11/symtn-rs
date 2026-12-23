@@ -461,11 +461,27 @@ fn cuda_rows_match_host() {
         D: CudaFactorizationPayload + Into<Complex64> + std::fmt::Debug,
     {
         let (a_dev, b_dev) = (a.place(cuda).unwrap(), b.place(cuda).unwrap());
-        let host = a.norm(engine).unwrap();
-        assert!(close(a_dev.norm(cuda).unwrap(), host));
-        assert!(close(lazy_a.place(cuda).unwrap().norm(cuda).unwrap(), host));
+        let host = a.norm(engine).map(Into::<f64>::into).unwrap();
         assert!(close(
-            a_dev.adjoint(cuda).unwrap().norm(cuda).unwrap(),
+            a_dev.norm(cuda).map(Into::<f64>::into).unwrap(),
+            host
+        ));
+        assert!(close(
+            lazy_a
+                .place(cuda)
+                .unwrap()
+                .norm(cuda)
+                .map(Into::<f64>::into)
+                .unwrap(),
+            host
+        ));
+        assert!(close(
+            a_dev
+                .adjoint(cuda)
+                .unwrap()
+                .norm(cuda)
+                .map(Into::<f64>::into)
+                .unwrap(),
             host
         ));
         assert!(close_c(
@@ -473,11 +489,17 @@ fn cuda_rows_match_host() {
             a.inner(engine, b).unwrap().into(),
         ));
         assert_eq!(
-            a_dev.norm_with(cuda, 3.0).unwrap_err(),
+            a_dev
+                .norm_with(cuda, 3.0)
+                .map(Into::<f64>::into)
+                .unwrap_err(),
             Error::UnsupportedOnDevice("device norm supports only p = 2, got 3".into())
         );
         assert_eq!(
-            a_dev.norm_with(cuda, f64::INFINITY).unwrap_err(),
+            a_dev
+                .norm_with(cuda, f64::INFINITY)
+                .map(Into::<f64>::into)
+                .unwrap_err(),
             Error::UnsupportedOnDevice("device norm supports only p = 2, got inf".into())
         );
         let a_dev_adjoint = a_dev.adjoint(cuda).unwrap();

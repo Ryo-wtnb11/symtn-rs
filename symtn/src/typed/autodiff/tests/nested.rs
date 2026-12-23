@@ -16,7 +16,7 @@ type Oracle<'a, R, D> = &'a dyn Fn(&mut CpuEngine, &Case<R, D>) -> f64;
 impl<R, D> Case<R, D>
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     fn norm2(&self, t: &TensorMap<R, D>) -> f64 {
         tk_inner(t, t, &self.dim).re

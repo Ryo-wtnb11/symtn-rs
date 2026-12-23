@@ -402,15 +402,16 @@ fn warmed_su3_checked_inner_and_norm_allocate_only_through_the_provider() {
     }
 }
 
-/// Checked-Generic `norm` of single-precision payloads accumulates in `f64`
-/// and rescales from that wide sum.
+/// Checked-Generic `norm` of single-precision payloads accumulates in `f64`,
+/// rescales from that wide sum and rounds the finished norm to `f32` once.
 ///
 /// Oracle: the same `f32` entries widened exactly into an `f64` tensor, whose
 /// norm cannot overflow or underflow at these magnitudes. A single-precision
 /// payload therefore must agree to `f64` rounding — the workspace rule at
 /// `f64` epsilon, relative to the result, with the entry count as `terms` —
-/// which a sum narrowed to `f32` (relative error near `2^-24`, or far worse
-/// once `|t|²` is `f32`-subnormal) cannot meet.
+/// plus the one final rounding to `f32` (half an `f32` ulp), which a sum
+/// accumulated in `f32` (dropping most unit terms beside `8192²`, or far
+/// worse once `|t|²` is `f32`-subnormal) cannot meet.
 #[test]
 fn checked_generic_single_precision_norm_accumulates_wide() {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -467,16 +468,17 @@ fn checked_generic_single_precision_norm_accumulates_wide() {
         for (row, got, want) in [
             (
                 "f32",
-                real32.norm(engine).unwrap(),
+                f64::from(real32.norm(engine).unwrap()),
                 real64.norm(engine).unwrap(),
             ),
             (
                 "c32",
-                complex32.norm(engine).unwrap(),
+                f64::from(complex32.norm(engine).unwrap()),
                 complex64.norm(engine).unwrap(),
             ),
         ] {
-            let bound = 32.0 * terms.sqrt() * f64::EPSILON * want;
+            let rounding = 0.5 * f64::from(f32::EPSILON) * want;
+            let bound = 32.0 * terms.sqrt() * f64::EPSILON * want + rounding;
             assert!(
                 want > 0.0 && (got - want).abs() <= bound,
                 "{what} {row}: {got:e} against {want:e} (tolerance {bound:e})"
