@@ -1074,6 +1074,6 @@ where
                 }
             },
         )?;
-        Ok(t.converted(collect(residency, outputs)))
+        Ok(t.published(t.logical_space().clone(), collect(residency, outputs)))
     }
 }

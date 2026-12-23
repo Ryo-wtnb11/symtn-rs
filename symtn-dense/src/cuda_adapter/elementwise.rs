@@ -747,8 +747,7 @@ pub fn cuda_gather_members<D: CudaScalar>(
 /// `src`'s `From` elements converted to `To` on the device (tenferro
 /// `cast_read`), as a new buffer of the same shape: one device allocation of
 /// `len * size_of::<To>()` bytes and nothing across the host boundary. A
-/// narrowed buffer ([`CudaDenseStorage::set_active_len`]) converts only its
-/// active prefix.
+/// narrowed buffer ([`CudaDenseStorage::set_active_len`]) is refused.
 #[doc(hidden)]
 pub fn cuda_cast<From: CudaScalar, To: CudaScalar>(
     ctx: &mut CudaDenseContext,
@@ -757,14 +756,15 @@ pub fn cuda_cast<From: CudaScalar, To: CudaScalar>(
     const OP: &str = "cuda_cast";
     ensure_cuda_device(ctx.device, OP, &[("src", src.device)])?;
     ensure_payload_dtype::<From>(OP, src)?;
-    let read = if src.len == src.capacity() {
-        TensorRead::from_tensor(&src.tensor)
-    } else {
-        TensorRead::from_view(src.region_view::<From>(src.len, 1, src.len, 0)?)
-    };
+    if src.len != src.capacity() {
+        return Err(DenseError::Unsupported {
+            op: OP,
+            message: "a narrowed buffer has no whole-buffer cast".to_string(),
+        });
+    }
     let cast = ctx
         .backend
-        .cast_read(read, To::dtype())
+        .cast_read(TensorRead::from_tensor(&src.tensor), To::dtype())
         .map_err(|err| cuda_error(OP, err))?;
     CudaDenseStorage::from_tensor::<To>(OP, cast, ctx)
 }

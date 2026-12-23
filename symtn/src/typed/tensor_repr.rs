@@ -631,8 +631,12 @@ impl<R, D, S> TensorMap<R, D, S> {
 impl<R, D, S> TensorMap<R, D, S> {
     /// An operation's fresh dense result on `space`, bound to this tensor's
     /// runtime.
-    pub(super) fn published(&self, space: BoundDynamicFusionMapSpace<R>, data: S) -> Self {
-        Self {
+    pub(super) fn published<E, T>(
+        &self,
+        space: BoundDynamicFusionMapSpace<R>,
+        data: T,
+    ) -> TensorMap<R, E, T> {
+        TensorMap {
             runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(space, data)),
         }
@@ -1137,30 +1141,6 @@ where
         _: ExecToken,
         t: &TensorMap<R, D>,
     ) -> Result<TensorMap<R, To>, Error> {
-        t.convert_impl(engines)
-    }
-}
-
-impl<R, D, S> TensorMap<R, D, S> {
-    /// A dense result of another dtype and storage on this tensor's logical
-    /// space and runtime.
-    #[cfg(any(feature = "cuda", feature = "autodiff"))]
-    pub(super) fn converted<E, T>(&self, data: T) -> TensorMap<R, E, T> {
-        TensorMap {
-            runtime: self.runtime.clone(),
-            repr: owned_repr(TypedTensorBody::dense(self.logical_space().clone(), data)),
-        }
-    }
-}
-
-impl<R, D> TensorMap<R, D>
-where
-    D: TensorScalar + FactorScalar,
-{
-    fn convert_impl<To>(&self, engines: &mut Engines<'_>) -> Result<TensorMap<R, To>, Error>
-    where
-        D: PayloadConversion<To>,
-    {
-        self.convert_payload(engines, |value| value.convert_value(EXEC))
+        t.convert_payload(engines, |value| value.convert_value(EXEC))
     }
 }

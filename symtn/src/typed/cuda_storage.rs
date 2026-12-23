@@ -92,6 +92,6 @@ where
         let mut cuda = crate::runtime::cuda_context(cuda_engine(engines, source))?;
         ensure_cuda_owns(&cuda, "convert", &[&source.0])?;
         let output = source.cast::<To>(&mut cuda)?;
-        Ok(t.converted(output))
+        Ok(t.published(t.logical_space().clone(), output))
     }
 }
