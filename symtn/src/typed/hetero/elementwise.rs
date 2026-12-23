@@ -1026,3 +1026,54 @@ enum PartRead<'a, D: CudaPayload> {
     Host(Read<'a, [D]>),
     Cuda(Read<'a, CudaStorage<D>>),
 }
+
+/// Each part converts where it lives: the Host part elementwise as the Host
+/// conversion, each device part by one device cast. The residency is kept.
+impl<R, D, To> ConvertExec<R, D, To> for Mixed<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: CudaAdmission<R>,
+    D: CudaPayload + PayloadConversion<To>,
+    To: CudaPayload,
+{
+    type Output = Mixed<To>;
+
+    fn convert(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+    ) -> Result<TensorMap<R, To, Mixed<To>>, Error> {
+        let owned_tensor;
+        let t = if matches!(t.repr, TypedTensorRepr::Adjoint(_)) {
+            owned_tensor = t.materialize(&mut *engines)?;
+            &owned_tensor
+        } else {
+            t
+        };
+        let x = owned(t, "convert")?;
+        admit_operands(engines, "convert", &[x])?;
+        let residency = &x.residency;
+        let outputs = run_stage(
+            engines.stage(),
+            x.parts().collect(),
+            |label, part, engine| {
+                let fault = part_fault(residency, label);
+                match part {
+                    Part::Host(data) => Ok(PartOut::Host(
+                        data.iter()
+                            .map(|&value| value.convert_value(EXEC))
+                            .collect(),
+                    )),
+                    Part::Cuda(storage) => {
+                        let mut cuda = crate::runtime::cuda_context(engine).map_err(fault)?;
+                        let output = storage
+                            .cast::<To>(&mut cuda)
+                            .map_err(|err| fault(err.into()))?;
+                        Ok(PartOut::Cuda(output))
+                    }
+                }
+            },
+        )?;
+        Ok(t.converted(collect(residency, outputs)))
+    }
+}

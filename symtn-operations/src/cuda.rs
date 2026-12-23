@@ -13,8 +13,8 @@ use std::marker::PhantomData;
 
 use symtn_core::{Placement, TensorStorage};
 use symtn_dense::{
-    cuda_gather_members, cuda_gemm_region_with_ops_into, cuda_matmul_region_into, CudaDenseContext,
-    CudaDenseStorage, CudaScalar, MatrixOp,
+    cuda_cast, cuda_gather_members, cuda_gemm_region_with_ops_into, cuda_matmul_region_into,
+    CudaDenseContext, CudaDenseStorage, CudaScalar, MatrixOp,
 };
 
 use crate::fusion_replay::StorageGemm;
@@ -106,6 +106,18 @@ impl<D: CudaScalar> CudaStorage<D> {
     ) -> Result<Self, OperationError> {
         cuda_gather_members::<D>(ctx, &self.0, member_len, members, selection)
             .map(|storage| Self(storage, PhantomData))
+            .map_err(OperationError::Dense)
+    }
+
+    /// This buffer converted elementwise to `To` on the device; see
+    /// [`cuda_cast`].
+    #[doc(hidden)]
+    pub fn cast<To: CudaScalar>(
+        &self,
+        ctx: &mut CudaDenseContext,
+    ) -> Result<CudaStorage<To>, OperationError> {
+        cuda_cast::<D, To>(ctx, &self.0)
+            .map(|storage| CudaStorage(storage, PhantomData))
             .map_err(OperationError::Dense)
     }
 }

@@ -16,6 +16,7 @@ mod builtin_persistence;
 mod common;
 #[macro_use]
 mod contract_cases;
+mod convert_storage_cuda;
 #[cfg(feature = "cuda")]
 #[path = "support/eigh_ranking.rs"]
 mod eigh_ranking;

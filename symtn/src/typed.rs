@@ -466,6 +466,8 @@ pub use fusion_tree::{
 mod dest;
 pub use dest::Dest;
 mod tensor_repr;
+#[doc(hidden)]
+pub use tensor_repr::ConvertExec;
 use tensor_repr::{
     materialize_unsupported, owned_repr, TypedAdjointView, TypedTensorBody, TypedTensorRepr,
 };

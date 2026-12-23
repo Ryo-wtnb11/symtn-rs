@@ -744,6 +744,30 @@ pub fn cuda_gather_members<D: CudaScalar>(
         .map_err(|err| cuda_error(OP, err))?;
     CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx)
 }
+/// `src`'s `From` elements converted to `To` on the device (tenferro
+/// `cast_read`), as a new buffer of the same shape: one device allocation of
+/// `len * size_of::<To>()` bytes and nothing across the host boundary. A
+/// narrowed buffer ([`CudaDenseStorage::set_active_len`]) converts only its
+/// active prefix.
+#[doc(hidden)]
+pub fn cuda_cast<From: CudaScalar, To: CudaScalar>(
+    ctx: &mut CudaDenseContext,
+    src: &CudaDenseStorage,
+) -> Result<CudaDenseStorage, DenseError> {
+    const OP: &str = "cuda_cast";
+    ensure_cuda_device(ctx.device, OP, &[("src", src.device)])?;
+    ensure_payload_dtype::<From>(OP, src)?;
+    let read = if src.len == src.capacity() {
+        TensorRead::from_tensor(&src.tensor)
+    } else {
+        TensorRead::from_view(src.region_view::<From>(src.len, 1, src.len, 0)?)
+    };
+    let cast = ctx
+        .backend
+        .cast_read(read, To::dtype())
+        .map_err(|err| cuda_error(OP, err))?;
+    CudaDenseStorage::from_tensor::<To>(OP, cast, ctx)
+}
 /// Moves `src_region` of `src` into `dst_region` of `dst` (equal `dims`,
 /// any strides and offsets, an injective destination) with one Tenferro
 /// `copy_read_into`, which writes the destination view in place: for regions
