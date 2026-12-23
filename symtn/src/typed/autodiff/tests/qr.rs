@@ -40,7 +40,7 @@ type Fixture<R, D, const LQ: bool> = FactorFixture<R, D, QrOp<LQ>>;
 /// `Re inner(C, Q R)`.
 fn product<R, D, const LQ: bool>(
     fixture: &Fixture<R, D, LQ>,
-) -> impl Fn(&mut AdSession<'_>, &[TensorMap<R, D, Tracked>; 2]) -> AdScalar + '_
+) -> impl Fn(&mut AdSession<'_>, &[TensorMap<R, D, Tracked>; 2]) -> AdScalar<D> + '_
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude,
@@ -598,7 +598,7 @@ struct Solve<R: TypedSectorAdmission, D> {
 impl<R, D> Solve<R, D>
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
-    D: FactorizationScalar + SpectrumMagnitude + Numeric + AdTangent<AdScalar>,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric + AdTangent<AdScalar<D>>,
 {
     fn new(engine: &mut CpuEngine, fixture: &Fixture<R, D, false>, adjoint: bool) -> Self {
         let [q, r] = QrOp::<false>::untracked(engine, &fixture.a).unwrap();

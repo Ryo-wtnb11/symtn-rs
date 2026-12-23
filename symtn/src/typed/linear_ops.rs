@@ -167,10 +167,8 @@ where
     }
 
     /// Returns `factor * self`: `factor` a payload scalar, or on tracked
-    /// storage a tracked scalar ([`ScaleFactor`]). A tracked factor is
-    /// rounded once to the payload dtype (an `f64` factor on an `f32`
-    /// payload rounds as [`Self::normalize`] rounds its reciprocal); a
-    /// complex one on a real payload is refused.
+    /// storage a tracked scalar of the payload dtype ([`ScaleFactor`]); a
+    /// tracked scalar of another dtype goes through `AdScalar::convert` first.
     ///
     /// Compact diagonal storage stays compact. A dense lazy adjoint remains
     /// lazy by scaling its parent with the conjugated factor, so no receiver
@@ -971,7 +969,7 @@ where
 }
 
 /// What [`TensorMap::scale`] multiplies by: a payload scalar `D` on every
-/// storage, and, with the `autodiff` feature, a tracked `&AdScalar` on
+/// storage, and, with the `autodiff` feature, a tracked `&AdScalar<D>` on
 /// tracked storage, whose derivative reaches the scalar too.
 pub trait ScaleFactor<R, D, S>
 where
@@ -982,8 +980,7 @@ where
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidArgument`] for a complex tracked factor on a real
-    /// payload; otherwise as [`TensorMap::scale`].
+    /// As [`TensorMap::scale`].
     fn scale_tensor(
         self,
         engines: &mut Engines<'_>,

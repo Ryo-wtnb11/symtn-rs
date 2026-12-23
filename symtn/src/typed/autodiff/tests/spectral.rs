@@ -265,7 +265,7 @@ where
     /// [`Operator::check_derivatives`] against the oracle.
     fn check_derivatives(&self, engine: &mut CpuEngine, spec: Spectral, tol: FactorizationAdTol)
     where
-        D: AdTangent<AdScalar>,
+        D: AdTangent<AdScalar<D>>,
     {
         self.operator().check_derivatives(
             engine,
@@ -309,7 +309,7 @@ fn all_specs() -> Vec<Spectral> {
 fn check_all<R, D>(engine: &mut CpuEngine, f: &Fixture<R, D>)
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
-    D: FactorizationScalar + Numeric + AdTangent<AdScalar>,
+    D: FactorizationScalar + Numeric + AdTangent<AdScalar<D>>,
 {
     for spec in all_specs() {
         for tol in [STRICT, wide()] {
@@ -402,7 +402,7 @@ fn check_specs<R, D>(
     tol: FactorizationAdTol,
 ) where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
-    D: FactorizationScalar + Numeric + AdTangent<AdScalar>,
+    D: FactorizationScalar + Numeric + AdTangent<AdScalar<D>>,
 {
     for &spec in specs {
         f.check_values(engine, spec, tol);
@@ -1039,7 +1039,7 @@ fn derivs(p: f64, x: f64) -> [f64; 4] {
 const POWERS: [f64; 3] = [0.5, -1.0, -0.5];
 
 /// A loss of one tracked tensor.
-type PowLoss<'a, R, D> = &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar;
+type PowLoss<'a, R, D> = &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar<D>;
 
 /// `dⁿ Re L(x + tδ)/dtⁿ` at `t = 0` under [`STRICT`], `n = 1, 2, 3`, by every
 /// composition: `jvp`, `Re⟨grad, δ⟩`; `jvp(jvp)`, `Re⟨jvp(grad), δ⟩`,
@@ -1071,9 +1071,9 @@ where
     let g2 = s.grad(&projected, &v).unwrap();
     let projected = along.inner(s, &g2).unwrap();
     let g3 = s.grad(&projected, &v).unwrap();
-    let first = s.value(&d1).unwrap().re;
-    let second = s.value(&d2).unwrap().re;
-    let third = s.value(&d3).unwrap().re;
+    let first = s.value(&d1).unwrap().widen_complex().re;
+    let second = s.value(&d2).unwrap().widen_complex().re;
+    let third = s.value(&d3).unwrap().widen_complex().re;
     let tensors = [
         s.value(&g).unwrap(),
         s.value(&hd).unwrap(),
@@ -1092,7 +1092,7 @@ const ORDERS: [usize; 7] = [1, 1, 2, 2, 2, 3, 3];
 fn power_loss<'a, R, D>(
     c: &'a TensorMap<R, D>,
     p: f64,
-) -> impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar + 'a
+) -> impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar<D> + 'a
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar,

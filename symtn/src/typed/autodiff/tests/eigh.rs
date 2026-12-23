@@ -547,7 +547,7 @@ fn ising_cylinder<const L: usize>(engine: &mut CpuEngine) {
             s.jvp(&reverse, &beta, &1.0).unwrap(),
             s.grad(&reverse, &beta).unwrap(),
         ];
-        let seconds = seconds.map(|second| s.value(&second).unwrap().re);
+        let seconds = seconds.map(|second| s.value(&second).unwrap());
         let (u, l) = (2.0 * k, L as f64);
         let mut want = -l / 2.0 * 4.0 / u.sinh().powi(2);
         for q in (0..L).map(|n| std::f64::consts::PI * (2 * n + 1) as f64 / l) {

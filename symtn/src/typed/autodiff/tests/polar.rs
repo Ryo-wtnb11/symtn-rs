@@ -448,9 +448,9 @@ where
     let reverse = s.grad(&first, &x).unwrap();
     (
         [
-            s.value(&second).unwrap().re,
+            s.value(&second).unwrap().widen_complex().re,
             tk_inner(&f.delta, &s.value(&reverse).unwrap(), &f.dim).re,
-            s.value(&third).unwrap().re,
+            s.value(&third).unwrap().widen_complex().re,
         ],
         s.cautions(),
     )
@@ -1062,7 +1062,7 @@ where
     /// and transposes toward `X` and `P` at orders 1 and 2.
     fn check_derivatives(&self, engine: &mut CpuEngine)
     where
-        D: AdTangent<AdScalar>,
+        D: AdTangent<AdScalar<D>>,
     {
         self.operator().check_derivatives(
             engine,
@@ -1126,7 +1126,7 @@ where
         let y = self.tracked(s, &x, &p).unwrap();
         let l = s.constant(&self.c).unwrap().inner(s, &y).unwrap();
         let dl = s.jvp(&l, &p, &dp).unwrap();
-        let got = s.value(&dl).unwrap().re;
+        let got = s.value(&dl).unwrap().widen_complex().re;
         let (want, scale) = richardson_scaled(|t| {
             let p = curve(engine, t);
             let y = self.value_at(engine, &p);

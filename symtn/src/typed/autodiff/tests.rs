@@ -212,10 +212,10 @@ where
     /// scalar-valued tracked op against central differences of its
     /// untracked twin `reference`: `Re inner(grad, δ) = d Re f`, `jvp(δ) = df`, and
     /// `Re inner(vjp, δ) = Re(conj(seed)·df)`.
-    fn check_scalar(
+    fn check_scalar<L: TensorScalar>(
         &self,
         engine: &mut CpuEngine,
-        tracked: impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar,
+        tracked: impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar<L>,
         reference: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> Complex64,
     ) {
         let seed = Complex64::new(0.4, -1.1);
@@ -231,11 +231,11 @@ where
             .map(|&phase| {
                 let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
                 let jvp = s.jvp(&loss, &x, &tangent).unwrap();
-                s.value(&jvp).unwrap()
+                s.value(&jvp).unwrap().widen_complex()
             })
             .collect::<Vec<_>>();
         let vjp = (loss.value.dtype() == DType::C64).then(|| {
-            let vjp = s.vjp(&loss, &x, &seed).unwrap();
+            let vjp = s.vjp(&loss, &x, &L::from_complex64(seed)).unwrap();
             s.value(&vjp).unwrap()
         });
         let terms = self.x.dense_data().unwrap().len();
@@ -447,13 +447,17 @@ where
     /// `f64` norm) and `-(3 r - inner(x, x) r)` with `r = 1 / (norm(x) +
     /// 0.5)`, which reach `add`, `sub`, `mul`, `div`, `neg` and `recip` with
     /// tracked and plain operands.
-    fn check_scalar_arithmetic(&self, engine: &mut CpuEngine) {
+    fn check_scalar_arithmetic(&self, engine: &mut CpuEngine)
+    where
+        D: FromNorm,
+    {
         let c = &self.cotangent;
         self.check_scalar(
             engine,
             |s, x| {
                 let c = s.constant(c).unwrap();
                 let n = x.norm(s).unwrap();
+                let n = D::from_norm(s, &n);
                 c.inner(s, x).unwrap().div(s, &n).unwrap()
             },
             |e, x| tk_inner(c, x, &self.dim) / x.norm(e).unwrap(),
@@ -464,9 +468,10 @@ where
                 let n = x.norm(s).unwrap();
                 let squared = x.inner(s, x).unwrap();
                 let shifted = n.add(s, 0.5).unwrap().recip(s).unwrap();
+                let shifted = D::from_norm(s, &shifted);
                 let product = squared.mul(s, &shifted).unwrap();
                 shifted
-                    .mul(s, 3.0)
+                    .mul(s, D::from_real(3.0))
                     .unwrap()
                     .sub(s, &product)
                     .unwrap()
@@ -500,6 +505,24 @@ where
                 y.tr(e).unwrap().widen_complex()
             },
         );
+    }
+}
+
+/// A norm as a scalar of the payload dtype, the explicit `convert` real
+/// and complex scalar arithmetic needs (identity for `f64`).
+trait FromNorm: TensorScalar {
+    fn from_norm(s: &mut AdSession<'_>, norm: &AdScalar<f64>) -> AdScalar<Self>;
+}
+
+impl FromNorm for f64 {
+    fn from_norm(_: &mut AdSession<'_>, norm: &AdScalar<f64>) -> AdScalar<f64> {
+        AdScalar::new(norm.value.clone())
+    }
+}
+
+impl FromNorm for Complex64 {
+    fn from_norm(s: &mut AdSession<'_>, norm: &AdScalar<f64>) -> AdScalar<Complex64> {
+        norm.convert(s).unwrap()
     }
 }
 
@@ -562,7 +585,8 @@ fn su3_leg(sectors: &[([i64; 2], usize)]) -> GradedSpace<Su3Rule> {
 use crate::su3::su3_dim;
 
 /// A scalar loss of a tracked input.
-type LossOfA<'a, R, D> = &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar;
+type LossOfA<'a, R, D, L> =
+    &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar<L>;
 
 // Fibonacci's F-symbols are complex, so its payloads are complex only.
 const REAL_ALPHA: f64 = 1.7;
@@ -758,9 +782,9 @@ fn normalize_zero_refused() {
 
 /// What a derivative is taken with respect to is refused, not answered with
 /// zeros or a converted tangent: a constant carries no gradient
-/// (`InvalidArgument`); forward mode needs a variable itself, not a value
-/// computed from one; and a scalar tangent has its variable's dtype (both
-/// refused by tenferro).
+/// (`InvalidArgument`); and forward mode needs a variable itself, not a
+/// value computed from one (refused by tenferro). A scalar tangent of
+/// another dtype than its variable does not type-check.
 #[test]
 fn wrt_refused() {
     let engine = &mut CpuEngine::serial();
@@ -771,27 +795,23 @@ fn wrt_refused() {
     let c = s.constant(&fixture.cotangent).unwrap();
     let loss = x.inner(s, &c).unwrap();
     let computed = x.scale(s, 2.0).unwrap();
-    let beta = s.scalar_variable(0.5_f64).unwrap();
     let constant = s.grad(&loss, &c).unwrap_err();
     let computed = s.jvp(&loss, &computed, &fixture.delta).unwrap_err();
-    let dtype = s.jvp(&beta, &beta, &1.0_f32).unwrap_err();
     assert!(
         matches!(constant, Error::InvalidArgument(_)),
         "{constant:?}"
     );
     assert!(matches!(computed, Error::Autodiff(_)), "{computed:?}");
-    assert!(matches!(dtype, Error::Autodiff(_)), "{dtype:?}");
 }
 
 /// Tracked scalars outside an operation's domain are refused, not silently
 /// changed: `ln` of a negative real scalar (Julia's `log` throws a
 /// `DomainError`), where `ln(0)` is `-inf` and a complex scalar takes the
-/// principal branch, `ln(-1) = iπ`; and a complex factor scaling a real
-/// tensor, which a cast would truncate to its real part.
+/// principal branch, `ln(-1) = iπ`. A complex factor on a real tensor does
+/// not type-check: `scale` takes an `AdScalar` of the payload dtype.
 #[test]
 fn scalar_domain() {
     let engine = &mut CpuEngine::serial();
-    let x = case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0).x;
     let ad = AdRuntime::new().unwrap();
     let s = &mut ad.session(engine).unwrap();
     let refused = s.scalar_variable(-1.0_f64).unwrap().ln(s).unwrap_err();
@@ -801,14 +821,10 @@ fn scalar_domain() {
         .unwrap()
         .ln(s)
         .unwrap();
-    let z = s.scalar_variable(Complex64::new(2.0, 3.0)).unwrap();
-    let factor = s.variable(&x).unwrap().scale(s, &z).unwrap_err();
     let zero = s.value(&zero).unwrap();
     let complex = s.value(&complex).unwrap();
-    for error in [&refused, &factor] {
-        assert!(matches!(error, Error::InvalidArgument(_)), "{error:?}");
-    }
-    assert_eq!(zero.re, f64::NEG_INFINITY);
+    assert!(matches!(refused, Error::InvalidArgument(_)), "{refused:?}");
+    assert_eq!(zero, f64::NEG_INFINITY);
     assert_close_scaled(
         "ln(-1)",
         complex,
@@ -1085,8 +1101,8 @@ fn scalar_arithmetic_derivatives() {
         .check_scalar_arithmetic(engine);
 }
 
-/// Single-precision arithmetic: `2 / (inner(x, x) + 0.5)` with `f32`
-/// literals stays in the payload's precision (`f32`, `Complex32`), and its
+/// Single-precision arithmetic: `2 / (inner(x, x) + 0.5)` with payload-dtype
+/// operands stays in the payload's precision (`f32`, `Complex32`), and its
 /// gradient is TensorKit's `-4x / (inner(x, x) + 0.5)²`, written out here.
 fn check_single_precision_arithmetic<R, D>(
     engine: &mut CpuEngine,
@@ -1104,11 +1120,11 @@ fn check_single_precision_arithmetic<R, D>(
     let loss = xt
         .inner(s, &xt)
         .unwrap()
-        .add(s, 0.5_f32)
+        .add(s, D::from_real(0.5))
         .unwrap()
         .recip(s)
         .unwrap()
-        .mul(s, 2.0_f32)
+        .mul(s, D::from_real(2.0))
         .unwrap();
     let grad = s.grad(&loss, &xt).unwrap();
     let grad = s.value(&grad).unwrap();
