@@ -61,7 +61,10 @@ this page records intentional differences.
   the whole vector), so an `f32` `inner` past `f32::MAX` is infinite in both.
   Three differences remain. symtn sums a dense block in blocks of 1024
   elements over eight lanes and leaves no grouping to the BLAS. Why: the
-  rounding error then does not grow in proportion to the block length.
+  rounding error then does not grow in proportion to the block length. The
+  sector (or fusion-tree block) partials are added one by one, as TensorKit
+  adds its sector partials, so in both the bound also has a term
+  (number of partials) · `u`, `u` the unit roundoff of the real dtype.
   `tr` returns the payload type for every provider, while TensorKit's `s`
   starts from `zero(scalartype(t)) * zero(dimscalartype(I))`
   (`linalg.jl:322`), so a `Float32` tensor over a category with `Float64`

@@ -424,6 +424,10 @@ fn lane_fold<D: Copy, T: Copy + Zero>(a: &[D], b: &[D], term: impl Fn(D, D) -> T
 /// order, so the result depends only on the inputs and the width. Every
 /// weight is then read on the calling thread before the section, so a checked
 /// provider's `dim` never runs under the token or on a worker.
+///
+/// The partials are added one by one, as TensorKit adds its sector partials,
+/// so the error bound is that of one `partial` plus
+/// (number of pieces and chunks) `· u`.
 pub(super) fn weighted_payload_sum<T, E>(
     unique: bool,
     structure: &BlockStructure,

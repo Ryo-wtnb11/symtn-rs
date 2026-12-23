@@ -129,7 +129,8 @@ where
 
 /// Conjugated dot product over one strided block, accumulated in `T` along
 /// each axis in turn, every axis by [`blocked_sum`]: the rounding error grows
-/// with `Σ_axis (SUM_BLOCK + extent / SUM_BLOCK)`, not with the element count.
+/// with `Σ_axis (SUM_BLOCK + extent / SUM_BLOCK)`, not with the block's element
+/// count. A caller that adds several blocks adds one rounding per block.
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
 pub fn bilinear_raw_strided_kernel_mapped<T, L, R>(

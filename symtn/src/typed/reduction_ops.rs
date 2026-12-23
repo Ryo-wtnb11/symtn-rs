@@ -294,9 +294,14 @@ where
     /// Every storage sums and weights in the payload type `D`, as TensorKit
     /// does, so an `f32` product has `f32` rounding and is infinite when the
     /// sum passes `f32::MAX`, also where [`Self::norm`], which rescales, is
-    /// finite. On Host storage dense sums are blocked in a fixed
-    /// multi-accumulator order, so the rounding error does not grow in
-    /// proportion to the payload length. On a
+    /// finite. On Host storage the sum inside one block is itself blocked, so
+    /// its rounding error does not grow in proportion to the block's length.
+    /// The partial sums are then added one by one, as TensorKit adds its
+    /// sector partials, which adds up to (number of partials) · `u` to the
+    /// relative error bound, `u` the unit roundoff of `D`'s real dtype. There
+    /// is one partial per coupled sector, one per fusion-tree block for a
+    /// lazy adjoint operand, and a single one for a dense unique-fusion
+    /// payload; a team adds one per chunk. On a
     /// team engine whose dispatch cost the payload pays for, the sum is split
     /// into fixed chunks of the flat payload across the engine's team and
     /// the chunk partials are added in chunk order: the result is bitwise
@@ -893,8 +898,9 @@ where
     /// applied. Use [`Self::trace_pairs`] for the categorical contraction
     /// trace, which includes the provider's pivotal/twist data.
     ///
-    /// The sum and the weighting run in the payload type `D`, as in
-    /// [`Self::inner`]. Compact diagonal input is summed directly in
+    /// The sum and the weighting run in the payload type `D`, with the
+    /// rounding of [`Self::inner`]; the partials added one by one are the
+    /// diagonals of the coupled fusion trees. Compact diagonal input is summed directly in
     /// `O(sum_c k_c)`. A
     /// lazy adjoint returns the conjugate of its parent's trace without
     /// materializing. On tracked storage (feature `autodiff`) the trace is

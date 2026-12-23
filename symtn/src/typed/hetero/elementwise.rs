@@ -675,7 +675,7 @@ where
         values.sort_by_key(|&(block, _)| block);
         Ok((values, maxima))
     };
-    let weighted_sum = |values: Vec<(usize, _)>| {
+    let weighted_total = |values: Vec<(usize, _)>| {
         weighted_block_norms(
             values
                 .into_iter()
@@ -688,7 +688,7 @@ where
     // returns NaN there (which ends the rescue) and is reported here.
     let mut failed = None;
     let norm = rescaled_power_norm(
-        weighted_sum(sums),
+        weighted_total(sums),
         2.0,
         || match pass(NormPass::HostMax) {
             Ok((host_maxima, _)) => host_maxima
@@ -701,7 +701,7 @@ where
                 Float::nan()
             }
         },
-        |scale| pass(NormPass::Sum(scale)).map(|(sums, _)| weighted_sum(sums)),
+        |scale| pass(NormPass::Sum(scale)).map(|(sums, _)| weighted_total(sums)),
     )?;
     match failed {
         Some(error) => Err(error),

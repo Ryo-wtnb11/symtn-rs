@@ -34,7 +34,7 @@
 //!    conjugation direction shows in its sign.
 //!
 //! 2. **Single-precision `inner` and `tr` accumulate in `f32`**, without an
-//!    error that grows in proportion to the length. The first is pinned by
+//!    error that grows in proportion to a block's length. The first is pinned by
 //!    `2^24 + 1 - 2^24`, which is `0` in `f32` and `1` in `f64`; the second by
 //!    a long constant sum that a running `f32` sum gets wrong by percents.
 //!
