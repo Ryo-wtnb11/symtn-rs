@@ -852,10 +852,9 @@ where
     /// Vidal gauge, `s.map_diagonal(|x| 1.0 / x)` inverts them. A spectral map
     /// never mixes sectors or changes a bond dimension, so the result keeps the
     /// receiver's space. `f` sees the values directly; for a real payload it
-    /// decides what a negative entry means (`f64::sqrt` yields `NaN`). On
-    /// `Tracked` storage (feature `autodiff`), whose diagonal is dense, the
-    /// differentiable power is `TensorMap::diagonal_pow`; a closure cannot
-    /// be tracked.
+    /// decides what a negative entry means (`f64::sqrt` yields `NaN`). A
+    /// closure cannot be tracked; the power that every storage shares is
+    /// [`Self::diagonal_pow`].
     ///
     /// # Domain
     ///
@@ -913,6 +912,87 @@ where
             ));
         };
         Ok(self.with_spectrum(map_spectrum(spectrum, |value| Ok(f(value)))?))
+    }
+
+    /// `x^p` of every stored value of a real compact diagonal tensor: `u ∘ √s`
+    /// is `u.compose(cx, &s.diagonal_pow(cx, 0.5)?)` on Host and on
+    /// `Tracked` storage (feature `autodiff`) alike.
+    ///
+    /// This is TensorKit's elementwise `sqrt(d)` and `inv(d)` of a
+    /// `DiagonalTensorMap` (TensorKit 0.17.5 `tensors/diagonal.jl:391-397`,
+    /// the matrix-function `@eval` loop, and `:362`), generalized to a real
+    /// `p`; QSpace has no diagonal-power entry (its `Class/@QSpace/sqrt.m` is
+    /// `p = 0.5` alone). The result is a compact diagonal on the receiver's
+    /// space. For a real `D`, a negative power of an exact zero is the IEEE
+    /// `powf` result (`+∞` for `+0.0`), as TensorKit's `inv(d)`; a complex
+    /// `D` is raised as its real part, so a zero gives `+∞ + 0i` where Julia's
+    /// `inv(0.0 + 0.0im)` is `NaN + NaN·im`. The `Tracked` method instead cuts a negative power of
+    /// `|x| < rank_atol` to zero, because a Host tensor has no session
+    /// tolerance. The values are raised in `f64` and rounded to `D` once,
+    /// as on `Tracked` storage.
+    ///
+    /// # Domain
+    ///
+    /// The receiver must store a compact diagonal, as for
+    /// [`Self::map_diagonal`]; a dense tensor is rejected even when its
+    /// blocks happen to be diagonal.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidArgument`] when `p` is not finite, the receiver has
+    /// dense storage (a lazy adjoint included), a stored value has a nonzero
+    /// imaginary part, or a value is negative and `p` is not an integer.
+    ///
+    /// # Complexity
+    ///
+    /// `Σ_c k_c` powers over the stored values and one owned compact output
+    /// of that length.
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    ///
+    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let runtime = Runtime::new();
+    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let values = (charge(0), vec![4.0, 0.0]);
+    /// let s: TensorMap<_, f64> = TensorMap::diagonal(engine, &runtime, &v, [values])?;
+    /// assert_eq!(s.diagonal_pow(engine, 0.5)?.diagview(engine)?[0].values, [2.0, 0.0]);
+    /// assert_eq!(s.diagonal_pow(engine, -1.0)?.diagview(engine)?[0].values, [0.25, f64::INFINITY]);
+    /// # Ok::<(), symtn::typed::Error>(())
+    /// ```
+    pub fn diagonal_pow(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        p: f64,
+    ) -> Result<Self, Error> {
+        if !p.is_finite() {
+            return Err(Error::InvalidArgument(
+                "diagonal_pow requires a finite power".into(),
+            ));
+        }
+        let engines = &mut cx.engines();
+        admit_host_engine(engines)?;
+        let Some(spectrum) = self.spectrum() else {
+            return Err(Error::InvalidArgument(
+                "diagonal_pow requires a compact diagonal tensor (a compact factor or a \
+                 TensorMap::diagonal), but this tensor has dense storage"
+                    .to_string(),
+            ));
+        };
+        let refused = |reason: &str| Err(Error::InvalidArgument(format!("diagonal_pow {reason}")));
+        Ok(self.with_spectrum(map_spectrum(spectrum, |value| {
+            let value = value.widen_complex();
+            if value.im != 0.0 {
+                return refused("requires a real diagonal");
+            }
+            if value.re < 0.0 && p.fract() != 0.0 {
+                return refused("of a negative value requires an integer power");
+            }
+            let power =
+                super::power_derivative(value.re, p, 0, 0.0).expect("a zero rank_atol never cuts");
+            Ok(D::from_real(power))
+        })?))
     }
 }
 

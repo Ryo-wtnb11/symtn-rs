@@ -40,6 +40,7 @@ use super::factor::{
     Finding,
 };
 use super::*;
+use crate::typed::factorize::power_derivative;
 
 pub(super) const SPECTRAL_SCALE_FAMILY: &str = "symtn.spectral_scale.v1";
 
@@ -127,13 +128,12 @@ pub(super) enum Kernel {
     /// `δ_ij g⁽ᵏ⁾(λ_i)`, the real part taken, `g(x) = x^p`:
     /// `p(p−1)…(p−k+1) x^(p−k)`, zero where that falling factorial is,
     /// and zero where `p − k < 0` and `|x| < rank_atol` (the power of
-    /// `inv_safe(x, rank_atol)`): the elementwise rule of TensorKit's `pinv`,
-    /// `abs(x) < tol ? zero(x) : pinv(x)` (`src/tensors/diagonal.jl:375`),
-    /// with the absolute `tol = rank_atol` alone, where `pinv(d; atol)`
-    /// itself takes `tol = max(atol, √eps · n · max|d|)` (`:366-378`). At
-    /// order 0 with no block it is `x^p` itself, TensorKit's elementwise
-    /// `sqrt(d)` and `inv(d)` of a `DiagonalTensorMap` (`diagonal.jl:357,
-    /// 384-390`). All of `X`.
+    /// `inv_safe(x, rank_atol)`): the elementwise rule of TensorKit 0.17.5's
+    /// `pinv(d; atol = rank_atol)`, `abs(x) < tol ? zero(x) : pinv(x)`
+    /// (`src/tensors/diagonal.jl:376`), whose `atol > 0` sets `rtol = 0` and
+    /// so `tol = rank_atol` (`:371-375`). At order 0 with no block it is
+    /// `x^p` itself, TensorKit's elementwise `sqrt(d)` and `inv(d)` of a
+    /// `DiagonalTensorMap` (`diagonal.jl:362, 391-397`). All of `X`.
     DiagPow(Power),
 }
 
@@ -467,23 +467,6 @@ fn inverse_derivative(x: f64, order: u8, epsilon: Option<f64>, atol: f64) -> f64
         (_, Some(epsilon)) => {
             signed_factorial() * Complex64::new(x, epsilon.sqrt()).powi(-(k + 1)).re
         }
-    }
-}
-
-/// `g⁽ᵏ⁾(x)` for `g(x) = x^p`: `p(p−1)…(p−k+1) x^(p−k)`, zero when the
-/// falling factorial is (tested first, so never `0 · ∞`), and `None`, cut,
-/// for `p − k < 0` and `|x| < rank_atol`: `|x|` because an integer `p`
-/// admits a negative value.
-#[inline]
-fn power_derivative(x: f64, p: f64, order: u8, rank_atol: f64) -> Option<f64> {
-    let falling = (0..order).fold(1.0, |product, n| product * (p - f64::from(n)));
-    let exponent = p - f64::from(order);
-    if falling == 0.0 {
-        Some(0.0)
-    } else if exponent < 0.0 && x.abs() < rank_atol {
-        None
-    } else {
-        Some(falling * x.powf(exponent))
     }
 }
 
@@ -1598,14 +1581,14 @@ where
     /// diagonal: `s` of [`TensorMap::svd_compact`] or [`TensorMap::svd_trunc`],
     /// `d` of [`TensorMap::eigh_full`], another power, or a variable or constant
     /// built from such data. The result is a real diagonal on the same
-    /// space. The untracked counterpart is [`TensorMap::map_diagonal`]
-    /// with `|x| x.powf(p)` on a compact diagonal.
+    /// space. Host storage has the same method on a compact diagonal, with
+    /// the same values except below `rank_atol`.
     ///
     /// A negative power of a value with `|x| < rank_atol` (the session's
-    /// [`FactorizationAdTol::rank_atol`]) is zero: the elementwise rule of
-    /// TensorKit's `pinv` with the absolute tolerance `rank_atol` alone
-    /// (TensorKit's `pinv(d; atol)` takes `max(atol, √eps · n · max|d|)`
-    /// for `n` stored values), where TensorKit's `inv(d)` is infinite;
+    /// [`FactorizationAdTol::rank_atol`]) is zero, as TensorKit's
+    /// `pinv(d; atol = rank_atol)` (an `atol > 0` sets its relative
+    /// tolerance to zero), where TensorKit's `inv(d)` and the Host
+    /// method are the IEEE result (infinite at a real exact zero);
     /// elsewhere the value
     /// is TensorKit's elementwise `sqrt`/`inv` of a `DiagonalTensorMap`.
     /// Every derivative `p(p−1)…(p−k+1) x^(p−k)` is cut the same way. A

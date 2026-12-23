@@ -8,6 +8,24 @@ mod mode;
 pub use mode::FusionMode;
 use mode::{AdjointRule, FactorOp};
 
+/// `g⁽ᵏ⁾(x)` for `g(x) = x^p`: `p(p−1)…(p−k+1) x^(p−k)`, zero when the
+/// falling factorial is (tested first, so never `0 · ∞`), and `None`, cut,
+/// for `p − k < 0` and `|x| < rank_atol`: `|x|` because an integer `p`
+/// admits a negative value. The one elementwise power of `diagonal_pow` on
+/// every storage: order 0 is the value, and `rank_atol = 0` never cuts.
+#[inline]
+pub(super) fn power_derivative(x: f64, p: f64, order: u8, rank_atol: f64) -> Option<f64> {
+    let falling = (0..order).fold(1.0, |product, n| product * (p - f64::from(n)));
+    let exponent = p - f64::from(order);
+    if falling == 0.0 {
+        Some(0.0)
+    } else if exponent < 0.0 && x.abs() < rank_atol {
+        None
+    } else {
+        Some(falling * x.powf(exponent))
+    }
+}
+
 /// The runtime as the seam's executor lease, the one lease rule of every
 /// factorization in both fusion modes: a dense executor is leased
 /// only for the dense stage, after preflight, materialization and payload

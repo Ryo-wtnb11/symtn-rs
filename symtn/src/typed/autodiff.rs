@@ -331,9 +331,8 @@ pub struct FactorizationAdTol {
     /// term, exactly as MatrixAlgebraKit's `inv_safe` cut does (`svd.jl:85`).
     /// [`TensorMap::diagonal_pow`] takes a negative power, and every
     /// derivative factor `x^(p−k)` with `p − k < 0`, of a value with `|x| <
-    /// rank_atol` as zero: TensorKit's elementwise `pinv` rule with this
-    /// absolute tolerance alone, not `pinv(d; atol)`'s `max(atol, √eps · n ·
-    /// max|d|)`.
+    /// rank_atol` as zero: TensorKit's `pinv(d; atol = rank_atol)`, whose
+    /// `atol > 0` sets its relative tolerance to zero.
     pub rank_atol: f64,
     /// The largest gauge-dependent cotangent component accepted; finite and
     /// non-negative.
@@ -542,9 +541,9 @@ impl ExecContext for AdSession<'_> {
 /// past the rank is gauge-dependent, and a forward-mode tangent through
 /// such a sector records a [`Caution`] and is never refused.
 /// [`TensorMap::diagonal_pow`] raises a real diagonal factor (`s`, `d`) to
-/// a real power elementwise, its own tracked operation (the Host
-/// counterpart is [`TensorMap::map_diagonal`] of a compact diagonal); a
-/// negative power of a value below `rank_atol` is zero, and a derivative
+/// a real power elementwise, its own tracked operation; a
+/// negative power of a value below `rank_atol` is zero (on Host storage
+/// it is the IEEE result), and a derivative
 /// through it is judged like a factorization's. Every other
 /// operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
