@@ -9,7 +9,7 @@ use crate::prepared;
 #[allow(unused_imports)]
 use num_complex::{Complex32, Complex64};
 use std::hint::black_box;
-use symtn::typed::{EighFullPlan, HermitianTol, Runtime, StackedTensorMap};
+use symtn::typed::{EighFullPlan, HermitianTol, StackedTensorMap};
 use symtn_dense::{DefaultDenseExecutor, DenseExecutor, DenseFactorization, DenseRead, DenseView};
 
 use prepared::eigh::hermitian_members;
@@ -18,11 +18,10 @@ use prepared::u1_legs;
 use crate::counting_alloc;
 
 /// Allocation calls of one warm `execute` over `count` members.
-fn warm_calls(runtime: &Runtime, count: usize) -> (u64, Vec<usize>) {
+fn warm_calls(count: usize) -> (u64, Vec<usize>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (leg, _) = u1_legs();
-    let stack =
-        StackedTensorMap::pack(&hermitian_members(runtime, &[&leg, &leg], count, 5)).unwrap();
+    let stack = StackedTensorMap::pack(&hermitian_members(&[&leg, &leg], count, 5)).unwrap();
     let plan = EighFullPlan::new(engine, &stack, &[0, 1], &[2, 3], HermitianTol::DEFAULT).unwrap();
     let mut workspace = plan.workspace().unwrap();
     plan.execute(engine, &stack, &mut workspace).unwrap();
@@ -78,9 +77,8 @@ fn solver_calls(orders: &[usize]) -> u64 {
 #[test]
 fn warm_execute_allocates_per_member_only_the_dense_solver_outputs() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let (small, orders) = warm_calls(&runtime, 4);
-    let (large, _) = warm_calls(&runtime, 12);
+    let (small, orders) = warm_calls(4);
+    let (large, _) = warm_calls(12);
     let solver = solver_calls(&orders);
     eprintln!(
         "warm calls: B=4 {small}, B=12 {large}; dense eigh per member {solver} over orders {orders:?}"

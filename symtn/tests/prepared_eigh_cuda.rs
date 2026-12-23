@@ -28,8 +28,8 @@ use symtn::typed::HermitianTol;
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
 use symtn::typed::{
-    BatchError, Eigh, EighFullPlan, EighFullWorkspace, GradedSpace, MemberFault, Runtime,
-    StackedTensorMap, TensorMap,
+    BatchError, Eigh, EighFullPlan, EighFullWorkspace, GradedSpace, MemberFault, StackedTensorMap,
+    TensorMap,
 };
 
 use crate::prepared_complex_eigh::{
@@ -150,9 +150,8 @@ fn equivalence<R>(
     R: DeviceRule,
     <R as symtn::sector::SectorCodec>::Sector: Debug,
 {
-    let runtime = Runtime::new();
     for count in [1, 2, 17] {
-        let inputs = hermitian_members(&runtime, &[&leg, &leg], count, 3);
+        let inputs = hermitian_members(&[&leg, &leg], count, 3);
         assert!(inputs[0].subblock_count() > 3, "{label}: several blocks");
         check_device_batch(engine, cuda, &format!("{label} B={count}"), &inputs);
     }
@@ -173,12 +172,11 @@ fn device_members_equal_device_eager_and_the_oracle() {
 fn plus_minus_lambda_and_degenerate_groups_compare_by_value() {
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = u1_legs().0;
     let j = su2_irrep;
     let su2 = GradedSpace::new(su2_rule(), [(j(0), 3), (j(1), 4)]).unwrap();
     for count in [1, 17] {
-        let pm = single_leg(&runtime, &leg, count, plus_minus_entry);
+        let pm = single_leg(&leg, count, plus_minus_entry);
         assert!(has_plus_minus_tie(
             &pm[0]
                 .eigh_full(
@@ -191,7 +189,7 @@ fn plus_minus_lambda_and_degenerate_groups_compare_by_value() {
                 .d
         ));
         check_device_batch(engine, cuda, &format!("u1 ±λ B={count}"), &pm);
-        let degenerate = single_leg(&runtime, &su2, count, degenerate_entry);
+        let degenerate = single_leg(&su2, count, degenerate_entry);
         assert!(has_degenerate_group(
             &degenerate[0]
                 .eigh_full(
@@ -224,11 +222,10 @@ fn plus_minus_lambda_and_degenerate_groups_compare_by_value() {
 fn submissions_and_transfers_do_not_depend_on_b() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let (leg, _) = su2_legs();
     let mut per_b = BTreeSet::new();
     for count in [1, 2, 17] {
-        let inputs = hermitian_members(&runtime, &[&leg, &leg], count, 7);
+        let inputs = hermitian_members(&[&leg, &leg], count, 7);
         let sizes: Vec<usize> = sector_matrices(&inputs[0])
             .values()
             .map(|m| m.rows)
@@ -342,11 +339,10 @@ fn rejected(result: Result<(), BatchError>) -> Vec<(usize, MemberFault)> {
 fn non_hermitian_members_are_named_before_any_solver_launch() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let (leg, _) = u1_legs();
     for count in [3, 17] {
-        let mut inputs = hermitian_members(&runtime, &[&leg, &leg], count, 1);
-        let x = members::<_, f64>(&runtime, &[&leg, &leg], &[&leg, &leg], 1, 4).remove(0);
+        let mut inputs = hermitian_members(&[&leg, &leg], count, 1);
+        let x = members::<_, f64>(&[&leg, &leg], &[&leg, &leg], 1, 4).remove(0);
         inputs[1] = x.clone();
         inputs[count - 1] = x;
         let stack = StackedTensorMap::pack(&inputs)
@@ -378,10 +374,9 @@ fn non_hermitian_members_are_named_before_any_solver_launch() {
 fn mixed_scale_admission_verdicts_equal_device_eager_per_member() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let (leg, _) = u1_legs();
-    let h = hermitian_members(&runtime, &[&leg, &leg], 1, 5).remove(0);
-    let x = members::<_, f64>(&runtime, &[&leg, &leg], &[&leg, &leg], 1, 9).remove(0);
+    let h = hermitian_members(&[&leg, &leg], 1, 5).remove(0);
+    let x = members::<_, f64>(&[&leg, &leg], &[&leg, &leg], 1, 9).remove(0);
     let skewed = h.axpby(engine, 1.0, &x, 2f64.powi(-30)).unwrap();
     let admitted = h.axpby(engine, 1.0, &x, 2f64.powi(-60)).unwrap();
     let mut inputs = Vec::new();
@@ -438,9 +433,8 @@ fn mixed_scale_admission_verdicts_equal_device_eager_per_member() {
 fn non_finite_entries_and_eigenvalues_reject_their_members() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let (leg, _) = u1_legs();
-    let mut inputs = single_leg(&runtime, &leg, 5, |_, _, _| 1.0);
+    let mut inputs = single_leg(&leg, 5, |_, _, _| 1.0);
     inputs[1] = inputs[1].scale(engine, f64::NAN).unwrap();
     let stack = StackedTensorMap::pack(&inputs)
         .unwrap()
@@ -462,7 +456,7 @@ fn non_finite_entries_and_eigenvalues_reject_their_members() {
 
     // Finite, admitted, but `2M` overflows in the solver.
     let huge = f64::MAX / 1.5;
-    let mut inputs = single_leg(&runtime, &leg, 5, |_, _, _| 1.0);
+    let mut inputs = single_leg(&leg, 5, |_, _, _| 1.0);
     inputs[0] = inputs[0].scale(engine, huge).unwrap();
     inputs[3] = inputs[3].scale(engine, huge).unwrap();
     let eager: Vec<Option<bool>> = inputs
@@ -611,8 +605,7 @@ where
 {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
-    let (first, _) = spectral_members::<R, D>(&runtime, &leg, 1, 0);
+    let (first, _) = spectral_members::<R, D>(&leg, 1, 0);
     let plan = EighFullPlan::new(
         engine,
         &StackedTensorMap::pack(&first).unwrap().place(cuda).unwrap(),
@@ -623,7 +616,7 @@ where
     .unwrap();
     let mut ws = plan.workspace().unwrap();
     for salt in [0, 1] {
-        let (inputs, oracles) = spectral_members::<R, D>(&runtime, &leg, 1, salt);
+        let (inputs, oracles) = spectral_members::<R, D>(&leg, 1, salt);
         check_complex_device_batch(
             engine,
             cuda,
@@ -660,9 +653,8 @@ where
 {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     for salt in [3, 4] {
-        let inputs = complex_hermitian_members::<R, D>(&runtime, codomain, 1, salt);
+        let inputs = complex_hermitian_members::<R, D>(codomain, 1, salt);
         assert!(inputs[0].subblock_count() > 3, "{label}: several blocks");
         let plan = EighFullPlan::new(
             engine,
@@ -706,18 +698,16 @@ where
 {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let (leg, _) = u1_legs();
     // `Sᵀ = S` with imaginary off-diagonal entries: equal to its transpose,
     // not to its conjugate transpose.
-    let inputs =
-        [
-            TensorMap::<_, D>::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
-                let (lo, hi) = (index[0].min(index[1]), index[0].max(index[1]));
-                D::entry(1.0 + lo as f64, (hi - lo) as f64 / 2.0)
-            })
-            .unwrap(),
-        ];
+    let inputs = [
+        TensorMap::<_, D>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+            let (lo, hi) = (index[0].min(index[1]), index[0].max(index[1]));
+            D::entry(1.0 + lo as f64, (hi - lo) as f64 / 2.0)
+        })
+        .unwrap(),
+    ];
     let stack = StackedTensorMap::pack(&inputs)
         .unwrap()
         .place(cuda)
@@ -748,10 +738,9 @@ where
 {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let (leg, _) = u1_legs();
     let stack = |cuda: &mut symtn::typed::CudaEngine, count| {
-        let (inputs, _) = spectral_members::<_, D>(&runtime, &leg, count, 0);
+        let (inputs, _) = spectral_members::<_, D>(&leg, count, 0);
         StackedTensorMap::pack(&inputs)
             .unwrap()
             .place(cuda)
@@ -857,15 +846,14 @@ fn assert_diagonal_only<R, D>(
 fn a_failed_batch_leaves_no_observable_output_and_the_next_call_is_whole() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let (leg, _) = u1_legs();
-    let good = single_leg(&runtime, &leg, 4, |member, i, j| {
+    let good = single_leg(&leg, 4, |member, i, j| {
         1.0 + (i + j + member) as f64 / 4.0 + f64::from(u8::from(i == j))
     });
     let mut overflowing = good.clone();
     overflowing[2] = overflowing[2].scale(engine, f64::MAX / 1.5).unwrap();
     let mut skewed = good.clone();
-    skewed[1] = members::<_, f64>(&runtime, &[&leg], &[&leg], 1, 3).remove(0);
+    skewed[1] = members::<_, f64>(&[&leg], &[&leg], 1, 3).remove(0);
     let stack = |cuda: &mut symtn::typed::CudaEngine, inputs: &[TensorMap<_, f64>]| {
         StackedTensorMap::pack(inputs).unwrap().place(cuda).unwrap()
     };

@@ -5,7 +5,7 @@
 //! (`su3cg_contract`). Run with `cargo bench -p symtn
 //! --features cgc-gen --bench checked_generic_transform`.
 //!
-//! Each case runs in a child process so provider and Runtime state start
+//! Each case runs in a child process so provider and cache state start
 //! cold. Allocation counts cover requested bytes on the caller thread.
 //! Timings are evidence, never a CI threshold.
 
@@ -15,7 +15,7 @@ mod counting_alloc;
 use std::sync::Arc;
 
 use symtn::sector::{LieGroupFusionRule, MultiplicityFreeAdmissionMode};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 #[global_allocator]
 static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAllocator;
@@ -89,7 +89,6 @@ macro_rules! su2_control {
         let label = $label;
         let (provider, provider_allocations, provider_bytes, provider_ns) =
             measure_value(|| Arc::new($make));
-        let runtime = Runtime::new();
         let space = |sectors: &[(usize, usize)]| {
             GradedSpace::<$rule>::new(
                 Arc::clone(&provider),
@@ -106,7 +105,6 @@ macro_rules! su2_control {
                         let coupled = space(&[(0, 1), (2, 1)]);
                         let source: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
                             engine,
-                            &runtime,
                             [&half, &half],
                             [&coupled],
                             783,
@@ -114,7 +112,6 @@ macro_rules! su2_control {
                         .unwrap();
                         let other: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
                             engine,
-                            &runtime,
                             [&coupled],
                             [&half, &half],
                             784,
@@ -126,7 +123,6 @@ macro_rules! su2_control {
                         let wide = space(&[(0, 2), (1, 2), (2, 2), (3, 2), (4, 2)]);
                         let source: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
                             engine,
-                            &runtime,
                             [&wide, &wide],
                             [&wide, &wide],
                             783,
@@ -134,7 +130,6 @@ macro_rules! su2_control {
                         .unwrap();
                         let other: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
                             engine,
-                            &runtime,
                             [&wide, &wide],
                             [&wide, &wide],
                             784,
@@ -149,7 +144,6 @@ macro_rules! su2_control {
                         let wide = space(&[(0, 2), (1, 2), (2, 2), (3, 2)]);
                         let source: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
                             engine,
-                            &runtime,
                             [&wide, &wide],
                             [&wide, &wide],
                             783,
@@ -157,7 +151,6 @@ macro_rules! su2_control {
                         .unwrap();
                         let other: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
                             engine,
-                            &runtime,
                             [&wide, &wide],
                             [&wide, &wide],
                             784,
@@ -322,13 +315,12 @@ fn main() {
         "su4_repartition" => (4, su_irrep(&[1, 0, 1]), "repartition"),
         _ => panic!("unknown measurement case: {case}"),
     };
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |trees, _| {
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, _| {
             trees.codomain_vertices()[0].get() as f64
         })
         .unwrap();
@@ -339,9 +331,9 @@ fn main() {
         _ => unreachable!(),
     };
 
-    let runtime_before = completed_transformers();
+    let store_before = completed_transformers();
     let (first, first_allocations, first_bytes, first_ns) = measure_value(|| apply(&source));
-    let runtime_after_first = completed_transformers();
+    let store_after_first = completed_transformers();
     let mut repeat_ns = Vec::with_capacity(7);
     let mut repeat_allocations = Vec::with_capacity(7);
     let mut repeat_bytes = Vec::with_capacity(7);
@@ -353,18 +345,18 @@ fn main() {
         repeat_allocations.push(allocations);
         repeat_bytes.push(bytes);
     }
-    let runtime_after_repeat = completed_transformers();
+    let store_after_repeat = completed_transformers();
     let mut sorted_ns = repeat_ns.clone();
     sorted_ns.sort_unstable();
     println!(
-        "case={case} phase=public_first_after_source_construction coefficient_caches=cold ns={first_ns} allocations={first_allocations} requested_bytes={first_bytes} runtime_before={runtime_before:?} runtime_after={runtime_after_first:?}"
+        "case={case} phase=public_first_after_source_construction coefficient_caches=cold ns={first_ns} allocations={first_allocations} requested_bytes={first_bytes} store_before={store_before:?} store_after={store_after_first:?}"
     );
     println!(
-        "case={case} phase=public_repeat_provider_warm samples_ns={repeat_ns:?} median_ns={} allocations={repeat_allocations:?} requested_bytes={repeat_bytes:?} runtime_after={runtime_after_repeat:?}",
+        "case={case} phase=public_repeat_provider_warm samples_ns={repeat_ns:?} median_ns={} allocations={repeat_allocations:?} requested_bytes={repeat_bytes:?} store_after={store_after_repeat:?}",
         sorted_ns[sorted_ns.len() / 2]
     );
-    assert!(runtime_after_first.entries() > runtime_before.entries());
-    assert!(runtime_after_repeat.hits() > runtime_after_first.hits());
+    assert!(store_after_first.entries() > store_before.entries());
+    assert!(store_after_repeat.hits() > store_after_first.hits());
     assert!(std::ptr::eq(first.rule(), provider.as_ref()));
 }
 

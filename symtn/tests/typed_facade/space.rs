@@ -53,12 +53,10 @@ fn fibonacci_codec_reaches_public_graded_space_construction() {
 fn fibonacci_complex_tensor_reaches_all_checked_constructors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let space =
         GradedSpace::new(table_fibonacci(), [(vacuum_object(), 1), (tau_object(), 1)]).unwrap();
 
-    let zeros: TensorMap<_, Complex64> =
-        TensorMap::zeros(engine, &runtime, [&space], [&space]).unwrap();
+    let zeros: TensorMap<_, Complex64> = TensorMap::zeros(engine, [&space], [&space]).unwrap();
     assert!(zeros
         .dense_data()
         .unwrap()
@@ -66,7 +64,7 @@ fn fibonacci_complex_tensor_reaches_all_checked_constructors() {
         .all(|&value| value == Complex64::new(0.0, 0.0)));
 
     let filled: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&space], [&space], |trees, indices| {
+        TensorMap::from_subblock_fn(engine, [&space], [&space], |trees, indices| {
             Complex64::new(
                 (indices.iter().sum::<usize>() + 1) as f64,
                 if trees.coupled() == &tau_object() {
@@ -84,10 +82,9 @@ fn fibonacci_complex_tensor_reaches_all_checked_constructors() {
         .any(|value| value.im != 0.0));
 
     let random: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&space], [&space], 0x9E37_79B9_7F4A_7C15)
-            .unwrap();
+        TensorMap::rand_with_seed(engine, [&space], [&space], 0x9E37_79B9_7F4A_7C15).unwrap();
     let seeded: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&space], [&space], 592_301).unwrap();
+        TensorMap::rand_with_seed(engine, [&space], [&space], 592_301).unwrap();
     assert_eq!(
         random.dense_data().unwrap().len(),
         zeros.dense_data().unwrap().len()
@@ -103,15 +100,17 @@ fn fibonacci_complex_tensor_reaches_all_checked_constructors() {
         .any(|value| value.im != 0.0));
 }
 
-fn fibonacci_tau_braid_fixture(runtime: &Runtime) -> TensorMap<TableCategoryRule, Complex64> {
+fn fibonacci_tau_braid_fixture() -> TensorMap<TableCategoryRule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tau = GradedSpace::new(table_fibonacci(), [(tau_object(), 1)]).unwrap();
-    TensorMap::from_subblock_fn(engine, runtime, [&tau, &tau, &tau], [&tau], |trees, _| {
-        match labels(trees.codomain_innerlines()).as_slice() {
-            [VACUUM] => Complex64::new(1.0, 0.0),
-            [TAU] => Complex64::new(0.0, 0.0),
-            inner => panic!("unexpected Fibonacci fusion path {inner:?}"),
-        }
+    TensorMap::from_subblock_fn(engine, [&tau, &tau, &tau], [&tau], |trees, _| match labels(
+        trees.codomain_innerlines(),
+    )
+    .as_slice()
+    {
+        [VACUUM] => Complex64::new(1.0, 0.0),
+        [TAU] => Complex64::new(0.0, 0.0),
+        inner => panic!("unexpected Fibonacci fusion path {inner:?}"),
     })
     .unwrap()
 }
@@ -143,8 +142,7 @@ fn fibonacci_forward_braid_matches_closed_form_and_tensorkit_fixture() {
     ) {
         return;
     }
-    let runtime = runtime();
-    let source = fibonacci_tau_braid_fixture(&runtime);
+    let source = fibonacci_tau_braid_fixture();
     symtn::cache::clear();
     let braided = source
         .braid(engine, &[0, 2, 1], &[3], &[0, 1, 2, 3])
@@ -204,8 +202,7 @@ fn fibonacci_forward_braid_matches_closed_form_and_tensorkit_fixture() {
 fn fibonacci_planar_transforms_roundtrip_without_braiding() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
-    let source = fibonacci_tau_braid_fixture(&runtime);
+    let source = fibonacci_tau_braid_fixture();
     assert_eq!(
         source
             .codomain()
@@ -318,7 +315,6 @@ fn fibonacci_planar_transforms_roundtrip_without_braiding() {
 fn fibonacci_otimes_matches_the_nontrivial_tensorkit_fixture() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let tau = GradedSpace::new(table_fibonacci(), [(tau_object(), 1)]).unwrap();
     let dual_tau = tau.dual().unwrap();
     let alpha = Complex64::new(2.0, 3.0);
@@ -327,21 +323,16 @@ fn fibonacci_otimes_matches_the_nontrivial_tensorkit_fixture() {
     assert_eq!(gamma, Complex64::new(-8.0, 1.0));
 
     let lhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&tau], [&tau], |_, _| alpha).unwrap();
-    let rhs: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&dual_tau, &tau],
-        [&dual_tau, &tau],
-        |trees, _| {
+        TensorMap::from_subblock_fn(engine, [&tau], [&tau], |_, _| alpha).unwrap();
+    let rhs: TensorMap<_, Complex64> =
+        TensorMap::from_subblock_fn(engine, [&dual_tau, &tau], [&dual_tau, &tau], |trees, _| {
             if trees.coupled() == &tau_object() {
                 beta
             } else {
                 Complex64::new(0.0, 0.0)
             }
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let product = lhs.otimes(engine, &rhs).unwrap();
 
     assert_eq!(
@@ -418,7 +409,6 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
     // sector block, preserves left authority, and is identical cold and warm,
     // the warm call replaying the route the cold one kept.
     let _guard = cache_lock();
-    let runtime = runtime();
     let provider = Arc::new(table_fibonacci());
     let rows = GradedSpace::new(
         Arc::clone(&provider),
@@ -436,12 +426,12 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
     )
     .unwrap();
     let lhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&rows], [&shared], |trees, indices| {
+        TensorMap::from_subblock_fn(engine, [&rows], [&shared], |trees, indices| {
             fibonacci_matrix_entry(1.0, trees.coupled(), indices[0], indices[1])
         })
         .unwrap();
     let rhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&shared], [&columns], |trees, indices| {
+        TensorMap::from_subblock_fn(engine, [&shared], [&columns], |trees, indices| {
             fibonacci_matrix_entry(5.0, trees.coupled(), indices[0], indices[1])
         })
         .unwrap();
@@ -451,7 +441,7 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
     let after_cold = crate::typed_facade::completed_transformers();
     let warm = lhs.compose(engine, &rhs).unwrap();
     let expected: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&rows], [&columns], |trees, indices| {
+        TensorMap::from_subblock_fn(engine, [&rows], [&columns], |trees, indices| {
             let inner = match fib_label(trees.coupled()) {
                 VACUUM => 2,
                 TAU => 3,
@@ -481,7 +471,7 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
     // What: the same genuinely complex blocks are associative, while ordinary
     // contraction refuses even this crossing-free boundary.
     let mut matrix = |seed| {
-        TensorMap::from_subblock_fn(engine, &runtime, [&shared], [&shared], |trees, indices| {
+        TensorMap::from_subblock_fn(engine, [&shared], [&shared], |trees, indices| {
             fibonacci_matrix_entry(seed, trees.coupled(), indices[0], indices[1])
         })
         .unwrap()
@@ -504,25 +494,6 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
             if matches!(*operation, symtn::typed::OperationError::UnsupportedContractionBraiding { operation: symtn::typed::BraidingOp::Contraction, .. })
     ));
     assert_eq!(crate::typed_facade::completed_transformers(), before);
-
-    let other_runtime = Runtime::new();
-    let other: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
-        engine,
-        &other_runtime,
-        [&shared],
-        [&shared],
-        |trees, indices| fibonacci_matrix_entry(2.0, trees.coupled(), indices[0], indices[1]),
-    )
-    .unwrap();
-    assert!(matches!(
-        a.compose(engine, &other).unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
-    ));
-    assert!(matches!(
-        a.contract(engine, &other, ContractSpec::new(&[1], &[0], &[0], &[1]))
-            .unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
-    ));
 }
 
 #[test]
@@ -536,8 +507,7 @@ fn fibonacci_ordinary_permute_rejection_does_not_publish_a_cache_entry() {
     ) {
         return;
     }
-    let runtime = runtime();
-    let source = fibonacci_tau_braid_fixture(&runtime);
+    let source = fibonacci_tau_braid_fixture();
     symtn::cache::clear();
     let before = crate::typed_facade::completed_transformers();
     let error = source.permute(engine, &[0, 2, 1], &[3]).unwrap_err();
@@ -939,7 +909,6 @@ fn plain_labels_reach_every_label_entry() {
 
     let d = TensorMap::<_, f64>::diagonal(
         engine,
-        &runtime(),
         &v,
         [
             (charge(0), vec![1.0, 2.0]),

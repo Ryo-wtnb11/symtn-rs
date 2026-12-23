@@ -8,7 +8,6 @@
 use num_complex::Complex64;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::Runtime;
 use symtn::typed::StackedTensorMap;
 
 use crate::stacked_fixtures as fixtures;
@@ -17,13 +16,12 @@ macro_rules! device_round_trip {
     ($cuda:ident, $engine:ident, $label:expr, $leg:expr) => {{
         let leg = $leg;
         let a = leg(0);
-        let runtime = Runtime::new();
-        device_round_trip!($cuda, $engine, @dtype $label, &runtime, &a, f64);
-        device_round_trip!($cuda, $engine, @dtype $label, &runtime, &a, Complex64);
+        device_round_trip!($cuda, $engine, @dtype $label, &a, f64);
+        device_round_trip!($cuda, $engine, @dtype $label, &a, Complex64);
     }};
-    ($cuda:ident, $engine:ident, @dtype $label:expr, $runtime:expr, $a:expr, $d:ty) => {{
+    ($cuda:ident, $engine:ident, @dtype $label:expr, $a:expr, $d:ty) => {{
         let label = format!("{} {}", $label, stringify!($d));
-        let members = members!($engine, $runtime, $a, $d, 3);
+        let members = members!($engine, $a, $d, 3);
         let stack = StackedTensorMap::pack(&members).unwrap();
         let bytes = (stack.len() * members[0].dense_data().unwrap().len() * std::mem::size_of::<$d>()) as u64;
 

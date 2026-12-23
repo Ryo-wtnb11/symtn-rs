@@ -6,7 +6,7 @@
 use std::hint::black_box;
 
 use num_complex::Complex64;
-use symtn::typed::{CpuEngine, Dest, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, Dest, TensorMap};
 use symtn_operations::host_pool::{eager_test_engine, region, HostPoolSite};
 
 use crate::counting_alloc;
@@ -38,12 +38,10 @@ fn calls<T>(engine: &mut CpuEngine, operation: impl FnOnce(&mut CpuEngine) -> T)
 /// Calls of each operation on a `[v, v] <- [v]` pair of dtype `$d`, each
 /// warmed once first.
 macro_rules! op_calls {
-    ($engine:expr, $runtime:expr, $v:expr, $d:ty, $scale:expr) => {{
+    ($engine:expr, $v:expr, $d:ty, $scale:expr) => {{
         let setup = &mut CpuEngine::serial();
-        let x: TensorMap<_, $d> =
-            TensorMap::rand_with_seed(setup, $runtime, [$v, $v], [$v], 61).unwrap();
-        let mut y: TensorMap<_, $d> =
-            TensorMap::rand_with_seed(setup, $runtime, [$v, $v], [$v], 62).unwrap();
+        let x: TensorMap<_, $d> = TensorMap::rand_with_seed(setup, [$v, $v], [$v], 61).unwrap();
+        let mut y: TensorMap<_, $d> = TensorMap::rand_with_seed(setup, [$v, $v], [$v], 62).unwrap();
         let (one, zero, scale) = (<$d>::from(1.0), <$d>::from(0.0), $scale);
         let engine: &mut CpuEngine = $engine;
         let mut rows = Vec::new();
@@ -89,7 +87,6 @@ fn check(small: Vec<(&'static str, u64)>, large: Vec<(&'static str, u64)>) {
 #[test]
 fn vector_ops_allocate_independently_of_the_payload() {
     let _serial = counting_alloc::serial();
-    let runtime = Runtime::new();
     let engine = &mut eager_test_engine(4);
 
     // Unique fusion: the same sectors, every degeneracy scaled.
@@ -98,8 +95,8 @@ fn vector_ops_allocate_independently_of_the_payload() {
         u1_leg(&[(-1, 20), (0, 24), (1, 16)]),
     );
     check(
-        op_calls!(engine, &runtime, &small, f64, 0.5),
-        op_calls!(engine, &runtime, &large, f64, 0.5),
+        op_calls!(engine, &small, f64, 0.5),
+        op_calls!(engine, &large, f64, 0.5),
     );
 
     // Weighted (non-Unique): the same coupled regions, larger degeneracies.
@@ -109,7 +106,7 @@ fn vector_ops_allocate_independently_of_the_payload() {
     );
     let scale = Complex64::new(0.5, -0.25);
     check(
-        op_calls!(engine, &runtime, &small, Complex64, scale),
-        op_calls!(engine, &runtime, &large, Complex64, scale),
+        op_calls!(engine, &small, Complex64, scale),
+        op_calls!(engine, &large, Complex64, scale),
     );
 }

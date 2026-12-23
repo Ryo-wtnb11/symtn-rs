@@ -184,14 +184,13 @@ where
     D: AdvancedLinalgScalar + FactorizationScalar,
     <D as FactorScalar>::Eig: TensorScalar,
 {
-    let runtime = Runtime::new();
     let mut all: Vec<(&str, Rows)> = Vec::new();
 
     let u1 = Arc::new(U1FusionRule);
     let bond = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
     for (name, bond) in [("u1", bond.clone()), ("u1 dual", bond.dual().unwrap())] {
         let t: TensorMap<_, D> =
-            TensorMap::diagonal(engine, &runtime, &bond, spectra(&bond, two, three)).unwrap();
+            TensorMap::diagonal(engine, &bond, spectra(&bond, two, three)).unwrap();
         all.push((name, matrix!(engine, t, rcond)));
     }
 
@@ -199,7 +198,7 @@ where
     let (zero, half) = (su2_irrep(0), su2_irrep(1));
     let bond = GradedSpace::new(Arc::clone(&su2), [(zero, 2), (half.clone(), 3)]).unwrap();
     let t: TensorMap<_, D> =
-        TensorMap::diagonal(engine, &runtime, &bond, spectra(&bond, two, three)).unwrap();
+        TensorMap::diagonal(engine, &bond, spectra(&bond, two, three)).unwrap();
     all.push(("su2", matrix!(engine, t, rcond)));
 
     let su3 = Arc::new(
@@ -212,7 +211,7 @@ where
     .unwrap();
     for (name, bond) in [("su3", bond.clone()), ("su3 dual", bond.dual().unwrap())] {
         let t: TensorMap<_, D> =
-            TensorMap::diagonal(engine, &runtime, &bond, spectra(&bond, two, three)).unwrap();
+            TensorMap::diagonal(engine, &bond, spectra(&bond, two, three)).unwrap();
         all.push((name, matrix!(engine, t, rcond)));
     }
 

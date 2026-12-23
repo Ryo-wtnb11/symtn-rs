@@ -114,7 +114,7 @@ where
     D: TensorScalar,
 {
     let spaces = (&vec![leg; legs.0][..], &vec![leg; legs.1][..]);
-    case_spaces(engine, &Runtime::new(), spaces, alpha, phases, dim, 0)
+    case_spaces(engine, spaces, alpha, phases, dim, 0)
 }
 
 /// [`case`] on rank-0 tensors. A rank-0 tensor has no leg to name its
@@ -1484,11 +1484,10 @@ fn warm_transform_executor_stages_nothing() {
     assert_eq!(warm.get(Event::TreeTransformStaged), 0);
 }
 
-/// [`case`] on the given codomain and domain legs of `runtime`, with
+/// [`case`] on the given codomain and domain legs, with
 /// random tensors of seeds `seed + 1`, `seed + 2` and `seed + 3`.
 fn case_spaces<R, D>(
     engine: &mut CpuEngine,
-    runtime: &Runtime,
     (codomain, domain): (&[&GradedSpace<R>], &[&GradedSpace<R>]),
     alpha: D,
     phases: Vec<D>,
@@ -1504,7 +1503,6 @@ where
     let rand = |engine: &mut CpuEngine, seed| {
         TensorMap::<R, D>::rand_with_seed(
             engine,
-            runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             seed,
@@ -1545,10 +1543,8 @@ where
     D: TensorScalar,
 {
     let dual = leg.dual().unwrap();
-    // One runtime for all three: operands of two runtimes are refused.
-    let runtime = Runtime::new();
     let mut on = |spaces: (&[&GradedSpace<R>], &[&GradedSpace<R>]), seed| {
-        case_spaces(engine, &runtime, spaces, alpha, phases.clone(), dim, seed)
+        case_spaces(engine, spaces, alpha, phases.clone(), dim, seed)
     };
     let a = on((&[leg, leg], &[leg]), 10);
     let b = on((&[leg, &dual], &[leg]), 20);
@@ -2015,12 +2011,11 @@ fn warm_contracted_space_resolves_no_lane() {
     use crate::sector::{charge, U1FusionRule};
     use crate::typed::probe::{record, Event};
     let engine = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let rule = Arc::new(U1FusionRule);
     let open = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2), (charge(1), 3)]).unwrap();
     let bond = GradedSpace::new(rule, [(charge(0), 4)]).unwrap();
-    let a = TensorMap::<_, f64>::zeros(engine, &runtime, [&open, &open], [&bond]).unwrap();
-    let b = TensorMap::<_, f64>::zeros(engine, &runtime, [&bond], [&open]).unwrap();
+    let a = TensorMap::<_, f64>::zeros(engine, [&open, &open], [&bond]).unwrap();
+    let b = TensorMap::<_, f64>::zeros(engine, [&bond], [&open]).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[0, 2], &[1]);
     let mut space = || {
         <MultiplicityFreeAdmissionMode as TypedTensorContractDispatch<_, f64>>::contracted_space(
@@ -2140,9 +2135,8 @@ where
     D: TensorScalar,
 {
     let dual = leg.dual().unwrap();
-    let runtime = Runtime::new();
     let mut on = |spaces: (&[&GradedSpace<R>], &[&GradedSpace<R>])| {
-        case_spaces(engine, &runtime, spaces, alpha, phases.clone(), dim, 10)
+        case_spaces(engine, spaces, alpha, phases.clone(), dim, 10)
     };
     [
         (on((&[leg, leg, leg], &[leg, leg, leg])), TRACE_TWO),
@@ -2175,7 +2169,7 @@ where
     for (leg, &(_, dual)) in w.iter().zip(spec.identity) {
         assert_eq!(leg.is_dual(), dual, "the hand-derived isdual of W");
     }
-    let e = TensorMap::<R, D>::isomorphism(engine, a.runtime(), &w, &w).unwrap();
+    let e = TensorMap::<R, D>::isomorphism(engine, &w, &w).unwrap();
     let e = e.twist(engine, spec.twist, Direction::Forward).unwrap();
     delta
         .contract(
@@ -2304,7 +2298,7 @@ where
 {
     let leg = u1_leg_2_3_2();
     let x: TensorMap<crate::sector::U1FusionRule, From> =
-        TensorMap::rand_with_seed(engine, &Runtime::new(), [&leg, &leg], [&leg], seed).unwrap();
+        TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], seed).unwrap();
     let want = x.convert::<To>(engine).unwrap();
     let ad = AdRuntime::new().unwrap();
     let s = &mut ad.session(engine).unwrap();

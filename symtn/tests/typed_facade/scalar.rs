@@ -4,12 +4,11 @@ use super::*;
 fn scaling_by_the_inverse_norm_divides_by_the_dimension_weighted_norm() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
 
     // SU(2): normalizing by a dimension-weighted norm is what a plain
     // Frobenius normalization would get wrong, and only a non-abelian fixture
     // can see it.
-    let typed = su2_tensor(&runtime);
+    let typed = su2_tensor();
     let norm = typed.norm(engine).unwrap();
     let unit = typed.scale(engine, 1.0 / norm).unwrap();
     for (&actual, &source) in unit
@@ -31,10 +30,9 @@ fn inner_uses_the_same_dimension_weight_as_norm() {
     // argument and quantum-dimension weighted, and it comes back as a `D`.
     // SU(2) is what
     // exercises the weighted branch; Z2 alone would take the abelian fast path.
-    let runtime = runtime();
 
-    let z2_typed = z2_tensor(&runtime);
-    let su2_typed = su2_tensor(&runtime);
+    let z2_typed = z2_tensor();
+    let su2_typed = su2_tensor();
     let agree = |typed_value: f64, norm: f64| {
         // `<t, t>` is the squared norm, which is the identity that pins this
         // weighting to `norm`'s.
@@ -56,9 +54,8 @@ fn tr_uses_the_nonabelian_dimension_weight() {
     let _serial = crate::counting_alloc::serial();
     // What: TensorKit's positive trace `Σ_c dim(c) * tr(b_c)`. SU(2) separates
     // it from the unweighted diagonal sum.
-    let runtime = runtime();
 
-    let typed = su2_tensor(&runtime);
+    let typed = su2_tensor();
     let trace = typed.tr(engine).unwrap();
     // The unweighted diagonal sum of the same blocks, for contrast: `tr` is
     // not it, which is what a dropped `dim(c)` would make it.
@@ -88,9 +85,8 @@ fn tr_uses_the_nonabelian_dimension_weight() {
 fn adjoint_carries_an_external_provider() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let provider = Arc::new(external_z3());
-    let tensor = z3_rank_four(&runtime, &provider);
+    let tensor = z3_rank_four(&provider);
 
     let adjoint = tensor.adjoint(engine).unwrap();
 
@@ -119,16 +115,15 @@ fn trace_pairs_preserves_partial_trace_geometry() {
     // leg open. The partial case is the one
     // that exercises the output-axis derivation and the destination's
     // codomain rank; the full case is the degenerate one.
-    let runtime = runtime();
 
-    let typed = z2_endomorphism(&runtime);
+    let typed = z2_endomorphism();
     let full = typed.trace_pairs(engine, &[(0, 1)]).unwrap();
     assert_eq!(full.dense_data().unwrap().len(), 1);
     assert_eq!(full.scalar(engine).unwrap(), typed.tr(engine).unwrap());
 
     // `[v, v] <- [v]`: tracing axis 1 against axis 2 leaves axis 0 open, so the
     // result is `[v] <- []` and the open axis keeps its side.
-    let typed = z2_tensor(&runtime);
+    let typed = z2_tensor();
     let partial = typed.trace_pairs(engine, &[(1, 2)]).unwrap();
     assert_eq!(partial.codomain().len(), 1);
     assert_eq!(partial.domain().len(), 0);
@@ -145,7 +140,7 @@ fn trace_pairs_preserves_partial_trace_geometry() {
     // `[v] <- [v, v]`, tracing (0, 1): the survivor is axis 2, a domain-side
     // leg, so the destination is `[] <- [v]` — a dropped codomain-rank filter
     // would put it in the codomain instead.
-    let typed = z2_tensor_split(&runtime, 1);
+    let typed = z2_tensor_split(1);
     let survivor = typed.trace_pairs(engine, &[(0, 1)]).unwrap();
     assert_eq!(survivor.codomain().len(), 0);
     assert_eq!(survivor.domain().len(), 1);
@@ -166,14 +161,8 @@ fn trace_pairs_preserves_partial_trace_geometry() {
         ],
     )
     .unwrap();
-    let typed: TensorMap<symtn::sector::ZNFusionRule, f64> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&leg, &leg],
-        [&leg, &leg],
-        typed_fill_value,
-    )
-    .unwrap();
+    let typed: TensorMap<symtn::sector::ZNFusionRule, f64> =
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], typed_fill_value).unwrap();
     let two_survivors = typed.trace_pairs(engine, &[(0, 3)]).unwrap();
     assert_eq!(two_survivors.codomain().len(), 1);
     assert_eq!(two_survivors.domain().len(), 1);
@@ -188,8 +177,7 @@ fn trace_pairs_preserves_partial_trace_geometry() {
 fn trace_pairs_of_nothing_is_the_source() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
-    let typed = z2_tensor(&runtime);
+    let typed = z2_tensor();
 
     let traced = typed.trace_pairs(engine, &[]).unwrap();
 
@@ -202,8 +190,7 @@ fn trace_pairs_rejects_malformed_pairs() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // Out-of-range and repeated axes are an invalid axis subset.
-    let runtime = runtime();
-    let typed = z2_endomorphism(&runtime);
+    let typed = z2_endomorphism();
 
     for pairs in [vec![(0usize, 9usize)], vec![(0, 0)], vec![(0, 1), (1, 0)]] {
         assert!(matches!(
@@ -226,8 +213,7 @@ fn fermionic_trace_pairs_is_the_supertrace_and_tr_is_not() {
     // which for a fermionic rule carries the twist — the supertrace. On this
     // fixture the odd sector contributes with opposite signs, so the two
     // numbers differ.
-    let runtime = runtime();
-    let typed = fermionic_endo(&runtime);
+    let typed = fermionic_endo();
 
     let positive = typed.tr(engine).unwrap();
     let super_trace = typed.trace_pairs(engine, &[(0, 1)]).unwrap();

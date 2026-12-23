@@ -7,7 +7,7 @@ use symtn::typed::Engine;
 
 use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::Truncation;
-use symtn::typed::{GradedSpace, Runtime, Svd, TensorMap};
+use symtn::typed::{GradedSpace, Svd, TensorMap};
 
 use crate::network_support;
 use network_support::{conj, net, op};
@@ -26,12 +26,8 @@ fn space<const N: usize>(
     .unwrap()
 }
 
-fn heisenberg_two_site(
-    engine: &mut dyn Engine,
-    rt: &Runtime,
-    p: &GradedSpace<U1FusionRule>,
-) -> Map {
-    TensorMap::from_subblock_fn(engine, rt, [p, p], [p, p], |trees, _| {
+fn heisenberg_two_site(engine: &mut dyn Engine, p: &GradedSpace<U1FusionRule>) -> Map {
+    TensorMap::from_subblock_fn(engine, [p, p], [p, p], |trees, _| {
         let cod = trees.codomain_uncoupled();
         let dom = trees.domain_uncoupled();
         if cod == dom {
@@ -141,20 +137,19 @@ fn bond_energy(
 
 /// Runs the schedule from a Neel state; returns the energy per bond.
 fn run_itebd(engine: &mut dyn Engine, chi: usize, schedule: &[(f64, usize)]) -> f64 {
-    let rt = Runtime::new();
     let rule = Arc::new(U1FusionRule);
     let p = space(&rule, [(1, 1), (-1, 1)]);
-    let h = heisenberg_two_site(engine, &rt, &p);
+    let h = heisenberg_two_site(engine, &p);
     let trunc = Truncation::rank(chi).and(Truncation::relative_cutoff(1e-8));
 
     // Charge-balanced entangled start (converges faster than a product
     // state; a strict Neel start also works, see the regression test below).
     let vb = space(&rule, [(0, 1)]);
     let va = space(&rule, [(1, 1), (-1, 1)]);
-    let mut ga = TensorMap::from_subblock_fn(engine, &rt, [&vb, &p], [&va], |_, _| 1.0).unwrap();
-    let mut la = TensorMap::from_subblock_fn(engine, &rt, [&va], [&va], |_, _| 1.0).unwrap();
-    let mut gb = TensorMap::from_subblock_fn(engine, &rt, [&va, &p], [&vb], |_, _| 1.0).unwrap();
-    let mut lb = TensorMap::from_subblock_fn(engine, &rt, [&vb], [&vb], |_, _| 1.0).unwrap();
+    let mut ga = TensorMap::from_subblock_fn(engine, [&vb, &p], [&va], |_, _| 1.0).unwrap();
+    let mut la = TensorMap::from_subblock_fn(engine, [&va], [&va], |_, _| 1.0).unwrap();
+    let mut gb = TensorMap::from_subblock_fn(engine, [&va, &p], [&vb], |_, _| 1.0).unwrap();
+    let mut lb = TensorMap::from_subblock_fn(engine, [&vb], [&vb], |_, _| 1.0).unwrap();
 
     for &(dt, steps) in schedule {
         let gate = h
@@ -183,18 +178,17 @@ fn run_itebd(engine: &mut dyn Engine, chi: usize, schedule: &[(f64, usize)]) -> 
 #[test]
 fn neel_product_state_contracts_with_the_full_gate() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let rt = Runtime::new();
     let rule = Arc::new(U1FusionRule);
     let p = space(&rule, [(1, 1), (-1, 1)]);
-    let h = heisenberg_two_site(engine, &rt, &p);
+    let h = heisenberg_two_site(engine, &p);
 
     // |up dn>: bonds {0} -> {+1} -> {0}; a has no tree with phys charge -1,
     // b none with +1.
     let vl = space(&rule, [(0, 1)]);
     let vm = space(&rule, [(1, 1)]);
     let vr = space(&rule, [(0, 1)]);
-    let a = TensorMap::from_subblock_fn(engine, &rt, [&vl, &p], [&vm], |_, _| 1.0_f64).unwrap();
-    let b = TensorMap::from_subblock_fn(engine, &rt, [&vm, &p], [&vr], |_, _| 1.0).unwrap();
+    let a = TensorMap::from_subblock_fn(engine, [&vl, &p], [&vm], |_, _| 1.0_f64).unwrap();
+    let b = TensorMap::from_subblock_fn(engine, [&vm, &p], [&vr], |_, _| 1.0).unwrap();
 
     // The legs report the full graded space, not just populated sectors.
     assert_eq!(a.leg_dims().unwrap(), vec![1, 2, 1]);

@@ -9,7 +9,7 @@ use num_complex::Complex64;
 use std::sync::Arc;
 use symtn::sector::charge;
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule};
-use symtn::typed::{ContractSpec, GradedSpace, Runtime};
+use symtn::typed::{ContractSpec, GradedSpace};
 
 use crate::numerics;
 
@@ -26,7 +26,6 @@ on_each_engine! {
     fn complex_inner_is_conjugate_linear_in_the_first_argument<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         let i = Complex64::new(0.0, 1.0);
 
         for (sectors, seed) in [(0_usize, 1.0_f64), (1, 7.0)] {
@@ -39,11 +38,11 @@ on_each_engine! {
             )
             .unwrap();
             let a = TensorMap::<_, Complex64>::from_subblock_fn(
-                engine, &runtime, [&su2], [&su2], |_, indices| complex_entry(indices, seed),
+                engine, [&su2], [&su2], |_, indices| complex_entry(indices, seed),
             )
             .unwrap();
             let b = TensorMap::<_, Complex64>::from_subblock_fn(
-                engine, &runtime, [&su2], [&su2], |_, indices| complex_entry(indices, seed + 2.0),
+                engine, [&su2], [&su2], |_, indices| complex_entry(indices, seed + 2.0),
             )
             .unwrap();
             let host_inner = a.inner(engine, &b).unwrap();
@@ -82,13 +81,12 @@ on_each_engine! {
     fn fermionic_contract_is_minus_six_and_compose_stays_plus_six<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = Arc::new(FermionParityFusionRule);
         let odd = GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
         let odd_dual = odd.dual().unwrap();
-        let lhs = TensorMap::from_subblock_fn(engine, &runtime, [&odd], [&odd_dual], |_, _| 2.0)
+        let lhs = TensorMap::from_subblock_fn(engine, [&odd], [&odd_dual], |_, _| 2.0)
             .unwrap();
-        let rhs = TensorMap::from_subblock_fn(engine, &runtime, [&odd_dual], [&odd], |_, _| 3.0)
+        let rhs = TensorMap::from_subblock_fn(engine, [&odd_dual], [&odd], |_, _| 3.0)
             .unwrap();
         let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
 
@@ -108,15 +106,14 @@ on_each_engine! {
     fn lazy_adjoint_contraction_is_the_conjugate_transposed_product<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
         let a = TensorMap::<_, Complex64>::from_subblock_fn(
-            engine, &runtime, [&u1], [&u1],
+            engine, [&u1], [&u1],
             |_, indices| complex_entry(indices, 1.0) * Complex64::new(1.0, indices[1] as f64 + 1.0),
         )
         .unwrap();
         let b = TensorMap::<_, Complex64>::from_subblock_fn(
-            engine, &runtime, [&u1], [&u1],
+            engine, [&u1], [&u1],
             |_, indices| complex_entry(indices, 3.0) * Complex64::new(indices[0] as f64 + 1.0, -1.0),
         )
         .unwrap();

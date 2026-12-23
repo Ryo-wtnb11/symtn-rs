@@ -262,10 +262,9 @@ fn full_svd_adjoint_multitree_matches_materialized_oracle() {
 fn full_svd_late_failure_does_not_publish_the_adjoint_cache() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _dense = probe::inject_dense(Box::new(fail_second_svd(&Arc::default())));
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 2)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
+    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         (indices.iter().sum::<usize>() + 1) as f64
     })
     .unwrap();
@@ -397,7 +396,6 @@ fn null_spaces_redirect_through_the_parent_without_materializing_the_adjoint() {
 
 fn assert_null_late_failure(engine: &mut dyn Engine, left: bool) {
     let _dense = probe::inject_dense(Box::new(fail_second_qr()));
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let short = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 2)]).unwrap();
     let long = GradedSpace::new(provider, [(charge(0), 3), (charge(1), 3)]).unwrap();
@@ -408,11 +406,10 @@ fn assert_null_late_failure(engine: &mut dyn Engine, left: bool) {
     } else {
         (&long, &short)
     };
-    let source =
-        TensorMap::from_subblock_fn(engine, &runtime, [codomain], [domain], |_, indices| {
-            (indices.iter().sum::<usize>() + 1) as f64
-        })
-        .unwrap();
+    let source = TensorMap::from_subblock_fn(engine, [codomain], [domain], |_, indices| {
+        (indices.iter().sum::<usize>() + 1) as f64
+    })
+    .unwrap();
     let before = source.dense_data().unwrap().to_vec();
     let lazy = source.adjoint(engine).unwrap();
 
@@ -543,14 +540,11 @@ fn polar_redirects_through_parent_with_owned_psd_factors_and_a_cold_receiver() {
 
     let provider = Arc::new(su2_rule());
     let half = GradedSpace::new(provider, [(su2_irrep(1), 1)]).unwrap();
-    let multitree = TensorMap::from_subblock_fn(
-        engine,
-        &Runtime::new(),
-        [&half, &half, &half],
-        [&half],
-        |_, indices| (indices.iter().sum::<usize>() + 1) as f64,
-    )
-    .unwrap();
+    let multitree =
+        TensorMap::from_subblock_fn(engine, [&half, &half, &half], [&half], |_, indices| {
+            (indices.iter().sum::<usize>() + 1) as f64
+        })
+        .unwrap();
     assert_eq!(
         multitree.logical_space().space().structure().block_count(),
         2
@@ -558,15 +552,13 @@ fn polar_redirects_through_parent_with_owned_psd_factors_and_a_cold_receiver() {
     let multitree = genuinely_complex(&multitree);
     assert_polar_redirect(engine, &multitree, false);
 
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
-    let rank_deficient =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
-            let value = ((indices[0] + 1) * (indices[1] + 1)) as f64;
-            num_complex::Complex64::new(value, value / 3.0)
-        })
-        .unwrap();
+    let rank_deficient = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        let value = ((indices[0] + 1) * (indices[1] + 1)) as f64;
+        num_complex::Complex64::new(value, value / 3.0)
+    })
+    .unwrap();
     assert_polar_redirect(engine, &rank_deficient, true);
     assert_polar_redirect(engine, &rank_deficient, false);
     assert_rank_deficient_polar_support(engine, &rank_deficient, true);
@@ -657,10 +649,9 @@ fn polar_redirect_late_failure_leaves_parent_and_receiver_unchanged() {
             Some(2),
             "injected second-sector failure",
         )));
-        let runtime = Runtime::new();
         let provider = Arc::new(U1FusionRule);
         let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 2)]).unwrap();
-        let source = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
+        let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             (indices.iter().sum::<usize>() + 1) as f64
         })
         .unwrap();
@@ -918,10 +909,9 @@ fn qr_lq_uncached_owned_outputs_repeat_clone_and_run_concurrently() {
 
 fn assert_full_qr_lq_late_failure(engine: &mut dyn Engine, qr: bool) {
     let _dense = probe::inject_dense(Box::new(fail_second_qr()));
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 2)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
+    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         (indices.iter().sum::<usize>() + 1) as f64
     })
     .unwrap();

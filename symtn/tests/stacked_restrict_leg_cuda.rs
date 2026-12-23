@@ -8,7 +8,6 @@
 use num_complex::Complex64;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, LegSelection, StackedTensorMap, TensorMap};
 
 use crate::stacked_fixtures as fixtures;
@@ -20,11 +19,10 @@ macro_rules! device_restrict {
         let a = leg(0);
         let dual = a.dual().unwrap();
         let other = leg(1);
-        let runtime = Runtime::new();
-        device_restrict!($cuda, $engine, @dtype $label, &runtime, &a, &dual, &other, f64);
-        device_restrict!($cuda, $engine, @dtype $label, &runtime, &a, &dual, &other, Complex64);
+        device_restrict!($cuda, $engine, @dtype $label, &a, &dual, &other, f64);
+        device_restrict!($cuda, $engine, @dtype $label, &a, &dual, &other, Complex64);
     }};
-    ($cuda:ident, $engine:ident, @dtype $label:expr, $runtime:expr, $a:expr, $dual:expr, $other:expr, $d:ty) => {{
+    ($cuda:ident, $engine:ident, @dtype $label:expr, $a:expr, $dual:expr, $other:expr, $d:ty) => {{
         // Why a closure: each expansion becomes its own stack frame. Inlined
         // into one test function, the four symmetries times two dtypes
         // overflow a debug test thread's stack once checked Generic SU(3) is
@@ -32,7 +30,7 @@ macro_rules! device_restrict {
         let mut check = || {
         // B = 3, 17 and 64: the submission count must not move with B.
         for count in [3usize, 17, 64] {
-            let members = mixed_members!($engine, $runtime, $a, $dual, $d, count);
+            let members = mixed_members!($engine, $a, $dual, $d, count);
             let device = StackedTensorMap::pack(&members).unwrap().place($cuda).unwrap();
             for (axis, parent) in [$a, $dual, $a, $dual].into_iter().enumerate() {
                 for (choice, selection) in selections(parent).iter().enumerate() {
@@ -146,11 +144,10 @@ fn device_stack_restrict_bit_exact() {
     let cuda = &mut crate::common::cuda_engine();
     for_each_symmetry!(engine, device_restrict, cuda);
 
-    let runtime = Runtime::new();
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let charged = GradedSpace::new(fixtures::U1FusionRule, [(q(1), 2)]).unwrap();
     let neutral = GradedSpace::new(fixtures::U1FusionRule, [(q(0), 2)]).unwrap();
-    let empty = TensorMap::<_, f64>::zeros(engine, &runtime, [&charged], [&neutral]).unwrap();
+    let empty = TensorMap::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
     let device = StackedTensorMap::pack(&[&empty, &empty])
         .unwrap()
         .place(cuda)

@@ -145,7 +145,6 @@ impl SolveRules {
 /// `src/pullbacks/qr.jl:94-118`), as one map.
 #[derive(Clone, Debug)]
 pub(super) struct TriangularSolveOp {
-    runtime: Runtime,
     /// Per sector: the narrow, wide and `R` blocks.
     sectors: SectorBlocks<3>,
     len: usize,
@@ -159,7 +158,7 @@ pub(super) struct TriangularSolveOp {
 }
 
 impl TriangularSolveOp {
-    /// The solve on payloads on `wide` of `runtime`'s tensors with scalar
+    /// The solve on payloads on `wide` of tensors with scalar
     /// `D`, `C` on `narrow` (adjoint with `addend` only), `R` on `r`, for the
     /// factorization `operation` under `tol`. `check` is [`Check::Cotangent`]
     /// only with `C`: its columns past the rank, which the solve drops, are
@@ -167,7 +166,6 @@ impl TriangularSolveOp {
     /// `src/pullbacks/qr.jl:34-36`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new<R, D>(
-        runtime: &Runtime,
         [narrow, wide, r]: [&BoundDynamicFusionMapSpace<R>; 3],
         adjoint: bool,
         addend: bool,
@@ -198,7 +196,7 @@ impl TriangularSolveOp {
             ));
         }
         let compose = |operands: [(&BoundDynamicFusionMapSpace<R>, bool); 2], target| {
-            ContractOp::compose::<R, D>(runtime, operands, target)
+            ContractOp::compose::<R, D>(operands, target)
         };
         let mask =
             |space, out, mask| RankMaskOp::new(space, out, r, mask, Check::None, operation, tol);
@@ -211,7 +209,6 @@ impl TriangularSolveOp {
             to_wide: mask(narrow, wide, Mask::Cols)?,
         };
         Ok(Self {
-            runtime: runtime.clone(),
             sectors,
             len: wide.space().required_len(),
             rules: Arc::new(rules),
@@ -260,7 +257,6 @@ where
 {
     let wide = x.logical_space();
     let op = TriangularSolveOp::new::<R, D>(
-        &x.runtime,
         [narrow, wide, r.logical_space()],
         adjoint,
         c.is_some(),
@@ -273,7 +269,7 @@ where
         inputs.push(payload(c)?);
     }
     let value = record(engines, Arc::new(op), &inputs)?;
-    Ok(x.published(wide.clone(), Tracked { value }))
+    Ok(TensorMap::published(wide.clone(), Tracked { value }))
 }
 
 impl SymtnOp for TriangularSolveOp {
@@ -443,7 +439,7 @@ pub(super) fn execute_triangular_solve(
         ));
     }
     let log = checked_log(TRIANGULAR_SOLVE_FAMILY, op.check)?;
-    super::super::factorize::RuntimeDense(&op.runtime).run(|executor| {
+    super::super::factorize::DenseStage.run(|executor| {
         with_dtype!(inputs[0].dtype(), TRIANGULAR_SOLVE_FAMILY, |D| {
             let (x, r) = (inputs[0].as_slice::<D>()?, inputs[1].as_slice::<D>()?);
             let c = inputs.get(2).map(|c| c.as_slice::<D>()).transpose()?;

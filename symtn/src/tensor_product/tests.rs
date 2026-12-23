@@ -653,13 +653,7 @@ fn external_multiplicity_free_provider_contracts_direct_with_output_order() {
 
 /// A rank-3 Z2 tensor map built through the typed facade, so the gate
 /// below measures the whole typed route, not this module in isolation.
-fn typed_z2_facade_tensor(
-    engine: &mut dyn Engine,
-) -> (
-    crate::typed::Runtime,
-    crate::typed::TensorMap<ZNFusionRule, f64>,
-) {
-    let runtime = crate::typed::Runtime::new();
+fn typed_z2_facade_tensor(engine: &mut dyn Engine) -> crate::typed::TensorMap<ZNFusionRule, f64> {
     let leg = crate::typed::GradedSpace::new(
         ZNFusionRule::new(2).unwrap(),
         [
@@ -668,15 +662,10 @@ fn typed_z2_facade_tensor(
         ],
     )
     .unwrap();
-    let tensor = crate::typed::TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&leg, &leg],
-        [&leg],
-        |_, indices| (indices[0] * 7 + indices[1] * 3 + indices[2]) as f64 + 1.0,
-    )
-    .unwrap();
-    (runtime, tensor)
+    crate::typed::TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
+        (indices[0] * 7 + indices[1] * 3 + indices[2]) as f64 + 1.0
+    })
+    .unwrap()
 }
 
 /// Runs `operation` and returns
@@ -696,7 +685,7 @@ fn typed_ordered_contract_is_one_fused_seam_call_and_no_permute_transform() {
     // What: a typed `contract` with a
     // non-identity output order runs the fused contraction seam exactly
     // once and never a separate permute transform.
-    let (_runtime, tensor) = typed_z2_facade_tensor(engine);
+    let tensor = typed_z2_facade_tensor(engine);
 
     // Negative control: the counters can see the sequential shape at all.
     // A contract followed by a public permute is one fused call plus one
@@ -729,7 +718,7 @@ fn typed_split_moving_contract_is_one_fused_seam_call_and_no_permute_transform()
     // the codomain/domain split runs the fused contraction seam once and
     // no separate permute transform, where the composition it is defined
     // by (default-split contract, then permute) runs one of each.
-    let (_runtime, tensor) = typed_z2_facade_tensor(engine);
+    let tensor = typed_z2_facade_tensor(engine);
     let default = ContractSpec::new(&[2], &[0], &[0, 1], &[2, 3]);
     for (codomain, domain) in [
         (&[0, 2, 1][..], &[3][..]),

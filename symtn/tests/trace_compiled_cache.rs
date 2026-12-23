@@ -24,7 +24,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{Complex64, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{Complex64, GradedSpace, TensorMap};
 
 type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
@@ -132,11 +132,10 @@ fn su3_leg(leg: usize, sectors: usize) -> GradedSpace<symtn::sector::LieGroupFus
 
 /// `[l0, l1] <- [l0, l3]` traced over its first codomain and domain legs.
 macro_rules! trace_source {
-    ($engine:ident, $runtime:expr, $leg:expr, $sectors:expr, $scalar:ty, $seed:expr) => {{
+    ($engine:ident, $leg:expr, $sectors:expr, $scalar:ty, $seed:expr) => {{
         let legs: Vec<_> = (0..4).map(|leg| $leg(leg, $sectors)).collect();
         TensorMap::<_, $scalar>::rand_with_seed(
             $engine,
-            $runtime,
             [&legs[0], &legs[1]],
             [&legs[0], &legs[3]],
             $seed,
@@ -149,8 +148,7 @@ macro_rules! trace_source {
 /// traces disabled)`.
 macro_rules! warm_lookups {
     ($engine:ident, $leg:expr, $sectors:expr) => {{
-        let runtime = Runtime::new();
-        let source = trace_source!($engine, &runtime, $leg, $sectors, f64, 2416);
+        let source = trace_source!($engine, $leg, $sectors, f64, 2416);
         let calls = |$engine: &mut dyn Engine| {
             for _ in 0..CALLS {
                 source.trace_pairs($engine, PAIRS).unwrap();
@@ -230,8 +228,7 @@ fn same_bits<T: Bits>(a: &[T], b: &[T]) -> bool {
 macro_rules! check_values {
     ($engine:ident, $label:expr, $leg:expr, $sectors:expr, $scalar:ty) => {{
         let label = $label;
-        let runtime = Runtime::new();
-        let source = trace_source!($engine, &runtime, $leg, $sectors, $scalar, 2417);
+        let source = trace_source!($engine, $leg, $sectors, $scalar, 2417);
         let first = source.trace_pairs($engine, PAIRS).unwrap();
         let hits = info(StructureCacheKind::CompletedTreeTransformer).hits();
         let warm = source.trace_pairs($engine, PAIRS).unwrap();
@@ -268,7 +265,7 @@ macro_rules! check_values {
                 .unwrap()
         });
         symtn::cache::clear();
-        let rebuilt = trace_source!($engine, &runtime, $leg, $sectors, $scalar, 2417);
+        let rebuilt = trace_source!($engine, $leg, $sectors, $scalar, 2417);
         let cold = rebuilt.trace_pairs($engine, PAIRS).unwrap();
         let data = |t: &TensorMap<_, $scalar>| t.dense_data().unwrap().to_vec();
         assert!(!data(&warm).is_empty(), "{label}");

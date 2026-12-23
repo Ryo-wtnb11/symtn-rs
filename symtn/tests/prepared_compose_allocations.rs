@@ -26,7 +26,7 @@ use std::fmt::Debug;
 
 use num_complex::Complex64;
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{ComposePlan, Error, GradedSpace, Runtime, SignatureField, StackedTensorMap};
+use symtn::typed::{ComposePlan, Error, GradedSpace, SignatureField, StackedTensorMap};
 
 use common::Payload;
 use prepared::{filled, fz2u1_legs, members, su2_legs, u1_legs};
@@ -73,19 +73,16 @@ where
     D: Payload,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let stacks = |count, salt| {
         (
-            StackedTensorMap::pack(&members::<R, D>(&runtime, &[&v, &v], &[&w], count, salt))
-                .unwrap(),
-            StackedTensorMap::pack(&members::<R, D>(&runtime, &[&w], &[&v], count, salt + 1))
-                .unwrap(),
+            StackedTensorMap::pack(&members::<R, D>(&[&v, &v], &[&w], count, salt)).unwrap(),
+            StackedTensorMap::pack(&members::<R, D>(&[&w], &[&v], count, salt + 1)).unwrap(),
         )
     };
     let (lhs, rhs) = stacks(1, 1);
-    // A first composition on another plan creates the Runtime's context and
-    // fills the process-wide caches, whose cold cost depends on the platform
-    // and the enabled features; the rows below count this plan's own work.
+    // A first composition on another plan fills the process-wide caches, whose
+    // cold cost depends on the platform and the enabled features; the rows
+    // below count this plan's own work.
     let warmup = ComposePlan::new(engine, &lhs, &rhs).unwrap();
     let warmup_workspace = &mut warmup.workspace().unwrap();
     warmup
@@ -98,8 +95,7 @@ where
         let key = format!("{label} {} call={call} B={count}", D::NAME);
         let (lhs, rhs) = stacks(count, 10 * call + 3);
         let fills = [D::entry(f64::NAN, f64::NAN), D::entry(-3.0e17, 7.5)].map(|fill| {
-            StackedTensorMap::pack(&filled::<R, D>(&runtime, &[&v, &v], &[&v], count, fill))
-                .unwrap()
+            StackedTensorMap::pack(&filled::<R, D>(&[&v, &v], &[&v], count, fill)).unwrap()
         });
         let (_, first, first_bytes) = calls(|| {
             plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
@@ -168,30 +164,20 @@ where
 /// and the foreign workspace, as the error each returns.
 fn error_matrix() -> Vec<(&'static str, Option<Error>)> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let other_runtime = Runtime::new();
     let (v, w) = u1_legs();
-    let lhs = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], 3, 1)).unwrap();
-    let rhs = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], 3, 2)).unwrap();
-    let short = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], 2, 2)).unwrap();
-    let foreign =
-        StackedTensorMap::pack(&members::<_, f64>(&other_runtime, &[&w], &[&v], 3, 2)).unwrap();
+    let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], 3, 1)).unwrap();
+    let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 3, 2)).unwrap();
+    let short = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 2, 2)).unwrap();
     let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
     let other_plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
     let mut ws = plan.workspace().unwrap();
     let mut other_ws = other_plan.workspace().unwrap();
-    let mut wrong_dst =
-        StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v], &[&v], 3, 3)).unwrap();
+    let mut wrong_dst = StackedTensorMap::pack(&members::<_, f64>(&[&v], &[&v], 3, 3)).unwrap();
     let mut short_dst =
-        StackedTensorMap::pack(&filled::<_, f64>(&runtime, &[&v, &v], &[&v], 2, 1.0)).unwrap();
-    let mut dst =
-        StackedTensorMap::pack(&filled::<_, f64>(&runtime, &[&v, &v], &[&v], 3, 1.0)).unwrap();
+        StackedTensorMap::pack(&filled::<_, f64>(&[&v, &v], &[&v], 2, 1.0)).unwrap();
+    let mut dst = StackedTensorMap::pack(&filled::<_, f64>(&[&v, &v], &[&v], 3, 1.0)).unwrap();
     let show = |result: Result<(), Error>| result.err();
     vec![
-        (
-            "new: foreign runtime",
-            show(ComposePlan::new(engine, &lhs, &foreign).map(|_| ())),
-        ),
         (
             "new: member counts differ",
             show(ComposePlan::new(engine, &lhs, &short).map(|_| ())),
@@ -199,10 +185,6 @@ fn error_matrix() -> Vec<(&'static str, Option<Error>)> {
         (
             "execute: swapped operands",
             show(plan.execute(engine, &rhs, &lhs, &mut ws).map(|_| ())),
-        ),
-        (
-            "execute: foreign runtime",
-            show(plan.execute(engine, &lhs, &foreign, &mut ws).map(|_| ())),
         ),
         (
             "execute: member counts differ",
@@ -257,7 +239,6 @@ fn expected_errors() -> Vec<(&'static str, Option<Error>)> {
     };
     let invalid = |message: &str| Some(Error::InvalidArgument(message.to_string()));
     vec![
-        ("new: foreign runtime", Some(Error::RuntimeMismatch)),
         (
             "new: member counts differ",
             invalid("operand stacks have different member counts"),
@@ -265,10 +246,6 @@ fn expected_errors() -> Vec<(&'static str, Option<Error>)> {
         (
             "execute: swapped operands",
             signature(SignatureField::HomSpace),
-        ),
-        (
-            "execute: foreign runtime",
-            signature(SignatureField::Runtime),
         ),
         (
             "execute: member counts differ",

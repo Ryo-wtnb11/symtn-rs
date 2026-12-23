@@ -713,16 +713,9 @@ where
     R: TensorRule<D>,
     D: FactorizationScalar + SpectrumMagnitude,
 {
-    let runtime = Runtime::new();
     let rand = |engine: &mut CpuEngine, seed| {
-        let t = TensorMap::<R, D>::rand_with_seed(
-            engine,
-            &runtime,
-            codomain.to_vec(),
-            domain.to_vec(),
-            seed,
-        )
-        .unwrap();
+        let t = TensorMap::<R, D>::rand_with_seed(engine, codomain.to_vec(), domain.to_vec(), seed)
+            .unwrap();
         F::admissible(engine, t)
     };
     let x = rand(engine, 1);
@@ -730,14 +723,8 @@ where
     let delta = rand(engine, 3)
         .scale(engine, D::from_real(F::DELTA))
         .unwrap();
-    let p = TensorMap::<R, D>::rand_with_seed(
-        engine,
-        &runtime,
-        codomain.to_vec(),
-        codomain.to_vec(),
-        4,
-    )
-    .unwrap();
+    let p =
+        TensorMap::<R, D>::rand_with_seed(engine, codomain.to_vec(), codomain.to_vec(), 4).unwrap();
     let a = match values {
         Some(values) => F::with_spectrum(engine, &x, values),
         None => x,

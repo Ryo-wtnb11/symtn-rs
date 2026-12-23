@@ -22,7 +22,7 @@ use symtn::typed::Dest;
 use symtn::typed::Engine;
 
 use num_complex::Complex64;
-use symtn::typed::{BlockFusionTrees, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{BlockFusionTrees, GradedSpace, TensorMap};
 
 use crate::tables::*;
 
@@ -120,7 +120,6 @@ fn assert_close(what: &str, got: &Entries, want: &Entries) {
 }
 
 struct Fixture {
-    runtime: Runtime,
     leg: GradedSpace<TableCategoryRule>,
 }
 
@@ -136,22 +135,15 @@ fn fixture() -> Fixture {
         ],
     )
     .unwrap();
-    Fixture {
-        runtime: Runtime::new(),
-        leg,
-    }
+    Fixture { leg }
 }
 
 fn parent(fixture: &Fixture, salt: u8) -> TensorMap<TableCategoryRule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = &fixture.leg;
-    TensorMap::from_subblock_fn(
-        engine,
-        &fixture.runtime,
-        [v, v, v],
-        [v],
-        |trees, indices| entry(trees, indices, salt),
-    )
+    TensorMap::from_subblock_fn(engine, [v, v, v], [v], |trees, indices| {
+        entry(trees, indices, salt)
+    })
     .unwrap()
 }
 

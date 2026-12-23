@@ -55,11 +55,11 @@ where
 /// `(row, succeeded, leases)` of every family on one rule, dtype and
 /// runtime: `v` and `w` are non-isomorphic legs.
 macro_rules! lease_rows {
-    ($engine:ident, $runtime:expr, $v:expr, $w:expr, $dtype:ty) => {{
-        let (runtime, v, w) = (&$runtime, &$v, &$w);
+    ($engine:ident, $v:expr, $w:expr, $dtype:ty) => {{
+        let (v, w) = (&$v, &$w);
         let one = <$dtype>::from_real(1.0);
         let mut rand = |cod: &GradedSpace<_>, dom: &GradedSpace<_>, seed| {
-            TensorMap::<_, $dtype>::rand_with_seed($engine, runtime, [cod], [dom], seed).unwrap()
+            TensorMap::<_, $dtype>::rand_with_seed($engine, [cod], [dom], seed).unwrap()
         };
         let a = rand(v, v, 1);
         let y = rand(v, v, 2);
@@ -76,7 +76,6 @@ macro_rules! lease_rows {
             .unwrap();
         let d: TensorMap<_, $dtype> = TensorMap::diagonal(
             $engine,
-            runtime,
             v,
             spectrum_of(v, |k| <$dtype>::from_real(1.0 + 0.5 * k as f64)),
         )
@@ -257,13 +256,12 @@ fn factorizations_lease_once_on_the_dense_route_in_both_modes() {
         )
         .unwrap()
     };
-    let runtime = Runtime::new();
     {
         let (v, w) = (u1_leg(&[(0, 2), (1, 3)]), u1_leg(&[(0, 2)]));
-        check("U1 f64", lease_rows!(engine, runtime, v, w, f64));
-        check("U1 c64", lease_rows!(engine, runtime, v, w, Complex64));
+        check("U1 f64", lease_rows!(engine, v, w, f64));
+        check("U1 c64", lease_rows!(engine, v, w, Complex64));
         let (v, w) = (su2_leg(&[(0, 2), (1, 2)]), su2_leg(&[(0, 2)]));
-        check("SU2 f64", lease_rows!(engine, runtime, v, w, f64));
+        check("SU2 f64", lease_rows!(engine, v, w, f64));
         #[cfg(feature = "cgc-gen")]
         {
             let su3 = Arc::new(
@@ -277,8 +275,8 @@ fn factorizations_lease_once_on_the_dense_route_in_both_modes() {
                 .unwrap()
             };
             let (v, w) = (leg(&[(&[0, 0], 2), (&[1, 0], 3)]), leg(&[(&[0, 0], 2)]));
-            check("SU3 f64", lease_rows!(engine, runtime, v, w, f64));
-            check("SU3 c64", lease_rows!(engine, runtime, v, w, Complex64));
+            check("SU3 f64", lease_rows!(engine, v, w, f64));
+            check("SU3 c64", lease_rows!(engine, v, w, Complex64));
         }
     }
 }
@@ -297,14 +295,8 @@ fn checked_compact_trace_reads_the_spectrum_without_materializing() {
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
     .unwrap();
-    let runtime = Runtime::new();
-    let diagonal: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &v,
-        spectrum_of(&v, |k| 1.0 + 0.5 * k as f64),
-    )
-    .unwrap();
+    let diagonal: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &v, spectrum_of(&v, |k| 1.0 + 0.5 * k as f64)).unwrap();
     let probe = leases(|| diagonal.trace_pairs(engine, &[(0, 1)]));
     assert!(probe.ok, "{probe:?}");
     assert_eq!(probe.materialized, 0, "{probe:?}");

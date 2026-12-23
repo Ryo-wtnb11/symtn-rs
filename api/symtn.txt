@@ -187,27 +187,13 @@ pub symtn::typed::__network::NetworkDegeneracyRestriction::partner: bool
 pub symtn::typed::__network::NetworkDegeneracyRestriction::range: core::ops::range::Range<usize>
 impl core::fmt::Debug for symtn::typed::__network::NetworkDegeneracyRestriction
 pub fn symtn::typed::__network::NetworkDegeneracyRestriction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct symtn::typed::__network::RuntimeDetachedTensorMap<D, S>
-impl<D, S> symtn::typed::__network::RuntimeDetachedTensorMap<D, S>
-pub fn symtn::typed::__network::RuntimeDetachedTensorMap<D, S>::attach_runtime<R>(self, &symtn::typed::Runtime, &symtn::typed::TensorMap<R, D, S>) -> core::result::Result<symtn::typed::TensorMap<R, D, S>, symtn::typed::Error>
-pub fn symtn::typed::__network::RuntimeDetachedTensorMap<D, S>::can_attach<R>(&self, &symtn::typed::Runtime, &symtn::typed::TensorMap<R, D, S>) -> core::result::Result<(), symtn::typed::Error>
-pub fn symtn::typed::__network::RuntimeDetachedTensorMap<D, S>::matches_runtime(&self, &symtn::typed::Runtime) -> bool
-pub fn symtn::typed::__network::RuntimeDetachedTensorMap<D, S>::retained_dense_capacity_bytes(&self) -> usize where S: symtn::typed::__network::NetworkPayloadStorage<D>
-impl<D, S> core::fmt::Debug for symtn::typed::__network::RuntimeDetachedTensorMap<D, S>
-pub fn symtn::typed::__network::RuntimeDetachedTensorMap<D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct symtn::typed::__network::RuntimeIdentity
-impl symtn::typed::__network::RuntimeIdentity
-pub fn symtn::typed::__network::RuntimeIdentity::is_alive(&self) -> bool
-pub fn symtn::typed::__network::RuntimeIdentity::matches(&self, &symtn::typed::Runtime) -> bool
-impl core::clone::Clone for symtn::typed::__network::RuntimeIdentity
-pub fn symtn::typed::__network::RuntimeIdentity::clone(&self) -> symtn::typed::__network::RuntimeIdentity
-impl core::cmp::Eq for symtn::typed::__network::RuntimeIdentity
-impl core::cmp::PartialEq for symtn::typed::__network::RuntimeIdentity
-pub fn symtn::typed::__network::RuntimeIdentity::eq(&self, &Self) -> bool
-impl core::fmt::Debug for symtn::typed::__network::RuntimeIdentity
-pub fn symtn::typed::__network::RuntimeIdentity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::hash::Hash for symtn::typed::__network::RuntimeIdentity
-pub fn symtn::typed::__network::RuntimeIdentity::hash<H: core::hash::Hasher>(&self, &mut H)
+pub struct symtn::typed::__network::ProviderDetachedTensorMap<D, S>
+impl<D, S> symtn::typed::__network::ProviderDetachedTensorMap<D, S>
+pub fn symtn::typed::__network::ProviderDetachedTensorMap<D, S>::attach_provider<R>(self, &symtn::typed::TensorMap<R, D, S>) -> core::result::Result<symtn::typed::TensorMap<R, D, S>, symtn::typed::Error>
+pub fn symtn::typed::__network::ProviderDetachedTensorMap<D, S>::can_attach<R>(&self, &symtn::typed::TensorMap<R, D, S>) -> core::result::Result<(), symtn::typed::Error>
+pub fn symtn::typed::__network::ProviderDetachedTensorMap<D, S>::retained_dense_capacity_bytes(&self) -> usize where S: symtn::typed::__network::NetworkPayloadStorage<D>
+impl<D, S> core::fmt::Debug for symtn::typed::__network::ProviderDetachedTensorMap<D, S>
+pub fn symtn::typed::__network::ProviderDetachedTensorMap<D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub trait symtn::typed::__network::NetworkPayloadStorage<D>: symtn_core::storage::TensorStorage<D> + symtn::typed::tensor_repr::network_payload_sealed::Sealed + 'static
 pub type symtn::typed::__network::NetworkPayloadStorage::BlockResidency: core::cmp::Eq + core::marker::Send + core::marker::Sync + 'static
 pub fn symtn::typed::__network::NetworkPayloadStorage::block_residency(&self) -> Self::BlockResidency
@@ -222,7 +208,7 @@ pub fn alloc::vec::Vec<D>::network_home<'a>(&'a mut symtn::typed::Engines<'_>, c
 pub fn alloc::vec::Vec<D>::network_retained_bytes(&self) -> usize
 pub fn symtn::typed::__network::checkin_engine_value<T: core::marker::Send + 'static, R, D, S>(&mut symtn::typed::Engines<'_>, &[&symtn::typed::TensorMap<R, D, S>], T, fn(&T) -> usize, fn(&mut T, usize)) where S: symtn::typed::__network::NetworkPayloadStorage<D>
 pub fn symtn::typed::__network::checkout_engine_value<T: core::marker::Send + 'static, R, D, S>(&mut symtn::typed::Engines<'_>, &[&symtn::typed::TensorMap<R, D, S>]) -> core::option::Option<T> where S: symtn::typed::__network::NetworkPayloadStorage<D>
-pub fn symtn::typed::__network::detach_runtime<R, D, S>(symtn::typed::TensorMap<R, D, S>) -> core::option::Option<symtn::typed::__network::RuntimeDetachedTensorMap<D, S>>
+pub fn symtn::typed::__network::detach_provider<R, D, S>(symtn::typed::TensorMap<R, D, S>) -> core::option::Option<symtn::typed::__network::ProviderDetachedTensorMap<D, S>>
 pub fn symtn::typed::__network::network_block_residency<R, D, S>(&symtn::typed::TensorMap<R, D, S>) -> core::option::Option<<S as symtn::typed::__network::NetworkPayloadStorage>::BlockResidency> where S: symtn::typed::__network::NetworkPayloadStorage<D>
 pub fn symtn::typed::__network::network_has_compact_payload<R, D>(&symtn::typed::TensorMap<R, D>) -> bool where D: symtn::typed::TensorScalar
 pub fn symtn::typed::__network::network_input_metadata_matches<R, D, S>(&symtn::typed::TensorMap<R, D, S>, bool, &[symtn_core::sector::SectorLeg], symtn::typed::__network::NetworkReuseClass) -> bool where R: symtn_sectors::algebra::TypedSectorAdmission
@@ -235,7 +221,6 @@ pub fn symtn::typed::__network::network_sector_leg<R>(&symtn::typed::GradedSpace
 pub fn symtn::typed::__network::network_source_leg<R, D, S>(&symtn::typed::TensorMap<R, D, S>, usize) -> core::option::Option<&symtn_core::sector::SectorLeg>
 pub fn symtn::typed::__network::network_zeros_from_effective_legs<R, D>(&symtn::typed::TensorMap<R, D>, &[symtn::typed::GradedSpace<R>], &[symtn::typed::GradedSpace<R>]) -> core::result::Result<symtn::typed::TensorMap<R, D>, symtn::typed::Error> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R>, D: symtn::typed::TensorScalar
 pub fn symtn::typed::__network::peek_engine_value<T: core::marker::Send + 'static, O>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, impl core::ops::function::FnOnce(core::option::Option<&T>) -> O) -> O
-pub fn symtn::typed::__network::runtime_identity(&symtn::typed::Runtime) -> symtn::typed::__network::RuntimeIdentity
 pub enum symtn::typed::Alternative
 pub symtn::typed::Alternative::Materialize
 impl core::clone::Clone for symtn::typed::Alternative
@@ -412,7 +397,6 @@ pub symtn::typed::Error::InvalidArgument(alloc::string::String)
 pub symtn::typed::Error::Operation(alloc::boxed::Box<symtn_operations::error::OperationError>)
 pub symtn::typed::Error::PlacementMismatch
 pub symtn::typed::Error::RuleMismatch
-pub symtn::typed::Error::RuntimeMismatch
 pub symtn::typed::Error::Unsupported
 pub symtn::typed::Error::Unsupported::alternative: symtn::typed::Alternative
 pub symtn::typed::Error::Unsupported::operation: &'static str
@@ -553,7 +537,6 @@ pub symtn::typed::SignatureField::BlockStructure
 pub symtn::typed::SignatureField::HomSpace
 pub symtn::typed::SignatureField::Placement
 pub symtn::typed::SignatureField::Rule
-pub symtn::typed::SignatureField::Runtime
 impl core::clone::Clone for symtn::typed::SignatureField
 pub fn symtn::typed::SignatureField::clone(&self) -> symtn::typed::SignatureField
 impl core::clone::TrivialClone for symtn::typed::SignatureField
@@ -798,13 +781,6 @@ pub fn symtn::typed::PhysicalDense<D>::eq(&self, &symtn::typed::PhysicalDense<D>
 impl<D: core::cmp::PartialEq> core::marker::StructuralPartialEq for symtn::typed::PhysicalDense<D>
 impl<D: core::fmt::Debug> core::fmt::Debug for symtn::typed::PhysicalDense<D>
 pub fn symtn::typed::PhysicalDense<D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct symtn::typed::Runtime
-impl symtn::typed::Runtime
-pub fn symtn::typed::Runtime::new() -> Self
-impl core::clone::Clone for symtn::typed::Runtime
-pub fn symtn::typed::Runtime::clone(&self) -> symtn::typed::Runtime
-impl core::fmt::Debug for symtn::typed::Runtime
-pub fn symtn::typed::Runtime::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::SectorSpectrum<S, V>
 pub symtn::typed::SectorSpectrum::sector: S
 pub symtn::typed::SectorSpectrum::values: alloc::vec::Vec<V>
@@ -915,7 +891,6 @@ pub fn symtn::typed::TensorMap<R, D, S>::domain(&self) -> alloc::vec::Vec<symtn:
 pub fn symtn::typed::TensorMap<R, D, S>::domain_rank(&self) -> usize
 pub fn symtn::typed::TensorMap<R, D, S>::rank(&self) -> usize
 pub fn symtn::typed::TensorMap<R, D, S>::rule(&self) -> &R
-pub fn symtn::typed::TensorMap<R, D, S>::runtime(&self) -> &symtn::typed::Runtime
 pub fn symtn::typed::TensorMap<R, D, S>::subblock(&self, usize) -> core::result::Result<symtn_core::block_structure::content::BlockRef<'_>, symtn::typed::Error>
 pub fn symtn::typed::TensorMap<R, D, S>::subblock_count(&self) -> usize
 impl<R, D, S> symtn::typed::TensorMap<R, D, S>
@@ -957,14 +932,14 @@ pub fn symtn::typed::TensorMap<R, D>::scale_in_place(&mut self, &mut impl symtn:
 impl<R, D> symtn::typed::TensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, D: symtn::typed::TensorScalar
 pub fn symtn::typed::TensorMap<R, D>::normalize_in_place(&mut self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<(), symtn::typed::Error>
 impl<R, D> symtn::typed::TensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorConstructionDispatch<R, D>, D: symtn::typed::TensorScalar
-pub fn symtn::typed::TensorMap<R, D>::diagonal<L, M>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &symtn::typed::GradedSpace<R>, impl core::iter::traits::collect::IntoIterator<Item = (L, alloc::vec::Vec<D>)>) -> core::result::Result<Self, symtn::typed::Error> where L: symtn_sectors::into_sector::IntoSector<R, M>
+pub fn symtn::typed::TensorMap<R, D>::diagonal<L, M>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::GradedSpace<R>, impl core::iter::traits::collect::IntoIterator<Item = (L, alloc::vec::Vec<D>)>) -> core::result::Result<Self, symtn::typed::Error> where L: symtn_sectors::into_sector::IntoSector<R, M>
 impl<R, D> symtn::typed::TensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorConstructionDispatch<R, D>, D: symtn::typed::TensorScalar
-pub fn symtn::typed::TensorMap<R, D>::from_subblock_fn<'a, Codomain, Domain, F>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, Codomain, Domain, F) -> core::result::Result<Self, symtn::typed::Error> where Codomain: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, Domain: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, F: core::ops::function::FnMut(&symtn::typed::BlockFusionTrees<<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector>, &[usize]) -> D, R: 'a
-pub fn symtn::typed::TensorMap<R, D>::rand_with_seed<'a, Codomain, Domain>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, Codomain, Domain, u64) -> core::result::Result<Self, symtn::typed::Error> where Codomain: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, Domain: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, R: 'a
-pub fn symtn::typed::TensorMap<R, D>::zeros<'a, Codomain, Domain>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, Codomain, Domain) -> core::result::Result<Self, symtn::typed::Error> where Codomain: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, Domain: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, R: 'a
+pub fn symtn::typed::TensorMap<R, D>::from_subblock_fn<'a, Codomain, Domain, F>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, Codomain, Domain, F) -> core::result::Result<Self, symtn::typed::Error> where Codomain: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, Domain: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, F: core::ops::function::FnMut(&symtn::typed::BlockFusionTrees<<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector>, &[usize]) -> D, R: 'a
+pub fn symtn::typed::TensorMap<R, D>::rand_with_seed<'a, Codomain, Domain>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, Codomain, Domain, u64) -> core::result::Result<Self, symtn::typed::Error> where Codomain: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, Domain: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, R: 'a
+pub fn symtn::typed::TensorMap<R, D>::zeros<'a, Codomain, Domain>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, Codomain, Domain) -> core::result::Result<Self, symtn::typed::Error> where Codomain: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, Domain: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, R: 'a
 impl<R, D> symtn::typed::TensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorConstructionDispatch<R, D>, D: symtn::typed::TensorScalar
-pub fn symtn::typed::TensorMap<R, D>::isometry<'a, C, M>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, C, M) -> core::result::Result<Self, symtn::typed::Error> where C: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, M: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, R: 'a
-pub fn symtn::typed::TensorMap<R, D>::isomorphism<'a, C, M>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, C, M) -> core::result::Result<Self, symtn::typed::Error> where C: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, M: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, R: 'a
+pub fn symtn::typed::TensorMap<R, D>::isometry<'a, C, M>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, C, M) -> core::result::Result<Self, symtn::typed::Error> where C: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, M: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, R: 'a
+pub fn symtn::typed::TensorMap<R, D>::isomorphism<'a, C, M>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, C, M) -> core::result::Result<Self, symtn::typed::Error> where C: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, M: core::iter::traits::collect::IntoIterator<Item = &'a symtn::typed::GradedSpace<R>>, R: 'a
 impl<R, D> symtn::typed::TensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R>, D: symtn::typed::TensorScalar
 pub fn symtn::typed::TensorMap<R, D>::subblock_fusion_trees(&self, usize) -> core::result::Result<symtn::typed::BlockFusionTrees<<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector>, symtn::typed::Error>
 pub fn symtn::typed::TensorMap<R, D>::subblocks<'a>(&'a self) -> core::result::Result<impl core::iter::traits::exact_size::ExactSizeIterator<Item = (symtn::typed::BlockFusionTrees<<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector>, symtn_core::block_view::BlockView<'a, D>)> + 'a, symtn::typed::Error>
@@ -986,35 +961,35 @@ impl<R, T> symtn::typed::TensorMap<R, num_complex::Complex<T>> where T: symtn::t
 pub fn symtn::typed::TensorMap<R, num_complex::Complex<T>>::imag(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::TensorMap<R, T>, symtn::typed::Error>
 pub fn symtn::typed::TensorMap<R, num_complex::Complex<T>>::real(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::TensorMap<R, T>, symtn::typed::Error>
 impl<R> symtn::typed::TensorMap<R, f32> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
-pub fn symtn::typed::TensorMap<R, f32>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
+pub fn symtn::typed::TensorMap<R, f32>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, f32> where R: symtn_sectors::algebra::TypedSectorAdmission
 pub fn symtn::typed::TensorMap<R, f32>::to_bytes_with<C>(&self, &C) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, f32> where R: symtn_sectors::persisted::PersistedRule, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
-pub fn symtn::typed::TensorMap<R, f32>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::Error>>
+pub fn symtn::typed::TensorMap<R, f32>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::Error>>
 impl<R> symtn::typed::TensorMap<R, f32> where R: symtn_sectors::persisted::PersistedRule
 pub fn symtn::typed::TensorMap<R, f32>::to_bytes(&self) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<symtn_sectors::persisted::PersistedRuleError, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>>
 impl<R> symtn::typed::TensorMap<R, f64> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
-pub fn symtn::typed::TensorMap<R, f64>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
+pub fn symtn::typed::TensorMap<R, f64>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, f64> where R: symtn_sectors::algebra::TypedSectorAdmission
 pub fn symtn::typed::TensorMap<R, f64>::to_bytes_with<C>(&self, &C) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, f64> where R: symtn_sectors::persisted::PersistedRule, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
-pub fn symtn::typed::TensorMap<R, f64>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::Error>>
+pub fn symtn::typed::TensorMap<R, f64>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::Error>>
 impl<R> symtn::typed::TensorMap<R, f64> where R: symtn_sectors::persisted::PersistedRule
 pub fn symtn::typed::TensorMap<R, f64>::to_bytes(&self) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<symtn_sectors::persisted::PersistedRuleError, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex32> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex32> where R: symtn_sectors::algebra::TypedSectorAdmission
 pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::to_bytes_with<C>(&self, &C) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex32> where R: symtn_sectors::persisted::PersistedRule, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::Error>>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::Error>>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex32> where R: symtn_sectors::persisted::PersistedRule
 pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::to_bytes(&self) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<symtn_sectors::persisted::PersistedRuleError, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex64> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::from_bytes_with<C>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[u8], symtn::typed::DecodeLimits, &C) -> core::result::Result<Self, symtn::typed::DecodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, symtn::typed::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex64> where R: symtn_sectors::algebra::TypedSectorAdmission
 pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::to_bytes_with<C>(&self, &C) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<<C as symtn::typed::TypedPersistenceCodec>::Error, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>> where C: symtn::typed::TypedPersistenceCodec<R>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex64> where R: symtn_sectors::persisted::PersistedRule, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedAdjointSpace<R>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::Runtime, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::Error>>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::from_bytes(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[u8], symtn::typed::DecodeLimits) -> core::result::Result<Self, symtn::typed::DecodeError<symtn_sectors::persisted::PersistedRuleError, symtn::typed::Error>>
 impl<R> symtn::typed::TensorMap<R, num_complex::Complex64> where R: symtn_sectors::persisted::PersistedRule
 pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::to_bytes(&self) -> core::result::Result<alloc::vec::Vec<u8>, symtn::typed::EncodeError<symtn_sectors::persisted::PersistedRuleError, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>>
 impl<R, D, S> core::clone::Clone for symtn::typed::TensorMap<R, D, S>

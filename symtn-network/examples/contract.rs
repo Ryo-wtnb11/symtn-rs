@@ -6,7 +6,7 @@
 //! Run with `cargo run -p symtn-network --example contract`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, Error, GradedSpace, TensorMap};
 use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace, Sliced};
 
 type T = TensorMap<U1FusionRule, f64>;
@@ -17,15 +17,14 @@ fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let rt = Runtime::new();
     let bond = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
     )?;
     let phys = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 1)])?;
-    let a = T::rand_with_seed(engine, &rt, [&bond, &phys], [&bond], 1)?; // site tensor
-    let e = T::rand_with_seed(engine, &rt, [&bond], [&bond], 2)?; // left environment
-    let o = T::rand_with_seed(engine, &rt, [&phys], [&phys], 3)?; // on-site operator
+    let a = T::rand_with_seed(engine, [&bond, &phys], [&bond], 1)?; // site tensor
+    let e = T::rand_with_seed(engine, [&bond], [&bond], 2)?; // left environment
+    let o = T::rand_with_seed(engine, [&phys], [&phys], 3)?; // on-site operator
 
     // Index notation; conj(a) takes its labels in a's own leg order.
     let next = contract!(engine, [b; c] := conj(a)[x, p; b] * e[x; y] * o[p; s] * a[y, s; c])?;

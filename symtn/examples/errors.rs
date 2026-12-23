@@ -5,15 +5,14 @@
 //! Run with `cargo run -p symtn --example errors`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{Alternative, CpuEngine, Error, GradedSpace, Runtime, TensorMap, Truncation};
+use symtn::typed::{Alternative, CpuEngine, Error, GradedSpace, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let rt = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     let w = GradedSpace::new(U1FusionRule, [(charge(0), 3)])?;
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v], [&v], 1)?;
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&w], [&w], 2)?;
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 1)?;
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&w], 2)?;
 
     // Composing V <- V after W <- W: the inner spaces differ.
     let mismatch = a.compose(engine, &b).unwrap_err();

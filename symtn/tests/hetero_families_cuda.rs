@@ -9,8 +9,7 @@
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{
-    BlockShape, CpuEngine, Direction, Eigh, Error, HermitianTol, Qr, Runtime, Svd, TensorMap,
-    Truncation,
+    BlockShape, CpuEngine, Direction, Eigh, Error, HermitianTol, Qr, Svd, TensorMap, Truncation,
 };
 
 use crate::eigh_ranking::entry;
@@ -22,8 +21,7 @@ use crate::legs::{fz2_u1_legs, u1_leg, Fz2U1 as Rule};
 macro_rules! fermionic {
     ($cpu:expr, $scalar:ty) => {{
         let (v, w) = fz2_u1_legs();
-        TensorMap::<Rule, $scalar>::rand_with_seed($cpu, &Runtime::new(), [&v, &w], [&v], 9)
-            .unwrap()
+        TensorMap::<Rule, $scalar>::rand_with_seed($cpu, [&v, &w], [&v], 9).unwrap()
     }};
 }
 
@@ -180,14 +178,7 @@ fn one_device_qr_transfers() {
 macro_rules! hermitian {
     ($cpu:expr, $scalar:ty) => {{
         let (v, w) = fz2_u1_legs();
-        let a = TensorMap::<Rule, $scalar>::rand_with_seed(
-            $cpu,
-            &Runtime::new(),
-            [&v, &w],
-            [&v, &w],
-            5,
-        )
-        .unwrap();
+        let a = TensorMap::<Rule, $scalar>::rand_with_seed($cpu, [&v, &w], [&v, &w], 5).unwrap();
         let adjoint = a.adjoint($cpu).unwrap().materialize($cpu).unwrap();
         let one = <$scalar>::from(1.0);
         a.axpby($cpu, one, &adjoint, one).unwrap()
@@ -293,22 +284,17 @@ fn one_device_factor_transfers() {
 fn split_eigh_fault_ranking() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hetero();
-    let runtime = Runtime::new();
     let leg = u1_leg(&(-2..4).map(|q| (q, 2)).collect::<Vec<_>>());
     let probe =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, _| 0.0)
-            .unwrap();
+        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, _| 0.0).unwrap();
     let sectors: Vec<U1Irrep> = probe.blocks().unwrap().map(|(sector, _)| sector).collect();
     assert_eq!(sectors.len(), 6);
     let block = |coupled: &U1Irrep| sectors.iter().position(|s| s == coupled).unwrap();
-    let tensor = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
-        cpu,
-        &runtime,
-        [&leg],
-        [&leg],
-        |trees, index| entry(block(trees.coupled()), index[0], index[1]),
-    )
-    .unwrap();
+    let tensor =
+        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |trees, index| {
+            entry(block(trees.coupled()), index[0], index[1])
+        })
+        .unwrap();
     let tol = HermitianTol::DEFAULT;
     let expected = tensor.eigh_full(cpu, &[0], &[1], tol).unwrap_err();
     let mixed = tensor

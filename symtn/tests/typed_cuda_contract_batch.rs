@@ -27,21 +27,18 @@ use symtn::sector::{
 };
 use symtn::typed::{
     ContractPlan, ContractSpec, ContractWorkspace, CudaStorage, Direction, Error, GradedSpace,
-    Runtime, StackedTensorMap, TensorMap,
+    StackedTensorMap, TensorMap,
 };
 
 fn check_signed_core<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     space: &GradedSpace<R>,
     swapped: bool,
 ) {
     let dual = space.dual().unwrap();
-    let a =
-        TensorMap::<R, D>::from_subblock_fn(engine, runtime, [space], [&dual], fill(201)).unwrap();
-    let b =
-        TensorMap::<R, D>::from_subblock_fn(engine, runtime, [&dual], [space], fill(202)).unwrap();
+    let a = TensorMap::<R, D>::from_subblock_fn(engine, [space], [&dual], fill(201)).unwrap();
+    let b = TensorMap::<R, D>::from_subblock_fn(engine, [&dual], [space], fill(202)).unwrap();
     let base = Case {
         name: "signed CUDA core",
         lhs: if swapped { b.clone() } else { a.clone() },
@@ -290,12 +287,11 @@ fn signed_core_and_swapped_core_all_device_dtypes() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     macro_rules! cases {
         ($engine:ident, $dtype:ty) => {
             for swapped in [false, true] {
-                check_signed_core::<_, $dtype>(engine, cuda, &runtime, &fermion_u1(), swapped);
-                check_signed_core::<_, $dtype>(engine, cuda, &runtime, &fermion_su2(), swapped);
+                check_signed_core::<_, $dtype>(engine, cuda, &fermion_u1(), swapped);
+                check_signed_core::<_, $dtype>(engine, cuda, &fermion_su2(), swapped);
             }
         };
     }
@@ -309,15 +305,12 @@ fn signed_core_and_swapped_core_all_device_dtypes() {
 fn signed_fixture_twist_is_nonvacuous_without_a_device() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     for space in [fermion_u1()] {
         let dual = space.dual().unwrap();
         let a =
-            TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&space], [&dual], fill(201))
-                .unwrap();
+            TensorMap::<_, f64>::from_subblock_fn(engine, [&space], [&dual], fill(201)).unwrap();
         let b =
-            TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&dual], [&space], fill(202))
-                .unwrap();
+            TensorMap::<_, f64>::from_subblock_fn(engine, [&dual], [&space], fill(202)).unwrap();
         for swapped in [false, true] {
             let case = Case {
                 name: "signed fixture",
@@ -382,10 +375,8 @@ fn signed_fixture_twist_is_nonvacuous_without_a_device() {
     let dual = odd.dual().unwrap();
     let case = Case {
         name: "negative-only signed core",
-        lhs: TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&odd], [&dual], |_, _| 1.0)
-            .unwrap(),
-        rhs: TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&dual], [&odd], |_, _| 1.0)
-            .unwrap(),
+        lhs: TensorMap::<_, f64>::from_subblock_fn(engine, [&odd], [&dual], |_, _| 1.0).unwrap(),
+        rhs: TensorMap::<_, f64>::from_subblock_fn(engine, [&dual], [&odd], |_, _| 1.0).unwrap(),
         lhs_axes: vec![1],
         rhs_axes: vec![0],
         output_axes: vec![0, 1],
@@ -418,7 +409,6 @@ fn signed_core_zeroes_inactive_blocks_after_poisoning() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
@@ -457,10 +447,8 @@ fn signed_core_zeroes_inactive_blocks_after_poisoning() {
     let wd = w.dual().unwrap();
     let case = Case {
         name: "signed inactive",
-        lhs: TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&v], [&wd], fill(201))
-            .unwrap(),
-        rhs: TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&wd], [&v], fill(202))
-            .unwrap(),
+        lhs: TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&wd], fill(201)).unwrap(),
+        rhs: TensorMap::<_, f64>::from_subblock_fn(engine, [&wd], [&v], fill(202)).unwrap(),
         lhs_axes: vec![1],
         rhs_axes: vec![0],
         output_axes: vec![0, 1],
@@ -819,23 +807,22 @@ fn public_core_and_swapped_core_match_independent_oracle() {
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    for (case, _) in candidate_core_probes::<_, f64>(engine, &runtime, &u1_non_self_dual()) {
+    for (case, _) in candidate_core_probes::<_, f64>(engine, &u1_non_self_dual()) {
         if matches!(case.name, "C1" | "C2") {
             check(engine, cuda, case);
         }
     }
-    for (case, _) in candidate_core_probes::<_, Complex64>(engine, &runtime, &u1_non_self_dual()) {
+    for (case, _) in candidate_core_probes::<_, Complex64>(engine, &u1_non_self_dual()) {
         if matches!(case.name, "C1" | "C2") {
             check(engine, cuda, case);
         }
     }
-    for (case, _) in candidate_core_probes::<_, f64>(engine, &runtime, &su2()) {
+    for (case, _) in candidate_core_probes::<_, f64>(engine, &su2()) {
         if matches!(case.name, "C1" | "C2") {
             check(engine, cuda, case);
         }
     }
-    for (case, _) in candidate_core_probes::<_, Complex64>(engine, &runtime, &su2()) {
+    for (case, _) in candidate_core_probes::<_, Complex64>(engine, &su2()) {
         if matches!(case.name, "C1" | "C2") {
             check(engine, cuda, case);
         }
@@ -848,14 +835,11 @@ fn swapped_core_uses_rhs_stride_and_nondefault_split() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let v = u1(&[(0, 2), (1, 1)]);
     let w = u1(&[(0, 1), (1, 2)]);
     let x = u1(&[(0, 2), (1, 3)]);
-    let lhs =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&v], [&w], fill(171)).unwrap();
-    let rhs =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&x, &x], [&v], fill(172)).unwrap();
+    let lhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&w], fill(171)).unwrap();
+    let rhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&x, &x], [&v], fill(172)).unwrap();
     let spec = ContractSpec::new(&[0], &[2], &[1, 2], &[0]);
     let left = StackedTensorMap::pack(&[&lhs, &lhs])
         .unwrap()
@@ -891,11 +875,7 @@ fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let case = u1_inactive_cases::<f64>(engine, &runtime)
-        .into_iter()
-        .next()
-        .unwrap();
+    let case = u1_inactive_cases::<f64>(engine).into_iter().next().unwrap();
     let first_lhs = StackedTensorMap::pack(&[&case.lhs])
         .unwrap()
         .place(cuda)
@@ -1004,11 +984,7 @@ fn a_workspace_moved_to_another_engine_rebuilds_its_device_state() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let first = &mut crate::common::cuda_engine();
     let second = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
-    let case = u1_inactive_cases::<f64>(engine, &runtime)
-        .into_iter()
-        .next()
-        .unwrap();
+    let case = u1_inactive_cases::<f64>(engine).into_iter().next().unwrap();
     let oracle = blas_contract_oracle(engine, &case);
     let stacks = |cuda: &mut symtn::typed::CudaEngine| {
         let mut pack = |tensor: &TensorMap<U1FusionRule, f64>| {
@@ -1060,9 +1036,7 @@ fn invalid_bindings_preserve_poisoned_destination() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let other_runtime = Runtime::new();
-    let case = candidate_core_probes::<_, f64>(engine, &runtime, &u1_non_self_dual())
+    let case = candidate_core_probes::<_, f64>(engine, &u1_non_self_dual())
         .into_iter()
         .find(|(case, _)| case.name == "C1")
         .unwrap()
@@ -1095,28 +1069,9 @@ fn invalid_bindings_preserve_poisoned_destination() {
             Dest::overwrite(&mut dst)
         )
         .is_err());
-    let other_case = candidate_core_probes::<_, f64>(engine, &other_runtime, &u1_non_self_dual())
-        .into_iter()
-        .find(|(case, _)| case.name == "C1")
-        .unwrap()
-        .0;
-    let wrong_runtime = StackedTensorMap::pack(&[&other_case.lhs, &other_case.lhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    assert!(plan
-        .execute_into(
-            cuda,
-            &wrong_runtime,
-            &rhs,
-            &mut workspace,
-            Dest::overwrite(&mut dst)
-        )
-        .is_err());
     let other_space = u1(&[(0, 2)]);
     let wrong_tensor = TensorMap::<_, f64>::zeros(
         engine,
-        &runtime,
         [&other_space, &other_space],
         [&other_space, &other_space],
     )
@@ -1150,7 +1105,6 @@ fn negative_only_signed_core_matches_literal_twist() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let odd = symtn::typed::GradedSpace::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [(
@@ -1161,11 +1115,9 @@ fn negative_only_signed_core_matches_literal_twist() {
     .unwrap();
     let odd_dual = odd.dual().unwrap();
     let lhs =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&odd], [&odd_dual], |_, _| 1.0)
-            .unwrap();
+        TensorMap::<_, f64>::from_subblock_fn(engine, [&odd], [&odd_dual], |_, _| 1.0).unwrap();
     let rhs =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&odd_dual], [&odd], |_, _| 1.0)
-            .unwrap();
+        TensorMap::<_, f64>::from_subblock_fn(engine, [&odd_dual], [&odd], |_, _| 1.0).unwrap();
     let case = Case {
         name: "negative-only signed core",
         lhs,
@@ -1225,12 +1177,9 @@ fn copy_c_nonzero_single_public_admission() {
         engine: &mut dyn symtn::typed::Engine,
         cuda: &mut symtn::typed::CudaEngine,
     ) {
-        let runtime = Runtime::new();
         let v = su2();
-        let a = TensorMap::<_, D>::from_subblock_fn(engine, &runtime, [&v, &v], [&v, &v], fill(3))
-            .unwrap();
-        let b = TensorMap::<_, D>::from_subblock_fn(engine, &runtime, [&v, &v], [&v, &v], fill(4))
-            .unwrap();
+        let a = TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v, &v], fill(3)).unwrap();
+        let b = TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v, &v], fill(4)).unwrap();
         for (lhs_axes, rhs_axes, output) in [
             ([2, 3], [0, 1], [1, 0, 2, 3]),
             ([0, 1], [2, 3], [3, 2, 1, 0]),
@@ -1797,16 +1746,12 @@ fn dynamic_tree_single_transform_routes_are_admitted() {
     fn bosonic<D: DevicePayload>(
         cuda: &mut symtn::typed::CudaEngine,
         engine: &mut dyn symtn::typed::Engine,
-        runtime: &Runtime,
     ) {
         // The second inactive fixture has a source transform and is pinned as
         // DynamicTree by storage_contract_tests::each_way_a_device_overwrite;
         // u1_reordered adds an output transform.
-        let inactive = u1_inactive_cases::<D>(engine, runtime)
-            .into_iter()
-            .nth(1)
-            .unwrap();
-        for case in [inactive, u1_reordered::<D>(engine, runtime)] {
+        let inactive = u1_inactive_cases::<D>(engine).into_iter().nth(1).unwrap();
+        for case in [inactive, u1_reordered::<D>(engine)] {
             check_dynamic_tree(
                 engine,
                 cuda,
@@ -1826,7 +1771,6 @@ fn dynamic_tree_single_transform_routes_are_admitted() {
     fn fermionic<D: DevicePayload>(
         cuda: &mut symtn::typed::CudaEngine,
         engine: &mut dyn symtn::typed::Engine,
-        runtime: &Runtime,
     ) {
         let twist = |engine: &mut dyn symtn::typed::Engine,
                      tensor: &TensorMap<FermionU1, D>,
@@ -1835,7 +1779,6 @@ fn dynamic_tree_single_transform_routes_are_admitted() {
         };
         let roles = fermionic_twist_roles::<FermionU1, D>(
             engine,
-            runtime,
             &fermion_u1(),
             [
                 "fZ2xU1 A copied",
@@ -1850,7 +1793,6 @@ fn dynamic_tree_single_transform_routes_are_admitted() {
         .chain([(
             fermionic_canonical_nonuniform::<FermionU1, D>(
                 engine,
-                runtime,
                 &fermion_u1(),
                 "fZ2xU1 canonical nonuniform",
                 39,
@@ -1867,15 +1809,14 @@ fn dynamic_tree_single_transform_routes_are_admitted() {
             );
         }
     }
-    let runtime = Runtime::new();
-    bosonic::<f32>(cuda, engine, &runtime);
-    bosonic::<num_complex::Complex32>(cuda, engine, &runtime);
-    bosonic::<f64>(cuda, engine, &runtime);
-    bosonic::<Complex64>(cuda, engine, &runtime);
-    fermionic::<f32>(cuda, engine, &runtime);
-    fermionic::<num_complex::Complex32>(cuda, engine, &runtime);
-    fermionic::<f64>(cuda, engine, &runtime);
-    fermionic::<Complex64>(cuda, engine, &runtime);
+    bosonic::<f32>(cuda, engine);
+    bosonic::<num_complex::Complex32>(cuda, engine);
+    bosonic::<f64>(cuda, engine);
+    bosonic::<Complex64>(cuda, engine);
+    fermionic::<f32>(cuda, engine);
+    fermionic::<num_complex::Complex32>(cuda, engine);
+    fermionic::<f64>(cuda, engine);
+    fermionic::<Complex64>(cuda, engine);
 }
 
 #[test]
@@ -1884,8 +1825,7 @@ fn dynamic_tree_multi_transform_stays_unsupported() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let case = su2_bent::<f64>(engine, &runtime);
+    let case = su2_bent::<f64>(engine);
     let left = StackedTensorMap::pack(&[&case.lhs])
         .unwrap()
         .place(cuda)
@@ -1906,10 +1846,9 @@ fn nonsymmetric_braiding_is_rejected_before_cuda_execution() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let leg =
         symtn::typed::GradedSpace::new(RealBraidingProbe::<true>, [(ProbeSector, 2)]).unwrap();
-    let tensor = TensorMap::<_, f64>::zeros(engine, &runtime, [&leg], [&leg]).unwrap();
+    let tensor = TensorMap::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap();
     let stack = StackedTensorMap::pack(&[tensor])
         .unwrap()
         .place(cuda)
@@ -1935,7 +1874,6 @@ fn nonsymmetric_braiding_is_rejected_before_cuda_execution() {
 fn assert_dest_modes_on_device<R: DeviceRule, D: DevicePayload>(
     engine: &mut symtn::typed::CpuEngine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     what: &str,
     lhs: &[TensorMap<R, D>],
     rhs: &[TensorMap<R, D>],
@@ -1964,14 +1902,8 @@ fn assert_dest_modes_on_device<R: DeviceRule, D: DevicePayload>(
         .enumerate()
         .map(|(i, out)| {
             let (codomain, domain) = (out.codomain(), out.domain());
-            TensorMap::<R, D>::rand_with_seed(
-                engine,
-                runtime,
-                codomain.iter(),
-                domain.iter(),
-                90 + i as u64,
-            )
-            .unwrap()
+            TensorMap::<R, D>::rand_with_seed(engine, codomain.iter(), domain.iter(), 90 + i as u64)
+                .unwrap()
         })
         .collect();
     let (lhs, rhs) = (pack(cuda, lhs), pack(cuda, rhs));
@@ -2056,7 +1988,6 @@ fn prepared_execute_into_applies_every_dest_mode_per_member_on_device() {
     fn check<R: DeviceRule, D: DevicePayload>(
         engine: &mut symtn::typed::CpuEngine,
         cuda: &mut symtn::typed::CudaEngine,
-        runtime: &Runtime,
         case: &Case<R, D>,
         compose: bool,
         modes: &[(D, D)],
@@ -2082,7 +2013,7 @@ fn prepared_execute_into_applies_every_dest_mode_per_member_on_device() {
             let rhs = members(engine, &case.rhs, 0.5, count);
             let spec = (!compose).then(|| case.spec());
             per_count.push(assert_dest_modes_on_device(
-                engine, cuda, runtime, case.name, &lhs, &rhs, spec, modes,
+                engine, cuda, case.name, &lhs, &rhs, spec, modes,
             ));
             let poisoned: Vec<_> = lhs.iter().map(|t| t.scale(engine, nan).unwrap()).collect();
             let zero_alpha: Vec<_> = modes
@@ -2093,7 +2024,6 @@ fn prepared_execute_into_applies_every_dest_mode_per_member_on_device() {
             assert_dest_modes_on_device(
                 engine,
                 cuda,
-                runtime,
                 case.name,
                 &poisoned,
                 &rhs,
@@ -2109,24 +2039,23 @@ fn prepared_execute_into_applies_every_dest_mode_per_member_on_device() {
     }
     fn run<D: DevicePayload>(cuda: &mut symtn::typed::CudaEngine, modes: &[(D, D)]) {
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
-        for case in u1_inactive_cases::<D>(engine, &runtime) {
-            check(engine, cuda, &runtime, &case, false, modes);
+        for case in u1_inactive_cases::<D>(engine) {
+            check(engine, cuda, &case, false, modes);
         }
-        let su2 = contract_cases::su2_reordered::<D>(engine, &runtime);
-        check(engine, cuda, &runtime, &su2, false, modes);
+        let su2 = contract_cases::su2_reordered::<D>(engine);
+        check(engine, cuda, &su2, false, modes);
         let v = u1(&[(0, 2), (1, 2)]);
         let w = u1(&[(0, 1), (1, 3)]);
         let compose = Case {
             name: "U(1) composition",
-            lhs: TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&w], fill(301)).unwrap(),
-            rhs: TensorMap::from_subblock_fn(engine, &runtime, [&w], [&v], fill(302)).unwrap(),
+            lhs: TensorMap::from_subblock_fn(engine, [&v, &v], [&w], fill(301)).unwrap(),
+            rhs: TensorMap::from_subblock_fn(engine, [&w], [&v], fill(302)).unwrap(),
             lhs_axes: vec![2],
             rhs_axes: vec![0],
             output_axes: vec![0, 1, 2],
             dense: false,
         };
-        check(engine, cuda, &runtime, &compose, true, modes);
+        check(engine, cuda, &compose, true, modes);
     }
     let cuda = &mut crate::common::cuda_engine();
     run::<f64>(
@@ -2163,16 +2092,15 @@ fn prepared_execute_into_applies_every_dest_mode_per_member_on_device() {
 fn prepared_host_empty_product_accumulate_refuses_a_cuda_engine() {
     let good = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let (q0, q1) = (u1(&[(0, 2)]), u1(&[(1, 2)]));
-    let a: TensorMap<_, f64> = TensorMap::rand_with_seed(good, &runtime, [&q0], [&q1], 7).unwrap();
-    let b: TensorMap<_, f64> = TensorMap::rand_with_seed(good, &runtime, [&q1], [&q0], 8).unwrap();
+    let a: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&q0], [&q1], 7).unwrap();
+    let b: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&q1], [&q0], 8).unwrap();
     assert_eq!((a.subblock_count(), b.subblock_count()), (0, 0));
     let lhs = StackedTensorMap::pack(&[&a, &a]).unwrap();
     let rhs = StackedTensorMap::pack(&[&b, &b]).unwrap();
     let plan = symtn::typed::ComposePlan::new(good, &lhs, &rhs).unwrap();
     let mut workspace = plan.workspace().unwrap();
-    let member = TensorMap::<_, f64>::rand_with_seed(good, &runtime, [&q0], [&q0], 9).unwrap();
+    let member = TensorMap::<_, f64>::rand_with_seed(good, [&q0], [&q0], 9).unwrap();
     let mut dst = StackedTensorMap::pack(&[&member, &member]).unwrap();
     let before = member.dense_data().unwrap().to_vec();
     assert!(plan

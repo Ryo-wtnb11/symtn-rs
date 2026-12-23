@@ -233,7 +233,7 @@ macro_rules! define_tensor_execution_context {
             /// complex-coefficient multiplicity-free lane.
             #[allow(
                 dead_code,
-                reason = "runtime foundation for a typed-facade complex lane"
+                reason = "foundation for a typed-facade complex lane"
             )]
             pub(crate) fn complex_multiplicity_free_lane(
                 &mut self,

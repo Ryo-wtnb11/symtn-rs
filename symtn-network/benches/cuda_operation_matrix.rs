@@ -1,7 +1,7 @@
 //! Revision-pinned device performance baseline for the existing CUDA path.
 //!
-//! Mirrors the Host protocol of `symtn/benches/operation_matrix.rs`: a fresh
-//! `Runtime` per row, the fixture built before the timer, one cold call then a
+//! Mirrors the Host protocol of `symtn/benches/operation_matrix.rs`: fresh
+//! engines per row, the fixture built before the timer, one cold call then a
 //! warm-up then `--iterations` measured calls, correctness checked after the
 //! timer, environment header lines, a CSV table, and caller-thread allocation
 //! counters. It adds the device columns: host/device
@@ -55,7 +55,7 @@ mod device {
     use symtn::typed::{Complex32, Complex64};
     use symtn::typed::{
         ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, Eigh, GradedSpace, Qr,
-        Runtime, SpectrumMagnitude, Svd, TensorMap, Truncation,
+        SpectrumMagnitude, Svd, TensorMap, Truncation,
     };
     use symtn_network::Network;
 
@@ -77,7 +77,7 @@ mod device {
     /// Which payload lanes one invocation emits.
     ///
     /// Not "all four by default", and the reason is a resource limit rather
-    /// than a preference: the protocol builds a **fresh `Runtime` per row**,
+    /// than a preference: the protocol opens a **fresh `CudaEngine` per row**,
     /// and each one creates a CUDA context and a cuTENSOR handle. Emitting all
     /// four lanes in one process roughly triples the row count and the run
     /// dies before the last provider with `cutensorCreate returned status 14`
@@ -526,7 +526,7 @@ mod device {
             config.warmup, config.iterations
         );
         println!(
-            "# cold_scope=cold is the first call of the measured operation on a fresh Runtime; \
+            "# cold_scope=cold is the first call of the measured operation on fresh engines; \
              the fixture's own upload and engine warm-up have already run, so CUDA state and \
              interned space structures may be warm. Rows whose measured operation is itself \
              performed during fixture setup report first_after_setup instead of cold"
@@ -598,10 +598,8 @@ mod device {
         R: SectorCodec,
         D: HarnessScalar,
     {
-        /// Kept so the row's tensors outlive their Runtime borrow; the field
-        /// itself is never read.
+        /// Keeps the row's Host tensors alive; the field itself is never read.
         #[allow(dead_code)]
-        runtime: Runtime,
         host: Vec<TensorMap<R, D>>,
         device: Vec<TensorMap<R, D, CudaStorage<D>>>,
         hermitian_host: Option<TensorMap<R, D>>,
@@ -614,7 +612,7 @@ mod device {
         CudaEngine::open(CudaDeviceId::from_ordinal(ordinal)).expect("CUDA engine")
     }
 
-    /// Builds one row's Runtime, engines (a fresh CUDA engine, warmed up so
+    /// Builds one row's engines (a fresh CUDA engine, warmed up so
     /// backend initialization stays out of the `cold` cells), Host fixture and
     /// device upload. Everything here happens before any timer starts.
     fn fixture<R, D>(
@@ -632,7 +630,6 @@ mod device {
             + 'static,
         D: HarnessScalar,
     {
-        let runtime = Runtime::new();
         let mut cpu = CpuEngine::serial();
         let mut cuda = cuda_engine(config);
         symtn::expert::CudaDenseContext::new(&mut cuda)
@@ -641,20 +638,14 @@ mod device {
         let host: Vec<TensorMap<R, D>> = (0..count)
             .map(|index| {
                 let shift = index as f64;
-                TensorMap::from_subblock_fn(
-                    &mut cpu,
-                    &runtime,
-                    [space],
-                    [space],
-                    move |_, indices| {
-                        let row = indices[0] as f64;
-                        let column = indices[1] as f64;
-                        D::entry(
-                            1.0 + shift + 0.5 * row + 0.25 * column,
-                            0.125 * row - 0.0625 * column - 0.03125 * shift,
-                        )
-                    },
-                )
+                TensorMap::from_subblock_fn(&mut cpu, [space], [space], move |_, indices| {
+                    let row = indices[0] as f64;
+                    let column = indices[1] as f64;
+                    D::entry(
+                        1.0 + shift + 0.5 * row + 0.25 * column,
+                        0.125 * row - 0.0625 * column - 0.03125 * shift,
+                    )
+                })
                 .expect("Host fixture tensor")
             })
             .collect();
@@ -662,12 +653,8 @@ mod device {
             .iter()
             .map(|tensor| tensor.place(&mut cuda).expect("fixture upload"))
             .collect();
-        let hermitian_host = TensorMap::<R, D>::from_subblock_fn(
-            &mut cpu,
-            &runtime,
-            [space],
-            [space],
-            |_, indices| {
+        let hermitian_host =
+            TensorMap::<R, D>::from_subblock_fn(&mut cpu, [space], [space], |_, indices| {
                 let (row, column) = (indices[0], indices[1]);
                 if row == column {
                     D::entry(row as f64 + 1.0, 0.0)
@@ -675,15 +662,13 @@ mod device {
                     let magnitude = 0.25 / (1.0 + row.abs_diff(column) as f64);
                     D::entry(magnitude, if row < column { 0.125 } else { -0.125 })
                 }
-            },
-        )
-        .ok();
+            })
+            .ok();
         let hermitian_device = hermitian_host
             .as_ref()
             .and_then(|tensor| tensor.place(&mut cuda).ok());
         (
             Fixture {
-                runtime,
                 host,
                 device,
                 hermitian_host,

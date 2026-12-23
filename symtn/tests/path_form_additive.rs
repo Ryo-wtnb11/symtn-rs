@@ -11,15 +11,14 @@ use symtn::typed::Dest;
 use symtn::sector::U1FusionRule;
 use symtn::typed::{
     ComposePlan, ContractPlan, ContractSpec, ContractWorkspace, Direction, Eigh, EighFullPlan,
-    GradedSpace, HermitianTol, LegSelection, Qr, Runtime, StackedTensorMap, Svd, TensorMap,
+    GradedSpace, HermitianTol, LegSelection, Qr, StackedTensorMap, Svd, TensorMap,
 };
 
 #[test]
 fn unified_methods_resolve_in_path_form() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let t: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v]).unwrap();
+    let t: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v]).unwrap();
 
     // L1 reductions.
     assert_eq!(

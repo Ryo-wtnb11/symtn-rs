@@ -208,12 +208,7 @@ pub(super) fn record_factor<R, D, K, const N: usize>(
 where
     FactorMap<R, D, K>: PayloadFactor + 'static,
 {
-    let map = FactorMap::new(
-        t.runtime.clone(),
-        t.logical_space().clone(),
-        outputs.to_vec(),
-        kind,
-    );
+    let map = FactorMap::new(t.logical_space().clone(), outputs.to_vec(), kind);
     let op = FactorOp {
         map: Arc::new(map),
         tol,
@@ -222,7 +217,7 @@ where
     let published: Vec<_> = outputs
         .into_iter()
         .zip(values)
-        .map(|(space, value)| t.published(space, Tracked { value }))
+        .map(|(space, value)| TensorMap::published(space, Tracked { value }))
         .collect();
     published
         .try_into()
@@ -263,7 +258,10 @@ pub(super) fn publish_spectrum<R, D: TensorScalar>(
             <RealOf<D> as tenferro_tensor::TensorScalar>::dtype(),
         )?
     };
-    Ok(spectrum.published(spectrum.logical_space().clone(), Tracked { value }))
+    Ok(TensorMap::published(
+        spectrum.logical_space().clone(),
+        Tracked { value },
+    ))
 }
 
 /// The tracked factorizations, as errors and cautions name them.
@@ -339,7 +337,6 @@ pub(super) trait PayloadFactor: std::fmt::Debug + Send + Sync {
 /// A factorization of a payload on `source` into payloads on `outputs`,
 /// what every family shares; `kind` is the family's own part.
 pub(super) struct FactorMap<R, D, K> {
-    pub(super) runtime: Runtime,
     pub(super) source: BoundDynamicFusionMapSpace<R>,
     /// The staged space of each output, in output order.
     pub(super) outputs: Vec<BoundDynamicFusionMapSpace<R>>,
@@ -355,29 +352,16 @@ impl<R, D, K> std::fmt::Debug for FactorMap<R, D, K> {
 
 impl<R, D, K> FactorMap<R, D, K> {
     pub(super) fn new(
-        runtime: Runtime,
         source: BoundDynamicFusionMapSpace<R>,
         outputs: Vec<BoundDynamicFusionMapSpace<R>>,
         kind: K,
     ) -> Self {
         Self {
-            runtime,
             source,
             outputs,
             kind,
             dtype: std::marker::PhantomData,
         }
-    }
-}
-
-impl<R, D: TensorScalar, K> FactorMap<R, D, K> {
-    /// The Host tensor on `space` holding a copy of `input`.
-    pub(super) fn host(
-        &self,
-        space: &BoundDynamicFusionMapSpace<R>,
-        input: &TensorRead<'_>,
-    ) -> tenferro_tensor::Result<TensorMap<R, D>> {
-        Ok(host(&self.runtime, space, input.as_slice::<D>()?.to_vec()))
     }
 }
 
@@ -465,8 +449,7 @@ where
 
     fn same(&self, other: &dyn PayloadFactor) -> bool {
         other.as_any().downcast_ref::<Self>().is_some_and(|other| {
-            self.runtime.same_runtime(&other.runtime)
-                && self.kind.same(&other.kind)
+            self.kind.same(&other.kind)
                 && self.source.space() == other.source.space()
                 && self.outputs.len() == other.outputs.len()
                 && self
@@ -483,7 +466,7 @@ where
         input: &TensorRead<'_>,
     ) -> tenferro_tensor::Result<Vec<Tensor>> {
         let fail = failure(FACTOR_FAMILY);
-        let t = self.host(&self.source, input)?;
+        let t = host(&self.source, input.as_slice::<D>()?.to_vec());
         let factors = self
             .kind
             .factorize(&mut Engines::single(engine), &t)

@@ -18,7 +18,7 @@
 
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{BlockShape, CpuEngine, Dest, Error, GradedSpace, Mixed, Runtime, TensorMap};
+use symtn::typed::{BlockShape, CpuEngine, Dest, Error, GradedSpace, Mixed, TensorMap};
 
 use crate::fixtures::{alternating as odd_on_device, block_bytes, device_parts, hetero, G, H};
 use crate::legs::u1_leg;
@@ -27,9 +27,9 @@ use crate::numerics::assert_slices_close;
 type Host = TensorMap<U1FusionRule, f64>;
 type Split = TensorMap<U1FusionRule, f64, Mixed<f64>>;
 
-fn fixture(cpu: &mut CpuEngine, runtime: &Runtime, seed: u64) -> Host {
+fn fixture(cpu: &mut CpuEngine, seed: u64) -> Host {
     let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
-    TensorMap::rand_with_seed(cpu, runtime, [&leg], [&leg], seed).unwrap()
+    TensorMap::rand_with_seed(cpu, [&leg], [&leg], seed).unwrap()
 }
 
 /// Even blocks on device 0, odd blocks on the Host.
@@ -100,9 +100,8 @@ const AXPBY_TERMS: usize = 2;
 #[ignore = "needs CUDA"]
 fn split_elementwise() {
     let cpu = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let mut hx = hetero();
-    let (x, y) = (fixture(cpu, &runtime, 1), fixture(cpu, &runtime, 2));
+    let (x, y) = (fixture(cpu, 1), fixture(cpu, 2));
     let mx = x.place(&mut hx.by(odd_on_device)).unwrap();
     // On the other residency: every binary operation stages it.
     let my = y.place(&mut hx.by(even_on_device)).unwrap();
@@ -147,13 +146,12 @@ fn split_elementwise() {
 fn split_single_precision_inner() {
     use crate::su2::{su2_irrep, su2_rule};
     let cpu = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let mut hx = hetero();
     let rule = std::sync::Arc::new(su2_rule());
     let leg = |n| GradedSpace::new(rule.clone(), [(su2_irrep(0), n), (su2_irrep(1), 1)]).unwrap();
     let (row, column) = (leg(2), leg(1));
     let mut vector = |value: &dyn Fn(bool, usize) -> f32| -> TensorMap<_, f32> {
-        TensorMap::from_subblock_fn(cpu, &runtime, [&row], [&column], |trees, index| {
+        TensorMap::from_subblock_fn(cpu, [&row], [&column], |trees, index| {
             value(*trees.coupled() == su2_irrep(0), index[0])
         })
         .unwrap()
@@ -182,9 +180,8 @@ fn split_single_precision_inner() {
 #[ignore = "needs CUDA"]
 fn split_single_precision_norm() {
     let cpu = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let mut hx = hetero();
-    let x = fixture(cpu, &runtime, 5).convert::<f32>(cpu).unwrap();
+    let x = fixture(cpu, 5).convert::<f32>(cpu).unwrap();
     let n = x.dense_data().unwrap().len();
     let mx = x.place(&mut hx.by(odd_on_device)).unwrap();
     crate::numerics::assert_close(
@@ -197,7 +194,7 @@ fn split_single_precision_norm() {
     let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
     for value in [1e20f32, 1e-25] {
         let constant: TensorMap<U1FusionRule, f32> =
-            TensorMap::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, _| value).unwrap();
+            TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, _| value).unwrap();
         let n = constant.dense_data().unwrap().len();
         let norm = constant
             .place(&mut hx.by(odd_on_device))
@@ -217,9 +214,8 @@ fn split_single_precision_norm() {
 #[ignore = "needs CUDA"]
 fn axpby_into_keeps_residency() {
     let cpu = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let mut hx = hetero();
-    let (x, y) = (fixture(cpu, &runtime, 3), fixture(cpu, &runtime, 4));
+    let (x, y) = (fixture(cpu, 3), fixture(cpu, 4));
     let (even_bytes, odd_bytes) = even_odd_bytes(&x);
     let source = x.place(&mut hx.by(odd_on_device)).unwrap();
     let mut destination = y.place(&mut hx.by(even_on_device)).unwrap();
@@ -266,9 +262,8 @@ fn axpby_into_keeps_residency() {
 #[ignore = "needs CUDA"]
 fn spawned_part_counts() {
     let cpu = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let mut hx = hetero();
-    let x = fixture(cpu, &runtime, 5);
+    let x = fixture(cpu, 5);
     // With a Host part, the device part runs on a scoped thread; alone, it
     // runs on the calling thread. `scale` counts the same calls on one
     // device part whatever its length: one zeroed output and one move.
@@ -292,10 +287,9 @@ fn spawned_part_counts() {
 #[ignore = "needs CUDA"]
 fn foreign_destination_refused() {
     let cpu = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let mut hx = hetero();
     let mut other = hetero();
-    let (x, y) = (fixture(cpu, &runtime, 6), fixture(cpu, &runtime, 7));
+    let (x, y) = (fixture(cpu, 6), fixture(cpu, 7));
     let source = x.place(&mut hx.by(odd_on_device)).unwrap();
     let mut destination = y.place(&mut other.by(even_on_device)).unwrap();
     let before = gathered(&destination).dense_data().unwrap().to_vec();
@@ -324,9 +318,8 @@ fn foreign_destination_refused() {
 #[ignore = "needs CUDA"]
 fn stages_remote_blocks_only() {
     let cpu = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let mut hx = hetero();
-    let (x, y) = (fixture(cpu, &runtime, 8), fixture(cpu, &runtime, 9));
+    let (x, y) = (fixture(cpu, 8), fixture(cpu, 9));
     let bytes = block_bytes(&x);
     let source = x.place(&mut hx.by(odd_on_device)).unwrap();
     let mut destination = y.place(&mut hx.by(low_on_device)).unwrap();
@@ -408,9 +401,8 @@ fn stages_remote_blocks_only() {
 #[ignore = "needs CUDA"]
 fn split_lazy_operand() {
     let cpu = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let mut hx = hetero();
-    let (x, y) = (fixture(cpu, &runtime, 10), fixture(cpu, &runtime, 11));
+    let (x, y) = (fixture(cpu, 10), fixture(cpu, 11));
     let (even_bytes, odd_bytes) = even_odd_bytes(&y);
     let mx = x.place(&mut hx.by(odd_on_device)).unwrap();
     let my = y.place(&mut hx.by(even_on_device)).unwrap();

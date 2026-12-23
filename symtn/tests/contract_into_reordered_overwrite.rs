@@ -15,7 +15,7 @@ use symtn::sector::{
 };
 use symtn::typed::FusionAlgebraError;
 use symtn::typed::{Complex64, TensorScalar};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 fn assert_same<R, D>(actual: &TensorMap<R, D>, expected: &TensorMap<R, D>)
 where
@@ -93,7 +93,6 @@ impl OracleScalar for Complex64 {
 }
 
 fn matrix<R, D>(
-    runtime: &Runtime,
     codomain: &GradedSpace<R>,
     domain: &GradedSpace<R>,
     salt: f64,
@@ -107,14 +106,13 @@ where
     D: OracleScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::from_subblock_fn(engine, runtime, [codomain], [domain], |trees, ij| {
+    TensorMap::from_subblock_fn(engine, [codomain], [domain], |trees, ij| {
         D::sample(salt + sector_tag(trees.coupled()) + 0.1 * ij[0] as f64 + 0.01 * ij[1] as f64)
     })
     .unwrap()
 }
 
 fn assert_reordered_overwrite<R, D>(
-    runtime: &Runtime,
     space: &GradedSpace<R>,
     sector_tag: &impl Fn(&<R as TypedSectorAdmission>::Sector) -> f64,
     output_factor: &impl Fn(&<R as TypedSectorAdmission>::Sector) -> f64,
@@ -130,13 +128,13 @@ fn assert_reordered_overwrite<R, D>(
     D: OracleScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let old_lhs = matrix::<_, D>(runtime, space, space, 11.0, sector_tag);
-    let old_rhs = matrix::<_, D>(runtime, space, space, 12.0, sector_tag);
+    let old_lhs = matrix::<_, D>(space, space, 11.0, sector_tag);
+    let old_rhs = matrix::<_, D>(space, space, 12.0, sector_tag);
     let mut destination = old_lhs
         .contract(engine, &old_rhs, ContractSpec::new(&[1], &[0], &[1], &[0]))
         .unwrap();
-    let lhs = matrix::<_, D>(runtime, space, space, 111.0, sector_tag);
-    let rhs = matrix::<_, D>(runtime, space, space, 112.0, sector_tag);
+    let lhs = matrix::<_, D>(space, space, 111.0, sector_tag);
+    let rhs = matrix::<_, D>(space, space, 112.0, sector_tag);
     let expected = lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[1], &[0]))
         .unwrap();
@@ -194,13 +192,12 @@ fn assert_reordered_overwrite<R, D>(
 
 #[test]
 fn contract_overwrite_reorders_non_self_dual_unequal_blocks() {
-    let runtime = Runtime::new();
     let u1_provider = Arc::new(U1FusionRule);
     let u1 = GradedSpace::new(Arc::clone(&u1_provider), [(charge(0), 1), (charge(1), 2)]).unwrap();
     let u1_tag = |sector: &U1Irrep| f64::from(sector.charge());
     let bosonic_factor = |_: &U1Irrep| 1.0;
-    assert_reordered_overwrite::<_, f64>(&runtime, &u1, &u1_tag, &bosonic_factor);
-    assert_reordered_overwrite::<_, Complex64>(&runtime, &u1, &u1_tag, &bosonic_factor);
+    assert_reordered_overwrite::<_, f64>(&u1, &u1_tag, &bosonic_factor);
+    assert_reordered_overwrite::<_, Complex64>(&u1, &u1_tag, &bosonic_factor);
 
     let product_provider = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
@@ -234,6 +231,6 @@ fn contract_overwrite_reorders_non_self_dual_unequal_blocks() {
             1.0
         }
     };
-    assert_reordered_overwrite::<_, f64>(&runtime, &product, &product_tag, &fermionic_factor);
-    assert_reordered_overwrite::<_, Complex64>(&runtime, &product, &product_tag, &fermionic_factor);
+    assert_reordered_overwrite::<_, f64>(&product, &product_tag, &fermionic_factor);
+    assert_reordered_overwrite::<_, Complex64>(&product, &product_tag, &fermionic_factor);
 }

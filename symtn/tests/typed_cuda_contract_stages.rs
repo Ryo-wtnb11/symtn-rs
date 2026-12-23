@@ -33,7 +33,7 @@ use contract_cases::{
 };
 use num_complex::Complex64;
 use symtn::typed::GradedSpace;
-use symtn::typed::{ContractPlan, Runtime, StackedTensorMap, TensorMap};
+use symtn::typed::{ContractPlan, StackedTensorMap, TensorMap};
 
 /// `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, core GEMM submissions
 /// (gemm_calls + grouped_gemm_launches), copy_calls, elementwise_calls,
@@ -87,12 +87,11 @@ fn assert_bit_equal<D: DevicePayload>(what: &str, got: &[D], want: &[D]) {
 /// blocks no GEMM writes, holding a nonzero dyadic value.
 fn filled_destination<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
-    runtime: &Runtime,
     case: &Case<R, D>,
 ) -> TensorMap<R, D> {
     let host = case.host(engine);
     let (codomain, domain) = (host.codomain(), host.domain());
-    TensorMap::from_subblock_fn(engine, runtime, codomain.iter(), domain.iter(), fill(97)).unwrap()
+    TensorMap::from_subblock_fn(engine, codomain.iter(), domain.iter(), fill(97)).unwrap()
 }
 
 /// Eager device `contract` and an alpha/beta grid of `contract_into`, each
@@ -108,7 +107,6 @@ fn filled_destination<R: DeviceRule, D: DevicePayload>(
 fn eager<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     case: &Case<R, D>,
     family: &str,
 ) {
@@ -143,7 +141,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
          (h2d_calls, h2d_bytes, d2h_calls, device_allocs)"
     );
     let mut submissions = Vec::new();
-    let filled = filled_destination(engine, runtime, case);
+    let filled = filled_destination(engine, case);
     let poisoned = poisoned_destination(engine, case);
     let zero = D::entry(0.0, 0.0);
     let negative_zero = D::entry(-0.0, 0.0);
@@ -253,27 +251,25 @@ fn eager_routes<D: DevicePayload>(
     cuda: &mut symtn::typed::CudaEngine,
     engine: &mut dyn symtn::typed::Engine,
 ) {
-    let runtime = Runtime::new();
     let v = u1_non_self_dual();
-    for (case, _) in candidate_core_probes::<_, D>(engine, &runtime, &v) {
-        eager(engine, cuda, &runtime, &case, "core");
+    for (case, _) in candidate_core_probes::<_, D>(engine, &v) {
+        eager(engine, cuda, &case, "core");
     }
-    for (case, _) in copy_c_probes::<_, D>(engine, &runtime, &v) {
-        eager(engine, cuda, &runtime, &case, "copyC");
+    for (case, _) in copy_c_probes::<_, D>(engine, &v) {
+        eager(engine, cuda, &case, "copyC");
     }
-    for case in u1_inactive_cases::<D>(engine, &runtime) {
-        eager(engine, cuda, &runtime, &case, "inactive");
+    for case in u1_inactive_cases::<D>(engine) {
+        eager(engine, cuda, &case, "inactive");
     }
-    let host_result = u1_reordered::<D>(engine, &runtime);
-    eager(engine, cuda, &runtime, &host_result, "tree");
+    let host_result = u1_reordered::<D>(engine);
+    eager(engine, cuda, &host_result, "tree");
     for case in fermionic_twist_roles::<FermionU1, D>(
         engine,
-        &runtime,
         &fermion_u1(),
         ["fA", "fcanonical", "fB", "fboth"],
         71,
     ) {
-        eager(engine, cuda, &runtime, &case, "fermion");
+        eager(engine, cuda, &case, "fermion");
     }
 }
 
@@ -471,17 +467,15 @@ fn member_routes<D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
 ) {
-    let runtime = Runtime::new();
-    let [_, identity_output, output_transform] = u1_inactive_cases::<D>(engine, &runtime);
+    let [_, identity_output, output_transform] = u1_inactive_cases::<D>(engine);
     members(engine, cuda, "member", &identity_output);
     // `ContractPlan` resolves this geometry to CopyC (an output transform
     // over a direct core with one inactive block).
     members(engine, cuda, "member", &output_transform);
-    let host_result = u1_reordered::<D>(engine, &runtime);
+    let host_result = u1_reordered::<D>(engine);
     members(engine, cuda, "member", &host_result);
     let [twisted_a, _, twisted_b, _] = fermionic_twist_roles::<FermionU1, D>(
         engine,
-        &runtime,
         &fermion_u1(),
         ["fA", "fcanonical", "fB", "fboth"],
         71,
@@ -505,7 +499,6 @@ fn member_dynamic_tree_is_bit_equal_to_host_and_eager_within_documented_costs() 
 /// swapped.
 fn signed_cases<D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
-    runtime: &Runtime,
 ) -> [Case<FermionU1, D>; 4] {
     let v = fermion_u1();
     let dual = v.dual().unwrap();
@@ -513,8 +506,7 @@ fn signed_cases<D: DevicePayload>(
                codomain: &GradedSpace<FermionU1>,
                domain: &GradedSpace<FermionU1>,
                salt| {
-        TensorMap::<_, D>::from_subblock_fn(engine, runtime, [codomain], [domain], fill(salt))
-            .unwrap()
+        TensorMap::<_, D>::from_subblock_fn(engine, [codomain], [domain], fill(salt)).unwrap()
     };
     let (a, b) = (map(engine, &v, &dual, 211), map(engine, &dual, &v, 212));
     let case = |name, swapped: bool, output: [usize; 2]| Case {
@@ -540,21 +532,20 @@ fn direct_member_routes<D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
 ) {
-    let runtime = Runtime::new();
     let v = u1_non_self_dual();
-    for (case, _) in candidate_core_probes::<_, D>(engine, &runtime, &v) {
+    for (case, _) in candidate_core_probes::<_, D>(engine, &v) {
         if matches!(case.name, "C0" | "C1" | "C2") {
             members(engine, cuda, "direct member", &case);
         }
     }
-    for (case, _) in copy_c_probes::<_, D>(engine, &runtime, &v) {
+    for (case, _) in copy_c_probes::<_, D>(engine, &v) {
         if matches!(case.name, "C1p" | "C2p") {
             members(engine, cuda, "direct member", &case);
         }
     }
-    let [core_inactive, _, _] = u1_inactive_cases::<D>(engine, &runtime);
+    let [core_inactive, _, _] = u1_inactive_cases::<D>(engine);
     members(engine, cuda, "direct member", &core_inactive);
-    for case in signed_cases::<D>(engine, &runtime) {
+    for case in signed_cases::<D>(engine) {
         members(engine, cuda, "direct member", &case);
     }
 }

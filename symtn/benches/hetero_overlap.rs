@@ -48,9 +48,7 @@ use bench_protocol::{
 
 use su2::{su2_irrep, su2_rule};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{
-    Complex64, CpuEngine, Direction, GradedSpace, HermitianTol, Pool, Runtime, TensorMap,
-};
+use symtn::typed::{Complex64, CpuEngine, Direction, GradedSpace, HermitianTol, Pool, TensorMap};
 #[cfg(feature = "cuda")]
 use symtn::{
     expert::Device,
@@ -138,16 +136,11 @@ impl Ctx {
             let cuda = CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
             let mut hx = HeteroEngine::new(cpu, [cuda]).unwrap();
             let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
-            let tiny = TensorMap::<U1FusionRule, f64>::rand_with_seed(
-                hx.cpu_mut(),
-                &Runtime::new(),
-                [&leg],
-                [&leg],
-                1,
-            )
-            .unwrap()
-            .place(hx.cuda_mut(0).unwrap())
-            .unwrap();
+            let tiny =
+                TensorMap::<U1FusionRule, f64>::rand_with_seed(hx.cpu_mut(), [&leg], [&leg], 1)
+                    .unwrap()
+                    .place(hx.cuda_mut(0).unwrap())
+                    .unwrap();
             Self { hx, tiny }
         }
         #[cfg(not(feature = "cuda"))]
@@ -394,7 +387,6 @@ macro_rules! case {
         let suffix = format!(":{}:{}:{}", $sym, $structure, $dtype);
         if $config.row.ends_with(&suffix) {
             let (blocks, deg) = $shape;
-            let runtime = Runtime::new();
             let rule = Arc::new($rule);
             let all: Vec<_> = (0..blocks).map($sector).collect();
             let space = |sectors: &[_]| {
@@ -406,7 +398,7 @@ macro_rules! case {
             };
             let tensor = |cpu: &mut CpuEngine, sectors: &[_], seed| {
                 let w = space(sectors);
-                TensorMap::<_, $scalar>::rand_with_seed(cpu, &runtime, [&w], [&w], seed).unwrap()
+                TensorMap::<_, $scalar>::rand_with_seed(cpu, [&w], [&w], seed).unwrap()
             };
             let cpu = $ctx.cpu();
             let full = tensor(cpu, &all, 7);

@@ -22,7 +22,7 @@ use crate::fixtures::counted_with;
 use common::{DevicePayload, DeviceRule};
 use num_complex::{Complex32, Complex64};
 use symtn::expert::CudaTransferStats;
-use symtn::typed::{Runtime, TensorMap};
+use symtn::typed::TensorMap;
 use trace_cases::{
     fermion_su2_cases, fermion_u1_cases, su2_cases, u1_cases, u1_su2_cases, TraceCase,
 };
@@ -68,20 +68,20 @@ fn check<R: DeviceRule, D: DevicePayload>(
     );
 }
 
-fn every_fixture<D: DevicePayload>(cuda: &mut symtn::typed::CudaEngine, runtime: &Runtime) {
-    for case in u1_cases::<D>(runtime) {
+fn every_fixture<D: DevicePayload>(cuda: &mut symtn::typed::CudaEngine) {
+    for case in u1_cases::<D>() {
         check(cuda, &case);
     }
-    for case in su2_cases::<D>(runtime) {
+    for case in su2_cases::<D>() {
         check(cuda, &case);
     }
-    for case in u1_su2_cases::<D>(runtime) {
+    for case in u1_su2_cases::<D>() {
         check(cuda, &case);
     }
-    for case in fermion_u1_cases::<D>(runtime) {
+    for case in fermion_u1_cases::<D>() {
         check(cuda, &case);
     }
-    for case in fermion_su2_cases::<D>(runtime) {
+    for case in fermion_su2_cases::<D>() {
         check(cuda, &case);
     }
 }
@@ -90,11 +90,10 @@ fn every_fixture<D: DevicePayload>(cuda: &mut symtn::typed::CudaEngine, runtime:
 #[ignore = "requires a real CUDA device"]
 fn device_traces_equal_the_host_at_every_dtype() {
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
-    every_fixture::<f64>(cuda, &runtime);
-    every_fixture::<Complex64>(cuda, &runtime);
-    every_fixture::<f32>(cuda, &runtime);
-    every_fixture::<Complex32>(cuda, &runtime);
+    every_fixture::<f64>(cuda);
+    every_fixture::<Complex64>(cuda);
+    every_fixture::<f32>(cuda);
+    every_fixture::<Complex32>(cuda);
 }
 
 #[test]
@@ -102,8 +101,7 @@ fn device_traces_equal_the_host_at_every_dtype() {
 fn rejections_match_the_host_in_order_and_do_no_device_work() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
-    let case = &u1_cases::<f64>(&runtime)[0];
+    let case = &u1_cases::<f64>()[0];
     let source = case.tensor.place(cuda).unwrap();
     let _ = source.trace_pairs(cuda, &case.pairs).unwrap();
     // Out of range, repeated, and a pair of two equal (not dual) codomain legs.

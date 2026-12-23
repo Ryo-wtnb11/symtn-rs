@@ -6,19 +6,16 @@
 
 use super::fusion_tree::add_spectrum_counting_misses;
 use super::{GradedSpace, TensorMap};
-use crate::runtime::Runtime;
 use symtn_core::{U1FusionRule, U1Irrep};
 
 fn misses_and_data(groups: usize) -> (usize, Vec<f64>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let sectors: Vec<_> = (0..groups as i32)
         .map(|k| U1Irrep::new(31 * k - 15_000).unwrap())
         .collect();
     let bond = GradedSpace::new(U1FusionRule, sectors.iter().map(|&s| (s, 1))).unwrap();
     let compact = TensorMap::<U1FusionRule, f64>::diagonal(
         engine,
-        &runtime,
         &bond,
         sectors
             .iter()

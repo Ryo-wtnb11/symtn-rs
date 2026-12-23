@@ -3,12 +3,11 @@
 use crate::common::su_irrep;
 use std::sync::Arc;
 use symtn::sector::{LieGroupFusionRule, ProductFusionRule, ProductSector, U1FusionRule, U1Irrep};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 #[test]
 fn product_braid_moves_unequal_degeneracies_and_multiplicity_vertices() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let rule = Arc::new(
         ProductFusionRule::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
@@ -22,7 +21,6 @@ fn product_braid_moves_unequal_degeneracies_and_multiplicity_vertices() {
     let value = |mu: usize, i: &[usize]| (100 * mu + 10 * i[0] + 3 * i[1] + i[2]) as f64;
     let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&legs[0], &legs[1]],
         [&legs[2]],
         |trees, indices| value(trees.codomain_vertices()[0].get(), indices),

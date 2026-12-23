@@ -118,10 +118,10 @@ fn onsager(beta: f64) -> [f64; 2] {
 #[test]
 fn trg_specific_heat() {
     let engine = &mut CpuEngine::serial();
-    let (leg, runtime) = (z2_leg(1, 1), Runtime::new());
+    let leg = z2_leg(1, 1);
     let odd = ZNIrrep::new(1, 2).unwrap();
     let weights = [[0.5, 0.5, 0.5], [0.5, -0.5, 0.5], [1.0, 0.0, -1.0]].map(|w| {
-        Constant::from_subblock_fn(engine, &runtime, [&leg; 2], [&leg; 2], |trees, _| {
+        Constant::from_subblock_fn(engine, [&leg; 2], [&leg; 2], |trees, _| {
             let odd_legs = (trees.codomain_uncoupled().iter())
                 .chain(trees.domain_uncoupled())
                 .filter(|sector| **sector == odd)

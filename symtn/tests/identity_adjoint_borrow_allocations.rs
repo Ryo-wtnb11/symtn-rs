@@ -30,23 +30,23 @@ use symtn::sector::charge;
 use symtn::typed::Engine;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use crate::counting_alloc;
 
-/// `(u, spec)` of a fixture over `(runtime, V, X, fill)`.
+/// `(u, spec)` of a fixture over `(V, X, fill)`.
 macro_rules! fixture {
-    ($engine:ident, permuted, $runtime:expr, $v:expr, $x:expr, $value:expr) => {
+    ($engine:ident, permuted, $v:expr, $x:expr, $value:expr) => {
         (
-            TensorMap::from_subblock_fn($engine, $runtime, [$v, $x, $v], [], $value).unwrap(),
+            TensorMap::from_subblock_fn($engine, [$v, $x, $v], [], $value).unwrap(),
             ContractSpec::new(&[1, 2], &[0, 2], &[0], &[1]),
         )
     };
-    ($engine:ident, reversed, $runtime:expr, $v:expr, $x:expr, $value:expr) => {
+    ($engine:ident, reversed, $v:expr, $x:expr, $value:expr) => {
         (
-            TensorMap::from_subblock_fn($engine, $runtime, [$v, $v], [$x], $value).unwrap(),
+            TensorMap::from_subblock_fn($engine, [$v, $v], [$x], $value).unwrap(),
             ContractSpec::new(&[1, 2], &[1, 0], &[0], &[1]),
         )
     };
@@ -94,12 +94,10 @@ macro_rules! assert_borrowed {
     ($engine:ident, $name:expr, $fixture:ident, $spaces:expr) => {{
         for scale in [1, 4] {
             let (v, x) = $spaces(scale);
-            let runtime = Runtime::new();
             let value = |_: &_, index: &[usize]| 0.25 + index.iter().sum::<usize>() as f64 * 0.125;
             let p: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn($engine, &runtime, [&v, &v], [&v], value).unwrap();
-            let (u, spec): (TensorMap<_, f64>, _) =
-                fixture!($engine, $fixture, &runtime, &v, &x, value);
+                TensorMap::from_subblock_fn($engine, [&v, &v], [&v], value).unwrap();
+            let (u, spec): (TensorMap<_, f64>, _) = fixture!($engine, $fixture, &v, &x, value);
             let bytes = |t: &TensorMap<_, f64>| {
                 t.subblocks()
                     .unwrap()

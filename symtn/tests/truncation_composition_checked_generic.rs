@@ -36,10 +36,6 @@ use truncation_oracle::{
     triangular_eigenvalues, Offer,
 };
 
-use crate::fixtures;
-
-use fixtures::host_runtime;
-
 use crate::common::fill;
 use crate::common::su_irrep;
 use crate::su3::su3_dim;
@@ -75,15 +71,14 @@ macro_rules! assert_isometry {
     ($engine:ident, $gram:expr, $bond:expr, $one:expr, $terms:expr, $what:expr) => {{
         let gram = $gram;
         let (one, zero) = ($one, $one - $one);
-        let identity =
-            TensorMap::from_subblock_fn($engine, gram.runtime(), [&$bond], [&$bond], |_, index| {
-                if index[0] == index[1] {
-                    one
-                } else {
-                    zero
-                }
-            })
-            .unwrap();
+        let identity = TensorMap::from_subblock_fn($engine, [&$bond], [&$bond], |_, index| {
+            if index[0] == index[1] {
+                one
+            } else {
+                zero
+            }
+        })
+        .unwrap();
         assert_relation!(gram, identity, $terms, $what);
     }};
 }
@@ -353,14 +348,9 @@ fn su3_svd_composition_matches_the_oracle_for_every_policy() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2701u64;
-    let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
-        engine,
-        &host_runtime(),
-        [&leg, &leg],
-        [&leg],
-        move |_, _| fill(&mut state),
-    )
-    .unwrap();
+    let source: TensorMap<_, f64> =
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], move |_, _| fill(&mut state))
+            .unwrap();
     assert!(
         (0..source.subblock_count()).any(|index| source
             .subblock_fusion_trees(index)
@@ -378,14 +368,11 @@ fn su3_complex_svd_composition_matches_the_oracle_for_every_policy() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2703u64;
-    let source: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
-        engine,
-        &host_runtime(),
-        [&leg, &leg],
-        [&leg],
-        move |_, _| Complex64::new(fill(&mut state), fill(&mut state)),
-    )
-    .unwrap();
+    let source: TensorMap<_, Complex64> =
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], move |_, _| {
+            Complex64::new(fill(&mut state), fill(&mut state))
+        })
+        .unwrap();
     assert_su3_svd_composition!(
         engine,
         source,
@@ -401,10 +388,7 @@ fn su3_eigh_composition_matches_the_oracle_for_every_policy() {
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2702u64;
     let raw: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], move |_, _| {
-            fill(&mut state)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| fill(&mut state)).unwrap();
     let raw_adjoint = &raw.adjoint(engine).unwrap();
     let source = raw.axpby(engine, 1.0, raw_adjoint, 1.0).unwrap();
     assert_su3_eigh_composition!(engine, source, 1.0, su3_target(&provider), "su3 eigh f64");
@@ -416,7 +400,7 @@ fn su3_complex_eigh_composition_matches_the_oracle_for_every_policy() {
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2704u64;
     let raw: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], move |_, _| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
             Complex64::new(fill(&mut state), fill(&mut state))
         })
         .unwrap();
@@ -437,18 +421,15 @@ fn su3_eig_composition_matches_the_oracle_for_every_policy() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2705u64;
-    let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
-        engine,
-        &host_runtime(),
-        [&leg],
-        [&leg],
-        move |_, indices| match indices[0].cmp(&indices[1]) {
-            std::cmp::Ordering::Equal => 4.0 * fill(&mut state),
-            std::cmp::Ordering::Less => 0.5 * fill(&mut state),
-            std::cmp::Ordering::Greater => 0.0,
-        },
-    )
-    .unwrap();
+    let source: TensorMap<_, f64> =
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, indices| {
+            match indices[0].cmp(&indices[1]) {
+                std::cmp::Ordering::Equal => 4.0 * fill(&mut state),
+                std::cmp::Ordering::Less => 0.5 * fill(&mut state),
+                std::cmp::Ordering::Greater => 0.0,
+            }
+        })
+        .unwrap();
     let complex = source.convert::<Complex64>(engine).unwrap();
     assert_su3_eig_composition!(
         engine,

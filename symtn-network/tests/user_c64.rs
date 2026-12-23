@@ -10,8 +10,8 @@ use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
     TypedSectorAdmission,
 };
+use symtn::typed::Complex64;
 use symtn::typed::FusionAlgebraError;
-use symtn::typed::{Complex64, Runtime};
 use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::network_support;
@@ -21,7 +21,7 @@ fn one() -> Complex64 {
     Complex64::new(1.0, 0.0)
 }
 
-fn assert_typed_network_conj<R>(engine: &mut dyn Engine, runtime: &Runtime, p: &GradedSpace<R>)
+fn assert_typed_network_conj<R>(engine: &mut dyn Engine, p: &GradedSpace<R>)
 where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -34,9 +34,8 @@ where
 {
     let l = p.clone();
     let r = p.dual().unwrap();
-    let psi =
-        TensorMap::<R, Complex64>::rand_with_seed(engine, runtime, [p], [&l, &r], 71).unwrap();
-    let h0 = TensorMap::<R, Complex64>::rand_with_seed(engine, runtime, [p], [p], 72).unwrap();
+    let psi = TensorMap::<R, Complex64>::rand_with_seed(engine, [p], [&l, &r], 71).unwrap();
+    let h0 = TensorMap::<R, Complex64>::rand_with_seed(engine, [p], [p], 72).unwrap();
     let h0_adjoint = &h0.adjoint(engine).unwrap();
     let h = h0
         .axpby(engine, one() * 0.5, h0_adjoint, one() * 0.5)
@@ -78,14 +77,13 @@ where
 #[test]
 fn network_conj_expectation_value_is_real() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
     )
     .unwrap();
-    assert_typed_network_conj(engine, &runtime, &u1);
+    assert_typed_network_conj(engine, &u1);
 
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
-    assert_typed_network_conj(engine, &runtime, &su2);
+    assert_typed_network_conj(engine, &su2);
 }

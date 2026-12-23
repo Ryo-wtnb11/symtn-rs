@@ -6,13 +6,11 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
     let svd_calls = Arc::new(SpyCounts::default());
     let gemm_calls = Arc::clone(&svd_calls);
     let _dense = probe::inject_dense(Box::new(pinv_spy(&svd_calls, None, None)));
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0x60));
     let bond =
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
     let input: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &bond,
         [
             (Label::X, vec![1.0, 2.0, 0.0]),
@@ -65,7 +63,6 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
 
     let complex: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &bond,
         [
             (
@@ -111,13 +108,8 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
         .dual()
         .unwrap();
     let dual_sector = dual_bond.sectors().unwrap().remove(0);
-    let dual: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &dual_bond,
-        [(dual_sector, vec![-2.0, 0.0])],
-    )
-    .unwrap();
+    let dual: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &dual_bond, [(dual_sector, vec![-2.0, 0.0])]).unwrap();
     let dual_result = dual.pinv(engine, &[0], &[1], 0.0).unwrap();
     assert_eq!(dual_result.codomain(), dual.domain());
     assert_eq!(dual_result.domain(), dual.codomain());
@@ -133,10 +125,9 @@ fn checked_generic_pinv_normalized_empty_skips_dense_execution() {
     let svd_calls = Arc::new(SpyCounts::default());
     let gemm_calls = Arc::clone(&svd_calls);
     let _dense = probe::inject_dense(Box::new(pinv_spy(&svd_calls, None, None)));
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0x61));
     let empty = GradedSpace::new(Arc::clone(&provider), [(Label::X, 0)]).unwrap();
-    let source: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&empty], [&empty]).unwrap();
+    let source: TensorMap<_, f64> = TensorMap::zeros(engine, [&empty], [&empty]).unwrap();
 
     assert!(source.dense_data().unwrap().is_empty());
     let pseudo = source.pinv(engine, &[0], &[1], 0.0).unwrap();
@@ -160,12 +151,11 @@ fn checked_generic_pinv_stages_svd_and_gemm_failures_without_publication() {
         let svd_calls = Arc::new(SpyCounts::default());
         let gemm_calls = Arc::clone(&svd_calls);
         let _dense = probe::inject_dense(Box::new(pinv_spy(&svd_calls, fail_svd, fail_gemm)));
-        let runtime = Runtime::new();
         let provider = Arc::new(CheckedOnlyToy::new(0x62));
         let bond =
             GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 1)]).unwrap();
         let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, _| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, _| {
                 if trees.coupled() == &Label::Vacuum {
                     2.0
                 } else {

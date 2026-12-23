@@ -17,7 +17,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{CpuEngine, Engine, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, Engine, GradedSpace, TensorMap};
 
 use crate::numerics;
 
@@ -43,9 +43,9 @@ impl Sample for Complex64 {
 
 /// Fills a tensor from a counter so `x` and `y` carry unrelated values.
 macro_rules! filled {
-    ($engine:ident, $rt:expr, $codomain:expr, $domain:expr, $d:ty, $salt:expr) => {{
+    ($engine:ident, $codomain:expr, $domain:expr, $d:ty, $salt:expr) => {{
         let mut k = 0usize;
-        TensorMap::<_, $d>::from_subblock_fn($engine, $rt, $codomain, $domain, |_, _| {
+        TensorMap::<_, $d>::from_subblock_fn($engine, $codomain, $domain, |_, _| {
             k += 1;
             <$d as Sample>::sample(k, $salt)
         })
@@ -144,19 +144,19 @@ fn fz2u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
 /// Runs one symmetry for both payload dtypes. `$check` is the oracle macro,
 /// `$run` maps `(x, y, alpha, beta)` to a Host `z` (directly or via CUDA).
 macro_rules! symmetry {
-    ($engine:ident, $rt:expr, $legs:expr, $check:ident, $run:expr) => {{
+    ($engine:ident, $legs:expr, $check:ident, $run:expr) => {{
         let (v, w) = $legs;
         {
             let (a, b) = F64_COEFFS;
-            let x = filled!($engine, $rt, [&v, &w], [&v], f64, 1);
-            let y = filled!($engine, $rt, [&v, &w], [&v], f64, 2);
+            let x = filled!($engine, [&v, &w], [&v], f64, 1);
+            let y = filled!($engine, [&v, &w], [&v], f64, 2);
             let z = $run($engine, &x, &y, a, b);
             $check!($engine, "f64", x, y, z, a, b);
         }
         {
             let (a, b) = (C64_ALPHA, C64_BETA);
-            let x = filled!($engine, $rt, [&v, &w], [&v], Complex64, 1);
-            let y = filled!($engine, $rt, [&v, &w], [&v], Complex64, 2);
+            let x = filled!($engine, [&v, &w], [&v], Complex64, 1);
+            let y = filled!($engine, [&v, &w], [&v], Complex64, 2);
             let z = $run($engine, &x, &y, a, b);
             $check!($engine, "c64", x, y, z, a, b);
         }
@@ -174,10 +174,9 @@ macro_rules! host {
 #[test]
 fn axpby_matches_dense_expansion_on_host() {
     let engine = &mut CpuEngine::serial();
-    let rt = Runtime::new();
-    symmetry!(engine, &rt, u1_legs(), physical_case, host!(engine));
-    symmetry!(engine, &rt, su2_legs(), physical_case, host!(engine));
-    symmetry!(engine, &rt, fz2u1_legs(), block_case, host!(engine));
+    symmetry!(engine, u1_legs(), physical_case, host!(engine));
+    symmetry!(engine, su2_legs(), physical_case, host!(engine));
+    symmetry!(engine, fz2u1_legs(), block_case, host!(engine));
 }
 
 #[cfg(feature = "cuda")]
@@ -199,8 +198,7 @@ macro_rules! device {
 fn axpby_matches_dense_expansion_on_cuda() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let rt = Runtime::new();
-    symmetry!(engine, &rt, u1_legs(), physical_case, device!(cuda));
-    symmetry!(engine, &rt, su2_legs(), physical_case, device!(cuda));
-    symmetry!(engine, &rt, fz2u1_legs(), block_case, device!(cuda));
+    symmetry!(engine, u1_legs(), physical_case, device!(cuda));
+    symmetry!(engine, su2_legs(), physical_case, device!(cuda));
+    symmetry!(engine, fz2u1_legs(), block_case, device!(cuda));
 }

@@ -14,10 +14,7 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use num_complex::Complex64;
 use symtn::typed::{Eig, GradedSpace, TensorMap};
 
-use crate::fixtures;
 use crate::numerics;
-
-use fixtures::host_runtime;
 
 type Map<D> = TensorMap<Su2Rule, D>;
 
@@ -42,16 +39,10 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = leg();
     let mut k = 0;
-    TensorMap::from_subblock_fn(
-        engine,
-        &host_runtime(),
-        [&space, &space],
-        [&space, &space],
-        |_, _| {
-            k += 1;
-            lift(entry(k))
-        },
-    )
+    TensorMap::from_subblock_fn(engine, [&space, &space], [&space, &space], |_, _| {
+        k += 1;
+        lift(entry(k))
+    })
     .unwrap()
 }
 

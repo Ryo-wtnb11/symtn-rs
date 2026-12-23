@@ -63,8 +63,8 @@ const _: fn() = || {
 /// (the tree-transform executor with its prepared structures and workspace,
 /// the contraction scratch, and the scalar templates lent to the context).
 ///
-/// The engine owns that state between calls ([`crate::scratch`]); neither a
-/// Runtime nor any global holds an engine or device buffers (`symtn-network`
+/// The engine owns that state between calls ([`crate::scratch`]); no
+/// global holds an engine or device buffers (`symtn-network`
 /// keeps its idle device workspaces in the engine's store too). Dropping the call
 /// checks the state back into the engine, whether the operation succeeded or
 /// failed, under the engine's extension-store limits; a panic drops it. A

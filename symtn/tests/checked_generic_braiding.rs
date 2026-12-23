@@ -17,7 +17,7 @@ use symtn::sector::{
     SectorVec, TypedSectorAdmission,
 };
 use symtn::typed::{CheckedGenericPlanError, GradedSpace, TensorMap, TensorScalar};
-use symtn::typed::{Complex64, Error, OperationError, Runtime};
+use symtn::typed::{Complex64, Error, OperationError};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -386,7 +386,6 @@ fn tree_marker(trees: &symtn::typed::BlockFusionTrees<Label>) -> usize {
 }
 
 fn fixture<D>(
-    runtime: &Runtime,
     provider: &Arc<CheckedPivotalToy>,
     value: impl Fn(usize) -> D,
 ) -> TensorMap<CheckedPivotalToy, D>
@@ -396,7 +395,7 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mixed = GradedSpace::new(Arc::clone(provider), [(Label::Unit, 1), (Label::X, 2)]).unwrap();
     let x = GradedSpace::new(Arc::clone(provider), [(Label::X, 1)]).unwrap();
-    TensorMap::from_subblock_fn(engine, runtime, [&mixed, &x], [&x], |trees, indices| {
+    TensorMap::from_subblock_fn(engine, [&mixed, &x], [&x], |trees, indices| {
         value(
             tree_marker(trees)
                 + indices
@@ -444,9 +443,8 @@ where
     D: TensorScalar + fmt::Debug + PartialEq,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::new(1, BraidingStyleKind::Anyonic, -1.0));
-    let source = fixture(&runtime, &provider, value);
+    let source = fixture(&provider, value);
     let before = source.dense_data().unwrap().to_vec();
     let mut saw_outer_two = false;
     let mut saw_vertex_two = false;
@@ -545,9 +543,8 @@ fn checked_generic_twist_precedence_and_late_failure_are_typed_and_nonpublishing
     // What: index and empty requests precede every provider query; NoBraiding
     // rejection is an early facade error, while a staged pivotal failure keeps
     // its provider type and leaves the source payload unchanged.
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::new(2, BraidingStyleKind::Anyonic, -1.0));
-    let source = fixture(&runtime, &provider, |marker| marker as f64);
+    let source = fixture(&provider, |marker| marker as f64);
     let before = source.dense_data().unwrap().to_vec();
 
     provider.reset_ledger(0);
@@ -590,7 +587,6 @@ fn checked_generic_twist_handles_nobraiding_bosonic_and_staged_identity_sharing(
     // What: TensorKit's NoBraiding unit carve-out and bosonic short circuit
     // share storage without pivotal queries; an anyonic all-one provider stages
     // values once and then takes the same identity-sharing path.
-    let runtime = Runtime::new();
 
     let no_braiding = Arc::new(CheckedPivotalToy::new(
         3,
@@ -599,7 +595,7 @@ fn checked_generic_twist_handles_nobraiding_bosonic_and_staged_identity_sharing(
     ));
     let unit = GradedSpace::new(Arc::clone(&no_braiding), [(Label::Unit, 1)]).unwrap();
     let unit_tensor: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&unit], [&unit], |_, _| 3.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&unit], [&unit], |_, _| 3.0).unwrap();
     no_braiding.reset_ledger(0);
     let unit_twist = unit_tensor
         .twist(engine, &[0, 1], Direction::Forward)
@@ -612,7 +608,7 @@ fn checked_generic_twist_handles_nobraiding_bosonic_and_staged_identity_sharing(
     assert_eq!(no_braiding.vacuum_queries.load(Ordering::Relaxed), 1);
     assert_eq!(no_braiding.twist_queries.load(Ordering::Relaxed), 0);
 
-    let nonunit = fixture(&runtime, &no_braiding, |marker| marker as f64);
+    let nonunit = fixture(&no_braiding, |marker| marker as f64);
     let before = nonunit.dense_data().unwrap().to_vec();
     no_braiding.reset_ledger(0);
     assert!(matches!(
@@ -625,7 +621,7 @@ fn checked_generic_twist_handles_nobraiding_bosonic_and_staged_identity_sharing(
     assert_eq!(nonunit.dense_data().unwrap(), before);
 
     let bosonic = Arc::new(CheckedPivotalToy::new(4, BraidingStyleKind::Bosonic, -1.0));
-    let bosonic_tensor = fixture(&runtime, &bosonic, |marker| marker as f64);
+    let bosonic_tensor = fixture(&bosonic, |marker| marker as f64);
     bosonic.reset_ledger(0);
     let bosonic_twist = bosonic_tensor
         .twist(engine, &[0], Direction::Forward)
@@ -639,7 +635,7 @@ fn checked_generic_twist_handles_nobraiding_bosonic_and_staged_identity_sharing(
     assert_eq!(bosonic.twist_queries.load(Ordering::Relaxed), 0);
 
     let identity = Arc::new(CheckedPivotalToy::new(5, BraidingStyleKind::Anyonic, 1.0));
-    let identity_tensor = fixture(&runtime, &identity, |marker| marker as f64);
+    let identity_tensor = fixture(&identity, |marker| marker as f64);
     identity.reset_ledger(2);
     let identity_twist = identity_tensor
         .twist(engine, &[0], Direction::Forward)
@@ -659,9 +655,8 @@ where
     D: TensorScalar + fmt::Debug + PartialEq,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::new(6, BraidingStyleKind::Anyonic, -1.0));
-    let source = fixture(&runtime, &provider, value);
+    let source = fixture(&provider, value);
     let before = source.dense_data().unwrap().to_vec();
     let source_codomain = source.codomain();
     let source_domain = source.domain();
@@ -738,9 +733,6 @@ where
     assert_eq!(lazy_flipped.codomain(), direct.codomain());
     assert_eq!(lazy_flipped.domain(), direct.domain());
     assert!(std::ptr::eq(lazy_flipped.rule(), provider.as_ref()));
-    assert!(
-        symtn::typed::__network::runtime_identity(lazy_flipped.runtime()).matches(direct.runtime())
-    );
     assert_eq!(source.dense_data().unwrap(), before);
     assert_eq!(source.codomain(), source_codomain);
     assert_eq!(source.domain(), source_domain);
@@ -759,13 +751,12 @@ fn checked_generic_flip_scales_full_keys_and_lazy_duality_for_real_and_complex_p
 fn checked_generic_flip_rejects_nobraiding_before_pivotal_queries() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::new(
         7,
         BraidingStyleKind::NoBraiding,
         -1.0,
     ));
-    let source = fixture(&runtime, &provider, |marker| marker as f64);
+    let source = fixture(&provider, |marker| marker as f64);
 
     provider.reset_ledger(0);
     match source.flip(engine, &[0, 0], Direction::Forward) {
@@ -791,9 +782,8 @@ fn checked_generic_flip_rejects_nobraiding_before_pivotal_queries() {
 fn checked_generic_flip_precedence_and_staged_failures_are_nonpublishing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::new(8, BraidingStyleKind::Anyonic, -1.0));
-    let source = fixture(&runtime, &provider, |marker| marker as f64);
+    let source = fixture(&provider, |marker| marker as f64);
     let before = source.dense_data().unwrap().to_vec();
 
     provider.reset_ledger(0);
@@ -840,7 +830,6 @@ fn checked_generic_flip_precedence_and_staged_failures_are_nonpublishing() {
 fn checked_generic_flip_uses_staged_nontrivial_fs_and_twist_factors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::with_fs(
         9,
         BraidingStyleKind::Anyonic,
@@ -851,7 +840,7 @@ fn checked_generic_flip_uses_staged_nontrivial_fs_and_twist_factors() {
         .and_then(|space| space.dual())
         .unwrap();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&x_dual], [&x_dual], |_, _| 3.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&x_dual], [&x_dual], |_, _| 3.0).unwrap();
 
     let codomain = source.flip(engine, &[0], Direction::Forward).unwrap();
     let domain = source.flip(engine, &[1], Direction::Forward).unwrap();
@@ -877,7 +866,6 @@ fn assert_sun_identity_case<D>(
 {
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
@@ -886,7 +874,6 @@ fn assert_sun_identity_case<D>(
     });
     let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&legs[0], &legs[1], &legs[2]],
         [],
         |trees, indices| {
@@ -944,7 +931,6 @@ fn assert_sun_flip_case<D>(
 {
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
@@ -953,7 +939,6 @@ fn assert_sun_flip_case<D>(
     });
     let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&legs[0], &legs[1], &legs[2]],
         [],
         |trees, indices| {
@@ -1111,7 +1096,6 @@ fn assert_compose_any_braiding<D>(
     D: TensorScalar + symtn::typed::AdvancedLinalgScalar + Into<Complex64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::new(tag, braiding, -1.0));
     let v = GradedSpace::new(Arc::clone(&provider), [(Label::Unit, 1), (Label::X, 2)]).unwrap();
     let w = GradedSpace::new(Arc::clone(&provider), [(Label::Unit, 2), (Label::X, 3)]).unwrap();
@@ -1120,7 +1104,6 @@ fn assert_compose_any_braiding<D>(
                       domain: &[&GradedSpace<CheckedPivotalToy>]| {
         TensorMap::from_subblock_fn(
             engine,
-            &runtime,
             codomain.to_vec(),
             domain.to_vec(),
             |trees, indices| {
@@ -1215,7 +1198,6 @@ where
     D: TensorScalar + numerics::Numeric + PartialEq,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
     use symtn::typed::BraidingOp::Contraction;
     for (tag, braiding, refused, rotated) in [
@@ -1235,7 +1217,7 @@ where
         let leg = GradedSpace::new(Arc::clone(&provider), [(label, 2)]).unwrap();
         let dual = leg.dual().unwrap();
         let mut matrix = |offset: f64| -> TensorMap<_, D> {
-            TensorMap::from_subblock_fn(engine, &runtime, [&dual], [&dual], |_, index| {
+            TensorMap::from_subblock_fn(engine, [&dual], [&dual], |_, index| {
                 value(offset + (2 * index[0] + index[1]) as f64)
             })
             .unwrap()
@@ -1361,15 +1343,13 @@ fn factorization_leg_roles_keep_the_permute_braiding_boundary() {
     // factorizes. A braiding-style refusal is a facade capability boundary,
     // so a non-identity `permute` and a moved split both report it as the
     // multiplicity-free mode does, not as `Error::CheckedGenericPlan`.
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::new(40, BraidingStyleKind::Anyonic, 1.0));
     let unit = GradedSpace::new(Arc::clone(&provider), [(Label::Unit, 2)]).unwrap();
     let wide = GradedSpace::new(Arc::clone(&provider), [(Label::Unit, 3)]).unwrap();
-    let t: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&unit], [&wide], |_, index| {
-            1.0 + (3 * index[0] + index[1]) as f64
-        })
-        .unwrap();
+    let t: TensorMap<_, f64> = TensorMap::from_subblock_fn(engine, [&unit], [&wide], |_, index| {
+        1.0 + (3 * index[0] + index[1]) as f64
+    })
+    .unwrap();
     assert!(t.svd_compact(engine, &[0], &[1]).is_ok());
     let anyonic_permute = |error: &Error| {
         matches!(
@@ -1404,8 +1384,7 @@ fn factorization_leg_roles_keep_the_permute_braiding_boundary() {
         );
     }
 
-    let square: TensorMap<_, f64> =
-        TensorMap::isomorphism(engine, &runtime, [&unit], [&unit]).unwrap();
+    let square: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&unit], [&unit]).unwrap();
     assert!(square
         .solve(engine, &[0], &[1], &square, &[0], &[1])
         .is_ok());
@@ -1430,7 +1409,6 @@ fn checked_generic_trace_gates_non_symmetric_braiding_before_the_pair_list() {
     // What: as TensorKit `trace_permute!`, the braiding gate comes before any
     // index handling, so a non-symmetric provider's trace fails even with an
     // empty or malformed pair list.
-    let runtime = Runtime::new();
     for braiding in [
         BraidingStyleKind::NoBraiding,
         BraidingStyleKind::Anyonic,
@@ -1439,11 +1417,10 @@ fn checked_generic_trace_gates_non_symmetric_braiding_before_the_pair_list() {
     ] {
         let provider = Arc::new(CheckedPivotalToy::new(9, braiding, -1.0));
         let x = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-        let square =
-            TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&x], [&x], |_, indices| {
-                indices.iter().sum::<usize>() as f64
-            })
-            .unwrap();
+        let square = TensorMap::<_, f64>::from_subblock_fn(engine, [&x], [&x], |_, indices| {
+            indices.iter().sum::<usize>() as f64
+        })
+        .unwrap();
         for pairs in [vec![], vec![(0, 1)], vec![(0, 0)], vec![(0, 7)]] {
             let result = square.trace_pairs(engine, &pairs).map(|_| ());
             if braiding.is_symmetric() {
@@ -1482,14 +1459,12 @@ fn checked_trace_pivotal_failure_does_not_publish_destination() {
         return;
     }
 
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::new(51, BraidingStyleKind::Bosonic, 1.0));
     let x = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let source =
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, &runtime, [&x], [&x], |_, indices| {
-            Complex64::new((indices[0] + 2 * indices[1]) as f64, 0.5)
-        })
-        .unwrap();
+    let source = TensorMap::<_, Complex64>::from_subblock_fn(engine, [&x], [&x], |_, indices| {
+        Complex64::new((indices[0] + 2 * indices[1]) as f64, 0.5)
+    })
+    .unwrap();
     let payload = source.dense_data().unwrap().as_ptr();
     symtn_core::clear_structure_caches();
     let owner = || {
@@ -1548,7 +1523,6 @@ fn checked_contract_twist_failure_keeps_destination_and_staged_owners_unpublishe
     };
     for late in [false, true] {
         symtn_core::clear_structure_caches();
-        let runtime = Runtime::new();
         let provider = Arc::new(CheckedPivotalToy::new(
             70 + u8::from(late),
             BraidingStyleKind::Fermionic,
@@ -1567,7 +1541,6 @@ fn checked_contract_twist_failure_keeps_destination_and_staged_owners_unpublishe
         let mut filled = |codomain: &[&GradedSpace<_>], domain: &[&GradedSpace<_>], seed: f64| {
             TensorMap::from_subblock_fn(
                 engine,
-                &runtime,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 |_, index| Complex64::new(seed + index.iter().sum::<usize>() as f64, 0.25 * seed),

@@ -191,18 +191,17 @@ pub use tree::ContractionTree;
 ///
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, TensorMap};
+/// use symtn::typed::{CpuEngine, Error, GradedSpace, TensorMap};
 /// use symtn_network::contract;
 ///
 /// # fn main() -> Result<(), Error> {
 /// let mut engine = CpuEngine::serial();
-/// let runtime = Runtime::new();
 /// let v = GradedSpace::new(
 ///     U1FusionRule,
 ///     [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
 /// )?;
-/// let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 1)?;
-/// let b = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 2)?;
+/// let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, [&v], [&v], 1)?;
+/// let b = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, [&v], [&v], 2)?;
 /// let c = contract!(&mut engine, [i; k] := a[i; j] * b[j; k])?;
 /// assert_eq!((c.codomain_rank(), c.domain_rank()), (1, 1));
 /// let trace: f64 = contract!(&mut engine, a[i; j] * b[j; i])?;
@@ -233,15 +232,14 @@ pub use symtn_macros::contract;
 ///
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{CpuEngine, Error, GradedSpace, Runtime, TensorMap};
+/// use symtn::typed::{CpuEngine, Error, GradedSpace, TensorMap};
 /// use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace};
 ///
 /// # fn main() -> Result<(), Error> {
 /// let mut engine = CpuEngine::serial();
-/// let runtime = Runtime::new();
 /// let v = GradedSpace::new(U1FusionRule, [(charge(-1), 1), (charge(0), 2), (charge(1), 1)])?;
-/// let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 1)?;
-/// let b = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 2)?;
+/// let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, [&v], [&v], 1)?;
+/// let b = TensorMap::<U1FusionRule, f64>::rand_with_seed(&mut engine, [&v], [&v], 2)?;
 /// let (network, operands) = network!([i; k] := a[i; j] * conj(b)[k; j]);
 /// let planned = network.plan(&operands, &GreedyDenseOptimizer)?;
 /// let mut workspace = NetworkExecutionWorkspace::default();

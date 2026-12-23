@@ -7,7 +7,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::typed::ContractSpec;
-use symtn::typed::{GradedSpace, Runtime, TensorMap, Truncation};
+use symtn::typed::{GradedSpace, TensorMap, Truncation};
 use symtn::typed::{Svd, TensorScalar, TypedTensorConstructionDispatch, TypedTensorRootDispatch};
 
 use crate::numerics;
@@ -25,7 +25,6 @@ where
 }
 
 fn zeros_with_the_construction_bound<'a, R, D>(
-    runtime: &Runtime,
     space: &'a GradedSpace<R>,
 ) -> Result<TensorMap<R, D>, symtn::typed::Error>
 where
@@ -34,19 +33,17 @@ where
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::zeros(engine, runtime, [space], [space])
+    TensorMap::zeros(engine, [space], [space])
 }
 
 #[test]
 fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
 
     let u1 = GradedSpace::new(U1FusionRule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
-    let u1_tensor = TensorMap::<U1FusionRule, f64>::zeros(engine, &runtime, [&u1], [&u1]).unwrap();
+    let u1_tensor = TensorMap::<U1FusionRule, f64>::zeros(engine, [&u1], [&u1]).unwrap();
     inspect_with_the_existing_root_bound(&u1_tensor);
-    let generic_u1: TensorMap<U1FusionRule, f64> =
-        zeros_with_the_construction_bound(&runtime, &u1).unwrap();
+    let generic_u1: TensorMap<U1FusionRule, f64> = zeros_with_the_construction_bound(&u1).unwrap();
     assert_eq!(generic_u1.subblock_count(), u1_tensor.subblock_count());
     let coupled: Vec<_> = (0..u1_tensor.subblock_count())
         .map(|block| *u1_tensor.subblock_fusion_trees(block).unwrap().coupled())
@@ -55,7 +52,7 @@ fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
     assert!(coupled.contains(&U1Irrep::new(0).unwrap()));
 
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
-    let su2_tensor = TensorMap::<Su2Rule, f64>::zeros(engine, &runtime, [&su2], [&su2]).unwrap();
+    let su2_tensor = TensorMap::<Su2Rule, f64>::zeros(engine, [&su2], [&su2]).unwrap();
     assert!(su2_tensor.subblock_count() >= 2);
 
     let product = GradedSpace::new(
@@ -72,31 +69,25 @@ fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
         ],
     )
     .unwrap();
-    let product_tensor =
-        TensorMap::<_, f64>::zeros(engine, &runtime, [&product], [&product]).unwrap();
+    let product_tensor = TensorMap::<_, f64>::zeros(engine, [&product], [&product]).unwrap();
     assert_eq!(product_tensor.subblock_count(), 2);
 }
 
 #[test]
 fn u1_index_contraction_trace_and_decomposition_paths_are_executable() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let tensor = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
-        engine,
-        &runtime,
-        [&space],
-        [&space],
-        |_, index| match index {
-            [0, 0] => 3.0,
-            [1, 1] => 2.0,
-            _ => 1.0,
-        },
-    )
-    .unwrap();
+    let tensor =
+        TensorMap::<U1FusionRule, f64>::from_subblock_fn(engine, [&space], [&space], |_, index| {
+            match index {
+                [0, 0] => 3.0,
+                [1, 1] => 2.0,
+                _ => 1.0,
+            }
+        })
+        .unwrap();
 
-    let identity =
-        TensorMap::<U1FusionRule, f64>::isomorphism(engine, &runtime, [&space], [&space]).unwrap();
+    let identity = TensorMap::<U1FusionRule, f64>::isomorphism(engine, [&space], [&space]).unwrap();
     // Each entry sums the two-dimensional contracted leg.
     numerics::assert_slices_close(
         "identity contraction",
@@ -124,7 +115,6 @@ fn u1_index_contraction_trace_and_decomposition_paths_are_executable() {
 
     let rank_three = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
         engine,
-        &runtime,
         [&space, &space],
         [&space],
         |_, i| (1 + i[0] + 2 * i[1] + 4 * i[2]) as f64,

@@ -26,20 +26,20 @@ pub(super) fn power_derivative(x: f64, p: f64, order: u8, rank_atol: f64) -> Opt
     }
 }
 
-/// The runtime as the seam's executor lease, the one lease rule of every
-/// factorization in both fusion modes: a dense executor is leased
+/// The seam's executor lease, the one lease rule of every factorization in
+/// both fusion modes: a dense executor is leased
 /// only for the dense stage, after preflight, materialization and payload
 /// binding, so a compact diagonal or an earlier error never builds an
 /// executor.
-pub(crate) struct RuntimeDense<'a>(pub(crate) &'a Runtime);
+pub(crate) struct DenseStage;
 
-impl symtn_matrixalgebra::seam::ExecutorLease for RuntimeDense<'_> {
+impl symtn_matrixalgebra::seam::ExecutorLease for DenseStage {
     type Executor = dyn symtn_dense::DenseExecutor + Send;
 
     // Why not `DenseLease::dense`: its signature ties the trait object's
     // lifetime to the borrow, while both arms hold `'static` executors.
     fn run<T>(self, stage: impl FnOnce(&mut Self::Executor) -> T) -> T {
-        let mut lease = self.0.lease_dense();
+        let mut lease = crate::runtime::lease_dense();
         let executor: &mut Self::Executor = &mut **lease
             .executor
             .as_mut()
@@ -138,17 +138,13 @@ where
         output: symtn_matrixalgebra::seam::FactorOutput<R, D>,
     ) -> Result<Self, Error> {
         Ok(match output {
-            symtn_matrixalgebra::seam::FactorOutput::Dense(factor) => {
-                wrap_factor_on(&self.runtime, factor)
-            }
+            symtn_matrixalgebra::seam::FactorOutput::Dense(factor) => wrap_factor(factor),
             symtn_matrixalgebra::seam::FactorOutput::Diagonal { space, values } => {
-                self.with_spectrum_on(space, values)
+                TensorMap::with_spectrum_on(space, values)
             }
-            symtn_matrixalgebra::seam::FactorOutput::DenseAdjoint(factor) => {
-                wrap_factor_on(&self.runtime, factor)
-                    .adjoint(&mut *engines)?
-                    .materialized_tensor_uncached(engines)?
-            }
+            symtn_matrixalgebra::seam::FactorOutput::DenseAdjoint(factor) => wrap_factor(factor)
+                .adjoint(&mut *engines)?
+                .materialized_tensor_uncached(engines)?,
         })
     }
 
@@ -173,7 +169,7 @@ where
         let source = self.factor_input(engines, op, &mut local)?;
         let raw = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
             crate::typed::host_engine(engines),
-            RuntimeDense(&self.runtime),
+            DenseStage,
             seam_op,
             source,
         )
@@ -212,7 +208,7 @@ where
         let source = self.factor_input(engines, op, &mut local)?;
         let Qr { q, r } = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
             crate::typed::host_engine(engines),
-            RuntimeDense(&self.runtime),
+            DenseStage,
             seam_op,
             source,
         )
@@ -275,12 +271,12 @@ where
         let source = self.factor_input(engines, op, &mut local)?;
         let factor = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
             crate::typed::host_engine(engines),
-            RuntimeDense(&self.runtime),
+            DenseStage,
             seam_op,
             source,
         )
         .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
-        Ok(wrap_factor_on(&self.runtime, factor))
+        Ok(wrap_factor(factor))
     }
 
     /// The one body of the left polar decomposition. A lazy adjoint `A^H` is
@@ -365,7 +361,7 @@ where
         let source = self.factor_input(engines, FactorOp::EighFull, &mut local)?;
         let out = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
             crate::typed::host_engine(engines),
-            RuntimeDense(&self.runtime),
+            DenseStage,
             symtn_matrixalgebra::seam::op::EighFull { hermitian_tol },
             source,
         )
@@ -377,8 +373,8 @@ where
         )
         .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
         Ok(Eigh {
-            d: diagonal_factor_on_bound(&self.runtime, space, &mut eigenvalues, |value| value),
-            v: wrap_factor_on(&self.runtime, v),
+            d: diagonal_factor_on_bound(space, &mut eigenvalues, |value| value),
+            v: wrap_factor(v),
         })
     }
 
@@ -398,7 +394,7 @@ where
         let source = self.factor_input(engines, FactorOp::EigFull, &mut local)?;
         let out = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
             crate::typed::host_engine(engines),
-            RuntimeDense(&self.runtime),
+            DenseStage,
             symtn_matrixalgebra::seam::op::EigFull,
             source,
         )
@@ -411,12 +407,11 @@ where
         .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
         Ok(Eig {
             d: diagonal_factor_on_bound(
-                &self.runtime,
                 space,
                 &mut eigenvalues,
                 <<D as FactorScalar>::Eig as FactorScalar>::from_complex64,
             ),
-            v: wrap_factor_on(&self.runtime, v),
+            v: wrap_factor(v),
         })
     }
 
@@ -444,7 +439,7 @@ where
         };
         symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
             crate::typed::host_engine(engines),
-            RuntimeDense(&self.runtime),
+            DenseStage,
             seam_op,
             source,
         )
@@ -471,9 +466,9 @@ where
         )
         .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
         Ok(Svd {
-            u: wrap_factor_on(&self.runtime, u),
-            s: diagonal_factor_on_bound(&self.runtime, space, &mut spectrum, |value| value),
-            vh: wrap_factor_on(&self.runtime, vh),
+            u: wrap_factor(u),
+            s: diagonal_factor_on_bound(space, &mut spectrum, |value| value),
+            vh: wrap_factor(vh),
         })
     }
 
@@ -505,9 +500,9 @@ where
             )
             .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
             return Ok(Svd {
-                u: wrap_factor_on(&self.runtime, u),
-                s: diagonal_factor_on_bound(&self.runtime, space, &mut spectrum, |value| value),
-                vh: wrap_factor_on(&self.runtime, vh),
+                u: wrap_factor(u),
+                s: diagonal_factor_on_bound(space, &mut spectrum, |value| value),
+                vh: wrap_factor(vh),
             });
         }
         let s = symtn_matrixalgebra::seam::rectangular_diagonal_bond_tensor(
@@ -518,9 +513,9 @@ where
         )
         .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
         Ok(Svd {
-            u: wrap_factor_on(&self.runtime, u),
-            s: wrap_factor_on(&self.runtime, s),
-            vh: wrap_factor_on(&self.runtime, vh),
+            u: wrap_factor(u),
+            s: wrap_factor(s),
+            vh: wrap_factor(vh),
         })
     }
 }

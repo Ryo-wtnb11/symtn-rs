@@ -83,7 +83,6 @@ where
     pub(super) producers: Vec<Option<usize>>,
     pub(super) intermediates: Vec<TypedIntermediateBuffers<R, D, S>>,
     pub(super) owner_token: Option<u64>,
-    runtime: Option<RuntimeIdentity>,
     rule_identity: Option<RuleIdentity>,
     input_snapshot: Vec<TypedInputSnapshot>,
 }
@@ -111,7 +110,7 @@ where
     S: NetworkPayloadStorage<D>,
 {
     pub(super) output: Option<TensorMap<R, D, S>>,
-    pub(super) parked: Option<RuntimeDetachedTensorMap<D, S>>,
+    pub(super) parked: Option<ProviderDetachedTensorMap<D, S>>,
     /// The block residencies of the operands `output` was last made from.
     pub(super) operands: Option<OperandResidencies<D, S>>,
 }
@@ -314,7 +313,6 @@ where
             producers: Vec::new(),
             intermediates: Vec::new(),
             owner_token: None,
-            runtime: None,
             rule_identity: None,
             input_snapshot: Vec::new(),
         }
@@ -361,7 +359,6 @@ where
         self.producers.clear();
         self.intermediates.clear();
         self.owner_token = None;
-        self.runtime = None;
         self.rule_identity = None;
         self.input_snapshot.clear();
     }
@@ -412,7 +409,7 @@ where
     /// store's limit therefore remains a ceiling even if that workspace is the last
     /// owner of a shared layout descendant. The operand residencies each step
     /// recorded are charged the same way, block layouts included.
-    /// Runtime/provider owners are detached while idle; the provider-neutral
+    /// Provider owners are detached while idle; the provider-neutral
     /// rule identity is charged.
     pub(crate) fn retained_idle_bytes(&self) -> usize {
         let mut bytes = self
@@ -471,21 +468,20 @@ where
         bytes
     }
 
-    pub(crate) fn park_runtime_owners(&mut self) {
+    pub(crate) fn park_provider_owners(&mut self) {
         for buffers in &mut self.intermediates {
             debug_assert!(buffers.parked.is_none());
-            buffers.parked = buffers.output.take().and_then(__network::detach_runtime);
+            buffers.parked = buffers.output.take().and_then(__network::detach_provider);
         }
     }
 
     pub(super) fn activate_parked(
         &mut self,
-        runtime: &Runtime,
         tensors: &[&TensorMap<R, D, S>],
         steps: &[CompiledStep],
     ) -> Result<(), Error> {
         // Validate the complete idle set before consuming any payload. A
-        // runtime/layout drift makes the old destinations ineligible, but is
+        // layout drift makes the old destinations ineligible, but is
         // not an execution error: discard them and let replay allocate against
         // the current authorities.
         let reusable = self.intermediates.iter().zip(steps).all(|(buffers, step)| {
@@ -493,7 +489,7 @@ where
             buffers
                 .parked
                 .as_ref()
-                .is_none_or(|tensor| tensor.can_attach(runtime, authority).is_ok())
+                .is_none_or(|tensor| tensor.can_attach(authority).is_ok())
         });
         if !reusable {
             for buffers in &mut self.intermediates {
@@ -504,7 +500,7 @@ where
         for (buffers, step) in self.intermediates.iter_mut().zip(steps) {
             let authority = tensors[step.authority_input_slot];
             if let Some(tensor) = buffers.parked.take() {
-                buffers.output = Some(tensor.attach_runtime(runtime, authority)?);
+                buffers.output = Some(tensor.attach_provider(authority)?);
             }
         }
         Ok(())
@@ -619,8 +615,8 @@ impl PlannedNetwork {
     ///
     /// The operand count and the storage's operand admission — the one
     /// [`Network::contract`] decides before its plan lookup — run first:
-    /// non-symmetric braiding for a schedule with steps and, on a device, a
-    /// Runtime without a device, an operand on another placement
+    /// non-symmetric braiding for a schedule with steps and, on a device, an
+    /// operand on another placement
     /// ([`Error::PlacementMismatch`]) or a compact (diagonal) operand. Every
     /// rejection is decided before any allocation or kernel, and nothing
     /// falls back to Host or transfers. Pass the same `workspace` to repeated
@@ -752,18 +748,16 @@ impl PlannedNetwork {
     {
         debug_assert_eq!(tensors.len(), self.schedule.input_ranks.len());
         let prepared: Result<_, Error> = (|| {
-            let runtime = tensors
+            let first = tensors
                 .first()
-                .ok_or_else(|| invalid("network execution requires at least one operand"))?
-                .runtime();
-            let runtime_identity = __network::runtime_identity(runtime);
-            let rule_identity = TypedSectorAdmission::typed_rule_identity(tensors[0].rule());
+                .ok_or_else(|| invalid("network execution requires at least one operand"))?;
+            let rule_identity = TypedSectorAdmission::typed_rule_identity(first.rule());
             // `preflighted`: the network preflight checked these identities,
             // ranks and splits, and the cache lookup matched this plan's
             // ranks and splits to that network's labels.
             if !preflighted {
                 for (index, &tensor) in tensors.iter().enumerate() {
-                    match_operand_identity(&runtime_identity, &rule_identity, tensor)?;
+                    match_operand_identity(&rule_identity, tensor)?;
                     if tensor.rank() != self.schedule.input_ranks[index]
                         || tensor.codomain_rank() != self.input_codomain_ranks[index]
                     {
@@ -778,10 +772,6 @@ impl PlannedNetwork {
                 }
             }
             let snapshot_matches = workspace.owner_token == Some(self.owner_token)
-                && workspace
-                    .runtime
-                    .as_ref()
-                    .is_some_and(|cached| cached.matches(runtime))
                 && workspace.rule_identity == Some(rule_identity.clone())
                 && workspace.input_snapshot.len() == tensors.len()
                 && tensors.iter().enumerate().all(|(index, tensor)| {
@@ -838,22 +828,15 @@ impl PlannedNetwork {
                     .unwrap_or(&workspace.input_snapshot)
                     .iter()
                     .all(|snapshot| snapshot.reuse_class != NetworkReuseClass::Compact);
-            Ok((
-                runtime_identity,
-                rule_identity,
-                lowered,
-                new_snapshot,
-                reuse_enabled,
-            ))
+            Ok((rule_identity, lowered, new_snapshot, reuse_enabled))
         })();
-        let (runtime_identity, rule_identity, lowered, new_snapshot, reuse_enabled) = prepared?;
+        let (rule_identity, lowered, new_snapshot, reuse_enabled) = prepared?;
         if new_snapshot.is_none() && reuse_enabled {
-            workspace.activate_parked(tensors[0].runtime(), tensors, &self.schedule.steps)?;
+            workspace.activate_parked(tensors, &self.schedule.steps)?;
         }
         if let Some(snapshot) = new_snapshot {
             workspace.clear_replay_state();
             workspace.owner_token = Some(self.owner_token);
-            workspace.runtime = Some(runtime_identity);
             workspace.rule_identity = Some(rule_identity);
             workspace.input_snapshot = snapshot;
         } else if !reuse_enabled {

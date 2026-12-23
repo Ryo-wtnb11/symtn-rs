@@ -17,7 +17,7 @@
 //!     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
 //!     TableCategory,
 //! };
-//! use symtn::typed::{Complex64, GradedSpace, Runtime, TensorMap};
+//! use symtn::typed::{Complex64, GradedSpace, TensorMap};
 //!
 //! # fn main() -> Result<(), symtn::typed::Error> {
 //! let engine = &mut symtn::typed::CpuEngine::serial();
@@ -29,8 +29,7 @@
 //! // Ids enumerate the table's objects: 0 is the unit, 1 is τ.
 //! let tau = rule.decode_sector(SectorId::new(1))?;
 //! let v = GradedSpace::new(rule, [(tau, 2)])?;
-//! let runtime = Runtime::new();
-//! let tensor: TensorMap<_, Complex64> = TensorMap::zeros(engine, &runtime, [&v], [&v])?;
+//! let tensor: TensorMap<_, Complex64> = TensorMap::zeros(engine, [&v], [&v])?;
 //! assert_eq!(tensor.subblock_count(), 1);
 //! # Ok(())
 //! # }

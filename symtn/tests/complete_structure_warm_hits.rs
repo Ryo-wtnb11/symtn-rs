@@ -11,7 +11,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{ContractSpec, GradedSpace, LegSelection, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, GradedSpace, LegSelection, TensorMap};
 
 fn assert_warm_hits(label: &str, mut call: impl FnMut() -> Vec<u64>) {
     let cold = call();
@@ -39,17 +39,14 @@ fn assert_warm_hits(label: &str, mut call: impl FnMut() -> Vec<u64>) {
 }
 
 macro_rules! warm_ops {
-    ($engine:ident, $runtime:expr, $label:literal, $provider:expr, $sectors:expr) => {{
+    ($engine:ident, $label:literal, $provider:expr, $sectors:expr) => {{
         let sectors: Vec<_> = $sectors;
         let leg = GradedSpace::new($provider, sectors.iter().map(|s| (s.clone(), 2))).unwrap();
         let a =
-            TensorMap::<_, f64>::rand_with_seed($engine, $runtime, [&leg, &leg], [&leg, &leg], 1)
-                .unwrap();
+            TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 1).unwrap();
         let square =
-            TensorMap::<_, f64>::rand_with_seed($engine, $runtime, [&leg, &leg], [&leg, &leg], 2)
-                .unwrap();
-        let matrix =
-            TensorMap::<_, f64>::rand_with_seed($engine, $runtime, [&leg], [&leg], 3).unwrap();
+            TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 2).unwrap();
+        let matrix = TensorMap::<_, f64>::rand_with_seed($engine, [&leg], [&leg], 3).unwrap();
         let selection = LegSelection::new(&leg, sectors.iter().map(|s| (s.clone(), 0..1))).unwrap();
         assert_warm_hits(concat!($label, " permute"), || {
             bits(
@@ -93,26 +90,17 @@ fn warm_eager_calls_hit_complete_structure_cache() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     symtn::cache::clear();
-    let runtime = Runtime::new();
     warm_ops!(
         engine,
-        &runtime,
         "U1",
         U1FusionRule,
         (-1..=1)
             .map(|charge| U1Irrep::new(charge).unwrap())
             .collect()
     );
+    warm_ops!(engine, "SU2", su2_rule(), (0..3).map(su2_irrep).collect());
     warm_ops!(
         engine,
-        &runtime,
-        "SU2",
-        su2_rule(),
-        (0..3).map(su2_irrep).collect()
-    );
-    warm_ops!(
-        engine,
-        &runtime,
         "fZ2xU1",
         ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         (-1..=1)

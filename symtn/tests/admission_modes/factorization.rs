@@ -17,7 +17,7 @@ fn scattered(salt: &mut u64) -> f64 {
 
 /// `w† w` is the identity on `w`'s domain.
 macro_rules! assert_isometry {
-    ($engine:ident, $runtime:expr, $w:expr, $what:expr) => {{
+    ($engine:ident, $w:expr, $what:expr) => {{
         let w = $w;
         let gram = w
             .adjoint($engine)
@@ -26,7 +26,7 @@ macro_rules! assert_isometry {
             .unwrap()
             .compose($engine, w)
             .unwrap();
-        let identity = TensorMap::isomorphism($engine, $runtime, &w.domain(), &w.domain()).unwrap();
+        let identity = TensorMap::isomorphism($engine, &w.domain(), &w.domain()).unwrap();
         dense_close(
             $what,
             gram.dense_data().unwrap(),
@@ -37,12 +37,11 @@ macro_rules! assert_isometry {
 
 /// `w w†` is the identity on `w`'s codomain.
 macro_rules! assert_coisometry {
-    ($engine:ident, $runtime:expr, $w:expr, $what:expr) => {{
+    ($engine:ident, $w:expr, $what:expr) => {{
         let w = $w;
         let wh = w.adjoint($engine).unwrap().materialize($engine).unwrap();
         let gram = w.compose($engine, &wh).unwrap();
-        let identity =
-            TensorMap::isomorphism($engine, $runtime, &w.codomain(), &w.codomain()).unwrap();
+        let identity = TensorMap::isomorphism($engine, &w.codomain(), &w.codomain()).unwrap();
         dense_close(
             $what,
             gram.dense_data().unwrap(),
@@ -56,7 +55,7 @@ macro_rules! assert_coisometry {
 /// provider; compact `S` is a compact diagonal sorted by magnitude in every
 /// sector. A tall input separates compact from full QR, a wide one LQ.
 macro_rules! assert_decompositions {
-    ($engine:ident, $runtime:expr, $provider:expr, $a:expr, $tall:expr) => {{
+    ($engine:ident, $provider:expr, $a:expr, $tall:expr) => {{
         let a = $a;
         let rows: Vec<usize> = (0..a.codomain_rank()).collect();
         let cols: Vec<usize> = (a.codomain_rank()..a.rank()).collect();
@@ -91,8 +90,8 @@ macro_rules! assert_decompositions {
                 .compose($engine, &vh)
                 .unwrap();
             dense_close(name, rebuilt.dense_data().unwrap(), a.dense_data().unwrap());
-            assert_isometry!($engine, $runtime, &u, name);
-            assert_coisometry!($engine, $runtime, &vh, name);
+            assert_isometry!($engine, &u, name);
+            assert_coisometry!($engine, &vh, name);
         }
 
         let qr = [
@@ -110,7 +109,7 @@ macro_rules! assert_decompositions {
                 rebuilt.dense_data().unwrap(),
                 a.dense_data().unwrap(),
             );
-            assert_isometry!($engine, $runtime, q, "Q");
+            assert_isometry!($engine, q, "Q");
         }
         let lq = [
             a.lq_compact($engine, &rows, &cols).unwrap(),
@@ -127,7 +126,7 @@ macro_rules! assert_decompositions {
                 rebuilt.dense_data().unwrap(),
                 a.dense_data().unwrap(),
             );
-            assert_coisometry!($engine, $runtime, q, "Q of LQ");
+            assert_coisometry!($engine, q, "Q of LQ");
         }
         if $tall {
             assert_ne!(
@@ -151,35 +150,34 @@ in_both_modes! {
     /// source with isometric factors on the source's spaces and provider.
     fn svd_qr_lq_reconstruct_with_isometric_factors<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
         let mut salt = 0;
         let tall: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
                 scattered(&mut salt)
             })
             .unwrap();
         let wide: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg, &leg], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&leg], [&leg, &leg], |_, _| {
                 scattered(&mut salt)
             })
             .unwrap();
         let complex_tall: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
                 Complex64::new(scattered(&mut salt), scattered(&mut salt))
             })
             .unwrap();
         let complex_wide: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg, &leg], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&leg], [&leg, &leg], |_, _| {
                 Complex64::new(scattered(&mut salt), scattered(&mut salt))
             })
             .unwrap();
-        assert_decompositions!(engine, &runtime, provider, &tall, true);
-        assert_decompositions!(engine, &runtime, provider, &wide, false);
-        assert_decompositions!(engine, &runtime, provider, &complex_tall, true);
-        assert_decompositions!(engine, &runtime, provider, &complex_wide, false);
+        assert_decompositions!(engine, provider, &tall, true);
+        assert_decompositions!(engine, provider, &wide, false);
+        assert_decompositions!(engine, provider, &complex_tall, true);
+        assert_decompositions!(engine, provider, &complex_wide, false);
     }
 }
 
@@ -190,13 +188,12 @@ in_both_modes! {
     /// nothing is a policy, not an error.
     fn truncated_svd_error_is_the_weighted_discarded_spectrum_and_the_residual<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
         let mut salt = 0;
         let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
                 scattered(&mut salt)
             })
             .unwrap();
@@ -255,13 +252,12 @@ in_both_modes! {
     /// `S`. Oracle: signed, out-of-order diagonal blocks.
     fn svd_vals_are_sorted_magnitudes_per_sector_in_label_order<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 3), (M::charged(), 2)])
             .unwrap();
         let (unit_values, charged_values) = ([-2.0, 5.0, -1.0], [3.0, -4.0]);
         let dense: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 if ij[0] != ij[1] {
                     0.0
                 } else if trees.coupled() == &M::unit() {
@@ -273,7 +269,6 @@ in_both_modes! {
             .unwrap();
         let compact: TensorMap<_, f64> = TensorMap::diagonal(
             engine,
-            &runtime,
             &bond,
             [
                 (M::unit(), unit_values.to_vec()),
@@ -309,18 +304,17 @@ in_both_modes! {
     /// other side is empty.
     fn null_spaces_complete_the_range_and_annihilate_the_source<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
         let mut salt = 0;
         let tall: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
                 scattered(&mut salt)
             })
             .unwrap();
         let wide: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg, &leg], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&leg], [&leg, &leg], |_, _| {
                 scattered(&mut salt)
             })
             .unwrap();
@@ -328,7 +322,7 @@ in_both_modes! {
         let left = tall.left_null(engine, &[0, 1], &[2]).unwrap();
         assert_eq!(left.codomain(), tall.codomain());
         assert_eq!(left.domain()[0].degeneracies(), M::tall_null_dims());
-        assert_isometry!(engine, &runtime, &left, "left_null");
+        assert_isometry!(engine, &left, "left_null");
         let annihilated = left
             .adjoint(engine)
             .unwrap()
@@ -347,7 +341,7 @@ in_both_modes! {
         let right = wide.right_null(engine, &[0], &[1, 2]).unwrap();
         assert_eq!(right.domain(), wide.domain());
         assert_eq!(right.codomain()[0].degeneracies(), M::tall_null_dims());
-        assert_coisometry!(engine, &runtime, &right, "right_null");
+        assert_coisometry!(engine, &right, "right_null");
         let right_adjoint = right.adjoint(engine).unwrap().materialize(engine).unwrap();
         let annihilated = wide.compose(engine, &right_adjoint).unwrap();
         assert!(annihilated.dense_data().unwrap().iter().all(|v| v.abs() < 1e-12));
@@ -367,23 +361,17 @@ in_both_modes! {
 /// `unit ⊕ charged` blocks `[[2,1],[1,2]]` (eigenvalues 1, 3) and
 /// `diag(-3, 2, 1)`, in either dtype.
 macro_rules! hermitian_fixture {
-    ($engine:ident, $runtime:expr, $bond:expr, $mode:ty, $dtype:ty) => {
-        TensorMap::<_, $dtype>::from_subblock_fn(
-            $engine,
-            $runtime,
-            [$bond],
-            [$bond],
-            |trees, ij| {
-                let value = if trees.coupled() == &<$mode>::unit() {
-                    [[2.0, 1.0], [1.0, 2.0]][ij[0]][ij[1]]
-                } else if ij[0] == ij[1] {
-                    [-3.0, 2.0, 1.0][ij[0]]
-                } else {
-                    0.0
-                };
-                <$dtype>::from(value)
-            },
-        )
+    ($engine:ident, $bond:expr, $mode:ty, $dtype:ty) => {
+        TensorMap::<_, $dtype>::from_subblock_fn($engine, [$bond], [$bond], |trees, ij| {
+            let value = if trees.coupled() == &<$mode>::unit() {
+                [[2.0, 1.0], [1.0, 2.0]][ij[0]][ij[1]]
+            } else if ij[0] == ij[1] {
+                [-3.0, 2.0, 1.0][ij[0]]
+            } else {
+                0.0
+            };
+            <$dtype>::from(value)
+        })
         .unwrap()
     };
 }
@@ -396,15 +384,13 @@ in_both_modes! {
     /// Oracle: hand-diagonalized blocks.
     fn eigh_matches_hand_spectra_and_reconstructs<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 3)])
             .unwrap();
-        let real = hermitian_fixture!(engine, &runtime, &bond, M, f64);
-        let complex = hermitian_fixture!(engine, &runtime, &bond, M, Complex64);
+        let real = hermitian_fixture!(engine, &bond, M, f64);
+        let complex = hermitian_fixture!(engine, &bond, M, Complex64);
         let compact: TensorMap<_, f64> = TensorMap::diagonal(
             engine,
-            &runtime,
             &bond,
             [
                 (M::unit(), vec![3.0, 1.0]),
@@ -442,7 +428,7 @@ in_both_modes! {
         let v_adjoint = v.adjoint(engine).unwrap().materialize(engine).unwrap();
         let rebuilt = v.compose(engine, &d).unwrap().compose(engine, &v_adjoint).unwrap();
         dense_close("V D V†", rebuilt.dense_data().unwrap(), real.dense_data().unwrap());
-        assert_isometry!(engine, &runtime, &v, "V");
+        assert_isometry!(engine, &v, "V");
         let Eigh { d: complex_d, v: complex_v } =
             complex.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT).unwrap();
         let complex_v_adjoint = complex_v.adjoint(engine).unwrap().materialize(engine).unwrap();
@@ -477,7 +463,6 @@ in_both_modes! {
     /// values too), each with its own reason.
     fn eigh_refuses_invalid_inputs<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let wide = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
         let narrow = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
@@ -487,13 +472,13 @@ in_both_modes! {
             other => panic!("{other:?}"),
         };
         let nonendomorphism: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&narrow], |_, _| 1.0).unwrap();
+            TensorMap::from_subblock_fn(engine, [&wide], [&narrow], |_, _| 1.0).unwrap();
         let error = operation_err(nonendomorphism.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT));
         assert!(matches!(error, OperationError::SpaceMismatch { .. }), "{error:?}");
         assert!(reason(error).contains("endomorphism"));
 
         let nonhermitian: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&wide], |_, ij| {
+            TensorMap::from_subblock_fn(engine, [&wide], [&wide], |_, ij| {
                 [[0.0, 1.0], [0.0, 0.0]][ij[0]][ij[1]]
             })
             .unwrap();
@@ -515,12 +500,11 @@ in_both_modes! {
     /// Oracle: triangular `[[2,1],[0,3]]` (unit) and `diag(-3, 2, 1)`.
     fn eig_matches_hand_spectra_and_the_eigen_equation<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 3)])
             .unwrap();
         let real: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 if trees.coupled() == &M::unit() {
                     [[2.0, 1.0], [0.0, 3.0]][ij[0]][ij[1]]
                 } else if ij[0] == ij[1] {
@@ -594,7 +578,6 @@ in_both_modes! {
     /// every sector. Oracle: hand-built `Q` (unitary) and `H` (positive).
     fn polar_recovers_hand_built_q_and_h<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
             .unwrap();
@@ -607,7 +590,7 @@ in_both_modes! {
         );
         let ((q, h), (cq, ch)) = (real, complex);
         let build = |engine: &mut symtn_dense::CpuEngine, m: [[f64; 2]; 2]| {
-            TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&bond], [&bond], |_, ij| {
+            TensorMap::<_, f64>::from_subblock_fn(engine, [&bond], [&bond], |_, ij| {
                 m[ij[0]][ij[1]]
             })
             .unwrap()
@@ -624,7 +607,7 @@ in_both_modes! {
         dense_close("right P", p.dense_data().unwrap(), h_tensor.dense_data().unwrap());
 
         let build = |engine: &mut symtn_dense::CpuEngine, m: [[Complex64; 2]; 2]| {
-            TensorMap::<_, Complex64>::from_subblock_fn(engine, &runtime, [&bond], [&bond], |_, ij| {
+            TensorMap::<_, Complex64>::from_subblock_fn(engine, [&bond], [&bond], |_, ij| {
                 m[ij[0]][ij[1]]
             })
             .unwrap()
@@ -649,19 +632,18 @@ in_both_modes! {
     /// map, and an empty map factors to empty factors.
     fn polar_factor_laws_spaces_and_direction<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
         let dual = leg.dual().unwrap();
         let mut salt = 0;
         let tall: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg, &dual], [&dual], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&leg, &dual], [&dual], |_, _| {
                 Complex64::new(scattered(&mut salt), scattered(&mut salt))
             })
             .unwrap();
         let wide: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&dual], [&leg, &dual], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&dual], [&leg, &dual], |_, _| {
                 scattered(&mut salt)
             })
             .unwrap();
@@ -670,7 +652,7 @@ in_both_modes! {
         assert_eq!((w.codomain(), w.domain()), (tall.codomain(), tall.domain()));
         assert_eq!((p.codomain(), p.domain()), (tall.domain(), tall.domain()));
         dense_close("W P", w.compose(engine, &p).unwrap().dense_data().unwrap(), tall.dense_data().unwrap());
-        assert_isometry!(engine, &runtime, &w, "left W");
+        assert_isometry!(engine, &w, "left W");
         let p_adjoint = p.adjoint(engine).unwrap().materialize(engine).unwrap();
         dense_close("P = P†", p_adjoint.dense_data().unwrap(), p.dense_data().unwrap());
         let tall_adjoint = tall.adjoint(engine).unwrap().materialize(engine).unwrap();
@@ -690,7 +672,7 @@ in_both_modes! {
         assert_eq!((wh.codomain(), wh.domain()), (wide.codomain(), wide.domain()));
         assert_eq!((p.codomain(), p.domain()), (wide.codomain(), wide.codomain()));
         dense_close("P W", p.compose(engine, &wh).unwrap().dense_data().unwrap(), wide.dense_data().unwrap());
-        assert_coisometry!(engine, &runtime, &wh, "right W");
+        assert_coisometry!(engine, &wh, "right W");
         let wide_adjoint = wide.adjoint(engine).unwrap().materialize(engine).unwrap();
         dense_close(
             "P² = A A†",
@@ -713,14 +695,14 @@ in_both_modes! {
 
         let domain_only = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1)]).unwrap();
         let side_only: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&domain_only], |_, _| 0.0)
+            TensorMap::from_subblock_fn(engine, [&leg], [&domain_only], |_, _| 0.0)
                 .unwrap();
         assert!(side_only.left_polar(engine, &[0], &[1]).is_ok());
         assert!(message(operation_err(side_only.right_polar(engine, &[0], &[1])))
             .contains("right_polar requires columns >= rows"));
         let empty = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 0)]).unwrap();
         let empty_map: TensorMap<_, f64> =
-            TensorMap::zeros(engine, &runtime, [&empty], [&empty]).unwrap();
+            TensorMap::zeros(engine, [&empty], [&empty]).unwrap();
         assert!(empty_map.left_polar(engine, &[0], &[1]).unwrap().w.dense_data().unwrap().is_empty());
         assert!(empty_map.right_polar(engine, &[0], &[1]).unwrap().p.dense_data().unwrap().is_empty());
     }

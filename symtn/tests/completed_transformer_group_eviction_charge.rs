@@ -6,7 +6,7 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
 use symtn::cache::StructureCacheKind;
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::common::structure_cache_info as info;
 use crate::counting_alloc;
@@ -32,7 +32,6 @@ fn completed_transformer_charge_covers_what_it_frees_after_group_eviction() {
 
     // An SU(2) permute with recoupling (Multi specs), so cache 3's core is
     // bound from cache-4 groups.
-    let runtime = Runtime::new();
     let phys = GradedSpace::new(su2_rule(), [(su2_irrep(1), 1)]).unwrap();
     let (l, u, r, d) = (
         su2([4, 5, 2, 1]),
@@ -40,8 +39,7 @@ fn completed_transformer_charge_covers_what_it_frees_after_group_eviction() {
         su2([5, 4, 2, 2]),
         su2([3, 5, 2, 1]),
     );
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&l, &u, &phys], [&r, &d], 3)
-        .unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&l, &u, &phys], [&r, &d], 3).unwrap();
     drop(a.permute(engine, &[0, 2, 3], &[1, 4]).unwrap());
     drop(a);
     assert!(info(groups).entries() > 0);

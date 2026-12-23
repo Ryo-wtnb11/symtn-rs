@@ -24,7 +24,7 @@ use contract_cases::{
 };
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::{ContractPlan, Dest, Runtime, StackedTensorMap, TensorMap};
+use symtn::typed::{ContractPlan, Dest, StackedTensorMap, TensorMap};
 use symtn_dense::cost::CudaGroupedGemmCosts;
 
 /// The core GEMM routes: the device's constants, all grouped, all
@@ -240,23 +240,21 @@ fn every_fixture<D: DevicePayload>(
     cuda: &mut symtn::typed::CudaEngine,
     route: &str,
 ) {
-    let runtime = Runtime::new();
     // C*: owned operands; L*: a lazy-adjoint operand read with the adjoint op.
-    for (case, _) in candidate_core_probes::<_, D>(engine, &runtime, &u1_non_self_dual()) {
+    for (case, _) in candidate_core_probes::<_, D>(engine, &u1_non_self_dual()) {
         eager(engine, cuda, route, &case);
         if case.name.starts_with('C') {
             members(engine, cuda, route, &case);
         }
     }
-    let case = su2_reordered::<D>(engine, &runtime);
+    let case = su2_reordered::<D>(engine);
     eager(engine, cuda, route, &case);
-    let case = su2_bent::<D>(engine, &runtime);
+    let case = su2_bent::<D>(engine);
     eager(engine, cuda, route, &case);
-    let case = product_general::<D>(engine, &runtime);
+    let case = product_general::<D>(engine);
     eager(engine, cuda, route, &case);
     for case in fermionic_twist_roles::<_, D>(
         engine,
-        &runtime,
         &fermion_u1(),
         ["fA", "fcanonical", "fB", "fboth"],
         71,
@@ -296,8 +294,7 @@ fn every_core_gemm_route_matches_the_host_in_every_dtype() {
 fn trim_releases_the_core_gemm_tables() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut common::cuda_engine();
-    let runtime = Runtime::new();
-    let (case, _) = candidate_core_probes::<_, f64>(engine, &runtime, &u1_non_self_dual())
+    let (case, _) = candidate_core_probes::<_, f64>(engine, &u1_non_self_dual())
         .into_iter()
         .next()
         .unwrap();

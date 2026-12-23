@@ -59,7 +59,6 @@ where
             }
         };
         Ok(TensorMap {
-            runtime: self.runtime.clone(),
             repr: owned_repr(body),
         })
     }
@@ -82,7 +81,7 @@ where
     /// coefficients the other way round; a ported `add` call would compile and
     /// silently swap them.
     ///
-    /// Both operands must share a runtime and exactly the same tensor space and
+    /// Both operands must share exactly the same tensor space and
     /// block layout. Two compact diagonal inputs stay compact. A mixed
     /// compact/dense pair allocates only the dense result. Two lazy adjoints
     /// give the lazy adjoint `adjoint(conj(alpha) * x' + conj(beta) * y')` of
@@ -91,7 +90,7 @@ where
     /// cache. A zero coefficient drops its operand, NaN and Inf included
     /// (TensorKit's `add`); signed-zero bits are storage-local.
     ///
-    /// Returns [`Error::RuntimeMismatch`] or `SpaceMismatch` (unequal spaces or block layouts) before
+    /// Returns `SpaceMismatch` (unequal spaces or block layouts) before
     /// producing a result. See [`Self::norm`] for a runnable example.
     ///
     /// # CUDA storage
@@ -140,9 +139,7 @@ where
         other: &Self,
         beta: D,
     ) -> Result<Self, Error> {
-        // Runtime first, exactly as `contract` does: crossing runtimes is a
-        // trust-boundary violation rather than an algebra error.
-        require_same_runtime_and_space(self, other)?;
+        require_same_space(self, other)?;
         if let (Some(x), Some(y)) = (S::as_host(EXEC, self), S::as_host(EXEC, other)) {
             if x.spectrum().is_some() || y.spectrum().is_some() {
                 admit_host_engine(engines)?;
@@ -243,7 +240,7 @@ where
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`]; `SpaceMismatch` when the two tensors live
+    /// `SpaceMismatch` when the two tensors live
     /// on different spaces or block layouts;
     /// [`Error::UnsupportedDestination`] when `destination` is a lazy adjoint
     /// or a compact diagonal; [`Error::DestinationShared`] when `destination`
@@ -260,12 +257,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Dest, Error, GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{Dest, Error, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
+    /// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
     /// let mut y = x.zeros_like(engine)?;
     /// x.axpby_into(engine, Dest::scaled(&mut y, 2.0, 0.0))?;
     /// assert_eq!(y.dense_data()?, x.scale(engine, 2.0)?.dense_data()?);
@@ -301,7 +297,6 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// The owned tensor on a lazy adjoint's parent payload.
     pub(super) fn parent_of(&self, view: &TypedAdjointView<R, D, S>) -> Self {
         Self {
-            runtime: self.runtime.clone(),
             repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
         }
     }
@@ -320,7 +315,6 @@ impl<R, D, S> TensorMap<R, D, S> {
             ));
         };
         Ok(Self {
-            runtime: self.runtime,
             repr: TypedTensorRepr::Adjoint(Arc::new(TypedAdjointView::new(
                 parent,
                 adjoint.clone(),
@@ -451,7 +445,7 @@ pub trait ElementwiseExec<R, D>: TypedStorage<R, D> {
 
     /// `alpha * x + beta * y`, or `alpha * x` without `y`, as a fresh owned
     /// dense result on `x`'s logical space. The operands are dense, share
-    /// one runtime and space, and at most one is a lazy adjoint; `x` alone
+    /// one space, and at most one is a lazy adjoint; `x` alone
     /// is owned.
     fn combine(
         engines: &mut Engines<'_>,
@@ -462,7 +456,7 @@ pub trait ElementwiseExec<R, D>: TypedStorage<R, D> {
     ) -> Result<TensorMap<R, D, Self>, Error>;
 
     /// `destination = alpha * x + beta * destination` into an admitted
-    /// destination: same runtime and space, owned dense, unaliased, unique.
+    /// destination: same space, owned dense, unaliased, unique.
     fn axpby_into(
         engines: &mut Engines<'_>,
         _: ExecToken,
@@ -768,12 +762,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{Error, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let mut t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
+    /// let mut t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
     /// let expected = t.scale(engine, 2.0)?;
     /// t.scale_in_place(engine, 2.0)?;
     /// assert_eq!(t.dense_data()?, expected.dense_data()?);
@@ -923,17 +916,13 @@ pub(super) fn destination_slice<R, D>(
     destination_storage_mut(destination).map(Vec::as_mut_slice)
 }
 
-/// Runtime first, then space: crossing runtimes is a trust-boundary violation
-/// rather than an algebra error. `DynamicFusionMapSpace: PartialEq` covers the
+/// `DynamicFusionMapSpace: PartialEq` covers the
 /// hom space, the codomain/domain split and the block structure, which is
 /// exactly what makes an element-wise combination meaningful.
-pub(super) fn require_same_runtime_and_space<R, D, S>(
+pub(super) fn require_same_space<R, D, S>(
     a: &TensorMap<R, D, S>,
     b: &TensorMap<R, D, S>,
 ) -> Result<(), Error> {
-    if !a.runtime.same_runtime(&b.runtime) {
-        return Err(Error::RuntimeMismatch);
-    }
     if a.logical_space().space() != b.logical_space().space() {
         return Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
             message: "tensors live on different spaces or block layouts",
@@ -943,7 +932,7 @@ pub(super) fn require_same_runtime_and_space<R, D, S>(
 }
 
 /// The one body of [`TensorMap::axpby_into`], shared with the empty-pair
-/// `trace_pairs_into`: the TensorKit order (runtime, space, then the
+/// `trace_pairs_into`: the TensorKit order (space, then the
 /// destination checks) before the one storage kernel.
 pub(super) fn axpby_into_checked<R, D, S>(
     engines: &mut Engines<'_>,
@@ -955,7 +944,7 @@ pub(super) fn axpby_into_checked<R, D, S>(
 where
     S: ElementwiseExec<R, D>,
 {
-    require_same_runtime_and_space(x, destination)?;
+    require_same_space(x, destination)?;
     unique_dense_destination(
         destination,
         &x.storage_body().data,

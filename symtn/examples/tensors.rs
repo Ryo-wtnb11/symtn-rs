@@ -7,22 +7,21 @@
 
 use symtn::sector::{charge, TrivialFusionRule, TrivialIrrep, U1FusionRule};
 use symtn::sector::{spin, GroupId, LieGroupFusionRule};
-use symtn::typed::{Complex64, CpuEngine, Error, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{Complex64, CpuEngine, Error, GradedSpace, TensorMap};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let rt = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
 
-    let zero = TensorMap::<_, f64>::zeros(engine, &rt, [&v], [&v])?;
+    let zero = TensorMap::<_, f64>::zeros(engine, [&v], [&v])?;
     assert_eq!(zero.norm(engine)?, 0.0);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &v], [&v], 7)?;
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &v], [&v], 7)?;
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v], 7)?;
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v], 7)?;
     assert_eq!(a.dense_data()?, b.dense_data()?); // same seed, same values
 
     // `from_subblock_fn` fills each reduced block from its fusion trees and
     // entry indices: here entry (i, j) is 10 i + j. Blocks are column-major.
-    let t = TensorMap::<_, f64>::from_subblock_fn(engine, &rt, [&v], [&v], |_, ij| {
+    let t = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&v], |_, ij| {
         (10 * ij[0] + ij[1]) as f64
     })?;
     assert_eq!(t.dense_data()?, [0.0, 10.0, 1.0, 11.0, 0.0]);
@@ -38,8 +37,8 @@ fn main() -> Result<(), Error> {
 
     // An isometry W <- V into a larger space satisfies W^dagger W = 1.
     let big = v.oplus(&v)?;
-    let w = TensorMap::<_, f64>::isometry(engine, &rt, [&big], [&v])?;
-    let id = TensorMap::<_, f64>::isomorphism(engine, &rt, [&v], [&v])?;
+    let w = TensorMap::<_, f64>::isometry(engine, [&big], [&v])?;
+    let id = TensorMap::<_, f64>::isomorphism(engine, [&v], [&v])?;
     let wdw = w.adjoint(engine)?.compose(engine, &w)?;
     assert!(wdw.axpby(engine, 1.0, &id, -1.0)?.norm(engine)? < 1e-12);
 
@@ -48,7 +47,7 @@ fn main() -> Result<(), Error> {
 
     // No symmetry: the physical array of a ℂ^2 <- ℂ^3 map is its one block.
     let c = |n| GradedSpace::new(TrivialFusionRule, [(TrivialIrrep, n)]);
-    let m = TensorMap::<_, f64>::from_subblock_fn(engine, &rt, [&c(2)?], [&c(3)?], |_, ij| {
+    let m = TensorMap::<_, f64>::from_subblock_fn(engine, [&c(2)?], [&c(3)?], |_, ij| {
         (10 * ij[0] + ij[1]) as f64
     })?;
     let dense = m.to_physical_dense(engine)?;
@@ -62,7 +61,7 @@ fn main() -> Result<(), Error> {
     // SU(2): the identity on spin 1/2 expands to the 2 x 2 identity and back.
     let su2 = LieGroupFusionRule::multiplicity_free(GroupId::su(2)?)?;
     let s = GradedSpace::new(su2, [(spin(1) / 2, 1)])?;
-    let one = TensorMap::<_, f64>::isomorphism(engine, &rt, [&s], [&s])?;
+    let one = TensorMap::<_, f64>::isomorphism(engine, [&s], [&s])?;
     let dense = one.to_physical_dense(engine)?;
     assert_eq!(dense.shape, [2, 2]);
     assert_eq!(dense.data, [1.0, 0.0, 0.0, 1.0]);

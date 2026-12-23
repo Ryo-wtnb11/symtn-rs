@@ -7,7 +7,7 @@
 use num_complex::Complex64;
 use symtn::sector::{ProductFusionRule, ProductSector, TrivialFusionRule, TrivialIrrep};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap, TensorScalar};
+use symtn::typed::{CpuEngine, GradedSpace, TensorMap, TensorScalar};
 
 use crate::legs::u1_leg;
 
@@ -53,14 +53,13 @@ fn dense<D>(dims: &[usize], f: impl Fn(&[usize]) -> D) -> Vec<D> {
 /// Every split of `ℂ^2 ⊗ ℂ^3 ⊗ ℂ^4` into codomain and domain, so trees of
 /// every vertex count (and parity) are expanded.
 fn dense_round_trip<D: Entry>() {
-    let (engine, rt) = (&mut CpuEngine::serial(), Runtime::new());
+    let engine = &mut CpuEngine::serial();
     let legs = [space(2), space(3), space(4)];
     for split in 0..=3 {
         let (codomain, domain) = legs.split_at(split);
-        let t = TensorMap::from_subblock_fn(engine, &rt, codomain, domain, |_, x| {
-            a::<D>(x[0], x[1], x[2])
-        })
-        .unwrap();
+        let t =
+            TensorMap::from_subblock_fn(engine, codomain, domain, |_, x| a::<D>(x[0], x[1], x[2]))
+                .unwrap();
         let physical = t.to_physical_dense(engine).unwrap();
         assert_eq!(physical.shape, [2, 3, 4]);
         let want = dense(&[2, 3, 4], |x| a(x[0], x[1], x[2]));
@@ -80,18 +79,15 @@ fn physical_dense_is_the_array() {
 /// stores the same blocks: the plain U(1) tensor is the oracle.
 #[test]
 fn trivial_times_u1_stores_u1_blocks() {
-    let (engine, rt) = (&mut CpuEngine::serial(), Runtime::new());
+    let engine = &mut CpuEngine::serial();
     let charges = [(0, 2), (1, 3), (-1, 1)];
     let value = |charge: i32, x: &[usize]| f64::from(charge) + (x[0] + 4 * x[1] + 16 * x[2]) as f64;
     let plain = u1_leg(&charges);
-    let u1 = TensorMap::<_, f64>::from_subblock_fn(
-        engine,
-        &rt,
-        [&plain, &plain],
-        [&plain],
-        |trees, x| value(trees.coupled().charge(), x),
-    )
-    .unwrap();
+    let u1 =
+        TensorMap::<_, f64>::from_subblock_fn(engine, [&plain, &plain], [&plain], |trees, x| {
+            value(trees.coupled().charge(), x)
+        })
+        .unwrap();
     let rule = ProductFusionRule::new(TrivialFusionRule, U1FusionRule).unwrap();
     let product = GradedSpace::new(
         rule,
@@ -105,7 +101,6 @@ fn trivial_times_u1_stores_u1_blocks() {
     .unwrap();
     let both = TensorMap::<_, f64>::from_subblock_fn(
         engine,
-        &rt,
         [&product, &product],
         [&product],
         |trees, x| value(trees.coupled().right().charge(), x),

@@ -11,7 +11,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -67,19 +67,14 @@ macro_rules! excess {
 /// Every op on the lazy adjoint of a random `[v, v] <- [v, v]` complex
 /// tensor, for `v` at degeneracy scale 1 and 3.
 macro_rules! assert_excess_is_metadata {
-    ($engine:ident, $mode:expr, $runtime:expr, $leg:expr) => {{
+    ($engine:ident, $mode:expr, $leg:expr) => {{
         let mut rows = Vec::new();
         let mut payload_bytes = Vec::new();
         for scale in [1usize, 3] {
             let leg = $leg(scale);
-            let parent = TensorMap::<_, Complex64>::rand_with_seed(
-                $engine,
-                &$runtime,
-                [&leg, &leg],
-                [&leg, &leg],
-                7,
-            )
-            .unwrap();
+            let parent =
+                TensorMap::<_, Complex64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 7)
+                    .unwrap();
             payload_bytes.push(
                 (parent.dense_data().unwrap().len() * std::mem::size_of::<Complex64>()) as i64,
             );
@@ -191,7 +186,6 @@ macro_rules! assert_excess_is_metadata {
 fn multiplicity_free_lazy_adjoint_factorizations_add_no_payload_allocation() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(su2_rule());
     let leg = |scale: usize| {
         GradedSpace::new(
@@ -200,7 +194,7 @@ fn multiplicity_free_lazy_adjoint_factorizations_add_no_payload_allocation() {
         )
         .unwrap()
     };
-    assert_excess_is_metadata!(engine, "MF SU(2)", runtime, leg);
+    assert_excess_is_metadata!(engine, "MF SU(2)", leg);
 }
 
 /// Purpose: the checked-Generic twin of the contract above.
@@ -211,7 +205,6 @@ fn checked_lazy_adjoint_factorizations_add_no_payload_allocation() {
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -226,5 +219,5 @@ fn checked_lazy_adjoint_factorizations_add_no_payload_allocation() {
         )
         .unwrap()
     };
-    assert_excess_is_metadata!(engine, "checked SU(3)", runtime, leg);
+    assert_excess_is_metadata!(engine, "checked SU(3)", leg);
 }

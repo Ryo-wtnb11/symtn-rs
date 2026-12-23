@@ -2,8 +2,8 @@
 //! `execute_into` (validation error, signature mismatch, injected backend
 //! error) leaves `take_output() == None`, and the next valid call on the same
 //! workspace succeeds and equals eager per member. Backend errors are injected
-//! through the shared `SpyExecutor`; the oracle is eager on an unspied Runtime
-//! over the same runtime-independent member data.
+//! through the shared `SpyExecutor`; the oracle is eager without the spy
+//! over the same member data.
 
 use crate::common::ErrorKind as _;
 use crate::prepared;
@@ -13,9 +13,7 @@ use symtn::typed::Dest;
 use num_complex::{Complex32, Complex64};
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{
-    ComposePlan, ContractPlan, ContractSpec, Error, Runtime, StackedTensorMap, TensorMap,
-};
+use symtn::typed::{ComposePlan, ContractPlan, ContractSpec, Error, StackedTensorMap, TensorMap};
 use symtn_dense::{
     DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError, DenseExecutor,
     DenseFactorization, DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite,
@@ -57,26 +55,23 @@ type Operands = (
 );
 
 /// `lhs: [v, v] <- [w]` and `rhs: [w] <- [v]` stacks of `COUNT` members.
-fn operands(runtime: &Runtime) -> Operands {
+fn operands() -> Operands {
     let (v, w) = u1_legs();
     (
-        StackedTensorMap::pack(&members::<_, f64>(runtime, &[&v, &v], &[&w], COUNT, 1)).unwrap(),
-        StackedTensorMap::pack(&members::<_, f64>(runtime, &[&w], &[&v], COUNT, 2)).unwrap(),
+        StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], COUNT, 1)).unwrap(),
+        StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], COUNT, 2)).unwrap(),
     )
 }
 
 /// A destination of the wrong member count, rejected before any write.
-fn short_destination(
-    runtime: &Runtime,
-    codomain_order: [usize; 2],
-) -> StackedTensorMap<U1FusionRule, f64> {
+fn short_destination(codomain_order: [usize; 2]) -> StackedTensorMap<U1FusionRule, f64> {
     let (v, _) = u1_legs();
     let legs = [&v, &v];
     let codomain = [legs[codomain_order[0]], legs[codomain_order[1]]];
-    StackedTensorMap::pack(&members::<_, f64>(runtime, &codomain, &[&v], 1, 3)).unwrap()
+    StackedTensorMap::pack(&members::<_, f64>(&codomain, &[&v], 1, 3)).unwrap()
 }
 
-/// Eager per member on an unspied Runtime.
+/// Eager per member without the spy.
 fn eager_members(
     mut f: impl FnMut(
         &TensorMap<U1FusionRule, f64>,
@@ -84,8 +79,7 @@ fn eager_members(
     ) -> TensorMap<U1FusionRule, f64>,
 ) -> Vec<Vec<f64>> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let (lhs, rhs) = operands(&runtime);
+    let (lhs, rhs) = operands();
     (0..COUNT)
         .map(|i| {
             f(
@@ -103,8 +97,7 @@ fn eager_members(
 fn compose_failures_leave_no_output_and_the_next_call_recovers() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let expected = eager_members(|a, b| a.compose(engine, b).unwrap());
-    let runtime = Runtime::new();
-    let (lhs, rhs) = operands(&runtime);
+    let (lhs, rhs) = operands();
     let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
     let mut workspace = plan.workspace().unwrap();
     plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
@@ -121,7 +114,7 @@ fn compose_failures_leave_no_output_and_the_next_call_recovers() {
         &expected,
     );
 
-    let mut short = short_destination(&runtime, [0, 1]);
+    let mut short = short_destination([0, 1]);
     assert!(plan
         .execute_into(
             engine,
@@ -143,8 +136,7 @@ fn contract_case(codomain: [usize; 2], label: &str) {
     let spec = ContractSpec::new(&[2], &[0], &codomain, &[2]);
     let engine = &mut symtn_dense::CpuEngine::serial();
     let expected = eager_members(|a, b| a.contract(engine, b, spec).unwrap());
-    let runtime = Runtime::new();
-    let (lhs, rhs) = operands(&runtime);
+    let (lhs, rhs) = operands();
     let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
     let mut workspace = plan.workspace().unwrap();
     plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
@@ -168,7 +160,7 @@ fn contract_case(codomain: [usize; 2], label: &str) {
     );
 
     let order = codomain;
-    let mut short = short_destination(&runtime, order);
+    let mut short = short_destination(order);
     assert!(plan
         .execute_into(
             engine,
@@ -224,8 +216,7 @@ mod cuda {
         let engine = &mut symtn::typed::CpuEngine::serial();
         let cuda = &mut crate::common::cuda_engine();
         let expected = eager_members(|a, b| a.compose(engine, b).unwrap());
-        let runtime = Runtime::new();
-        let (lhs, rhs) = operands(&runtime);
+        let (lhs, rhs) = operands();
         let (lhs, rhs) = (lhs.place(cuda).unwrap(), rhs.place(cuda).unwrap());
 
         let plan = ComposePlan::new(cuda, &lhs, &rhs).unwrap();
@@ -237,7 +228,7 @@ mod cuda {
         for (actual, expected) in host_members(engine, output).iter().zip(&expected) {
             assert_close("cuda compose", actual, expected);
         }
-        let mut short = short_destination(&runtime, [0, 1]).place(cuda).unwrap();
+        let mut short = short_destination([0, 1]).place(cuda).unwrap();
         assert!(plan
             .execute_into(
                 cuda,
@@ -261,7 +252,7 @@ mod cuda {
             for (actual, expected) in host_members(engine, output).iter().zip(&expected) {
                 assert_close(label, actual, expected);
             }
-            let mut short = short_destination(&runtime, codomain).place(cuda).unwrap();
+            let mut short = short_destination(codomain).place(cuda).unwrap();
             assert!(plan
                 .execute_into(
                     cuda,
@@ -283,13 +274,12 @@ mod cuda {
         let engine = &mut symtn::typed::CpuEngine::serial();
         let cuda = &mut crate::common::cuda_engine();
         let (v, w) = u1_legs();
-        let runtime = Runtime::new();
-        let good = hermitian_members(&runtime, &[&v], COUNT, 7);
+        let good = hermitian_members(&[&v], COUNT, 7);
         let mut bad = good.clone();
-        bad[1] = members::<_, f64>(&runtime, &[&v], &[&v], 1, 12).remove(0);
+        bad[1] = members::<_, f64>(&[&v], &[&v], 1, 12).remove(0);
         let good = StackedTensorMap::pack(&good).unwrap().place(cuda).unwrap();
         let bad = StackedTensorMap::pack(&bad).unwrap().place(cuda).unwrap();
-        let other = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v], &[&w], 2, 9))
+        let other = StackedTensorMap::pack(&members::<_, f64>(&[&v], &[&w], 2, 9))
             .unwrap()
             .place(cuda)
             .unwrap();

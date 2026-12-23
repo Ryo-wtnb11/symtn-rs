@@ -9,7 +9,7 @@
 
 use symtn::sector::charge;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, GradedSpace, TensorMap};
 use symtn_network::{GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork};
 
 use crate::counting_alloc;
@@ -19,7 +19,6 @@ use crate::network_support::{net, op};
 #[test]
 fn warm_network_contract_allocates_no_route_scratch() {
     let _serial = crate::plan_cache_serial();
-    let runtime = Runtime::new();
     let engine = &mut CpuEngine::serial();
     let space = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
     let (x, c, y, z, u, w) = (
@@ -30,9 +29,9 @@ fn warm_network_contract_allocates_no_route_scratch() {
         space(19),
         space(23),
     );
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&x], [&c], 1).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&c], [&y, &z, &u], 2).unwrap();
-    let t = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&y, &z], [&w], 3).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&x], [&c], 1).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&c], [&y, &z, &u], 2).unwrap();
+    let t = TensorMap::<_, f64>::rand_with_seed(engine, [&y, &z], [&w], 3).unwrap();
     let intermediate = 7 * 13 * 17 * 19 * size_of::<f64>();
     let network = || {
         net(
@@ -97,9 +96,8 @@ fn warm_network_contract_allocates_no_route_scratch() {
 #[test]
 fn warm_mixed_route_network_allocates_no_step_scratch() {
     let _serial = crate::plan_cache_serial();
-    let runtime = Runtime::new();
     let engine = &mut CpuEngine::serial();
-    let full = heff_u1(engine, &runtime, 16, false);
+    let full = heff_u1(engine, 16, false);
     let tensors = HEFF_OPERANDS.map(|i| &full[i]);
     let network = heff_network();
     let sequential = network

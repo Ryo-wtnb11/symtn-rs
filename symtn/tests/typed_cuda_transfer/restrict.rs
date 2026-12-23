@@ -8,7 +8,7 @@
 use num_complex::Complex64;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::{CpuEngine, GradedSpace, LegSelection, Runtime};
+use symtn::typed::{CpuEngine, GradedSpace, LegSelection};
 
 use crate::stacked_fixtures as fixtures;
 
@@ -57,15 +57,14 @@ macro_rules! per_dtype {
         let leg = $leg;
         let a = leg(0);
         let dual = a.dual().unwrap();
-        let runtime = Runtime::new();
-        per_dtype!(@dtype $cuda, $engine, $label, &runtime, &a, &dual, f64, |$host, $device, $parents, $name| $body);
-        per_dtype!(@dtype $cuda, $engine, $label, &runtime, &a, &dual, Complex64, |$host, $device, $parents, $name| $body);
+        per_dtype!(@dtype $cuda, $engine, $label, &a, &dual, f64, |$host, $device, $parents, $name| $body);
+        per_dtype!(@dtype $cuda, $engine, $label, &a, &dual, Complex64, |$host, $device, $parents, $name| $body);
     }};
-    (@dtype $cuda:ident, $engine:ident, $label:expr, $runtime:expr, $a:expr, $dual:expr, $d:ty, |$host:ident, $device:ident, $parents:ident, $name:ident| $body:block) => {{
+    (@dtype $cuda:ident, $engine:ident, $label:expr, $a:expr, $dual:expr, $d:ty, |$host:ident, $device:ident, $parents:ident, $name:ident| $body:block) => {{
         // Why a closure: each expansion becomes its own stack frame, so the
         // symmetries times dtypes do not overflow a debug test thread.
         let mut check = || {
-            let $host = mixed_members!($engine, $runtime, $a, $dual, $d, 1).pop().unwrap();
+            let $host = mixed_members!($engine, $a, $dual, $d, 1).pop().unwrap();
             let $device = $host.place($cuda).unwrap();
             let $parents = [$a, $dual, $a, $dual];
             let $name = format!("{} {}", $label, stringify!($d));
@@ -190,7 +189,6 @@ fn device_embed_round_trip() {
 /// The U(1) fixture of the matrices above, real payload.
 fn u1_fixture(
     engine: &mut CpuEngine,
-    runtime: &Runtime,
 ) -> (
     symtn::typed::TensorMap<fixtures::U1FusionRule, f64>,
     GradedSpace<fixtures::U1FusionRule>,
@@ -198,9 +196,7 @@ fn u1_fixture(
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let a = GradedSpace::new(fixtures::U1FusionRule, [(q(-1), 2), (q(0), 1), (q(1), 3)]).unwrap();
     let dual = a.dual().unwrap();
-    let tensor = mixed_members!(engine, runtime, &a, &dual, f64, 1)
-        .pop()
-        .unwrap();
+    let tensor = mixed_members!(engine, &a, &dual, f64, 1).pop().unwrap();
     (tensor, a)
 }
 
@@ -210,8 +206,7 @@ fn u1_fixture(
 fn device_restrict_downloads_nothing() {
     let engine = &mut CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
-    let (host, a) = u1_fixture(engine, &runtime);
+    let (host, a) = u1_fixture(engine);
     let device = host.place(cuda).unwrap();
     let kind = &kinds(&a)[3];
 
@@ -236,8 +231,7 @@ fn device_restrict_downloads_nothing() {
 fn device_restrict_rejects_like_host() {
     let engine = &mut CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
-    let (host, a) = u1_fixture(engine, &runtime);
+    let (host, a) = u1_fixture(engine);
     let device = host.place(cuda).unwrap();
     let on_a = &kinds(&a)[0];
     let on_dual = &kinds(&a.dual().unwrap())[0];

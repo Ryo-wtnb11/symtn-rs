@@ -4,9 +4,9 @@
 //! present. Such a degeneracy-only change misses the completed-transformer
 //! cache (its key holds the exact layout) but must not recompose any source
 //! group's recoupling coefficients, and the result must be bit-identical to
-//! a cold Runtime's. A sector change must still compose the new groups.
+//! a cold build's. A sector change must still compose the new groups.
 //! Unique fusion is `NoCache`, as in TensorKit: it never enters the cache,
-//! and its degeneracy-only rebuild must still equal a cold Runtime's.
+//! and its degeneracy-only rebuild must still equal a cold build's.
 
 use crate::common::bits;
 use crate::su2::{su2_irrep, su2_rule};
@@ -19,7 +19,7 @@ use symtn::sector::{
     U1Irrep,
 };
 use symtn::typed::Engine;
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 fn cache(kind: StructureCacheKind) -> StructureCacheInfo {
     symtn::cache::stats()
@@ -48,17 +48,16 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
 /// Rank (2,2) tensor on `[leg, leg*] <- [leg, leg*]`, so every operation also
 /// moves a dual leg.
 macro_rules! tensor {
-    ($engine:ident, $runtime:expr, $leg:expr) => {{
+    ($engine:ident, $leg:expr) => {{
         let leg = $leg;
         let dual = leg.dual().unwrap();
-        TensorMap::<_, f64>::rand_with_seed($engine, $runtime, [leg, &dual], [leg, &dual], 17)
-            .unwrap()
+        TensorMap::<_, f64>::rand_with_seed($engine, [leg, &dual], [leg, &dual], 17).unwrap()
     }};
 }
 
 /// Runs permute, braid and transpose on three spaces over one rule: `a` warms
 /// the caches, `b` has the same sectors with other degeneracies, and `c`
-/// adds a sector. The warm result must be bit-identical to a cold Runtime's.
+/// adds a sector. The warm result must be bit-identical to a cold build's.
 /// `$cached` says whether the rule's fusion enters the coefficient cache.
 macro_rules! check_rule {
     ($engine:ident, $label:literal, $cached:expr, $a:expr, $b:expr, $c:expr $(,)?) => {{
@@ -88,9 +87,8 @@ macro_rules! check_rule {
         for (name, operation) in operations {
             let what = format!("{} {name}", $label);
             symtn::cache::clear();
-            let warm = Runtime::new();
             let _ = {
-                let tensor = tensor!($engine, &warm, &a);
+                let tensor = tensor!($engine, &a);
                 operation($engine, &tensor)
             };
             let groups_before = groups();
@@ -98,7 +96,7 @@ macro_rules! check_rule {
             assert_eq!(groups_before.misses() > 0, cached, "{what}: cold groups");
 
             let degeneracy_only = {
-                let tensor = tensor!($engine, &warm, &b);
+                let tensor = tensor!($engine, &b);
                 operation($engine, &tensor)
             };
             let after = groups();
@@ -114,11 +112,10 @@ macro_rules! check_rule {
             );
             assert_eq!(after.hits() > groups_before.hits(), cached, "{what}: hits");
 
-            // Clear every cache so the cold Runtime composes from scratch.
+            // Clear every cache so the cold build composes from scratch.
             symtn::cache::clear();
-            let cold = Runtime::new();
             let expected = {
-                let tensor = tensor!($engine, &cold, &b);
+                let tensor = tensor!($engine, &b);
                 operation($engine, &tensor)
             };
             assert_eq!(groups().misses() > 0, cached, "{what}: cold rebuild");
@@ -133,12 +130,12 @@ macro_rules! check_rule {
                         .unwrap()
                 ),
                 bits(expected.materialize($engine).unwrap().dense_data().unwrap()),
-                "{what}: warm result differs from a cold Runtime"
+                "{what}: warm result differs from a cold build"
             );
 
             let before_sector_change = groups();
             let _ = {
-                let tensor = tensor!($engine, &warm, &c);
+                let tensor = tensor!($engine, &c);
                 operation($engine, &tensor)
             };
             assert_eq!(

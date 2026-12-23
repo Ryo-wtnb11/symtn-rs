@@ -149,7 +149,6 @@ impl Products {
 /// factorization `operation` under `tol` (see the module documentation).
 #[derive(Clone, Debug)]
 pub(in crate::typed::autodiff) struct SylvesterOp {
-    runtime: Runtime,
     blocks: Arc<[Block]>,
     len: usize,
     products: Arc<Products>,
@@ -160,15 +159,13 @@ pub(in crate::typed::autodiff) struct SylvesterOp {
 }
 
 impl SylvesterOp {
-    /// `solve` on payloads on `x` of `runtime`'s tensors with scalar `D`,
-    /// `P`, `Vᴴ` and `S` on `p`. Every solve but `Inverse` and `Kernel` has
-    /// `x = p`; those need each block of `x` to have its sector's `P` order
-    /// as columns. The caller guarantees that the `Vᴴ` and `S` it passes are
-    /// the eigendecomposition of the `P` it passes: only the polar rules
-    /// construct this op.
+    /// `solve` on payloads on `x` of tensors with scalar `D`, `P`, `Vᴴ` and `S`
+    /// on `p`. Every solve but `Inverse` and `Kernel` has `x = p`; those need
+    /// each block of `x` to have its sector's `P` order as columns. The caller
+    /// guarantees that the `Vᴴ` and `S` it passes are the eigendecomposition of
+    /// the `P` it passes: only the polar rules construct this op.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new<R, D>(
-        runtime: &Runtime,
         x: &BoundDynamicFusionMapSpace<R>,
         p: &BoundDynamicFusionMapSpace<R>,
         solve: Solve,
@@ -211,7 +208,7 @@ impl SylvesterOp {
             });
         }
         let compose = |operands: [(&BoundDynamicFusionMapSpace<R>, bool); 2], target| {
-            ContractOp::compose::<R, D>(runtime, operands, target)
+            ContractOp::compose::<R, D>(operands, target)
         };
         let square = if square {
             let adjoint = <R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(EXEC, x)
@@ -238,7 +235,6 @@ impl SylvesterOp {
             square,
         };
         Ok(Self {
-            runtime: runtime.clone(),
             blocks: blocks.into(),
             len: x.space().required_len(),
             products: Arc::new(products),
@@ -275,8 +271,7 @@ impl SymtnOp for SylvesterOp {
     }
 
     fn same(&self, other: &Self) -> bool {
-        self.runtime.same_runtime(&other.runtime)
-            && self.products.same(&other.products)
+        self.products.same(&other.products)
             && self.solve == other.solve
             && self.check == other.check
             && self.operation == other.operation
@@ -329,7 +324,7 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
     };
     let atol = op.tol.rank_atol;
     let checked = log.is_some();
-    super::super::super::factorize::RuntimeDense(&op.runtime).run(|executor| {
+    super::super::super::factorize::DenseStage.run(|executor| {
         with_dtype!(x.dtype(), SYLVESTER_FAMILY, |D| {
             let (x, vh, s) = (x.as_slice::<D>()?, vh.as_slice::<D>()?, s.as_slice::<D>()?);
             let zero = <D as FactorScalar>::from_complex64(Complex64::ZERO);
@@ -489,7 +484,6 @@ where
     D: TensorScalar,
 {
     let op = SylvesterOp::new::<R, D>(
-        &x.runtime,
         x.logical_space(),
         p.logical_space(),
         solve,
@@ -499,7 +493,10 @@ where
     )?;
     let inputs = [payload(x)?, payload(p)?, payload(vh)?, payload(s)?];
     let value = record(engines, Arc::new(op), &inputs)?;
-    Ok(x.published(x.logical_space().clone(), Tracked { value }))
+    Ok(TensorMap::published(
+        x.logical_space().clone(),
+        Tracked { value },
+    ))
 }
 
 /// The rules of [`SylvesterOp`], with `S` the op, `Y` its output, `δP` a

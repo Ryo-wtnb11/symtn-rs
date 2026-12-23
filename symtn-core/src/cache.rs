@@ -43,20 +43,19 @@ pub enum StructureCacheKind {
     DegeneracyStructure,
     /// Completed tree transformers (TensorKit `treetransposer` /
     /// `treebraider`), compiled fusion-aware traces and per-device
-    /// restrictions of resident transformers, shared by every Runtime of the
-    /// process.
+    /// restrictions of resident transformers, shared across the process.
     CompletedTreeTransformer,
     /// Composed fusion-tree transformation coefficients per source
     /// fusion-tree group, degeneracies excluded (TensorKit `fsbraid` /
-    /// `fstranspose`), shared by every Runtime of the process.
+    /// `fstranspose`), shared across the process.
     TreeTransformCoefficients,
     /// Prepared dense GEMM plans per block geometry (scalar type, extents,
-    /// strides, conjugation), shared by every Runtime and engine of the
+    /// strides, conjugation), shared by every engine of the
     /// process. No TensorKit analogue: TensorKit calls BLAS `mul!` per block.
     GemmPlans,
     /// Searched lane allocations of block batches per schedule input (kernel
     /// kind, budget, batch policy, mean work, team, dispatch costs, per-block
-    /// serial times and grant inputs), shared by every Runtime and engine of the process.
+    /// serial times and grant inputs), shared by every engine of the process.
     /// No TensorKit or QSpace analogue: neither has a model-based lane search
     /// or a cache of its result.
     LaneAllocations,

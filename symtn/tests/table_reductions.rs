@@ -14,7 +14,7 @@ use symtn::typed::Engine;
 
 use num_complex::Complex64;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{BlockFusionTrees, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{BlockFusionTrees, GradedSpace, TensorMap};
 
 use crate::tables::*;
 
@@ -52,7 +52,6 @@ fn check_closed_forms(
     d: fn(u16) -> f64,
 ) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let v = GradedSpace::new(
         rule.clone(),
         sectors
@@ -62,13 +61,9 @@ fn check_closed_forms(
     .unwrap();
     let mut filled =
         |tag: &'static str, codomain: Vec<&GradedSpace<TableCategoryRule>>, domain: Vec<_>| {
-            TensorMap::<_, Complex64>::from_subblock_fn(
-                engine,
-                &runtime,
-                codomain,
-                domain,
-                |trees, index| entry(&rule, tag, trees, index),
-            )
+            TensorMap::<_, Complex64>::from_subblock_fn(engine, codomain, domain, |trees, index| {
+                entry(&rule, tag, trees, index)
+            })
             .unwrap()
         };
     let t = filled("t", vec![&v, &v], vec![&v, &v]);
@@ -194,13 +189,7 @@ fn graded_space_dimension_is_the_hand_weighted_sum() {
 fn a_non_real_quantum_dimension_is_refused_by_every_weighted_reduction() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // SU(2) is `Simple`: every reduction reads `dim(c)`.
-    let runtime = Runtime::new();
-    let (v, t) = operands!(
-        engine,
-        &runtime,
-        Embedded::<_, true>(su2_rule()),
-        su2_sectors()
-    );
+    let (v, t) = operands!(engine, Embedded::<_, true>(su2_rule()), su2_sectors());
     for (what, error) in [
         ("tr", t.tr(engine).unwrap_err()),
         ("norm", t.norm(engine).unwrap_err()),
@@ -217,14 +206,8 @@ fn unique_fusion_norm_and_inner_never_read_the_dimension() {
     // TensorKit `inner` (`vectorinterface.jl:124`) and `norm` (`linalg.jl:281`) skip `dim(c)`
     // for `UniqueFusion`, where every quantum dimension is one; symtn's
     // Unique reductions do too, so only `tr` and `dim` meet the tilt.
-    let runtime = Runtime::new();
-    let (v, t) = operands!(
-        engine,
-        &runtime,
-        Embedded::<_, true>(U1FusionRule),
-        u1_sectors()
-    );
-    let (_, real) = operands!(engine, &runtime, U1FusionRule, u1_sectors());
+    let (v, t) = operands!(engine, Embedded::<_, true>(U1FusionRule), u1_sectors());
+    let (_, real) = operands!(engine, U1FusionRule, u1_sectors());
     assert_eq!(
         t.norm(engine).unwrap().to_bits(),
         real.norm(engine).unwrap().to_bits()
@@ -238,10 +221,9 @@ fn unique_fusion_norm_and_inner_never_read_the_dimension() {
 }
 
 macro_rules! assert_same_reductions {
-    ($engine:ident, $runtime:expr, $base:expr, $sectors:expr) => {{
-        let (complex_space, complex) =
-            operands!($engine, $runtime, Embedded::<_, false>($base), $sectors);
-        let (real_space, real) = operands!($engine, $runtime, $base, $sectors);
+    ($engine:ident, $base:expr, $sectors:expr) => {{
+        let (complex_space, complex) = operands!($engine, Embedded::<_, false>($base), $sectors);
+        let (real_space, real) = operands!($engine, $base, $sectors);
         assert_eq!(complex.dense_data().unwrap(), real.dense_data().unwrap());
         assert_eq!(complex.tr($engine).unwrap(), real.tr($engine).unwrap());
         assert_eq!(
@@ -262,20 +244,18 @@ macro_rules! assert_same_reductions {
 #[test]
 fn a_real_complex_embedding_reduces_exactly_as_the_real_symbol_rule() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    assert_same_reductions!(engine, &runtime, U1FusionRule, u1_sectors());
-    assert_same_reductions!(engine, &runtime, su2_rule(), su2_sectors());
+    assert_same_reductions!(engine, U1FusionRule, u1_sectors());
+    assert_same_reductions!(engine, su2_rule(), su2_sectors());
 }
 
 #[test]
 fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     use symtn::typed::{Duality, LegSelection, Side};
-    let runtime = Runtime::new();
     let (unit, psi, sigma) = (ising_object(1), ising_object(2), ising_object(3));
     let v = GradedSpace::new(table_ising(), [(unit, 1), (psi, 1), (sigma, 2)]).unwrap();
     let t: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&v, &v], |trees, index| {
+        TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], |trees, index| {
             entry(v.rule(), "t", trees, index)
         })
         .unwrap();
@@ -318,11 +298,10 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
     }
     assert!(seen > 0);
 
-    let identity: TensorMap<_, Complex64> =
-        TensorMap::isomorphism(engine, &runtime, [&v], [&v]).unwrap();
+    let identity: TensorMap<_, Complex64> = TensorMap::isomorphism(engine, [&v], [&v]).unwrap();
     assert!(symtn::expert::is_diagonal(engine, &identity, 0.0).unwrap());
     let full: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&v], [&v], |trees, index| {
+        TensorMap::from_subblock_fn(engine, [&v], [&v], |trees, index| {
             entry(v.rule(), "d", trees, index)
         })
         .unwrap();
@@ -333,12 +312,10 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
 fn ising_compact_diagonal_agrees_with_its_dense_twin() {
     let engine = &mut symtn_dense::CpuEngine::serial();
 
-    let runtime = Runtime::new();
     let (unit, psi, sigma) = (ising_object(1), ising_object(2), ising_object(3));
     let v = GradedSpace::new(table_ising(), [(unit, 1), (psi, 1), (sigma, 2)]).unwrap();
     let compact: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &v,
         [
             (unit, vec![Complex64::new(0.5, -0.25)]),
@@ -356,7 +333,7 @@ fn ising_compact_diagonal_agrees_with_its_dense_twin() {
     );
     let dense = compact.materialize(engine).unwrap();
     let x: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&v], [&v], |trees, index| {
+        TensorMap::from_subblock_fn(engine, [&v], [&v], |trees, index| {
             entry(v.rule(), "x", trees, index)
         })
         .unwrap();

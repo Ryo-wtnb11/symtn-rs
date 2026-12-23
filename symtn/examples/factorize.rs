@@ -6,7 +6,7 @@
 
 use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{Complex64, CpuEngine, Eig, Eigh, Error, GradedSpace, HermitianTol};
-use symtn::typed::{LeftPolar, Lq, Qr, Runtime, Svd, TensorMap};
+use symtn::typed::{LeftPolar, Lq, Qr, Svd, TensorMap};
 
 type T = TensorMap<U1FusionRule, f64>;
 
@@ -16,9 +16,8 @@ fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let rt = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
-    let a = T::rand_with_seed(engine, &rt, [&v, &v], [&v], 5)?;
+    let a = T::rand_with_seed(engine, [&v, &v], [&v], 5)?;
     let (rows, cols): (&[usize], &[usize]) = (&[0, 1], &[2]);
 
     let Qr { q, r } = a.qr_compact(engine, rows, cols)?;
@@ -43,7 +42,7 @@ fn main() -> Result<(), Error> {
     assert!(distance(&vdv, &h, engine)? < 1e-12);
 
     // A general square map: g V = V D, with complex V and D.
-    let g = T::rand_with_seed(engine, &rt, [&v], [&v], 6)?;
+    let g = T::rand_with_seed(engine, [&v], [&v], 6)?;
     let Eig { d, v: vecs } = g.eig_full(engine, &[0], &[1])?;
     let gv = g.convert::<Complex64>(engine)?.compose(engine, &vecs)?;
     let vd = vecs.compose(engine, &d)?;

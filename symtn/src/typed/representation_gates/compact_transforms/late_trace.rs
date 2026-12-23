@@ -116,7 +116,6 @@ fn assert_compact_late_rejection<D>(engine: &mut dyn Engine)
 where
     D: TensorScalar + symtn_tensors::RecouplingCoefficientAction<f64>,
 {
-    let runtime = Runtime::new();
     let provider = Arc::new(RejectingTraceTwist {
         inner: LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         twist_calls: AtomicUsize::new(0),
@@ -128,7 +127,6 @@ where
     .unwrap();
     let diagonal = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (

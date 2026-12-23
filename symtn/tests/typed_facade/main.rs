@@ -9,7 +9,6 @@
 use crate::common::completed_transformers;
 use crate::common::structure_cache_info;
 use crate::common::ErrorKind as _;
-use crate::fixtures::host_runtime as runtime;
 use crate::numerics;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
@@ -46,7 +45,7 @@ use symtn::sector::{
 
 use crate::tables::*;
 use symtn::typed::FusionAlgebraError;
-use symtn::typed::{Complex32, Complex64, Runtime};
+use symtn::typed::{Complex32, Complex64};
 use symtn::typed::{GradedSpace, LeftPolar, Lq, Qr, Svd, TensorMap};
 
 use crate::report;
@@ -540,10 +539,7 @@ fn z3_other_leg(provider: &Arc<ExternalZ3Rule>, is_dual: bool) -> GradedSpace<Ex
 /// A rank-4 Z3 tensor map whose elements are all distinct, so any leg, block or
 /// element reordering is visible in the buffer. The layout is
 /// `[wide, narrow] <- [wide', narrow']`, so no two axes share a shape.
-fn z3_rank_four(
-    runtime: &Runtime,
-    provider: &Arc<ExternalZ3Rule>,
-) -> TensorMap<ExternalZ3Rule, f64> {
+fn z3_rank_four(provider: &Arc<ExternalZ3Rule>) -> TensorMap<ExternalZ3Rule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let wide = z3_leg(provider, false);
     let narrow = z3_other_leg(provider, false);
@@ -552,7 +548,6 @@ fn z3_rank_four(
     let mut counter = 0.0;
     TensorMap::from_subblock_fn(
         engine,
-        runtime,
         [&wide, &narrow],
         [&wide_dual, &narrow_dual],
         |_, _| {
@@ -564,18 +559,15 @@ fn z3_rank_four(
 }
 
 /// One built-in Z2 layout filled from typed fusion-tree labels.
-fn z2_tensor(runtime: &Runtime) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
-    z2_tensor_split(runtime, 2)
+fn z2_tensor() -> TensorMap<symtn::sector::ZNFusionRule, f64> {
+    z2_tensor_split(2)
 }
 
 /// The same tensor over three identical legs, split into
 /// `num_codomain <- rest`. `2` is tall in every coupled sector and `1` is wide,
 /// which is what separates the compact factorizations from the full ones:
 /// on a tall input LQ-compact and LQ-full coincide.
-fn z2_tensor_split(
-    runtime: &Runtime,
-    num_codomain: usize,
-) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
+fn z2_tensor_split(num_codomain: usize) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(
         symtn::sector::ZNFusionRule::new(2).unwrap(),
@@ -589,7 +581,6 @@ fn z2_tensor_split(
     let (codomain, domain) = legs.split_at(num_codomain);
     TensorMap::from_subblock_fn(
         engine,
-        runtime,
         codomain.iter().copied(),
         domain.iter().copied(),
         typed_fill_value,
@@ -600,7 +591,7 @@ fn z2_tensor_split(
 /// The c64 sibling of [`z2_tensor`]. The imaginary part is deliberately
 /// not proportional to the real one, so a stray conjugation or a real-only
 /// path is visible in every comparison this tensor feeds.
-fn z2_complex_tensor(runtime: &Runtime) -> TensorMap<symtn::sector::ZNFusionRule, Complex64> {
+fn z2_complex_tensor() -> TensorMap<symtn::sector::ZNFusionRule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let complex = |value: f64| Complex64::new(value, 1.0 + value % 5.0);
     let leg = GradedSpace::new(
@@ -611,7 +602,7 @@ fn z2_complex_tensor(runtime: &Runtime) -> TensorMap<symtn::sector::ZNFusionRule
         ],
     )
     .unwrap();
-    TensorMap::from_subblock_fn(engine, runtime, [&leg, &leg], [&leg], |sectors, indices| {
+    TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |sectors, indices| {
         complex(typed_fill_value(sectors, indices))
     })
     .unwrap()
@@ -630,14 +621,13 @@ fn z3_dense_leg(provider: &Arc<ExternalZ3Rule>, degeneracy: usize) -> GradedSpac
 
 /// Fills a tensor map's storage with `start, start + 1, ...` in storage order.
 fn counting_z3(
-    runtime: &Runtime,
     codomain: &GradedSpace<ExternalZ3Rule>,
     domain: &GradedSpace<ExternalZ3Rule>,
     start: f64,
 ) -> TensorMap<ExternalZ3Rule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut next = start - 1.0;
-    TensorMap::from_subblock_fn(engine, runtime, [codomain], [domain], |_, _| {
+    TensorMap::from_subblock_fn(engine, [codomain], [domain], |_, _| {
         next += 1.0;
         next
     })
@@ -823,17 +813,16 @@ fn a_failing_typed_operation_publishes_no_cache_state() {
         return;
     }
     // What: an operation rejected by the expert layer leaves both process-global
-    // layout caches and the runtime's tree-transform cache exactly as they were,
+    // layout caches and the tree-transform cache exactly as they were,
     // the same transactional guarantee construction gives.
     let _guard = cache_lock();
-    let runtime = runtime();
     let provider = Arc::new(external_z3());
-    let tensor = z3_rank_four(&runtime, &provider);
+    let tensor = z3_rank_four(&provider);
     let before = (
         structure_cache_info(StructureCacheKind::SectorStructure),
         structure_cache_info(StructureCacheKind::DegeneracyStructure),
     );
-    let runtime_before = completed_transformers();
+    let store_before = completed_transformers();
 
     assert!(matches!(
         tensor.permute(engine, &[0, 0], &[2, 3]),
@@ -857,7 +846,7 @@ fn a_failing_typed_operation_publishes_no_cache_state() {
         ),
         before
     );
-    assert_eq!(completed_transformers(), runtime_before);
+    assert_eq!(completed_transformers(), store_before);
 }
 
 // ---------------------------------------------------------------------------
@@ -884,13 +873,13 @@ where
 // ---------------------------------------------------------------------------
 
 /// Deliberately imports nothing but `symtn::typed` names and the provider
-/// this suite defines: if `Error` or `Runtime` were missing from the module,
+/// this suite defines: if `Error` or `TensorMap` were missing from the module,
 /// this module would not compile. The provider itself must come from
 /// somewhere — a typed facade is parameterised by one — which is exactly the
 /// "self-sufficient apart from the provider" claim.
 mod typed_is_self_sufficient {
     use std::sync::Arc;
-    use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
+    use symtn::typed::{Error, GradedSpace, TensorMap};
 
     use super::{external_z3, ExternalZ3Rule, Z3Charge};
 
@@ -898,18 +887,16 @@ mod typed_is_self_sufficient {
     fn typed_imports_run_an_end_to_end_typed_operation() {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let _serial = crate::counting_alloc::serial();
-        let runtime: Runtime = Runtime::new();
         let provider = Arc::new(external_z3());
         let leg = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(0), 2), (Z3Charge(1), 3)])
             .expect("leg is well formed");
 
         let mut build = || -> Result<TensorMap<ExternalZ3Rule, f64>, Error> {
             let mut next = 0.0;
-            let tensor =
-                TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| {
-                    next += 1.0;
-                    next
-                })?;
+            let tensor = TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
+                next += 1.0;
+                next
+            })?;
             full_transpose!(engine, tensor)
         };
 
@@ -952,13 +939,11 @@ fn fermionic_leg() -> GradedSpace<symtn::sector::FermionParityFusionRule> {
 
 /// `[leg, leg] <- [leg]`, counting fill: four elements across two blocks, all
 /// distinct, so both the motion and the sign of every element are visible.
-fn fermionic_rank_three(
-    runtime: &Runtime,
-) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
+fn fermionic_rank_three() -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = fermionic_leg();
     let mut next = 0.0;
-    TensorMap::from_subblock_fn(engine, runtime, [&leg, &leg], [&leg], |_, _| {
+    TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
         next += 1.0;
         next
     })
@@ -999,7 +984,7 @@ macro_rules! truncated_svd {
 /// path, where the quantum-dimension weights are all one and therefore
 /// invisible — every dimension-weighted operation needs this fixture as well.
 ///
-fn su2_tensor_split(runtime: &Runtime, num_codomain: usize) -> TensorMap<Su2Rule, f64> {
+fn su2_tensor_split(num_codomain: usize) -> TensorMap<Su2Rule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
     let legs = [&leg, &leg];
@@ -1007,7 +992,6 @@ fn su2_tensor_split(runtime: &Runtime, num_codomain: usize) -> TensorMap<Su2Rule
     let mut next = 0.0;
     TensorMap::from_subblock_fn(
         engine,
-        runtime,
         codomain.iter().copied(),
         domain.iter().copied(),
         |_, _| {
@@ -1020,8 +1004,8 @@ fn su2_tensor_split(runtime: &Runtime, num_codomain: usize) -> TensorMap<Su2Rule
 
 /// The endomorphism split of [`su2_tensor_split`]: `[v] <- [v]`, which is
 /// what `tr` needs and what every other SU(2) assertion here happens to use.
-fn su2_tensor(runtime: &Runtime) -> TensorMap<Su2Rule, f64> {
-    su2_tensor_split(runtime, 1)
+fn su2_tensor() -> TensorMap<Su2Rule, f64> {
+    su2_tensor_split(1)
 }
 
 // ---------------------------------------------------------------------------
@@ -1030,7 +1014,7 @@ fn su2_tensor(runtime: &Runtime) -> TensorMap<Su2Rule, f64> {
 
 /// A Z2 endomorphism, `[v] <- [v]`: the abelian half of the `tr`
 /// comparison, where every quantum dimension is one.
-fn z2_endomorphism(runtime: &Runtime) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
+fn z2_endomorphism() -> TensorMap<symtn::sector::ZNFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(
         symtn::sector::ZNFusionRule::new(2).unwrap(),
@@ -1040,7 +1024,7 @@ fn z2_endomorphism(runtime: &Runtime) -> TensorMap<symtn::sector::ZNFusionRule, 
         ],
     )
     .unwrap();
-    TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], typed_fill_value).unwrap()
+    TensorMap::from_subblock_fn(engine, [&leg], [&leg], typed_fill_value).unwrap()
 }
 
 // ---------------------------------------------------------------------------
@@ -1048,11 +1032,11 @@ fn z2_endomorphism(runtime: &Runtime) -> TensorMap<symtn::sector::ZNFusionRule, 
 // ---------------------------------------------------------------------------
 
 /// A fermionic endomorphism `[v] <- [v]` with distinct sector values.
-fn fermionic_endo(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
+fn fermionic_endo() -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = fermionic_leg();
     let mut next = 0.0;
-    TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |_, _| {
+    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
         next += 1.0;
         next
     })
@@ -1095,7 +1079,7 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     let codomain = compact.codomain();
     let domain = compact.domain();
-    let zeros = TensorMap::zeros(engine, compact.runtime(), &codomain, &domain)
+    let zeros = TensorMap::zeros(engine, &codomain, &domain)
         .expect("zero tensor on an admitted bond space is total");
     let dense = compact
         .axpby(engine, D::from_real(1.0), &zeros, D::from_real(1.0))
@@ -1114,7 +1098,7 @@ where
     dense
 }
 
-fn z2_bond(runtime: &Runtime) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
+fn z2_bond() -> TensorMap<symtn::sector::ZNFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(
         symtn::sector::ZNFusionRule::new(2).unwrap(),
@@ -1124,8 +1108,7 @@ fn z2_bond(runtime: &Runtime) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
         ],
     )
     .unwrap();
-    let typed =
-        TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], typed_fill_value).unwrap();
+    let typed = TensorMap::from_subblock_fn(engine, [&leg], [&leg], typed_fill_value).unwrap();
     typed.svd_compact(engine, &[0], &[1]).unwrap().s
 }
 
@@ -1162,7 +1145,6 @@ type Fz2U1Su2Rule = symtn::sector::ProductFusionRule<Fz2U1Rule, Su2Rule>;
 /// by coincidence. One of the two is dual, because a dual leg is the only
 /// place a fermionic twist can act.
 fn counter_oracle<R>(
-    runtime: &Runtime,
     typed_legs: (&GradedSpace<R>, &GradedSpace<R>),
     first_value: f64,
 ) -> TensorMap<R, f64>
@@ -1179,7 +1161,6 @@ where
     let mut next = first_value - 1.0;
     let typed = TensorMap::from_subblock_fn(
         engine,
-        runtime,
         [typed_legs.0, typed_legs.1],
         [typed_legs.0, typed_legs.1],
         |_, _| {
@@ -1201,9 +1182,9 @@ where
 /// `0, 1/2, 1` (so `dim(c)` takes the values 1, 2 and 3 and a weight-free
 /// `inner` cannot pass). A fixture with spin 0 everywhere would not exercise
 /// the weighted laws below.
-fn fz2_u1_su2_oracle(runtime: &Runtime, first_value: f64) -> TensorMap<Fz2U1Su2Rule, f64> {
+fn fz2_u1_su2_oracle(first_value: f64) -> TensorMap<Fz2U1Su2Rule, f64> {
     let (typed_p, typed_q) = fz2_u1_su2_typed_legs();
-    counter_oracle(runtime, (&typed_p, &typed_q), first_value)
+    counter_oracle((&typed_p, &typed_q), first_value)
 }
 
 /// The legs shared with the twist identity test below.

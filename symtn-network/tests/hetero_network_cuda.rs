@@ -28,7 +28,7 @@
 
 use symtn::expert::Device;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{CpuEngine, HeteroEngine, Mixed, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, HeteroEngine, Mixed, TensorMap};
 use symtn_network::{
     plan_cache, LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork,
     TemporaryLabel,
@@ -43,12 +43,11 @@ type Split = TensorMap<U1FusionRule, f64, Mixed<f64>>;
 
 /// `(M, N, P)` of the module doc.
 fn operands(cpu: &mut CpuEngine) -> [Host; 3] {
-    let runtime = Runtime::new();
     let [v, w, u, x] = zigzag_u1_legs();
     [
-        TensorMap::rand_with_seed(cpu, &runtime, [&v], [&w], 5).unwrap(),
-        TensorMap::rand_with_seed(cpu, &runtime, [&w], [&u], 6).unwrap(),
-        TensorMap::rand_with_seed(cpu, &runtime, [&u], [&x], 7).unwrap(),
+        TensorMap::rand_with_seed(cpu, [&v], [&w], 5).unwrap(),
+        TensorMap::rand_with_seed(cpu, [&w], [&u], 6).unwrap(),
+        TensorMap::rand_with_seed(cpu, [&u], [&x], 7).unwrap(),
     ]
 }
 

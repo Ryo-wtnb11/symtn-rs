@@ -17,7 +17,6 @@ use symtn::typed::{Eigh, GradedSpace, HermitianTol, Qr, Svd, TensorMap};
 use crate::common::structure_cache_info as info;
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
-use crate::fixtures::host_runtime;
 
 /// Bit pattern of the materialized dense data of each factor, read outside
 /// the measured call.
@@ -74,15 +73,11 @@ fn assert_one_lookup_per_space<T>(
 
 macro_rules! warm_derived {
     ($engine:ident, $label:literal, $leg:expr, $eigh_spaces:expr) => {{
-        let runtime = host_runtime();
         let leg = $leg;
-        let a = TensorMap::<_, f64>::rand_with_seed($engine, &runtime, [&leg, &leg], [&leg], 1)
-            .unwrap();
-        let b = TensorMap::<_, f64>::rand_with_seed($engine, &runtime, [&leg], [&leg, &leg], 2)
-            .unwrap();
+        let a = TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg], 1).unwrap();
+        let b = TensorMap::<_, f64>::rand_with_seed($engine, [&leg], [&leg, &leg], 2).unwrap();
         let t =
-            TensorMap::<_, f64>::rand_with_seed($engine, &runtime, [&leg, &leg], [&leg, &leg], 3)
-                .unwrap();
+            TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 3).unwrap();
         let t_adjoint = &t.adjoint($engine).unwrap().materialize($engine).unwrap();
         let h = t.axpby($engine, 1.0.into(), t_adjoint, 1.0.into()).unwrap();
         let (rows, cols) = (&[0, 1][..], &[2, 3][..]);

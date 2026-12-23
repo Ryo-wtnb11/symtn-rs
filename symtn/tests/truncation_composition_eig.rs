@@ -29,7 +29,7 @@ use truncation_oracle::{
 
 use crate::fixtures;
 
-use fixtures::{codomain_axes, domain_axes, host_runtime};
+use fixtures::{codomain_axes, domain_axes};
 
 use crate::common::fill;
 use crate::legs::{fz2_leg, su2_leg, u1_leg};
@@ -170,17 +170,13 @@ where
     D: symtn::typed::TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::from_subblock_fn(
-        engine,
-        &host_runtime(),
-        [leg],
-        [leg],
-        |_, indices| match indices[0].cmp(&indices[1]) {
+    TensorMap::from_subblock_fn(engine, [leg], [leg], |_, indices| {
+        match indices[0].cmp(&indices[1]) {
             std::cmp::Ordering::Equal => diagonal(),
             std::cmp::Ordering::Less => upper(),
             std::cmp::Ordering::Greater => zero,
-        },
-    )
+        }
+    })
     .unwrap()
 }
 
@@ -309,7 +305,7 @@ fn a_whole_sector_is_dropped_from_the_eig_bond() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = u1_leg(&[(0, 3), (1, 2)]);
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], |trees, indices| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
             let scale = if trees.coupled() == &U1Irrep::new(0).unwrap() {
                 1.0
             } else {
@@ -356,32 +352,26 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut state = seed;
-    TensorMap::from_subblock_fn(
-        engine,
-        &host_runtime(),
-        codomain,
-        codomain,
-        |trees, indices| {
-            let row = (
-                trees.codomain_uncoupled().to_vec(),
-                trees.codomain_innerlines().to_vec(),
-                indices[1],
-                indices[0],
-            );
-            let col = (
-                trees.domain_uncoupled().to_vec(),
-                trees.domain_innerlines().to_vec(),
-                indices[3],
-                indices[2],
-            );
-            let value = Complex64::new(fill(&mut state), fill(&mut state));
-            match row.cmp(&col) {
-                std::cmp::Ordering::Equal => 4.0 * value,
-                std::cmp::Ordering::Less => 0.5 * value,
-                std::cmp::Ordering::Greater => Complex64::new(0.0, 0.0),
-            }
-        },
-    )
+    TensorMap::from_subblock_fn(engine, codomain, codomain, |trees, indices| {
+        let row = (
+            trees.codomain_uncoupled().to_vec(),
+            trees.codomain_innerlines().to_vec(),
+            indices[1],
+            indices[0],
+        );
+        let col = (
+            trees.domain_uncoupled().to_vec(),
+            trees.domain_innerlines().to_vec(),
+            indices[3],
+            indices[2],
+        );
+        let value = Complex64::new(fill(&mut state), fill(&mut state));
+        match row.cmp(&col) {
+            std::cmp::Ordering::Equal => 4.0 * value,
+            std::cmp::Ordering::Less => 0.5 * value,
+            std::cmp::Ordering::Greater => Complex64::new(0.0, 0.0),
+        }
+    })
     .unwrap()
 }
 
@@ -439,7 +429,6 @@ fn shuffle(n: usize) -> Vec<usize> {
 macro_rules! assert_shuffled_eig_composition {
     ($engine:ident, $source:expr, $target:expr, $tag:expr) => {{
         let source = &$source;
-        let runtime = source.runtime().clone();
         let Eig { d, v } = source
             .eig_full($engine, &codomain_axes(source), &domain_axes(source))
             .unwrap();
@@ -458,9 +447,9 @@ macro_rules! assert_shuffled_eig_composition {
                 )
             })
             .collect();
-        let d = TensorMap::diagonal($engine, &runtime, &bond, stored).unwrap();
+        let d = TensorMap::diagonal($engine, &bond, stored).unwrap();
         let permutation: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn($engine, &runtime, [&bond], [&bond], |trees, indices| {
+            TensorMap::from_subblock_fn($engine, [&bond], [&bond], |trees, indices| {
                 let n = bond.degeneracy(trees.coupled().clone()).unwrap();
                 if indices[0] == shuffle(n)[indices[1]] {
                     Complex64::new(1.0, 0.0)

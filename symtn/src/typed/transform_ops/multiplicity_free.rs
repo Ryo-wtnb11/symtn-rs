@@ -1,4 +1,5 @@
 use super::*;
+use crate::sector::RuleIdentity;
 use std::borrow::Cow;
 
 /// `data = alpha · diag(diagonal) + beta · data` on the bond blocks of
@@ -69,12 +70,7 @@ where
     if let Some(space) = proved {
         let mut hit = None;
         probe(&mut |view| {
-            hit = crate::runtime::Runtime::exact_layout_tree_pair_hit_of(
-                space.space().rule_identity(),
-                view,
-                space,
-                target,
-            );
+            hit = exact_layout_tree_pair_hit_of(space.space().rule_identity(), view, space, target);
         });
         if let Some(structure) = hit {
             return crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
@@ -112,10 +108,12 @@ where
     })?;
     if let Some(space) = proved {
         // Retention is an optimization: a lookup-only key keeps no proof.
-        let _ = crate::runtime::Runtime::admit_exact_tree_pair_layout_of::<
-            R,
-            <R as MultiplicityFreeFusionSymbols>::Scalar,
-        >(space.space().rule_identity(), &operation, space, target);
+        let _ = admit_exact_tree_pair_layout_of::<R, <R as MultiplicityFreeFusionSymbols>::Scalar>(
+            space.space().rule_identity(),
+            &operation,
+            space,
+            target,
+        );
     }
     Ok(value)
 }
@@ -318,7 +316,6 @@ where
     let lowered =
         lower_adjoint_tree_transform_operation(parent_space.nout(), parent_space.nin(), operation)?;
     TensorMap {
-        runtime: tensor.runtime.clone(),
         repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
     }
     .tree_transform(engines, lowered)?
@@ -444,4 +441,58 @@ where
             exact_layout_probe,
         )
     }
+}
+
+/// The resolved transformer of a typed Host `*_into` request whose spaces
+/// were proved to match once before (the exact-layout memo on the
+/// process-global entry of coefficient type `C`); `None` takes the full
+/// path.
+fn exact_layout_tree_pair_hit_of<R, C: 'static + Send + Sync>(
+    rule: &RuleIdentity,
+    operation: symtn_tensors::TreeTransformOperationView<'_>,
+    source: &BoundDynamicFusionMapSpace<R>,
+    destination: &BoundDynamicFusionMapSpace<R>,
+) -> Option<symtn_tensors::TreeTransformStructure<C>> {
+    let (source_homspace, source_layout) = bound_layout_identity(source);
+    let (destination_homspace, destination_layout) = bound_layout_identity(destination);
+    symtn_tensors::exact_layout_tree_pair_hit::<C>(
+        rule,
+        operation,
+        destination.space().structure(),
+        source.space().structure(),
+        (&source_homspace, source_layout),
+        (&destination_homspace, destination_layout),
+    )
+}
+
+fn admit_exact_tree_pair_layout_of<R, C: 'static + Send + Sync>(
+    rule: &RuleIdentity,
+    operation: &TreeTransformOperation,
+    source: &BoundDynamicFusionMapSpace<R>,
+    destination: &BoundDynamicFusionMapSpace<R>,
+) -> bool {
+    let (source_homspace, source_layout) = bound_layout_identity(source);
+    let (destination_homspace, destination_layout) = bound_layout_identity(destination);
+    symtn_tensors::admit_exact_tree_pair_layout::<C>(
+        rule,
+        operation,
+        destination.space().structure(),
+        source.space().structure(),
+        (&source_homspace, source_layout),
+        (&destination_homspace, destination_layout),
+    )
+}
+
+fn bound_layout_identity<R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+) -> (symtn_core::HomSpaceId, [usize; 3]) {
+    let space = space.space();
+    (
+        space.homspace().id(),
+        [
+            space.structure().content_id(),
+            space.homspace().codomain().len(),
+            space.homspace().domain().len(),
+        ],
+    )
 }

@@ -11,7 +11,7 @@ use std::fmt::Debug;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{FactorScalar, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{FactorScalar, GradedSpace, TensorMap};
 
 use crate::numerics::Numeric;
 use crate::truncation_oracle::Matrix;
@@ -80,7 +80,6 @@ fn spectrum(member: usize, salt: usize, n: usize) -> Vec<f64> {
 /// member.
 #[allow(clippy::type_complexity)]
 pub fn spectral_members<R, D>(
-    runtime: &Runtime,
     leg: &GradedSpace<R>,
     count: usize,
     salt: usize,
@@ -102,7 +101,7 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     // Each coupled sector's order, read from the block indices.
     let mut orders: Vec<(<R as SectorCodec>::Sector, usize)> = Vec::new();
-    TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg], [leg], |trees, index| {
+    TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], |trees, index| {
         match orders.iter_mut().find(|(s, _)| s == trees.coupled()) {
             Some((_, n)) => *n = (*n).max(index[0] + 1),
             None => orders.push((trees.coupled().clone(), index[0] + 1)),
@@ -128,7 +127,7 @@ where
                 .map(|k| u.at(i, k) * o.values[k] * u.at(j, k).conj())
                 .sum()
         };
-        let tensor = TensorMap::from_subblock_fn(engine, runtime, [leg], [leg], |trees, index| {
+        let tensor = TensorMap::from_subblock_fn(engine, [leg], [leg], |trees, index| {
             let o = oracle
                 .iter()
                 .find(|o| &o.sector == trees.coupled())
@@ -151,7 +150,6 @@ where
 /// `count` complex Hermitian `X + Xᴴ` over `codomain ← codomain`: several
 /// fusion trees per coupled sector.
 pub fn complex_hermitian_members<R, D>(
-    runtime: &Runtime,
     codomain: &[&GradedSpace<R>],
     count: usize,
     salt: usize,
@@ -168,7 +166,7 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let one = D::entry(1.0, 0.0);
-    members::<R, D>(runtime, codomain, codomain, count, salt)
+    members::<R, D>(codomain, codomain, count, salt)
         .into_iter()
         .map(|x| {
             let adjoint = x.adjoint(engine).unwrap();

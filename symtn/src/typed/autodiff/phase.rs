@@ -94,7 +94,6 @@ impl PhaseEntryOp {
 /// and every derivative of it is real too.
 pub(super) fn infinitesimal_phases<R, D>(
     builder: &mut SemanticProgramBuilder,
-    runtime: &Runtime,
     [factor, bond]: [&BoundDynamicFusionMapSpace<R>; 2],
     operation: &'static str,
     tol: FactorizationAdTol,
@@ -110,9 +109,8 @@ where
     let gather = PhaseEntryOp::gather(factor, bond).map_err(invariant)?;
     let entries = emit(builder, gather.clone(), &[v, delta_v])?;
     let largest = emit(builder, gather, &[v, v])?;
-    let spectral = |spec| {
-        SpectralScaleOp::new::<R, D>(runtime, bond, bond, spec, operation, tol).map_err(invariant)
-    };
+    let spectral =
+        |spec| SpectralScaleOp::new::<R, D>(bond, bond, spec, operation, tol).map_err(invariant);
     let ratio = emit(
         builder,
         spectral(Spectral::plain(Kernel::Col))?,
@@ -138,7 +136,7 @@ where
 {
     let op = PhaseEntryOp::gather(v.logical_space(), bond)?;
     let value = record(engines, Arc::new(op), &[payload(v)?, payload(x)?])?;
-    Ok(x.published(bond.clone(), Tracked { value }))
+    Ok(TensorMap::published(bond.clone(), Tracked { value }))
 }
 
 impl SymtnOp for PhaseEntryOp {

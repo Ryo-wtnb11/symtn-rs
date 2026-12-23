@@ -10,7 +10,7 @@ use symtn::sector::charge;
 use symtn::typed::Dest;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 
@@ -26,13 +26,13 @@ type Map = TensorMap<U1FusionRule, f64>;
 
 /// `a: p ⊗ q ← c`, `b: c ← r`, distinct prime degeneracies so the output
 /// payload size is unique among the call's allocations.
-fn operands(runtime: &Runtime) -> (Map, Map) {
+fn operands() -> (Map, Map) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
     let (p, q, c, r) = (space(13), space(17), space(19), space(23));
     (
-        Map::rand_with_seed(engine, runtime, [&p, &q], [&c], 1).unwrap(),
-        Map::rand_with_seed(engine, runtime, [&c], [&r], 2).unwrap(),
+        Map::rand_with_seed(engine, [&p, &q], [&c], 1).unwrap(),
+        Map::rand_with_seed(engine, [&c], [&r], 2).unwrap(),
     )
 }
 
@@ -40,8 +40,7 @@ fn operands(runtime: &Runtime) -> (Map, Map) {
 fn split_moving_eager_contract_keeps_its_copy_c_temporary_in_the_engine() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let (a, b) = operands(&runtime);
+    let (a, b) = operands();
     let output_bytes = 13 * 17 * 23 * size_of::<f64>();
     // `r` joins the codomain and `q` moves to the domain: a split move, which
     // no GEMM writes directly (copyC).

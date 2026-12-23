@@ -8,7 +8,7 @@ use symtn::sector::charge;
 use symtn::sector::ZNIrrep;
 use symtn::sector::{U1FusionRule, ZNFusionRule};
 use symtn::typed::Engine;
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 fn sector_lookups() -> u64 {
     let info = symtn::cache::stats()
@@ -19,8 +19,8 @@ fn sector_lookups() -> u64 {
 }
 
 macro_rules! assert_memoized {
-    ($engine:ident, $label:literal, $runtime:expr, $leg:expr) => {{
-        let (label, runtime, leg) = ($label, $runtime, $leg);
+    ($engine:ident, $label:literal, $leg:expr) => {{
+        let (label, leg) = ($label, $leg);
         let dual = leg.dual().unwrap();
         // Dual legs on both sides; each permutation also moves the
         // codomain/domain split.
@@ -37,14 +37,8 @@ macro_rules! assert_memoized {
                 (bits, t.codomain(), t.domain())
             };
             let source = |$engine: &mut dyn Engine| {
-                TensorMap::<_, f64>::rand_with_seed(
-                    $engine,
-                    runtime,
-                    [&leg, &dual, &leg],
-                    [&dual, &leg],
-                    7,
-                )
-                .unwrap()
+                TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &dual, &leg], [&dual, &leg], 7)
+                    .unwrap()
             };
             symtn::cache::clear();
             let a = source($engine);
@@ -75,9 +69,8 @@ macro_rules! assert_memoized {
 fn warm_multiplicity_free_permute_reuses_the_memoized_destination() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(U1FusionRule, (-1..=1).map(|q| (charge(q), 2))).unwrap();
-    assert_memoized!(engine, "U1", &runtime, u1);
+    assert_memoized!(engine, "U1", u1);
     let z3 = ZNFusionRule::new(3).unwrap();
     let z3_leg = GradedSpace::new(
         z3.clone(),
@@ -89,7 +82,7 @@ fn warm_multiplicity_free_permute_reuses_the_memoized_destination() {
         }),
     )
     .unwrap();
-    assert_memoized!(engine, "Z3", &runtime, z3_leg);
+    assert_memoized!(engine, "Z3", z3_leg);
     let su2 = GradedSpace::new(su2_rule(), (0..3).map(|twice| (su2_irrep(twice), 2))).unwrap();
-    assert_memoized!(engine, "SU2", &runtime, su2);
+    assert_memoized!(engine, "SU2", su2);
 }

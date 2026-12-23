@@ -11,24 +11,19 @@ use crate::su2::{su2_irrep, Su2Rule};
 use symtn::sector::charge;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{Complex32, Complex64, Error, Runtime};
+use symtn::typed::{Complex32, Complex64, Error};
 use symtn::typed::{GradedSpace, TensorMap};
-
-use crate::fixtures;
-
-use fixtures::host_runtime;
 
 use crate::common::complex_fill;
 use crate::common::real_fill;
 use crate::legs::{su2_norm_legs, u1_norm_legs};
 
-fn compact_su2(rt: &Runtime) -> TensorMap<Su2Rule, f64> {
+fn compact_su2() -> TensorMap<Su2Rule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (bond, _) = su2_norm_legs();
     let spectrum = |twice_spin, values: &[f64]| (su2_irrep(twice_spin), values.to_vec());
     TensorMap::diagonal(
         engine,
-        rt,
         &bond,
         [
             spectrum(0, &[3.25, -0.5]),
@@ -106,20 +101,19 @@ fn assert_hand(
 #[test]
 fn every_arm_matches_the_dimension_weighted_entrywise_norm() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rt = host_runtime();
     let (uv, uw) = u1_norm_legs();
     let (sv, sw) = su2_norm_legs();
     let u1_f64: TensorMap<U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&uv], [&uw], |_, i| real_fill(i)).unwrap();
+        TensorMap::from_subblock_fn(engine, [&uv], [&uw], |_, i| real_fill(i)).unwrap();
     let u1_c64: TensorMap<U1FusionRule, Complex64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&uv], [&uw], |_, i| complex_fill(i)).unwrap();
+        TensorMap::from_subblock_fn(engine, [&uv], [&uw], |_, i| complex_fill(i)).unwrap();
     let su2_f64: TensorMap<Su2Rule, f64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&sv], [&sw], |_, i| real_fill(i)).unwrap();
+        TensorMap::from_subblock_fn(engine, [&sv], [&sw], |_, i| real_fill(i)).unwrap();
     let su2_c64: TensorMap<Su2Rule, Complex64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&sv], [&sw], |_, i| complex_fill(i)).unwrap();
+        TensorMap::from_subblock_fn(engine, [&sv], [&sw], |_, i| complex_fill(i)).unwrap();
     // Every fill entry is dyadic, so the `f32` payload holds it exactly.
     let su2_c32: TensorMap<Su2Rule, Complex32> =
-        TensorMap::from_subblock_fn(engine, &rt, [&sv], [&sw], |_, i| {
+        TensorMap::from_subblock_fn(engine, [&sv], [&sw], |_, i| {
             let z = complex_fill(i);
             Complex32::new(z.re as f32, z.im as f32)
         })
@@ -127,12 +121,10 @@ fn every_arm_matches_the_dimension_weighted_entrywise_norm() {
     // Squares leave the f64 range in both directions, so `p = 2` and the
     // power sums take their rescaling passes; the norm scales linearly.
     let huge: TensorMap<Su2Rule, f64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&sv], [&sw], |_, i| 1e200 * real_fill(i))
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&sv], [&sw], |_, i| 1e200 * real_fill(i)).unwrap();
     let tiny: TensorMap<U1FusionRule, Complex64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&uv], [&uw], |_, i| 1e-200 * complex_fill(i))
-            .unwrap();
-    let compact = compact_su2(&rt);
+        TensorMap::from_subblock_fn(engine, [&uv], [&uw], |_, i| 1e-200 * complex_fill(i)).unwrap();
+    let compact = compact_su2();
     let adjoint = su2_c64.adjoint(engine).unwrap();
 
     let real = |i: &[usize]| real_fill(i).abs();
@@ -178,17 +170,16 @@ fn every_arm_matches_the_dimension_weighted_entrywise_norm() {
 #[test]
 fn single_precision_norm_is_f32() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rt = host_runtime();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let entry = |i: &[usize]| (1 + 2 * i[0] + i[1]) as f32;
     // `[[1, 2], [3, 4]]`: `sqrt(1 + 4 + 9 + 16)`.
     let real: TensorMap<U1FusionRule, f32> =
-        TensorMap::from_subblock_fn(engine, &rt, [&v], [&v], |_, i| entry(i)).unwrap();
+        TensorMap::from_subblock_fn(engine, [&v], [&v], |_, i| entry(i)).unwrap();
     let norm: f32 = real.norm(engine).unwrap();
     assert!((norm - 30.0_f32.sqrt()).abs() <= f32::EPSILON * 30.0_f32.sqrt());
     // `(1 + 2i)` times the same entries: `sqrt(5 * 30)`.
     let complex: TensorMap<U1FusionRule, Complex32> =
-        TensorMap::from_subblock_fn(engine, &rt, [&v], [&v], |_, i| {
+        TensorMap::from_subblock_fn(engine, [&v], [&v], |_, i| {
             Complex32::new(entry(i), 2.0 * entry(i))
         })
         .unwrap();
@@ -201,13 +192,12 @@ fn single_precision_norm_is_f32() {
 #[test]
 fn infinity_arm_is_positive_zero_without_entries() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rt = host_runtime();
     let (uv, uw) = u1_norm_legs();
     let only_zero = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let only_one = GradedSpace::new(U1FusionRule, [(charge(1), 3)]).unwrap();
     let empty: TensorMap<U1FusionRule, f64> =
-        TensorMap::zeros(engine, &rt, [&only_zero], [&only_one]).unwrap();
-    let zeros: TensorMap<U1FusionRule, f64> = TensorMap::zeros(engine, &rt, [&uv], [&uw]).unwrap();
+        TensorMap::zeros(engine, [&only_zero], [&only_one]).unwrap();
+    let zeros: TensorMap<U1FusionRule, f64> = TensorMap::zeros(engine, [&uv], [&uw]).unwrap();
     for (what, tensor) in [("empty", &empty), ("all-zero", &zeros)] {
         let value = tensor.norm_with(engine, f64::INFINITY).unwrap();
         assert_eq!(
@@ -221,10 +211,9 @@ fn infinity_arm_is_positive_zero_without_entries() {
 #[test]
 fn invalid_exponents_are_typed_errors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rt = host_runtime();
     let (uv, uw) = u1_norm_legs();
     let tensor: TensorMap<U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&uv], [&uw], |_, i| real_fill(i)).unwrap();
+        TensorMap::from_subblock_fn(engine, [&uv], [&uw], |_, i| real_fill(i)).unwrap();
     for p in [f64::NAN, f64::NEG_INFINITY, 0.0, -0.0, -1.0] {
         assert!(
             matches!(tensor.norm_with(engine, p), Err(Error::InvalidArgument(_))),
@@ -242,13 +231,12 @@ fn invalid_exponents_are_typed_errors() {
 fn device_norm_is_the_frobenius_arm_and_rejects_other_exponents() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let rt = Runtime::new();
     let (uv, uw) = u1_norm_legs();
     let (sv, sw) = su2_norm_legs();
     let u1_f64: TensorMap<U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&uv], [&uw], |_, i| real_fill(i)).unwrap();
+        TensorMap::from_subblock_fn(engine, [&uv], [&uw], |_, i| real_fill(i)).unwrap();
     let su2_c64: TensorMap<Su2Rule, Complex64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&sv], [&sw], |_, i| complex_fill(i)).unwrap();
+        TensorMap::from_subblock_fn(engine, [&sv], [&sw], |_, i| complex_fill(i)).unwrap();
 
     let real = u1_f64.place(cuda).unwrap();
     let complex = su2_c64.place(cuda).unwrap();
@@ -297,7 +285,6 @@ fn device_norm_is_the_frobenius_arm_and_rejects_other_exponents() {
 fn compact_host_reductions_match_the_device_frobenius_arm() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let rt = Runtime::new();
     let (bond, _) = su2_norm_legs();
     let value = |twice: usize, k: usize, shift: f64| {
         Complex64::new(
@@ -313,8 +300,8 @@ fn compact_host_reductions_match_the_device_frobenius_arm() {
             )
         })
     };
-    let a = TensorMap::<_, Complex64>::diagonal(engine, &rt, &bond, spectrum(0.3)).unwrap();
-    let b = TensorMap::<_, Complex64>::diagonal(engine, &rt, &bond, spectrum(-0.2)).unwrap();
+    let a = TensorMap::<_, Complex64>::diagonal(engine, &bond, spectrum(0.3)).unwrap();
+    let b = TensorMap::<_, Complex64>::diagonal(engine, &bond, spectrum(-0.2)).unwrap();
     let (mut norm2, mut inner) = (0.0, Complex64::default());
     for (twice, degeneracy) in [(0, 2), (1, 3), (2, 4)] {
         let dim = (twice + 1) as f64;
@@ -369,13 +356,11 @@ fn device_inner_flat_in_sectors() {
     use symtn::expert::cuda_transfer_stats;
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let rt = Runtime::new();
     macro_rules! deltas {
         ($leg:expr) => {{
             let leg = $leg;
             let host: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn(engine, &rt, [&leg], [&leg], |_, i| real_fill(i))
-                    .unwrap();
+                TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, i| real_fill(i)).unwrap();
             let device = host.place(cuda).unwrap();
             device.inner(cuda, &device).unwrap();
             let before = cuda_transfer_stats();

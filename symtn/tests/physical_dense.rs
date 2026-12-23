@@ -3,16 +3,15 @@ use symtn::sector::charge;
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::BlockFusionTrees;
 use symtn::typed::OperationError;
-use symtn::typed::{Complex64, GradedSpace, PhysicalDense, PhysicalDenseError, Runtime, TensorMap};
+use symtn::typed::{Complex64, GradedSpace, PhysicalDense, PhysicalDenseError, TensorMap};
 
 fn su2_multitree<D: symtn::typed::TensorScalar>(
-    runtime: &Runtime,
     value: impl Fn(&[symtn_core::LieIrrep]) -> D,
 ) -> TensorMap<Su2Rule, D> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let half = su2_irrep(1);
     let leg = GradedSpace::new(su2_rule(), [(half.clone(), 1)]).unwrap();
-    TensorMap::from_subblock_fn(engine, runtime, [&leg, &leg, &leg], [&leg], |trees, _| {
+    TensorMap::from_subblock_fn(engine, [&leg, &leg, &leg], [&leg], |trees, _| {
         value(trees.codomain_innerlines())
     })
     .unwrap()
@@ -35,8 +34,7 @@ fn assert_real_close(actual: &[f64], expected: &[f64]) {
 #[test]
 fn physical_dense_roundtrips_real_and_complex_su2_multitree_data() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let real = su2_multitree(&runtime, |inner| {
+    let real = su2_multitree(|inner| {
         if usize::try_from(inner[0].dynkin().next().unwrap()).unwrap() == 0 {
             1.25
         } else {
@@ -55,7 +53,7 @@ fn physical_dense_roundtrips_real_and_complex_su2_multitree_data() {
         &real_reduced,
     );
 
-    let complex = su2_multitree(&runtime, |inner| {
+    let complex = su2_multitree(|inner| {
         if usize::try_from(inner[0].dynkin().next().unwrap()).unwrap() == 0 {
             Complex64::new(1.25, -0.5)
         } else {
@@ -73,8 +71,7 @@ fn physical_dense_roundtrips_real_and_complex_su2_multitree_data() {
 #[test]
 fn projection_validates_shape_and_length_without_changing_target() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let target = su2_multitree(&runtime, |_| 9.0);
+    let target = su2_multitree(|_| 9.0);
     let before = target.dense_data().unwrap().to_vec();
 
     let bad_shape = PhysicalDense {
@@ -107,8 +104,7 @@ fn projection_validates_shape_and_length_without_changing_target() {
 #[test]
 fn physical_entries_match_tensorkit_su2_values() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let real = su2_multitree(&runtime, |inner| {
+    let real = su2_multitree(|inner| {
         f64::from(usize::try_from(inner[0].dynkin().next().unwrap()).unwrap() == 2)
     });
     let inv_sqrt_6 = 1.0 / 6.0_f64.sqrt();
@@ -136,7 +132,7 @@ fn physical_entries_match_tensorkit_su2_values() {
     );
 
     let scale = Complex64::new(1.0, 2.0);
-    let complex = su2_multitree(&runtime, |inner| {
+    let complex = su2_multitree(|inner| {
         if usize::try_from(inner[0].dynkin().next().unwrap()).unwrap() == 0 {
             scale
         } else {
@@ -174,12 +170,10 @@ fn permute_each_axis<D: Copy>(physical: &PhysicalDense<D>, target_to_source: &[u
 #[test]
 fn su2_spin_one_singlet_projects_to_explicit_doubled_u1_charges() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let spin_one = su2_irrep(2);
     let su2_leg = GradedSpace::new(su2_rule(), [(spin_one, 1)]).unwrap();
     let singlet: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&su2_leg, &su2_leg], [], |_, _| 1.0)
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&su2_leg, &su2_leg], [], |_, _| 1.0).unwrap();
     let su2_physical = singlet.to_physical_dense(engine).unwrap();
     assert_eq!(su2_physical.shape, [3, 3]);
 
@@ -195,8 +189,7 @@ fn su2_spin_one_singlet_projects_to_explicit_doubled_u1_charges() {
         [(charge(0), 1), (charge(-2), 1), (charge(2), 1)],
     )
     .unwrap();
-    let target: TensorMap<_, f64> =
-        TensorMap::zeros(engine, &runtime, [&u1_leg, &u1_leg], []).unwrap();
+    let target: TensorMap<_, f64> = TensorMap::zeros(engine, [&u1_leg, &u1_leg], []).unwrap();
     let projected = target.project_physical_dense(engine, &u1_physical).unwrap();
 
     let inv_sqrt_3 = 1.0 / 3.0_f64.sqrt();
@@ -450,7 +443,6 @@ fn u1_expected(complex: bool) -> Vec<Complex64> {
 #[test]
 fn u1_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let v = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
@@ -460,7 +452,6 @@ fn u1_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
     let label = |q: &U1Irrep| f64::from(q.charge());
     let real = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
         engine,
-        &runtime,
         [&v, &dual],
         [&dual, &v],
         |trees, index| fixture_value(trees, index, label, |re, _| re),
@@ -471,7 +462,6 @@ fn u1_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
     assert_complex_close(&actual, &u1_expected(false));
     let complex = TensorMap::<U1FusionRule, Complex64>::from_subblock_fn(
         engine,
-        &runtime,
         [&v, &dual],
         [&dual, &v],
         |trees, index| fixture_value(trees, index, label, Complex64::new),
@@ -526,24 +516,19 @@ fn su2_non_dual_expected(complex: bool) -> Vec<Complex64> {
 #[test]
 fn su2_dense_matches_clebsch_gordan_expansion_without_dual_legs() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let w = su2_space([1, 2, 1]);
     let label =
         |j: &symtn_core::LieIrrep| usize::try_from(j.dynkin().next().unwrap()).unwrap() as f64;
-    let real = TensorMap::<Su2Rule, f64>::from_subblock_fn(
-        engine,
-        &runtime,
-        [&w, &w, &w],
-        [&w],
-        |trees, index| fixture_value(trees, index, label, |re, _| re),
-    )
-    .unwrap();
+    let real =
+        TensorMap::<Su2Rule, f64>::from_subblock_fn(engine, [&w, &w, &w], [&w], |trees, index| {
+            fixture_value(trees, index, label, |re, _| re)
+        })
+        .unwrap();
     let (shape, actual) = checked_physical_dense!(engine, real, |x| Complex64::new(x, 0.0));
     assert_eq!(shape, [8, 8, 8, 8]);
     assert_complex_close(&actual, &su2_non_dual_expected(false));
     let complex = TensorMap::<Su2Rule, Complex64>::from_subblock_fn(
         engine,
-        &runtime,
         [&w, &w, &w],
         [&w],
         |trees, index| fixture_value(trees, index, label, Complex64::new),
@@ -580,14 +565,12 @@ fn assert_su2_dual_samples(actual: &[Complex64], complex: bool) {
 #[test]
 fn su2_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let w = su2_space([2, 1, 1]);
     let dual = w.dual().unwrap();
     let label =
         |j: &symtn_core::LieIrrep| usize::try_from(j.dynkin().next().unwrap()).unwrap() as f64;
     let real = TensorMap::<Su2Rule, f64>::from_subblock_fn(
         engine,
-        &runtime,
         [&w, &dual, &w],
         [&dual],
         |trees, index| fixture_value(trees, index, label, |re, _| re),
@@ -598,7 +581,6 @@ fn su2_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
     assert_su2_dual_samples(&actual, false);
     let complex = TensorMap::<Su2Rule, Complex64>::from_subblock_fn(
         engine,
-        &runtime,
         [&w, &dual, &w],
         [&dual],
         |trees, index| fixture_value(trees, index, label, Complex64::new),

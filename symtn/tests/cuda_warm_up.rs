@@ -11,21 +11,20 @@ use std::sync::Arc;
 
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_first_contract_on_a_fresh_runtime_does_no_backend_initialization_work() {
+fn a_first_contract_does_no_backend_initialization_work() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
-    let lhs = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
+    let lhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
+    let rhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 - 1.0
     })
     .unwrap();

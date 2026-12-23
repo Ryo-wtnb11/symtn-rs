@@ -350,7 +350,7 @@ where
                 adjoint != (space == Space::W && self.right),
             )
         };
-        ContractOp::compose::<R, D>(&self.map.runtime, operands.map(operand), self.space(target))
+        ContractOp::compose::<R, D>(operands.map(operand), self.space(target))
     }
 
     /// The materialized adjoint from `from` onto `to`.
@@ -426,7 +426,6 @@ where
             FactorOperation::LeftPolar
         };
         let op = SylvesterOp::new::<R, D>(
-            &self.map.runtime,
             self.space(on),
             self.space(Space::P),
             solve,

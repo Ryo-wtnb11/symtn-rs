@@ -56,7 +56,7 @@ use truncation_oracle::{
 
 use crate::fixtures;
 
-use fixtures::{codomain_axes, domain_axes, host_runtime};
+use fixtures::{codomain_axes, domain_axes};
 
 use crate::common::fill;
 use crate::legs::{fz2_leg, su2_leg, u1_leg};
@@ -104,7 +104,7 @@ macro_rules! assert_relation {
 macro_rules! assert_isometry {
     ($engine:ident, $gram:expr, $bond:expr, $terms:expr, $what:expr) => {{
         let gram = $gram;
-        let identity = TensorMap::isomorphism($engine, gram.runtime(), [&$bond], [&$bond]).unwrap();
+        let identity = TensorMap::isomorphism($engine, [&$bond], [&$bond]).unwrap();
         assert_relation!(gram, identity, $terms, $what);
     }};
 }
@@ -398,10 +398,8 @@ fn u1_svd_composition_matches_the_oracle_for_every_policy() {
     let right = u1_leg(&[(-1, 3), (0, 2), (1, 3)]);
     let mut state = 0x1234_5678u64;
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&left], [&right], move |_, _| {
-            fill(&mut state)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&left], [&right], move |_, _| fill(&mut state))
+            .unwrap();
     svd_policy_sweep!(engine, source, u1_leg(&[(-1, 1), (0, 2)]), "u1 f64");
 }
 
@@ -412,7 +410,7 @@ fn u1_complex_svd_composition_matches_the_oracle_for_every_policy() {
     let right = u1_leg(&[(-1, 3), (0, 2), (1, 3)]);
     let mut state = 0x2222_1111u64;
     let source: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&left], [&right], move |_, _| {
+        TensorMap::from_subblock_fn(engine, [&left], [&right], move |_, _| {
             Complex64::new(fill(&mut state), fill(&mut state))
         })
         .unwrap();
@@ -434,7 +432,7 @@ fn u1_single_precision_svd_composition_matches_the_oracle_for_every_policy() {
     let right = u1_leg(&[(-1, 3), (0, 2), (1, 3)]);
     let mut state = 0x3333_4444u64;
     let source: TensorMap<_, f32> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&left], [&right], move |_, _| {
+        TensorMap::from_subblock_fn(engine, [&left], [&right], move |_, _| {
             fill(&mut state) as f32
         })
         .unwrap();
@@ -448,7 +446,7 @@ fn u1_complex32_svd_composition_matches_the_oracle_for_every_policy() {
     let right = u1_leg(&[(-1, 3), (0, 2), (1, 3)]);
     let mut state = 0x5555_6666u64;
     let source: TensorMap<_, num_complex::Complex32> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&left], [&right], move |_, _| {
+        TensorMap::from_subblock_fn(engine, [&left], [&right], move |_, _| {
             num_complex::Complex32::new(fill(&mut state) as f32, fill(&mut state) as f32)
         })
         .unwrap();
@@ -463,10 +461,7 @@ fn su2_svd_composition_matches_the_oracle_for_every_policy() {
     let leg = su2_leg(&[(0, 3), (1, 2), (2, 2)]);
     let mut state = 0x3333_4444u64;
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], move |_, _| {
-            fill(&mut state)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| fill(&mut state)).unwrap();
     svd_policy_sweep!(engine, source, su2_leg(&[(0, 2), (2, 1)]), "su2 f64");
 }
 
@@ -476,7 +471,7 @@ fn su2_complex_svd_composition_matches_the_oracle_for_every_policy() {
     let leg = su2_leg(&[(0, 3), (1, 2), (2, 2)]);
     let mut state = 0x4444_5555u64;
     let source: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], move |_, _| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
             Complex64::new(fill(&mut state), fill(&mut state))
         })
         .unwrap();
@@ -489,14 +484,9 @@ fn fermionic_svd_composition_matches_the_oracle_for_every_policy() {
     let leg = fz2_leg(&[(false, 3), (true, 3)]);
     let dual = leg.dual().unwrap();
     let mut state = 0x5555_6666u64;
-    let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
-        engine,
-        &host_runtime(),
-        [&leg, &dual],
-        [&leg],
-        move |_, _| fill(&mut state),
-    )
-    .unwrap();
+    let source: TensorMap<_, f64> =
+        TensorMap::from_subblock_fn(engine, [&leg, &dual], [&leg], move |_, _| fill(&mut state))
+            .unwrap();
     svd_policy_sweep!(engine, source, fz2_leg(&[(false, 2), (true, 1)]), "fz2 f64");
 }
 
@@ -540,7 +530,7 @@ fn fermionic_u1_product_svd_composition_matches_the_oracle_for_every_policy() {
     .unwrap();
     let mut state = 0x6666_7777u64;
     let source: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], move |_, _| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
             Complex64::new(fill(&mut state), fill(&mut state))
         })
         .unwrap();
@@ -554,10 +544,8 @@ fn lazy_adjoint_svd_composition_matches_the_oracle() {
     let right = u1_leg(&[(0, 2), (1, 3)]);
     let mut state = 0x7777_8888u64;
     let owned: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&left], [&right], move |_, _| {
-            fill(&mut state)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&left], [&right], move |_, _| fill(&mut state))
+            .unwrap();
     let lazy = owned.adjoint(engine).unwrap();
     svd_policy_sweep!(engine, lazy, u1_leg(&[(0, 2), (1, 1)]), "u1 lazy adjoint");
 }
@@ -573,10 +561,7 @@ fn hermitian_u1(seed: u64) -> TensorMap<U1FusionRule, f64> {
     let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     let mut state = seed;
     let raw: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], move |_, _| {
-            fill(&mut state)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| fill(&mut state)).unwrap();
     let raw_adjoint = raw.adjoint(engine).unwrap();
     raw.axpby(engine, 1.0, &raw_adjoint, 1.0).unwrap()
 }
@@ -594,7 +579,7 @@ fn su2_eigh_composition_matches_the_oracle_for_every_policy() {
     let leg = su2_leg(&[(0, 3), (1, 2), (2, 2)]);
     let mut state = 0x9999_aaaau64;
     let raw: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], move |_, _| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
             Complex64::new(fill(&mut state), fill(&mut state))
         })
         .unwrap();
@@ -610,10 +595,7 @@ fn fermionic_eigh_composition_matches_the_oracle_for_every_policy() {
     let leg = fz2_leg(&[(false, 3), (true, 3)]);
     let mut state = 0xaaaa_bbbbu64;
     let raw: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], move |_, _| {
-            fill(&mut state)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| fill(&mut state)).unwrap();
     let raw_adjoint = raw.adjoint(engine).unwrap();
     let source = raw.axpby(engine, 1.0, &raw_adjoint, 1.0).unwrap();
     eigh_policy_sweep!(
@@ -633,14 +615,11 @@ fn su2_multi_tree_eigh_composition_matches_the_oracle_for_every_policy() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = su2_leg(&[(0, 1), (1, 2), (2, 1)]);
     let mut state = 0x2310_0001u64;
-    let raw: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
-        engine,
-        &host_runtime(),
-        [&leg, &leg],
-        [&leg, &leg],
-        move |_, _| Complex64::new(fill(&mut state), fill(&mut state)),
-    )
-    .unwrap();
+    let raw: TensorMap<_, Complex64> =
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], move |_, _| {
+            Complex64::new(fill(&mut state), fill(&mut state))
+        })
+        .unwrap();
     let one = Complex64::new(1.0, 0.0);
     let raw_adjoint = raw.adjoint(engine).unwrap();
     let source = raw.axpby(engine, one, &raw_adjoint, one).unwrap();
@@ -663,14 +642,11 @@ fn fermionic_multi_tree_eigh_composition_matches_the_oracle_for_every_policy() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = fz2_leg(&[(false, 2), (true, 1)]);
     let mut state = 0x2310_0002u64;
-    let raw: TensorMap<_, f64> = TensorMap::from_subblock_fn(
-        engine,
-        &host_runtime(),
-        [&leg, &leg],
-        [&leg, &leg],
-        move |_, _| fill(&mut state),
-    )
-    .unwrap();
+    let raw: TensorMap<_, f64> =
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], move |_, _| {
+            fill(&mut state)
+        })
+        .unwrap();
     let raw_adjoint = raw.adjoint(engine).unwrap();
     let source = raw.axpby(engine, 1.0, &raw_adjoint, 1.0).unwrap();
     eigh_policy_sweep!(
@@ -694,7 +670,7 @@ fn svd_trunc_error_is_weighted_discarded_norm() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = su2_leg(&[(0, 2), (1, 2)]);
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], |trees, index| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
             let values = if trees.coupled() == &su2_irrep(0) {
                 [4.0, 1.0]
             } else {
@@ -726,7 +702,7 @@ fn a_whole_sector_is_dropped_from_the_bond() {
     // relative cutoff removes it entirely rather than shortening it.
     let leg = u1_leg(&[(0, 3), (1, 2)]);
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], |trees, _| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
             if trees.coupled() == &U1Irrep::new(0).unwrap() {
                 1.0
             } else {
@@ -754,7 +730,7 @@ fn within_sector_ties_at_the_cut_keep_genuine_singular_pairs() {
     // A scalar multiple of an isometry: every singular value inside a sector is
     // exactly equal, so `Rank` has to cut inside a run of identical values.
     let leg = u1_leg(&[(0, 3), (1, 3)]);
-    let source: TensorMap<_, f64> = TensorMap::isomorphism(engine, &host_runtime(), [&leg], [&leg])
+    let source: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&leg], [&leg])
         .unwrap()
         .scale(engine, 2.5)
         .unwrap();
@@ -779,8 +755,7 @@ fn cross_sector_exact_ties_are_broken_in_tensorkit_sector_order() {
     // Two U(1) sectors with bit-identical spectra: every `Rank` cut that is not
     // a multiple of the sector count lands on an exact cross-sector tie.
     let leg = u1_leg(&[(0, 3), (1, 3), (2, 3)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::isomorphism(engine, &host_runtime(), [&leg], [&leg]).unwrap();
+    let source: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&leg], [&leg]).unwrap();
     assert_every_value_is_the_same_bit_pattern!(
         engine,
         source.svd_compact(engine, &[0], &[1]).unwrap().s
@@ -801,8 +776,7 @@ fn su2_cross_sector_exact_ties_are_broken_in_tensorkit_sector_order() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // Same, with dim(c) != 1: the weighted budget overflows mid-tie.
     let leg = su2_leg(&[(0, 2), (1, 2), (2, 2)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::isomorphism(engine, &host_runtime(), [&leg], [&leg]).unwrap();
+    let source: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&leg], [&leg]).unwrap();
     assert_every_value_is_the_same_bit_pattern!(
         engine,
         source.svd_compact(engine, &[0], &[1]).unwrap().s
@@ -826,15 +800,13 @@ fn signed_cross_sector_eigenvalue_ties_are_broken_in_tensorkit_sector_order() {
     // that only the slice order can break, and the published `eigh_full` order
     // is by descending |lambda|, not by signed value.
     let leg = u1_leg(&[(0, 2), (1, 2), (2, 2)]);
-    let runtime = host_runtime();
-    let identity: TensorMap<_, f64> =
-        TensorMap::isomorphism(engine, &runtime, [&leg], [&leg]).unwrap();
+    let identity: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&leg], [&leg]).unwrap();
     // diag(+2, -2) in every sector: three sectors x two magnitudes, all equal.
     // Annotated: the payload dtype is taken solely from float literals, and
     // `f32` reaching `FactorizationScalar` means `eigh_full` does not
     // pin `{float}` to `f64` before `value.abs()` below resolves.
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             if indices[0] != indices[1] {
                 0.0
             } else if indices[0] == 0 {
@@ -879,8 +851,7 @@ fn find_truncated_ignores_the_order_the_spectra_arrive_in() {
     // therefore change neither the subspace nor the error bits — and an exact
     // cross-sector tie is where it would show if the sort were missing.
     let leg = u1_leg(&[(0, 3), (1, 3), (2, 3)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::isomorphism(engine, &host_runtime(), [&leg], [&leg]).unwrap();
+    let source: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&leg], [&leg]).unwrap();
     let Svd { s, .. } = source.svd_compact(engine, &[0], &[1]).unwrap();
     let bond = s.domain()[0].clone();
     let canonical = s.diagview(engine).unwrap();
@@ -925,13 +896,9 @@ fn a_dense_bond_map_restricted_on_both_legs_equals_two_one_axis_calls() {
     // The two-axis set restricts both axes in one kernel call. Its oracle is
     // the one-axis restriction applied twice.
     let leg = u1_leg(&[(0, 4), (1, 3)]);
-    let runtime = host_runtime();
     let mut state = 0x1357_9bdfu64;
     let dense: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], move |_, _| {
-            fill(&mut state)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| fill(&mut state)).unwrap();
     assert!(
         symtn::expert::diagonal_spectrum(engine, &dense)
             .unwrap()
@@ -977,10 +944,7 @@ fn discarding_everything_yields_the_empty_bond_and_empty_factors() {
     let leg = u1_leg(&[(0, 3), (1, 2)]);
     let mut state = 0xbbbb_ccccu64;
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], move |_, _| {
-            fill(&mut state)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| fill(&mut state)).unwrap();
 
     let found = assert_svd_composition!(
         engine,
@@ -1034,10 +998,7 @@ fn a_no_op_decision_is_reported_as_full_and_copies_the_same_bits() {
     let leg = u1_leg(&[(0, 3), (1, 2)]);
     let mut state = 0xcccc_ddddu64;
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], move |_, _| {
-            fill(&mut state)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| fill(&mut state)).unwrap();
     let Svd { u, s, .. } = source.svd_compact(engine, &[0], &[1]).unwrap();
     let bond = s.domain()[0].clone();
     let found = bond
@@ -1073,13 +1034,9 @@ fn is_full_holds_for_the_only_selection_of_an_empty_leg() {
 fn diagview_reads_the_same_values_from_compact_and_dense_storage() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = u1_leg(&[(0, 3), (1, 2)]);
-    let runtime = host_runtime();
     let mut state = 0xdddd_eeeeu64;
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], move |_, _| {
-            fill(&mut state)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| fill(&mut state)).unwrap();
     let Svd { s, .. } = source.svd_compact(engine, &[0], &[1]).unwrap();
     assert!(
         symtn::expert::diagonal_spectrum(engine, &s)
@@ -1092,7 +1049,7 @@ fn diagview_reads_the_same_values_from_compact_and_dense_storage() {
     // The same map, forced through dense storage. `add` of a compact factor and
     // a dense zero produces the dense twin (`diagonal_spectrum` is then `None`,
     // which is the contract `diagview` deliberately does not change).
-    let zero: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&leg], [&leg]).unwrap();
+    let zero: TensorMap<_, f64> = TensorMap::zeros(engine, [&leg], [&leg]).unwrap();
     let dense = zero.axpby(engine, 1.0, &s, 1.0).unwrap();
     assert!(
         symtn::expert::diagonal_spectrum(engine, &dense)
@@ -1105,7 +1062,7 @@ fn diagview_reads_the_same_values_from_compact_and_dense_storage() {
     // Off-diagonal entries are not inspected: a dense map with a nonzero
     // off-diagonal still reports its diagonal.
     let full: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             if indices[0] == indices[1] {
                 (indices[0] + 1) as f64
             } else {
@@ -1126,10 +1083,8 @@ fn diagview_reads_a_rectangular_map_and_rejects_a_non_bond_map_and_a_lazy_adjoin
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = u1_leg(&[(0, 2), (1, 2)]);
     let other = u1_leg(&[(0, 3), (1, 1)]);
-    let runtime = host_runtime();
 
-    let rank_three: TensorMap<_, f64> =
-        TensorMap::zeros(engine, &runtime, [&leg, &leg], [&leg]).unwrap();
+    let rank_three: TensorMap<_, f64> = TensorMap::zeros(engine, [&leg, &leg], [&leg]).unwrap();
     assert!(matches!(
         rank_three.diagview(engine),
         Err(Error::InvalidArgument(message)) if message.contains("rank-(1,1)")
@@ -1138,7 +1093,7 @@ fn diagview_reads_a_rectangular_map_and_rejects_a_non_bond_map_and_a_lazy_adjoin
     // A rectangular one-leg map is MatrixAlgebraKit's `diagview` input too:
     // each block gives its leading `min(m_c, n_c)` diagonal.
     let rectangular: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&other], |_, indices| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&other], |_, indices| {
             if indices[0] == indices[1] {
                 (indices[0] + 1) as f64
             } else {
@@ -1151,7 +1106,7 @@ fn diagview_reads_a_rectangular_map_and_rejects_a_non_bond_map_and_a_lazy_adjoin
     assert_eq!(read[0].values, [1.0, 2.0]);
     assert_eq!(read[1].values, [1.0]);
 
-    let square: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&leg], [&leg]).unwrap();
+    let square: TensorMap<_, f64> = TensorMap::zeros(engine, [&leg], [&leg]).unwrap();
     assert!(matches!(
         square.adjoint(engine).unwrap().diagview(engine),
         Err(Error::InvalidArgument(message)) if message.contains("lazy adjoint")
@@ -1166,10 +1121,9 @@ fn diagview_reads_a_rectangular_map_and_rejects_a_non_bond_map_and_a_lazy_adjoin
 fn multi_axis_restrict_leg_rejects_everything_it_documents() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = u1_leg(&[(0, 3), (1, 2)]);
-    let runtime = host_runtime();
     let selection = LegSelection::new(&leg, [(charge(0), 0..2)]).unwrap();
 
-    let square: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&leg], [&leg]).unwrap();
+    let square: TensorMap<_, f64> = TensorMap::zeros(engine, [&leg], [&leg]).unwrap();
     assert!(matches!(
         square.restrict_leg(engine, &[]),
         Err(Error::InvalidArgument(message)) if message.contains("at least one")
@@ -1185,8 +1139,7 @@ fn multi_axis_restrict_leg_rejects_everything_it_documents() {
 
     // Each pair keeps its one-axis error, whichever position it has.
     let other = u1_leg(&[(0, 3), (1, 1)]);
-    let rectangular: TensorMap<_, f64> =
-        TensorMap::zeros(engine, &runtime, [&leg], [&other]).unwrap();
+    let rectangular: TensorMap<_, f64> = TensorMap::zeros(engine, [&leg], [&other]).unwrap();
     let alone = rectangular
         .restrict_leg(engine, &[(1, &selection)])
         .err()
@@ -1205,10 +1158,7 @@ fn multi_axis_restrict_leg_rejects_everything_it_documents() {
     // materialization, bit for bit.
     let mut state = 0x2468_ace0u64;
     let dense: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], move |_, _| {
-            fill(&mut state)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| fill(&mut state)).unwrap();
     let lazy = dense.adjoint(engine).unwrap();
     let both = [(0, &selection), (1, &selection)];
     assert_eq!(
@@ -1236,10 +1186,7 @@ fn one_selection_on_both_legs_keeps_a_compact_payload_compact() {
     let leg = u1_leg(&[(0, 4), (1, 3)]);
     let mut state = 0xeeee_ffffu64;
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], move |_, _| {
-            fill(&mut state)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| fill(&mut state)).unwrap();
     let Svd { s, .. } = source.svd_compact(engine, &[0], &[1]).unwrap();
     let bond = s.domain()[0].clone();
     let selection = LegSelection::new(&bond, [(charge(0), 0..2)]).unwrap();
@@ -1333,9 +1280,8 @@ fn a_selection_from_another_leg_is_rejected_by_both_appliers() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = u1_leg(&[(0, 3), (1, 2)]);
     let other = u1_leg(&[(0, 4), (1, 2)]);
-    let runtime = host_runtime();
     let selection = LegSelection::new(&other, [(charge(0), 0..2)]).unwrap();
-    let tensor: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&leg], [&leg]).unwrap();
+    let tensor: TensorMap<_, f64> = TensorMap::zeros(engine, [&leg], [&leg]).unwrap();
     assert!(tensor
         .restrict_leg(engine, &[(0, &selection), (1, &selection)])
         .err()
@@ -1377,14 +1323,12 @@ where
 #[test]
 fn a_payload_generic_caller_can_name_the_find_truncated_bound() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = host_runtime();
     let leg = u1_leg(&[(0, 3), (1, 2)]);
     let truncation = Truncation::rank(2);
 
     let mut state = 7;
     let real: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| fill(&mut state))
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| fill(&mut state)).unwrap();
     let Svd { s, .. } = real.svd_compact(engine, &[0], &[1]).unwrap();
     let found = find_truncated_generically(&s, &truncation);
     let want = assert_svd_composition!(engine, real, truncation, Policy::Rank(2), "f64");
@@ -1396,7 +1340,7 @@ fn a_payload_generic_caller_can_name_the_find_truncated_bound() {
     assert_eq!(found.error.to_bits(), want.error.to_bits(), "f64 error");
 
     let complex: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
             Complex64::new(fill(&mut state), fill(&mut state))
         })
         .unwrap();

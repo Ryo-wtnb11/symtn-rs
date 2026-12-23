@@ -99,10 +99,7 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
                 TypedAdjointView::new(upload(&view.parent)?, view.adjoint.clone()),
             )),
         };
-        Ok(TensorMap {
-            runtime: tensor.runtime.clone(),
-            repr,
-        })
+        Ok(TensorMap { repr })
     }
 
     fn place_stack<R>(
@@ -203,10 +200,7 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for CudaStorage<D> {
                 TypedAdjointView::new(download(&view.parent)?, view.adjoint.clone()),
             )),
         };
-        Ok(TensorMap {
-            runtime: tensor.runtime.clone(),
-            repr,
-        })
+        Ok(TensorMap { repr })
     }
 
     fn place_stack<R>(
@@ -277,7 +271,6 @@ impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
     /// An owned dense result on this operand's logical space.
     pub(super) fn with_owned_cuda_storage(&self, storage: CudaStorage<D>) -> Self {
         Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(
                 self.logical_space().clone(),
                 storage,
@@ -368,7 +361,6 @@ where
             "restrict_leg",
         )?;
         Ok(TensorMap {
-            runtime: t.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(destination, storage)),
         })
     }
@@ -402,7 +394,6 @@ where
             "embed_leg",
         )?;
         Ok(TensorMap {
-            runtime: t.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(destination, storage)),
         })
     }

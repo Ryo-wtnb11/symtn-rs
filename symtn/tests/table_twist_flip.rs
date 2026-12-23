@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::typed::{Direction, Error, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{Direction, Error, GradedSpace, TensorMap};
 
 use crate::tables::*;
 
@@ -90,14 +90,13 @@ fn space(
 }
 
 fn filled(
-    runtime: &Runtime,
     tag: &'static str,
     codomain: &[GradedSpace<TableCategoryRule>],
     domain: &[GradedSpace<TableCategoryRule>],
 ) -> Table {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = codomain[0].rule();
-    TensorMap::from_subblock_fn(engine, runtime, codomain, domain, |trees, index| {
+    TensorMap::from_subblock_fn(engine, codomain, domain, |trees, index| {
         entry(rule, tag, trees, index)
     })
     .unwrap()
@@ -105,19 +104,18 @@ fn filled(
 
 /// `t ∈ V ⊗ V' ← V' ⊗ V`: dual and non-dual legs on both sides, and every
 /// coupled sector of the category.
-fn operand(runtime: &Runtime, category: &Category) -> Table {
+fn operand(category: &Category) -> Table {
     let dual = category.v.dual().unwrap();
     filled(
-        runtime,
         "t",
         &[category.v.clone(), dual.clone()],
         &[dual, category.v.clone()],
     )
 }
 
-fn probe(runtime: &Runtime, result: &Table) -> Complex64 {
+fn probe(result: &Table) -> Complex64 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    filled(runtime, "p", &result.codomain(), &result.domain())
+    filled("p", &result.codomain(), &result.domain())
         .inner(engine, result)
         .unwrap()
 }
@@ -176,15 +174,14 @@ const FLIP_ROWS: [(&str, bool, &[usize], Complex64); 4] = [
 #[test]
 fn flip_matches_values_checked_against_tensorkit() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     for category in [fibonacci(), ising()] {
-        let t = operand(&runtime, &category);
+        let t = operand(&category);
         for &(name, inverse, legs, want) in &FLIP_ROWS {
             if name == category.name {
                 let result = t.flip(engine, legs, direction(inverse)).unwrap();
                 assert_close(
                     &format!("{name} flip {inverse} {legs:?}"),
-                    probe(&runtime, &result),
+                    probe(&result),
                     want,
                 );
             }
@@ -198,9 +195,8 @@ fn flip_matches_values_checked_against_tensorkit() {
 #[test]
 fn twist_scales_every_block_by_the_closed_form_theta() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     for category in [fibonacci(), ising()] {
-        let t = operand(&runtime, &category);
+        let t = operand(&category);
         for (inverse, legs) in TWISTS {
             let result = t.twist(engine, legs, direction(inverse)).unwrap();
             let mut nontrivial = false;
@@ -245,10 +241,9 @@ fn twist_scales_every_block_by_the_closed_form_theta() {
 #[test]
 fn twist_and_flip_invert_as_tensorkit_defines() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let (f, b) = (Direction::Forward, Direction::Inverse);
     for category in [fibonacci(), ising()] {
-        let t = operand(&runtime, &category);
+        let t = operand(&category);
         let name = category.name;
         for (_, legs) in TWISTS {
             let round = t
@@ -289,9 +284,8 @@ fn twist_and_flip_invert_as_tensorkit_defines() {
 #[test]
 fn lazy_adjoint_twist_and_flip_equal_the_materialized_adjoint() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     for category in [fibonacci(), ising()] {
-        let t = operand(&runtime, &category);
+        let t = operand(&category);
         let lazy = t.adjoint(engine).unwrap();
         assert!(lazy.dense_data().is_err(), "the adjoint is a lazy view");
         let eager = lazy.materialize(engine).unwrap();
@@ -323,7 +317,6 @@ fn lazy_adjoint_twist_and_flip_equal_the_materialized_adjoint() {
 #[test]
 fn compact_diagonal_twist_scales_its_spectrum_by_complex_theta() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     for category in [fibonacci(), ising()] {
         let sectors = category.v.sectors().unwrap();
         let spectrum = sectors
@@ -342,7 +335,7 @@ fn compact_diagonal_twist_scales_its_spectrum_by_complex_theta() {
                 )
             })
             .collect::<Vec<_>>();
-        let compact = Table::diagonal(engine, &runtime, &category.v, spectrum.clone()).unwrap();
+        let compact = Table::diagonal(engine, &category.v, spectrum.clone()).unwrap();
         let dense = compact.materialize(engine).unwrap();
         for legs in [&[0][..], &[1], &[0, 1]] {
             for inverse in [false, true] {
@@ -374,12 +367,10 @@ fn compact_diagonal_twist_scales_its_spectrum_by_complex_theta() {
 #[test]
 fn no_braiding_table_keeps_its_typed_refusals() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let rule = Arc::new(table_by_uuid("37fa4e9c-97c6-11f1-8ce9-19309dfc597c"));
     let mixed = space(rule.clone(), &[(1, 2), (3, 1)]);
     let unit = space(rule, &[(1, 2)]);
-    let t: Table =
-        TensorMap::rand_with_seed(engine, &runtime, [&mixed, &unit], [&mixed], 5).unwrap();
+    let t: Table = TensorMap::rand_with_seed(engine, [&mixed, &unit], [&mixed], 5).unwrap();
     let before = t.dense_data().unwrap().to_vec();
 
     assert_same(
@@ -417,8 +408,7 @@ fn no_braiding_table_keeps_its_typed_refusals() {
 #[test]
 fn fibonacci_flip_rejects_a_repeated_leg() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let t = operand(&runtime, &fibonacci());
+    let t = operand(&fibonacci());
     match t.flip(engine, &[1, 1], Direction::Forward) {
         Err(Error::InvalidArgument(message)) => {
             assert!(message.contains("listed more than once"), "{message}");

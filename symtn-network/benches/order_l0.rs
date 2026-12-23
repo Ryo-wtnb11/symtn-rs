@@ -89,7 +89,7 @@ use bench_protocol::{diagnostics, run_row, timed, Call, Cell, Hooks, Limits, Rul
 use network_fixtures::{
     self as fx, heff_network, peps_network, PathOrder, HEFF_OPERANDS, PEPS_OPERANDS,
 };
-use symtn::typed::{CpuEngine, Pool, Runtime};
+use symtn::typed::{CpuEngine, Pool};
 use symtn_network::{
     plan_cache, ContractionStep, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
     GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, NetworkIR,
@@ -247,7 +247,6 @@ fn parse_config() -> Config {
 
 struct Ctx {
     cpu: CpuEngine,
-    runtime: Runtime,
 }
 
 /// Bumped by every protocol clear; a cell drops its workspace when it sees
@@ -703,7 +702,6 @@ fn main() {
         } else {
             CpuEngine::new(Pool::builder().threads(config.threads).build().unwrap())
         },
-        runtime: Runtime::new(),
     };
     ctx.cpu
         .set_batch_policy(CpuBatchPolicy::new(config.strategy.1));
@@ -756,7 +754,7 @@ fn main() {
          round_lo_us,round_hi_us,{},path,model_cost",
         bench_protocol::DIAGNOSTICS
     );
-    let (cpu, rt) = (&mut ctx.cpu, &ctx.runtime);
+    let cpu = &mut ctx.cpu;
     let arm = config.arm;
     match workload {
         "heff-u1" | "heff-su2" => {
@@ -764,7 +762,7 @@ fn main() {
             let row = ("heff", sym, d);
             macro_rules! heff {
                 ($build:path) => {{
-                    let full = $build(cpu, rt, d, false);
+                    let full = $build(cpu, d, false);
                     match arm {
                         Arm::Search => {
                             let (ir, cost) = captured!(heff_network(), HEFF_OPERANDS, &full);
@@ -772,7 +770,7 @@ fn main() {
                         }
                         Arm::P => step_arm!(ctx, config, row, full),
                         _ => {
-                            let unit = $build(cpu, rt, d, true);
+                            let unit = $build(cpu, d, true);
                             order_arm!(
                                 ctx,
                                 config,
@@ -795,12 +793,12 @@ fn main() {
         }
         "peps-fz2u1" => {
             let row = ("peps", "fz2u1", d);
-            let full = fx::peps_fz2u1(cpu, rt, d, false);
+            let full = fx::peps_fz2u1(cpu, d, false);
             if arm == Arm::Search {
                 let (ir, cost) = captured!(peps_network(), PEPS_OPERANDS, &full);
                 search_arm(ctx, config, row, &ir, &cost);
             } else {
-                let unit = fx::peps_fz2u1(cpu, rt, d, true);
+                let unit = fx::peps_fz2u1(cpu, d, true);
                 order_arm!(
                     ctx,
                     config,

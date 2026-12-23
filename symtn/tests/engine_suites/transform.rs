@@ -10,7 +10,7 @@ use crate::numerics::{self, Numeric};
 use num_complex::Complex64;
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep};
 use symtn::typed::Dest;
-use symtn::typed::{GradedSpace, Runtime};
+use symtn::typed::GradedSpace;
 
 /// Terms per physical entry: a rank-4 SU(2) tensor with spins up to 1 sums
 /// over at most four intermediate spins.
@@ -82,19 +82,18 @@ on_each_engine! {
     fn permute_within_one_side_is_the_physical_axis_permutation<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         let u1 = u1_leg_2_1_2();
         let su2 = su2_leg_2_2_1();
         let u1_tensor: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&u1, &u1], [&u1, &u1], real_fill)
+            TensorMap::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill)
                 .unwrap();
         dense_permute_oracle!(B, device, engine, "U(1)", u1_tensor, false);
         let su2_tensor: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&su2, &su2], [&su2, &su2], real_fill)
+            TensorMap::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], real_fill)
                 .unwrap();
         dense_permute_oracle!(B, device, engine, "SU(2) f64", su2_tensor, true);
         let su2_tensor: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
-            engine, &runtime, [&su2, &su2], [&su2, &su2], complex_fill,
+            engine, [&su2, &su2], [&su2, &su2], complex_fill,
         )
         .unwrap();
         dense_permute_oracle!(B, device, engine, "SU(2) c64", su2_tensor, true);
@@ -103,17 +102,14 @@ on_each_engine! {
 
 /// `[leg, leg] <- [leg]` over fZ2, counting fill: four elements across two
 /// blocks, all distinct, so the motion and the sign of every element show.
-fn fz2_rank_three(
-    engine: &mut dyn Engine,
-    runtime: &Runtime,
-) -> TensorMap<FermionParityFusionRule, f64> {
+fn fz2_rank_three(engine: &mut dyn Engine) -> TensorMap<FermionParityFusionRule, f64> {
     let leg = GradedSpace::new(
         FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
     let mut next = 0.0;
-    TensorMap::from_subblock_fn(engine, runtime, [&leg, &leg], [&leg], |_, _| {
+    TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
         next += 1.0;
         next
     })
@@ -128,8 +124,7 @@ on_each_engine! {
     fn fermionic_transposes_bend_where_permutes_braid<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
-        let tensor = fz2_rank_three(engine, &runtime);
+        let tensor = fz2_rank_three(engine);
         assert_eq!(tensor.dense_data().unwrap(), [1.0, 2.0, 3.0, 4.0]);
         let source = B::upload(device, &tensor);
         macro_rules! values {
@@ -155,8 +150,7 @@ on_each_engine! {
     fn fermionic_repartition_is_sign_free<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
-        let tensor = fz2_rank_three(engine, &runtime);
+        let tensor = fz2_rank_three(engine);
         let source = B::upload(device, &tensor);
         macro_rules! values {
             ($moved:expr) => {{
@@ -175,12 +169,9 @@ on_each_engine! {
     }
 }
 
-fn u1_rank_four(
-    engine: &mut dyn Engine,
-    runtime: &Runtime,
-) -> TensorMap<symtn::sector::U1FusionRule, f64> {
+fn u1_rank_four(engine: &mut dyn Engine) -> TensorMap<symtn::sector::U1FusionRule, f64> {
     let u1 = u1_leg_2_1_2();
-    TensorMap::from_subblock_fn(engine, runtime, [&u1, &u1], [&u1, &u1], real_fill).unwrap()
+    TensorMap::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill).unwrap()
 }
 
 /// The spaces and fusion-tree identities of every block, in block order.
@@ -215,8 +206,7 @@ on_each_engine! {
     fn transform_laws_hold<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
-        let host = u1_rank_four(engine, &runtime);
+        let host = u1_rank_four(engine);
         let source = B::upload(device, &host);
         macro_rules! values {
             ($moved:expr) => {{
@@ -273,8 +263,7 @@ on_each_engine! {
     fn repartition_reaches_every_split_and_round_trips<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
-        let host = u1_rank_four(engine, &runtime);
+        let host = u1_rank_four(engine);
         let source = B::upload(device, &host);
         for num_codomain in 0..=4 {
             let moved = source.repartition(device, num_codomain).unwrap();
@@ -286,7 +275,7 @@ on_each_engine! {
 
         let su2 = su2_leg_2_2_1();
         let su2_host: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&su2, &su2], [&su2, &su2], real_fill)
+            TensorMap::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], real_fill)
                 .unwrap();
         let su2_source = B::upload(device, &su2_host);
         for num_codomain in [0usize, 1, 3, 4] {
@@ -307,8 +296,7 @@ on_each_engine! {
     fn complex_su2_permute_has_the_tensorkit_norm<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
-        let host = crate::tk_complex_su2::source(engine, &runtime);
+        let host = crate::tk_complex_su2::source(engine);
         let source = B::upload(device, &host);
         let permuted = source.permute(device, &[1, 0], &[3, 2]).unwrap();
         let permuted = B::download(device, &permuted);
@@ -331,11 +319,10 @@ on_each_engine! {
     fn transforms_of_an_empty_tensor_are_empty<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         let codomain = u1_leg(&[(1, 2)]);
         let domain = u1_leg(&[(0, 3)]);
         let host: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&codomain], [&domain], |_, _| 1.0)
+            TensorMap::from_subblock_fn(engine, [&codomain], [&domain], |_, _| 1.0)
                 .unwrap();
         assert_eq!(host.subblock_count(), 0);
         let source = B::upload(device, &host);

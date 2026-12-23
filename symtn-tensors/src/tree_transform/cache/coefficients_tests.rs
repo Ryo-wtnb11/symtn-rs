@@ -317,7 +317,7 @@ fn an_entry_charges_its_recoupling_matrix_and_trees() {
     );
 }
 
-/// Standalone context (no Runtime): a degeneracy-only change is a cache-3
+/// Standalone context: a degeneracy-only change is a cache-3
 /// miss whose every source group hits cache 4, the result equals the
 /// uncached eager producer bit for bit, and the recoupling thread count and
 /// storage conjugation do not split entries.

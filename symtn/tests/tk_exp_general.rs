@@ -46,8 +46,8 @@
 
 use symtn::sector::charge;
 use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::typed::Complex64;
 use symtn::typed::{BlockFusionTrees, GradedSpace, TensorMap};
-use symtn::typed::{Complex64, Runtime};
 
 /// Floating terms per norm: one per stored entry of the fixtures (13). The
 /// two engines evaluate the same approximant at different Padé degrees for
@@ -58,10 +58,6 @@ use symtn::typed::{Complex64, Runtime};
 const TERMS: usize = 13;
 
 use crate::numerics;
-
-use crate::fixtures;
-
-use fixtures::host_runtime;
 
 fn real_fill(charge: i32, indices: &[usize], scale: f64) -> f64 {
     scale * (0.5 + 0.25 * indices[0] as f64 - 0.75 * indices[1] as f64 + 0.125 * charge as f64)
@@ -75,12 +71,11 @@ fn typed_space() -> GradedSpace<U1FusionRule> {
     GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)]).unwrap()
 }
 
-fn typed_real(runtime: &Runtime, scale: f64) -> TensorMap<U1FusionRule, f64> {
+fn typed_real(scale: f64) -> TensorMap<U1FusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = typed_space();
     TensorMap::from_subblock_fn(
         engine,
-        runtime,
         [&leg],
         [&leg],
         |sectors: &BlockFusionTrees<U1Irrep>, indices: &[usize]| {
@@ -90,12 +85,11 @@ fn typed_real(runtime: &Runtime, scale: f64) -> TensorMap<U1FusionRule, f64> {
     .unwrap()
 }
 
-fn typed_complex(runtime: &Runtime, scale: f64) -> TensorMap<U1FusionRule, Complex64> {
+fn typed_complex(scale: f64) -> TensorMap<U1FusionRule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = typed_space();
     TensorMap::from_subblock_fn(
         engine,
-        runtime,
         [&leg],
         [&leg],
         |sectors: &BlockFusionTrees<U1Irrep>, indices: &[usize]| {
@@ -111,14 +105,13 @@ fn typed_complex(runtime: &Runtime, scale: f64) -> TensorMap<U1FusionRule, Compl
 #[test]
 fn general_exp_matches_the_tensorkit_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = host_runtime();
 
     // (scale, norm(t), norm(exp(t))) from the Julia session quoted above.
     for (scale, input_norm, exponential_norm) in [
         (1.0, 2.2220486043288972, 3.1532168621506798),
         (4.0, 8.8881944173155887, 15.692503963067267),
     ] {
-        let typed = typed_real(&runtime, scale);
+        let typed = typed_real(scale);
         numerics::assert_close(
             &format!("f64 scale {scale} typed input fixture"),
             typed.norm(engine).unwrap(),
@@ -136,7 +129,7 @@ fn general_exp_matches_the_tensorkit_oracle() {
     }
 
     // c64, where the blocks are non-Hermitian in both parts.
-    let typed = typed_complex(&runtime, 1.0);
+    let typed = typed_complex(1.0);
     numerics::assert_close(
         "c64 typed input fixture",
         typed.norm(engine).unwrap(),
@@ -167,9 +160,8 @@ fn general_exp_balances_a_badly_scaled_block_like_julia() {
     // approximant's error; balanced, its norm is ~1.11 and the approximant is
     // evaluated directly. The exact answer is the same either way, so only the
     // balancing shows up in the values.
-    let runtime = host_runtime();
     let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let tensor = TensorMap::from_subblock_fn(engine, &runtime, [&space], [&space], |_, indices| {
+    let tensor = TensorMap::from_subblock_fn(engine, [&space], [&space], |_, indices| {
         BALANCE_FIXTURE[indices[0] + 2 * indices[1]]
     })
     .unwrap();

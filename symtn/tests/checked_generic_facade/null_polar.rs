@@ -18,11 +18,10 @@ fn checked_generic_polar_lazy_redirects_to_the_opposite_parent_operation() {
     let _serial = crate::counting_alloc::serial();
     // What: lazy adjoints reuse the parent's owned P, return owned W-adjoints,
     // and report the operation requested on the receiver.
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let source: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, ij| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
             [
                 [Complex64::new(2.0, 0.0), Complex64::new(0.5, 0.75)],
                 [Complex64::new(-0.25, 0.5), Complex64::new(3.0, -0.25)],
@@ -59,14 +58,11 @@ fn checked_generic_polar_lazy_redirects_to_the_opposite_parent_operation() {
         |a, b| (a - b).norm(),
     );
     assert!(std::ptr::eq(actual_w.rule(), provider.as_ref()));
-    assert!(
-        symtn::typed::__network::runtime_identity(actual_w.runtime()).matches(source.runtime())
-    );
 
     let tall = GradedSpace::new(Arc::clone(&provider), [(Label::X, 3)]).unwrap();
     let narrow = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let tall_source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&tall], [&narrow], |_, _| 1.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&tall], [&narrow], |_, _| 1.0).unwrap();
     let error = tall_source
         .adjoint(engine)
         .unwrap()
@@ -87,12 +83,11 @@ fn checked_generic_polar_completes_rank_deficient_and_zero_sectors() {
     let _serial = crate::counting_alloc::serial();
     // What: compact-full SVD completion returns a full isometry/coisometry;
     // P remains Hermitian PSD for rank-deficient and zero matrices.
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     for zero in [false, true] {
         let source: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, ij| {
+            TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
                 if zero {
                     Complex64::new(0.0, 0.0)
                 } else {
@@ -162,12 +157,11 @@ fn checked_generic_null_spaces_cover_shape_zero_disjoint_and_side_only_sectors()
     // a tall sector keeps `rows - cols` orthonormal directions annihilating
     // the input even when rank-deficient, zero/side-only directions are kept
     // in full, and the provider authority is retained.
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let x = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     for small in [0.0, f64::EPSILON, 1.0] {
         let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&x], [&x], |_, index| match index {
+            TensorMap::from_subblock_fn(engine, [&x], [&x], |_, index| match index {
                 [0, 0] => 1.0,
                 [1, 1] => small,
                 _ => 0.0,
@@ -197,7 +191,7 @@ fn checked_generic_null_spaces_cover_shape_zero_disjoint_and_side_only_sectors()
         .unwrap()
     };
     let tall: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&x3], [&x], |_, index| {
+        TensorMap::from_subblock_fn(engine, [&x3], [&x], |_, index| {
             Complex64::new((index[0] + 1) as f64, 0.5) * Complex64::new(1.0, index[1] as f64)
         })
         .unwrap();
@@ -227,7 +221,7 @@ fn checked_generic_null_spaces_cover_shape_zero_disjoint_and_side_only_sectors()
     let operand = &owned(engine, &right);
     assert!(wide.compose(engine, operand).unwrap().norm(engine).unwrap() < 1e-12);
 
-    let zero: TensorMap<_, Complex64> = TensorMap::zeros(engine, &runtime, [&x], [&x]).unwrap();
+    let zero: TensorMap<_, Complex64> = TensorMap::zeros(engine, [&x], [&x]).unwrap();
     assert!(zero
         .left_null(engine, &[0], &[1])
         .unwrap()
@@ -242,7 +236,7 @@ fn checked_generic_null_spaces_cover_shape_zero_disjoint_and_side_only_sectors()
         .is_empty());
 
     let vacuum = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 3)]).unwrap();
-    let disjoint: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&x], [&vacuum]).unwrap();
+    let disjoint: TensorMap<_, f64> = TensorMap::zeros(engine, [&x], [&vacuum]).unwrap();
     let left = disjoint.left_null(engine, &[0], &[1]).unwrap();
     let right = disjoint.right_null(engine, &[0], &[1]).unwrap();
     assert_eq!(left.dense_data().unwrap(), &[1.0, 0.0, 0.0, 1.0]);
@@ -260,7 +254,7 @@ fn checked_generic_null_spaces_cover_shape_zero_disjoint_and_side_only_sectors()
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
     let unit = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1)]).unwrap();
     let codomain_side: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&shared], [&unit], |trees, index| {
+        TensorMap::from_subblock_fn(engine, [&shared], [&unit], |trees, index| {
             f64::from(trees.coupled() == &Label::Vacuum && index[0] == index[1])
         })
         .unwrap();
@@ -297,7 +291,6 @@ fn assert_sun_checked_generic_null_spaces<D>(
 {
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
@@ -307,7 +300,7 @@ fn assert_sun_checked_generic_null_spaces<D>(
     // mixing both vertices. Both columns are equal, so the block has rank
     // one; the shape-based null space ignores that.
     let source: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |trees, index| {
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, index| {
             vertex_weights[trees.codomain_vertices()[0].get() - 1]
                 * D::from_real((1 + index[0] + 2 * index[1]) as f64)
         })
@@ -449,34 +442,26 @@ fn assert_sun_checked_generic_polar_qh<D>(
 {
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(Arc::clone(&provider), [(label.clone(), 2)]).unwrap();
     let build = |engine: &mut dyn Engine, matrix: [[D; 2]; 2], fallback: D| {
         let cross_sector = label.clone();
-        TensorMap::from_subblock_fn(
-            engine,
-            &runtime,
-            [&leg, &leg],
-            [&leg, &leg],
-            move |trees, index| {
-                let row = index[0] + 2 * index[1];
-                let col = index[2] + 2 * index[3];
-                if row != col {
-                    return D::from_real(0.0);
-                }
-                if trees.coupled() == &cross_sector {
-                    matrix[trees.codomain_vertices()[0].get() - 1]
-                        [trees.domain_vertices()[0].get() - 1]
-                } else if trees.codomain_vertices() == trees.domain_vertices() {
-                    fallback
-                } else {
-                    D::from_real(0.0)
-                }
-            },
-        )
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], move |trees, index| {
+            let row = index[0] + 2 * index[1];
+            let col = index[2] + 2 * index[3];
+            if row != col {
+                return D::from_real(0.0);
+            }
+            if trees.coupled() == &cross_sector {
+                matrix[trees.codomain_vertices()[0].get() - 1][trees.domain_vertices()[0].get() - 1]
+            } else if trees.codomain_vertices() == trees.domain_vertices() {
+                fallback
+            } else {
+                D::from_real(0.0)
+            }
+        })
         .unwrap()
     };
     let expected_q = build(engine, q, D::from_real(1.0));
@@ -556,7 +541,6 @@ fn sun_checked_generic_polar_cross_mu_qh_oracles_for_both_dtypes() {
 fn checked_compact_diagonal_polar_publishes_on_the_input_space_without_provider_queries() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     for dual in [false, true] {
         for fault in ["fail_algebra", "invalid_style"] {
             let provider = Arc::new(CheckedOnlyToy::new_product_probe(1));
@@ -565,8 +549,7 @@ fn checked_compact_diagonal_polar_publishes_on_the_input_space_without_provider_
                 bond = bond.dual().unwrap();
             }
             let diagonal: TensorMap<_, f64> =
-                TensorMap::diagonal(engine, &runtime, &bond, [(Label::X, vec![2.0, -1.0])])
-                    .unwrap();
+                TensorMap::diagonal(engine, &bond, [(Label::X, vec![2.0, -1.0])]).unwrap();
             match fault {
                 "fail_algebra" => provider.fail_algebra.store(true, Ordering::Relaxed),
                 _ => provider.invalid_style.store(true, Ordering::Relaxed),

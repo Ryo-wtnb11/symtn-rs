@@ -202,16 +202,9 @@ where
     R: TensorRule<D>,
     D: FactorizationScalar,
 {
-    let runtime = Runtime::new();
     let mut rand = |seed, (codomain, domain): (usize, usize)| {
-        TensorMap::<R, D>::rand_with_seed(
-            engine,
-            &runtime,
-            vec![leg; codomain],
-            vec![leg; domain],
-            seed,
-        )
-        .unwrap()
+        TensorMap::<R, D>::rand_with_seed(engine, vec![leg; codomain], vec![leg; domain], seed)
+            .unwrap()
     };
     let (on_x, on_bond) = ((codomain, domain), (legs, legs));
     let [x, c, dx1, dx2] =
@@ -1130,10 +1123,8 @@ where
     R: TensorRule<D>,
     D: FactorizationScalar,
 {
-    let runtime = Runtime::new();
-    let [d, c, delta] = [11, 12, 13].map(|seed| {
-        TensorMap::<R, D>::rand_with_seed(engine, &runtime, vec![leg], vec![leg], seed).unwrap()
-    });
+    let [d, c, delta] = [11, 12, 13]
+        .map(|seed| TensorMap::<R, D>::rand_with_seed(engine, vec![leg], vec![leg], seed).unwrap());
     [with_diagonal(&d, &descending), c, delta]
 }
 
@@ -1179,7 +1170,7 @@ fn diagonal_pow_value() {
         .unwrap()
         .into_iter()
         .map(|s| (s.sector, s.values));
-    let compact = TensorMap::diagonal(engine, &Runtime::new(), &leg, spectra)
+    let compact = TensorMap::diagonal(engine, &leg, spectra)
         .unwrap()
         .map_diagonal(engine, |x| x.powf(0.5))
         .unwrap();
@@ -1239,10 +1230,9 @@ fn diagonal_pow_derivatives() {
 fn diagonal_pow_through_svd() {
     type T = TensorMap<crate::sector::U1FusionRule, f64, Tracked>;
     let engine = &mut CpuEngine::serial();
-    let (leg, runtime) = (u1_leg_2_3_2(), Runtime::new());
+    let leg = u1_leg_2_3_2();
     let [x, c, delta] = [21, 22, 23].map(|seed| {
-        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, vec![&leg; 2], vec![&leg; 2], seed)
-            .unwrap()
+        TensorMap::<_, f64>::rand_with_seed(engine, vec![&leg; 2], vec![&leg; 2], seed).unwrap()
     });
     let (rows, cols) = (codomain_axes(&x), domain_axes(&x));
     let cut = Truncation::rank(20);
@@ -1340,14 +1330,13 @@ fn in_session<T>(
     Ok((t, s.cautions()))
 }
 
-/// A dense `V ← V` on `runtime`, `V` one sector of dimension 2.
+/// A dense `V ← V`, `V` one sector of dimension 2.
 fn two_by_two<D: FactorizationScalar>(
     engine: &mut CpuEngine,
-    runtime: &Runtime,
     seed: u64,
 ) -> TensorMap<crate::sector::U1FusionRule, D> {
     let leg = crate::legs::u1_leg(&[(0, 2)]);
-    TensorMap::rand_with_seed(engine, runtime, vec![&leg], vec![&leg], seed).unwrap()
+    TensorMap::rand_with_seed(engine, vec![&leg], vec![&leg], seed).unwrap()
 }
 
 /// `values` on the diagonal of `t`'s one sector, zero elsewhere.
@@ -1370,7 +1359,7 @@ fn diag<R: TypedSectorAdmission, D: TensorScalar>(
 #[test]
 fn diagonal_pow_zero_value() {
     let engine = &mut CpuEngine::serial();
-    let t = two_by_two::<Complex64>(engine, &Runtime::new(), 31);
+    let t = two_by_two::<Complex64>(engine, 31);
     let d = diag(&t, [2.0, 0.0]);
     let sector = blocks(&d)[0].0;
     let caution = |epsilon| Caution {
@@ -1457,13 +1446,11 @@ fn diagonal_pow_zero_value() {
 #[test]
 fn diagonal_pow_input_refused() {
     let engine = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = crate::legs::u1_leg(&[(0, 2)]);
-    let dense = two_by_two::<f64>(engine, &runtime, 32);
+    let dense = two_by_two::<f64>(engine, 32);
     let (d, negative) = (diag(&dense, [1.0, 2.0]), diag(&dense, [1.0, -1.0]));
-    let wide = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, vec![&leg; 2], vec![&leg], 33)
-        .unwrap();
-    let mut complex = diag(&two_by_two::<Complex64>(engine, &runtime, 34), [1.0, 2.0]);
+    let wide = TensorMap::<_, f64>::rand_with_seed(engine, vec![&leg; 2], vec![&leg], 33).unwrap();
+    let mut complex = diag(&two_by_two::<Complex64>(engine, 34), [1.0, 2.0]);
     let mut data = complex.dense_data().unwrap().to_vec();
     data[3] = Complex64::new(2.0, 0.5);
     complex = complex.with_data(data);

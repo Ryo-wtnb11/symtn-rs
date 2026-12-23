@@ -4,19 +4,13 @@
 //! Not part of the facade. Every item here exists for `symtn-network`, which
 //! sits above this crate and so cannot reach `pub(crate)` items; keeping them
 //! in one hidden module keeps them out of the inherent namespaces of
-//! [`TensorMap`], [`Runtime`] and [`GradedSpace`].
+//! [`TensorMap`] and [`GradedSpace`].
 
 use super::*;
 use crate::sector::RuleIdentity;
 
 pub use super::network_seam::NetworkDegeneracyRestriction;
-pub use super::tensor_repr::{NetworkPayloadStorage, NetworkReuseClass, RuntimeDetachedTensorMap};
-pub use crate::runtime::RuntimeIdentity;
-
-/// Non-owning identity of `runtime`, for state parked outside an execution.
-pub fn runtime_identity(runtime: &Runtime) -> RuntimeIdentity {
-    runtime.identity()
-}
+pub use super::tensor_repr::{NetworkPayloadStorage, NetworkReuseClass, ProviderDetachedTensorMap};
 
 /// The engine that keeps the state of a network call on `tensors`
 /// ([`NetworkPayloadStorage::network_home`]). It depends only on the set and
@@ -142,11 +136,11 @@ where
     }
 }
 
-/// Parks an ordinary dense destination without its runtime and provider.
-pub fn detach_runtime<R, D, S>(
+/// Parks an ordinary dense destination without its provider.
+pub fn detach_provider<R, D, S>(
     tensor: TensorMap<R, D, S>,
-) -> Option<RuntimeDetachedTensorMap<D, S>> {
-    tensor.detach_runtime()
+) -> Option<ProviderDetachedTensorMap<D, S>> {
+    tensor.detach_provider()
 }
 
 /// Identity and retained bytes of the dense payload allocation `tensor` owns.

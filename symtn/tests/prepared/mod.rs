@@ -23,7 +23,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::common::{for_each_index, Payload};
 
@@ -63,7 +63,6 @@ pub fn fz2u1_legs() -> (GradedSpace<Fz2U1Rule>, GradedSpace<Fz2U1Rule>) {
 /// `count` tensors `codomain ← domain` with dyadic entries, distinct per
 /// member and per `salt`.
 pub fn members<R, D>(
-    runtime: &Runtime,
     codomain: &[&GradedSpace<R>],
     domain: &[&GradedSpace<R>],
     count: usize,
@@ -85,7 +84,6 @@ where
             let mut next = 1000 * member + 100 * salt;
             TensorMap::from_subblock_fn(
                 engine,
-                runtime,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 |_, _| {
@@ -102,7 +100,6 @@ where
 
 /// `count` tensors `codomain ← domain` filled with `value`.
 pub fn filled<R, D>(
-    runtime: &Runtime,
     codomain: &[&GradedSpace<R>],
     domain: &[&GradedSpace<R>],
     count: usize,
@@ -123,7 +120,6 @@ where
         .map(|_| {
             TensorMap::from_subblock_fn(
                 engine,
-                runtime,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 |_, _| value,

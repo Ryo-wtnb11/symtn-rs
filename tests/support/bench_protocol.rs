@@ -40,7 +40,7 @@
 //! fixture and its degeneracy-1 twin) share one entry; its contraction order
 //! is searched at the dims of the first call after a clear and then kept,
 //! and its idle workspaces are admitted first come into one byte budget per
-//! runtime. Without the clear, a cell runs the order and the workspace
+//! engine. Without the clear, a cell runs the order and the workspace
 //! admission of whichever cell used the entry before it. After the clear
 //! the settle's first call plans at the cell's own dims and only the cell's
 //! own workspaces are parked, so the window measures that cell alone.
@@ -65,7 +65,7 @@ use symtn::expert::{
     MovementCalibration,
 };
 use symtn::sector::U1FusionRule;
-use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, GradedSpace, TensorMap};
 
 pub const PROTOCOL: &str = "settle-rounds/3";
 pub const SETTLE: Duration = Duration::from_millis(1000);
@@ -199,9 +199,7 @@ fn settle<C>(ctx: &mut C, call: &mut Call<'_, C>, out: &mut Vec<f64>) {
 pub fn prime(cpu: &mut CpuEngine) {
     let rule = Arc::new(U1FusionRule);
     let v = GradedSpace::new(rule, [(charge(-1), 5), (charge(0), 6), (charge(1), 4)]).unwrap();
-    let x =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v], 11)
-            .unwrap();
+    let x = TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, [&v, &v], [&v], 11).unwrap();
     let mut primer: Call<'_, CpuEngine> = Box::new(|cpu, out| {
         out.push(timed(
             cpu,

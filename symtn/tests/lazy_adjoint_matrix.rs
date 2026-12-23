@@ -35,7 +35,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::typed::BlockFusionTrees;
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -232,12 +232,10 @@ fn assert_update_close<D: Exact>(what: &str, got: &[D], want: &[D]) {
 
 macro_rules! assert_exact_adjoint {
     ($engine:ident, $dtype:ty, [$($codomain:expr),+], [$($domain:expr),+]) => {{
-        let runtime = Runtime::new();
         let codomain = vec![$($codomain),+];
         let domain = vec![$($domain),+];
         let parent = |$engine: &mut dyn Engine, salt| {
             TensorMap::<_, $dtype>::from_subblock_fn($engine,
-                &runtime,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 move |trees, indices| entry::<$dtype, _>(trees, indices, salt),
@@ -246,7 +244,6 @@ macro_rules! assert_exact_adjoint {
         };
         let on_adjoint_space = |$engine: &mut dyn Engine, fill: &dyn Fn(&_, &[usize]) -> $dtype| {
             TensorMap::<_, $dtype>::from_subblock_fn($engine,
-                &runtime,
                 domain.iter().copied(),
                 codomain.iter().copied(),
                 |trees, indices| fill(trees, indices),
@@ -449,10 +446,8 @@ fn lazy_adjoint_materialization_and_add_are_exact_on_su3_multiplicity_legs() {
     let leg =
         GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2), (trivial, 1)]).unwrap();
     let other = GradedSpace::new(Arc::clone(&provider), [(adjoint, 3)]).unwrap();
-    let runtime = Runtime::new();
     let probe =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&leg, &other], [&leg], |_, _| 0.0)
-            .unwrap();
+        TensorMap::<_, f64>::from_subblock_fn(engine, [&leg, &other], [&leg], |_, _| 0.0).unwrap();
     assert!(
         (0..probe.subblock_count()).any(|index| probe
             .subblock_fusion_trees(index)
@@ -488,8 +483,8 @@ mod factorizations {
         U1FusionRule, U1Irrep,
     };
     use symtn::typed::{
-        Eig, Eigh, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Runtime,
-        SectorSpectrum, Svd, TensorMap,
+        Eig, Eigh, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, SectorSpectrum, Svd,
+        TensorMap,
     };
 
     const TOL: f64 = 1.0e-10;
@@ -727,38 +722,30 @@ mod factorizations {
     /// (dual legs) and endomorphism `[a, a] <- [a, a]` fixtures
     /// with a Hermitian `X X^H`, for both scalar types.
     macro_rules! assert_all_ops {
-        ($engine:ident, $label:expr, $runtime:expr, $a:expr, $b:expr) => {{
+        ($engine:ident, $label:expr, $a:expr, $b:expr) => {{
             let engine = &mut *$engine;
-            let (runtime, a, b) = (&$runtime, &$a, &$b);
+            let (a, b) = (&$a, &$b);
             macro_rules! for_dtype {
                 ($d:ty, $seed:expr) => {{
                     let label = format!("{} {}", $label, stringify!($d));
                     let rectangular =
-                        TensorMap::<_, $d>::rand_with_seed(engine, runtime, [a, b], [a], $seed)
-                            .unwrap();
+                        TensorMap::<_, $d>::rand_with_seed(engine, [a, b], [a], $seed).unwrap();
                     assert_rectangular_ops!(engine, format!("{label} tall"), rectangular);
                     let wide =
-                        TensorMap::<_, $d>::rand_with_seed(engine, runtime, [a], [a, b], $seed + 1)
-                            .unwrap();
+                        TensorMap::<_, $d>::rand_with_seed(engine, [a], [a, b], $seed + 1).unwrap();
                     assert_rectangular_ops!(engine, format!("{label} wide"), wide);
                     let dual = a.dual().unwrap();
                     let dual_legs = TensorMap::<_, $d>::rand_with_seed(
                         engine,
-                        runtime,
                         [&dual, b],
                         [b, &dual],
                         $seed + 3,
                     )
                     .unwrap();
                     assert_rectangular_ops!(engine, format!("{label} dual"), dual_legs);
-                    let square = TensorMap::<_, $d>::rand_with_seed(
-                        engine,
-                        runtime,
-                        [a, a],
-                        [a, a],
-                        $seed + 2,
-                    )
-                    .unwrap();
+                    let square =
+                        TensorMap::<_, $d>::rand_with_seed(engine, [a, a], [a, a], $seed + 2)
+                            .unwrap();
                     let square_adjoint =
                         &square.adjoint(engine).unwrap().materialize(engine).unwrap();
                     let hermitian = square.compose(engine, square_adjoint).unwrap();
@@ -773,7 +760,6 @@ mod factorizations {
     #[test]
     fn u1_lazy_adjoint_factorizations_match_the_materialized_adjoint() {
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = Arc::new(U1FusionRule);
         let leg = |pairs: &[(i32, usize)]| {
             GradedSpace::new(
@@ -784,7 +770,7 @@ mod factorizations {
         };
         let a = leg(&[(-1, 2), (0, 3), (1, 1)]);
         let b = leg(&[(0, 2), (1, 3), (2, 1)]);
-        assert_all_ops!(engine, "U(1)", runtime, a, b);
+        assert_all_ops!(engine, "U(1)", a, b);
     }
 
     /// Fermion parity times U(1): the adjoint's swapped trees carry the
@@ -792,7 +778,6 @@ mod factorizations {
     #[test]
     fn fermionic_u1_lazy_adjoint_factorizations_match_the_materialized_adjoint() {
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider =
             Arc::new(ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap());
         let leg = |pairs: &[(i32, usize)]| {
@@ -811,13 +796,12 @@ mod factorizations {
         };
         let a = leg(&[(-1, 2), (0, 3), (1, 2)]);
         let b = leg(&[(0, 2), (1, 2)]);
-        assert_all_ops!(engine, "fZ2xU(1)", runtime, a, b);
+        assert_all_ops!(engine, "fZ2xU(1)", a, b);
     }
 
     #[test]
     fn multiplicity_free_su2_lazy_adjoint_factorizations_match_the_materialized_adjoint() {
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = Arc::new(crate::su2::su2_rule());
         let su2 = |pairs: &[(usize, usize)]| {
             GradedSpace::new(
@@ -830,7 +814,7 @@ mod factorizations {
         };
         let a = su2(&[(0, 2), (1, 2), (2, 1)]);
         let b = su2(&[(0, 1), (1, 2)]);
-        assert_all_ops!(engine, "MF SU(2)", runtime, a, b);
+        assert_all_ops!(engine, "MF SU(2)", a, b);
     }
 
     #[cfg(feature = "cgc-gen")]
@@ -839,7 +823,6 @@ mod factorizations {
         let engine = &mut symtn::typed::CpuEngine::serial();
         use symtn::sector::LieGroupFusionRule;
 
-        let runtime = Runtime::new();
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         );
@@ -857,7 +840,7 @@ mod factorizations {
             [(su_irrep(&[0i64]), 1), (su_irrep(&[1]), 2)],
         )
         .unwrap();
-        assert_all_ops!(engine, "checked SU(2)", runtime, a, b);
+        assert_all_ops!(engine, "checked SU(2)", a, b);
     }
 
     /// SU(3) `8 ⊗ 8 ∋ 8` twice: blocks that differ only by their vertex label
@@ -869,7 +852,6 @@ mod factorizations {
         let engine = &mut symtn::typed::CpuEngine::serial();
         use symtn::sector::LieGroupFusionRule;
 
-        let runtime = Runtime::new();
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
@@ -879,8 +861,7 @@ mod factorizations {
         )
         .unwrap();
         let b = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[2i64, 2]), 2)]).unwrap();
-        let probe =
-            TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&a, &a], [&a, &a], 0).unwrap();
+        let probe = TensorMap::<_, f64>::rand_with_seed(engine, [&a, &a], [&a, &a], 0).unwrap();
         assert!(
             (0..probe.subblock_count()).any(|index| probe
                 .subblock_fusion_trees(index)
@@ -890,7 +871,7 @@ mod factorizations {
                 .any(|vertex| vertex.get() == 2)),
             "fixture must carry a Generic vertex key mu = 2"
         );
-        assert_all_ops!(engine, "checked SU(3)", runtime, a, b);
+        assert_all_ops!(engine, "checked SU(3)", a, b);
         let three = GradedSpace::new(
             Arc::clone(&provider),
             [(su_irrep(&[1i64, 0]), 2), (su_irrep(&[0, 0]), 1)],
@@ -901,7 +882,7 @@ mod factorizations {
             [(su_irrep(&[0i64, 1]), 3), (su_irrep(&[1, 0]), 1)],
         )
         .unwrap();
-        assert_all_ops!(engine, "checked SU(3) 3", runtime, three, three_bar);
+        assert_all_ops!(engine, "checked SU(3) 3", three, three_bar);
     }
 
     /// The checked parent-reading seams (compact and full SVD, pinv) on
@@ -913,7 +894,6 @@ mod factorizations {
         let engine = &mut symtn::typed::CpuEngine::serial();
         use symtn::sector::LieGroupFusionRule;
 
-        let runtime = Runtime::new();
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
@@ -933,7 +913,6 @@ mod factorizations {
         macro_rules! seams {
             ($engine:ident, $d:ty, $seed:expr, [$($codomain:expr),+], [$($domain:expr),+]) => {{
                 let parent = TensorMap::<_, $d>::rand_with_seed($engine,
-                    &runtime,
                     [$(&$codomain),+],
                     [$(&$domain),+],
                     $seed,

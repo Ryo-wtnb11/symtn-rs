@@ -5,7 +5,7 @@ use crate::su2::{su2_irrep, su2_rule};
 /// and `q` two, so the two legs are distinguishable by shape alone; `q` is
 /// dual, so the charge balance of a block is not symmetric under swapping the
 /// legs either.
-fn u1_oracle(runtime: &Runtime, first_value: f64) -> TensorMap<symtn::sector::U1FusionRule, f64> {
+fn u1_oracle(first_value: f64) -> TensorMap<symtn::sector::U1FusionRule, f64> {
     let rule = Arc::new(symtn::sector::U1FusionRule);
     let typed_p = GradedSpace::new(
         Arc::clone(&rule),
@@ -27,14 +27,14 @@ fn u1_oracle(runtime: &Runtime, first_value: f64) -> TensorMap<symtn::sector::U1
     .unwrap()
     .dual()
     .unwrap();
-    counter_oracle(runtime, (&typed_p, &typed_q), first_value)
+    counter_oracle((&typed_p, &typed_q), first_value)
 }
 
 /// The U(1) x fZ2 oracle. Both legs mix the two fermion parities with
 /// nonzero U(1) charge, so neither the parity factor nor the charge factor is
 /// constant on a leg — a product route that dropped either component would
 /// still produce a nonempty layout, but not this one.
-fn u1_fz2_oracle(runtime: &Runtime, first_value: f64) -> TensorMap<U1Fz2Rule, f64> {
+fn u1_fz2_oracle(first_value: f64) -> TensorMap<U1Fz2Rule, f64> {
     let rule = Arc::new(
         U1Fz2Rule::new(
             symtn::sector::U1FusionRule,
@@ -61,7 +61,7 @@ fn u1_fz2_oracle(runtime: &Runtime, first_value: f64) -> TensorMap<U1Fz2Rule, f6
     .unwrap()
     .dual()
     .unwrap();
-    counter_oracle(runtime, (&typed_p, &typed_q), first_value)
+    counter_oracle((&typed_p, &typed_q), first_value)
 }
 
 /// Asserts a nonzero result: a law on an empty or all-zero buffer is vacuous,
@@ -254,9 +254,8 @@ fn assert_contract_compose_compact_laws_hold<R>(
 #[test]
 fn contract_compose_and_compact_laws_hold_on_u1() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
-    let typed_a = u1_oracle(&runtime, 1.0);
-    let typed_b = u1_oracle(&runtime, 100.0);
+    let typed_a = u1_oracle(1.0);
+    let typed_b = u1_oracle(100.0);
     assert_contract_compose_compact_laws_hold(
         "U1, [p, q] <- [p, q] with q dual",
         false,
@@ -267,9 +266,8 @@ fn contract_compose_and_compact_laws_hold_on_u1() {
 #[test]
 fn contract_compose_and_compact_laws_hold_on_u1_fz2() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
-    let typed_a = u1_fz2_oracle(&runtime, 1.0);
-    let typed_b = u1_fz2_oracle(&runtime, 100.0);
+    let typed_a = u1_fz2_oracle(1.0);
+    let typed_b = u1_fz2_oracle(100.0);
     assert_contract_compose_compact_laws_hold(
         "U1 x fZ2, [p, q] <- [p, q] with q dual",
         true,
@@ -280,9 +278,8 @@ fn contract_compose_and_compact_laws_hold_on_u1_fz2() {
 #[test]
 fn contract_compose_and_compact_laws_hold_on_fz2_u1_su2() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
-    let typed_a = fz2_u1_su2_oracle(&runtime, 1.0);
-    let typed_b = fz2_u1_su2_oracle(&runtime, 100.0);
+    let typed_a = fz2_u1_su2_oracle(1.0);
+    let typed_b = fz2_u1_su2_oracle(100.0);
     assert_contract_compose_compact_laws_hold(
         "fZ2 x U1 x SU2, [p, q] <- [p, q] with q dual",
         true,
@@ -303,10 +300,9 @@ fn the_fermionic_product_compose_is_contract_against_a_twisted_right_operand() {
     // job at all: a twist deleted from a shared kernel moves both buffers
     // together. The bosonic family is the control — theta is one there, so the
     // twisted operand is the operand and the two contractions agree.
-    let runtime = runtime();
 
-    let fermionic_a = fz2_u1_su2_oracle(&runtime, 1.0);
-    let fermionic_b = fz2_u1_su2_oracle(&runtime, 100.0);
+    let fermionic_a = fz2_u1_su2_oracle(1.0);
+    let fermionic_b = fz2_u1_su2_oracle(100.0);
     // `b`'s codomain is `[p, q]` and only `q` is dual, so theta acts on
     // codomain leg 1 alone — a "twist every contracted leg" reading would
     // multiply leg 0 too and fail here. Theta comes from the rule rather than
@@ -316,19 +312,14 @@ fn the_fermionic_product_compose_is_contract_against_a_twisted_right_operand() {
     let (leg_p, leg_q) = fz2_u1_su2_typed_legs();
     let rule = leg_p.rule().clone();
     let mut next = 99.0;
-    let twisted_b = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&leg_p, &leg_q],
-        [&leg_p, &leg_q],
-        |sectors, _| {
+    let twisted_b =
+        TensorMap::from_subblock_fn(engine, [&leg_p, &leg_q], [&leg_p, &leg_q], |sectors, _| {
             next += 1.0;
             let dual_leg = SectorCodec::encode_sector(&rule, &sectors.codomain_uncoupled()[1])
                 .expect("the fixture's own labels encode");
             next * MultiplicityFreeRigidSymbols::twist_scalar(&rule, dual_leg)
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
 
     // The two routes may accumulate in different orders; within the tolerance
     // rule, with the bilinear `terms` bound.
@@ -370,8 +361,8 @@ fn the_fermionic_product_compose_is_contract_against_a_twisted_right_operand() {
         "fZ2 x U1 x SU2: contract and compose must differ on a dual contracted leg"
     );
 
-    let bosonic_a = u1_oracle(&runtime, 1.0);
-    let bosonic_b = u1_oracle(&runtime, 100.0);
+    let bosonic_a = u1_oracle(1.0);
+    let bosonic_b = u1_oracle(100.0);
     numerics::assert_slices_close(
         "U1: a bosonic rule has no twist, so the two agree",
         bosonic_a
@@ -560,9 +551,8 @@ fn assert_reductions_and_factorizations_hold<R>(
 #[test]
 fn reductions_and_factorizations_hold_on_u1() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
-    let typed_a = u1_oracle(&runtime, 1.0);
-    let typed_b = u1_oracle(&runtime, 100.0);
+    let typed_a = u1_oracle(1.0);
+    let typed_b = u1_oracle(100.0);
     assert_reductions_and_factorizations_hold(
         "U1, [p, q] <- [p, q] with q dual",
         false,
@@ -573,9 +563,8 @@ fn reductions_and_factorizations_hold_on_u1() {
 #[test]
 fn reductions_and_factorizations_hold_on_u1_fz2() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
-    let typed_a = u1_fz2_oracle(&runtime, 1.0);
-    let typed_b = u1_fz2_oracle(&runtime, 100.0);
+    let typed_a = u1_fz2_oracle(1.0);
+    let typed_b = u1_fz2_oracle(100.0);
     assert_reductions_and_factorizations_hold(
         "U1 x fZ2, [p, q] <- [p, q] with q dual",
         false,
@@ -586,9 +575,8 @@ fn reductions_and_factorizations_hold_on_u1_fz2() {
 #[test]
 fn reductions_and_factorizations_hold_on_fz2_u1_su2() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
-    let typed_a = fz2_u1_su2_oracle(&runtime, 1.0);
-    let typed_b = fz2_u1_su2_oracle(&runtime, 100.0);
+    let typed_a = fz2_u1_su2_oracle(1.0);
+    let typed_b = fz2_u1_su2_oracle(100.0);
     // The only weighted family here: its SU(2) factor carries spin 1/2 and
     // spin 1, so `dim(c)` is not identically one.
     assert_reductions_and_factorizations_hold(
@@ -617,7 +605,6 @@ fn reductions_and_factorizations_hold_on_fz2_u1_su2() {
 fn generic_product_provider_drives_the_typed_facade_without_a_fixed_constructor() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
 
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(
@@ -655,12 +642,11 @@ fn generic_product_provider_drives_the_typed_facade_without_a_fixed_constructor(
     // A distinct value per element, so multiple blocks are exercised
     // nontrivially.
     let mut next = 0.0_f64;
-    let t: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&p, &q], [&p, &q], |_, _| {
-            next += 1.0;
-            next
-        })
-        .unwrap();
+    let t: TensorMap<_, f64> = TensorMap::from_subblock_fn(engine, [&p, &q], [&p, &q], |_, _| {
+        next += 1.0;
+        next
+    })
+    .unwrap();
 
     assert!(
         t.subblock_count() > 1,

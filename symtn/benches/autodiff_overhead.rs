@@ -53,7 +53,7 @@ use su2::{su2_irrep, su2_rule};
 use symtn::sector::U1FusionRule;
 use symtn::typed::{
     AdRuntime, Complex64, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace,
-    HermitianTol, Runtime, TensorMap, Truncation,
+    HermitianTol, TensorMap, Truncation,
 };
 use symtn_core as sector_types;
 
@@ -61,14 +61,12 @@ use symtn_core as sector_types;
 /// `A` random on `leg ← leg`.
 macro_rules! eigh_grad_row {
     ($engine:expr, $ad:expr, $label:expr, $leg:expr, $scalar:ty) => {{
-        let (engine, runtime) = (&mut *$engine, Runtime::new());
-        let x: TensorMap<_, $scalar> =
-            TensorMap::rand_with_seed(engine, &runtime, [$leg], [$leg], 1)?;
+        let engine = &mut *$engine;
+        let x: TensorMap<_, $scalar> = TensorMap::rand_with_seed(engine, [$leg], [$leg], 1)?;
         let one = <$scalar>::from(1.0);
         let x_adjoint = x.adjoint(engine)?;
         let a = x.axpby(engine, one, &x_adjoint, one)?;
-        let c: TensorMap<_, $scalar> =
-            TensorMap::rand_with_seed(engine, &runtime, [$leg], [$leg], 2)?;
+        let c: TensorMap<_, $scalar> = TensorMap::rand_with_seed(engine, [$leg], [$leg], 2)?;
         let len = a.dense_data()?.len();
         let tol = FactorizationAdTol {
             degeneracy_atol: 1e-10,
@@ -106,11 +104,10 @@ enum SvdLoss {
 /// `svd_compact` or `svd_trunc` of `A` on `codomain ← domain`.
 macro_rules! svd_rows {
     ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $domain:expr, $scalar:ty, $loss:expr) => {{
-        let (engine, runtime) = (&mut *$engine, Runtime::new());
+        let engine = &mut *$engine;
         let random = |engine: &mut CpuEngine, seed| {
             TensorMap::<_, $scalar>::rand_with_seed(
                 engine,
-                &runtime,
                 $codomain.clone(),
                 $domain.clone(),
                 seed,
@@ -169,11 +166,10 @@ macro_rules! svd_rows {
 /// `codomain ← domain`.
 macro_rules! qr_rows {
     ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $domain:expr, $scalar:ty, $lq:expr) => {{
-        let (engine, runtime) = (&mut *$engine, Runtime::new());
+        let engine = &mut *$engine;
         let random = |engine: &mut CpuEngine, seed| {
             TensorMap::<_, $scalar>::rand_with_seed(
                 engine,
-                &runtime,
                 $codomain.clone(),
                 $domain.clone(),
                 seed,
@@ -230,11 +226,10 @@ macro_rules! qr_rows {
 /// when `$trace`, through tracked polar of `A` on `codomain ← domain`.
 macro_rules! polar_rows {
     ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $domain:expr, $scalar:ty, $right:expr, $trace:expr) => {{
-        let (engine, runtime) = (&mut *$engine, Runtime::new());
+        let engine = &mut *$engine;
         let random = |engine: &mut CpuEngine, seed| {
             TensorMap::<_, $scalar>::rand_with_seed(
                 engine,
-                &runtime,
                 $codomain.clone(),
                 $domain.clone(),
                 seed,
@@ -326,15 +321,13 @@ fn time(label: &str, len: usize, mut call: impl FnMut()) {
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let ad = AdRuntime::new()?;
     for (name, degeneracy) in [("small", 2), ("medium", 24)] {
         let leg = GradedSpace::new(
             U1FusionRule,
             (-2..=2).map(|charge| (symtn::sector::charge(charge), degeneracy)),
         )?;
-        let x: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg], 1)?;
+        let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 1)?;
         let len = x.dense_data()?.len();
         time(&format!("{name},untracked"), len, || {
             black_box(x.scale(engine, 1.5).unwrap());

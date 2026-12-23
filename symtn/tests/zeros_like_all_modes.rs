@@ -23,10 +23,6 @@ use crate::tables::*;
 use symtn::typed::__network::NetworkReuseClass;
 use symtn::typed::{Engine, GradedSpace, TensorMap};
 
-use crate::fixtures;
-
-use fixtures::host_runtime;
-
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use crate::legs::{su2_leg_2_3_1, u1_leg_2_3_1};
@@ -64,21 +60,14 @@ macro_rules! zeros_rows {
     };
     ($engine:ident, $leg:expr, $D:ty, $conv:expr, $adjoint:expr) => {{
         let adjoint = $adjoint;
-        let runtime = host_runtime();
         let leg = $leg;
         let dual = leg.dual().unwrap();
         let conv = $conv;
         let mut n = 0;
-        let dense = TensorMap::<_, $D>::from_subblock_fn(
-            $engine,
-            &runtime,
-            [&leg, &dual],
-            [&leg],
-            |_, _| {
-                n += 1;
-                conv(source(n))
-            },
-        )
+        let dense = TensorMap::<_, $D>::from_subblock_fn($engine, [&leg, &dual], [&leg], |_, _| {
+            n += 1;
+            conv(source(n))
+        })
         .unwrap();
         assert!(n > 0, "the fixture stores entries");
 
@@ -131,7 +120,7 @@ macro_rules! zeros_rows {
                 )
             })
             .collect();
-        let compact = TensorMap::<_, $D>::diagonal($engine, &runtime, &leg, spectra).unwrap();
+        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         for operand in std::iter::once(compact.clone()).chain(adjoint($engine, &compact)) {
             let zero = operand.zeros_like($engine).unwrap();
             assert_eq!(zero.codomain(), operand.codomain());

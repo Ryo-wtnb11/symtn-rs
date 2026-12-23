@@ -16,10 +16,6 @@ use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
 
-use crate::fixtures;
-
-use fixtures::host_runtime;
-
 /// MatrixAlgebraKit's default null `rtol` (`defaulttol`), at the payload's
 /// real precision.
 fn default_rtol(epsilon: f64) -> f64 {
@@ -51,7 +47,7 @@ macro_rules! composed_right_null {
 
 /// `n^H a = 0` and `n^H n = 1` (left), or `a n^H = 0` and `n n^H = 1` (right).
 macro_rules! assert_null_space {
-    ($engine:ident, $runtime:expr, $a:expr, $n:expr, $left:expr, $tol:expr, $one:expr) => {{
+    ($engine:ident, $a:expr, $n:expr, $left:expr, $tol:expr, $one:expr) => {{
         let (a, n) = (&$a, &$n);
         let n_adjoint = n.adjoint($engine).unwrap().materialize($engine).unwrap();
         let (residual, gram, bond) = if $left {
@@ -71,7 +67,7 @@ macro_rules! assert_null_space {
             residual.norm($engine).unwrap() <= $tol * (1.0 + a.norm($engine).unwrap()),
             "the null space does not annihilate the input"
         );
-        let identity = TensorMap::isomorphism($engine, &$runtime, &bond, &bond).unwrap();
+        let identity = TensorMap::isomorphism($engine, &bond, &bond).unwrap();
         let defect = gram
             .axpby($engine, $one, &identity, -$one)
             .unwrap()
@@ -88,7 +84,7 @@ macro_rules! assert_null_space {
 /// `3 x 3` block of rank two (nullity `0 + 1`), and charge 2 lives only in the
 /// codomain (nullity 2).
 macro_rules! u1_rank_deficient {
-    ($engine:ident, $runtime:expr, $scalar:ty, $value:expr) => {{
+    ($engine:ident, $scalar:ty, $value:expr) => {{
         let rule = Arc::new(U1FusionRule);
         let codomain = GradedSpace::new(
             Arc::clone(&rule),
@@ -98,7 +94,7 @@ macro_rules! u1_rank_deficient {
         let domain = GradedSpace::new(rule, [(charge(0), 2), (charge(1), 3)]).unwrap();
         let value = $value;
         let a: TensorMap<_, $scalar> =
-            TensorMap::from_subblock_fn($engine, &$runtime, [&codomain], [&domain], |trees, i| {
+            TensorMap::from_subblock_fn($engine, [&codomain], [&domain], |trees, i| {
                 if *trees.coupled() == U1Irrep::new(0).unwrap() {
                     // Outer product: rank one.
                     value((i[0] + 1) as f64, 0.5 * i[0] as f64)
@@ -116,14 +112,13 @@ macro_rules! u1_rank_deficient {
 
 macro_rules! check_u1 {
     ($engine:ident, $scalar:ty, $value:expr, $epsilon:expr, $tol:expr) => {{
-        let runtime = host_runtime();
         let value = $value;
-        let a = u1_rank_deficient!($engine, runtime, $scalar, value);
+        let a = u1_rank_deficient!($engine, $scalar, value);
         let below = Truncation::below(0.0, default_rtol($epsilon));
         let expected = [(0, 3), (1, 1), (2, 2)];
 
         let left = composed_left_null!($engine, a, below);
-        assert_null_space!($engine, runtime, a, left, true, $tol, value(1.0, 0.0));
+        assert_null_space!($engine, a, left, true, $tol, value(1.0, 0.0));
         for (q, nullity) in expected {
             assert_eq!(
                 left.domain()[0].degeneracy(charge(q)).unwrap(),
@@ -139,7 +134,7 @@ macro_rules! check_u1 {
 
         let wide = a.adjoint($engine).unwrap().materialize($engine).unwrap();
         let right = composed_right_null!($engine, wide, below);
-        assert_null_space!($engine, runtime, wide, right, false, $tol, value(1.0, 0.0));
+        assert_null_space!($engine, wide, right, false, $tol, value(1.0, 0.0));
         for (q, nullity) in expected {
             assert_eq!(
                 right.codomain()[0].degeneracy(charge(q)).unwrap(),
@@ -152,7 +147,7 @@ macro_rules! check_u1 {
         // smallest values first; every kept direction is still null.
         let capped = below.clone().and(Truncation::rank_smallest(4));
         let left = composed_left_null!($engine, a, capped);
-        assert_null_space!($engine, runtime, a, left, true, $tol, value(1.0, 0.0));
+        assert_null_space!($engine, a, left, true, $tol, value(1.0, 0.0));
         assert_eq!(left.domain()[0].degeneracies().iter().sum::<usize>(), 4);
 
         // An `atol` above every singular value keeps the whole bond.
@@ -198,7 +193,6 @@ fn su2_composed_null_space_counts_reduced_rank_deficits() {
     // What: spin 0 is a `3 x 1` block of rank one (nullity 2), spin 1/2 a
     // `2 x 2` block of rank one (nullity 1), so the shape-based default
     // keeps `[2, 0]` and the composition `[2, 1]` reduced directions.
-    let runtime = host_runtime();
     let rule = Arc::new(su2_rule());
     let spin0 = su2_irrep(0);
     let half = su2_irrep(1);
@@ -206,13 +200,13 @@ fn su2_composed_null_space_counts_reduced_rank_deficits() {
         GradedSpace::new(Arc::clone(&rule), [(spin0.clone(), 3), (half.clone(), 2)]).unwrap();
     let domain = GradedSpace::new(rule, [(spin0.clone(), 1), (half.clone(), 2)]).unwrap();
     let a: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&codomain], [&domain], |_, i| {
+        TensorMap::from_subblock_fn(engine, [&codomain], [&domain], |_, i| {
             ((i[0] + 1) * (i[1] + 2)) as f64
         })
         .unwrap();
     let below = Truncation::below(0.0, default_rtol(f64::EPSILON));
     let left = composed_left_null!(engine, a, below);
-    assert_null_space!(engine, runtime, a, left, true, 1e-12, 1.0);
+    assert_null_space!(engine, a, left, true, 1e-12, 1.0);
     assert_eq!(left.domain()[0].degeneracy(&spin0).unwrap(), 2);
     assert_eq!(left.domain()[0].degeneracy(&half).unwrap(), 1);
     let shape = a.left_null(engine, &[0], &[1]).unwrap();
@@ -370,7 +364,6 @@ fn shape_based_null_spaces_on_dual_legs_annihilate_the_dense_blocks() {
     // dual domain leg, real and complex, checked block by block against the
     // input's dense coupled-sector matrices: `(rows - cols)+` orthonormal
     // directions annihilating each block, and a whole side-only sector.
-    let runtime = host_runtime();
     let rule = Arc::new(U1FusionRule);
     let w = GradedSpace::new(
         Arc::clone(&rule),
@@ -385,9 +378,9 @@ fn shape_based_null_spaces_on_dual_legs_annihilate_the_dense_blocks() {
     // 2 is codomain-only.
     for (codomain, domain, seed) in [(&w_dual, &v, 11), (&w, &v_dual, 12)] {
         let real: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, &runtime, [codomain], [domain], seed).unwrap();
+            TensorMap::rand_with_seed(engine, [codomain], [domain], seed).unwrap();
         let complex: TensorMap<_, Complex64> =
-            TensorMap::rand_with_seed(engine, &runtime, [codomain], [domain], seed).unwrap();
+            TensorMap::rand_with_seed(engine, [codomain], [domain], seed).unwrap();
         assert_dense_null(&real, &real.left_null(engine, &[0], &[1]).unwrap(), true);
         assert_dense_null(&real, &real.right_null(engine, &[0], &[1]).unwrap(), false);
         assert_dense_null(
@@ -403,7 +396,7 @@ fn shape_based_null_spaces_on_dual_legs_annihilate_the_dense_blocks() {
         // The wide transpose of the same legs: the right null space is the
         // nontrivial one.
         let wide: TensorMap<_, Complex64> =
-            TensorMap::rand_with_seed(engine, &runtime, [domain], [codomain], seed).unwrap();
+            TensorMap::rand_with_seed(engine, [domain], [codomain], seed).unwrap();
         assert_dense_null(&wide, &wide.right_null(engine, &[0], &[1]).unwrap(), false);
         assert_dense_null(&wide, &wide.left_null(engine, &[0], &[1]).unwrap(), true);
     }

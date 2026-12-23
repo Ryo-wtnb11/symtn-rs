@@ -30,7 +30,7 @@ use contract_cases::{
 };
 use std::hint::black_box;
 use std::time::{Duration, Instant};
-use symtn::typed::{ContractPlan, ContractSpec, Runtime, StackedTensorMap, TensorMap};
+use symtn::typed::{ContractPlan, ContractSpec, StackedTensorMap, TensorMap};
 
 #[global_allocator]
 static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAllocator;
@@ -46,10 +46,9 @@ fn measure<T>(f: impl FnOnce() -> T) -> (T, Duration, usize, usize) {
 
 fn public_copy_c_batch_measurement() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let v = u1(&[(0, 2), (1, 2)]);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 3).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 4).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 3).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 4).unwrap();
     let spec = ContractSpec::new(&[2, 3], &[0, 1], &[1, 0], &[2, 3]);
     let (_, eager_cold, calls, bytes) =
         measure(|| black_box(a.contract(engine, &b, spec).unwrap()));
@@ -97,8 +96,7 @@ fn public_copy_c_batch_measurement() {
 
 fn public_host_batch_cold_warm_measurement() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let case = su2_reordered::<f64>(engine, &runtime);
+    let case = su2_reordered::<f64>(engine);
     let (_, eager_time, eager_calls, eager_bytes) =
         measure(|| black_box(case.lhs.contract(engine, &case.rhs, case.spec()).unwrap()));
     eprintln!("eager B=1 cold: {eager_time:?}, {eager_calls} calls, {eager_bytes} bytes");
@@ -140,8 +138,7 @@ fn public_host_batch_cold_warm_measurement() {
 
 fn public_host_swapped_core_release_measurement() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let case = candidate_core_probes::<_, f64>(engine, &runtime, &su2())
+    let case = candidate_core_probes::<_, f64>(engine, &su2())
         .into_iter()
         .find(|(case, _)| case.name == "C2")
         .unwrap()
@@ -189,13 +186,10 @@ fn public_host_swapped_core_release_measurement() {
 
 fn public_signed_direct_release_measurement() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let v = fermion_u1();
     let dual = v.dual().unwrap();
-    let lhs =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&v], [&dual], fill(201)).unwrap();
-    let rhs =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&dual], [&v], fill(202)).unwrap();
+    let lhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&dual], fill(201)).unwrap();
+    let rhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&dual], [&v], fill(202)).unwrap();
     let case = Case {
         name: "signed direct fZ2xU1",
         lhs,
@@ -265,17 +259,11 @@ fn public_signed_direct_release_measurement() {
 
 fn public_dynamic_source_twist_release_measurement() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let case = fermionic_twist_roles::<_, f64>(
-        engine,
-        &runtime,
-        &fermion_u1(),
-        ["A", "canonical", "B", "both"],
-        71,
-    )
-    .into_iter()
-    .next()
-    .unwrap();
+    let case =
+        fermionic_twist_roles::<_, f64>(engine, &fermion_u1(), ["A", "canonical", "B", "both"], 71)
+            .into_iter()
+            .next()
+            .unwrap();
     for count in [1, 2, 17] {
         let ((lhs, rhs), pack_time, pack_calls, pack_bytes) = measure(|| {
             let left = vec![&case.lhs; count];

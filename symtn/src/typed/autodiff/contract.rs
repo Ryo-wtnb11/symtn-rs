@@ -91,7 +91,6 @@ where
         kind.spec(),
     )?;
     let map = ContractMap::<R, D> {
-        runtime: lhs.runtime.clone(),
         operands: [
             ContractOperand::plain(lhs.logical_space().clone()),
             ContractOperand::plain(rhs.logical_space().clone()),
@@ -105,7 +104,7 @@ where
         Arc::new(ContractOp(Arc::new(map))),
         &[payload(lhs)?, payload(rhs)?],
     )?;
-    Ok(lhs.published(target, Tracked { value }))
+    Ok(TensorMap::published(target, Tracked { value }))
 }
 
 /// The axes of a recorded contraction, owned.
@@ -221,7 +220,6 @@ impl ContractOp {
     /// adjoint where flagged, published on `target`: the products a
     /// factorization's rules emit between its factors.
     pub(super) fn compose<R, D>(
-        runtime: &Runtime,
         operands: [(&BoundDynamicFusionMapSpace<R>, bool); 2],
         target: &BoundDynamicFusionMapSpace<R>,
     ) -> Self
@@ -236,7 +234,6 @@ impl ContractOp {
             adjoint,
         };
         Self(Arc::new(ContractMap::<R, D> {
-            runtime: runtime.clone(),
             operands: operands.map(operand),
             target: target.clone(),
             kind: ContractKind::Compose,
@@ -310,7 +307,6 @@ where
     R::Mode: TypedTensorContractDispatch<R, D>,
     D: TensorScalar,
 {
-    runtime: Runtime,
     operands: [ContractOperand<R>; 2],
     target: BoundDynamicFusionMapSpace<R>,
     kind: ContractKind,
@@ -360,7 +356,6 @@ where
         kind: ContractKind,
     ) -> Arc<dyn PayloadContract> {
         Arc::new(Self {
-            runtime: self.runtime.clone(),
             operands,
             target: target.clone(),
             kind,
@@ -513,8 +508,7 @@ where
 
     fn same(&self, other: &dyn PayloadContract) -> bool {
         other.as_any().downcast_ref::<Self>().is_some_and(|other| {
-            self.runtime.same_runtime(&other.runtime)
-                && self.kind == other.kind
+            self.kind == other.kind
                 && self.target.space() == other.target.space()
                 && self.operands[0].same(&other.operands[0])
                 && self.operands[1].same(&other.operands[1])

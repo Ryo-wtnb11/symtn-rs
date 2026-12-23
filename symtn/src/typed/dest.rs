@@ -11,12 +11,11 @@ use super::TensorScalar;
 ///
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{Dest, GradedSpace, Runtime, TensorMap};
+/// use symtn::typed::{Dest, GradedSpace, TensorMap};
 ///
 /// let engine = &mut symtn::typed::CpuEngine::serial();
-/// let runtime = Runtime::new();
 /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-/// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
+/// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
 /// let mut y = x.zeros_like(engine)?;
 /// x.axpby_into(engine, Dest::overwrite(&mut y))?;
 /// x.axpby_into(engine, Dest::scaled(&mut y, 2.0, 0.5))?;

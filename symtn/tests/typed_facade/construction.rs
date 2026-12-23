@@ -9,10 +9,9 @@ fn tensor_map_zeros_carries_a_complex_payload() {
     // categorical coefficient scalar.
     let provider = Arc::new(external_su2());
     let leg = su2_leg(&provider, false);
-    let runtime = runtime();
 
     let tensor: TensorMap<ExternalSu2Rule, Complex64> =
-        TensorMap::zeros(engine, &runtime, [&leg, &leg], [&leg, &leg]).unwrap();
+        TensorMap::zeros(engine, [&leg, &leg], [&leg, &leg]).unwrap();
 
     assert!(tensor.subblock_count() >= 2);
     assert!(tensor
@@ -31,15 +30,9 @@ fn tensor_map_accepts_separately_allocated_equal_identity_providers() {
     let first = Arc::new(external_z3());
     let second = Arc::new(external_z3());
     assert!(!Arc::ptr_eq(&first, &second));
-    let runtime = runtime();
 
-    let tensor: TensorMap<ExternalZ3Rule, f64> = TensorMap::zeros(
-        engine,
-        &runtime,
-        [&z3_leg(&first, false)],
-        [&z3_leg(&second, true)],
-    )
-    .unwrap();
+    let tensor: TensorMap<ExternalZ3Rule, f64> =
+        TensorMap::zeros(engine, [&z3_leg(&first, false)], [&z3_leg(&second, true)]).unwrap();
 
     assert!(tensor.subblock_count() >= 1);
 }
@@ -55,7 +48,6 @@ fn tensor_map_rejects_distinct_rule_identities_before_provider_work() {
     let first = Arc::new(external_z3_tagged(0));
     let second = Arc::new(external_z3_tagged(1));
     assert_ne!(first.rule_identity(), second.rule_identity());
-    let runtime = runtime();
     let before = (
         structure_cache_info(StructureCacheKind::SectorStructure),
         structure_cache_info(StructureCacheKind::DegeneracyStructure),
@@ -63,7 +55,6 @@ fn tensor_map_rejects_distinct_rule_identities_before_provider_work() {
 
     let error = TensorMap::<ExternalZ3Rule, f64>::zeros(
         engine,
-        &runtime,
         [&z3_leg(&first, false)],
         [&z3_leg(&second, true)],
     )
@@ -103,17 +94,14 @@ fn enumerated_rules_share_identity_by_category_value() {
         )
         .unwrap()
     };
-    let runtime = runtime();
     let (first, second, z5) = (rule(3), rule(3), rule(5));
     assert!(!Arc::ptr_eq(&first, &second));
 
     let tensor =
-        TensorMap::<ZnRule, f64>::zeros(engine, &runtime, [&leg(&first, 3)], [&leg(&second, 3)])
-            .unwrap();
+        TensorMap::<ZnRule, f64>::zeros(engine, [&leg(&first, 3)], [&leg(&second, 3)]).unwrap();
     assert_eq!(tensor.subblock_count(), 2);
     let error =
-        TensorMap::<ZnRule, f64>::zeros(engine, &runtime, [&leg(&first, 3)], [&leg(&z5, 5)])
-            .unwrap_err();
+        TensorMap::<ZnRule, f64>::zeros(engine, [&leg(&first, 3)], [&leg(&z5, 5)]).unwrap_err();
     assert!(matches!(error, symtn::typed::Error::RuleMismatch));
 }
 
@@ -185,7 +173,6 @@ fn a_composed_codec_identity_never_shares_a_layout_across_categories() {
     }
 
     type WrappedRule = CategoryRule<ZN, Wrapped>;
-    let runtime = runtime();
     let mut blocks = |modulus: u32| {
         let rule = Arc::new(WrappedRule::try_new(ZN::new(modulus).unwrap(), Wrapped).unwrap());
         let leg = |charge| {
@@ -195,7 +182,7 @@ fn a_composed_codec_identity_never_shares_a_layout_across_categories() {
             )
             .unwrap()
         };
-        TensorMap::<WrappedRule, f64>::zeros(engine, &runtime, [&leg(2), &leg(2)], [&leg(1)])
+        TensorMap::<WrappedRule, f64>::zeros(engine, [&leg(2), &leg(2)], [&leg(1)])
             .unwrap()
             .subblock_count()
     };
@@ -215,8 +202,9 @@ fn checked_construction_failure_publishes_no_cache_state() {
         return;
     }
     // What: a provider that fails mid-staging returns a typed error and leaves
-    // both process-global layout caches and the runtime's own cache untouched,
-    // which is the transactional guarantee the checked path promises.
+    // both process-global layout caches and the completed-transformer cache
+    // untouched, which is the transactional guarantee the checked path
+    // promises.
     let _guard = cache_lock();
     // The broken provider must be the layout authority (the first leg's
     // provider), otherwise the staging never calls its failing primitive.
@@ -229,15 +217,14 @@ fn checked_construction_failure_publishes_no_cache_state() {
     )
     .and_then(|space| space.dual())
     .unwrap();
-    let runtime = runtime();
     let before = (
         structure_cache_info(StructureCacheKind::SectorStructure),
         structure_cache_info(StructureCacheKind::DegeneracyStructure),
     );
-    let runtime_before = crate::typed_facade::completed_transformers();
+    let store_before = crate::typed_facade::completed_transformers();
 
-    let error = TensorMap::<ExternalZ3Rule, f64>::zeros(engine, &runtime, [&codomain], [&domain])
-        .unwrap_err();
+    let error =
+        TensorMap::<ExternalZ3Rule, f64>::zeros(engine, [&codomain], [&domain]).unwrap_err();
 
     assert!(matches!(
         error,
@@ -250,10 +237,7 @@ fn checked_construction_failure_publishes_no_cache_state() {
         ),
         before
     );
-    assert_eq!(
-        crate::typed_facade::completed_transformers(),
-        runtime_before
-    );
+    assert_eq!(crate::typed_facade::completed_transformers(), store_before);
 }
 
 // ---------------------------------------------------------------------------
@@ -270,12 +254,10 @@ fn from_block_fn_surfaces_a_decode_failure_as_the_codec_error() {
     let provider = Arc::new(external_z3_with(Quirk::NarrowDecode));
     let leg =
         GradedSpace::new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 2)]).unwrap();
-    let runtime = runtime();
 
     // Two charge-1 codomain legs couple to charge 2, the id this codec refuses.
     let error = TensorMap::<ExternalZ3Rule, f64>::from_subblock_fn(
         engine,
-        &runtime,
         [&leg, &leg],
         [&leg, &leg],
         |_, _| 1.0,
@@ -295,10 +277,9 @@ fn tensor_map_inspection_round_trips_the_spaces_and_blocks() {
     let provider = Arc::new(external_z3());
     let leg = z3_leg(&provider, false);
     let dual = leg.dual().unwrap();
-    let runtime = runtime();
 
     let tensor: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::zeros(engine, &runtime, [&leg, &leg], [&dual]).unwrap();
+        TensorMap::zeros(engine, [&leg, &leg], [&dual]).unwrap();
 
     let codomain = tensor.codomain();
     let domain = tensor.domain();
@@ -330,7 +311,6 @@ fn labelled_subblocks_borrow_u1_and_su2_values_in_canonical_order() {
     let su2_provider_rule = su2_rule();
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let provider = Arc::new(symtn::sector::U1FusionRule);
     let leg = GradedSpace::new(
         provider,
@@ -342,7 +322,7 @@ fn labelled_subblocks_borrow_u1_and_su2_values_in_canonical_order() {
     )
     .unwrap();
     let u1: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |trees, indices| {
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, indices| {
             100.0 * trees.coupled().charge() as f64
                 + 10.0 * indices[0] as f64
                 + 3.0 * indices[1] as f64
@@ -389,7 +369,7 @@ fn labelled_subblocks_borrow_u1_and_su2_values_in_canonical_order() {
                 if index == count && count == u1.subblock_count())
     ));
 
-    let su2 = su2_tensor_split(&runtime, 2);
+    let su2 = su2_tensor_split(2);
     let su2_blocks = su2.subblocks().unwrap();
     assert_eq!(su2_blocks.len(), su2.subblock_count());
     for (index, (trees, values)) in su2_blocks.enumerate() {
@@ -435,10 +415,9 @@ fn subblock_fusion_trees_reports_a_non_self_dual_domain_label() {
         .and_then(|space| space.dual())
         .unwrap();
     assert_eq!(domain.dual().unwrap().sectors().unwrap(), vec![Z3Charge(1)]);
-    let runtime = runtime();
 
     let tensor: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::zeros(engine, &runtime, [&codomain, &codomain], [&domain]).unwrap();
+        TensorMap::zeros(engine, [&codomain, &codomain], [&domain]).unwrap();
 
     assert_eq!(tensor.subblock_count(), 1);
     let sectors = tensor.subblock_fusion_trees(0).unwrap();
@@ -460,21 +439,15 @@ fn simple_fusion_provider_round_trips_construction_fill_and_inspection() {
     // provider with a complex payload, not just for the abelian fixture.
     let provider = Arc::new(external_su2());
     let leg = su2_leg(&provider, false);
-    let runtime = runtime();
 
-    let tensor: TensorMap<ExternalSu2Rule, Complex64> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&leg, &leg],
-        [&leg, &leg],
-        |sectors, indices| {
+    let tensor: TensorMap<ExternalSu2Rule, Complex64> =
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |sectors, indices| {
             Complex64::new(
                 usize::try_from(sectors.coupled().dynkin().next().unwrap()).unwrap() as f64,
                 indices.iter().sum::<usize>() as f64,
             )
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
 
     // Two spin-1/2 legs couple to spin 0 and spin 1 on each side.
     assert!(tensor.subblock_count() >= 2);
@@ -507,7 +480,6 @@ fn typed_block_fill_preserves_tree_and_storage_order() {
     // What: each typed block exposes the same tree and column-major indices
     // that drove its fill closure, without borrowing the retired facade as an
     // oracle.
-    let runtime = runtime();
     let provider = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
     let leg = GradedSpace::new(
         provider,
@@ -518,8 +490,7 @@ fn typed_block_fill_preserves_tree_and_storage_order() {
     )
     .unwrap();
     let typed: TensorMap<symtn::sector::ZNFusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], typed_fill_value)
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], typed_fill_value).unwrap();
 
     assert!(typed.subblock_count() > 1);
     for index in 0..typed.subblock_count() {
@@ -557,13 +528,12 @@ fn rand_and_isomorphism_build_on_an_external_provider() {
     // What: nothing in the new constructors needs a built-in rule — a
     // downstream Z3 provider gets a populated random tensor and a lawful
     // structural isomorphism from the same public vocabulary.
-    let runtime = runtime();
     let provider = Arc::new(external_z3());
     let leg = z3_leg(&provider, false);
     let dual = leg.dual().unwrap();
 
     let random: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&leg], [&leg], 0x9E37_79B9_7F4A_7C15).unwrap();
+        TensorMap::rand_with_seed(engine, [&leg], [&leg], 0x9E37_79B9_7F4A_7C15).unwrap();
     assert!(random
         .dense_data()
         .unwrap()
@@ -572,12 +542,12 @@ fn rand_and_isomorphism_build_on_an_external_provider() {
 
     // The fused non-dual isomorph of the dual leg has the same sector content.
     let f: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::isomorphism(engine, &runtime, [&leg, &dual], [&dual, &leg]).unwrap();
+        TensorMap::isomorphism(engine, [&leg, &dual], [&dual, &leg]).unwrap();
     let roundtrip = f.adjoint(engine).unwrap().compose(engine, &f).unwrap();
     // Explicit `D`: under cuda,cpu-faer serde_json adds a `PartialEq` impl
     // that makes the `assert_eq!` unable to pin `D` on its own (E0283).
     let id: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::isomorphism(engine, &runtime, [&dual, &leg], [&dual, &leg]).unwrap();
+        TensorMap::isomorphism(engine, [&dual, &leg], [&dual, &leg]).unwrap();
     assert_eq!(roundtrip.dense_data().unwrap(), id.dense_data().unwrap());
 }
 
@@ -587,27 +557,25 @@ fn typed_structural_constructors_reject_an_empty_leg_list() {
     let _serial = crate::counting_alloc::serial();
     // What: the provider is inferred from the legs, so an empty construction
     // has nothing to infer it from.
-    let runtime = runtime();
     let empty: [&GradedSpace<ExternalZ3Rule>; 0] = [];
 
     assert!(
-        TensorMap::<ExternalZ3Rule, f64>::zeros(engine, &runtime, empty, empty)
+        TensorMap::<ExternalZ3Rule, f64>::zeros(engine, empty, empty)
             .is_invalid_argument("at least one leg")
     );
     assert!(TensorMap::<ExternalZ3Rule, f64>::rand_with_seed(
         engine,
-        &runtime,
         empty,
         empty,
         0x9E37_79B9_7F4A_7C15
     )
     .is_invalid_argument("at least one leg"));
     assert!(matches!(
-        TensorMap::<ExternalZ3Rule, f64>::isomorphism(engine, &runtime, empty, empty).unwrap_err(),
+        TensorMap::<ExternalZ3Rule, f64>::isomorphism(engine, empty, empty).unwrap_err(),
         symtn::typed::Error::InvalidArgument(message) if message.contains("at least one leg")
     ));
     assert!(
-        TensorMap::<ExternalZ3Rule, f64>::isometry(engine, &runtime, empty, empty)
+        TensorMap::<ExternalZ3Rule, f64>::isometry(engine, empty, empty)
             .is_invalid_argument("at least one leg")
     );
 }
@@ -620,11 +588,9 @@ fn typed_rand_rejects_mismatched_providers_like_zeros() {
     // the random constructor exactly as on `zeros`.
     let first = Arc::new(external_z3_tagged(0));
     let second = Arc::new(external_z3_tagged(1));
-    let runtime = runtime();
 
     let error = TensorMap::<ExternalZ3Rule, f64>::rand_with_seed(
         engine,
-        &runtime,
         [&z3_leg(&first, false)],
         [&z3_leg(&second, true)],
         0x9E37_79B9_7F4A_7C15,
@@ -639,7 +605,6 @@ fn typed_isomorphism_is_unitary_on_the_norm_fuser_shape() {
     let _serial = crate::counting_alloc::serial();
     // What: the norm-fuser shape carries an asymmetric dual arrangement and
     // still satisfies the defining isomorphism law.
-    let runtime = runtime();
     let provider = Arc::new(symtn::sector::U1FusionRule);
     let typed_v = GradedSpace::new(
         Arc::clone(&provider),
@@ -661,14 +626,9 @@ fn typed_isomorphism_is_unitary_on_the_norm_fuser_shape() {
     )
     .unwrap();
     let typed: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::isomorphism(engine, &runtime, [&typed_fused], [&typed_dual, &typed_v]).unwrap();
-    let identity: TensorMap<symtn::sector::U1FusionRule, f64> = TensorMap::isomorphism(
-        engine,
-        &runtime,
-        [&typed_dual, &typed_v],
-        [&typed_dual, &typed_v],
-    )
-    .unwrap();
+        TensorMap::isomorphism(engine, [&typed_fused], [&typed_dual, &typed_v]).unwrap();
+    let identity: TensorMap<symtn::sector::U1FusionRule, f64> =
+        TensorMap::isomorphism(engine, [&typed_dual, &typed_v], [&typed_dual, &typed_v]).unwrap();
 
     assert_eq!(
         typed
@@ -686,13 +646,12 @@ fn typed_isomorphism_is_unitary_on_the_norm_fuser_shape() {
 fn typed_c64_unitary_satisfies_the_identity_law() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let leg = fz2_typed_leg();
     let leg_dual = leg.dual().unwrap();
     let typed: TensorMap<symtn::sector::FermionParityFusionRule, Complex64> =
-        TensorMap::isomorphism(engine, &runtime, [&leg, &leg_dual], [&leg_dual, &leg]).unwrap();
+        TensorMap::isomorphism(engine, [&leg, &leg_dual], [&leg_dual, &leg]).unwrap();
     let identity: TensorMap<symtn::sector::FermionParityFusionRule, Complex64> =
-        TensorMap::isomorphism(engine, &runtime, [&leg_dual, &leg], [&leg_dual, &leg]).unwrap();
+        TensorMap::isomorphism(engine, [&leg_dual, &leg], [&leg_dual, &leg]).unwrap();
 
     assert_eq!(
         typed
@@ -713,17 +672,16 @@ fn typed_su2_isomorphism_satisfies_the_identity_law() {
     // What: nothing in the structural constructors is abelian-specific — a
     // simple-fusion SU(2) provider's isomorphism still satisfies `f† ∘ f =
     // id` through genuinely non-trivial recoupling.
-    let runtime = runtime();
     let provider = Arc::new(external_su2());
     let leg = su2_leg(&provider, false);
 
     let f: TensorMap<ExternalSu2Rule, f64> =
-        TensorMap::isomorphism(engine, &runtime, [&leg, &leg], [&leg, &leg]).unwrap();
+        TensorMap::isomorphism(engine, [&leg, &leg], [&leg, &leg]).unwrap();
     let roundtrip = f.adjoint(engine).unwrap().compose(engine, &f).unwrap();
     // Explicit `D` for the cuda,cpu-faer feature set (see the ExternalZ3
     // identity-law test above).
     let id: TensorMap<ExternalSu2Rule, f64> =
-        TensorMap::isomorphism(engine, &runtime, [&leg, &leg], [&leg, &leg]).unwrap();
+        TensorMap::isomorphism(engine, [&leg, &leg], [&leg, &leg]).unwrap();
     assert_eq!(roundtrip.dense_data().unwrap(), id.dense_data().unwrap());
 }
 
@@ -734,12 +692,11 @@ fn typed_leg_dims_include_quantum_dimensions() {
     // built-in SU(2), whose non-abelian sectors
     // are what make the quantum-dimension weighting visible (spin-1/2 with
     // degeneracy 2 contributes 4, not 2).
-    let runtime = runtime();
 
-    let typed = z2_tensor(&runtime);
+    let typed = z2_tensor();
     assert_eq!(typed.leg_dims().unwrap(), vec![5, 5, 5]);
 
-    let su2_typed = su2_tensor(&runtime);
+    let su2_typed = su2_tensor();
     assert_eq!(su2_typed.leg_dims().unwrap(), vec![5, 5]);
 }
 
@@ -750,11 +707,9 @@ fn typed_leg_dims_carry_an_external_provider_with_nontrivial_dimensions() {
     // Gate 2's external-provider leg: `ExternalSu2` reports quantum dimension
     // 2 for twice-spin 1, so the degeneracy-2 leg weighs 4. This pins an
     // external provider rather than a built-in special case.
-    let runtime = runtime();
     let provider = Arc::new(external_su2());
     let leg = su2_leg(&provider, false);
-    let tensor: TensorMap<ExternalSu2Rule, f64> =
-        TensorMap::zeros(engine, &runtime, [&leg], [&leg]).unwrap();
+    let tensor: TensorMap<ExternalSu2Rule, f64> = TensorMap::zeros(engine, [&leg], [&leg]).unwrap();
 
     assert_eq!(tensor.leg_dims().unwrap(), vec![4, 4]);
 }
@@ -764,7 +719,6 @@ fn typed_scalar_reads_a_complex_full_contraction() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // Gate 4's c64 leg: a complex endomorphism traced to rank 0.
-    let runtime = runtime();
     let complex = |value: f64| Complex64::new(value, 1.0 + value % 5.0);
     let leg = GradedSpace::new(
         symtn::sector::ZNFusionRule::new(2).unwrap(),
@@ -775,7 +729,7 @@ fn typed_scalar_reads_a_complex_full_contraction() {
     )
     .unwrap();
     let typed: TensorMap<symtn::sector::ZNFusionRule, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |sectors, indices| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |sectors, indices| {
             complex(typed_fill_value(sectors, indices))
         })
         .unwrap();
@@ -792,8 +746,7 @@ fn typed_scalar_reads_a_complex_full_contraction() {
 fn typed_scalar_on_a_tensor_with_legs_is_an_invalid_argument() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
-    let typed = z2_tensor(&runtime);
+    let typed = z2_tensor();
 
     let typed_error = typed.scalar(engine).unwrap_err();
     assert!(matches!(
@@ -808,8 +761,7 @@ fn typed_to_c64_widens_dense_and_compact_values_exactly() {
     let _serial = crate::counting_alloc::serial();
     // Gate 6: widening adds an exactly zero imaginary component on dense and
     // compact diagonal payloads.
-    let runtime = runtime();
-    let typed = z2_tensor(&runtime);
+    let typed = z2_tensor();
 
     let typed_wide: TensorMap<symtn::sector::ZNFusionRule, Complex64> =
         typed.convert::<Complex64>(engine).unwrap();
@@ -842,8 +794,7 @@ fn typed_re_im_reconstruct_the_complex_tensor_byte_exactly() {
     // `to_c64` + `add`,
     // and on a real tensor `re(to_c64(x)) == x`, `im(to_c64(x)) ==
     // zeros_like(x)`, byte-exactly.
-    let runtime = runtime();
-    let complex_typed = z2_complex_tensor(&runtime);
+    let complex_typed = z2_complex_tensor();
 
     let real_part: TensorMap<symtn::sector::ZNFusionRule, f64> =
         complex_typed.real(engine).unwrap();
@@ -861,7 +812,7 @@ fn typed_re_im_reconstruct_the_complex_tensor_byte_exactly() {
         complex_typed.dense_data().unwrap()
     );
 
-    let real_typed = z2_tensor(&runtime);
+    let real_typed = z2_tensor();
     let round_trip: TensorMap<symtn::sector::ZNFusionRule, f64> = real_typed
         .convert::<Complex64>(engine)
         .unwrap()
@@ -888,9 +839,8 @@ fn typed_re_im_reconstruct_the_complex_tensor_byte_exactly() {
 fn complex32_parts() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let complex: TensorMap<symtn::sector::ZNFusionRule, Complex32> =
-        z2_complex_tensor(&runtime).convert(engine).unwrap();
+        z2_complex_tensor().convert(engine).unwrap();
     let elements = complex.dense_data().unwrap();
 
     let real: TensorMap<symtn::sector::ZNFusionRule, f32> = complex.real(engine).unwrap();
@@ -910,8 +860,7 @@ fn typed_re_im_keep_a_compact_spectrum_on_its_bond_space() {
     // Gate 6's diagonal leg: `re`/`im` of a complex compact spectrum
     // map spectrum-to-spectrum, and the law `re + i*im == t` holds on the
     // materialized payloads.
-    let runtime = runtime();
-    let complex_typed = z2_complex_tensor(&runtime);
+    let complex_typed = z2_complex_tensor();
     let s: TensorMap<symtn::sector::ZNFusionRule, Complex64> =
         (complex_typed.svd_compact(engine, &[0, 1], &[2]).unwrap().s)
             .convert(engine)
@@ -941,7 +890,6 @@ fn typed_leg_dims_route_each_axis_to_its_own_leg() {
     // dimensions, so a leg_dims that reads the wrong leg (e.g. domain[0] for
     // the last codomain axis) still passes them. Three pairwise-distinct
     // dimensions in a 2 <- 1 split make any misrouting visible, per axis.
-    let runtime = runtime();
     let provider = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
     let z2_pairs = |even: usize, odd: usize| {
         [
@@ -953,7 +901,7 @@ fn typed_leg_dims_route_each_axis_to_its_own_leg() {
     let b = GradedSpace::new(Arc::clone(&provider), z2_pairs(1, 1)).unwrap();
     let c = GradedSpace::new(Arc::clone(&provider), z2_pairs(3, 4)).unwrap();
     let typed: TensorMap<symtn::sector::ZNFusionRule, f64> =
-        TensorMap::zeros(engine, &runtime, [&a, &b], [&c]).unwrap();
+        TensorMap::zeros(engine, [&a, &b], [&c]).unwrap();
     assert_eq!(typed.leg_dims().unwrap(), vec![5, 2, 7]);
 }
 
@@ -966,10 +914,9 @@ fn tensor_map_zeros_builds_a_multi_block_checked_layout() {
     let provider = Arc::new(external_z3());
     let leg = z3_leg(&provider, false);
     let dual = leg.dual().unwrap();
-    let runtime = runtime();
 
     let tensor: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::zeros(engine, &runtime, [&leg, &leg], [&dual, &dual]).unwrap();
+        TensorMap::zeros(engine, [&leg, &leg], [&dual, &dual]).unwrap();
 
     assert!(tensor.subblock_count() >= 2);
     assert!(!tensor.dense_data().unwrap().is_empty());
@@ -987,7 +934,6 @@ fn id_writes_the_nonuniform_fused_diagonal() {
     // What: the identity on a leg list whose per-sector degeneracies differ
     // from leg to leg — the case where the
     // diagonal offsets inside a coupled-sector block are not all the same.
-    let runtime = runtime();
     let z2 = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
     let typed_leg = |even, odd| {
         GradedSpace::new(
@@ -1003,8 +949,7 @@ fn id_writes_the_nonuniform_fused_diagonal() {
     let wide = typed_leg(2, 3);
     let narrow = typed_leg(1, 4);
     let typed =
-        TensorMap::<_, f64>::isomorphism(engine, &runtime, [&wide, &narrow], [&wide, &narrow])
-            .unwrap();
+        TensorMap::<_, f64>::isomorphism(engine, [&wide, &narrow], [&wide, &narrow]).unwrap();
 
     // Not the zero tensor, and not the all-ones one either: a genuine diagonal.
     // 14 even + 11 odd fused states: `2*1 + 3*4` and `2*4 + 3*1`.

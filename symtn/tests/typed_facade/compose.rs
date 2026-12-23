@@ -26,31 +26,19 @@ fn fermionic_typed_fill(
 /// is deliberate: with every contracted leg dual, "twist the dual contracted
 /// legs" and "twist all contracted legs" would be the same statement, and the
 /// twist identity below would not be pinned to a leg set at all.
-fn fermionic_compose_pair(
-    runtime: &Runtime,
-) -> (
+fn fermionic_compose_pair() -> (
     TensorMap<symtn::sector::FermionParityFusionRule, f64>,
     TensorMap<symtn::sector::FermionParityFusionRule, f64>,
 ) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = fermionic_leg_with(&[1, 2]);
     let leg_dual = leg.dual().unwrap();
-    let typed_a = TensorMap::from_subblock_fn(
-        engine,
-        runtime,
-        [&leg],
-        [&leg_dual, &leg],
-        fermionic_typed_fill,
-    )
-    .unwrap();
-    let typed_b = TensorMap::from_subblock_fn(
-        engine,
-        runtime,
-        [&leg_dual, &leg],
-        [&leg],
-        fermionic_typed_fill,
-    )
-    .unwrap();
+    let typed_a =
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg_dual, &leg], fermionic_typed_fill)
+            .unwrap();
+    let typed_b =
+        TensorMap::from_subblock_fn(engine, [&leg_dual, &leg], [&leg], fermionic_typed_fill)
+            .unwrap();
     (typed_a, typed_b)
 }
 
@@ -77,17 +65,12 @@ fn fermionic_compose_is_contract_against_a_twisted_right_operand() {
     // twisted operand is built through `from_subblock_fn` rather than through the
     // public `twist`: theta is -1 on an odd sector and +1 otherwise, so the
     // twisted tensor is a one-line independent oracle here.
-    let runtime = runtime();
-    let (typed_a, typed_b) = fermionic_compose_pair(&runtime);
+    let (typed_a, typed_b) = fermionic_compose_pair();
 
     let leg = fermionic_leg_with(&[1, 2]);
     let leg_dual = leg.dual().unwrap();
-    let twisted_b = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&leg_dual, &leg],
-        [&leg],
-        |sectors, indices| {
+    let twisted_b =
+        TensorMap::from_subblock_fn(engine, [&leg_dual, &leg], [&leg], |sectors, indices| {
             // Codomain leg 0 is the dual one; leg 1 is contracted too but is
             // not dual, so theta does not act on it.
             let theta = if sectors.codomain_uncoupled()[0] == symtn::sector::FermionParityIrrep::ODD
@@ -97,9 +80,8 @@ fn fermionic_compose_is_contract_against_a_twisted_right_operand() {
                 1.0
             };
             theta * fermionic_typed_fill(sectors, indices)
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
 
     let spec = ContractSpec::new(&[1, 2], &[0, 1], &[0], &[1]);
     let composed = typed_a.compose(engine, &typed_b).unwrap();
@@ -129,8 +111,7 @@ fn bosonic_compose_is_contract_with_the_identity_output_order() {
     let _serial = crate::counting_alloc::serial();
     // What: for a symmetric braiding the supertrace twist is the identity, so
     // the two semantics coincide.
-    let runtime = runtime();
-    let typed = z2_endomorphism(&runtime);
+    let typed = z2_endomorphism();
 
     let composed = typed.compose(engine, &typed).unwrap();
 
@@ -152,9 +133,8 @@ fn compose_contracts_the_whole_domain_against_the_whole_codomain() {
     // contracts exactly the one shared leg and leaves `[v, v] <- [v, v]`, and
     // the same tensor comes back from the explicit contraction. Perturbing
     // either axis derivation changes the shape or the numbers here.
-    let runtime = runtime();
-    let tall = z2_tensor_split(&runtime, 2);
-    let wide = z2_tensor_split(&runtime, 1);
+    let tall = z2_tensor_split(2);
+    let wide = z2_tensor_split(1);
 
     let composed = tall.compose(engine, &wide).unwrap();
 
@@ -174,28 +154,14 @@ fn compose_contracts_the_whole_domain_against_the_whole_codomain() {
 }
 
 #[test]
-fn compose_rejects_operands_from_different_runtimes() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
-    let left = z2_endomorphism(&runtime());
-    let right = z2_endomorphism(&runtime());
-
-    assert!(matches!(
-        left.compose(engine, &right).unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
-    ));
-}
-
-#[test]
 fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // A rank mismatch and a matching-rank but non-dual leg mismatch, both from
     // the expert layer rather than from a pre-check here.
-    let runtime = runtime();
-    let endo = z2_endomorphism(&runtime);
-    let tall = z2_tensor_split(&runtime, 2);
-    let wide = z2_tensor_split(&runtime, 1);
+    let endo = z2_endomorphism();
+    let tall = z2_tensor_split(2);
+    let wide = z2_tensor_split(1);
 
     // Rank mismatch in both directions: one domain leg against two codomain
     // legs, and two domain legs against one codomain leg.
@@ -217,14 +183,9 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
         ],
     )
     .unwrap();
-    let narrow = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&narrow_leg],
-        [&narrow_leg],
-        typed_fill_value,
-    )
-    .unwrap();
+    let narrow =
+        TensorMap::from_subblock_fn(engine, [&narrow_leg], [&narrow_leg], typed_fill_value)
+            .unwrap();
     assert!(endo
         .compose(engine, &narrow)
         .unwrap_err()
@@ -242,8 +203,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     .and_then(|space| space.dual())
     .unwrap();
     let dual_endo =
-        TensorMap::from_subblock_fn(engine, &runtime, [&wide_leg], [&wide_leg], typed_fill_value)
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&wide_leg], [&wide_leg], typed_fill_value).unwrap();
     // The error names both operands' axes and external-axis flags: `endo`'s
     // domain axis 1 is `V'` and `dual_endo`'s codomain axis 0 is `V'` too.
     assert!(endo
@@ -255,7 +215,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
          and rhs axis 0 (is_dual = true) must have opposite duality flags"
         ));
     // `contract` reports the axes the caller named.
-    let tall = z2_tensor_split(&runtime, 2);
+    let tall = z2_tensor_split(2);
     assert!(tall
         .contract(engine, &dual_endo, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
         .unwrap_err()
@@ -268,14 +228,8 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
         [(symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2)],
     )
     .unwrap();
-    let even_endo = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&even_only],
-        [&even_only],
-        typed_fill_value,
-    )
-    .unwrap();
+    let even_endo =
+        TensorMap::from_subblock_fn(engine, [&even_only], [&even_only], typed_fill_value).unwrap();
     assert!(endo
         .compose(engine, &even_endo)
         .unwrap_err()
@@ -293,12 +247,10 @@ fn id_composes_as_the_identity_on_both_sides() {
     let _serial = crate::counting_alloc::serial();
     // What: the defining property, as a byte oracle against the source tensor.
     // `[v, v] <- [v]`, so the two sides exercise different ranks.
-    let runtime = runtime();
-    let typed = z2_tensor(&runtime);
+    let typed = z2_tensor();
 
-    let left =
-        TensorMap::isomorphism(engine, &runtime, &typed.codomain(), &typed.codomain()).unwrap();
-    let right = TensorMap::isomorphism(engine, &runtime, &typed.domain(), &typed.domain()).unwrap();
+    let left = TensorMap::isomorphism(engine, &typed.codomain(), &typed.codomain()).unwrap();
+    let right = TensorMap::isomorphism(engine, &typed.domain(), &typed.domain()).unwrap();
 
     assert_eq!(
         left.compose(engine, &typed).unwrap().dense_data().unwrap(),
@@ -317,13 +269,10 @@ fn id_composes_as_the_identity_for_a_fermionic_provider() {
     // What: no stray sign. A fermionic identity is still the plain diagonal —
     // the twist question belongs to the contracted legs, and composition does
     // not ask it.
-    let runtime = runtime();
-    let (typed_a, _) = fermionic_compose_pair(&runtime);
+    let (typed_a, _) = fermionic_compose_pair();
 
-    let left =
-        TensorMap::isomorphism(engine, &runtime, &typed_a.codomain(), &typed_a.codomain()).unwrap();
-    let right =
-        TensorMap::isomorphism(engine, &runtime, &typed_a.domain(), &typed_a.domain()).unwrap();
+    let left = TensorMap::isomorphism(engine, &typed_a.codomain(), &typed_a.codomain()).unwrap();
+    let right = TensorMap::isomorphism(engine, &typed_a.domain(), &typed_a.domain()).unwrap();
 
     assert_eq!(
         left.compose(engine, &typed_a)

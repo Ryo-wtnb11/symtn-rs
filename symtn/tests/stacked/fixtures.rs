@@ -59,13 +59,12 @@ pub fn assert_bit_exact<D: Payload>(left: &[D], right: &[D], label: &str) {
 /// `$count` members `[a, a] <- [a]` of payload `$d`, member `k` filled with
 /// `Payload::value(1000 k + n)`.
 macro_rules! members {
-    ($engine:ident, $runtime:expr, $a:expr, $d:ty, $count:expr) => {
+    ($engine:ident, $a:expr, $d:ty, $count:expr) => {
         (0..$count)
             .map(|member: usize| {
                 let mut index = 1000 * member;
                 symtn::typed::TensorMap::<_, $d>::from_subblock_fn(
                     $engine,
-                    $runtime,
                     [$a, $a],
                     [$a],
                     |_, _| {
@@ -171,13 +170,12 @@ where
 /// `$count` members `[a, a*] <- [a, a*]` of payload `$d`: every leg kind
 /// (codomain/domain, dual/non-dual) appears once.
 macro_rules! mixed_members {
-    ($engine:ident, $runtime:expr, $a:expr, $dual:expr, $d:ty, $count:expr) => {
+    ($engine:ident, $a:expr, $dual:expr, $d:ty, $count:expr) => {
         (0..$count)
             .map(|member: usize| {
                 let mut index = 1000 * member;
                 symtn::typed::TensorMap::<_, $d>::from_subblock_fn(
                     $engine,
-                    $runtime,
                     [$a, $dual],
                     [$a, $dual],
                     |_, _| {

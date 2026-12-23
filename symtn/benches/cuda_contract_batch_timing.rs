@@ -38,7 +38,7 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
 use symtn::typed::{
-    ContractPlan, CpuEngine, CudaDeviceId, CudaEngine, Engine, Runtime, StackedTensorMap, TensorMap,
+    ContractPlan, CpuEngine, CudaDeviceId, CudaEngine, Engine, StackedTensorMap, TensorMap,
 };
 
 #[global_allocator]
@@ -168,14 +168,12 @@ fn dynamic_tree_release_measurement() {
     }
     let cpu = &mut CpuEngine::serial();
     let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
-    let runtime = Runtime::new();
-    let case = &u1_inactive_cases::<f64>(cpu, &runtime)[1];
+    let case = &u1_inactive_cases::<f64>(cpu)[1];
     run(cpu, cuda, case);
-    let case = u1_reordered::<f64>(cpu, &runtime);
+    let case = u1_reordered::<f64>(cpu);
     run(cpu, cuda, &case);
     for case in fermionic_twist_roles::<FermionU1, f64>(
         cpu,
-        &runtime,
         &fermion_u1(),
         [
             "fZ2xU1 A copied",
@@ -192,8 +190,7 @@ fn dynamic_tree_release_measurement() {
 fn direct_core_release_measurement() {
     let cpu = &mut CpuEngine::serial();
     let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
-    let runtime = Runtime::new();
-    for (case, _) in candidate_core_probes::<_, f64>(cpu, &runtime, &su2()) {
+    for (case, _) in candidate_core_probes::<_, f64>(cpu, &su2()) {
         if !matches!(case.name, "C1" | "C2") {
             continue;
         }
@@ -303,15 +300,10 @@ fn direct_core_release_measurement() {
 fn signed_core_release_measurement() {
     let cpu = &mut CpuEngine::serial();
     let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
-    let runtime = Runtime::new();
     let space = fermion_u1();
     let dual = space.dual().unwrap();
-    let a =
-        TensorMap::<_, f64>::from_subblock_fn(&mut *cpu, &runtime, [&space], [&dual], fill(201))
-            .unwrap();
-    let b =
-        TensorMap::<_, f64>::from_subblock_fn(&mut *cpu, &runtime, [&dual], [&space], fill(202))
-            .unwrap();
+    let a = TensorMap::<_, f64>::from_subblock_fn(&mut *cpu, [&space], [&dual], fill(201)).unwrap();
+    let b = TensorMap::<_, f64>::from_subblock_fn(&mut *cpu, [&dual], [&space], fill(202)).unwrap();
     for swapped in [false, true] {
         let case = Case {
             name: if swapped {

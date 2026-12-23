@@ -38,7 +38,7 @@ pub enum FactorOutput<R, D> {
 
 /// The dense executor of a factorization's dense stage, obtained only when
 /// that stage runs: a compact diagonal never needs one. A plain `&mut E` is
-/// one; the facade's runtime lease is another.
+/// one; the facade's lazily leased executor is another.
 pub trait ExecutorLease {
     type Executor: DenseExecutor + ?Sized;
 

@@ -18,7 +18,6 @@ use std::time::Duration;
 use rayon::prelude::*;
 use symtn_tensors::{TreeTransformOperation, TreeTransformStructure};
 
-use crate::runtime::Runtime;
 use crate::typed::{CpuEngine, Engine, Pool};
 use crate::typed::{GradedSpace, TensorMap};
 
@@ -39,7 +38,7 @@ fn watchdog(body: impl FnOnce() + Send + 'static) {
 
 /// An SU(2) `V^2 <- V^2` tensor (non-Unique fusion, so the build runs
 /// recoupling regions) and its permute.
-fn fixture(runtime: &Runtime) -> TensorMap<Su2Rule, f64> {
+fn fixture() -> TensorMap<Su2Rule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = GradedSpace::new(
         su2_rule(),
@@ -51,7 +50,7 @@ fn fixture(runtime: &Runtime) -> TensorMap<Su2Rule, f64> {
         ],
     )
     .unwrap();
-    TensorMap::rand_with_seed(engine, runtime, [&space, &space], [&space, &space], 20_143).unwrap()
+    TensorMap::rand_with_seed(engine, [&space, &space], [&space, &space], 20_143).unwrap()
 }
 
 fn operation() -> TreeTransformOperation {
@@ -125,10 +124,6 @@ fn assert_converged(
     }
 }
 
-fn runtime() -> Runtime {
-    Runtime::new()
-}
-
 /// Resolves the fixture's transformer from `TASKS` threads at once, each on
 /// its own two-thread engine over the shared tensor and caches.
 fn resolve_on_threads(source: &TensorMap<Su2Rule, f64>) -> Vec<TreeTransformStructure<f64>> {
@@ -154,8 +149,7 @@ fn cache_concurrency_threads_with_their_own_engines() {
         return;
     }
     watchdog(|| {
-        let runtime = runtime();
-        let source = fixture(&runtime);
+        let source = fixture();
         crate::cache::clear();
         let before = admissions();
         let built = resolve_on_threads(&source);
@@ -172,8 +166,7 @@ fn cache_concurrency_user_par_iter_on_a_foreign_pool() {
         return;
     }
     watchdog(|| {
-        let runtime = runtime();
-        let source = fixture(&runtime);
+        let source = fixture();
         crate::cache::clear();
         let before = admissions();
         let pool = rayon::ThreadPoolBuilder::new()
@@ -199,8 +192,7 @@ fn cache_concurrency_ambient_pool_without_a_runtime() {
         return;
     }
     watchdog(|| {
-        let runtime = runtime();
-        let source = fixture(&runtime);
+        let source = fixture();
         let groups = source_groups(&source);
         let source = source.test_bound_space().clone();
         let src_len = source.space().required_len();
@@ -237,8 +229,7 @@ fn cache_concurrency_with_a_racing_clear() {
         return;
     }
     watchdog(|| {
-        let runtime = runtime();
-        let source = fixture(&runtime);
+        let source = fixture();
         crate::cache::clear();
         let before = admissions();
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));

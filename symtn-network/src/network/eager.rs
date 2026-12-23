@@ -53,7 +53,7 @@ impl Network {
     /// ([`symtn::scratch`]).
     ///
     /// Every metadata rejection — operand count, labels against ranks and
-    /// `;` splits, contracted spaces, Runtime and rule identity, braiding,
+    /// `;` splits, contracted spaces, rule identity, braiding,
     /// and on a device the placement and dense payloads — is decided before
     /// the plan lookup, so a rejected call leaves the cache untouched.
     ///

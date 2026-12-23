@@ -19,14 +19,14 @@ links no vendor BLAS/LAPACK provider. It is not a runtime or per-operation
 switch; see [`symtn/Cargo.toml`](../symtn/Cargo.toml).
 With feature `cuda`, a device operation runs on the caller's `CudaEngine`
 (`CudaEngine::open(CudaDeviceId::from_ordinal(n))`), passed like any other
-engine; a `Runtime` is not tied to a device.
+engine.
 
 On the native provider an initialized Host GEMM batch that is neither one job
 nor one affine run, with or without transposed or adjoint operands, runs on symtn's
 block GEMM kernel: one `tcontract::Plan` per distinct block geometry (scalar
 type, extents, effective strides, conjugation). The plans live in the
 process-global structure cache `StructureCacheKind::GemmPlans`, shared by
-every call, `Runtime`, engine and prepared workspace: a warm call, eager or
+every call, engine and prepared workspace: a warm call, eager or
 prepared, of any member count, looks each geometry up once and prepares no
 plan. The call's staging (O(J) job records, the geometry index, plan
 handles, costs and the lane table) belongs to the dense executor that runs
@@ -291,8 +291,8 @@ engine owns the threads and the dense provider's resources an operation uses:
 its thread team, its buffer pool and its provider scratch. symtn stores no
 engine, pool or thread setting, and an engine that is broken by an earlier
 panic is refused with a typed error instead of a serial fallback. To run
-operations concurrently, hold one engine per thread and share the tensors and
-the `Runtime`.
+operations concurrently, hold one engine per thread and share the tensors;
+the structure caches and the network plan store are process-wide.
 
 An owned output (`permute`, `contract`, a factorization's factors) is a new
 allocation on every call. To repeat an operation of the same shape, use its
@@ -920,10 +920,8 @@ inputs), whether a block placement is searched or taken from the cache. No promi
 reduce in another order at another width (faer's matrix-vector route splits
 the contraction over its threads), so results agree within rounding.
 
-[`Runtime`](../symtn/src/runtime.rs) holds prepared structural state only.
-Factorizations build execution
-scratch for the call and drop it on return; a prepared plan's workspace keeps
-its scratch for its replays. Eager Host contractions
+Factorizations build execution scratch for the call and drop it on return; a
+prepared plan's workspace keeps its scratch for its replays. Eager Host contractions
 (`contract`, `contract_into`, `compose`, the planar contractions and every
 network step) and eager Host tree transforms (`permute`, `braid`, `transpose`,
 `repartition` and their `_into` forms, at every engine width) use one shared context
@@ -942,10 +940,9 @@ workspaces of `symtn-network`'s `Network::contract` (its step results, device
 buffers on a CUDA engine, kept in that device's CUDA engine) are a third entry
 of the same store, released by the same `trim` and dropped with the engine;
 the network plans themselves are one process-wide store. The store's limit is
-their only byte bound. Approved tradeoff: they have no dedicated budget (a
-Runtime used to keep up to 128 MiB of them), so they share the store's 64 MiB
-default with eager scratch, and a larger working set sheds its least recently
-parked workspaces and reallocates them until the limit is raised as
+their only byte bound. Approved tradeoff: they have no dedicated budget, so
+they share the store's 64 MiB default with eager scratch, and a larger
+working set sheds its least recently parked workspaces and reallocates them until the limit is raised as
 [`symtn::scratch`](../symtn/src/scratch.rs) shows. Structural and plan caches take short lookup and
 publication locks.
 

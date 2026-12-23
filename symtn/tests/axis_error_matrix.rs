@@ -16,9 +16,7 @@ use symtn::typed::Dest;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
-use symtn::typed::{
-    Complex64, ContractSpec, Error, GradedSpace, OperationError, Runtime, TensorMap,
-};
+use symtn::typed::{Complex64, ContractSpec, Error, GradedSpace, OperationError, TensorMap};
 
 fn permutation(error: &Error, axes: &[usize], rank: usize) {
     assert!(
@@ -194,13 +192,11 @@ fn su2_leg() -> GradedSpace<Su2Rule> {
 }
 
 macro_rules! multiplicity_free {
-    ($engine:ident, $ops:ident, $rt:expr, $d:ty, $lift:expr) => {{
-        let rt = $rt;
+    ($engine:ident, $ops:ident, $d:ty, $lift:expr) => {{
         let lift = $lift;
         let v = su2_leg();
         let vd = v.dual().unwrap();
-        let host =
-            TensorMap::<_, $d>::rand_with_seed($engine, rt, [&v, &vd], [&v, &vd], 3).unwrap();
+        let host = TensorMap::<_, $d>::rand_with_seed($engine, [&v, &vd], [&v, &vd], 3).unwrap();
         let t = lift(&mut *$ops, &host);
         eager_matrix!($ops, t);
         into_matrix!(
@@ -220,20 +216,17 @@ macro_rules! multiplicity_free {
 #[test]
 fn multiplicity_free_host_axis_errors_have_one_variant_per_kind() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let rt = Runtime::new();
     // The operations' engine, apart from the fixtures' one.
     let ops = &mut symtn::typed::CpuEngine::serial();
     multiplicity_free!(
         engine,
         ops,
-        &rt,
         f64,
         |_: &mut symtn::typed::CpuEngine, x: &TensorMap<_, f64>| x.clone()
     );
     multiplicity_free!(
         engine,
         ops,
-        &rt,
         Complex64,
         |_: &mut symtn::typed::CpuEngine, x: &TensorMap<_, Complex64>| x.clone()
     );
@@ -245,18 +238,15 @@ fn multiplicity_free_host_axis_errors_have_one_variant_per_kind() {
 fn multiplicity_free_device_axis_errors_match_the_host() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let rt = Runtime::new();
     multiplicity_free!(
         engine,
         cuda,
-        &rt,
         f64,
         |e: &mut symtn::typed::CudaEngine, x: &TensorMap<_, f64>| x.place(e).unwrap()
     );
     multiplicity_free!(
         engine,
         cuda,
-        &rt,
         Complex64,
         |e: &mut symtn::typed::CudaEngine, x: &TensorMap<_, Complex64>| x.place(e).unwrap()
     );
@@ -268,7 +258,6 @@ fn checked_generic_axis_errors_are_the_multiplicity_free_facade_errors() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
 
-    let rt = Runtime::new();
     let v = GradedSpace::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
@@ -279,9 +268,8 @@ fn checked_generic_axis_errors_are_the_multiplicity_free_facade_errors() {
     )
     .unwrap();
     let vd = v.dual().unwrap();
-    let t = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &vd], [&v, &vd], 3).unwrap();
+    let t = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &vd], [&v, &vd], 3).unwrap();
     eager_matrix!(engine, t);
-    let t =
-        TensorMap::<_, Complex64>::rand_with_seed(engine, &rt, [&v, &vd], [&v, &vd], 3).unwrap();
+    let t = TensorMap::<_, Complex64>::rand_with_seed(engine, [&v, &vd], [&v, &vd], 3).unwrap();
     eager_matrix!(engine, t);
 }

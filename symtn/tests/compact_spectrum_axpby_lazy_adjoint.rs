@@ -11,10 +11,6 @@ use symtn::sector::{
 };
 use symtn::typed::{Complex64, GradedSpace, TensorMap};
 
-use crate::fixtures;
-
-use fixtures::host_runtime;
-
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
 /// Pinned over a bond: compact vs dense-twin `axpby(alpha, lazy, beta)`, for a
@@ -24,7 +20,6 @@ macro_rules! pin {
         #[test]
         fn $name() {
             let engine = &mut symtn::typed::CpuEngine::serial();
-            let runtime = host_runtime();
             let scalar = $scalar;
             let labels: Vec<_> = $labels;
             let degeneracy = |position: usize| 1 + position % 3;
@@ -52,29 +47,27 @@ macro_rules! pin {
                     )
                 })
                 .collect();
-            let compact = TensorMap::<_, $D>::diagonal(engine, &runtime, &bond, spectrum).unwrap();
-            let twin =
-                TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, idx| {
-                    let position = sectors.iter().position(|s| s == trees.coupled()).unwrap();
-                    if idx[0] == idx[1] {
-                        diag(position, idx[0])
-                    } else {
-                        scalar(0.0, 0.0)
-                    }
-                })
-                .unwrap();
+            let compact = TensorMap::<_, $D>::diagonal(engine, &bond, spectrum).unwrap();
+            let twin = TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, idx| {
+                let position = sectors.iter().position(|s| s == trees.coupled()).unwrap();
+                if idx[0] == idx[1] {
+                    diag(position, idx[0])
+                } else {
+                    scalar(0.0, 0.0)
+                }
+            })
+            .unwrap();
             // Parent weight is arbitrary; the lazy operand is its adjoint.
-            let lazy =
-                TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, idx| {
-                    let position = sectors.iter().position(|s| s == trees.coupled()).unwrap();
-                    scalar(
-                        0.7 * idx[0] as f64 + 0.2 * idx[1] as f64 - 0.01 * position as f64,
-                        0.3 * idx[1] as f64 - 0.1,
-                    )
-                })
-                .unwrap()
-                .adjoint(engine)
-                .unwrap();
+            let lazy = TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, idx| {
+                let position = sectors.iter().position(|s| s == trees.coupled()).unwrap();
+                scalar(
+                    0.7 * idx[0] as f64 + 0.2 * idx[1] as f64 - 0.01 * position as f64,
+                    0.3 * idx[1] as f64 - 0.1,
+                )
+            })
+            .unwrap()
+            .adjoint(engine)
+            .unwrap();
             let (alpha, beta) = (scalar(0.75, 0.25), scalar(-1.25, 0.5));
             for (what, got, want) in [
                 (

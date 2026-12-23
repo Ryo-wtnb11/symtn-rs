@@ -11,11 +11,6 @@ use symtn_core::U1FusionRule;
 use super::probe::{self, Event};
 use super::{GradedSpace, Side, TensorMap};
 use crate::error::{Alternative, Error};
-use crate::runtime::Runtime;
-
-fn runtime() -> Runtime {
-    Runtime::new()
-}
 
 /// Runs `f` and returns its value with the number of entries into adjoint
 /// payload materialization it made.
@@ -53,7 +48,6 @@ fn su2(pairs: &[(usize, usize)]) -> GradedSpace<Su2Rule> {
 #[test]
 fn cat_reads_compact_operand_without_densifying() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = runtime();
     let bond = u1(&[(-1, 2), (0, 1), (1, 3)]);
     let spectra = bond
         .sectors()
@@ -69,11 +63,9 @@ fn cat_reads_compact_operand_without_densifying() {
             )
         })
         .collect::<Vec<_>>();
-    let d: TensorMap<_, f64> = TensorMap::diagonal(engine, &runtime, &bond, spectra).unwrap();
-    let x: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&bond], [&bond], 7).unwrap();
-    let y: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&bond], [&bond], 8).unwrap();
+    let d: TensorMap<_, f64> = TensorMap::diagonal(engine, &bond, spectra).unwrap();
+    let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&bond], [&bond], 7).unwrap();
+    let y: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&bond], [&bond], 8).unwrap();
     let lazy = y.adjoint(engine).unwrap();
     let eager = lazy.materialize(engine).unwrap();
     let bits = |t: &TensorMap<_, f64>| {
@@ -123,10 +115,8 @@ fn cat_reads_compact_operand_without_densifying() {
 #[test]
 fn dense_data_borrows_dense_storage_and_never_materializes() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = runtime();
     let v = su2(&[(0, 2), (1, 1)]);
-    let t: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 3).unwrap();
+    let t: TensorMap<_, Complex64> = TensorMap::rand_with_seed(engine, [&v], [&v], 3).unwrap();
     let (dense, entries) = adjoint_entries(|| t.dense_data().unwrap());
     assert_eq!(entries, 0);
     assert_eq!(dense.as_ptr(), t.dense_data().unwrap().as_ptr());
@@ -147,7 +137,7 @@ fn dense_data_borrows_dense_storage_and_never_materializes() {
         .into_iter()
         .map(|sector| (sector, vec![1.5; bond.degeneracy(sector).unwrap()]))
         .collect::<Vec<_>>();
-    let d: TensorMap<_, f64> = TensorMap::diagonal(engine, &runtime, &bond, spectra).unwrap();
+    let d: TensorMap<_, f64> = TensorMap::diagonal(engine, &bond, spectra).unwrap();
     let densified = probe::record();
     assert!(is_unsupported(&d.dense_data().unwrap_err(), "dense_data"));
     assert!(is_unsupported(

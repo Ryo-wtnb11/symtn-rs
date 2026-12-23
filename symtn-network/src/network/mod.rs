@@ -3,8 +3,8 @@
 //! The planner ([`NetworkIR`], [`DenseCostModel`], [`ContractionPlan`]) is
 //! pure structure, and each planned pairwise step lowers to
 //! typed contraction plus orientation/final permutation calls.
-//! [`Network::contract`] runs the same typed schedule through the Runtime's
-//! plan cache.
+//! [`Network::contract`] runs the same typed schedule through the
+//! process-wide plan cache.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,7 +17,7 @@ use symtn::sector::{
 };
 use symtn::typed::__network::{
     self, NetworkDegeneracyRestriction, NetworkPayloadStorage, NetworkReuseClass,
-    RuntimeDetachedTensorMap, RuntimeIdentity,
+    ProviderDetachedTensorMap,
 };
 use symtn::typed::FusionAlgebraError;
 #[cfg(test)]
@@ -31,7 +31,7 @@ use symtn::typed::{
 };
 #[cfg(feature = "cuda")]
 use symtn::typed::{CudaPayload, CudaStorage, Mixed};
-use symtn::typed::{Error, Runtime, TensorScalar};
+use symtn::typed::{Error, TensorScalar};
 
 use crate::cost::{DenseCostModel, DenseTensorInfo};
 use crate::error::{fold_lower_error, SliceError, SymmetricSliceLowerError};
@@ -79,11 +79,10 @@ pub use execute::{NetworkExecutionWorkspace, PlannedNetwork};
 /// A labeled tensor network: per-operand label lists (+ conj markers) and
 /// the requested output labels with their codomain/domain split.
 ///
-/// Labels are caller-supplied strings, one list per operand; there is no
-/// public einsum-string parser. Build with
-/// [`Network::new`], or from index notation with
-/// [`network!`](crate::network!), then either contract eagerly through the Runtime's plan
-/// cache with [`Network::contract`], or plan explicitly with
+/// Labels are caller-supplied strings, one list per operand; there is no public
+/// einsum-string parser. Build with [`Network::new`], or from index notation
+/// with [`network!`](crate::network!), then either contract eagerly through the
+/// process-wide plan cache with [`Network::contract`], or plan explicitly with
 /// [`Network::plan`] (a searched or a given order) and run
 /// [`PlannedNetwork::execute`] (Host or device) with a caller-owned
 /// [`NetworkExecutionWorkspace`].
@@ -99,17 +98,16 @@ pub use execute::{NetworkExecutionWorkspace, PlannedNetwork};
 ///
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
+/// use symtn::typed::{CpuEngine, GradedSpace, TensorMap};
 /// use symtn_network::Network;
 ///
 /// # fn main() -> Result<(), symtn::typed::Error> {
 /// let mut engine = CpuEngine::serial();
-/// let runtime = Runtime::new();
 /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
 /// // a[i, k; i, l] traced over its first codomain and domain legs, then
 /// // contracted with b[l; m] over `l`.
-/// let a = TensorMap::<_, f64>::rand_with_seed(&mut engine, &runtime, [&v, &v], [&v, &v], 1)?;
-/// let b = TensorMap::<_, f64>::rand_with_seed(&mut engine, &runtime, [&v], [&v], 2)?;
+/// let a = TensorMap::<_, f64>::rand_with_seed(&mut engine, [&v, &v], [&v, &v], 1)?;
+/// let b = TensorMap::<_, f64>::rand_with_seed(&mut engine, [&v], [&v], 2)?;
 /// let traced = a.trace_pairs(&mut engine, &[(0, 2)])?; // legs [k; l]
 /// let network = Network::new([["k", "l"], ["l", "m"]], [false, false], [1, 1], ["k", "m"], Some(1))?;
 /// let result = network.contract(&mut engine, &[&traced, &b])?;

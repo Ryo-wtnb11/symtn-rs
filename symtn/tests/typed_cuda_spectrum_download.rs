@@ -20,7 +20,7 @@ use symtn::typed::HermitianTol;
 
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{Eigh, GradedSpace, Runtime, Svd, TensorMap};
+use symtn::typed::{Eigh, GradedSpace, Svd, TensorMap};
 
 use crate::fixtures;
 
@@ -36,7 +36,6 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
         cuda,
         Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK),
     );
-    let runtime = Runtime::new();
     let bytes = |len: usize| (len * std::mem::size_of::<f64>()) as u64;
     for charges in [1_usize, 9] {
         let half = charges as i32 / 2;
@@ -45,7 +44,7 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
             (-half..=half).map(|charge| (symtn::sector::charge(charge.into()), 3)),
         )
         .unwrap();
-        let host = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
+        let host = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
             1.0 + ((index[0] * 3 + index[1] * 5) % 7) as f64
         })
         .unwrap();

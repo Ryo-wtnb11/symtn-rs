@@ -63,7 +63,7 @@ fn checked_generic_runtime_reuses_completed_structure_after_checked_admission() 
     }
     // What: the first successful checked transform publishes one completed
     // structure, while a repeat still performs provider admission but skips
-    // the F/R coefficient build and reuses the same Runtime entry.
+    // the F/R coefficient build and reuses the same store entry.
     let rule = DenseGenericRule;
     let provider = Arc::new(CheckedPlanSpy::new(&rule));
     let raw = dense_generic_dynamic_space();
@@ -691,7 +691,7 @@ fn checked_generic_plan_preserves_provider_sources_and_rejects_bad_f_r_shapes() 
             Some(&CheckedPlanSpyError(call))
         );
         // Checked planning is a standalone compile step: a failed provider
-        // query cannot publish a partial Runtime cache entry or statistic.
+        // query cannot publish a partial cache entry or statistic.
         assert_owner_untouched(owner_activity());
     }
 

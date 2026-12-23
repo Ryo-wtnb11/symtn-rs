@@ -23,7 +23,7 @@ use symtn::typed::Engine;
 use symtn_core as sector_types;
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{Complex32, Complex64, Runtime, TensorScalar};
+use symtn::typed::{Complex32, Complex64, TensorScalar};
 use symtn::typed::{GradedSpace, TensorMap as TypedTensorMap};
 
 #[path = "../../tests/support/isolation.rs"]
@@ -48,31 +48,17 @@ fn warm_cached_pool_reuses_receiver_sized_dense_payloads() {
         return;
     }
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let bond = GradedSpace::new(Arc::clone(&provider), [(charge(0), 7)]).unwrap();
     let left = GradedSpace::new(Arc::clone(&provider), [(charge(0), 5)]).unwrap();
     let right = GradedSpace::new(provider, [(charge(0), 11)]).unwrap();
     let left_dual = left.dual().unwrap();
-    let a = TypedTensorMap::<U1FusionRule, f64>::rand_with_seed(
-        engine,
-        &runtime,
-        [&left],
-        [&bond],
-        750_001,
-    )
-    .unwrap();
-    let b = TypedTensorMap::<U1FusionRule, f64>::rand_with_seed(
-        engine,
-        &runtime,
-        [&bond],
-        [&right],
-        750_002,
-    )
-    .unwrap();
+    let a = TypedTensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&left], [&bond], 750_001)
+        .unwrap();
+    let b = TypedTensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&bond], [&right], 750_002)
+        .unwrap();
     let c = TypedTensorMap::<U1FusionRule, f64>::rand_with_seed(
         engine,
-        &runtime,
         [&left_dual],
         [&right],
         750_003,
@@ -479,9 +465,9 @@ type U1Tensor = TypedTensorMap<U1FusionRule, f64>;
 type U1Legs<'a> = &'a [&'a GradedSpace<U1FusionRule>];
 
 /// `X[a,b|i]`, `Y[i|c]`, the audit probe `Z[d|c*,b]`, `W[b*,c|d]`,
-/// `P[d|j]`, `Q[j|c*,b]` over U(1) {-1,0,1}, seeded so every runtime gets the
+/// `P[d|j]`, `Q[j|c*,b]` over U(1) {-1,0,1}, seeded so every call gets the
 /// same values.
-fn temporary_order_fixture(engine: &mut dyn Engine, runtime: &Runtime) -> (Vec<U1Tensor>, usize) {
+fn temporary_order_fixture(engine: &mut dyn Engine) -> (Vec<U1Tensor>, usize) {
     let provider = Arc::new(U1FusionRule);
     let space = |degeneracy: usize| {
         GradedSpace::new(
@@ -506,7 +492,6 @@ fn temporary_order_fixture(engine: &mut dyn Engine, runtime: &Runtime) -> (Vec<U
         .map(|((codomain, domain), seed)| {
             U1Tensor::rand_with_seed(
                 engine,
-                runtime,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 seed,
@@ -524,11 +509,10 @@ fn temporary_order_fixture(engine: &mut dyn Engine, runtime: &Runtime) -> (Vec<U
 /// layout of `T`, so a first execution allocates exactly two `dim(T)`
 /// payloads: `T` and the producer's one layout pass (the output transform into
 /// the rhs layout, or the repartition into the lhs layout). A source copy of
-/// `T` in the consuming step adds more. Each execution runs on a fresh
-/// runtime and on an engine that keeps no contraction scratch (both are
-/// retained across calls), so it is a first execution.
+/// `T` in the consuming step adds more. Each execution runs on an
+/// engine that keeps no contraction scratch, so it is a first execution.
 fn temporary_contracted_order_worker(engine: &mut dyn Engine) {
-    let (oracle_inputs, terms) = temporary_order_fixture(engine, &Runtime::new());
+    let (oracle_inputs, terms) = temporary_order_fixture(engine);
     let [x, y, z, w, p, q] = &oracle_inputs[..] else {
         unreachable!()
     };
@@ -595,8 +579,7 @@ fn temporary_contracted_order_worker(engine: &mut dyn Engine) {
             t.dense_data().unwrap().len(),
             "{name}: ambiguous size"
         );
-        let runtime = Runtime::new();
-        let (inputs, _) = temporary_order_fixture(engine, &runtime);
+        let (inputs, _) = temporary_order_fixture(engine);
         let refs = [0, 1]
             .into_iter()
             .chain(extra_inputs)
@@ -896,7 +879,6 @@ fn typed_overwrite_worker<D>(engine: &mut dyn Engine, chi: usize, reuse: bool)
 where
     D: AllocationScalar,
 {
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let bond = GradedSpace::new(Arc::clone(&provider), [(charge(0), chi)]).unwrap();
     let left = GradedSpace::new(Arc::clone(&provider), [(charge(0), chi + 1)]).unwrap();
@@ -910,7 +892,6 @@ where
         };
         TypedTensorMap::rand_with_seed(
             engine,
-            &runtime,
             [codomain],
             [domain],
             74_600 + chi as u64 * 10 + index as u64,
@@ -949,7 +930,6 @@ where
 {
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(symtn_core::testing::su_lie_rule(2));
     let irrep = provider.category().irrep(&[1]).unwrap();
     let fundamental = || irrep.clone();
@@ -965,7 +945,6 @@ where
         };
         TypedTensorMap::rand_with_seed(
             engine,
-            &runtime,
             [codomain],
             [domain],
             74_800 + chi as u64 * 10 + index as u64,
@@ -991,7 +970,7 @@ where
     );
 }
 
-/// The checked worker through the Runtime plan cache (`Network::contract`):
+/// The checked worker through the plan cache (`Network::contract`):
 /// `cached` leases the pooled workspace whose destinations were parked by the
 /// previous call; the control disables the cache, so every call allocates.
 /// Every leg has dimension `chi + 1`, so each step output is one `(chi + 1)²`
@@ -1004,7 +983,6 @@ where
     use symtn::sector::LieGroupFusionRule;
     use symtn_network::{plan_cache, PlanCacheConfig};
 
-    let runtime = Runtime::new();
     plan_cache::configure(PlanCacheConfig {
         enabled: cached,
         ..Default::default()
@@ -1017,7 +995,6 @@ where
         let codomain = if index == 2 { &leg_dual } else { &leg };
         TypedTensorMap::rand_with_seed(
             engine,
-            &runtime,
             [codomain],
             [&leg],
             74_900 + chi as u64 * 10 + index as u64,
@@ -1107,27 +1084,15 @@ fn run_typed_overwrite_worker(
 }
 
 fn lazy_conj_worker(engine: &mut dyn Engine) {
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let space =
         |degeneracy| GradedSpace::new(Arc::clone(&provider), [(charge(0), degeneracy)]).unwrap();
     let (left, bond, right) = (space(5), space(7), space(11));
-    let lhs = TypedTensorMap::<U1FusionRule, f64>::rand_with_seed(
-        engine,
-        &runtime,
-        [&left],
-        [&bond],
-        74_700,
-    )
-    .unwrap();
-    let rhs = TypedTensorMap::<U1FusionRule, f64>::rand_with_seed(
-        engine,
-        &runtime,
-        [&left],
-        [&right],
-        74_701,
-    )
-    .unwrap();
+    let lhs = TypedTensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&left], [&bond], 74_700)
+        .unwrap();
+    let rhs =
+        TypedTensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&left], [&right], 74_701)
+            .unwrap();
     let label = TemporaryLabel::from;
     let network = Network::new(
         vec![vec![label("x"), label("k")], vec![label("x"), label("r")]],
@@ -1166,7 +1131,6 @@ fn lazy_conj_worker(engine: &mut dyn Engine) {
     let compact_bond = space(13);
     let compact = TypedTensorMap::<U1FusionRule, f64>::diagonal(
         engine,
-        &runtime,
         &compact_bond,
         [(charge(0), (1..=13).map(|value| value as f64).collect())],
     )

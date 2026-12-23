@@ -13,7 +13,7 @@ use symtn::sector::{
     CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
     SectorId, SectorVec, TypedSectorAdmission, ZNFusionRule, ZNIrrep,
 };
-use symtn::typed::{Complex64, GradedSpace, OperationError, Runtime, TensorMap};
+use symtn::typed::{Complex64, GradedSpace, OperationError, TensorMap};
 
 use crate::numerics;
 

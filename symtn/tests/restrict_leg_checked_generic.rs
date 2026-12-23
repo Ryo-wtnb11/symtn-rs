@@ -15,13 +15,11 @@ use symtn::typed::HermitianTol;
 use crate::common::for_each_index;
 use crate::common::su_irrep;
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, LegSelection, TensorMap};
 
 #[test]
 fn restrict_and_embed_preserve_su3_multiplicity_vertices() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -30,7 +28,6 @@ fn restrict_and_embed_preserve_su3_multiplicity_vertices() {
     let spectator = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&leg, &spectator, &spectator],
         [],
         |trees, indices| {
@@ -77,26 +74,20 @@ fn restrict_and_embed_preserve_su3_multiplicity_vertices() {
 #[test]
 fn a_multi_axis_restriction_is_the_literal_slice_on_every_axis_at_once() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let adjoint = su_irrep(&[2i64, 2]);
     let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 3)]).unwrap();
     let spectator = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
-    let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&leg, &spectator, &leg],
-        [],
-        |trees, indices| {
+    let source: TensorMap<_, f64> =
+        TensorMap::from_subblock_fn(engine, [&leg, &spectator, &leg], [], |trees, indices| {
             (1000 * trees.codomain_vertices()[0].get()
                 + 100 * indices[0]
                 + 10 * indices[1]
                 + indices[2]) as f64
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let middle = LegSelection::new(&leg, [(adjoint.clone(), 1..3)]).unwrap();
     let head = LegSelection::new(&leg, [(adjoint.clone(), 0..2)]).unwrap();
     let set = [(2, &head), (0, &middle)];
@@ -132,7 +123,6 @@ fn a_multi_axis_restriction_is_the_literal_slice_on_every_axis_at_once() {
 #[test]
 fn a_compact_eigh_spectrum_restricted_on_both_legs_stays_compact() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -142,14 +132,13 @@ fn a_compact_eigh_spectrum_restricted_on_both_legs_stays_compact() {
     )
     .unwrap();
     let mut state = 0x5eed_u64;
-    let raw: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
-            state = state
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1);
-            (state >> 11) as f64 / (1u64 << 53) as f64 - 0.5
-        })
-        .unwrap();
+    let raw: TensorMap<_, f64> = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (state >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+    })
+    .unwrap();
     let raw_adjoint = &raw.adjoint(engine).unwrap();
     let hermitian = raw.axpby(engine, 1.0, raw_adjoint, 1.0).unwrap();
     let d = hermitian
@@ -202,7 +191,6 @@ fn a_compact_eigh_spectrum_restricted_on_both_legs_stays_compact() {
 #[test]
 fn noncontiguous_positions_are_the_literal_gather_with_su3_multiplicity_vertices() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -210,19 +198,14 @@ fn noncontiguous_positions_are_the_literal_gather_with_su3_multiplicity_vertices
     let wide = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 4)]).unwrap();
     let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 3)]).unwrap();
     let spectator = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
-    let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&wide, &spectator, &leg],
-        [],
-        |trees, indices| {
+    let source: TensorMap<_, f64> =
+        TensorMap::from_subblock_fn(engine, [&wide, &spectator, &leg], [], |trees, indices| {
             (1000 * trees.codomain_vertices()[0].get()
                 + 100 * indices[0]
                 + 10 * indices[1]
                 + indices[2]) as f64
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let ends = LegSelection::new(&wide, [(adjoint.clone(), vec![0, 3])]).unwrap();
     let outer = LegSelection::new(&leg, [(adjoint.clone(), vec![0, 2])]).unwrap();
     assert_eq!(ends.positions(&adjoint).unwrap(), vec![0, 3]);
@@ -250,7 +233,7 @@ fn noncontiguous_positions_are_the_literal_gather_with_su3_multiplicity_vertices
     )
     .unwrap();
     let raw: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&square], [&square], |_, _| {
+        TensorMap::from_subblock_fn(engine, [&square], [&square], |_, _| {
             state = state
                 .wrapping_mul(6_364_136_223_846_793_005)
                 .wrapping_add(1);

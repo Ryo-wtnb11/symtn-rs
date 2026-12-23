@@ -27,11 +27,10 @@
 //! ```
 //! use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep};
 //! use symtn::sector::{ProductFusionRule, U1FusionRule};
-//! use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
+//! use symtn::typed::{Error, GradedSpace, TensorMap};
 //!
 //! # fn main() -> Result<(), Error> {
 //! let engine = &mut symtn::typed::CpuEngine::serial();
-//! let runtime = Runtime::new();
 //! let rule = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)?;
 //!
 //! let even = (FermionParityIrrep::EVEN, charge(0));
@@ -39,7 +38,7 @@
 //! let v = GradedSpace::new(rule, [(even, 2), (odd, 1)])?;
 //! assert_eq!(v.degeneracy(even)?, 2);
 //!
-//! let t: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&v], [&v])?;
+//! let t: TensorMap<_, f64> = TensorMap::zeros(engine, [&v], [&v])?;
 //! assert_eq!(t.subblock_count(), 2);
 //! # Ok(())
 //! # }
@@ -85,7 +84,7 @@
 //! [`TensorMap::isometry`]), inspection ([`TensorMap::codomain`],
 //! [`TensorMap::domain`], [`TensorMap::subblock_fusion_trees`],
 //! [`TensorMap::subblock`], [`TensorMap::subblock_count`], [`TensorMap::block`],
-//! [`TensorMap::blocks`], [`TensorMap::dense_data`], [`TensorMap::runtime`],
+//! [`TensorMap::blocks`], [`TensorMap::dense_data`],
 //! [`TensorMap::rank`], [`TensorMap::codomain_rank`], [`TensorMap::domain_rank`],
 //! [`TensorMap::leg_dims`], [`TensorMap::scalar`]), index manipulation and
 //! contraction ([`TensorMap::permute`], [`TensorMap::braid`],
@@ -280,8 +279,6 @@ pub type PhysicalDenseError<E> = symtn_tensors::PhysicalConversionError<E>;
 
 /// Every fallible method here returns this error.
 pub use crate::error::{Alternative, Error, ExternalError};
-/// The runtime every constructor here takes (prepared structural state).
-pub use crate::runtime::Runtime;
 /// The complex payload scalars.
 pub use num_complex::{Complex32, Complex64};
 /// Block and fusion-tree keys and vertex labels read from a [`TensorMap`],
@@ -349,7 +346,6 @@ pub use symtn_tensors::RecouplingCoefficientAction;
 use symtn_matrixalgebra::seam::{rescaled_power_norm, Float, Zero};
 use symtn_matrixalgebra::BoundDynFactor;
 
-use crate::runtime::RuntimeIdentity;
 use crate::runtime::{Ctx, Ctxs};
 pub use crate::tensor_product::CheckedGenericTensorProductError;
 use crate::tensor_product::{
@@ -458,7 +454,7 @@ use fusion_tree::{
     add_spectrum_into, decode_block_fusion_trees, diagonal_factor_on_bound, exp_spectrum,
     full_svd_compact_bond, inv_spectrum, is_diagonal_bond_space, map_spectrum,
     prepare_product_operand, reject_singular_compact_divisor, scatter_spectrum, spectra_disagree,
-    wrap_factor_on, TypedData,
+    wrap_factor, TypedData,
 };
 #[cfg(test)]
 use fusion_tree::{diagonal_factor_on, full_svd_spectrum_matches_bonds};

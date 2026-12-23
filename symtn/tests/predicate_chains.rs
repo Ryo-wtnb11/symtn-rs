@@ -24,7 +24,7 @@ use numerics::Numeric;
 use symtn::sector::U1FusionRule;
 use symtn::typed::HermitianTol;
 use symtn::typed::{Eigh, LeftPolar, Qr};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 /// Every coupled block of the projection `p` of the single-leg
 /// endomorphism `x` (block entry `(i, j)` is `value([i, j])`) equals
@@ -77,16 +77,15 @@ fn fill(ij: &[usize]) -> f64 {
 /// tensors built to be (or not be) each property, and both projections
 /// against their defining formula.
 macro_rules! check_family {
-    ($engine:ident, $rt:expr, $leg:expr, $d:ty, $tol:expr, $value:expr) => {{
-        let rt: &Runtime = $rt;
+    ($engine:ident, $leg:expr, $d:ty, $tol:expr, $value:expr) => {{
         let leg = $leg;
         let value = $value;
         let x: TensorMap<_, $d> =
-            TensorMap::from_subblock_fn($engine, rt, [&leg], [&leg], |_, ij: &[usize]| value(ij))
+            TensorMap::from_subblock_fn($engine, [&leg], [&leg], |_, ij: &[usize]| value(ij))
                 .unwrap();
         let h = project_hermitian!($engine, x).unwrap();
         let a = project_antihermitian!($engine, x).unwrap();
-        let identity = TensorMap::isomorphism($engine, rt, [&leg], [&leg]).unwrap();
+        let identity = TensorMap::isomorphism($engine, [&leg], [&leg]).unwrap();
         let positive = x
             .adjoint($engine)
             .unwrap()
@@ -106,10 +105,8 @@ macro_rules! check_family {
         // reflector, which would also be Hermitian.
         let LeftPolar { w: unitary, .. } = x.left_polar($engine, &[0], &[1]).unwrap();
         let tall: TensorMap<_, $d> =
-            TensorMap::from_subblock_fn($engine, rt, [&leg, &leg], [&leg], |_, ij: &[usize]| {
-                value(ij)
-            })
-            .unwrap();
+            TensorMap::from_subblock_fn($engine, [&leg, &leg], [&leg], |_, ij: &[usize]| value(ij))
+                .unwrap();
         let Qr { q: isometry, .. } = tall.qr_compact($engine, &[0, 1], &[2]).unwrap();
         let Eigh {
             d: compact_positive,
@@ -178,9 +175,8 @@ fn su2_leg() -> GradedSpace<Su2Rule> {
 #[test]
 fn u1_chains_decide_constructed_cases_and_project_by_formula() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let rt = Runtime::new();
-    check_family!(engine, &rt, u1_leg(), f64, 1e-10, fill);
-    check_family!(engine, &rt, u1_leg(), Complex64, 1e-10, |ij: &[usize]| {
+    check_family!(engine, u1_leg(), f64, 1e-10, fill);
+    check_family!(engine, u1_leg(), Complex64, 1e-10, |ij: &[usize]| {
         Complex64::new(fill(ij), fill(&[ij[0] + 1, ij[1]]))
     });
 }
@@ -188,9 +184,8 @@ fn u1_chains_decide_constructed_cases_and_project_by_formula() {
 #[test]
 fn su2_chains_decide_constructed_cases_and_project_by_formula() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let rt = Runtime::new();
-    check_family!(engine, &rt, su2_leg(), f64, 1e-10, fill);
-    check_family!(engine, &rt, su2_leg(), Complex32, 1e-4, |ij: &[usize]| {
+    check_family!(engine, su2_leg(), f64, 1e-10, fill);
+    check_family!(engine, su2_leg(), Complex32, 1e-4, |ij: &[usize]| {
         Complex32::new(fill(ij) as f32, fill(&[ij[0] + 1, ij[1]]) as f32)
     });
 }
@@ -208,7 +203,6 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
 
     use symtn::sector::LieGroupFusionRule;
 
-    let rt = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -224,22 +218,16 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
                 .unwrap()
                 .to_vec();
             let position = Cell::new(0usize);
-            TensorMap::from_subblock_fn(
-                engine,
-                &rt,
-                t.domain().iter(),
-                t.codomain().iter(),
-                |_, _| {
-                    let index = position.get();
-                    position.set(index + 1);
-                    logical[index]
-                },
-            )
+            TensorMap::from_subblock_fn(engine, t.domain().iter(), t.codomain().iter(), |_, _| {
+                let index = position.get();
+                position.set(index + 1);
+                logical[index]
+            })
             .unwrap()
         };
     let identity_like = |engine: &mut dyn symtn::typed::Engine,
                          t: &TensorMap<LieGroupFusionRule, f64>| {
-        TensorMap::isomorphism(engine, &rt, t.codomain().iter(), t.domain().iter()).unwrap()
+        TensorMap::isomorphism(engine, t.codomain().iter(), t.domain().iter()).unwrap()
     };
     let is_identity = |engine: &mut dyn symtn::typed::Engine,
                        gram: TensorMap<LieGroupFusionRule, f64>,
@@ -267,14 +255,11 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
             is_identity(engine, gram, tol)
         }
     };
-    let x: TensorMap<_, f64> = TensorMap::from_subblock_fn(
-        engine,
-        &rt,
-        [&leg, &leg],
-        [&leg, &leg],
-        |_, ij: &[usize]| fill(ij),
-    )
-    .unwrap();
+    let x: TensorMap<_, f64> =
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, ij: &[usize]| {
+            fill(ij)
+        })
+        .unwrap();
     let h = project_hermitian!(engine, x).unwrap();
     let a = project_antihermitian!(engine, x).unwrap();
     let identity_like_out = identity_like(engine, &x);
@@ -286,10 +271,8 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
     let negative = positive.scale(engine, -1.0).unwrap();
     let Qr { q: unitary, .. } = x.qr_compact(engine, &[0, 1], &[2, 3]).unwrap();
     let tall: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&leg, &leg], [&leg], |_, ij: &[usize]| {
-            fill(ij)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, ij: &[usize]| fill(ij))
+            .unwrap();
     let Qr { q: isometry, .. } = tall.qr_compact(engine, &[0, 1], &[2]).unwrap();
     assert!(project_hermitian!(engine, isometry)
         .err()

@@ -50,7 +50,7 @@ use num_complex::Complex64;
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1Irrep};
 use symtn::typed::{
     ContractSpec, Direction, Eigh, Error, GradedSpace, HermitianTol, OperationError,
-    PayloadRepresentation, Qr, Runtime, Svd, TensorMap,
+    PayloadRepresentation, Qr, Svd, TensorMap,
 };
 
 #[cfg(feature = "cgc-gen")]
@@ -117,15 +117,14 @@ fn combo(
 /// oracle, plus the admission errors. The CUDA rows reuse the same fixtures
 /// through `$cuda`.
 macro_rules! storage_rows {
-    ($engine:ident, $runtime:expr, $leg:expr, $coupled:expr, $dim:expr, $D:ty, $conv:expr, $cuda:expr) => {{
-        let runtime: &Runtime = $runtime;
+    ($engine:ident, $leg:expr, $coupled:expr, $dim:expr, $D:ty, $conv:expr, $cuda:expr) => {{
         let leg = $leg;
         let coupled = $coupled;
         let dim = $dim;
         let conv = $conv;
         let build_with = |$engine: &mut dyn Engine, seed: f64, entry: fn(f64, usize, usize, usize) -> Complex64| {
             let mut entries = Vec::new();
-            let t = TensorMap::<_, $D>::from_subblock_fn($engine, runtime, [&leg], [&leg], |trees, ix| {
+            let t = TensorMap::<_, $D>::from_subblock_fn($engine, [&leg], [&leg], |trees, ix| {
                 let c = coupled(trees.coupled());
                 let x = conv(entry(seed, c, ix[0], ix[1]));
                 entries.push((dim(c), x));
@@ -174,7 +173,7 @@ macro_rules! storage_rows {
                 (sector, values)
             })
             .collect();
-        let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
+        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         for p in POWERS {
             let expected = norm_oracle(&diag_entries, p);
             assert!(close(compact.norm_with($engine, p).unwrap(), expected), "compact norm({p})");
@@ -186,7 +185,7 @@ macro_rules! storage_rows {
 
         // Admission: invalid `p` and a foreign space.
         assert!(matches!(a.norm_with($engine, 0.0), Err(Error::InvalidArgument(_))));
-        let wider = TensorMap::<_, $D>::from_subblock_fn($engine, runtime, [&leg, &leg], [&leg], |_, _| {
+        let wider = TensorMap::<_, $D>::from_subblock_fn($engine, [&leg, &leg], [&leg], |_, _| {
             conv(Complex64::new(1.0, 0.0))
         })
         .unwrap();
@@ -349,7 +348,7 @@ macro_rules! storage_rows {
                 (sector, values)
             })
             .collect();
-        let real_compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
+        let real_compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         let Eigh { d, v } = real_compact.eigh_full($engine, &[0], &[1], tol).unwrap();
         let norm_real = norm_oracle(&real_diag, 2.0);
         assert!(close(d.norm($engine).unwrap(), norm_real));
@@ -386,24 +385,13 @@ fn su2_coupled(c: &symtn_core::LieIrrep) -> usize {
 #[test]
 fn host_rows_match_the_hand_oracle() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let real = |x: Complex64| x.re;
     let complex = |x: Complex64| x;
     let one = |_: usize| 1.0;
     let su2_dim = |twice: usize| (twice + 1) as f64;
+    storage_rows!(engine, u1_leg_2_3_1(), u1_coupled, one, f64, real, no_cuda);
     storage_rows!(
         engine,
-        &runtime,
-        u1_leg_2_3_1(),
-        u1_coupled,
-        one,
-        f64,
-        real,
-        no_cuda
-    );
-    storage_rows!(
-        engine,
-        &runtime,
         u1_leg_2_3_1(),
         u1_coupled,
         one,
@@ -413,7 +401,6 @@ fn host_rows_match_the_hand_oracle() {
     );
     storage_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_coupled,
         su2_dim,
@@ -423,7 +410,6 @@ fn host_rows_match_the_hand_oracle() {
     );
     storage_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_coupled,
         su2_dim,
@@ -678,14 +664,12 @@ fn cuda_rows_match_host() {
         );
     }
 
-    let runtime = Runtime::new();
     let real = |x: Complex64| x.re;
     let complex = |x: Complex64| x;
     let one = |_: usize| 1.0;
     let su2_dim = |twice: usize| (twice + 1) as f64;
     storage_rows!(
         engine,
-        &runtime,
         u1_leg_2_3_1(),
         u1_coupled,
         one,
@@ -695,7 +679,6 @@ fn cuda_rows_match_host() {
     );
     storage_rows!(
         engine,
-        &runtime,
         u1_leg_2_3_1(),
         u1_coupled,
         one,
@@ -705,7 +688,6 @@ fn cuda_rows_match_host() {
     );
     storage_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_coupled,
         su2_dim,
@@ -715,7 +697,6 @@ fn cuda_rows_match_host() {
     );
     storage_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_coupled,
         su2_dim,
@@ -737,7 +718,7 @@ const TWIST_LEGS: [&[usize]; 5] = [&[0], &[1], &[2], &[0, 2], &[0, 1, 1]];
 
 /// `twist` Host rows on fZ2 `[V, V*] <- [V]`: dense, lazy adjoint and compact
 /// operands in both directions against `Σ θ |t|²`, plus the admission rows.
-fn twist_rows<D>(runtime: &Runtime, conv: fn(Complex64) -> D)
+fn twist_rows<D>(conv: fn(Complex64) -> D)
 where
     D: symtn::typed::TensorScalar + Into<Complex64>,
 {
@@ -746,16 +727,15 @@ where
     let dual = leg.dual().unwrap();
     // Per written entry: |x|² and the oddness of each leg's uncoupled sector.
     let mut entries: Vec<(f64, [bool; 3])> = Vec::new();
-    let a =
-        TensorMap::<_, D>::from_subblock_fn(engine, runtime, [&leg, &dual], [&leg], |trees, ix| {
-            let odd = |s: &FermionParityIrrep| *s == FermionParityIrrep::ODD;
-            let (co, dom) = (trees.codomain_uncoupled(), trees.domain_uncoupled());
-            let x = conv(entry(0.7, ix[0] + 2 * ix[1], ix[1], ix[2]));
-            let weight = Into::<Complex64>::into(x).norm_sqr();
-            entries.push((weight, [odd(&co[0]), odd(&co[1]), odd(&dom[0])]));
-            x
-        })
-        .unwrap();
+    let a = TensorMap::<_, D>::from_subblock_fn(engine, [&leg, &dual], [&leg], |trees, ix| {
+        let odd = |s: &FermionParityIrrep| *s == FermionParityIrrep::ODD;
+        let (co, dom) = (trees.codomain_uncoupled(), trees.domain_uncoupled());
+        let x = conv(entry(0.7, ix[0] + 2 * ix[1], ix[1], ix[2]));
+        let weight = Into::<Complex64>::into(x).norm_sqr();
+        entries.push((weight, [odd(&co[0]), odd(&co[1]), odd(&dom[0])]));
+        x
+    })
+    .unwrap();
     let oracle = |legs: &[usize], parity: &dyn Fn(usize) -> usize| -> f64 {
         entries
             .iter()
@@ -815,7 +795,7 @@ where
             (sector, values)
         })
         .collect();
-    let compact = TensorMap::<_, D>::diagonal(engine, runtime, &leg, spectra).unwrap();
+    let compact = TensorMap::<_, D>::diagonal(engine, &leg, spectra).unwrap();
     for (legs, odd) in [(&[0usize][..], true), (&[1], true), (&[0, 1], false)] {
         let expected: f64 = weights
             .iter()
@@ -846,9 +826,8 @@ where
 
 #[test]
 fn twist_host_rows_match_the_hand_oracle() {
-    let runtime = Runtime::new();
-    twist_rows::<f64>(&runtime, |x| x.re);
-    twist_rows::<Complex64>(&runtime, |x| x);
+    twist_rows::<f64>(|x| x.re);
+    twist_rows::<Complex64>(|x| x);
 }
 
 #[cfg(feature = "cuda")]
@@ -860,18 +839,16 @@ fn twist_cuda_rows_match_host() {
     fn rows<D>(
         engine: &mut dyn symtn::typed::Engine,
         cuda: &mut symtn::typed::CudaEngine,
-        runtime: &Runtime,
         conv: fn(Complex64) -> D,
     ) where
         D: symtn::typed::CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
         let leg = fz2_leg();
         let dual = leg.dual().unwrap();
-        let a =
-            TensorMap::<_, D>::from_subblock_fn(engine, runtime, [&leg, &dual], [&leg], |_, ix| {
-                conv(entry(0.7, ix[0] + 2 * ix[1], ix[1], ix[2]))
-            })
-            .unwrap();
+        let a = TensorMap::<_, D>::from_subblock_fn(engine, [&leg, &dual], [&leg], |_, ix| {
+            conv(entry(0.7, ix[0] + 2 * ix[1], ix[1], ix[2]))
+        })
+        .unwrap();
         let a_dev = a.place(cuda).unwrap();
         for legs in TWIST_LEGS {
             for direction in [Direction::Forward, Direction::Inverse] {
@@ -904,9 +881,8 @@ fn twist_cuda_rows_match_host() {
             Err(Error::InvalidArgument(_))
         ));
     }
-    let runtime = Runtime::new();
-    rows::<f64>(engine, cuda, &runtime, |x| x.re);
-    rows::<Complex64>(engine, cuda, &runtime, |x| x);
+    rows::<f64>(engine, cuda, |x| x.re);
+    rows::<Complex64>(engine, cuda, |x| x);
 }
 
 /// `adjoint`/`materialize` Host rows on `[V, V*] <- [V]`:
@@ -914,8 +890,7 @@ fn twist_cuda_rows_match_host() {
 /// checked through `inner(a^H, b^H) = conj(inner(a, b))`, which pins the
 /// conjugation, and through the exact round trip `(a^H)^H = a`.
 macro_rules! materialize_rows {
-    ($engine:ident, $runtime:expr, $leg:expr, $dim:expr, $D:ty, $conv:expr) => {{
-        let runtime: &Runtime = $runtime;
+    ($engine:ident, $leg:expr, $dim:expr, $D:ty, $conv:expr) => {{
         let leg = $leg;
         let dual = leg.dual().unwrap();
         let dim = $dim;
@@ -924,7 +899,6 @@ macro_rules! materialize_rows {
             let mut entries = Vec::new();
             let t = TensorMap::<_, $D>::from_subblock_fn(
                 $engine,
-                runtime,
                 [&leg, &dual],
                 [&leg],
                 |trees, ix| {
@@ -998,7 +972,7 @@ macro_rules! materialize_rows {
                 )
             })
             .collect();
-        let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
+        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         let adjoint = compact.adjoint($engine).unwrap();
         assert!(
             adjoint.dense_data().is_err(),
@@ -1027,24 +1001,16 @@ fn one<S>(_: &symtn::typed::BlockFusionTrees<S>) -> f64 {
 #[test]
 fn materialize_host_rows_match_the_hand_oracle() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
-    materialize_rows!(engine, &runtime, u1_leg_2_3_1(), one, f64, real);
-    materialize_rows!(engine, &runtime, u1_leg_2_3_1(), one, Complex64, complex);
-    materialize_rows!(engine, &runtime, su2_leg_2_3_1(), su2_dim, f64, real);
-    materialize_rows!(
-        engine,
-        &runtime,
-        su2_leg_2_3_1(),
-        su2_dim,
-        Complex64,
-        complex
-    );
-    materialize_rows!(engine, &runtime, fz2_leg(), one, f64, real);
-    materialize_rows!(engine, &runtime, fz2_leg(), one, Complex64, complex);
+    materialize_rows!(engine, u1_leg_2_3_1(), one, f64, real);
+    materialize_rows!(engine, u1_leg_2_3_1(), one, Complex64, complex);
+    materialize_rows!(engine, su2_leg_2_3_1(), su2_dim, f64, real);
+    materialize_rows!(engine, su2_leg_2_3_1(), su2_dim, Complex64, complex);
+    materialize_rows!(engine, fz2_leg(), one, f64, real);
+    materialize_rows!(engine, fz2_leg(), one, Complex64, complex);
 }
 
 /// The leg motions of the transform rows on a `[V, V*] <- [V]` fixture:
@@ -1072,8 +1038,7 @@ fn rotation(codomain_rank: usize, rank: usize, by: usize) -> (Vec<usize>, Vec<us
 /// inverse; `_into` through `inner(T a, alpha T a + beta T b)`. Braiding the
 /// leg-swap with levels is the permute for the symmetric braidings here.
 macro_rules! transform_rows {
-    ($engine:ident, $runtime:expr, $leg:expr, $dim:expr, $D:ty, $conv:expr, $cuda:expr) => {{
-        let runtime: &Runtime = $runtime;
+    ($engine:ident, $leg:expr, $dim:expr, $D:ty, $conv:expr, $cuda:expr) => {{
         let leg = $leg;
         let dual = leg.dual().unwrap();
         let dim = $dim;
@@ -1081,7 +1046,6 @@ macro_rules! transform_rows {
         let build = |engine: &mut dyn Engine, seed: f64| {
             let mut entries = Vec::new();
             let t = TensorMap::<_, $D>::from_subblock_fn(engine,
-                runtime,
                 [&leg, &dual],
                 [&leg],
                 |trees, ix| {
@@ -1184,7 +1148,7 @@ macro_rules! transform_rows {
                     .map(|i| conv(entry(0.3, s, i, i)))
                     .collect()))
             .collect();
-        let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
+        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         let swapped = compact.permute($engine, &[1], &[0]).unwrap();
         assert!(swapped.dense_data().is_err(), "compact swap stays compact");
         let norm = compact.norm($engine).unwrap();
@@ -1229,23 +1193,13 @@ fn no_cuda_transform<T, D>(_: &T, _: &T, _: D, _: D) {}
 #[test]
 fn transform_host_rows_match_the_hand_oracle() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
+    transform_rows!(engine, u1_leg_2_3_1(), one, f64, real, no_cuda_transform);
     transform_rows!(
         engine,
-        &runtime,
-        u1_leg_2_3_1(),
-        one,
-        f64,
-        real,
-        no_cuda_transform
-    );
-    transform_rows!(
-        engine,
-        &runtime,
         u1_leg_2_3_1(),
         one,
         Complex64,
@@ -1254,7 +1208,6 @@ fn transform_host_rows_match_the_hand_oracle() {
     );
     transform_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_dim,
         f64,
@@ -1263,25 +1216,15 @@ fn transform_host_rows_match_the_hand_oracle() {
     );
     transform_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_dim,
         Complex64,
         complex,
         no_cuda_transform
     );
+    transform_rows!(engine, fz2_leg(), one, f64, real, no_cuda_transform);
     transform_rows!(
         engine,
-        &runtime,
-        fz2_leg(),
-        one,
-        f64,
-        real,
-        no_cuda_transform
-    );
-    transform_rows!(
-        engine,
-        &runtime,
         fz2_leg(),
         one,
         Complex64,
@@ -1457,14 +1400,12 @@ fn transform_cuda_rows_match_host() {
             Err(Error::Operation(op)) if matches!(*op, OperationError::SpaceMismatch { .. })
         ));
     }
-    let runtime = Runtime::new();
     let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
     transform_rows!(
         engine,
-        &runtime,
         u1_leg_2_3_1(),
         one,
         f64,
@@ -1473,7 +1414,6 @@ fn transform_cuda_rows_match_host() {
     );
     transform_rows!(
         engine,
-        &runtime,
         u1_leg_2_3_1(),
         one,
         Complex64,
@@ -1482,7 +1422,6 @@ fn transform_cuda_rows_match_host() {
     );
     transform_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_dim,
         f64,
@@ -1491,25 +1430,17 @@ fn transform_cuda_rows_match_host() {
     );
     transform_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_dim,
         Complex64,
         complex,
         |a, b, alpha, beta| device_rows(engine, cuda, a, b, alpha, beta)
     );
+    transform_rows!(engine, fz2_leg(), one, f64, real, |a, b, alpha, beta| {
+        device_rows(engine, cuda, a, b, alpha, beta)
+    });
     transform_rows!(
         engine,
-        &runtime,
-        fz2_leg(),
-        one,
-        f64,
-        real,
-        |a, b, alpha, beta| device_rows(engine, cuda, a, b, alpha, beta)
-    );
-    transform_rows!(
-        engine,
-        &runtime,
         fz2_leg(),
         one,
         Complex64,
@@ -1620,7 +1551,6 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
         }
     }
 
-    let runtime = Runtime::new();
     /// A value fixed by the block's trees and the local index, distinct
     /// across blocks, so a wrong parent block cannot pass.
     fn fill<S: std::fmt::Debug>(
@@ -1653,15 +1583,11 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
         ($codomain:expr, $domain:expr) => {{
             let real: Vec<(f64, f64)> = vec![(0.7, -1.1), (0.0, -1.1), (0.7, 0.0), (1.0, 1.0)];
             let a: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn(engine, &runtime, $codomain, $domain, |t, ix| {
-                    fill(t, ix).re
-                })
-                .unwrap();
+                TensorMap::from_subblock_fn(engine, $codomain, $domain, |t, ix| fill(t, ix).re)
+                    .unwrap();
             let b: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn(engine, &runtime, $codomain, $domain, |t, ix| {
-                    fill_b(t, ix).re
-                })
-                .unwrap();
+                TensorMap::from_subblock_fn(engine, $codomain, $domain, |t, ix| fill_b(t, ix).re)
+                    .unwrap();
             rows(engine, cuda, &a, &b, &real, f64::NAN);
             let complex: Vec<(Complex64, Complex64)> = vec![
                 (Complex64::new(0.7, -0.3), Complex64::new(-1.1, 0.4)),
@@ -1670,9 +1596,9 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
                 (Complex64::new(1.0, 0.0), Complex64::new(1.0, 0.0)),
             ];
             let a: TensorMap<_, Complex64> =
-                TensorMap::from_subblock_fn(engine, &runtime, $codomain, $domain, fill).unwrap();
+                TensorMap::from_subblock_fn(engine, $codomain, $domain, fill).unwrap();
             let b: TensorMap<_, Complex64> =
-                TensorMap::from_subblock_fn(engine, &runtime, $codomain, $domain, fill_b).unwrap();
+                TensorMap::from_subblock_fn(engine, $codomain, $domain, fill_b).unwrap();
             rows(
                 engine,
                 cuda,
@@ -1704,8 +1630,7 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
 /// alpha inner(a, b) + beta inner(a, a)`. A compact operand's arms are
 /// compared with the dense route of its materialized image.
 macro_rules! contract_rows {
-    ($engine:ident, $runtime:expr, $leg:expr, $dim:expr, $D:ty, $conv:expr, $cuda:expr) => {{
-        let runtime: &Runtime = $runtime;
+    ($engine:ident, $leg:expr, $dim:expr, $D:ty, $conv:expr, $cuda:expr) => {{
         let leg = $leg;
         let dual = leg.dual().unwrap();
         let dim = $dim;
@@ -1713,7 +1638,6 @@ macro_rules! contract_rows {
         let mut build = |seed: f64| {
             let mut entries = Vec::new();
             let t = TensorMap::<_, $D>::from_subblock_fn($engine,
-                runtime,
                 [&leg, &dual],
                 [&leg],
                 |trees, ix| {
@@ -1769,7 +1693,7 @@ macro_rules! contract_rows {
                     .map(|i| conv(entry(0.3, s, i, i)))
                     .collect()))
             .collect();
-        let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
+        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         let dense = compact.materialize($engine).unwrap();
         let scaled = b.contract($engine, &dense, SCALE).unwrap();
         let b_contract = b.contract($engine, &compact, SCALE).unwrap();
@@ -1834,23 +1758,13 @@ fn no_cuda_contract<T, D>(_: &T, _: &T, _: D, _: D) {}
 #[test]
 fn contract_host_rows_match_the_hand_oracle() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
+    contract_rows!(engine, u1_leg_2_3_1(), one, f64, real, no_cuda_contract);
     contract_rows!(
         engine,
-        &runtime,
-        u1_leg_2_3_1(),
-        one,
-        f64,
-        real,
-        no_cuda_contract
-    );
-    contract_rows!(
-        engine,
-        &runtime,
         u1_leg_2_3_1(),
         one,
         Complex64,
@@ -1859,7 +1773,6 @@ fn contract_host_rows_match_the_hand_oracle() {
     );
     contract_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_dim,
         f64,
@@ -1868,31 +1781,14 @@ fn contract_host_rows_match_the_hand_oracle() {
     );
     contract_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_dim,
         Complex64,
         complex,
         no_cuda_contract
     );
-    contract_rows!(
-        engine,
-        &runtime,
-        fz2_leg(),
-        one,
-        f64,
-        real,
-        no_cuda_contract
-    );
-    contract_rows!(
-        engine,
-        &runtime,
-        fz2_leg(),
-        one,
-        Complex64,
-        complex,
-        no_cuda_contract
-    );
+    contract_rows!(engine, fz2_leg(), one, f64, real, no_cuda_contract);
+    contract_rows!(engine, fz2_leg(), one, Complex64, complex, no_cuda_contract);
 }
 
 /// Device results of the contract rows against Host: owned and lazy `a^H`,
@@ -2029,14 +1925,12 @@ fn contract_cuda_rows_match_host() {
             Err(Error::Operation(op)) if matches!(*op, OperationError::SpaceMismatch { .. })
         ));
     }
-    let runtime = Runtime::new();
     let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
     contract_rows!(
         engine,
-        &runtime,
         u1_leg_2_3_1(),
         one,
         f64,
@@ -2045,7 +1939,6 @@ fn contract_cuda_rows_match_host() {
     );
     contract_rows!(
         engine,
-        &runtime,
         u1_leg_2_3_1(),
         one,
         Complex64,
@@ -2054,7 +1947,6 @@ fn contract_cuda_rows_match_host() {
     );
     contract_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_dim,
         f64,
@@ -2063,25 +1955,17 @@ fn contract_cuda_rows_match_host() {
     );
     contract_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_dim,
         Complex64,
         complex,
         |a, b, alpha, beta| device_rows(engine, cuda, a, b, alpha, beta)
     );
+    contract_rows!(engine, fz2_leg(), one, f64, real, |a, b, alpha, beta| {
+        device_rows(engine, cuda, a, b, alpha, beta)
+    });
     contract_rows!(
         engine,
-        &runtime,
-        fz2_leg(),
-        one,
-        f64,
-        real,
-        |a, b, alpha, beta| device_rows(engine, cuda, a, b, alpha, beta)
-    );
-    contract_rows!(
-        engine,
-        &runtime,
         fz2_leg(),
         one,
         Complex64,
@@ -2105,15 +1989,13 @@ fn contract_cuda_rows_match_host() {
 /// wrong kind (or aliases the source) and of the wrong space reports the
 /// kind (alias) error.
 macro_rules! trace_rows {
-    ($engine:ident, $runtime:expr, $leg:expr, $dim:expr, $theta:expr, $D:ty, $conv:expr, $cuda:expr) => {{
-        let runtime: &Runtime = $runtime;
+    ($engine:ident, $leg:expr, $dim:expr, $theta:expr, $D:ty, $conv:expr, $cuda:expr) => {{
         let leg = $leg;
         let (dim, theta) = ($dim, $theta);
         let conv = $conv;
         let mut build = |seed: f64| {
             let (mut partial, mut full) = (Complex64::new(0.0, 0.0), Complex64::new(0.0, 0.0));
             let t = TensorMap::<_, $D>::from_subblock_fn($engine,
-                runtime,
                 [&leg, &leg],
                 [&leg, &leg],
                 |trees, ix| {
@@ -2172,7 +2054,7 @@ macro_rules! trace_rows {
                     .map(|i| conv(entry(0.3, s, i, i)))
                     .collect()))
             .collect();
-        let compact = TensorMap::<_, $D>::diagonal($engine, runtime, &leg, spectra).unwrap();
+        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         let dense = compact.materialize($engine).unwrap();
         let value: Complex64 = dense.trace_pairs($engine, &[(0, 1)]).unwrap().scalar($engine).unwrap().into();
         let compact_value: Complex64 =
@@ -2233,14 +2115,12 @@ fn odd_twist(s: &FermionParityIrrep) -> f64 {
 #[test]
 fn trace_host_rows_match_the_hand_oracle() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
     trace_rows!(
         engine,
-        &runtime,
         u1_leg_2_3_1(),
         one,
         |_: &U1Irrep| 1.0,
@@ -2250,7 +2130,6 @@ fn trace_host_rows_match_the_hand_oracle() {
     );
     trace_rows!(
         engine,
-        &runtime,
         u1_leg_2_3_1(),
         one,
         |_: &U1Irrep| 1.0,
@@ -2260,7 +2139,6 @@ fn trace_host_rows_match_the_hand_oracle() {
     );
     trace_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_dim,
         |_: &symtn_core::LieIrrep| 1.0,
@@ -2270,7 +2148,6 @@ fn trace_host_rows_match_the_hand_oracle() {
     );
     trace_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_dim,
         |_: &symtn_core::LieIrrep| 1.0,
@@ -2280,7 +2157,6 @@ fn trace_host_rows_match_the_hand_oracle() {
     );
     trace_rows!(
         engine,
-        &runtime,
         fz2_leg(),
         one,
         odd_twist,
@@ -2290,7 +2166,6 @@ fn trace_host_rows_match_the_hand_oracle() {
     );
     trace_rows!(
         engine,
-        &runtime,
         fz2_leg(),
         one,
         odd_twist,
@@ -2417,14 +2292,12 @@ fn trace_cuda_rows_match_host() {
             "a rejected destination is untouched",
         );
     }
-    let runtime = Runtime::new();
     let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
     trace_rows!(
         engine,
-        &runtime,
         u1_leg_2_3_1(),
         one,
         |_: &U1Irrep| 1.0,
@@ -2434,7 +2307,6 @@ fn trace_cuda_rows_match_host() {
     );
     trace_rows!(
         engine,
-        &runtime,
         u1_leg_2_3_1(),
         one,
         |_: &U1Irrep| 1.0,
@@ -2444,7 +2316,6 @@ fn trace_cuda_rows_match_host() {
     );
     trace_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_dim,
         |_: &symtn_core::LieIrrep| 1.0,
@@ -2454,7 +2325,6 @@ fn trace_cuda_rows_match_host() {
     );
     trace_rows!(
         engine,
-        &runtime,
         su2_leg_2_3_1(),
         su2_dim,
         |_: &symtn_core::LieIrrep| 1.0,
@@ -2464,7 +2334,6 @@ fn trace_cuda_rows_match_host() {
     );
     trace_rows!(
         engine,
-        &runtime,
         fz2_leg(),
         one,
         odd_twist,
@@ -2474,7 +2343,6 @@ fn trace_cuda_rows_match_host() {
     );
     trace_rows!(
         engine,
-        &runtime,
         fz2_leg(),
         one,
         odd_twist,
@@ -2514,10 +2382,7 @@ mod admission_modes {
     use symtn::sector::LieGroupFusionRule;
     use symtn::typed::{Complex64, GradedSpace, TensorMap};
 
-    use crate::fixtures;
     use crate::numerics;
-
-    use fixtures::host_runtime;
 
     /// Floating terms reaching one reduction: every stored entry of the fixtures
     /// (`Σ_c k_c² = 4 + 9 + 4`) plus slack for the weighted cross-sector sum.
@@ -2610,7 +2475,6 @@ mod admission_modes {
     /// `axpby(compact, lazy)` and `axpby(lazy, compact)` as their norm and trace.
     macro_rules! reductions {
         ($engine:ident, $rule:expr, $label:expr, $twice_of:expr, $D:ty, $conv:expr) => {{
-            let runtime = host_runtime();
             let label = $label;
             let twice_of = $twice_of;
             let conv = $conv;
@@ -2627,14 +2491,12 @@ mod admission_modes {
                     })
                     .collect::<Vec<_>>()
             };
-            let compact_a =
-                TensorMap::<_, $D>::diagonal($engine, &runtime, &leg, spectrum(a)).unwrap();
-            let compact_b =
-                TensorMap::<_, $D>::diagonal($engine, &runtime, &leg, spectrum(b)).unwrap();
+            let compact_a = TensorMap::<_, $D>::diagonal($engine, &leg, spectrum(a)).unwrap();
+            let compact_b = TensorMap::<_, $D>::diagonal($engine, &leg, spectrum(b)).unwrap();
             let dense = |$engine: &mut dyn Engine,
                          fill: &dyn Fn(usize, usize, usize) -> Complex64|
              -> TensorMap<_, $D> {
-                TensorMap::from_subblock_fn($engine, &runtime, [&leg], [&leg], |trees, indices| {
+                TensorMap::from_subblock_fn($engine, [&leg], [&leg], |trees, indices| {
                     conv(fill(twice_of(trees.coupled()), indices[0], indices[1]))
                 })
                 .unwrap()
@@ -2815,12 +2677,11 @@ mod admission_modes {
     #[test]
     fn svd_compact_spectrum_reduces_on_su3_and_on_su2_in_both_modes() {
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = host_runtime();
         macro_rules! check {
             ($engine:ident, $what:expr, $rule:expr, $sectors:expr) => {{
                 let leg = GradedSpace::new($rule, $sectors).unwrap();
                 let t: TensorMap<_, Complex64> =
-                    TensorMap::from_subblock_fn($engine, &runtime, [&leg], [&leg], |_, indices| {
+                    TensorMap::from_subblock_fn($engine, [&leg], [&leg], |_, indices| {
                         Complex64::new(
                             1.0 + 0.5 * indices[0] as f64 - 0.3 * indices[1] as f64,
                             0.25 * (indices[0] * indices[1]) as f64 - 0.1,

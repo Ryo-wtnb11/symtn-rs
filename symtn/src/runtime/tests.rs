@@ -3,14 +3,19 @@ use crate::sector::charge;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use std::sync::Arc;
+
+use num_complex::Complex64;
+
 use super::*;
 use crate::tables::*;
 use crate::typed::{GradedSpace, TensorMap};
 use symtn_core::{
     BraidingStyleKind, CheckedFusionAlgebra, FusionAlgebraError, FusionProductSpace, FusionRule,
     FusionStyleKind, FusionTreeHomSpace, MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols,
-    MultiplicityFreeRigidSymbols, SectorCodec, SectorId, SectorLeg, SectorVec,
+    MultiplicityFreeRigidSymbols, RuleIdentity, SectorCodec, SectorId, SectorLeg, SectorVec,
 };
+use symtn_tensors::{BoundDynamicFusionMapSpace, TreeTransformOperation};
 
 #[test]
 fn network_destination_dual_stays_inside_complete_publication_epoch() {
@@ -20,7 +25,6 @@ fn network_destination_dual_stays_inside_complete_publication_epoch() {
     if crate::test_cache::run_isolated_or_return("SYMTN_NETWORK_PRODUCER_RESET", FILTER) {
         return;
     }
-    let runtime = Runtime::new();
     let provider = Arc::new(NetworkResetU1 {
         reset_on_dual: std::sync::atomic::AtomicBool::new(false),
     });
@@ -30,7 +34,7 @@ fn network_destination_dual_stays_inside_complete_publication_epoch() {
     )
     .unwrap();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 1.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0).unwrap();
     symtn_core::clear_structure_caches();
     provider.reset_on_dual.store(true, Ordering::SeqCst);
     let stale = source
@@ -382,7 +386,7 @@ fn fibonacci_complex_lane_reuses_nonreal_structural_plan() {
     ) {
         return;
     }
-    // What: the private Complex64<-Complex64 Runtime lane compiles one
+    // What: the Complex64<-Complex64 lane compiles one
     // Fibonacci braid, then warm replay avoids every structural-symbol
     // query. Layout queries are counted separately and are not claimed to
     // disappear.
@@ -473,7 +477,6 @@ fn fibonacci_checked_construction_failures_publish_nothing() {
     ) {
         return;
     }
-    let runtime = Runtime::new();
     let rule = Arc::new(CountingFibonacci {
         malformed_channels: true,
         ..CountingFibonacci::new()
@@ -485,7 +488,6 @@ fn fibonacci_checked_construction_failures_publish_nothing() {
 
     let late = TensorMap::<CountingFibonacci, Complex64>::from_subblock_fn(
         engine,
-        &runtime,
         [&tau, &tau, &tau],
         [&tau],
         |_, _| {
@@ -507,7 +509,6 @@ fn fibonacci_checked_construction_failures_publish_nothing() {
 
     let early = TensorMap::<CountingFibonacci, Complex64>::from_subblock_fn(
         engine,
-        &runtime,
         std::iter::empty(),
         std::iter::empty(),
         |_, _| {
@@ -526,7 +527,6 @@ fn fibonacci_checked_construction_failures_publish_nothing() {
     assert!(matches!(
         TensorMap::<CountingFibonacci, Complex64>::rand_with_seed(
             engine,
-            &runtime,
             [&tau, &tau, &tau],
             [&tau],
             0x9E37_79B9_7F4A_7C15,
@@ -538,16 +538,14 @@ fn fibonacci_checked_construction_failures_publish_nothing() {
 }
 
 #[test]
-fn runtimes_share_completed_transformers_and_expired_weak_handles_run_eagerly() {
+fn completed_transformer_is_shared_and_rebuilt_after_clear() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if crate::test_cache::run_isolated_or_return(
-        "SYMTN_RUNTIMES_SHARE_ISOLATED",
-        "runtime::tests::runtimes_share_completed_transformers_and_expired_weak_handles_run_eagerly",
+        "SYMTN_COMPLETED_SHARED_ISOLATED",
+        "runtime::tests::completed_transformer_is_shared_and_rebuilt_after_clear",
     ) {
         return;
     }
-    let runtime_a = Runtime::new();
-    let runtime_b = Runtime::new();
     let provider = Arc::new(su2_rule());
     let space = GradedSpace::new(
         provider,
@@ -555,15 +553,15 @@ fn runtimes_share_completed_transformers_and_expired_weak_handles_run_eagerly() 
     )
     .unwrap();
     let source_a: TensorMap<Su2Rule, f64> =
-        TensorMap::rand_with_seed(engine, &runtime_a, [&space, &space], [&space], 475_002).unwrap();
+        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 475_002).unwrap();
     let source_b: TensorMap<Su2Rule, f64> =
-        TensorMap::rand_with_seed(engine, &runtime_b, [&space, &space], [&space], 475_002).unwrap();
+        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 475_002).unwrap();
     crate::cache::clear();
     let expected_a = source_a.permute(engine, &[1], &[2, 0]).unwrap();
     let after_a = crate::test_cache::completed();
     let expected_b = source_b.permute(engine, &[1], &[2, 0]).unwrap();
     let after_b = crate::test_cache::completed();
-    // What: one process-global entry serves both Runtimes.
+    // What: one process-global entry serves both operands.
     assert_eq!((after_a.entries(), after_a.misses()), (1, 1));
     assert_eq!((after_b.entries(), after_b.misses()), (1, 1));
     assert_eq!(after_b.hits(), after_a.hits() + 1);
@@ -588,8 +586,6 @@ fn runtimes_share_completed_transformers_and_expired_weak_handles_run_eagerly() 
     drop(source_b);
     drop(expected_a);
     drop(expected_b);
-    drop(runtime_a);
-    drop(runtime_b);
 
     let mut actual = vec![f64::NAN; expected_data.len()];
     context
@@ -625,7 +621,6 @@ fn unique_planning_scratch_is_charged_and_released() {
         return;
     }
     use symtn_core::U1FusionRule;
-    let runtime = Runtime::new();
     // (planning bytes, the whole lease's ledger)
     let ledger = |engine: &mut symtn_dense::CpuEngine| {
         crate::typed::with_context_lease::<Vec<f64>, _>(
@@ -645,10 +640,8 @@ fn unique_planning_scratch_is_charged_and_released() {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let leg = GradedSpace::new(U1FusionRule, [(charge(q), 1), (charge(-q), 1)]).unwrap();
         let a: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, &runtime, [&leg, &leg, &leg], [&leg, &leg, &leg], 1)
-                .unwrap();
-        let b: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, &runtime, [&leg], [&leg], 2).unwrap();
+            TensorMap::rand_with_seed(engine, [&leg, &leg, &leg], [&leg, &leg, &leg], 1).unwrap();
+        let b: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&leg], [&leg], 2).unwrap();
         (a, b)
     };
     let spec = crate::typed::ContractSpec::new(&[0], &[1], &[0, 1, 2], &[3, 4, 5]);
@@ -691,17 +684,10 @@ fn repeated_permute_reuses_movement_decisions() {
     ) {
         return;
     }
-    let runtime = Runtime::new();
     let space = GradedSpace::new(su2_rule(), (0..=4).map(|spin| (su2_irrep(spin), 2))).unwrap();
     let mut engine = symtn_operations::host_pool::eager_test_engine(2);
-    let source: TensorMap<Su2Rule, f64> = TensorMap::rand_with_seed(
-        &mut engine,
-        &runtime,
-        [&space, &space],
-        [&space, &space],
-        173,
-    )
-    .unwrap();
+    let source: TensorMap<Su2Rule, f64> =
+        TensorMap::rand_with_seed(&mut engine, [&space, &space], [&space, &space], 173).unwrap();
     // A third structure settles the calibration, so the two observed ones
     // stay cold until their first permute.
     let settle = |engine: &mut dyn symtn_dense::Engine| {
@@ -738,7 +724,6 @@ fn movement_decisions_evict_the_least_recently_used_structure() {
     ) {
         return;
     }
-    let runtime = Runtime::new();
     let setup = &mut symtn_dense::CpuEngine::serial();
     let sources: Vec<TensorMap<symtn_core::U1FusionRule, f64>> = (1..=17)
         .map(|charge| {
@@ -747,8 +732,7 @@ fn movement_decisions_evict_the_least_recently_used_structure() {
                 [-charge, 0, charge].map(|charge| (symtn_core::U1Irrep::new(charge).unwrap(), 2)),
             )
             .unwrap();
-            TensorMap::rand_with_seed(setup, &runtime, [&space, &space], [&space, &space], 173)
-                .unwrap()
+            TensorMap::rand_with_seed(setup, [&space, &space], [&space, &space], 173).unwrap()
         })
         .collect();
     let mut engine = symtn_operations::host_pool::eager_test_engine(2);

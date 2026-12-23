@@ -24,8 +24,7 @@ use symtn_dense::CpuEngine;
 use num_complex::Complex64;
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
 use symtn::typed::{
-    ComposePlan, ContractPlan, ContractSpec, ContractWorkspace, GradedSpace, Runtime,
-    StackedTensorMap,
+    ComposePlan, ContractPlan, ContractSpec, ContractWorkspace, GradedSpace, StackedTensorMap,
 };
 
 use crate::common::Payload;
@@ -183,14 +182,12 @@ where
 
 struct Compose<R, D> {
     engine: RefCell<CpuEngine>,
-    runtime: Runtime,
     legs: (GradedSpace<R>, GradedSpace<R>),
     plan: ComposePlan<R, D>,
 }
 
 struct Contract<R, D> {
     engine: RefCell<CpuEngine>,
-    runtime: Runtime,
     legs: (GradedSpace<R>, GradedSpace<R>),
     plan: ContractPlan<R, D>,
 }
@@ -215,22 +212,8 @@ macro_rules! prepared_impl {
             ) -> (StackedTensorMap<R, D>, StackedTensorMap<R, D>) {
                 let (v, w) = (&self.legs.0, &self.legs.1);
                 (
-                    StackedTensorMap::pack(&members::<R, D>(
-                        &self.runtime,
-                        &[v, v],
-                        &[w],
-                        count,
-                        salt,
-                    ))
-                    .unwrap(),
-                    StackedTensorMap::pack(&members::<R, D>(
-                        &self.runtime,
-                        &[w],
-                        &[v],
-                        count,
-                        salt + 1,
-                    ))
-                    .unwrap(),
+                    StackedTensorMap::pack(&members::<R, D>(&[v, v], &[w], count, salt)).unwrap(),
+                    StackedTensorMap::pack(&members::<R, D>(&[w], &[v], count, salt + 1)).unwrap(),
                 )
             }
             fn workspace(&self) -> ContractWorkspace<R, D> {
@@ -281,10 +264,9 @@ where
     D: Payload,
 {
     let mut engine = CpuEngine::serial();
-    let runtime = Runtime::new();
     let (v, w) = (&legs.0, &legs.1);
-    let lhs = StackedTensorMap::pack(&members::<R, D>(&runtime, &[v, v], &[w], 1, 0)).unwrap();
-    let rhs = StackedTensorMap::pack(&members::<R, D>(&runtime, &[w], &[v], 1, 1)).unwrap();
+    let lhs = StackedTensorMap::pack(&members::<R, D>(&[v, v], &[w], 1, 0)).unwrap();
+    let rhs = StackedTensorMap::pack(&members::<R, D>(&[w], &[v], 1, 1)).unwrap();
     // A first plan fills the process-wide caches and the engine's scratch.
     let warmup = ComposePlan::new(&mut engine, &lhs, &rhs).unwrap();
     warmup
@@ -293,7 +275,6 @@ where
     let plan = ComposePlan::new(&mut engine, &lhs, &rhs).unwrap();
     Compose {
         engine: RefCell::new(engine),
-        runtime,
         legs,
         plan,
     }
@@ -310,12 +291,11 @@ fn warmed_member1_workspace_builds_no_grouped_core_plan() {
 
     // A ContractPlan whose core replays the operands in place.
     let mut engine = CpuEngine::serial();
-    let runtime = Runtime::new();
     let legs = u1_legs();
     let (v, w) = (&legs.0, &legs.1);
     let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
-    let lhs = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[v, v], &[w], 1, 0)).unwrap();
-    let rhs = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[w], &[v], 1, 1)).unwrap();
+    let lhs = StackedTensorMap::pack(&members::<_, f64>(&[v, v], &[w], 1, 0)).unwrap();
+    let rhs = StackedTensorMap::pack(&members::<_, f64>(&[w], &[v], 1, 1)).unwrap();
     let warmup = ContractPlan::new(&mut engine, &lhs, &rhs, spec).unwrap();
     warmup
         .execute(&mut engine, &lhs, &rhs, &mut warmup.workspace().unwrap())
@@ -325,7 +305,6 @@ fn warmed_member1_workspace_builds_no_grouped_core_plan() {
         "contract U1 f64 core",
         &Contract {
             engine: RefCell::new(engine),
-            runtime,
             legs,
             plan,
         },

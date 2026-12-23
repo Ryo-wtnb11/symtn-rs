@@ -7,23 +7,22 @@
 use symtn::krylov::{self, Cg, Lanczos, Which, Workspace};
 use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::TensorMap;
-use symtn::typed::{ContractSpec, CpuEngine, Dest, Error, ExecContext, GradedSpace, Runtime};
+use symtn::typed::{ContractSpec, CpuEngine, Dest, Error, ExecContext, GradedSpace};
 
 type T = TensorMap<U1FusionRule, f64>;
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let rt = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])?;
     // h = diag(2, 3, 4) on charge 0 and diag(1.5, 2.5) on charge 1.
     let spectrum = [
         (charge(0), vec![2.0, 3.0, 4.0]),
         (charge(1), vec![1.5, 2.5]),
     ];
-    let h = T::diagonal(engine, &rt, &v, spectrum)?;
+    let h = T::diagonal(engine, &v, spectrum)?;
     // A vector V <- () is invariant: only its charge-0 block can be nonzero,
     // so the solvers see h restricted to charge 0, whose lowest value is 2.
-    let x0 = T::rand_with_seed(engine, &rt, [&v], [], 1)?;
+    let x0 = T::rand_with_seed(engine, [&v], [], 1)?;
 
     // y = h x, written into the solver's vector so it keeps y's storage.
     let spec = ContractSpec::new(&[1], &[0], &[0], &[]);

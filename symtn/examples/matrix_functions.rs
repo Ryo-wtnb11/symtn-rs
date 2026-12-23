@@ -5,7 +5,7 @@
 //! Run with `cargo run -p symtn --example matrix_functions`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{CpuEngine, Eigh, Error, GradedSpace, HermitianTol, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, Eigh, Error, GradedSpace, HermitianTol, TensorMap};
 
 type T = TensorMap<U1FusionRule, f64>;
 
@@ -15,12 +15,11 @@ fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let rt = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
     // The diagonal map with entries f(1), f(4) on charge 0 and f(9) on charge 1.
     let diag = |engine: &mut CpuEngine, f: fn(f64) -> f64| {
         let spectrum = [(charge(0), vec![f(1.0), f(4.0)]), (charge(1), vec![f(9.0)])];
-        T::diagonal(engine, &rt, &v, spectrum)?.materialize(engine)
+        T::diagonal(engine, &v, spectrum)?.materialize(engine)
     };
     let a = diag(engine, |x| x)?;
 
@@ -39,7 +38,7 @@ fn main() -> Result<(), Error> {
 
     // solve finds x with a x = b; here b = a, so x is the identity.
     let x = a.solve(engine, &[0], &[1], &a, &[0], &[1])?;
-    let id = T::isomorphism(engine, &rt, [&v], [&v])?;
+    let id = T::isomorphism(engine, [&v], [&v])?;
     assert!(distance(&x, &id, engine)? < 1e-12);
 
     println!("exp(a) spectrum: {:?}", exp.diagview(engine)?);

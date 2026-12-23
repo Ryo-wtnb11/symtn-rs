@@ -23,7 +23,7 @@ use symtn::sector::LieIrrep;
 
 use symtn::sector::TypedSectorAdmission;
 use symtn::typed::{
-    BlockFusionTrees, ContractSpec, CoupledBlock, GradedSpace, Runtime, TensorMap,
+    BlockFusionTrees, ContractSpec, CoupledBlock, GradedSpace, TensorMap,
     TypedTensorConstructionDispatch, TypedTensorContractDispatch, TypedTensorModeDispatch,
     TypedTensorTransformDispatch,
 };
@@ -86,7 +86,6 @@ fn label_value<S: Debug>(trees: &BlockFusionTrees<S>, index: &[usize], seed: u64
 }
 
 fn operands<R: TypedSectorAdmission, D: symtn::typed::TensorScalar>(
-    runtime: &Runtime,
     v: &GradedSpace<R>,
     w: &GradedSpace<R>,
     value: impl Fn(&BlockFusionTrees<R::Sector>, &[usize], u64) -> D,
@@ -95,10 +94,8 @@ where
     R::Mode: Mode<R, D>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let a = TensorMap::from_subblock_fn(engine, runtime, [v, w], [v, w], |t, i| value(t, i, 1))
-        .unwrap();
-    let b = TensorMap::from_subblock_fn(engine, runtime, [w, v], [v, w], |t, i| value(t, i, 2))
-        .unwrap();
+    let a = TensorMap::from_subblock_fn(engine, [v, w], [v, w], |t, i| value(t, i, 1)).unwrap();
+    let b = TensorMap::from_subblock_fn(engine, [w, v], [v, w], |t, i| value(t, i, 2)).unwrap();
     (a, b)
 }
 
@@ -192,14 +189,13 @@ where
 
 #[test]
 fn generic_toy_core_composition_matches_block_products() {
-    let runtime = Runtime::new();
     let v = GradedSpace::new(
         GenericToy,
         [(GenericLabel::Vacuum, 2), (GenericLabel::X, 3)],
     )
     .unwrap();
     let w = v.dual().unwrap();
-    let (a, b) = operands(&runtime, &v, &w, label_value);
+    let (a, b) = operands(&v, &w, label_value);
     // GenericToy's identity F-symbols with non-unit quantum dimensions are
     // not a consistent category, so equivalent bend/braid sequences differ
     // and the reference-step equality is checked on SU(2) and SU(3) only.
@@ -214,7 +210,6 @@ mod racah {
 
     #[test]
     fn su3_staged_contraction_matches_block_products() {
-        let runtime = Runtime::new();
         let rule = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
@@ -232,7 +227,7 @@ mod racah {
             .unwrap()
             .dual()
             .unwrap();
-        let (a, b) = operands(&runtime, &v, &w, label_value);
+        let (a, b) = operands(&v, &w, label_value);
         assert!(block_product_case("SU(3)", &a, &b, true) >= 2);
     }
 
@@ -300,13 +295,12 @@ mod racah {
     #[test]
     fn checked_su2_staged_contraction_matches_multiplicity_free_and_dense() {
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         let degeneracies = [(0usize, 2usize), (1, 2), (2, 1)];
 
         let mf_v =
             GradedSpace::new(su2_rule(), degeneracies.map(|(s, n)| (su2_irrep(s), n))).unwrap();
         let mf_w = mf_v.dual().unwrap();
-        let (a, b) = operands(&runtime, &mf_v, &mf_w, su2_value);
+        let (a, b) = operands(&mf_v, &mf_w, su2_value);
         let mf = a.contract(engine, &b, SPEC).unwrap();
 
         // Physical dense oracle of the multiplicity-free result.
@@ -353,7 +347,7 @@ mod racah {
         )
         .unwrap();
         let w = v.dual().unwrap();
-        let (a, b) = operands(&runtime, &v, &w, sun_value);
+        let (a, b) = operands(&v, &w, sun_value);
         assert!(block_product_case("SU(2)", &a, &b, true) >= 2);
         let checked = a.contract(engine, &b, SPEC).unwrap();
 
@@ -429,7 +423,6 @@ pub(crate) mod fermionic {
 
     pub(crate) fn filled<R, D>(
         engine: &mut dyn symtn::typed::Engine,
-        runtime: &Runtime,
         codomain: &[&GradedSpace<R>],
         domain: &[&GradedSpace<R>],
         seed: u64,
@@ -442,7 +435,6 @@ pub(crate) mod fermionic {
     {
         TensorMap::from_subblock_fn(
             engine,
-            runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             |t, i| value(label_value(t, i, seed), label_value(t, i, seed + 97)),
@@ -476,13 +468,12 @@ pub(crate) mod fermionic {
         D: TensorScalar + numerics::Numeric + std::ops::AddAssign,
     {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let v = su3_space();
         let dual = v.dual().unwrap();
         for uniform in [false, true] {
             let middle = if uniform { [&dual, &dual] } else { [&v, &dual] };
-            let a = filled(engine, &runtime, &[&v, &v], &middle, 3, value);
-            let b = filled(engine, &runtime, &middle, &[&v], 7, value);
+            let a = filled(engine, &[&v, &v], &middle, 3, value);
+            let b = filled(engine, &middle, &[&v], 7, value);
             let spec = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2]);
             let got = a.contract(engine, &b, spec).unwrap();
             let untwisted = a.compose(engine, &b).unwrap();
@@ -565,7 +556,6 @@ pub(crate) mod fermionic {
         D: TensorScalar + numerics::Numeric,
     {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let dual = v.dual().unwrap();
         let spaces = [v, &dual];
         // TensorKit copyA/copyB cases followed by mixed-side, reordered contractions.
@@ -644,8 +634,8 @@ pub(crate) mod fermionic {
         let mut rows = Vec::new();
         for (ac, ad, bc, bd, ca, cb, output, twist_a) in geometries {
             let legs = |indices: &[usize]| indices.iter().map(|&i| spaces[i]).collect::<Vec<_>>();
-            let a = filled(engine, &runtime, &legs(ac), &legs(ad), 11, value);
-            let b = filled(engine, &runtime, &legs(bc), &legs(bd), 17, value);
+            let a = filled(engine, &legs(ac), &legs(ad), 11, value);
+            let b = filled(engine, &legs(bc), &legs(bd), 17, value);
             let parent_a = a.adjoint(engine).unwrap().materialize(engine).unwrap();
             let parent_b = b.adjoint(engine).unwrap().materialize(engine).unwrap();
             let lazy_a = parent_a.adjoint(engine).unwrap();

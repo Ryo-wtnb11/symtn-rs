@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use symtn::sector::TypedSectorAdmission;
 use symtn::typed::{
-    ContractSpec, GradedSpace, Runtime, TensorMap, TypedTensorConstructionDispatch,
+    ContractSpec, GradedSpace, TensorMap, TypedTensorConstructionDispatch,
     TypedTensorContractDispatch, TypedTensorModeDispatch, TypedTensorTransformDispatch,
 };
 
@@ -41,17 +41,13 @@ impl<R: TypedSectorAdmission, M> Mode<R> for M where
 {
 }
 
-fn tensor<R: TypedSectorAdmission>(
-    runtime: &Runtime,
-    leg: &GradedSpace<R>,
-    rank: usize,
-) -> TensorMap<R, f64>
+fn tensor<R: TypedSectorAdmission>(leg: &GradedSpace<R>, rank: usize) -> TensorMap<R, f64>
 where
     R::Mode: Mode<R>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let legs = vec![leg; rank / 2];
-    TensorMap::from_subblock_fn(engine, runtime, legs.clone(), legs, |trees, indices| {
+    TensorMap::from_subblock_fn(engine, legs.clone(), legs, |trees, indices| {
         trees.codomain_vertices().first().map_or(0, |v| v.get()) as f64
             + indices.iter().sum::<usize>() as f64
     })
@@ -102,10 +98,9 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     symtn::cache::clear();
-    let runtime = Runtime::new();
     let leg = leg.clone();
-    let lhs = tensor(&runtime, &leg, rank);
-    let rhs = tensor(&runtime, &leg, rank);
+    let lhs = tensor(&leg, rank);
+    let rhs = tensor(&leg, rank);
     let half = rank / 2;
     let reversed: Vec<usize> = (0..rank).rev().collect();
     let (codomain, domain) = reversed.split_at(half);

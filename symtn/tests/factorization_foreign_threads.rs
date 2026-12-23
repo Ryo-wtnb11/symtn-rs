@@ -1,12 +1,12 @@
 //! Streaming factorizations called from a worker of a foreign Rayon
 //! pool, inside a `rayon::join`, and concurrently from plain threads, each
-//! caller on its own engine over one shared Runtime, return the results of
+//! caller on its own engine, return the results of
 //! the same calls run serially on one thread.
 
 use symtn::sector::charge;
 use symtn::sector::U1FusionRule;
 use symtn::typed::HermitianTol;
-use symtn::typed::{CpuEngine, Eigh, Engine, GradedSpace, Lq, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, Eigh, Engine, GradedSpace, Lq, TensorMap};
 
 fn centered(count: i32) -> impl Iterator<Item = i32> {
     let low = -((count - 1) / 2);
@@ -43,12 +43,9 @@ fn run(engine: &mut dyn Engine, tensor: &TensorMap<U1FusionRule, f64>) -> Vec<u6
 fn streaming_factorizations_from_rayon_workers_and_threads_match_serial_results() {
     let engine = &mut CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, centered(5).map(|q| (charge(q.into()), 2))).unwrap();
     let tensors = (0..6)
-        .map(|seed| {
-            TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg], seed)
-        })
+        .map(|seed| TensorMap::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg], seed))
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
     let serial = tensors

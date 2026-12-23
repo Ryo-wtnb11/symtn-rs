@@ -8,11 +8,9 @@ fn compact_diagonal_eigh_full_skips_dense_input_and_solver() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eigh_full_spy(&calls)));
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [(
             charge(0),
@@ -43,12 +41,11 @@ fn compact_diagonal_eigh_full_skips_dense_input_and_solver() {
 #[test]
 fn compact_diagonal_eigh_full_hand_permutation_all_scalars() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
     macro_rules! check {
         ($engine:ident, $dtype:ty, $values:expr, $sorted:expr, $zero:expr, $one:expr) => {{
             let input: TensorMap<_, $dtype> =
-                TensorMap::diagonal($engine, &runtime, &leg, [(charge(0), $values)]).unwrap();
+                TensorMap::diagonal($engine, &leg, [(charge(0), $values)]).unwrap();
             let saved = input.diagview($engine).unwrap();
             let dense = input
                 .materialize($engine)
@@ -144,10 +141,9 @@ fn compact_diagonal_eigh_full_hand_permutation_all_scalars() {
 #[test]
 fn compact_diagonal_eigh_full_signed_zeros_remain_a_valid_eigenbasis() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let input: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![0.0, -0.0])]).unwrap();
+        TensorMap::diagonal(engine, &leg, [(charge(0), vec![0.0, -0.0])]).unwrap();
     let dense = input
         .materialize(engine)
         .unwrap()
@@ -184,11 +180,9 @@ fn compact_diagonal_eigh_full_signed_zeros_remain_a_valid_eigenbasis() {
 #[test]
 fn compact_diagonal_eigh_full_preserves_sector_spaces_and_zero_regions() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     macro_rules! check {
         ($engine:ident, $leg:expr, $spectra:expr, $expected:expr) => {{
-            let input: TensorMap<_, f64> =
-                TensorMap::diagonal($engine, &runtime, &$leg, $spectra).unwrap();
+            let input: TensorMap<_, f64> = TensorMap::diagonal($engine, &$leg, $spectra).unwrap();
             let saved = input.diagview($engine).unwrap();
             let dense = input
                 .materialize($engine)
@@ -231,7 +225,6 @@ fn compact_diagonal_eigh_full_preserves_sector_spaces_and_zero_regions() {
             let bond = v.domain();
             let expected_unit = TensorMap::<_, f64>::from_subblock_fn(
                 $engine,
-                &runtime,
                 [&bond[0]],
                 [&bond[0]],
                 |_, indices| f64::from(indices[0] == indices[1]),
@@ -334,11 +327,9 @@ fn compact_diagonal_eigh_full_is_direct_for_near_hermitian_input() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eigh_full_spy(&calls)));
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
     let near: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [(charge(0), vec![Complex64::new(1.0, 1e-15)])],
     )
@@ -355,7 +346,7 @@ fn compact_diagonal_eigh_full_is_direct_for_near_hermitian_input() {
     assert_eq!(calls.total(), 0);
 
     let extreme: TensorMap<_, f32> =
-        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![f32::MAX])]).unwrap();
+        TensorMap::diagonal(engine, &leg, [(charge(0), vec![f32::MAX])]).unwrap();
     let calls_before = calls.total();
     let densified = probe::record();
     assert_eq!(
@@ -371,7 +362,7 @@ fn compact_diagonal_eigh_full_is_direct_for_near_hermitian_input() {
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(calls.total(), calls_before);
     let input: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![1.0])]).unwrap();
+        TensorMap::diagonal(engine, &leg, [(charge(0), vec![1.0])]).unwrap();
     let densified = probe::record();
     assert!(matches!(
         input.eigh_full(engine, &[0, 1], &[], HermitianTol::DEFAULT),
@@ -386,14 +377,12 @@ fn compact_diagonal_eigh_full_is_direct_for_near_hermitian_input() {
 #[test]
 fn compact_diagonal_eigh_full_changed_roles_match_explicit_dense_permute() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 2)])
         .unwrap()
         .dual()
         .unwrap();
     let input: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [(charge(-1), vec![-2.0, 3.0]), (charge(0), vec![1.0])],
     )
@@ -449,11 +438,9 @@ fn compact_diagonal_eig_full_skips_dense_input_and_solver() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_full_spy(&calls)));
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [(
             charge(0),
@@ -487,12 +474,11 @@ fn compact_diagonal_eig_full_skips_dense_input_and_solver() {
 #[test]
 fn compact_diagonal_eig_full_hand_permutation_all_scalars() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
     macro_rules! check {
         ($engine:ident, $dtype:ty, $eig:ty, $values:expr, $expected:expr, $zero:expr, $one:expr, $tol:expr, $promote:expr) => {{
             let input: TensorMap<_, $dtype> =
-                TensorMap::diagonal($engine, &runtime, &leg, [(charge(0), $values)]).unwrap();
+                TensorMap::diagonal($engine, &leg, [(charge(0), $values)]).unwrap();
             let original = input.diagview($engine).unwrap();
             let densified = probe::record();
             let Eig { d, v } = input.eig_full($engine, &[0], &[1]).unwrap();
@@ -593,11 +579,10 @@ fn compact_diagonal_eig_full_hand_permutation_all_scalars() {
 #[test]
 fn compact_diagonal_eig_full_preserves_sector_spaces_and_zero_regions() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     macro_rules! check {
         ($engine:ident, $leg:expr, $spectra:expr, $expected:expr) => {{
             let input: TensorMap<_, Complex64> =
-                TensorMap::diagonal($engine, &runtime, &$leg, $spectra).unwrap();
+                TensorMap::diagonal($engine, &$leg, $spectra).unwrap();
             let original = input.diagview($engine).unwrap();
             let dense = input
                 .materialize($engine)
@@ -625,7 +610,6 @@ fn compact_diagonal_eig_full_preserves_sector_spaces_and_zero_regions() {
             let bond = v.domain();
             let expected_unit = TensorMap::<_, Complex64>::from_subblock_fn(
                 $engine,
-                &runtime,
                 [&bond[0]],
                 [&bond[0]],
                 |_, indices| Complex64::new(f64::from(indices[0] == indices[1]), 0.0),
@@ -747,14 +731,12 @@ fn compact_diagonal_eig_full_preserves_sector_spaces_and_zero_regions() {
 #[test]
 fn compact_diagonal_eig_full_changed_roles_match_explicit_dense_permute() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 2)])
         .unwrap()
         .dual()
         .unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (
@@ -799,11 +781,9 @@ fn compact_diagonal_eig_full_changed_roles_match_explicit_dense_permute() {
 #[test]
 fn compact_diagonal_eig_full_ties_and_signed_zeros_are_valid() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 4)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [(
             charge(0),
@@ -869,11 +849,10 @@ fn compact_diagonal_eig_full_refuses_overflowing_values() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_full_spy(&calls)));
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
     let value = Complex64::new(f64::MAX, f64::MAX);
     let input: TensorMap<_, Complex64> =
-        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![value])]).unwrap();
+        TensorMap::diagonal(engine, &leg, [(charge(0), vec![value])]).unwrap();
     // The overflowing `MAX + MAX i` is refused by the dense route's
     // eigenvalue check, with no materialization or dense EIG.
     let before = calls.of(EIG_FULL);
@@ -883,7 +862,7 @@ fn compact_diagonal_eig_full_refuses_overflowing_values() {
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(calls.of(EIG_FULL), before);
     let input: TensorMap<_, f32> =
-        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![f32::MAX])]).unwrap();
+        TensorMap::diagonal(engine, &leg, [(charge(0), vec![f32::MAX])]).unwrap();
     let before = calls.of(EIG_FULL);
     let densified = probe::record();
     assert_eq!(
@@ -914,11 +893,9 @@ fn compact_diagonal_eig_vals_skips_dense_input_and_solver() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_vals_spy(&calls)));
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (
@@ -959,11 +936,10 @@ fn compact_diagonal_eig_vals_skips_dense_input_and_solver() {
 #[test]
 fn compact_diagonal_eig_vals_match_hand_spectra_across_scalars_and_sectors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     macro_rules! check {
         ($engine:ident, $leg:expr, $spectra:expr, $dtype:ty, $expected:expr, $tol:expr) => {{
             let input: TensorMap<_, $dtype> =
-                TensorMap::diagonal($engine, &runtime, &$leg, $spectra).unwrap();
+                TensorMap::diagonal($engine, &$leg, $spectra).unwrap();
             let saved = input.diagview($engine).unwrap();
             let dense_values = input
                 .materialize($engine)
@@ -1118,7 +1094,7 @@ fn compact_diagonal_eig_vals_match_hand_spectra_across_scalars_and_sectors() {
     );
     let empty = GradedSpace::new(U1FusionRule, Vec::<(U1Irrep, usize)>::new()).unwrap();
     let input: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &runtime, &empty, Vec::<(U1Irrep, Vec<f64>)>::new()).unwrap();
+        TensorMap::diagonal(engine, &empty, Vec::<(U1Irrep, Vec<f64>)>::new()).unwrap();
     let densified = probe::record();
     assert!(input.eig_vals(engine, &[0], &[1]).unwrap().is_empty());
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
@@ -1129,11 +1105,10 @@ fn compact_diagonal_eig_vals_refuses_overflowing_values() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_vals_spy(&calls)));
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
     let value = Complex64::new(f64::MAX, f64::MAX);
     let input: TensorMap<_, Complex64> =
-        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![value])]).unwrap();
+        TensorMap::diagonal(engine, &leg, [(charge(0), vec![value])]).unwrap();
     // As `eig_full`: the dense route's eigenvalue check.
     let densified = probe::record();
     let error = input.eig_vals(engine, &[0], &[1]).unwrap_err();
@@ -1141,7 +1116,7 @@ fn compact_diagonal_eig_vals_refuses_overflowing_values() {
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(calls.total(), 0);
     let input: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![1.0])]).unwrap();
+        TensorMap::diagonal(engine, &leg, [(charge(0), vec![1.0])]).unwrap();
     let densified = probe::record();
     let error = input.eig_vals(engine, &[0, 1], &[]).unwrap_err();
     assert!(matches!(
@@ -1162,11 +1137,9 @@ fn compact_diagonal_eigh_vals_skips_dense_input_and_solver() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eigh_vals_spy(&calls)));
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (charge(1), vec![2.0, -2.0]),
@@ -1187,11 +1160,10 @@ fn compact_diagonal_eigh_vals_skips_dense_input_and_solver() {
 #[test]
 fn compact_diagonal_eigh_vals_match_hand_spectra_across_scalars_and_sectors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     macro_rules! check {
         ($engine:ident, $leg:expr, $spectra:expr, $dtype:ty, $expected:expr, $tol:expr) => {{
             let input: TensorMap<_, $dtype> =
-                TensorMap::diagonal($engine, &runtime, &$leg, $spectra).unwrap();
+                TensorMap::diagonal($engine, &$leg, $spectra).unwrap();
             let saved = input.diagview($engine).unwrap();
             let dense = input.materialize($engine).unwrap();
             let dense_values = dense
@@ -1309,7 +1281,7 @@ fn compact_diagonal_eigh_vals_match_hand_spectra_across_scalars_and_sectors() {
     );
     let empty = GradedSpace::new(U1FusionRule, Vec::<(U1Irrep, usize)>::new()).unwrap();
     let input: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &runtime, &empty, Vec::<(U1Irrep, Vec<f64>)>::new()).unwrap();
+        TensorMap::diagonal(engine, &empty, Vec::<(U1Irrep, Vec<f64>)>::new()).unwrap();
     let densified = probe::record();
     assert!(input
         .eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)
@@ -1323,11 +1295,9 @@ fn compact_diagonal_eigh_vals_applies_the_dense_hermiticity_check_directly() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eigh_vals_spy(&calls)));
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
     let near: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [(charge(0), vec![Complex64::new(1.0, 1e-15)])],
     )
@@ -1348,15 +1318,13 @@ fn compact_diagonal_eigh_vals_applies_the_dense_hermiticity_check_directly() {
 #[test]
 fn compact_diagonal_eigh_vals_are_the_stored_single_precision_values() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
     let values = [1.0000001_f32, -1.0000002_f32, 0.3_f32];
     let expected = [values[1], values[2], values[0]];
     let real: TensorMap<_, f32> =
-        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), values.to_vec())]).unwrap();
+        TensorMap::diagonal(engine, &leg, [(charge(0), values.to_vec())]).unwrap();
     let complex: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [(
             charge(0),

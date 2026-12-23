@@ -14,7 +14,7 @@ where
     /// Each pair names source axes in [`Self::permute`] order. The current
     /// split borrows its operand without a transform.
     ///
-    /// The permuted operands must share a runtime and fusion-rule identity,
+    /// The permuted operands must share a fusion-rule identity,
     /// their codomains must be exactly equal, and `self` must have isomorphic
     /// codomain and domain. The result has space
     /// `domain(permuted self) <- domain(permuted rhs)` and keeps `self`'s exact provider `Arc`.
@@ -38,26 +38,24 @@ where
     /// # Errors
     ///
     /// In one order in every fusion mode, as TensorKit's `\` checks:
-    /// [`Error::RuntimeMismatch`], then [`Error::RuleMismatch`] for
-    /// incompatible operands, then an operation `SpaceMismatch` for unequal
-    /// codomains, then one when the divisor is not isomorphic,
-    /// then the borrowed-view refusal below; an operation
-    /// `Dense(NumericalFailure)` when a sector is singular comes after all of
-    /// them. If a checked provider rejects the output space,
-    /// its original error is available as the source. If any preflight, sector
+    /// [`Error::RuleMismatch`] for operands of different rules, then an
+    /// operation `SpaceMismatch` for unequal codomains, then one when the
+    /// divisor is not isomorphic, then the borrowed-view refusal below; an
+    /// operation `Dense(NumericalFailure)` when a sector is singular comes
+    /// after all of them. If a checked provider rejects the output space, its
+    /// original error is available as the source. If any preflight, sector
     /// solve, or output-space creation fails, no result tensor is returned.
-    /// Non-identity roles also return the existing [`Self::permute`] errors
-    /// for malformed axes or unsupported braiding.
+    /// Non-identity roles also return the existing [`Self::permute`] errors for
+    /// malformed axes or unsupported braiding.
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
-    /// let b: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
+    /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
+    /// let b: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
     /// assert_eq!(a.solve(engine, &[0], &[1], &b, &[0], &[1])?.dense_data()?, b.dense_data()?);
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
@@ -84,8 +82,8 @@ where
         rhs_rows: &[usize],
         rhs_cols: &[usize],
     ) -> Result<Self, Error> {
-        // Runtime and rule first, ahead of the leg roles: the permute cannot
-        // change them, so the first error does not depend on the roles or on
+        // The rule first, ahead of the leg roles: the permute cannot
+        // change it, so the first error does not depend on the roles or on
         // the rhs's ownership; the shape checks need the permuted operands. A moved compact divisor also becomes dense.
         self.require_solve_operands(rhs)?;
         self.with_leg_roles(engines, rows, cols, |lhs, engines| {
@@ -236,12 +234,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Qr, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, Qr, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 3)?;
+    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 3)?;
     /// let Qr { q, r } = a.qr_compact(engine, &[0], &[1])?;
     /// let rebuilt = q.compose(engine, &r)?;
     /// assert!(rebuilt.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
@@ -334,12 +331,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, Svd, TensorMap};
+    /// use symtn::typed::{GradedSpace, Svd, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 4)?;
+    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 4)?;
     /// let Svd { u, s, vh } = a.svd_compact(engine, &[0], &[1])?;
     /// let rebuilt = u.compose(engine, &s)?.compose(engine, &vh)?;
     /// assert!(rebuilt.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
@@ -475,12 +471,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, Svd, TensorMap, Truncation};
+    /// use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 3)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 4)?;
+    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 4)?;
     /// let (Svd { u, s, vh }, found) = a.svd_trunc(engine, &[0], &[1], &Truncation::rank(2))?;
     /// let approximation = u.compose(engine, &s)?.compose(engine, &vh)?;
     /// let residual = a.axpby(engine, 1.0, &approximation, -1.0)?.norm(engine)?;
@@ -591,12 +586,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Eigh, GradedSpace, HermitianTol, Runtime, TensorMap};
+    /// use symtn::typed::{Eigh, GradedSpace, HermitianTol, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?.scale(engine, 2.0)?;
+    /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
     /// let Eigh { d, v: eigenvectors } = a.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)?;
     /// let inverse = eigenvectors.adjoint(engine)?;
     /// let rebuilt = eigenvectors.compose(engine, &d)?.compose(engine, &inverse)?;
@@ -737,10 +731,9 @@ where
     ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
     ///     TableCategory,
     /// };
-    /// use symtn::typed::{Complex64, GradedSpace, Runtime, Svd, TensorMap};
+    /// use symtn::typed::{Complex64, GradedSpace, Svd, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let category = TableCategory::fibonacci();
     /// let rule = CategoryRule::try_new(
     ///     category,
@@ -754,7 +747,7 @@ where
     ///     [(one, 1), (tau, 2)],
     /// )?;
     /// let t: TensorMap<_, Complex64> =
-    ///     TensorMap::rand_with_seed(engine, &runtime, [&v, &v], [&v], 7)?;
+    ///     TensorMap::rand_with_seed(engine, [&v, &v], [&v], 7)?;
     /// let Svd { u, s, vh } = t.svd_full(engine, &[0, 1], &[2])?;
     /// // `s` is real; the product with `u` needs it in the payload dtype.
     /// let s = s.convert::<Complex64>(engine)?;
@@ -818,12 +811,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Lq, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, Lq, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 5)?;
+    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 5)?;
     /// let Lq { l, q } = a.lq_compact(engine, &[0], &[1])?;
     /// assert!(l.compose(engine, &q)?.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::typed::Error>(())
@@ -876,7 +868,7 @@ where
     /// built by [`Self::diagonal`]. A dense tensor is rejected even when its
     /// blocks happen to be diagonal; this method never scans or builds a
     /// dense buffer. A diagonal that is stored densely is made compact explicitly with
-    /// `TensorMap::diagonal(runtime, bond, t.diagview()?)`.
+    /// `TensorMap::diagonal(engine, bond, t.diagview()?)`.
     ///
     /// # Errors
     ///
@@ -890,15 +882,14 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let values = (charge(0), vec![4.0, 9.0]);
-    /// let s: TensorMap<_, f64> = TensorMap::diagonal(engine, &runtime, &v, [values])?;
+    /// let s: TensorMap<_, f64> = TensorMap::diagonal(engine, &v, [values])?;
     /// assert_eq!(s.map_diagonal(engine, f64::sqrt)?.diagview(engine)?[0].values, [2.0, 3.0]);
-    /// let dense: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
+    /// let dense: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// assert!(dense.map_diagonal(engine, f64::sqrt).is_err());
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
@@ -963,13 +954,12 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let values = (charge(0), vec![4.0, 0.0]);
-    /// let s: TensorMap<_, f64> = TensorMap::diagonal(engine, &runtime, &v, [values])?;
+    /// let s: TensorMap<_, f64> = TensorMap::diagonal(engine, &v, [values])?;
     /// assert_eq!(s.diagonal_pow(engine, 0.5)?.diagview(engine)?[0].values, [2.0, 0.0]);
     /// assert_eq!(s.diagonal_pow(engine, -1.0)?.diagview(engine)?[0].values, [0.25, f64::INFINITY]);
     /// # Ok::<(), symtn::typed::Error>(())
@@ -1327,12 +1317,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Eig, GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{Eig, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?.scale(engine, 2.0)?;
+    /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
     /// let Eig { d, v: eigenvectors } = a.eig_full(engine, &[0], &[1])?;
     /// let inverse = eigenvectors.inv(engine, &[0], &[1])?;
     /// let rebuilt = eigenvectors.compose(engine, &d)?.compose(engine, &inverse)?;
@@ -1400,12 +1389,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let zero: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&v], [&v])?;
+    /// let zero: TensorMap<_, f64> = TensorMap::zeros(engine, [&v], [&v])?;
     /// let n = zero.left_null(engine, &[0], &[1])?;
     /// assert!(n.adjoint(engine)?.compose(engine, &zero)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::typed::Error>(())
@@ -1433,16 +1421,15 @@ where
     /// ```
     /// use std::sync::Arc;
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, Svd, TensorMap, Truncation};
+    /// use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let rule = Arc::new(U1FusionRule);
     /// let tall = GradedSpace::new(Arc::clone(&rule), [(charge(0), 3)])?;
     /// let short = GradedSpace::new(rule, [(charge(0), 2)])?;
     /// // Rank one: the shape gives one null direction, the rank two.
-    /// let a: TensorMap<_, f64> = TensorMap::from_subblock_fn(engine,
-    ///     &runtime, [&tall], [&short], |_, i| ((i[0] + 1) * (i[1] + 1)) as f64,
+    /// let a: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+    ///     engine, [&tall], [&short], |_, i| ((i[0] + 1) * (i[1] + 1)) as f64,
     /// )?;
     /// assert_eq!(a.left_null(engine, &[0], &[1])?.domain()[0].degeneracy(charge(0))?, 1);
     ///
@@ -1526,15 +1513,14 @@ where
     /// ```
     /// use std::sync::Arc;
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, Svd, TensorMap, Truncation};
+    /// use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let rule = Arc::new(U1FusionRule);
     /// let short = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)])?;
     /// let wide = GradedSpace::new(rule, [(charge(0), 3)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::from_subblock_fn(engine,
-    ///     &runtime, [&short], [&wide], |_, i| ((i[0] + 1) * (i[1] + 1)) as f64,
+    /// let a: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+    ///     engine, [&short], [&wide], |_, i| ((i[0] + 1) * (i[1] + 1)) as f64,
     /// )?;
     /// assert_eq!(a.right_null(engine, &[0], &[1])?.codomain()[0].degeneracy(charge(0))?, 1);
     ///
@@ -1629,12 +1615,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, LeftPolar, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, LeftPolar, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?.scale(engine, 2.0)?;
+    /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
     /// let LeftPolar { w, p } = a.left_polar(engine, &[0], &[1])?;
     /// assert!(w.compose(engine, &p)?.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::typed::Error>(())
@@ -1842,12 +1827,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, TensorMap};
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
-    /// let zero: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&v], [&v])?;
-    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
+    /// let zero: TensorMap<_, f64> = TensorMap::zeros(engine, [&v], [&v])?;
+    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// assert!(zero.exp(engine, &[0], &[1])?.dense_data()?.iter().zip(id.dense_data()?).all(|(a, b)| (a - b).abs() < 1e-15));
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```

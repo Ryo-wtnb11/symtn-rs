@@ -150,7 +150,7 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 /// independent of the provider's real categorical coefficient scalar — the
 /// same separation TensorKit makes between a tensor's `T` and its sector type.
 ///
-/// `S` is the owned payload storage and defaults to [`Vec<D>`]. Runtime
+/// `S` is the owned payload storage and defaults to [`Vec<D>`]. Its
 /// placement is diagnostic metadata from [`TensorStorage::placement`], not an
 /// operation-dispatch mechanism; the current arithmetic impls remain on the
 /// default host storage.
@@ -192,10 +192,9 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 /// }
 /// ```
 ///
-/// Cloning is cheap: the runtime handle and the shared body are both
-/// reference-counted, and cloning does not require `S: Clone`.
+/// Cloning is cheap: the shared body is reference-counted, and cloning does
+/// not require `S: Clone`.
 pub struct TensorMap<R, D, S = Vec<D>> {
-    pub(super) runtime: Runtime,
     pub(super) repr: TypedTensorRepr<R, D, S>,
 }
 
@@ -205,27 +204,27 @@ impl<R, D, S> AsRef<Self> for TensorMap<R, D, S> {
     }
 }
 
-/// Tensor authority parked without retaining its [`Runtime`].
+/// A dense tensor parked without its rule provider.
 ///
-/// This is an internal ownership seam for the Runtime-owned network workspace
-/// pool. It retains only a validated provider-neutral layout and an owned dense
-/// payload; detach/attach never copies or materializes tensor data, and attach
-/// binds the layout to the current execution authority's exact provider.
+/// This is an internal ownership seam for the network workspaces an engine
+/// keeps between calls. It retains only a validated provider-neutral layout
+/// and an owned dense payload; detach/attach never copies or materializes
+/// tensor data, and attach binds the layout to the current execution
+/// authority's exact provider.
 ///
 /// `S` is the parked payload storage. Host storage parks a `Vec<D>` allocation;
-/// a device storage parks its resident device buffer. Parking is a *Runtime and
-/// provider* ownership operation only — it never moves or frees the payload.
+/// a device storage parks its resident device buffer. Parking is a *provider*
+/// ownership operation only — it never moves or frees the payload.
 #[doc(hidden)]
-pub struct RuntimeDetachedTensorMap<D, S = Vec<D>> {
-    runtime: RuntimeIdentity,
+pub struct ProviderDetachedTensorMap<D, S = Vec<D>> {
     layout: ValidatedDynamicFusionLayout,
     data: Arc<TypedData<D, S>>,
 }
 
-impl<D, S> core::fmt::Debug for RuntimeDetachedTensorMap<D, S> {
+impl<D, S> core::fmt::Debug for ProviderDetachedTensorMap<D, S> {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
-            .debug_struct("RuntimeDetachedTensorMap")
+            .debug_struct("ProviderDetachedTensorMap")
             .finish_non_exhaustive()
     }
 }
@@ -321,7 +320,6 @@ pub enum NetworkReuseClass {
 impl<R, D, S> Clone for TensorMap<R, D, S> {
     fn clone(&self) -> Self {
         Self {
-            runtime: self.runtime.clone(),
             repr: match &self.repr {
                 TypedTensorRepr::Owned(body) => TypedTensorRepr::Owned(Arc::clone(body)),
                 TypedTensorRepr::Adjoint(view) => TypedTensorRepr::Adjoint(Arc::clone(view)),
@@ -331,14 +329,14 @@ impl<R, D, S> Clone for TensorMap<R, D, S> {
 }
 
 impl<R, D, S> TensorMap<R, D, S> {
-    /// Removes Runtime and provider ownership from an ordinary dense
-    /// destination while preserving its validated layout and payload allocation.
+    /// Removes provider ownership from an ordinary dense destination while
+    /// preserving its validated layout and payload allocation.
     ///
     /// This is storage-generic: a device destination parks its resident buffer
     /// exactly as a Host destination parks its `Vec`, because detaching only
-    /// drops the [`Runtime`] and provider handles.
-    pub(crate) fn detach_runtime(self) -> Option<RuntimeDetachedTensorMap<D, S>> {
-        let TensorMap { runtime, repr } = self;
+    /// drops the provider handle.
+    pub(crate) fn detach_provider(self) -> Option<ProviderDetachedTensorMap<D, S>> {
+        let TensorMap { repr } = self;
         let TypedTensorRepr::Owned(body) = repr else {
             return None;
         };
@@ -347,15 +345,14 @@ impl<R, D, S> TensorMap<R, D, S> {
         {
             return None;
         }
-        Some(RuntimeDetachedTensorMap {
-            runtime: runtime.identity(),
+        Some(ProviderDetachedTensorMap {
             layout: body.space.validated_layout(),
             data: body.data,
         })
     }
 }
 
-impl<D, S> RuntimeDetachedTensorMap<D, S> {
+impl<D, S> ProviderDetachedTensorMap<D, S> {
     /// Dense allocation bytes and conservative dependent-layout bytes retained
     /// by this parked destination.
     ///
@@ -370,7 +367,7 @@ impl<D, S> RuntimeDetachedTensorMap<D, S> {
         let payload_capacity = match self.data.as_ref() {
             TypedData::Dense(data) => data.network_retained_bytes(),
             TypedData::Diagonal(_) => {
-                debug_assert!(false, "runtime-detached destinations are always dense");
+                debug_assert!(false, "provider-detached destinations are always dense");
                 0
             }
         };
@@ -380,23 +377,10 @@ impl<D, S> RuntimeDetachedTensorMap<D, S> {
             .saturating_add(self.layout.charged_retained_bytes())
     }
 
-    /// Whether this parked tensor belongs to `runtime`.
+    /// Validates layout rebinding against the current authority without
+    /// consuming this parked destination.
     #[doc(hidden)]
-    pub fn matches_runtime(&self, runtime: &Runtime) -> bool {
-        self.runtime.matches(runtime)
-    }
-
-    /// Validates Runtime identity and layout rebinding against the current
-    /// authority without consuming this parked destination.
-    #[doc(hidden)]
-    pub fn can_attach<R>(
-        &self,
-        runtime: &Runtime,
-        authority: &TensorMap<R, D, S>,
-    ) -> Result<(), Error> {
-        if !self.matches_runtime(runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
+    pub fn can_attach<R>(&self, authority: &TensorMap<R, D, S>) -> Result<(), Error> {
         authority.logical_space().rebind_validated(&self.layout)?;
         Ok(())
     }
@@ -404,17 +388,12 @@ impl<D, S> RuntimeDetachedTensorMap<D, S> {
     /// Rebinds this provider-neutral destination to the current authority's
     /// exact provider allocation after [`Self::can_attach`] succeeds.
     #[doc(hidden)]
-    pub fn attach_runtime<R>(
+    pub fn attach_provider<R>(
         self,
-        runtime: &Runtime,
         authority: &TensorMap<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, Error> {
-        if !self.matches_runtime(runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
         let space = authority.logical_space().rebind_validated(&self.layout)?;
         Ok(TensorMap {
-            runtime: runtime.clone(),
             repr: owned_repr(TypedTensorBody::with_shared_payload(space, self.data)),
         })
     }
@@ -600,12 +579,6 @@ impl<R, D, S> TensorMap<R, D, S> {
             .map_err(Error::from)
     }
 
-    /// Runtime bound to this tensor map.
-    #[inline]
-    pub fn runtime(&self) -> &Runtime {
-        &self.runtime
-    }
-
     /// The codomain legs, in axis order.
     ///
     /// Allocates: each call builds a fresh `Vec` and clones every leg's
@@ -642,15 +615,9 @@ impl<R, D, S> TensorMap<R, D, S> {
 }
 
 impl<R, D, S> TensorMap<R, D, S> {
-    /// An operation's fresh dense result on `space`, bound to this tensor's
-    /// runtime.
-    pub(super) fn published<E, T>(
-        &self,
-        space: BoundDynamicFusionMapSpace<R>,
-        data: T,
-    ) -> TensorMap<R, E, T> {
-        TensorMap {
-            runtime: self.runtime.clone(),
+    /// An operation's fresh dense result on `space`.
+    pub(super) fn published(space: BoundDynamicFusionMapSpace<R>, data: S) -> Self {
+        Self {
             repr: owned_repr(TypedTensorBody::dense(space, data)),
         }
     }
@@ -659,7 +626,6 @@ impl<R, D, S> TensorMap<R, D, S> {
 impl<R, D> TensorMap<R, D> {
     pub(super) fn with_data(&self, data: Vec<D>) -> Self {
         Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(self.logical_space().clone(), data)),
         }
     }
@@ -673,7 +639,6 @@ impl<R, D, S> TensorMap<R, D, S> {
         spectrum: Vec<symtn_matrixalgebra::SectorSpectrum<D>>,
     ) -> Self {
         Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::diagonal(
                 self.logical_space().clone(),
                 spectrum,
@@ -682,12 +647,10 @@ impl<R, D, S> TensorMap<R, D, S> {
     }
 
     pub(super) fn with_spectrum_on(
-        &self,
         space: BoundDynamicFusionMapSpace<R>,
         spectrum: Vec<symtn_matrixalgebra::SectorSpectrum<D>>,
     ) -> Self {
         Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::diagonal(space, spectrum)),
         }
     }
@@ -757,8 +720,7 @@ where
     ///
     /// [`Error::InvalidArgument`] on unequal codomain/domain ranks (TK throws
     /// its `DimensionError` for the same), [`Error::RuleMismatch`] when the
-    /// already-admitted layouts carry differing rule-identity stamps,
-    /// [`Error::RuntimeMismatch`] on differing runtimes, and
+    /// already-admitted layouts carry differing rule-identity stamps, and
     /// [`Error::InvalidArgument`] when corresponding legs differ in duality.
     pub fn absorb(
         &self,
@@ -789,9 +751,6 @@ where
         }
         if destination_space.rule_identity() != source_space.rule_identity() {
             return Err(Error::RuleMismatch);
-        }
-        if !self.runtime.same_runtime(&source.runtime) {
-            return Err(Error::RuntimeMismatch);
         }
         for (destination_leg, source_leg) in destination_space
             .homspace()
@@ -851,7 +810,6 @@ where
             )?,
         }
         Ok(Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(self.logical_space().clone(), output)),
         })
     }
@@ -959,7 +917,6 @@ where
             .materialized_body_uncached(engines)?
             .convert_payload(convert);
         Ok(TensorMap {
-            runtime: self.runtime.clone(),
             repr: TypedTensorRepr::Owned(body),
         })
     }
@@ -1069,15 +1026,14 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// ```
     /// use num_complex::Complex64;
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(
     ///     U1FusionRule,
     ///     [(charge(0), 1), (charge(1), 2)],
     /// )?;
-    /// let single: TensorMap<_, f32> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 7)?;
+    /// let single: TensorMap<_, f32> = TensorMap::rand_with_seed(engine, [&v], [&v], 7)?;
     /// let double = single.convert::<f64>(engine)?;
     /// assert_eq!(double.convert::<f32>(engine)?.dense_data()?, single.dense_data()?);
     ///

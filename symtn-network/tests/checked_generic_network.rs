@@ -9,7 +9,7 @@ use symtn::typed::Engine;
 
 use symtn::sector::LieGroupFusionRule;
 use symtn::typed::{BlockFusionTrees, CheckedGenericPlanError, GradedSpace, TensorMap};
-use symtn::typed::{Complex64, ContractSpec, Runtime, TensorScalar};
+use symtn::typed::{Complex64, ContractSpec, TensorScalar};
 use symtn_network::{
     plan_cache, GreedyDenseOptimizer, LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace,
     PlanCacheConfig, PlannedNetwork, Sliced, TemporaryLabel, TensorId,
@@ -118,7 +118,6 @@ fn assert_sun_network<D: OracleScalar + Send + Sync + 'static>(
     n: usize,
     dynkin: Vec<i64>,
 ) {
-    let runtime = Runtime::new();
     let lhs_provider = Arc::new(symtn_core::testing::su_lie_rule(n));
     let label = lhs_provider.category().irrep(&dynkin).unwrap();
     let rhs_provider = Arc::new(symtn_core::testing::su_lie_rule(n));
@@ -128,7 +127,6 @@ fn assert_sun_network<D: OracleScalar + Send + Sync + 'static>(
     let tail_leg = GradedSpace::new(Arc::clone(&tail_provider), [(label.clone(), 1)]).unwrap();
     let lhs: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&lhs_leg, &lhs_leg],
         [&lhs_leg],
         |trees, indices| D::value(10_000 + marker(trees, indices)),
@@ -142,15 +140,9 @@ fn assert_sun_network<D: OracleScalar + Send + Sync + 'static>(
             .any(|vertex| vertex.get() == 2)
     }));
     let middle: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&rhs_leg], [&rhs_leg], |_, _| {
-            D::value(17)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&rhs_leg], [&rhs_leg], |_, _| D::value(17)).unwrap();
     let tail: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&tail_leg], [&tail_leg], |_, _| {
-            D::value(17)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&tail_leg], [&tail_leg], |_, _| D::value(17)).unwrap();
     assert!(!std::ptr::eq(lhs.rule(), middle.rule()));
 
     let chain = lhs
@@ -209,28 +201,21 @@ fn assert_sun_network<D: OracleScalar + Send + Sync + 'static>(
     let drift_tail_leg = GradedSpace::new(Arc::clone(&drift_tail_provider), [(label, 1)]).unwrap();
     let drift_lhs: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&drift_lhs_leg, &drift_lhs_leg],
         [&drift_lhs_leg],
         |trees, indices| D::value(10_000 + marker(trees, indices)),
     )
     .unwrap();
-    let drift_middle: TensorMap<_, D> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&drift_middle_leg],
-        [&drift_middle_leg],
-        |_, _| D::value(17),
-    )
-    .unwrap();
-    let drift_tail: TensorMap<_, D> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&drift_tail_leg],
-        [&drift_tail_leg],
-        |_, _| D::value(17),
-    )
-    .unwrap();
+    let drift_middle: TensorMap<_, D> =
+        TensorMap::from_subblock_fn(engine, [&drift_middle_leg], [&drift_middle_leg], |_, _| {
+            D::value(17)
+        })
+        .unwrap();
+    let drift_tail: TensorMap<_, D> =
+        TensorMap::from_subblock_fn(engine, [&drift_tail_leg], [&drift_tail_leg], |_, _| {
+            D::value(17)
+        })
+        .unwrap();
     let drift_refs = [&drift_lhs, &drift_middle, &drift_tail];
     let drift = explicit
         .execute(engine, &drift_refs, &mut separate_a)
@@ -323,12 +308,11 @@ fn sun_checked_generic_network_matches_manual_explicit_greedy_cached_and_replay(
 fn sun_checked_generic_mixed_slice_preserves_outer_multiplicity_keys() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::plan_cache_serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(symtn_core::testing::su_lie_rule(3));
     let label = provider.category().irrep(&[1, 1]).unwrap();
     let leg = GradedSpace::new(Arc::clone(&provider), [(label, 2)]).unwrap();
     let lhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |trees, indices| {
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, indices| {
             Complex64::value(20_000 + marker(trees, indices))
         })
         .unwrap();
@@ -340,7 +324,7 @@ fn sun_checked_generic_mixed_slice_preserves_outer_multiplicity_keys() {
             .any(|vertex| vertex.get() == 2)
     }));
     let rhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, indices| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
             Complex64::value(30_000 + marker(trees, indices))
         })
         .unwrap();
@@ -367,18 +351,17 @@ fn sun_checked_generic_mixed_slice_preserves_outer_multiplicity_keys() {
 
 fn injected_chain(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     provider: &Arc<InjectedGeneric>,
 ) -> Vec<TensorMap<InjectedGeneric, f64>> {
     let leg = GradedSpace::new(Arc::clone(provider), [(su3_octet(), 1)]).unwrap();
     vec![
-        TensorMap::from_subblock_fn(engine, runtime, [&leg, &leg], [&leg], |trees, _| {
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, _| {
             trees.codomain_vertices()[0].get() as f64
         })
         .unwrap(),
-        TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |_, _| 2.0).unwrap(),
-        TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |_, _| 3.0).unwrap(),
-        TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |_, _| 4.0).unwrap(),
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 2.0).unwrap(),
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 3.0).unwrap(),
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 4.0).unwrap(),
     ]
 }
 
@@ -446,9 +429,8 @@ fn injected_plan_case(
     Vec<TensorMap<InjectedGeneric, f64>>,
     PlannedNetwork,
 ) {
-    let runtime = Runtime::new();
     let provider = Arc::new(InjectedGeneric::new());
-    let tensors = injected_chain(engine, &runtime, &provider);
+    let tensors = injected_chain(engine, &provider);
     let refs = tensors.iter().take(operands).collect::<Vec<_>>();
     let planned = injected_network(operands, permute_output)
         .plan(
@@ -485,10 +467,9 @@ fn checked_generic_fermionic_network_forwards_to_facade_contract() {
     // operands to the facade. Bosonic is the unchanged admission control;
     // the inner SU(3) rule has unit twists, so this is not a sign oracle.
     for fermionic in [false, true] {
-        let runtime = Runtime::new();
         let provider = Arc::new(InjectedGeneric::new());
         provider.fermionic.store(fermionic, Ordering::SeqCst);
-        let tensors = injected_chain(engine, &runtime, &provider);
+        let tensors = injected_chain(engine, &provider);
         let operands = [&tensors[0], &tensors[1]];
         let network = injected_network(operands.len(), false);
         let expected = tensors[0]
@@ -535,7 +516,6 @@ fn checked_generic_failures_stay_typed_and_workspace_recovers_at_every_step() {
         return;
     }
 
-    let runtime = Runtime::new();
     let provider = Arc::new(InjectedGeneric::new());
 
     provider.fail_encode.store(true, Ordering::SeqCst);
@@ -545,7 +525,7 @@ fn checked_generic_failures_stay_typed_and_workspace_recovers_at_every_step() {
     ));
     provider.fail_encode.store(false, Ordering::SeqCst);
 
-    let tensors = injected_chain(engine, &runtime, &provider);
+    let tensors = injected_chain(engine, &provider);
     let refs = tensors.iter().collect::<Vec<_>>();
     provider.fail_dual.store(true, Ordering::SeqCst);
     assert!(matches!(
@@ -582,11 +562,10 @@ fn checked_generic_trace_provider_failure_stays_typed_and_recovers() {
     // What: a provider error inside `trace_pairs`, the first step of the
     // two-step trace-then-network form, returns the typed provider error,
     // and the same trace succeeds once the provider recovers.
-    let runtime = Runtime::new();
     let provider = Arc::new(InjectedGeneric::new());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su3_octet(), 1)]).unwrap();
     let tensor: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 1.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0).unwrap();
     provider.arm_symbol(1);
     let error = tensor.trace_pairs(engine, &[(0, 1)]).unwrap_err();
     assert!(
@@ -606,13 +585,12 @@ fn checked_generic_trace_provider_failure_stays_typed_and_recovers() {
 fn checked_generic_scalar_empty_outer_product_and_single_permute_follow_ordinary_ops() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::plan_cache_serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(InjectedGeneric::new());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su3_octet(), 1)]).unwrap();
     let lhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [], |_, _| 2.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [], |_, _| 2.0).unwrap();
     let rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [], [&leg], |_, _| 5.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [], [&leg], |_, _| 5.0).unwrap();
     let scalar = lhs
         .contract(engine, &rhs, ContractSpec::new(&[0], &[0], &[], &[]))
         .unwrap();
@@ -649,7 +627,7 @@ fn checked_generic_scalar_empty_outer_product_and_single_permute_follow_ordinary
     );
 
     let rank_three: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |trees, _| {
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, _| {
             trees.codomain_vertices()[0].get() as f64
         })
         .unwrap();
@@ -679,7 +657,7 @@ fn checked_generic_scalar_empty_outer_product_and_single_permute_follow_ordinary
         std::iter::empty::<(symtn_core::LieIrrep, usize)>(),
     )
     .unwrap();
-    let zero: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&empty], []).unwrap();
+    let zero: TensorMap<_, f64> = TensorMap::zeros(engine, [&empty], []).unwrap();
     let zero_outer = Network::new(
         vec![vec!["a"], vec!["b"]],
         vec![false; 2],
@@ -699,23 +677,18 @@ fn checked_generic_scalar_empty_outer_product_and_single_permute_follow_ordinary
 fn checked_generic_cache_modes_dtype_pools_and_lazy_operands_match_direct_authority() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::plan_cache_serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(InjectedGeneric::new());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su3_octet(), 1)]).unwrap();
     let a64: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 2.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 2.0).unwrap();
     let b64: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 3.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 3.0).unwrap();
     let ac: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
-            Complex64::new(2.0, 1.0)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| Complex64::new(2.0, 1.0))
+            .unwrap();
     let bc: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
-            Complex64::new(3.0, -1.0)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| Complex64::new(3.0, -1.0))
+            .unwrap();
     let first = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&a64, &b64])
         .unwrap();
@@ -806,7 +779,6 @@ fn checked_warm_replay_matches_eager_chain_and_multiplicity_free_su2() {
     fn fill(seed: usize) -> impl Fn(&[usize]) -> f64 {
         move |indices| (1 + seed + 7 * indices[0] + 3 * indices[1]) as f64 / 16.0
     }
-    let runtime = Runtime::new();
     let network = net(
         &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["a"], &["d"])],
         &["c"],
@@ -831,7 +803,6 @@ fn checked_warm_replay_matches_eager_chain_and_multiplicity_free_su2() {
             let value = fill(seed);
             TensorMap::from_subblock_fn(
                 engine,
-                &runtime,
                 // The third operand's `a` leg pairs with the first one's.
                 [&if seed == 2 {
                     checked_space(rows).dual().unwrap()
@@ -874,7 +845,6 @@ fn checked_warm_replay_matches_eager_chain_and_multiplicity_free_su2() {
             let value = fill(seed);
             TensorMap::from_subblock_fn(
                 engine,
-                &runtime,
                 // The third operand's `a` leg pairs with the first one's.
                 [&if seed == 2 {
                     mf_space(rows).dual().unwrap()
@@ -987,16 +957,15 @@ fn checked_destination_reuse_queries_no_more_provider_symbols_than_a_fresh_repla
 }
 
 #[test]
-fn parked_checked_workspace_releases_provider_and_reattaches_only_to_its_runtime() {
+fn parked_checked_workspace_releases_and_reattaches_its_provider() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::plan_cache_serial();
     // What: a checked destination parked by the plan-cache pool keeps no
-    // provider, is re-attached to the current call's provider on the next
-    // lease, and the parked payload rebinds only to the Runtime it came from.
-    use symtn::typed::{__network, Error};
+    // provider and is re-attached to the current call's provider on the next
+    // lease.
+    use symtn::typed::__network;
     use symtn_network::plan_cache;
 
-    let runtime = Runtime::new();
     let chain = |engine: &mut dyn Engine, provider: &Arc<LieGroupFusionRule>, seed: u64| {
         let leg = GradedSpace::new(
             Arc::clone(provider),
@@ -1004,9 +973,7 @@ fn parked_checked_workspace_releases_provider_and_reattaches_only_to_its_runtime
         )
         .unwrap();
         let tensors: Vec<TensorMap<LieGroupFusionRule, f64>> = (0..3)
-            .map(|index| {
-                TensorMap::rand_with_seed(engine, &runtime, [&leg], [&leg], seed + index).unwrap()
-            })
+            .map(|index| TensorMap::rand_with_seed(engine, [&leg], [&leg], seed + index).unwrap())
             .collect();
         tensors
     };
@@ -1047,17 +1014,12 @@ fn parked_checked_workspace_releases_provider_and_reattaches_only_to_its_runtime
         .unwrap();
     assert_same(&output, &expected);
 
-    let other_runtime = Runtime::new();
-    let parked = __network::detach_runtime(output.clone()).map(|_| ());
+    let parked = __network::detach_provider(output.clone()).map(|_| ());
     assert!(parked.is_none(), "a shared destination is never parked");
     let authority = current[0].clone();
-    let parked = __network::detach_runtime(output).unwrap();
-    assert!(matches!(
-        parked.can_attach(&other_runtime, &authority),
-        Err(Error::RuntimeMismatch)
-    ));
-    parked.can_attach(&runtime, &authority).unwrap();
-    let attached = parked.attach_runtime(&runtime, &authority).unwrap();
+    let parked = __network::detach_provider(output).unwrap();
+    parked.can_attach(&authority).unwrap();
+    let attached = parked.attach_provider(&authority).unwrap();
     assert!(std::ptr::eq(attached.rule(), current_provider.as_ref()));
     assert_same(&attached, &expected);
 }

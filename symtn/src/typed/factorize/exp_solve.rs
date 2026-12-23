@@ -41,7 +41,7 @@ where
         let input = BoundDynamicTensorRef::try_new(space, &data).map_err(Error::from)?;
         let factor = symtn_matrixalgebra::seam::matrix_function(
             crate::typed::host_engine(engines),
-            RuntimeDense(&self.runtime),
+            DenseStage,
             symtn_matrixalgebra::seam::op::Exp,
             symtn_matrixalgebra::seam::MatrixFunctionSource::Dense {
                 input,
@@ -49,14 +49,14 @@ where
             },
         )
         .map_err(Error::from)?;
-        Ok(wrap_factor_on(&self.runtime, factor))
+        Ok(wrap_factor(factor))
     }
 
     /// The one body of `self \ rhs`, solved sector by sector without forming
     /// an inverse.
     ///
     /// One preflight in every mode: after the caller's
-    /// [`Self::require_solve_operands`] (runtime, rule), codomain equality,
+    /// [`Self::require_solve_operands`] (rule), codomain equality,
     /// the divisor's isomorphism, then the borrowed-view admission, before
     /// any representation work. The result is
     /// `domain(self) <- domain(rhs)`. A nonsingular compact divisor scales
@@ -86,12 +86,9 @@ where
         self.compact_divisor_solve(rhs, spectrum)
     }
 
-    /// The operand checks of a solve, ahead of its operand shapes: runtime
-    /// first (a trust boundary, not an algebra error), then the rule.
+    /// The operand checks of a solve, ahead of its operand shapes: the
+    /// rule.
     pub(super) fn require_solve_operands(&self, rhs: &Self) -> Result<(), Error> {
-        if !self.runtime.same_runtime(&rhs.runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
         if self.logical_space().space().rule_identity()
             != rhs.logical_space().space().rule_identity()
         {
@@ -123,7 +120,7 @@ where
         let rhs = BoundDynamicTensorRef::try_new(rhs_space, &rhs_data).map_err(Error::from)?;
         let factor = symtn_matrixalgebra::seam::matrix_function(
             crate::typed::host_engine(engines),
-            RuntimeDense(&self.runtime),
+            DenseStage,
             symtn_matrixalgebra::seam::op::Solve { rhs },
             symtn_matrixalgebra::seam::MatrixFunctionSource::Dense {
                 input: divisor,
@@ -131,7 +128,7 @@ where
             },
         )
         .map_err(Error::from)?;
-        Ok(wrap_factor_on(&self.runtime, factor))
+        Ok(wrap_factor(factor))
     }
 
     /// `domain(self) <- domain(rhs)`, the space of `self \ rhs`.
@@ -211,7 +208,6 @@ where
         )
         .map_err(Error::from)?;
         Ok(TensorMap {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(output, data)),
         })
     }

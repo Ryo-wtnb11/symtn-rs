@@ -7,7 +7,6 @@ use symtn::sector::ZNIrrep;
 fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(
         Arc::clone(&provider),
@@ -15,7 +14,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     )
     .unwrap();
     let lhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, indices| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             indices.iter().sum::<usize>() as f64 + 1.0
         })
         .unwrap();
@@ -26,7 +25,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     )
     .unwrap();
     let rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&rhs_leg], [&rhs_leg], |_, indices| {
+        TensorMap::from_subblock_fn(engine, [&rhs_leg], [&rhs_leg], |_, indices| {
             2.0 * indices.iter().sum::<usize>() as f64 - 1.0
         })
         .unwrap();
@@ -44,7 +43,6 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         .to_vec();
     let lhs_provider = lhs.rule() as *const U1FusionRule;
     let rhs_provider = rhs.rule() as *const U1FusionRule;
-    let runtime_id = symtn::typed::__network::runtime_identity(&runtime);
     let lhs_device = lhs.place(cuda).unwrap();
     let rhs_device = rhs.place(cuda).unwrap();
 
@@ -60,7 +58,6 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
             expected.materialize(engine).unwrap().dense_data().unwrap()
         );
         assert!(std::ptr::eq(actual.rule(), lhs_provider));
-        assert!(runtime_id.matches(actual.runtime()));
         assert_eq!(structural_snapshot(&actual), structural_snapshot(&lhs));
     }
 
@@ -85,7 +82,6 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     );
     assert!(std::ptr::eq(actual_add.rule(), lhs_provider));
     assert!(!std::ptr::eq(actual_add.rule(), rhs_provider));
-    assert!(runtime_id.matches(actual_add.runtime()));
     assert_eq!(structural_snapshot(&actual_add), structural_snapshot(&lhs));
     assert_eq!(
         lhs_device
@@ -124,7 +120,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
 
     let nonfinite_values = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -0.0];
     let nonfinite_index = std::cell::Cell::new(0usize);
-    let nonfinite = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
+    let nonfinite = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
         let index = nonfinite_index.get();
         nonfinite_index.set(index + 1);
         nonfinite_values[index % nonfinite_values.len()]
@@ -154,7 +150,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
 
     let finite_values = [0.0, -0.0, 2.0, -3.0, 1.0];
     let finite_index = std::cell::Cell::new(0usize);
-    let finite = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
+    let finite = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
         let index = finite_index.get();
         finite_index.set(index + 1);
         finite_values[index % finite_values.len()]
@@ -349,7 +345,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     )
     .unwrap();
     let su2: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&su2_leg], [&su2_leg], |trees, _| {
+        TensorMap::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |trees, _| {
             if trees.coupled() == &su2_irrep(0) {
                 1.0
             } else {
@@ -374,8 +370,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     )
     .unwrap();
     let empty: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&charge0], [&charge1], |_, _| f64::NAN)
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&charge0], [&charge1], |_, _| f64::NAN).unwrap();
     let empty_device = empty.place(cuda).unwrap();
     assert!(empty_device
         .scale(cuda, 2.0)
@@ -408,28 +403,12 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         .unwrap()
         .is_empty());
 
-    let other_runtime = Runtime::new();
     let other_leg =
         GradedSpace::new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
-    let foreign = TensorMap::from_subblock_fn(
-        engine,
-        &other_runtime,
-        [&other_leg],
-        [&other_leg],
-        |_, _| 1.0,
-    )
-    .unwrap()
-    .place(cuda)
-    .unwrap();
-    assert_eq!(
-        lhs_device.axpby(cuda, alpha, &foreign, beta).unwrap_err(),
-        symtn::typed::Error::RuntimeMismatch
-    );
-    let mismatched =
-        TensorMap::from_subblock_fn(engine, &runtime, [&other_leg], [&other_leg], |_, _| 1.0)
-            .unwrap()
-            .place(cuda)
-            .unwrap();
+    let mismatched = TensorMap::from_subblock_fn(engine, [&other_leg], [&other_leg], |_, _| 1.0)
+        .unwrap()
+        .place(cuda)
+        .unwrap();
     assert!(matches!(
         lhs_device.axpby(cuda, alpha, &mismatched, beta),
         Err(symtn::typed::Error::Operation(operation))

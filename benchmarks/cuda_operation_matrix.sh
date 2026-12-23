@@ -3,7 +3,7 @@
 #
 # Mirrors benchmarks/operation_matrix.sh: capture the environment that pins the
 # measurement, build the release bench, run it, emit the header lines and the
-# CSV on stdout. The bench owns the protocol (fresh Runtime per row, fixture
+# CSV on stdout. The bench owns the protocol (fresh engines per row, fixture
 # before the timer, cold/warm-up/warm, correctness after the timers).
 #
 # Usage: benchmarks/cuda_operation_matrix.sh [--blocks A,B] [--degeneracy A,B]

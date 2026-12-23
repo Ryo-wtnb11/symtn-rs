@@ -5,17 +5,16 @@
 //! Run with `cargo run -p symtn --features cuda --example cuda`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{CpuEngine, CudaDeviceId, CudaEngine, Error, GradedSpace, Runtime};
+use symtn::typed::{CpuEngine, CudaDeviceId, CudaEngine, Error, GradedSpace};
 use symtn::typed::{Svd, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {
     let cpu = &mut CpuEngine::serial();
     // Opening compiles the device kernels: hold one engine per device.
     let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0))?;
-    let rt = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 8), (charge(1), 4)])?;
-    let a = TensorMap::<_, f64>::rand_with_seed(cpu, &rt, [&v, &v], [&v], 1)?;
-    let b = TensorMap::<_, f64>::rand_with_seed(cpu, &rt, [&v], [&v], 2)?;
+    let a = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &v], [&v], 1)?;
+    let b = TensorMap::<_, f64>::rand_with_seed(cpu, [&v], [&v], 2)?;
 
     // A round trip changes no value.
     let device_a = a.place(cuda)?;

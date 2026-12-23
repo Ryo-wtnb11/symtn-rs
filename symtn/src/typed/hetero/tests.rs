@@ -9,13 +9,12 @@ fn hx() -> HeteroEngine {
 /// Three coupled sectors of distinct sizes: 9, 1 and 4 elements in block
 /// (sector id) order.
 fn fixture(engine: &mut CpuEngine) -> TensorMap<U1FusionRule, f64> {
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 1), (charge(0), 3), (charge(1), 2)],
     )
     .unwrap();
-    TensorMap::rand_with_seed(engine, &runtime, [&leg], [&leg], 7).unwrap()
+    TensorMap::rand_with_seed(engine, [&leg], [&leg], 7).unwrap()
 }
 
 fn bits(engine: &mut CpuEngine, tensor: &TensorMap<U1FusionRule, f64>) -> Vec<u64> {
@@ -108,11 +107,9 @@ fn host_op_on_cpu_engine() {
 fn rule_sees_blocks() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
-    let runtime = Runtime::new();
     let rows = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
     let cols = GradedSpace::new(U1FusionRule, [(charge(0), 5), (charge(1), 1)]).unwrap();
-    let tensor =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, &runtime, [&rows], [&cols], 1).unwrap();
+    let tensor = TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, [&rows], [&cols], 1).unwrap();
     for source in [tensor.clone(), tensor.adjoint(cpu).unwrap()] {
         let expected: Vec<_> = source
             .blocks()
@@ -448,11 +445,8 @@ fn host_part_inner() {
         .unwrap()
     };
     let small = leg(2);
-    let runtime = Runtime::new();
-    let x =
-        TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&small, &small], [&small], 3).unwrap();
-    let y =
-        TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&small, &small], [&small], 4).unwrap();
+    let x = TensorMap::<_, f64>::rand_with_seed(cpu, [&small, &small], [&small], 3).unwrap();
+    let y = TensorMap::<_, f64>::rand_with_seed(cpu, [&small, &small], [&small], 4).unwrap();
     let on_host = |t: &TensorMap<_, f64>, hx: &mut HeteroEngine| {
         t.place(&mut hx.by(|_| Device::Host)).unwrap()
     };
@@ -463,10 +457,8 @@ fn host_part_inner() {
     );
 
     let large = leg(24);
-    let x =
-        TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&large, &large], [&large], 5).unwrap();
-    let y =
-        TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&large, &large], [&large], 6).unwrap();
+    let x = TensorMap::<_, f64>::rand_with_seed(cpu, [&large, &large], [&large], 5).unwrap();
+    let y = TensorMap::<_, f64>::rand_with_seed(cpu, [&large, &large], [&large], 6).unwrap();
     let pool = crate::typed::Pool::builder().threads(4).build().unwrap();
     let mut team = HeteroEngine::new(CpuEngine::new(pool), []).unwrap();
     let (mx, my) = (on_host(&x, &mut team), on_host(&y, &mut team));
@@ -503,7 +495,7 @@ where
         TypedTensorConstructionDispatch<FermionicRule, D>,
 {
     let (v, w) = fermionic_legs();
-    TensorMap::rand_with_seed(engine, &Runtime::new(), [&v, &w], [&v], 9).unwrap()
+    TensorMap::rand_with_seed(engine, [&v, &w], [&v], 9).unwrap()
 }
 
 /// The twist body on two compacted parts (alternating blocks), reassembled,
@@ -683,23 +675,18 @@ fn host_part_materialize() {
 /// One Host factorization body on the regions of `plan` in `data`: its
 /// factor buffers in plan order (left, then right, as far as it has them)
 /// and its spectra per route.
-type FactorBody<D> = fn(
-    &mut CpuEngine,
-    &Runtime,
-    &[D],
-    &CompactFactorPlan,
-) -> (Vec<Vec<D>>, Vec<SectorSpectrum<RealOf<D>>>);
+type FactorBody<D> =
+    fn(&mut CpuEngine, &[D], &CompactFactorPlan) -> (Vec<Vec<D>>, Vec<SectorSpectrum<RealOf<D>>>);
 
 use symtn_matrixalgebra::seam::{ExecutorLease, FactorFamily};
 use symtn_matrixalgebra::SectorSpectrum;
 
 fn qr_body<D: FactorizationScalar>(
     cpu: &mut CpuEngine,
-    runtime: &Runtime,
     data: &[D],
     plan: &CompactFactorPlan,
 ) -> (Vec<Vec<D>>, Vec<SectorSpectrum<RealOf<D>>>) {
-    let (q, r) = super::super::factorize::RuntimeDense(runtime)
+    let (q, r) = super::super::factorize::DenseStage
         .run(|dense| symtn_matrixalgebra::seam::qr_compact_regions(cpu, dense, data, plan))
         .unwrap();
     (vec![q, r], Vec::new())
@@ -707,11 +694,10 @@ fn qr_body<D: FactorizationScalar>(
 
 fn svd_body<D: FactorizationScalar>(
     cpu: &mut CpuEngine,
-    runtime: &Runtime,
     data: &[D],
     plan: &CompactFactorPlan,
 ) -> (Vec<Vec<D>>, Vec<SectorSpectrum<RealOf<D>>>) {
-    let (u, vh, spectra) = super::super::factorize::RuntimeDense(runtime)
+    let (u, vh, spectra) = super::super::factorize::DenseStage
         .run(|dense| symtn_matrixalgebra::seam::svd_compact_regions(cpu, dense, data, plan))
         .unwrap();
     (vec![u, vh], spectra)
@@ -719,11 +705,10 @@ fn svd_body<D: FactorizationScalar>(
 
 fn eigh_body<D: FactorizationScalar>(
     cpu: &mut CpuEngine,
-    runtime: &Runtime,
     data: &[D],
     plan: &CompactFactorPlan,
 ) -> (Vec<Vec<D>>, Vec<SectorSpectrum<RealOf<D>>>) {
-    let (v, spectra) = super::super::factorize::RuntimeDense(runtime)
+    let (v, spectra) = super::super::factorize::DenseStage
         .run(|dense| symtn_matrixalgebra::seam::eigh_full_regions(cpu, dense, data, plan))
         .unwrap();
     (vec![v], spectra)
@@ -737,7 +722,6 @@ where
     D: CudaPayload + FactorizationScalar + Bits,
 {
     let cpu = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let space = tensor.logical_space();
     let plan = symtn_matrixalgebra::seam::compact_factor_routes::<
         <FermionicRule as TypedSectorAdmission>::Mode,
@@ -747,7 +731,7 @@ where
     let regions = plan.source_regions();
     assert!(regions.len() >= 3);
     let data = tensor.dense_data().unwrap();
-    let (whole, whole_spectra) = body(cpu, &runtime, data, &plan);
+    let (whole, whole_spectra) = body(cpu, data, &plan);
 
     let devices: Vec<Device> = (0..regions.len())
         .map(|index| [Device::Host, Device::Cuda(0)][index % 2])
@@ -791,7 +775,7 @@ where
             .filter(|(_, d)| **d == device)
             .flat_map(|(region, _)| data[region.range()].iter().copied())
             .collect();
-        let (factors, spectra) = body(cpu, &runtime, &compacted, &part);
+        let (factors, spectra) = body(cpu, &compacted, &part);
         for (local, entry) in spectra.iter().enumerate() {
             let whole = &whole_spectra[part.global_region(local)];
             assert_eq!(entry.sector, whole.sector);
@@ -836,18 +820,14 @@ fn svd_body_reassembles() {
 
 /// A fermionic endomorphism `V ⊗ W ← V ⊗ W`, so it and its adjoint share a
 /// space.
-fn fermionic_square<D>(
-    engine: &mut CpuEngine,
-    runtime: &Runtime,
-    seed: u64,
-) -> TensorMap<FermionicRule, D>
+fn fermionic_square<D>(engine: &mut CpuEngine, seed: u64) -> TensorMap<FermionicRule, D>
 where
     D: TensorScalar,
     <FermionicRule as TypedSectorAdmission>::Mode:
         TypedTensorConstructionDispatch<FermionicRule, D>,
 {
     let (v, w) = fermionic_legs();
-    TensorMap::rand_with_seed(engine, runtime, [&v, &w], [&v, &w], seed).unwrap()
+    TensorMap::rand_with_seed(engine, [&v, &w], [&v, &w], seed).unwrap()
 }
 
 /// One lazy-adjoint operand of `axpby` (either side) and of `axpby_into`
@@ -867,11 +847,10 @@ where
         + crate::typed::cuda_storage::CudaAdmission<FermionicRule>,
 {
     let cpu = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let mut hx = hx();
     let (a, b) = (
-        fermionic_square::<D>(cpu, &runtime, 21),
-        fermionic_square::<D>(cpu, &runtime, 22),
+        fermionic_square::<D>(cpu, 21),
+        fermionic_square::<D>(cpu, 22),
     );
     let (ma, mb) = (
         a.place(&mut hx.by(|_| Device::Host)).unwrap(),
@@ -920,10 +899,9 @@ where
 fn oriented_kernels_reassemble() {
     use symtn_core::{AllRegions, PartRegions};
     let cpu = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let (a, b) = (
-        fermionic_square::<num_complex::Complex64>(cpu, &runtime, 23),
-        fermionic_square::<num_complex::Complex64>(cpu, &runtime, 24),
+        fermionic_square::<num_complex::Complex64>(cpu, 23),
+        fermionic_square::<num_complex::Complex64>(cpu, 24),
     );
     let lazy = b.adjoint(cpu).unwrap();
     let TypedTensorRepr::Adjoint(view) = &lazy.repr else {
@@ -1047,14 +1025,8 @@ fn oriented_kernels_reassemble() {
 macro_rules! hermitian {
     ($cpu:expr, $scalar:ty) => {{
         let (v, w) = fermionic_legs();
-        let a = TensorMap::<FermionicRule, $scalar>::rand_with_seed(
-            $cpu,
-            &Runtime::new(),
-            [&v, &w],
-            [&v, &w],
-            5,
-        )
-        .unwrap();
+        let a = TensorMap::<FermionicRule, $scalar>::rand_with_seed($cpu, [&v, &w], [&v, &w], 5)
+            .unwrap();
         let adjoint = a.adjoint($cpu).unwrap().materialize($cpu).unwrap();
         let one = <$scalar>::from(1.0);
         a.axpby($cpu, one, &adjoint, one).unwrap()
@@ -1148,21 +1120,16 @@ mod eigh_ranking;
 /// The shared ranking payload ([`eigh_ranking::entry`]) and its data.
 fn eigh_ranking_payload(cpu: &mut CpuEngine) -> (TensorMap<U1FusionRule, f64>, Vec<f64>) {
     let leg = GradedSpace::new(U1FusionRule, (-2..4).map(|q| (charge(q), 2))).unwrap();
-    let runtime = Runtime::new();
     let probe =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, _| 0.0)
-            .unwrap();
+        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, _| 0.0).unwrap();
     let sectors: Vec<U1Irrep> = probe.blocks().unwrap().map(|(sector, _)| sector).collect();
     assert_eq!(sectors.len(), 6);
     let block = |coupled: &U1Irrep| sectors.iter().position(|s| s == coupled).unwrap();
-    let h = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
-        cpu,
-        &runtime,
-        [&leg],
-        [&leg],
-        |trees, index| eigh_ranking::entry(block(trees.coupled()), index[0], index[1]),
-    )
-    .unwrap();
+    let h =
+        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |trees, index| {
+            eigh_ranking::entry(block(trees.coupled()), index[0], index[1])
+        })
+        .unwrap();
     let data = h.dense_data().unwrap().to_vec();
     (h, data)
 }
@@ -1176,7 +1143,6 @@ fn eigh_ranking_payload(cpu: &mut CpuEngine) -> (TensorMap<U1FusionRule, f64>, V
 #[test]
 fn eigh_fault_ranking() {
     let cpu = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let (h, data) = eigh_ranking_payload(cpu);
     let expected: Error =
         symtn_matrixalgebra::seam::require_finite_factor_input(&data, FactorFamily::Eigh)
@@ -1257,7 +1223,6 @@ fn eigh_fault_ranking() {
         |label, (data, plan, middle, middle_len), engine| {
             super::factor::host_eigh_part(
                 engine,
-                &runtime,
                 &data,
                 &plan,
                 &middle,
@@ -1304,8 +1269,7 @@ fn checked_generic_host_part_qr() {
         [(su2_irrep(0), 1), (su2_irrep(1), 2), (su2_irrep(2), 1)],
     )
     .unwrap();
-    let tensor =
-        TensorMap::<_, f64>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v], 11).unwrap();
+    let tensor = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &v], [&v], 11).unwrap();
     let expected = tensor.qr_compact(cpu, &[0, 1], &[2]).unwrap();
     let mixed = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
     let Qr { q, r } = mixed.qr_compact(&mut hx, &[0, 1], &[2]).unwrap();
@@ -1329,14 +1293,13 @@ fn checked_generic_host_part_qr() {
 /// A rank-(2, 1) U(1) tensor with a dual leg, so a permute moves blocks
 /// between coupled sectors.
 fn rank3(engine: &mut CpuEngine) -> TensorMap<U1FusionRule, f64> {
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
     )
     .unwrap();
     let dual = leg.dual().unwrap();
-    TensorMap::rand_with_seed(engine, &runtime, [&leg, &dual], [&leg], 11).unwrap()
+    TensorMap::rand_with_seed(engine, [&leg, &dual], [&leg], 11).unwrap()
 }
 
 /// The transforms of an all-Host Mixed payload, owned, lazy-adjoint and
@@ -1403,14 +1366,13 @@ fn transforms_of_a_host_part() {
 fn trace_of_a_host_part() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
     )
     .unwrap();
     let x: TensorMap<U1FusionRule, f64> =
-        TensorMap::rand_with_seed(cpu, &runtime, [&leg, &leg], [&leg, &leg], 13).unwrap();
+        TensorMap::rand_with_seed(cpu, [&leg, &leg], [&leg, &leg], 13).unwrap();
     let mx = x.place(&mut hx.by(|_| Device::Host)).unwrap();
     let check = |mixed: TensorMap<U1FusionRule, f64, Mixed<f64>>,
                  host: TensorMap<U1FusionRule, f64>| {
@@ -1537,8 +1499,7 @@ fn contractions_of_a_host_part() {
             [(su2_irrep(0), 1), (su2_irrep(1), 2), (su2_irrep(2), 1)],
         )
         .unwrap();
-        let s =
-            TensorMap::<_, f64>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v], 11).unwrap();
+        let s = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &v], [&v], 11).unwrap();
         let sa = s.adjoint(cpu).unwrap();
         same_on_host_part!(cpu, hx, s, sa, compose);
         same_on_host_part!(cpu, hx, s, sa, ContractSpec::new(&[1], &[2], &[0, 3], &[2, 1]), into: f64);
@@ -1568,11 +1529,8 @@ fn contractions_of_a_host_part() {
         );
         let octet =
             GradedSpace::new(Arc::clone(&rule), [(su3(&[1, 1]), 2), (su3(&[0, 0]), 1)]).unwrap();
-        let runtime = Runtime::new();
-        let a = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&octet, &octet], [&octet], 5)
-            .unwrap();
-        let b = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&octet], [&octet, &octet], 6)
-            .unwrap();
+        let a = TensorMap::<_, f64>::rand_with_seed(cpu, [&octet, &octet], [&octet], 5).unwrap();
+        let b = TensorMap::<_, f64>::rand_with_seed(cpu, [&octet], [&octet, &octet], 6).unwrap();
         same_on_host_part!(cpu, hx, a, b, compose);
     }
 }

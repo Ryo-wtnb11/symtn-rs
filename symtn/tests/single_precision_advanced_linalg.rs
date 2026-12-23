@@ -28,7 +28,7 @@ use symtn::typed::{GradedSpace, SectorSpectrum, TensorMap, Truncation};
 
 use single_precision_oracle::{
     assert_payloads_agree_scaled, assert_scalars_agree_scaled, fermion_su2_leg_with, minus_one,
-    one, runtime, tolerance, u1_leg_with, Parts,
+    one, tolerance, u1_leg_with, Parts,
 };
 
 /// Hermitian, well separated: diagonal `8, 4, 2, 1` with a small constant
@@ -147,13 +147,11 @@ macro_rules! advanced_checks {
         $square:expr, $tall:expr, $min_blocks:expr, $multiplicity_free:expr
     ) => {{
         let engine = &mut *$engine;
-        let rt = runtime();
         let name: &str = $name;
         let square = $square;
         let tall = $tall;
         let (h, wide_h) = twin_with!(
             engine,
-            &rt,
             $narrow,
             $wide,
             [&square],
@@ -162,7 +160,6 @@ macro_rules! advanced_checks {
         );
         let (a, wide_a) = twin_with!(
             engine,
-            &rt,
             $narrow,
             $wide,
             [&square],
@@ -171,7 +168,6 @@ macro_rules! advanced_checks {
         );
         let (b, wide_b) = twin_with!(
             engine,
-            &rt,
             $narrow,
             $wide,
             [&square],
@@ -180,7 +176,6 @@ macro_rules! advanced_checks {
         );
         let (t, wide_t) = twin_with!(
             engine,
-            &rt,
             $narrow,
             $wide,
             [&tall],
@@ -540,12 +535,10 @@ advanced_suite!(
 #[test]
 fn compact_complex32_reciprocal_does_not_underflow() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rt = runtime();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
     let tiny = 2.0f32.powi(-80);
     let diagonal: TensorMap<_, Complex32> = TensorMap::diagonal(
         engine,
-        &rt,
         &leg,
         [(
             charge(0),

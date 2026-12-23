@@ -25,7 +25,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, LieIrrep, ProductFusionRule, ProductSector,
     U1FusionRule, U1Irrep,
 };
-use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, GradedSpace, TensorMap};
 use symtn_network::{
     ActivePair, ContractionPlan, ContractionStep, DenseContractionOptimizer, DenseCostModel,
     Network, NetworkIR,
@@ -119,7 +119,6 @@ fn spread<S: Clone>(labels: &[(i32, S)], total: usize, unit: bool) -> Vec<(S, us
 /// `[GL, M, GR, θ]` on bond `v`, physical `p`, MPO bond `w`.
 fn heff_tensors<R>(
     cpu: &mut CpuEngine,
-    rt: &Runtime,
     v: &GradedSpace<R>,
     p: &GradedSpace<R>,
     w: &GradedSpace<R>,
@@ -128,51 +127,36 @@ where
     TensorMap<R, f64>: RandWithSeed<R>,
 {
     vec![
-        TensorMap::rand(cpu, rt, &[v, w], &[v], 1),
-        TensorMap::rand(cpu, rt, &[p, w], &[w, p], 2),
-        TensorMap::rand(cpu, rt, &[v], &[w, v], 3),
-        TensorMap::rand(cpu, rt, &[v, p, p], &[v], 4),
+        TensorMap::rand(cpu, &[v, w], &[v], 1),
+        TensorMap::rand(cpu, &[p, w], &[w, p], 2),
+        TensorMap::rand(cpu, &[v], &[w, v], 3),
+        TensorMap::rand(cpu, &[v, p, p], &[v], 4),
     ]
 }
 
 /// U(1) `heff` at bond dimension `d` (its twin when `unit`).
-pub fn heff_u1(
-    cpu: &mut CpuEngine,
-    rt: &Runtime,
-    d: usize,
-    unit: bool,
-) -> Vec<TensorMap<U1FusionRule, f64>> {
+pub fn heff_u1(cpu: &mut CpuEngine, d: usize, unit: bool) -> Vec<TensorMap<U1FusionRule, f64>> {
     let rule = Arc::new(U1FusionRule);
     let space = |pairs: Vec<(U1Irrep, usize)>| GradedSpace::new(Arc::clone(&rule), pairs).unwrap();
     let q = |x: i32| U1Irrep::new(x).unwrap();
     let p = space(vec![(q(1), 1), (q(-1), 1)]);
     let w = space(vec![(q(0), 3), (q(2), 1), (q(-2), 1)]);
     let labels: Vec<_> = (-4..=4).map(|x| (x, q(x))).collect();
-    heff_tensors(cpu, rt, &space(spread(&labels, d, unit)), &p, &w)
+    heff_tensors(cpu, &space(spread(&labels, d, unit)), &p, &w)
 }
 
 /// SU(2) `heff` at bond dimension `d` in multiplets (its twin when `unit`).
-pub fn heff_su2(
-    cpu: &mut CpuEngine,
-    rt: &Runtime,
-    d: usize,
-    unit: bool,
-) -> Vec<TensorMap<Su2Rule, f64>> {
+pub fn heff_su2(cpu: &mut CpuEngine, d: usize, unit: bool) -> Vec<TensorMap<Su2Rule, f64>> {
     let rule = Arc::new(su2_rule());
     let space = |pairs: Vec<(LieIrrep, usize)>| GradedSpace::new(Arc::clone(&rule), pairs).unwrap();
     let p = space(vec![(su2_irrep(1), 1)]);
     let w = space(vec![(su2_irrep(0), 2), (su2_irrep(2), 1)]);
     let labels: Vec<_> = (0..=6).map(|x| (x, su2_irrep(x as usize))).collect();
-    heff_tensors(cpu, rt, &space(spread(&labels, d, unit)), &p, &w)
+    heff_tensors(cpu, &space(spread(&labels, d, unit)), &p, &w)
 }
 
 /// fZ2 ⊠ U(1) `peps` `[M, A]` at boundary bond `chi` (its twin when `unit`).
-pub fn peps_fz2u1(
-    cpu: &mut CpuEngine,
-    rt: &Runtime,
-    chi: usize,
-    unit: bool,
-) -> Vec<TensorMap<Fz2U1, f64>> {
+pub fn peps_fz2u1(cpu: &mut CpuEngine, chi: usize, unit: bool) -> Vec<TensorMap<Fz2U1, f64>> {
     let rule = Arc::new(Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap());
     let s = |x: i32| {
         ProductSector::new(
@@ -196,8 +180,8 @@ pub fn peps_fz2u1(
         (s(-1), 1),
     ]);
     vec![
-        TensorMap::rand(cpu, rt, &[&x, &vp], &[&vp, &x], 5),
-        TensorMap::rand(cpu, rt, &[&vp, &vp, &p], &[&vp, &vp], 6),
+        TensorMap::rand(cpu, &[&x, &vp], &[&vp, &x], 5),
+        TensorMap::rand(cpu, &[&vp, &vp, &p], &[&vp, &vp], 6),
     ]
 }
 
@@ -206,7 +190,6 @@ pub fn peps_fz2u1(
 trait RandWithSeed<R>: Sized {
     fn rand(
         cpu: &mut CpuEngine,
-        rt: &Runtime,
         codomain: &[&GradedSpace<R>],
         domain: &[&GradedSpace<R>],
         seed: u64,
@@ -218,14 +201,12 @@ macro_rules! impl_rand {
         impl RandWithSeed<$rule> for TensorMap<$rule, f64> {
             fn rand(
                 cpu: &mut CpuEngine,
-                rt: &Runtime,
                 codomain: &[&GradedSpace<$rule>],
                 domain: &[&GradedSpace<$rule>],
                 seed: u64,
             ) -> Self {
                 TensorMap::rand_with_seed(
                     cpu,
-                    rt,
                     codomain.iter().copied(),
                     domain.iter().copied(),
                     seed,

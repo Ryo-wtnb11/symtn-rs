@@ -17,7 +17,7 @@ use crate::transform_helpers::{
 use crate::transform_structure::{TreeTransformCoefficients, TreeTransformStructure};
 use crate::OperationError;
 
-/// Why shared slices: a Runtime reuses one group's specs across the plans of
+/// Why shared slices: the coefficient cache reuses one group's specs across the plans of
 /// every sector structure containing that group, so a clone must be O(1)
 /// rather than a copy of the `|dst|·|src|` recoupling matrix.
 #[derive(Clone, Debug)]

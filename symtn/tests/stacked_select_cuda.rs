@@ -8,7 +8,7 @@
 use num_complex::Complex64;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::{Error, Runtime};
+use symtn::typed::Error;
 use symtn::typed::{GradedSpace, StackedTensorMap, TensorMap};
 
 use crate::stacked_fixtures as fixtures;
@@ -22,14 +22,13 @@ macro_rules! device_select {
     ($cuda:ident, $engine:ident, $label:expr, $leg:expr) => {{
         let leg = $leg;
         let a = leg(0);
-        let runtime = Runtime::new();
-        device_select!($cuda, $engine, @dtype $label, &runtime, &a, f64);
-        device_select!($cuda, $engine, @dtype $label, &runtime, &a, Complex64);
+        device_select!($cuda, $engine, @dtype $label, &a, f64);
+        device_select!($cuda, $engine, @dtype $label, &a, Complex64);
     }};
-    ($cuda:ident, $engine:ident, @dtype $label:expr, $runtime:expr, $a:expr, $d:ty) => {{
+    ($cuda:ident, $engine:ident, @dtype $label:expr, $a:expr, $d:ty) => {{
         // B = 3, 17 and 64: the submission count must not move with B.
         for count in [3usize, 17, 64] {
-            let members = members!($engine, $runtime, $a, $d, count);
+            let members = members!($engine, $a, $d, count);
             let device = StackedTensorMap::pack(&members).unwrap().place($cuda).unwrap();
             let mut selections: Vec<Vec<usize>> =
                 SELECTIONS.iter().map(|selection| selection.to_vec()).collect();
@@ -82,11 +81,10 @@ fn device_select_is_bit_exact_with_one_gather_per_call() {
     let cuda = &mut crate::common::cuda_engine();
     for_each_symmetry!(engine, device_select, cuda);
 
-    let runtime = Runtime::new();
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let charged = GradedSpace::new(fixtures::U1FusionRule, [(q(1), 2)]).unwrap();
     let neutral = GradedSpace::new(fixtures::U1FusionRule, [(q(0), 2)]).unwrap();
-    let empty = TensorMap::<_, f64>::zeros(engine, &runtime, [&charged], [&neutral]).unwrap();
+    let empty = TensorMap::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
     let device = StackedTensorMap::pack(&[&empty, &empty])
         .unwrap()
         .place(cuda)

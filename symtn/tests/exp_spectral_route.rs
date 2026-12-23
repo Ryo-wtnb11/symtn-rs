@@ -15,7 +15,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 const N: usize = 3;
 
@@ -138,10 +138,10 @@ fn u1_leg() -> GradedSpace<U1FusionRule> {
 }
 
 macro_rules! exp_of {
-    ($engine:ident, $runtime:expr, $leg:expr, $dtype:ty, $fill:expr) => {{
+    ($engine:ident, $leg:expr, $dtype:ty, $fill:expr) => {{
         let fill = $fill;
         let tensor: TensorMap<_, $dtype> =
-            TensorMap::from_subblock_fn($engine, $runtime, [$leg], [$leg], |_, index| {
+            TensorMap::from_subblock_fn($engine, [$leg], [$leg], |_, index| {
                 let value: Complex64 = fill(index[0], index[1]);
                 <$dtype as Scalar>::from_parts(value.re, value.im)
             })
@@ -166,30 +166,29 @@ fn general_complex(i: usize, j: usize) -> Complex64 {
 #[test]
 fn multiplicity_free_exp_routes_by_the_hermitian_predicate() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = u1_leg();
     for (what, image, fill, hermitian) in [
         (
             "f64 Hermitian",
-            exp_of!(engine, &runtime, &leg, f64, hermitian_real),
+            exp_of!(engine, &leg, f64, hermitian_real),
             hermitian_real as fn(_, _) -> _,
             true,
         ),
         (
             "c64 Hermitian",
-            exp_of!(engine, &runtime, &leg, Complex64, hermitian_complex),
+            exp_of!(engine, &leg, Complex64, hermitian_complex),
             hermitian_complex,
             true,
         ),
         (
             "f64 general",
-            exp_of!(engine, &runtime, &leg, f64, general_real),
+            exp_of!(engine, &leg, f64, general_real),
             general_real,
             false,
         ),
         (
             "c64 general",
-            exp_of!(engine, &runtime, &leg, Complex64, general_complex),
+            exp_of!(engine, &leg, Complex64, general_complex),
             general_complex,
             false,
         ),
@@ -212,15 +211,14 @@ fn boundary_fill(scale: f64) -> impl Fn(usize, usize) -> Complex64 {
 #[test]
 fn multiplicity_free_exp_route_switches_at_the_predicate_boundary() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = u1_leg();
-    let below = exp_of!(engine, &runtime, &leg, f64, boundary_fill(0.5));
+    let below = exp_of!(engine, &leg, f64, boundary_fill(0.5));
     assert!(
         below.iter().all(|block| exactly_hermitian(block)),
         "below: spectral"
     );
     assert_matches_taylor("below", &below, &boundary_fill(0.5));
-    let above = exp_of!(engine, &runtime, &leg, f64, boundary_fill(2.0));
+    let above = exp_of!(engine, &leg, f64, boundary_fill(2.0));
     assert!(
         above.iter().all(|block| !exactly_hermitian(block)),
         "above: Padé"
@@ -237,7 +235,6 @@ fn checked_and_multiplicity_free_exp_take_the_same_route() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let mf = GradedSpace::new(su2_rule(), [0, 1, 2].map(|twice| (su2_irrep(twice), N))).unwrap();
     let checked = GradedSpace::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
@@ -246,8 +243,8 @@ fn checked_and_multiplicity_free_exp_take_the_same_route() {
     .unwrap();
     macro_rules! both {
         ($engine:ident, $dtype:ty, $fill:expr, $hermitian:expr, $what:expr) => {{
-            let mf = exp_of!($engine, &runtime, &mf, $dtype, $fill);
-            let checked = exp_of!($engine, &runtime, &checked, $dtype, $fill);
+            let mf = exp_of!($engine, &mf, $dtype, $fill);
+            let checked = exp_of!($engine, &checked, $dtype, $fill);
             assert_matches_taylor($what, &mf, &$fill);
             assert_matches_taylor($what, &checked, &$fill);
             for (a, b) in mf.iter().zip(&checked) {

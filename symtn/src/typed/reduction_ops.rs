@@ -135,12 +135,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
+    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// assert!((id.norm(engine)? - 2.0_f64.sqrt()).abs() < 1e-12);
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
@@ -229,12 +228,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
+    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// let twice = id.axpby(engine, 1.0, &id, 1.0)?;
     /// assert!((twice.norm_with(engine, 2.0)? - 2.0_f64.sqrt() * 2.0).abs() < 1e-12);
     /// assert_eq!(twice.norm_with(engine, f64::INFINITY)?, 2.0);
@@ -267,7 +265,6 @@ where
                 engines,
                 EXEC,
                 &Self {
-                    runtime: self.runtime.clone(),
                     repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
                 },
                 p,
@@ -281,7 +278,7 @@ where
     ///
     /// The product is conjugate-linear in `self`, and `self.inner(&self)` is
     /// `self.norm()^2` up to floating-point error. Both tensors must share the
-    /// same runtime, hom space, and block layout. A compact
+    /// same hom space and block layout. A compact
     /// diagonal operand is reduced directly from its stored spectrum in
     /// `O(sum_c k_c)` payload reads, including against a dense lazy adjoint;
     /// it is never densified. Its off-diagonal entries are structural zeros,
@@ -335,7 +332,7 @@ where
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
     ) -> Result<S::Inner, Error> {
-        super::linear_ops::require_same_runtime_and_space(self, other)?;
+        super::linear_ops::require_same_space(self, other)?;
         if let (Some(lhs), Some(rhs)) = (S::as_host(EXEC, self), S::as_host(EXEC, other)) {
             if lhs.spectrum().is_some() || rhs.spectrum().is_some() {
                 admit_host_engine(engines)?;
@@ -377,12 +374,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{Error, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
+    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// let unit = id.normalize(engine)?;
     /// assert!((unit.norm(engine)? - 1.0).abs() < 1e-12);
     /// let zero = id.scale(engine, 0.0)?;
@@ -549,7 +545,7 @@ where
     ) -> Result<Self::Norm, Error>;
 
     /// `inner(x, y)` of two dense operands, owned or lazy adjoint, on one
-    /// runtime and one space.
+    /// space.
     fn dense_inner(
         engines: &mut Engines<'_>,
         _: ExecToken,
@@ -874,9 +870,8 @@ where
     }
 
     /// The parent of a lazy adjoint, as an owned tensor.
-    fn adjoint_parent(view: &Arc<TypedAdjointView<R, D>>, runtime: &Runtime) -> Self {
+    fn adjoint_parent(view: &Arc<TypedAdjointView<R, D>>) -> Self {
         Self {
-            runtime: runtime.clone(),
             repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
         }
     }
@@ -916,10 +911,9 @@ where
     ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
     ///     TableCategory,
     /// };
-    /// use symtn::typed::{Complex64, GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{Complex64, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let category = TableCategory::fibonacci();
     /// let rule = CategoryRule::try_new(
     ///     category,
@@ -932,7 +926,7 @@ where
     ///     [(tau_label, 1)],
     /// )?;
     /// let id: TensorMap<_, Complex64> =
-    ///     TensorMap::isomorphism(engine, &runtime, [&tau], [&tau])?;
+    ///     TensorMap::isomorphism(engine, [&tau], [&tau])?;
     /// let golden_ratio = (1.0 + 5.0_f64.sqrt()) / 2.0;
     /// assert!((id.tr(engine)? - Complex64::new(golden_ratio, 0.0)).norm() < 1e-15);
     /// # Ok::<(), symtn::typed::Error>(())
@@ -961,7 +955,7 @@ where
                 return S::host_inner(EXEC, trace);
             }
             if let TypedTensorRepr::Adjoint(view) = &host.repr {
-                let parent = TensorMap::adjoint_parent(view, &host.runtime).tr(&mut *engines)?;
+                let parent = TensorMap::adjoint_parent(view).tr(&mut *engines)?;
                 return S::host_inner(EXEC, FactorScalar::adjoint(parent));
             }
         }

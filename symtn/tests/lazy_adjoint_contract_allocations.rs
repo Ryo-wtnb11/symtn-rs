@@ -1,6 +1,6 @@
 //! Warm eager `contract`/`compose` with a lazy-adjoint receiver.
 //!
-//! The adjoint-oriented tree-pair plan lives in the Runtime-owned transform
+//! The adjoint-oriented tree-pair plan lives in the process-wide transform
 //! store, and the operand projection reuses the parent's memoized adjoint, so
 //! a warm lazy-adjoint call allocates no more than the owned `contract`.
 
@@ -12,7 +12,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::common::centered;
 use crate::common::completed_transformers;
@@ -33,19 +33,15 @@ const LAZY_ADJOINT_SLACK: u64 = 0;
 const LAZY_ADJOINT_CEILING: u64 = 64;
 
 /// `A: V⊗V ← V⊗V` with three sectors of degeneracy four (the E1 `r4_s3_d4`
-/// row). The Runtime transform store must see no miss on a warm call.
+/// row). The transform store must see no miss on a warm call.
 macro_rules! assert_warm_lazy_adjoint {
     ($engine:ident, $provider:expr, $sectors:expr $(,)?) => {{
-        let runtime = Runtime::new();
         let leg = GradedSpace::new($provider, $sectors.into_iter().map(|s| (s, 4))).unwrap();
         let a =
-            TensorMap::<_, f64>::rand_with_seed($engine, &runtime, [&leg, &leg], [&leg, &leg], 1)
-                .unwrap();
+            TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 1).unwrap();
         let a2 =
-            TensorMap::<_, f64>::rand_with_seed($engine, &runtime, [&leg, &leg], [&leg, &leg], 2)
-                .unwrap();
-        let matrix =
-            TensorMap::<_, f64>::rand_with_seed($engine, &runtime, [&leg], [&leg], 4).unwrap();
+            TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 2).unwrap();
+        let matrix = TensorMap::<_, f64>::rand_with_seed($engine, [&leg], [&leg], 4).unwrap();
         let lazy = a.adjoint($engine).unwrap();
         let one_leg = ContractSpec::new(&[0], &[1], &[0, 1, 2], &[3]);
         let contract_conj = |$engine: &mut dyn Engine| {
@@ -82,7 +78,7 @@ macro_rules! assert_warm_lazy_adjoint {
             contract_conj_calls
         );
 
-        // What: warm calls reuse every Runtime-owned transform plan.
+        // What: warm calls reuse every transform plan of the store.
         assert_eq!(completed_transformers().misses(), misses);
         // What: warm replay is deterministic.
         assert_eq!(

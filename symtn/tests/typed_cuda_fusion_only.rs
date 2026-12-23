@@ -36,7 +36,7 @@ use symtn::sector::{
 };
 use symtn::typed::{
     BraidingOp, CheckedGenericPlanError, ContractSpec, CoreError, CudaPayload, Engine, Error,
-    GradedSpace, OperationError, Runtime, TensorMap, TensorScalar,
+    GradedSpace, OperationError, TensorMap, TensorScalar,
 };
 
 /// Fibonacci's fusion category with real symbols and no braiding.
@@ -188,14 +188,13 @@ fn planar_operations<D: Payload>(
     cuda: &mut symtn::typed::CudaEngine,
     what: &str,
 ) {
-    let runtime = Runtime::new();
     let fib = rule();
     let (v, b) = (leg(&fib, 0, 1), leg(&fib, 2, 3));
 
     // Golden-chain two-site H_eff: θ′[l s1 s2; r] := H[s1 s2; t1 t2] θ[l t1 t2; r],
     // the output rotated by the planar spec.
-    let h = Host::<D>::rand_with_seed(cpu, &runtime, [&v, &v], [&v, &v], 1).unwrap();
-    let theta = Host::<D>::rand_with_seed(cpu, &runtime, [&b, &v, &v], [&b], 2).unwrap();
+    let h = Host::<D>::rand_with_seed(cpu, [&v, &v], [&v, &v], 1).unwrap();
+    let theta = Host::<D>::rand_with_seed(cpu, [&b, &v, &v], [&b], 2).unwrap();
     let terms = theta.dense_data().unwrap().len();
     let (dh, dtheta) = (h.place(cuda).unwrap(), theta.place(cuda).unwrap());
     let spec = ContractSpec::new(&[2, 3], &[1, 2], &[2, 0, 1], &[3]);
@@ -227,7 +226,7 @@ fn planar_operations<D: Payload>(
     );
 
     // The full planar rotation and its inverse.
-    let t = Host::<D>::rand_with_seed(cpu, &runtime, [&b, &v, &v], [&v], 3).unwrap();
+    let t = Host::<D>::rand_with_seed(cpu, [&b, &v, &v], [&v], 3).unwrap();
     let terms = t.dense_data().unwrap().len();
     let dt = t.place(cuda).unwrap();
     let rotated = on_device(what, || dt.transpose(cuda, &[3], &[2, 1, 0]).unwrap());
@@ -247,8 +246,8 @@ fn planar_operations<D: Payload>(
         terms,
     );
 
-    let a = Host::<D>::rand_with_seed(cpu, &runtime, [&b, &v], [&b], 4).unwrap();
-    let c = Host::<D>::rand_with_seed(cpu, &runtime, [&b], [&v, &b], 5).unwrap();
+    let a = Host::<D>::rand_with_seed(cpu, [&b, &v], [&b], 4).unwrap();
+    let c = Host::<D>::rand_with_seed(cpu, [&b], [&v, &b], 5).unwrap();
     let (da, dc) = (a.place(cuda).unwrap(), c.place(cuda).unwrap());
     let got = on_device(what, || da.compose(cuda, &dc).unwrap());
     assert_same(
@@ -261,7 +260,7 @@ fn planar_operations<D: Payload>(
     // A braid whose only crossing involves the unit needs no R-symbol: the
     // leg reorder leaves every stored coefficient unchanged.
     let unit = leg(&fib, 1, 0);
-    let u = Host::<D>::rand_with_seed(cpu, &runtime, [&unit, &b], [&b], 6).unwrap();
+    let u = Host::<D>::rand_with_seed(cpu, [&unit, &b], [&b], 6).unwrap();
     let got = on_device(what, || {
         u.place(cuda)
             .unwrap()
@@ -298,10 +297,9 @@ fn device_fusion_only_planar_operations_match_the_host() {
 fn device_fusion_only_refuses_every_operation_that_needs_r() {
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let fib = rule();
     let mixed = leg(&fib, 1, 1);
-    let source = Host::<f64>::rand_with_seed(cpu, &runtime, [&mixed, &mixed], [&mixed], 7)
+    let source = Host::<f64>::rand_with_seed(cpu, [&mixed, &mixed], [&mixed], 7)
         .unwrap()
         .place(cuda)
         .unwrap();
@@ -338,7 +336,7 @@ fn device_fusion_only_refuses_every_operation_that_needs_r() {
     );
     // TensorKit `blas_contract!` has no planar reading for a braided rule's
     // ordinary contraction; `planar_contract` is the entry.
-    let other = Host::<f64>::rand_with_seed(cpu, &runtime, [&mixed], [&mixed], 8)
+    let other = Host::<f64>::rand_with_seed(cpu, [&mixed], [&mixed], 8)
         .unwrap()
         .place(cuda)
         .unwrap();

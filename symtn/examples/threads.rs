@@ -1,19 +1,18 @@
 //! Threads: a `CpuEngine` over a `Pool` (with a `PinStrategy` and a
 //! `CpuBatchPolicy`) gives the serial engine's result, and concurrent
-//! operations each take their own engine while sharing tensors and `Runtime`.
+//! operations each take their own engine while sharing tensors.
 //!
 //! Run with `cargo run -p symtn --example threads`.
 
 use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{CpuBatchPolicy, CpuBatchStrategy, CpuEngine, GradedSpace, PinStrategy, Pool};
-use symtn::typed::{Error, Runtime, TensorMap};
+use symtn::typed::{Error, TensorMap};
 
 fn main() -> Result<(), Error> {
-    let rt = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, (-2..=2).map(|q| (charge(q), 16)))?;
     let serial = &mut CpuEngine::serial();
-    let a = TensorMap::<_, f64>::rand_with_seed(serial, &rt, [&v, &v], [&v], 1)?;
-    let b = TensorMap::<_, f64>::rand_with_seed(serial, &rt, [&v], [&v, &v], 2)?;
+    let a = TensorMap::<_, f64>::rand_with_seed(serial, [&v, &v], [&v], 1)?;
+    let b = TensorMap::<_, f64>::rand_with_seed(serial, [&v], [&v, &v], 2)?;
     let want = a.compose(serial, &b)?;
 
     // A pool of four threads, packed onto the lowest CPUs. The engine's batch
@@ -30,7 +29,8 @@ fn main() -> Result<(), Error> {
     assert!(err <= 1e-12 * want.norm(pooled)?);
     pooled.set_batch_policy(CpuBatchPolicy::default()); // back to `Auto`
 
-    // One engine per thread; the tensors and the Runtime are shared.
+    // One engine per thread; the tensors are shared, and so are the
+    // process-wide structure caches and network plan store.
     let norms: Vec<f64> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..2)
             .map(|_| {

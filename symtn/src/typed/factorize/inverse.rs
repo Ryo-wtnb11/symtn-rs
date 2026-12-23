@@ -32,7 +32,7 @@ where
         let input = BoundDynamicTensorRef::try_new(space, &data).map_err(Error::from)?;
         let factor = symtn_matrixalgebra::seam::matrix_function(
             crate::typed::host_engine(engines),
-            RuntimeDense(&self.runtime),
+            DenseStage,
             symtn_matrixalgebra::seam::op::Inv,
             symtn_matrixalgebra::seam::MatrixFunctionSource::Dense {
                 input,
@@ -40,7 +40,7 @@ where
             },
         )
         .map_err(Error::from)?;
-        Ok(wrap_factor_on(&self.runtime, factor))
+        Ok(wrap_factor(factor))
     }
 
     /// The one body of the pseudo-inverse: a lazy adjoint `A^H` is read
@@ -99,7 +99,7 @@ where
         };
         let out = symtn_matrixalgebra::seam::matrix_function(
             crate::typed::host_engine(engines),
-            RuntimeDense(&self.runtime),
+            DenseStage,
             op,
             source,
         )

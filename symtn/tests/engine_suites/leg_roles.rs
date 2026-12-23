@@ -10,7 +10,7 @@ use std::sync::Arc;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::{Eigh, GradedSpace, HermitianTol, OperationError, Qr, Runtime, Svd};
+use symtn::typed::{Eigh, GradedSpace, HermitianTol, OperationError, Qr, Svd};
 
 /// Spaces and every stored value of two downloaded results, bit for bit.
 macro_rules! same {
@@ -52,10 +52,10 @@ macro_rules! close {
 /// boundary and reorder, `eigh_full` with square roles on a Hermitian
 /// source, and a malformed role list.
 macro_rules! check {
-    ($backend:ty, $device:ident, $engine:ident, $runtime:expr, $d:ty, $v:expr, $w:expr, $label:expr) => {{
+    ($backend:ty, $device:ident, $engine:ident, $d:ty, $v:expr, $w:expr, $label:expr) => {{
         let (v, w) = (&$v, &$w);
         let host: TensorMap<_, $d> =
-            TensorMap::rand_with_seed($engine, &$runtime, [v, w], [w, v], 1553).unwrap();
+            TensorMap::rand_with_seed($engine, [v, w], [w, v], 1553).unwrap();
         let source = <$backend>::upload($device, &host);
         for (rows, cols) in [(&[2, 0][..], &[3, 1][..]), (&[3], &[1, 2, 0]), (&[1, 3, 0], &[2])] {
             let permuted = source.permute($device, rows, cols).unwrap();
@@ -84,7 +84,7 @@ macro_rules! check {
 
         // Square roles on a Hermitian source: both sides swap their two legs.
         let square: TensorMap<_, $d> =
-            TensorMap::rand_with_seed($engine, &$runtime, [v, w], [v, w], 1554).unwrap();
+            TensorMap::rand_with_seed($engine, [v, w], [v, w], 1554).unwrap();
         let square_adjoint = square.adjoint($engine).unwrap().materialize($engine).unwrap();
         let hermitian = square.axpby($engine, 1.0.into(), &square_adjoint, 1.0.into()).unwrap();
         let source = <$backend>::upload($device, &hermitian);
@@ -119,7 +119,6 @@ on_each_engine! {
     fn leg_roles_equal_the_permute_composition<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         let u1 = || (u1_leg(&[(-1, 1), (0, 2), (1, 2)]), u1_leg(&[(0, 1), (1, 2), (2, 1)]).dual().unwrap());
         let su2 = || (su2_leg(&[(0, 2), (1, 2), (2, 1)]), su2_leg(&[(1, 1), (2, 2)]).dual().unwrap());
         let rule = Arc::new(
@@ -143,13 +142,13 @@ on_each_engine! {
             )
         };
         let (v, w) = u1();
-        check!(B, device, engine, runtime, f64, v, w, "u1 f64");
-        check!(B, device, engine, runtime, Complex64, v, w, "u1 c64");
+        check!(B, device, engine, f64, v, w, "u1 f64");
+        check!(B, device, engine, Complex64, v, w, "u1 c64");
         let (v, w) = su2();
-        check!(B, device, engine, runtime, f64, v, w, "su2 f64");
-        check!(B, device, engine, runtime, Complex64, v, w, "su2 c64");
+        check!(B, device, engine, f64, v, w, "su2 f64");
+        check!(B, device, engine, Complex64, v, w, "su2 c64");
         let (v, w) = fermionic();
-        check!(B, device, engine, runtime, f64, v, w, "fz2u1 f64");
-        check!(B, device, engine, runtime, Complex64, v, w, "fz2u1 c64");
+        check!(B, device, engine, f64, v, w, "fz2u1 f64");
+        check!(B, device, engine, Complex64, v, w, "fz2u1 c64");
     }
 }

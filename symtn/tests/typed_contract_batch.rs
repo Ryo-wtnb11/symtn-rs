@@ -21,7 +21,7 @@ use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, PhysicalFusionBasis, SectorCodec,
 };
 use symtn::typed::GradedSpace;
-use symtn::typed::{ContractPlan, ContractSpec, Error, Runtime, StackedTensorMap, TensorMap};
+use symtn::typed::{ContractPlan, ContractSpec, Error, StackedTensorMap, TensorMap};
 
 fn check<R, D>(case: Case<R, D>)
 where
@@ -135,28 +135,21 @@ where
 #[test]
 fn public_host_batch_matches_reference_steps_and_applicable_physical_basis() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    check(u1_reordered::<f64>(engine, &runtime));
-    check(su2_reordered::<f64>(engine, &runtime));
-    check(u1_reordered::<symtn::typed::Complex64>(engine, &runtime));
-    check(su2_reordered::<symtn::typed::Complex64>(engine, &runtime));
-    check(u1_reordered::<f32>(engine, &runtime));
-    check(su2_reordered::<symtn::typed::Complex32>(engine, &runtime));
-    check(
-        u1_inactive_cases::<f64>(engine, &runtime)
-            .into_iter()
-            .nth(1)
-            .unwrap(),
-    );
-    check(su2_bent::<f64>(engine, &runtime));
-    check(u1_rhs_identity::<f64>(engine, &runtime));
+    check(u1_reordered::<f64>(engine));
+    check(su2_reordered::<f64>(engine));
+    check(u1_reordered::<symtn::typed::Complex64>(engine));
+    check(su2_reordered::<symtn::typed::Complex64>(engine));
+    check(u1_reordered::<f32>(engine));
+    check(su2_reordered::<symtn::typed::Complex32>(engine));
+    check(u1_inactive_cases::<f64>(engine).into_iter().nth(1).unwrap());
+    check(su2_bent::<f64>(engine));
+    check(u1_rhs_identity::<f64>(engine));
 }
 
 #[test]
 fn public_host_batch_core_and_swapped_core_match_reference_steps() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    fn probes<R, D>(runtime: &Runtime, v: &GradedSpace<R>)
+    fn probes<R, D>(v: &GradedSpace<R>)
     where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -169,7 +162,7 @@ fn public_host_batch_core_and_swapped_core_match_reference_steps() {
         D: Payload,
     {
         let engine = &mut symtn::typed::CpuEngine::serial();
-        for (mut case, _) in candidate_core_probes::<R, D>(engine, runtime, v)
+        for (mut case, _) in candidate_core_probes::<R, D>(engine, v)
             .into_iter()
             .filter(|(case, _)| matches!(case.name, "C0" | "C2"))
         {
@@ -177,29 +170,21 @@ fn public_host_batch_core_and_swapped_core_match_reference_steps() {
             check(case);
         }
     }
-    probes::<_, f64>(&runtime, &u1_non_self_dual());
-    probes::<_, symtn::typed::Complex64>(&runtime, &u1_non_self_dual());
-    probes::<_, f64>(&runtime, &su2());
-    probes::<_, symtn::typed::Complex64>(&runtime, &su2());
-    check(
-        u1_inactive_cases::<f64>(engine, &runtime)
-            .into_iter()
-            .next()
-            .unwrap(),
-    );
+    probes::<_, f64>(&u1_non_self_dual());
+    probes::<_, symtn::typed::Complex64>(&u1_non_self_dual());
+    probes::<_, f64>(&su2());
+    probes::<_, symtn::typed::Complex64>(&su2());
+    check(u1_inactive_cases::<f64>(engine).into_iter().next().unwrap());
 }
 
 #[test]
 fn swapped_core_uses_rhs_member_length_and_nondefault_output_split() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let v = u1(&[(0, 2), (1, 1)]);
     let w = u1(&[(0, 1), (1, 2)]);
     let x = u1(&[(0, 2), (1, 3)]);
-    let lhs =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&v], [&w], fill(171)).unwrap();
-    let rhs =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&x, &x], [&v], fill(172)).unwrap();
+    let lhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&w], fill(171)).unwrap();
+    let rhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&x, &x], [&v], fill(172)).unwrap();
     let spec = ContractSpec::new(&[0], &[2], &[1, 2], &[0]);
     let eager = lhs.contract(engine, &rhs, spec).unwrap();
     let reference = rhs.compose(engine, &lhs).unwrap();
@@ -232,32 +217,28 @@ fn swapped_core_uses_rhs_member_length_and_nondefault_output_split() {
 #[test]
 fn binding_errors_do_not_write_destination_and_workspaces_are_independent() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    binding_errors_case(&runtime, u1_reordered::<f64>(engine, &runtime));
-    let core = candidate_core_probes::<_, f64>(engine, &runtime, &u1_non_self_dual())
+    binding_errors_case(u1_reordered::<f64>(engine));
+    let core = candidate_core_probes::<_, f64>(engine, &u1_non_self_dual())
         .into_iter()
         .find(|(case, _)| case.name == "C2")
         .unwrap()
         .0;
-    binding_errors_case(&runtime, core);
+    binding_errors_case(core);
     let v = u1(&[(0, 2), (1, 2)]);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 3).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 4).unwrap();
-    binding_errors_case(
-        &runtime,
-        Case {
-            name: "copyC bindings",
-            lhs: a,
-            rhs: b,
-            lhs_axes: vec![2, 3],
-            rhs_axes: vec![0, 1],
-            output_axes: vec![1, 0, 2, 3],
-            dense: false,
-        },
-    );
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 3).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 4).unwrap();
+    binding_errors_case(Case {
+        name: "copyC bindings",
+        lhs: a,
+        rhs: b,
+        lhs_axes: vec![2, 3],
+        rhs_axes: vec![0, 1],
+        output_axes: vec![1, 0, 2, 3],
+        dense: false,
+    });
 }
 
-fn binding_errors_case(runtime: &Runtime, case: Case<symtn::sector::U1FusionRule, f64>) {
+fn binding_errors_case(case: Case<symtn::sector::U1FusionRule, f64>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let lhs = StackedTensorMap::pack(&[&case.lhs, &case.lhs]).unwrap();
     let rhs = StackedTensorMap::pack(&[&case.rhs, &case.rhs]).unwrap();
@@ -333,7 +314,7 @@ fn binding_errors_case(runtime: &Runtime, case: Case<symtn::sector::U1FusionRule
         .contains("destination member count differs"));
     assert_eq!(bits(engine, &wrong_destination), wrong_before);
     let v = u1(&[(0, 1)]);
-    let wrong_member = TensorMap::<_, f64>::zeros(engine, runtime, [&v], [&v]).unwrap();
+    let wrong_member = TensorMap::<_, f64>::zeros(engine, [&v], [&v]).unwrap();
     let wrong = StackedTensorMap::pack(&[wrong_member.clone(), wrong_member]).unwrap();
     assert!(matches!(
         plan.execute_into(
@@ -381,10 +362,9 @@ fn binding_errors_case(runtime: &Runtime, case: Case<symtn::sector::U1FusionRule
 #[test]
 fn public_copy_c_matches_eager() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let v = u1(&[(0, 2), (1, 2)]);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 3).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 4).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 3).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 4).unwrap();
     let lhs = StackedTensorMap::pack(&[&a]).unwrap();
     let rhs = StackedTensorMap::pack(&[&b]).unwrap();
     for split in [1, 2, 3] {
@@ -415,8 +395,7 @@ fn public_copy_c_matches_eager() {
 
 #[test]
 fn public_copy_c_both_orientations_and_dtypes() {
-    let runtime = Runtime::new();
-    fn cases<R, D>(runtime: &Runtime, v: &GradedSpace<R>)
+    fn cases<R, D>(v: &GradedSpace<R>)
     where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -429,7 +408,7 @@ fn public_copy_c_both_orientations_and_dtypes() {
         D: Payload,
     {
         let engine = &mut symtn::typed::CpuEngine::serial();
-        for (mut case, _) in candidate_core_probes::<R, D>(engine, runtime, v) {
+        for (mut case, _) in candidate_core_probes::<R, D>(engine, v) {
             match case.name {
                 "C1" => {
                     case.name = "C1p";
@@ -444,20 +423,19 @@ fn public_copy_c_both_orientations_and_dtypes() {
             check(case);
         }
     }
-    cases::<_, f64>(&runtime, &u1_non_self_dual());
-    cases::<_, symtn::typed::Complex64>(&runtime, &u1_non_self_dual());
-    cases::<_, f32>(&runtime, &u1_non_self_dual());
-    cases::<_, symtn::typed::Complex32>(&runtime, &u1_non_self_dual());
-    cases::<_, f64>(&runtime, &su2());
-    cases::<_, symtn::typed::Complex64>(&runtime, &su2());
-    cases::<_, f32>(&runtime, &su2());
-    cases::<_, symtn::typed::Complex32>(&runtime, &su2());
+    cases::<_, f64>(&u1_non_self_dual());
+    cases::<_, symtn::typed::Complex64>(&u1_non_self_dual());
+    cases::<_, f32>(&u1_non_self_dual());
+    cases::<_, symtn::typed::Complex32>(&u1_non_self_dual());
+    cases::<_, f64>(&su2());
+    cases::<_, symtn::typed::Complex64>(&su2());
+    cases::<_, f32>(&su2());
+    cases::<_, symtn::typed::Complex32>(&su2());
 }
 
 #[test]
 fn public_copy_c_small_output_winners() {
-    let runtime = Runtime::new();
-    fn cases<R, D>(runtime: &Runtime, v: &GradedSpace<R>, c: &GradedSpace<R>)
+    fn cases<R, D>(v: &GradedSpace<R>, c: &GradedSpace<R>)
     where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -471,8 +449,7 @@ fn public_copy_c_small_output_winners() {
     {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let mut tensor = |codomain: [&GradedSpace<R>; 2], domain: [&GradedSpace<R>; 2], salt| {
-            TensorMap::<R, D>::from_subblock_fn(engine, runtime, codomain, domain, fill(salt))
-                .unwrap()
+            TensorMap::<R, D>::from_subblock_fn(engine, codomain, domain, fill(salt)).unwrap()
         };
         check(Case {
             name: "S1",
@@ -495,21 +472,20 @@ fn public_copy_c_small_output_winners() {
     }
     let v = u1(&[(-1, 8), (0, 8), (1, 8)]);
     let c = u1(&[(0, 2), (1, 1)]);
-    cases::<_, f64>(&runtime, &v, &c);
-    cases::<_, symtn::typed::Complex64>(&runtime, &v, &c);
+    cases::<_, f64>(&v, &c);
+    cases::<_, symtn::typed::Complex64>(&v, &c);
     let c_su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1)]).unwrap();
-    cases::<_, f64>(&runtime, &su2(), &c_su2);
-    cases::<_, symtn::typed::Complex64>(&runtime, &su2(), &c_su2);
+    cases::<_, f64>(&su2(), &c_su2);
+    cases::<_, symtn::typed::Complex64>(&su2(), &c_su2);
 }
 
 #[test]
 fn non_symmetric_braiding_is_rejected_before_plan_compile() {
-    let runtime = Runtime::new();
     for anyonic in [false, true] {
         let rejected = if anyonic {
-            reject_braiding::<true>(&runtime)
+            reject_braiding::<true>()
         } else {
-            reject_braiding::<false>(&runtime)
+            reject_braiding::<false>()
         };
         assert!(rejected);
     }
@@ -518,7 +494,6 @@ fn non_symmetric_braiding_is_rejected_before_plan_compile() {
 #[test]
 fn twist_bearing_dynamic_tree_matches_literal_tensorkit_steps() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     macro_rules! cases {
         ($engine:ident, $rule:ty, $dtype:ty, $space:expr) => {{
             let space = $space;
@@ -530,7 +505,6 @@ fn twist_bearing_dynamic_tree_matches_literal_tensorkit_steps() {
                 };
             for (case, role) in fermionic_twist_roles::<$rule, $dtype>(
                 $engine,
-                &runtime,
                 &space,
                 ["A", "canonical", "B", "both"],
                 71,
@@ -543,7 +517,6 @@ fn twist_bearing_dynamic_tree_matches_literal_tensorkit_steps() {
             check_twisted_members(
                 fermionic_canonical_nonuniform::<$rule, $dtype>(
                     $engine,
-                    &runtime,
                     &space,
                     "canonical nonuniform",
                     39,
@@ -860,7 +833,6 @@ fn check_fermionic_unit_batch<R, D>(
 #[test]
 fn fermionic_unit_direct_and_copy_c_match_tensorkit_steps() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     macro_rules! cases {
         ($engine:ident, $rule:ty, $dtype:ty, $space:expr) => {{
             let space = $space;
@@ -868,7 +840,7 @@ fn fermionic_unit_direct_and_copy_c_match_tensorkit_steps() {
                 t.twist(engine, legs, symtn::typed::Direction::Forward)
                     .unwrap()
             };
-            for (mut case, _) in candidate_core_probes::<$rule, $dtype>($engine, &runtime, &space) {
+            for (mut case, _) in candidate_core_probes::<$rule, $dtype>($engine, &space) {
                 if !matches!(case.name, "C0" | "C1" | "C2") {
                     continue;
                 }
@@ -914,7 +886,6 @@ fn fermionic_unit_direct_and_copy_c_match_tensorkit_steps() {
 }
 
 fn check_mixed_signed_members<R, D>(
-    runtime: &Runtime,
     v: &GradedSpace<R>,
     swapped: bool,
     twist: impl Fn(&mut dyn Engine, &TensorMap<R, D>, &[usize]) -> TensorMap<R, D> + Copy,
@@ -930,10 +901,8 @@ fn check_mixed_signed_members<R, D>(
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let dual = v.dual().unwrap();
-    let lhs =
-        TensorMap::<R, D>::from_subblock_fn(engine, runtime, [v], [&dual], fill(201)).unwrap();
-    let rhs =
-        TensorMap::<R, D>::from_subblock_fn(engine, runtime, [&dual], [v], fill(202)).unwrap();
+    let lhs = TensorMap::<R, D>::from_subblock_fn(engine, [v], [&dual], fill(201)).unwrap();
+    let rhs = TensorMap::<R, D>::from_subblock_fn(engine, [&dual], [v], fill(202)).unwrap();
     let base = Case {
         name: if swapped {
             "mixed signed swapped"
@@ -1101,13 +1070,11 @@ fn check_mixed_signed_members<R, D>(
 
 #[test]
 fn mixed_signed_fermionic_members_match_literal_tensorkit_steps() {
-    let runtime = Runtime::new();
     macro_rules! case {
         ($engine:ident, $rule:ty, $dtype:ty, $space:expr) => {{
             let space = $space;
             for swapped in [false, true] {
                 check_mixed_signed_members(
-                    &runtime,
                     &space,
                     swapped,
                     |engine: &mut dyn Engine, tensor: &TensorMap<$rule, $dtype>, legs: &[usize]| {
@@ -1158,8 +1125,7 @@ fn mixed_signed_fermionic_members_match_literal_tensorkit_steps() {
 #[test]
 fn partitioned_output_uses_requested_codomain_rank() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let case = u1_reordered::<f64>(engine, &runtime);
+    let case = u1_reordered::<f64>(engine);
     let lhs = StackedTensorMap::pack(&[&case.lhs]).unwrap();
     let rhs = StackedTensorMap::pack(&[&case.rhs]).unwrap();
     let mut admitted = 0;
@@ -1321,32 +1287,30 @@ fn reused_output_follows_changed_inputs_on_every_route() {
     // Core with an inactive block, CopyC (U(1) both orientations, one over
     // an inactive core block, and SU(2)), DynamicTree with an identity output
     // over an inactive block and with source and output transforms.
-    let runtime = Runtime::new();
-    fn cases<D: Payload>(engine: &mut dyn Engine, runtime: &Runtime) {
-        for case in u1_inactive_cases::<D>(engine, runtime) {
+    fn cases<D: Payload>(engine: &mut dyn Engine) {
+        for case in u1_inactive_cases::<D>(engine) {
             check_reused_output(&case);
         }
-        for (case, _) in contract_cases::copy_c_probes::<_, D>(engine, runtime, &u1_non_self_dual())
-        {
+        for (case, _) in contract_cases::copy_c_probes::<_, D>(engine, &u1_non_self_dual()) {
             if matches!(case.name, "C1p" | "C2p") {
                 check_reused_output(&case);
             }
         }
-        for (case, _) in contract_cases::copy_c_probes::<_, D>(engine, runtime, &su2()) {
+        for (case, _) in contract_cases::copy_c_probes::<_, D>(engine, &su2()) {
             if case.name == "C1p" {
                 check_reused_output(&case);
             }
         }
-        check_reused_output(&u1_reordered::<D>(engine, runtime));
+        check_reused_output(&u1_reordered::<D>(engine));
     }
-    cases::<f64>(engine, &runtime);
-    cases::<symtn::typed::Complex64>(engine, &runtime);
+    cases::<f64>(engine);
+    cases::<symtn::typed::Complex64>(engine);
 }
 
-fn reject_braiding<const ANYONIC: bool>(runtime: &Runtime) -> bool {
+fn reject_braiding<const ANYONIC: bool>() -> bool {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(RealBraidingProbe::<ANYONIC>, [(ProbeSector, 2)]).unwrap();
-    let tensor = TensorMap::<_, f64>::zeros(engine, runtime, [&leg], [&leg]).unwrap();
+    let tensor = TensorMap::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap();
     let stack = StackedTensorMap::pack(&[tensor]).unwrap();
     let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
     matches!(ContractPlan::new(engine, &stack, &stack, spec), Err(Error::Operation(error)) if matches!(*error, symtn::typed::OperationError::UnsupportedContractionBraiding { operation: symtn::typed::BraidingOp::Contraction, style, } if !style.is_symmetric()))
@@ -1362,7 +1326,6 @@ fn reject_braiding<const ANYONIC: bool>(runtime: &Runtime) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn assert_dest_modes<R, D>(
     engine: &mut symtn_dense::CpuEngine,
-    runtime: &Runtime,
     what: &str,
     lhs: &[TensorMap<R, D>],
     rhs: &[TensorMap<R, D>],
@@ -1396,14 +1359,8 @@ fn assert_dest_modes<R, D>(
         .enumerate()
         .map(|(i, out)| {
             let (codomain, domain) = (out.codomain(), out.domain());
-            TensorMap::<R, D>::rand_with_seed(
-                engine,
-                runtime,
-                codomain.iter(),
-                domain.iter(),
-                90 + i as u64,
-            )
-            .unwrap()
+            TensorMap::<R, D>::rand_with_seed(engine, codomain.iter(), domain.iter(), 90 + i as u64)
+                .unwrap()
         })
         .collect();
     let (lhs, rhs) = (pack(lhs), pack(rhs));
@@ -1469,7 +1426,6 @@ fn assert_dest_modes<R, D>(
 fn prepared_execute_into_applies_every_dest_mode_per_member() {
     fn check<R, D>(
         engine: &mut symtn_dense::CpuEngine,
-        runtime: &Runtime,
         case: &Case<R, D>,
         compose: bool,
         modes: &[(D, D)],
@@ -1501,7 +1457,7 @@ fn prepared_execute_into_applies_every_dest_mode_per_member() {
             let lhs = members(engine, &case.lhs, 0.0, count);
             let rhs = members(engine, &case.rhs, 0.5, count);
             let spec = (!compose).then(|| case.spec());
-            assert_dest_modes(engine, runtime, case.name, &lhs, &rhs, spec, modes);
+            assert_dest_modes(engine, case.name, &lhs, &rhs, spec, modes);
             // `alpha = 0` never reads the operands.
             let poisoned: Vec<_> = lhs.iter().map(|t| t.scale(engine, nan).unwrap()).collect();
             let zero_alpha: Vec<_> = modes
@@ -1510,52 +1466,42 @@ fn prepared_execute_into_applies_every_dest_mode_per_member() {
                 .copied()
                 .collect();
             assert!(!zero_alpha.is_empty());
-            assert_dest_modes(
-                engine,
-                runtime,
-                case.name,
-                &poisoned,
-                &rhs,
-                spec,
-                &zero_alpha,
-            );
+            assert_dest_modes(engine, case.name, &poisoned, &rhs, spec, &zero_alpha);
         }
     }
     fn run<D: Payload>(modes: &[(D, D)]) {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
-        for case in u1_inactive_cases::<D>(engine, &runtime) {
-            check(engine, &runtime, &case, false, modes);
+        for case in u1_inactive_cases::<D>(engine) {
+            check(engine, &case, false, modes);
         }
-        let reordered = su2_reordered::<D>(engine, &runtime);
-        check(engine, &runtime, &reordered, false, modes);
+        let reordered = su2_reordered::<D>(engine);
+        check(engine, &reordered, false, modes);
         // Exchanging the second and third codomain legs of a three-leg SU(2)
         // tree changes its inner line: the output transform recouples
         // several source trees into each destination tree (a Multi scatter).
         let s = su2();
         let multi = Case {
             name: "SU(2) inner-line recoupling (Multi scatter)",
-            lhs: TensorMap::from_subblock_fn(engine, &runtime, [&s, &s, &s], [&s], fill(311))
-                .unwrap(),
-            rhs: TensorMap::from_subblock_fn(engine, &runtime, [&s], [&s], fill(312)).unwrap(),
+            lhs: TensorMap::from_subblock_fn(engine, [&s, &s, &s], [&s], fill(311)).unwrap(),
+            rhs: TensorMap::from_subblock_fn(engine, [&s], [&s], fill(312)).unwrap(),
             lhs_axes: vec![3],
             rhs_axes: vec![0],
             output_axes: vec![0, 2, 1, 3],
             dense: false,
         };
-        check(engine, &runtime, &multi, false, modes);
+        check(engine, &multi, false, modes);
         let v = u1(&[(0, 2), (1, 2)]);
         let w = u1(&[(0, 1), (1, 3)]);
         let compose = Case {
             name: "U(1) composition",
-            lhs: TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&w], fill(301)).unwrap(),
-            rhs: TensorMap::from_subblock_fn(engine, &runtime, [&w], [&v], fill(302)).unwrap(),
+            lhs: TensorMap::from_subblock_fn(engine, [&v, &v], [&w], fill(301)).unwrap(),
+            rhs: TensorMap::from_subblock_fn(engine, [&w], [&v], fill(302)).unwrap(),
             lhs_axes: vec![2],
             rhs_axes: vec![0],
             output_axes: vec![0, 1, 2],
             dense: false,
         };
-        check(engine, &runtime, &compose, true, modes);
+        check(engine, &compose, true, modes);
     }
     let real = |alpha: f64, beta: f64| (alpha, beta);
     run::<f64>(&[

@@ -7,7 +7,6 @@ use std::hint::black_box;
 use symtn::typed::HermitianTol;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
@@ -23,14 +22,14 @@ fn structure_misses() -> u64 {
 /// Rank-4 U(1) tensor with five coupled sectors (charges -2..=2) and
 /// degeneracy `degeneracy` per leg sector, so every factor region table is
 /// nontrivial.
-fn tensor(runtime: &Runtime, degeneracy: usize) -> TensorMap<U1FusionRule, f64> {
+fn tensor(degeneracy: usize) -> TensorMap<U1FusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = GradedSpace::new(
         U1FusionRule,
         [-1, 0, 1].map(|charge| (symtn::sector::charge(charge), degeneracy)),
     )
     .unwrap();
-    TensorMap::rand_with_seed(engine, runtime, [&space, &space], [&space, &space], 1216).unwrap()
+    TensorMap::rand_with_seed(engine, [&space, &space], [&space, &space], 1216).unwrap()
 }
 
 /// Allocation calls and structure-cache misses of the second call of
@@ -50,11 +49,10 @@ fn second_call<T>(mut factor: impl FnMut() -> T) -> (u64, u64) {
 /// degeneracy-3 fixture.
 fn second_factorizations() -> Vec<[(&'static str, (u64, u64)); 3]> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     [2, 3]
         .into_iter()
         .map(|degeneracy| {
-            let a = tensor(&runtime, degeneracy);
+            let a = tensor(degeneracy);
             let hermitian = a.adjoint(engine).unwrap().compose(engine, &a).unwrap();
             [
                 (

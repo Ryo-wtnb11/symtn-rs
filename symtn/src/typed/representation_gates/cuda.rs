@@ -23,7 +23,6 @@ fn assert_cuda_tensor_matches_host<R>(
     actual: &TensorMap<R, f64>,
     expected: &TensorMap<R, f64>,
     provider: *const R,
-    runtime: &crate::runtime::RuntimeIdentity,
 ) where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
@@ -34,7 +33,6 @@ fn assert_cuda_tensor_matches_host<R>(
         + SectorCodec,
 {
     assert!(std::ptr::eq(actual.rule(), provider));
-    assert!(runtime.matches(actual.runtime()));
     assert_eq!(
         actual.logical_space().space(),
         expected.logical_space().space()
@@ -77,7 +75,6 @@ where
     let expected_contract = lhs.contract(cpu, rhs, spec).unwrap();
     let expected_compose = lhs.compose(cpu, rhs).unwrap();
     let provider = lhs.rule() as *const R;
-    let runtime = lhs.runtime().identity();
 
     for (lhs_adjoint, rhs_adjoint) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut device_operand = |logical: &TensorMap<R, f64>, adjoint: bool| {
@@ -104,8 +101,8 @@ where
             .place(&mut crate::typed::CpuEngine::serial())
             .unwrap();
 
-        assert_cuda_tensor_matches_host(&contract, &expected_contract, provider, &runtime);
-        assert_cuda_tensor_matches_host(&compose, &expected_compose, provider, &runtime);
+        assert_cuda_tensor_matches_host(&contract, &expected_contract, provider);
+        assert_cuda_tensor_matches_host(&compose, &expected_compose, provider);
     }
 }
 
@@ -128,11 +125,10 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     let cuda =
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
     let densified = probe::record();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, indices| {
+        TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
             indices.iter().sum::<usize>() as f64 + 1.0
         })
         .unwrap();
@@ -212,7 +208,6 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
         CudaStorage::<f64>::upload(&call, &[]).unwrap()
     };
     let malformed_length = TensorMap {
-        runtime: runtime.clone(),
         repr: owned_repr(TypedTensorBody::dense(
             source.logical_space().clone(),
             empty_storage,
@@ -354,16 +349,14 @@ fn typed_cuda_complex_payload_costs_the_same_device_calls_as_f64() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda =
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let real: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, indices| {
-            indices.iter().sum::<usize>() as f64 + 1.0
-        })
-        .unwrap();
+    let real: TensorMap<_, f64> = TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
+        indices.iter().sum::<usize>() as f64 + 1.0
+    })
+    .unwrap();
     let complex: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, indices| {
+        TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
             let ramp = indices.iter().sum::<usize>() as f64;
             Complex64::new(ramp + 1.0, -(ramp + 1.75))
         })
@@ -436,16 +429,15 @@ fn typed_cuda_lazy_adjoint_contract_and_compose_match_rectangular_host_oracles()
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda =
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let leg =
         |degeneracy| GradedSpace::new(Arc::clone(&provider), [(charge(0), degeneracy)]).unwrap();
     let (m, k, n) = (2, 3, 4);
-    let lhs = TensorMap::from_subblock_fn(cpu, &runtime, [&leg(m)], [&leg(k)], |_, indices| {
+    let lhs = TensorMap::from_subblock_fn(cpu, [&leg(m)], [&leg(k)], |_, indices| {
         (indices[0] + m * indices[1]) as f64 + 1.0
     })
     .unwrap();
-    let rhs = TensorMap::from_subblock_fn(cpu, &runtime, [&leg(k)], [&leg(n)], |_, indices| {
+    let rhs = TensorMap::from_subblock_fn(cpu, [&leg(k)], [&leg(n)], |_, indices| {
         (2 * indices[0] + indices[1]) as f64 + 1.0
     })
     .unwrap();
@@ -513,17 +505,14 @@ fn typed_cuda_lazy_adjoint_preserves_fermionic_contract_sign() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda =
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
-    let runtime = Runtime::new();
     let provider = Arc::new(FermionParityFusionRule);
     let odd = |is_dual| {
         GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)])
             .and_then(|space| if is_dual { space.dual() } else { Ok(space) })
             .unwrap()
     };
-    let lhs = TensorMap::from_subblock_fn(cpu, &runtime, [&odd(false)], [&odd(true)], |_, _| 2.0)
-        .unwrap();
-    let rhs = TensorMap::from_subblock_fn(cpu, &runtime, [&odd(true)], [&odd(false)], |_, _| 3.0)
-        .unwrap();
+    let lhs = TensorMap::from_subblock_fn(cpu, [&odd(false)], [&odd(true)], |_, _| 2.0).unwrap();
+    let rhs = TensorMap::from_subblock_fn(cpu, [&odd(true)], [&odd(false)], |_, _| 3.0).unwrap();
 
     for (lhs_adjoint, rhs_adjoint) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut device_operand = |logical: &TensorMap<FermionParityFusionRule, f64>,
@@ -561,7 +550,6 @@ fn typed_cuda_lazy_adjoint_preserves_fermionic_contract_sign() {
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_lazy_adjoint_covers_su2_rank_five_and_simple_product() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
 
     let su2_provider = Arc::new(su2_rule());
     let su2 = GradedSpace::new(
@@ -569,22 +557,16 @@ fn typed_cuda_lazy_adjoint_covers_su2_rank_five_and_simple_product() {
         [(su2_irrep(0), 1), (su2_irrep(1), 2)],
     )
     .unwrap();
-    let su2_lhs = TensorMap::from_subblock_fn(
-        cpu,
-        &runtime,
-        [&su2, &su2, &su2],
-        [&su2, &su2],
-        |_, indices| indices.iter().sum::<usize>() as f64 + 1.0,
-    )
-    .unwrap();
-    let su2_rhs = TensorMap::from_subblock_fn(
-        cpu,
-        &runtime,
-        [&su2, &su2],
-        [&su2, &su2, &su2],
-        |_, indices| indices.iter().sum::<usize>() as f64 + 3.0,
-    )
-    .unwrap();
+    let su2_lhs =
+        TensorMap::from_subblock_fn(cpu, [&su2, &su2, &su2], [&su2, &su2], |_, indices| {
+            indices.iter().sum::<usize>() as f64 + 1.0
+        })
+        .unwrap();
+    let su2_rhs =
+        TensorMap::from_subblock_fn(cpu, [&su2, &su2], [&su2, &su2, &su2], |_, indices| {
+            indices.iter().sum::<usize>() as f64 + 3.0
+        })
+        .unwrap();
     assert_cuda_lazy_contract_orientations(&su2_lhs, &su2_rhs);
 
     let product_provider =
@@ -603,16 +585,14 @@ fn typed_cuda_lazy_adjoint_covers_su2_rank_five_and_simple_product() {
         ],
     )
     .unwrap();
-    let product_lhs =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&product], [&product], |_, indices| {
-            indices.iter().sum::<usize>() as f64 + 1.0
-        })
-        .unwrap();
-    let product_rhs =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&product], [&product], |_, indices| {
-            indices.iter().sum::<usize>() as f64 + 4.0
-        })
-        .unwrap();
+    let product_lhs = TensorMap::from_subblock_fn(cpu, [&product], [&product], |_, indices| {
+        indices.iter().sum::<usize>() as f64 + 1.0
+    })
+    .unwrap();
+    let product_rhs = TensorMap::from_subblock_fn(cpu, [&product], [&product], |_, indices| {
+        indices.iter().sum::<usize>() as f64 + 4.0
+    })
+    .unwrap();
     assert_cuda_lazy_contract_orientations(&product_lhs, &product_rhs);
 }
 
@@ -626,9 +606,8 @@ fn device_and_host_operations_refuse_the_other_engine_kind() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda =
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 2)]).unwrap();
-    let host = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&leg], [&leg], 3).unwrap();
+    let host = TensorMap::<_, f64>::rand_with_seed(cpu, [&leg], [&leg], 3).unwrap();
     let device = host.place(cuda).unwrap();
     let mut destination = host.scale(cpu, 2.0).unwrap().place(cuda).unwrap();
     let before = destination
@@ -661,7 +640,7 @@ fn device_and_host_operations_refuse_the_other_engine_kind() {
 }
 
 /// GL-3: device lowering touches no execution context, so a
-/// device contraction leaves the Runtime tree-transform cache untouched.
+/// device contraction leaves the tree-transform cache untouched.
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a real CUDA device"]
@@ -675,21 +654,18 @@ fn device_contraction_leaves_the_tree_transform_cache_unchanged() {
     ) {
         return;
     }
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 2)]).unwrap();
-    let lhs = TensorMap::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, indices| {
-        indices[0] as f64 + 1.0
-    })
-    .unwrap()
-    .place(cuda)
-    .unwrap();
-    let rhs = TensorMap::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, indices| {
-        indices[1] as f64 + 2.0
-    })
-    .unwrap()
-    .place(cuda)
-    .unwrap();
+    let lhs =
+        TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| indices[0] as f64 + 1.0)
+            .unwrap()
+            .place(cuda)
+            .unwrap();
+    let rhs =
+        TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| indices[1] as f64 + 2.0)
+            .unwrap()
+            .place(cuda)
+            .unwrap();
 
     let before = crate::test_cache::completed();
     let product = lhs
@@ -711,15 +687,14 @@ fn typed_cuda_into_rejects_another_engines_destination_untouched() {
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
     let other =
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
-    let runtime = Runtime::new();
     let v = GradedSpace::new(
         U1FusionRule,
         [(charge(0), 2), (charge(1), 1), (charge(-1), 2)],
     )
     .unwrap();
     let w = v.dual().unwrap();
-    let host_t = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&v, &w], [&v, &w], 1).unwrap();
-    let host_rhs = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&v, &w], [&v], 2).unwrap();
+    let host_t = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &w], [&v, &w], 1).unwrap();
+    let host_rhs = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &w], [&v], 2).unwrap();
     let (t, rhs) = (host_t.place(cuda).unwrap(), host_rhs.place(cuda).unwrap());
     let spec = ContractSpec::new(&[2, 3], &[0, 1], &[2, 0], &[1]);
     let oracle = &mut crate::typed::CpuEngine::serial();
@@ -741,7 +716,6 @@ fn typed_cuda_into_rejects_another_engines_destination_untouched() {
             let mut next = 0u64;
             let mut device = TensorMap::<_, f64>::from_subblock_fn(
                 &mut *cpu,
-                &runtime,
                 &like.codomain(),
                 &like.domain(),
                 |_, _| {
@@ -930,7 +904,6 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
         let re = fill(trees, ix);
         Complex64::new(re, 0.25 - 0.5 * re)
     }
-    let runtime = Runtime::new();
     let directions = [Direction::Forward, Direction::Inverse];
 
     // fZ2 with a dual codomain leg: both sides, both dualities, repeated legs.
@@ -941,10 +914,9 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
     .unwrap();
     let dual = fz2.dual().unwrap();
     let real: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&fz2, &dual], [&fz2, &fz2], fill).unwrap();
+        TensorMap::from_subblock_fn(cpu, [&fz2, &dual], [&fz2, &fz2], fill).unwrap();
     let complex: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&fz2, &dual], [&fz2, &fz2], complex_fill)
-            .unwrap();
+        TensorMap::from_subblock_fn(cpu, [&fz2, &dual], [&fz2, &fz2], complex_fill).unwrap();
     for legs in [
         &[0usize][..],
         &[1],
@@ -960,16 +932,11 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
     }
 
     // A lazy adjoint input lowers onto its parent with the inverse direction.
-    let lazy = TensorMap::<_, Complex64>::from_subblock_fn(
-        cpu,
-        &runtime,
-        [&fz2, &dual],
-        [&fz2],
-        complex_fill,
-    )
-    .unwrap()
-    .adjoint(cpu)
-    .unwrap();
+    let lazy =
+        TensorMap::<_, Complex64>::from_subblock_fn(cpu, [&fz2, &dual], [&fz2], complex_fill)
+            .unwrap()
+            .adjoint(cpu)
+            .unwrap();
     for legs in [&[0usize][..], &[1], &[2], &[0, 1]] {
         for direction in directions {
             assert!(assert_cuda_twist_lowering_matches_host(&lazy, legs, direction) > 0);
@@ -997,7 +964,7 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
     )
     .unwrap();
     let t: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&fu1, &fu1], [&fu1, &fu1], fill).unwrap();
+        TensorMap::from_subblock_fn(cpu, [&fu1, &fu1], [&fu1, &fu1], fill).unwrap();
     for legs in [&[1usize][..], &[2], &[0, 2]] {
         for direction in directions {
             assert!(assert_cuda_twist_lowering_matches_host(&t, legs, direction) > 0);
@@ -1019,8 +986,7 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
     )
     .unwrap();
     let t: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&fsu2, &fsu2], [&fsu2, &fsu2], complex_fill)
-            .unwrap();
+        TensorMap::from_subblock_fn(cpu, [&fsu2, &fsu2], [&fsu2, &fsu2], complex_fill).unwrap();
     for legs in [&[0usize][..], &[3], &[1, 3]] {
         for direction in directions {
             assert!(assert_cuda_twist_lowering_matches_host(&t, legs, direction) > 0);
@@ -1030,7 +996,7 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
     // A bosonic provider is the identity before any block walk: no lowering.
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
     let t: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&su2, &su2], [&su2], fill).unwrap();
+        TensorMap::from_subblock_fn(cpu, [&su2, &su2], [&su2], fill).unwrap();
     let twisted = t.twist(cpu, &[0, 2], Direction::Forward).unwrap();
     assert!(Arc::ptr_eq(
         &t.owned_body().unwrap().data,
@@ -1174,7 +1140,6 @@ fn adjoint_move_items_match_hand() {
         let re = fill(trees, ix);
         Complex64::new(re, 0.25 - 0.5 * re)
     }
-    let runtime = Runtime::new();
 
     // U(1) `[V, V*] <- [V]`.
     let u1 = GradedSpace::new(
@@ -1184,9 +1149,9 @@ fn adjoint_move_items_match_hand() {
     .unwrap();
     let u1_dual = u1.dual().unwrap();
     let real: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&u1, &u1_dual], [&u1], fill).unwrap();
+        TensorMap::from_subblock_fn(cpu, [&u1, &u1_dual], [&u1], fill).unwrap();
     let complex: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&u1, &u1_dual], [&u1], complex_fill).unwrap();
+        TensorMap::from_subblock_fn(cpu, [&u1, &u1_dual], [&u1], complex_fill).unwrap();
     assert_cuda_adjoint_lowering_matches_hand(&real);
     assert_cuda_adjoint_lowering_matches_hand(&complex);
 
@@ -1198,9 +1163,9 @@ fn adjoint_move_items_match_hand() {
     )
     .unwrap();
     let real: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&su2, &su2], [&su2], fill).unwrap();
+        TensorMap::from_subblock_fn(cpu, [&su2, &su2], [&su2], fill).unwrap();
     let complex: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&su2, &su2], [&su2], complex_fill).unwrap();
+        TensorMap::from_subblock_fn(cpu, [&su2, &su2], [&su2], complex_fill).unwrap();
     assert_cuda_adjoint_lowering_matches_hand(&real);
     assert_cuda_adjoint_lowering_matches_hand(&complex);
 
@@ -1212,10 +1177,9 @@ fn adjoint_move_items_match_hand() {
     .unwrap();
     let fz2_dual = fz2.dual().unwrap();
     let complex: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&fz2, &fz2_dual], [&fz2], complex_fill)
-            .unwrap();
+        TensorMap::from_subblock_fn(cpu, [&fz2, &fz2_dual], [&fz2], complex_fill).unwrap();
     assert_cuda_adjoint_lowering_matches_hand(&complex);
     let real: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&fz2, &fz2_dual], [&fz2], fill).unwrap();
+        TensorMap::from_subblock_fn(cpu, [&fz2, &fz2_dual], [&fz2], fill).unwrap();
     assert_cuda_adjoint_lowering_matches_hand(&real);
 }

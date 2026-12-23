@@ -33,7 +33,6 @@ mod members;
 /// every submission, so the GEMMs, region moves and zero fills of a call do
 /// not depend on the member count.
 pub struct ContractPlan<R, D, S = Vec<D>> {
-    pub(in crate::typed) runtime: Runtime,
     lhs: StructureSignature,
     rhs: StructureSignature,
     output_signature: StructureSignature,
@@ -169,9 +168,6 @@ where
         rhs: &StackedTensorMap<R, D, S>,
         spec: Option<super::super::ContractSpec<'_>>,
     ) -> Result<Self, Error> {
-        if !lhs.runtime.same_runtime(&rhs.runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
         if lhs.members != rhs.members {
             return Err(Error::InvalidArgument(
                 "operand stacks have different member counts".into(),
@@ -238,10 +234,9 @@ where
         }
         let member_len = space.space().required_len();
         Ok(Self {
-            runtime: lhs.runtime.clone(),
             lhs: lhs.signature.clone(),
             rhs: rhs.signature.clone(),
-            output_signature: StructureSignature::of_space(&space, placement, &lhs.runtime),
+            output_signature: StructureSignature::of_space(&space, placement),
             space,
             resolution: Arc::new(resolution),
             member_len,
@@ -412,7 +407,6 @@ where
         let mut output = match buffers.filter(|output| output.members == members) {
             Some(output) => output,
             None => StackedTensorMap {
-                runtime: self.runtime.clone(),
                 space: self.space.clone(),
                 signature: self.output_signature.clone(),
                 storage: S::zeroed_members(EXEC, &mut lease, total, self.member_len, members)?,
@@ -514,7 +508,7 @@ where
 /// - **CUDA**: one batched GEMM per coupled sector per call, independent of
 ///   the member count `B`.
 /// - **Host**: one grouped GEMM submission per call over all `B × blocks`
-///   matrices, through the Runtime's dense backend.
+///   matrices, through the caller's CPU engine.
 ///
 /// The plan is independent of `B` and can be shared across threads. Each
 /// caller owns a separate [`ContractWorkspace`] for the mutable output,
@@ -534,22 +528,21 @@ where
 /// ```
 /// use std::sync::Arc;
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{ComposePlan, Dest, Error, GradedSpace, Runtime, StackedTensorMap, TensorMap};
+/// use symtn::typed::{ComposePlan, Dest, Error, GradedSpace, StackedTensorMap, TensorMap};
 ///
 /// # fn main() -> Result<(), Error> {
 /// let engine = &mut symtn::typed::CpuEngine::serial();
-/// let runtime = Runtime::new();
 /// let rule = Arc::new(U1FusionRule);
 /// let v = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)])?;
 /// let w = GradedSpace::new(rule, [(charge(0), 3)])?;
-/// let lhs = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(engine,
-///     &runtime, [&v, &v], [&w],
+/// let lhs = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(
+///     engine, [&v, &v], [&w],
 /// )?])?;
-/// let rhs = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(engine,
-///     &runtime, [&w], [&v],
+/// let rhs = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(
+///     engine, [&w], [&v],
 /// )?])?;
-/// let mut destination = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(engine,
-///     &runtime, [&v, &v], [&v],
+/// let mut destination = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(
+///     engine, [&v, &v], [&v],
 /// )?])?;
 ///
 /// let plan = ComposePlan::new(engine, &lhs, &rhs)?;
@@ -588,8 +581,7 @@ where
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`] and [`Error::PlacementMismatch`] for
-    /// operands of different Runtimes or placements;
+    /// [`Error::PlacementMismatch`] for operands of different placements;
     /// [`Error::InvalidArgument`] for stacks of different member counts; the
     /// eager composition's structural errors for spaces that do not compose;
     /// and [`Error::UnsupportedOnDevice`] on CUDA stacks whose transforms need

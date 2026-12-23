@@ -26,11 +26,9 @@ fn compact_diagonal_svd_submits_no_dense_svd() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let counts = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&counts)));
-    let runtime = Runtime::new();
     let leg = u1_space([(-1, 2), (0, 3), (1, 1)]);
     let input: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (charge(-1), vec![1.0, -3.0]),
@@ -62,11 +60,9 @@ fn compact_diagonal_exp_drives_no_dense_kernel() {
     // `V exp(D) V^H`, not a solve.
     let counts = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&counts)));
-    let runtime = Runtime::new();
 
     let v = u1_space([(-1, 3), (0, 4), (1, 3)]);
-    let t =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 578).unwrap();
+    let t = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&v], [&v], 578).unwrap();
     let s = t.svd_compact(engine, &[0], &[1]).unwrap().s;
     let (svd, ..) = read(&counts);
     assert!(svd > 0, "the fixture never reached the injected backend");

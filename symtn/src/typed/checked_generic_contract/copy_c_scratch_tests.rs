@@ -6,7 +6,7 @@ use crate::typed::probe::{self, Event};
 
 use symtn_core::{charge, U1FusionRule};
 
-use crate::typed::{ContractSpec, GradedSpace, Runtime, TensorMap, TypedData, TypedTensorRepr};
+use crate::typed::{ContractSpec, GradedSpace, TensorMap, TypedData, TypedTensorRepr};
 
 /// A warm `contract_into` replays the route resident for its destination
 /// without staging, and writes what the staged `contract` writes, bit for
@@ -14,8 +14,7 @@ use crate::typed::{ContractSpec, GradedSpace, Runtime, TensorMap, TypedData, Typ
 #[test]
 fn warm_contract_into_plans_no_route() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let (a, b) = partial_copy_c_fixture(engine, &runtime);
+    let (a, b) = partial_copy_c_fixture(engine);
     let expected = a.contract(engine, &b, MOVED).unwrap();
     let mut destination = expected.scale(engine, 0.0).unwrap();
     let calls = probe::record();
@@ -51,14 +50,13 @@ fn cold_contract_into_publishes_its_route() {
         return;
     }
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let (a, b) = partial_copy_c_fixture(engine, &runtime);
+    let (a, b) = partial_copy_c_fixture(engine);
     let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
     let legs = a.contract(engine, &b, spec).unwrap();
     let (codomain, domain) = (legs.codomain(), legs.domain());
     crate::cache::clear();
     let mut destination =
-        TensorMap::<U1FusionRule, f64>::zeros(engine, &runtime, &codomain, &domain).unwrap();
+        TensorMap::<U1FusionRule, f64>::zeros(engine, &codomain, &domain).unwrap();
     let mut into = |destination: &mut TensorMap<U1FusionRule, f64>| {
         let calls = probe::record();
         a.contract_into(engine, &b, spec, Dest::scaled(destination, 1.0, 0.0))
@@ -75,8 +73,7 @@ fn cold_contract_into_publishes_its_route() {
 #[test]
 fn copy_c_route_equals_contract_then_permute() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let (a, b) = partial_copy_c_fixture(engine, &runtime);
+    let (a, b) = partial_copy_c_fixture(engine);
     let expected = a
         .contract(engine, &b, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
         .unwrap()
@@ -96,14 +93,13 @@ fn copy_c_route_equals_contract_then_permute() {
 /// `(p, r | q)` is reached by no GEMM.
 fn partial_copy_c_fixture(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
 ) -> (TensorMap<U1FusionRule, f64>, TensorMap<U1FusionRule, f64>) {
     let provider = Arc::new(U1FusionRule);
     let open = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 3)]).unwrap();
     let bond = GradedSpace::new(provider, [(charge(0), 4)]).unwrap();
     (
-        TensorMap::rand_with_seed(engine, runtime, [&open, &open], [&bond], 3).unwrap(),
-        TensorMap::rand_with_seed(engine, runtime, [&bond], [&open], 4).unwrap(),
+        TensorMap::rand_with_seed(engine, [&open, &open], [&bond], 3).unwrap(),
+        TensorMap::rand_with_seed(engine, [&bond], [&open], 4).unwrap(),
     )
 }
 
@@ -117,8 +113,7 @@ const MOVED: ContractSpec<'static> = ContractSpec::new(&[2], &[0], &[0, 2], &[1]
 #[test]
 fn copy_c_contract_into_writes_unreached_elements_through_the_transform() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let (a, b) = partial_copy_c_fixture(engine, &runtime);
+    let (a, b) = partial_copy_c_fixture(engine);
     let result = a.contract(engine, &b, MOVED).unwrap();
     let unreached: Vec<usize> = result
         .dense_data()
@@ -189,19 +184,17 @@ fn copy_c_contract_into_writes_unreached_elements_through_the_transform() {
 #[test]
 fn reordered_compact_contract_into_scales_without_densifying() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let space = |n| GradedSpace::new(Arc::clone(&provider), [(charge(0), n)]).unwrap();
     let (p, q, c) = (space(2), space(3), space(4));
-    let t = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &runtime, [&p, &q], [&c], 5)
-        .unwrap();
+    let t = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&p, &q], [&c], 5).unwrap();
     let spectra = c
         .sectors()
         .unwrap()
         .into_iter()
         .map(|sector| (sector, vec![1.5; c.degeneracy(sector).unwrap()]))
         .collect::<Vec<_>>();
-    let d = TensorMap::diagonal(engine, &runtime, &c, spectra).unwrap();
+    let d = TensorMap::diagonal(engine, &c, spectra).unwrap();
     let mut destination = t
         .contract(engine, &d, MOVED)
         .unwrap()
