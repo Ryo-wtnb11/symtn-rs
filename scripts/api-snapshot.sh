@@ -105,6 +105,7 @@ d = pathlib.Path(sys.argv[1]); allowed = set(sys.argv[2].split())
 SEALED = {
     "symtn_dense::cuda_adapter::cuda_scalar_sealed::Sealed",  # no methods
     "symtn_sectors::product_rule::sealed::Token",  # unnameable, so unconstructible
+    "symtn_sectors::persisted::sealed::Sealed",  # no methods
     "symtn_matrixalgebra::factorize::scalar::sealed::DenseIo",  # token-gated
 }
 PATH = re.compile(r"\bsymtn_[a-z_]+(?:::[a-z_0-9]+)*::([A-Z][A-Za-z0-9_]*)")

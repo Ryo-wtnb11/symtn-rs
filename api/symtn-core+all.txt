@@ -46,6 +46,8 @@ pub use symtn_core::MultiplicityFreeAdmissionMode
 pub use symtn_core::MultiplicityFreeFusionRule
 pub use symtn_core::MultiplicityFreeFusionSymbols
 pub use symtn_core::MultiplicityFreeRigidSymbols
+pub use symtn_core::PersistedRule
+pub use symtn_core::PersistedRuleError
 pub use symtn_core::PhysicalBasisError
 pub use symtn_core::PhysicalFusionBasis
 pub use symtn_core::ProductAdmission

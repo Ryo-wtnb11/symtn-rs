@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use num_complex::{Complex32, Complex64};
 use symtn_core::{FusionTreeKey, MultiplicityIndex, SectorLeg, TypedSectorAdmission};
+use symtn_core::{PersistedRule, PersistedRuleError};
 
 use super::{
     decode_block_fusion_trees, is_diagonal_bond_space, owned_repr, BlockFusionTrees, FacadeError,
@@ -1698,6 +1699,43 @@ where
     }
 }
 
+/// Prefix of every built-in rule key: "symtn rule key, format 1".
+const BUILTIN_KEY_PREFIX: &[u8; 4] = b"SYR1";
+
+/// The codec behind `to_bytes` / `from_bytes`: the file names its rule.
+struct BuiltinCodec;
+
+impl<R: PersistedRule> TypedPersistenceCodec<R> for BuiltinCodec {
+    type Error = PersistedRuleError;
+
+    fn provider_key(&self, provider: &R) -> Result<Vec<u8>, Self::Error> {
+        let mut key = BUILTIN_KEY_PREFIX.to_vec();
+        provider.write_key(&mut key)?;
+        Ok(key)
+    }
+
+    fn resolve_provider(&self, key: &[u8]) -> Result<Arc<R>, Self::Error> {
+        let mut rest = key
+            .strip_prefix(BUILTIN_KEY_PREFIX)
+            .ok_or(PersistedRuleError::NotBuiltin)?;
+        let rule = R::read_key(&mut rest)?;
+        if !rest.is_empty() {
+            return Err(PersistedRuleError::MalformedKey("trailing rule-key bytes"));
+        }
+        Ok(Arc::new(rule))
+    }
+
+    fn encode_sector(&self, provider: &R, sector: &R::Sector) -> Result<Vec<u8>, Self::Error> {
+        let mut bytes = Vec::with_capacity(provider.label_len());
+        provider.write_label(sector, &mut bytes)?;
+        Ok(bytes)
+    }
+
+    fn decode_sector(&self, provider: &R, bytes: &[u8]) -> Result<R::Sector, Self::Error> {
+        provider.read_label(bytes)
+    }
+}
+
 impl<R> GradedSpace<R>
 where
     R: TypedSectorAdmission,
@@ -1850,6 +1888,42 @@ where
     }
 }
 
+impl<R> GradedSpace<R>
+where
+    R: PersistedRule,
+{
+    /// Returns a deterministic v1 snapshot of this space over a built-in
+    /// rule; the file's rule key names the rule (see `docs/persistence.md`).
+    ///
+    /// The bytes are those of [`Self::to_bytes_with`] under the built-in
+    /// codec. A label of another rule fails with [`EncodeError::Codec`].
+    pub fn to_bytes(&self) -> Result<Vec<u8>, EncodeError<PersistedRuleError, R::Error>> {
+        self.to_bytes_with(&BuiltinCodec)
+    }
+}
+
+impl<R> GradedSpace<R>
+where
+    R: PersistedRule,
+    R::Mode: TypedTensorModeDispatch<R>,
+{
+    /// Returns a fully validated space from a [`Self::to_bytes`] snapshot.
+    ///
+    /// The rule is rebuilt from the file's key; `R` fixes only the rule
+    /// family, so a Z_3 file read as [`ZNFusionRule`](crate::sector::ZNFusionRule)
+    /// yields a Z_3 space. A key of another family, an unknown gauge
+    /// convention, or an invalid label fails with [`DecodeError::Codec`] and
+    /// a [`PersistedRuleError`]. Limits and the remaining checks are those
+    /// of [`Self::from_bytes_with`].
+    pub fn from_bytes(
+        cx: &mut (impl ExecContext + ?Sized),
+        bytes: &[u8],
+        limits: DecodeLimits,
+    ) -> Result<Self, DecodeError<PersistedRuleError, FacadeError<R>>> {
+        Self::from_bytes_with(cx, bytes, limits, &BuiltinCodec)
+    }
+}
+
 macro_rules! tensor_persistence_impl {
     ($scalar:ty) => {
         impl<R> TensorMap<R, $scalar>
@@ -1912,6 +1986,72 @@ macro_rules! tensor_persistence_impl {
                 C: TypedPersistenceCodec<R>,
             {
                 decode_tensor(engines, runtime, bytes, limits, codec)
+            }
+        }
+
+        impl<R> TensorMap<R, $scalar>
+        where
+            R: PersistedRule,
+        {
+            /// Returns a deterministic v1 snapshot of this Host `Vec` tensor
+            /// over a built-in rule; the file's rule key names the rule (see
+            /// `docs/persistence.md`). The bytes are those of
+            /// [`Self::to_bytes_with`] under the built-in codec.
+            pub fn to_bytes(&self) -> Result<Vec<u8>, EncodeError<PersistedRuleError, R::Error>> {
+                self.to_bytes_with(&BuiltinCodec)
+            }
+        }
+
+        impl<R> TensorMap<R, $scalar>
+        where
+            R: PersistedRule,
+            R::Mode: TypedTensorRootDispatch<R> + TypedAdjointSpace<R>,
+        {
+            /// Returns a fully validated Host `Vec` tensor from a
+            /// [`Self::to_bytes`] snapshot.
+            ///
+            /// The rule is rebuilt from the file's key; `R` fixes only the
+            /// rule family. A key of another family, an unknown gauge
+            /// convention, or an invalid label fails with
+            /// [`DecodeError::Codec`] and a [`PersistedRuleError`]. Limits and
+            /// the remaining checks are those of [`Self::from_bytes_with`].
+            ///
+            /// # Example
+            ///
+            /// ```rust
+            /// use symtn::sector::{charge, U1FusionRule};
+            /// use symtn::typed::{DecodeLimits, GradedSpace, Runtime, TensorMap};
+            ///
+            /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+            /// let engine = &mut symtn::typed::CpuEngine::serial();
+            /// let runtime = Runtime::new();
+            /// let space = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+            /// let tensor = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
+            ///     engine,
+            ///     &runtime,
+            ///     [&space],
+            ///     [&space],
+            ///     |_, indices| indices.iter().sum::<usize>() as f64,
+            /// )?;
+            ///
+            /// let bytes = tensor.to_bytes()?;
+            /// let restored = TensorMap::<U1FusionRule, f64>::from_bytes(
+            ///     engine,
+            ///     &runtime,
+            ///     &bytes,
+            ///     DecodeLimits::default(),
+            /// )?;
+            /// assert_eq!(restored.to_bytes()?, bytes);
+            /// # Ok(())
+            /// # }
+            /// ```
+            pub fn from_bytes(
+                cx: &mut (impl ExecContext + ?Sized),
+                runtime: &Runtime,
+                bytes: &[u8],
+                limits: DecodeLimits,
+            ) -> Result<Self, DecodeError<PersistedRuleError, FacadeError<R>>> {
+                Self::from_bytes_with(cx, runtime, bytes, limits, &BuiltinCodec)
             }
         }
     };

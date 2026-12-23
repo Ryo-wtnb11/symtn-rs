@@ -73,6 +73,9 @@ pub use lie::{LieGroupFusionRule, LieGroupFusionRuleError};
 mod product_rule;
 pub use product_rule::{ProductAdmission, ProductFusionRule, ProductFusionRuleError};
 
+mod persisted;
+pub use persisted::{PersistedRule, PersistedRuleError};
+
 /// Opaque identifier used by one fusion-rule implementation.
 ///
 /// The numeric value is an internal representation, not a stable wire format

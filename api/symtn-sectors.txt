@@ -217,6 +217,30 @@ impl core::fmt::Debug for symtn_sectors::LieGroupFusionRuleError
 pub fn symtn_sectors::LieGroupFusionRuleError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for symtn_sectors::LieGroupFusionRuleError
 pub fn symtn_sectors::LieGroupFusionRuleError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum symtn_sectors::PersistedRuleError
+pub symtn_sectors::PersistedRuleError::MalformedKey(&'static str)
+pub symtn_sectors::PersistedRuleError::MalformedLabel(&'static str)
+pub symtn_sectors::PersistedRuleError::NotBuiltin
+pub symtn_sectors::PersistedRuleError::RuleMismatch
+pub symtn_sectors::PersistedRuleError::RuleMismatch::actual: u8
+pub symtn_sectors::PersistedRuleError::RuleMismatch::expected: u8
+pub symtn_sectors::PersistedRuleError::Unbuildable(alloc::string::String)
+pub symtn_sectors::PersistedRuleError::UnknownConvention
+pub symtn_sectors::PersistedRuleError::UnknownConvention::actual: u8
+pub symtn_sectors::PersistedRuleError::UnknownConvention::tag: u8
+pub symtn_sectors::PersistedRuleError::Unrepresentable(&'static str)
+impl core::clone::Clone for symtn_sectors::PersistedRuleError
+pub fn symtn_sectors::PersistedRuleError::clone(&self) -> symtn_sectors::PersistedRuleError
+impl core::cmp::Eq for symtn_sectors::PersistedRuleError
+pub fn symtn_sectors::PersistedRuleError::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_sectors::PersistedRuleError
+pub fn symtn_sectors::PersistedRuleError::eq(&self, &symtn_sectors::PersistedRuleError) -> bool
+impl core::error::Error for symtn_sectors::PersistedRuleError
+impl core::fmt::Debug for symtn_sectors::PersistedRuleError
+pub fn symtn_sectors::PersistedRuleError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for symtn_sectors::PersistedRuleError
+pub fn symtn_sectors::PersistedRuleError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_sectors::PersistedRuleError
 #[non_exhaustive] pub enum symtn_sectors::PhysicalBasisError<Coefficient>
 pub symtn_sectors::PhysicalBasisError::CarrierIndexOutOfBounds
 pub symtn_sectors::PhysicalBasisError::CarrierIndexOutOfBounds::dimension: usize
@@ -347,6 +371,12 @@ pub fn symtn_sectors::CU1FusionRule::inv_dim_scalar(&self, symtn_sectors::Sector
 pub fn symtn_sectors::CU1FusionRule::inv_sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::CU1FusionRule::sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::CU1FusionRule::twist_scalar(&self, symtn_sectors::SectorId) -> f64
+impl symtn_sectors::PersistedRule for symtn_sectors::CU1FusionRule
+pub fn symtn_sectors::CU1FusionRule::label_len(&self) -> usize
+pub fn symtn_sectors::CU1FusionRule::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::CU1FusionRule::read_label(&self, &[u8]) -> core::result::Result<fusion_symbols::lie::cu1::CU1Irrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::CU1FusionRule::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::CU1FusionRule::write_label(&self, &fusion_symbols::lie::cu1::CU1Irrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
 impl symtn_sectors::SectorCodec for symtn_sectors::CU1FusionRule
 pub type symtn_sectors::CU1FusionRule::Sector = fusion_symbols::lie::cu1::CU1Irrep
 pub fn symtn_sectors::CU1FusionRule::decode_sector(&self, symtn_sectors::SectorId) -> core::result::Result<fusion_symbols::lie::cu1::CU1Irrep, symtn_sectors::FusionAlgebraError>
@@ -571,6 +601,12 @@ pub fn symtn_sectors::FermionParityFusionRule::inv_dim_scalar(&self, symtn_secto
 pub fn symtn_sectors::FermionParityFusionRule::inv_sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::FermionParityFusionRule::sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::FermionParityFusionRule::twist_scalar(&self, symtn_sectors::SectorId) -> f64
+impl symtn_sectors::PersistedRule for symtn_sectors::FermionParityFusionRule
+pub fn symtn_sectors::FermionParityFusionRule::label_len(&self) -> usize
+pub fn symtn_sectors::FermionParityFusionRule::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::FermionParityFusionRule::read_label(&self, &[u8]) -> core::result::Result<fusion_symbols::fermion::FermionParityIrrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::FermionParityFusionRule::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::FermionParityFusionRule::write_label(&self, &fusion_symbols::fermion::FermionParityIrrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
 impl symtn_sectors::SectorCodec for symtn_sectors::FermionParityFusionRule
 pub type symtn_sectors::FermionParityFusionRule::Sector = fusion_symbols::fermion::FermionParityIrrep
 pub fn symtn_sectors::FermionParityFusionRule::decode_sector(&self, symtn_sectors::SectorId) -> core::result::Result<fusion_symbols::fermion::FermionParityIrrep, symtn_sectors::FusionAlgebraError>
@@ -702,6 +738,18 @@ pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissio
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::inv_sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::twist_scalar(&self, symtn_sectors::SectorId) -> f64
+impl symtn_sectors::PersistedRule for symtn_sectors::LieGroupFusionRule
+pub fn symtn_sectors::LieGroupFusionRule::label_len(&self) -> usize
+pub fn symtn_sectors::LieGroupFusionRule::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::LieGroupFusionRule::read_label(&self, &[u8]) -> core::result::Result<fusion_symbols::lie::LieIrrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::LieGroupFusionRule::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::LieGroupFusionRule::write_label(&self, &fusion_symbols::lie::LieIrrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+impl symtn_sectors::PersistedRule for symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>
+pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::label_len(&self) -> usize
+pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::read_label(&self, &[u8]) -> core::result::Result<fusion_symbols::lie::LieIrrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::write_label(&self, &fusion_symbols::lie::LieIrrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
 impl symtn_sectors::PhysicalFusionBasis for symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>
 pub type symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::Error = symtn_sectors::PhysicalBasisError<never>
 pub type symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::Scalar = f64
@@ -821,6 +869,12 @@ pub fn symtn_sectors::ProductFusionRule<L, R, P>::inv_dim_scalar(&self, symtn_se
 pub fn symtn_sectors::ProductFusionRule<L, R, P>::inv_sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> Self::Scalar
 pub fn symtn_sectors::ProductFusionRule<L, R, P>::sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> Self::Scalar
 pub fn symtn_sectors::ProductFusionRule<L, R, P>::twist_scalar(&self, symtn_sectors::SectorId) -> Self::Scalar
+impl<L, R, P> symtn_sectors::PersistedRule for symtn_sectors::ProductFusionRule<L, R, P> where L: symtn_sectors::PersistedRule + symtn_sectors::CategoryProvider, R: symtn_sectors::PersistedRule + symtn_sectors::CategoryProvider, (<L as symtn_sectors::TypedSectorAdmission>::Mode, <R as symtn_sectors::TypedSectorAdmission>::Mode): symtn_sectors::ProductAdmission<<L as symtn_sectors::TypedSectorAdmission>::Error, <R as symtn_sectors::TypedSectorAdmission>::Error>, fusion_symbols::product::Product<(<L as symtn_sectors::CategoryProvider>::Category, <R as symtn_sectors::CategoryProvider>::Category)>: fusion_symbols::category::FusionCategory<Object = (<<L as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Object, <<R as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Object), Error = fusion_symbols::product::ProductError<<<L as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Error, <<R as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Error>>, P: symtn_sectors::ProductSectorCodec + 'static
+pub fn symtn_sectors::ProductFusionRule<L, R, P>::label_len(&self) -> usize
+pub fn symtn_sectors::ProductFusionRule<L, R, P>::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::ProductFusionRule<L, R, P>::read_label(&self, &[u8]) -> core::result::Result<symtn_sectors::ProductSector<<L as symtn_sectors::TypedSectorAdmission>::Sector, <R as symtn_sectors::TypedSectorAdmission>::Sector>, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::ProductFusionRule<L, R, P>::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::ProductFusionRule<L, R, P>::write_label(&self, &symtn_sectors::ProductSector<<L as symtn_sectors::TypedSectorAdmission>::Sector, <R as symtn_sectors::TypedSectorAdmission>::Sector>, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
 impl<L, R, P> symtn_sectors::SectorCodec for symtn_sectors::ProductFusionRule<L, R, P> where L: symtn_sectors::CategoryProvider, R: symtn_sectors::CategoryProvider, (<L as symtn_sectors::TypedSectorAdmission>::Mode, <R as symtn_sectors::TypedSectorAdmission>::Mode): symtn_sectors::ProductAdmission<<L as symtn_sectors::TypedSectorAdmission>::Error, <R as symtn_sectors::TypedSectorAdmission>::Error, Mode = symtn_sectors::MultiplicityFreeAdmissionMode, Error = symtn_sectors::FusionAlgebraError>, fusion_symbols::product::Product<(<L as symtn_sectors::CategoryProvider>::Category, <R as symtn_sectors::CategoryProvider>::Category)>: fusion_symbols::category::FusionCategory<Object = (<<L as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Object, <<R as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Object), Error = fusion_symbols::product::ProductError<<<L as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Error, <<R as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Error>>, P: symtn_sectors::ProductSectorCodec + 'static
 pub type symtn_sectors::ProductFusionRule<L, R, P>::Sector = symtn_sectors::ProductSector<<L as symtn_sectors::TypedSectorAdmission>::Sector, <R as symtn_sectors::TypedSectorAdmission>::Sector>
 pub fn symtn_sectors::ProductFusionRule<L, R, P>::decode_sector(&self, symtn_sectors::SectorId) -> core::result::Result<Self::Sector, symtn_sectors::FusionAlgebraError>
@@ -1018,6 +1072,12 @@ pub fn symtn_sectors::TrivialFusionRule::inv_dim_scalar(&self, symtn_sectors::Se
 pub fn symtn_sectors::TrivialFusionRule::inv_sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::TrivialFusionRule::sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::TrivialFusionRule::twist_scalar(&self, symtn_sectors::SectorId) -> f64
+impl symtn_sectors::PersistedRule for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::label_len(&self) -> usize
+pub fn symtn_sectors::TrivialFusionRule::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::TrivialFusionRule::read_label(&self, &[u8]) -> core::result::Result<symtn_sectors::TrivialIrrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::TrivialFusionRule::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::TrivialFusionRule::write_label(&self, &symtn_sectors::TrivialIrrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
 impl symtn_sectors::PhysicalFusionBasis for symtn_sectors::TrivialFusionRule
 pub type symtn_sectors::TrivialFusionRule::Error = symtn_sectors::PhysicalBasisError<never>
 pub type symtn_sectors::TrivialFusionRule::Scalar = f64
@@ -1112,6 +1172,12 @@ pub fn symtn_sectors::U1FusionRule::inv_dim_scalar(&self, symtn_sectors::SectorI
 pub fn symtn_sectors::U1FusionRule::inv_sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::U1FusionRule::sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> f64
 pub fn symtn_sectors::U1FusionRule::twist_scalar(&self, symtn_sectors::SectorId) -> f64
+impl symtn_sectors::PersistedRule for symtn_sectors::U1FusionRule
+pub fn symtn_sectors::U1FusionRule::label_len(&self) -> usize
+pub fn symtn_sectors::U1FusionRule::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::U1FusionRule::read_label(&self, &[u8]) -> core::result::Result<fusion_symbols::lie::u1::U1Irrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::U1FusionRule::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::U1FusionRule::write_label(&self, &fusion_symbols::lie::u1::U1Irrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
 impl symtn_sectors::PhysicalFusionBasis for symtn_sectors::U1FusionRule
 pub type symtn_sectors::U1FusionRule::Error = symtn_sectors::PhysicalBasisError<never>
 pub type symtn_sectors::U1FusionRule::Scalar = f64
@@ -1632,6 +1698,60 @@ pub fn symtn_sectors::ProductFusionRule<L, R, P>::inv_dim_scalar(&self, symtn_se
 pub fn symtn_sectors::ProductFusionRule<L, R, P>::inv_sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> Self::Scalar
 pub fn symtn_sectors::ProductFusionRule<L, R, P>::sqrt_dim_scalar(&self, symtn_sectors::SectorId) -> Self::Scalar
 pub fn symtn_sectors::ProductFusionRule<L, R, P>::twist_scalar(&self, symtn_sectors::SectorId) -> Self::Scalar
+pub trait symtn_sectors::PersistedRule: symtn_sectors::TypedSectorAdmission + core::marker::Sized + symtn_sectors::persisted::sealed::Sealed
+pub fn symtn_sectors::PersistedRule::label_len(&self) -> usize
+pub fn symtn_sectors::PersistedRule::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::PersistedRule::read_label(&self, &[u8]) -> core::result::Result<Self::Sector, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::PersistedRule::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::PersistedRule::write_label(&self, &Self::Sector, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+impl symtn_sectors::PersistedRule for symtn_sectors::CU1FusionRule
+pub fn symtn_sectors::CU1FusionRule::label_len(&self) -> usize
+pub fn symtn_sectors::CU1FusionRule::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::CU1FusionRule::read_label(&self, &[u8]) -> core::result::Result<fusion_symbols::lie::cu1::CU1Irrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::CU1FusionRule::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::CU1FusionRule::write_label(&self, &fusion_symbols::lie::cu1::CU1Irrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+impl symtn_sectors::PersistedRule for symtn_sectors::FermionParityFusionRule
+pub fn symtn_sectors::FermionParityFusionRule::label_len(&self) -> usize
+pub fn symtn_sectors::FermionParityFusionRule::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::FermionParityFusionRule::read_label(&self, &[u8]) -> core::result::Result<fusion_symbols::fermion::FermionParityIrrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::FermionParityFusionRule::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::FermionParityFusionRule::write_label(&self, &fusion_symbols::fermion::FermionParityIrrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+impl symtn_sectors::PersistedRule for symtn_sectors::LieGroupFusionRule
+pub fn symtn_sectors::LieGroupFusionRule::label_len(&self) -> usize
+pub fn symtn_sectors::LieGroupFusionRule::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::LieGroupFusionRule::read_label(&self, &[u8]) -> core::result::Result<fusion_symbols::lie::LieIrrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::LieGroupFusionRule::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::LieGroupFusionRule::write_label(&self, &fusion_symbols::lie::LieIrrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+impl symtn_sectors::PersistedRule for symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>
+pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::label_len(&self) -> usize
+pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::read_label(&self, &[u8]) -> core::result::Result<fusion_symbols::lie::LieIrrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::LieGroupFusionRule<symtn_sectors::MultiplicityFreeAdmissionMode>::write_label(&self, &fusion_symbols::lie::LieIrrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+impl symtn_sectors::PersistedRule for symtn_sectors::TrivialFusionRule
+pub fn symtn_sectors::TrivialFusionRule::label_len(&self) -> usize
+pub fn symtn_sectors::TrivialFusionRule::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::TrivialFusionRule::read_label(&self, &[u8]) -> core::result::Result<symtn_sectors::TrivialIrrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::TrivialFusionRule::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::TrivialFusionRule::write_label(&self, &symtn_sectors::TrivialIrrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+impl symtn_sectors::PersistedRule for symtn_sectors::U1FusionRule
+pub fn symtn_sectors::U1FusionRule::label_len(&self) -> usize
+pub fn symtn_sectors::U1FusionRule::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::U1FusionRule::read_label(&self, &[u8]) -> core::result::Result<fusion_symbols::lie::u1::U1Irrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::U1FusionRule::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::U1FusionRule::write_label(&self, &fusion_symbols::lie::u1::U1Irrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+impl symtn_sectors::PersistedRule for symtn_sectors::ZNFusionRule
+pub fn symtn_sectors::ZNFusionRule::label_len(&self) -> usize
+pub fn symtn_sectors::ZNFusionRule::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::ZNFusionRule::read_label(&self, &[u8]) -> core::result::Result<fusion_symbols::finite::ZNIrrep, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::ZNFusionRule::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::ZNFusionRule::write_label(&self, &fusion_symbols::finite::ZNIrrep, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+impl<L, R, P> symtn_sectors::PersistedRule for symtn_sectors::ProductFusionRule<L, R, P> where L: symtn_sectors::PersistedRule + symtn_sectors::CategoryProvider, R: symtn_sectors::PersistedRule + symtn_sectors::CategoryProvider, (<L as symtn_sectors::TypedSectorAdmission>::Mode, <R as symtn_sectors::TypedSectorAdmission>::Mode): symtn_sectors::ProductAdmission<<L as symtn_sectors::TypedSectorAdmission>::Error, <R as symtn_sectors::TypedSectorAdmission>::Error>, fusion_symbols::product::Product<(<L as symtn_sectors::CategoryProvider>::Category, <R as symtn_sectors::CategoryProvider>::Category)>: fusion_symbols::category::FusionCategory<Object = (<<L as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Object, <<R as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Object), Error = fusion_symbols::product::ProductError<<<L as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Error, <<R as symtn_sectors::CategoryProvider>::Category as fusion_symbols::category::FusionCategory>::Error>>, P: symtn_sectors::ProductSectorCodec + 'static
+pub fn symtn_sectors::ProductFusionRule<L, R, P>::label_len(&self) -> usize
+pub fn symtn_sectors::ProductFusionRule<L, R, P>::read_key(&mut &[u8]) -> core::result::Result<Self, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::ProductFusionRule<L, R, P>::read_label(&self, &[u8]) -> core::result::Result<symtn_sectors::ProductSector<<L as symtn_sectors::TypedSectorAdmission>::Sector, <R as symtn_sectors::TypedSectorAdmission>::Sector>, symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::ProductFusionRule<L, R, P>::write_key(&self, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
+pub fn symtn_sectors::ProductFusionRule<L, R, P>::write_label(&self, &symtn_sectors::ProductSector<<L as symtn_sectors::TypedSectorAdmission>::Sector, <R as symtn_sectors::TypedSectorAdmission>::Sector>, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), symtn_sectors::PersistedRuleError>
 pub trait symtn_sectors::PhysicalFusionBasis: symtn_sectors::seal::Provider
 pub type symtn_sectors::PhysicalFusionBasis::Error: core::error::Error + core::marker::Send + core::marker::Sync + 'static
 pub type symtn_sectors::PhysicalFusionBasis::Scalar: symtn_sectors::CategoricalScalar + core::marker::Send + core::marker::Sync
