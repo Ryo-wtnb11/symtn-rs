@@ -126,8 +126,8 @@ where
                     engine,
                     &lhs,
                     &rhs,
-                    Dest::overwrite(&mut dst),
                     &mut workspace,
+                    Dest::overwrite(&mut dst),
                 )
                 .unwrap();
             });
@@ -210,15 +210,15 @@ fn error_matrix() -> Vec<(&'static str, Option<Error>)> {
         ),
         (
             "execute_into: wrong destination",
-            show(plan.execute_into(engine, &lhs, &rhs, Dest::overwrite(&mut wrong_dst), &mut ws)),
+            show(plan.execute_into(engine, &lhs, &rhs, &mut ws, Dest::overwrite(&mut wrong_dst))),
         ),
         (
             "execute_into: short destination",
-            show(plan.execute_into(engine, &lhs, &rhs, Dest::overwrite(&mut short_dst), &mut ws)),
+            show(plan.execute_into(engine, &lhs, &rhs, &mut ws, Dest::overwrite(&mut short_dst))),
         ),
         (
             "execute_into: foreign workspace",
-            show(plan.execute_into(engine, &lhs, &rhs, Dest::overwrite(&mut dst), &mut other_ws)),
+            show(plan.execute_into(engine, &lhs, &rhs, &mut other_ws, Dest::overwrite(&mut dst))),
         ),
         (
             "execute: foreign workspace",

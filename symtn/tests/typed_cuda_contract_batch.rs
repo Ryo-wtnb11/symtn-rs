@@ -214,11 +214,11 @@ fn check_signed_core<R: DeviceRule, D: DevicePayload>(
             .place(cuda)
             .unwrap();
         let (_, first_into) = observe(|| {
-            plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut reserve), &mut other)
+            plan.execute_into(cuda, &lhs, &rhs, &mut other, Dest::overwrite(&mut reserve))
                 .unwrap()
         });
         let (_, into) = observe(|| {
-            plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut other)
+            plan.execute_into(cuda, &lhs, &rhs, &mut other, Dest::overwrite(&mut dst))
                 .unwrap()
         });
         assert_eq!(into.cuda.h2d_calls, 0);
@@ -242,8 +242,8 @@ fn check_signed_core<R: DeviceRule, D: DevicePayload>(
                     cuda,
                     &lhs,
                     &short_rhs,
-                    Dest::overwrite(&mut dst),
-                    &mut other
+                    &mut other,
+                    Dest::overwrite(&mut dst)
                 )
                 .is_err());
             assert_eq!(payload_snapshot(engine, &dst), before);
@@ -254,8 +254,8 @@ fn check_signed_core<R: DeviceRule, D: DevicePayload>(
                     cuda,
                     &lhs,
                     &rhs,
-                    Dest::overwrite(&mut wrong_dst),
-                    &mut other
+                    &mut other,
+                    Dest::overwrite(&mut wrong_dst)
                 )
                 .is_err());
             assert_eq!(payload_snapshot(engine, &wrong_dst), wrong_before);
@@ -495,7 +495,7 @@ fn signed_core_zeroes_inactive_blocks_after_poisoning() {
                 .unwrap()
                 .place(cuda)
                 .unwrap();
-            plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut workspace)
+            plan.execute_into(cuda, &lhs, &rhs, &mut workspace, Dest::overwrite(&mut dst))
                 .unwrap();
             let result = dst.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
             for i in 0..count {
@@ -603,7 +603,7 @@ fn check_changed_input_reuse<R: DeviceRule, D: DevicePayload>(
             .unwrap()
             .place(cuda)
             .unwrap();
-        plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), workspace)
+        plan.execute_into(cuda, &lhs, &rhs, workspace, Dest::overwrite(&mut dst))
             .unwrap();
         let written = dst.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         for (i, (member, expected)) in changed.iter().zip(&expected).enumerate() {
@@ -755,7 +755,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
             .place(cuda)
             .unwrap();
         let before = cuda_transfer_stats();
-        plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut second)
+        plan.execute_into(cuda, &lhs, &rhs, &mut second, Dest::overwrite(&mut dst))
             .unwrap();
         let after = cuda_transfer_stats();
         assert_eq!(after.h2d_calls - before.h2d_calls, 0);
@@ -780,8 +780,8 @@ fn check<R: DeviceRule, D: DevicePayload>(
                 cuda,
                 &lhs,
                 &rhs,
-                Dest::overwrite(&mut wrong_dst),
-                &mut second
+                &mut second,
+                Dest::overwrite(&mut wrong_dst)
             ),
             Err(Error::InvalidArgument(_))
         ));
@@ -945,8 +945,8 @@ fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
             cuda,
             &left,
             &right,
-            Dest::overwrite(&mut dst),
             &mut workspace,
+            Dest::overwrite(&mut dst),
         )
         .unwrap();
         let after = cuda_transfer_stats();
@@ -1030,7 +1030,7 @@ fn a_workspace_moved_to_another_engine_rebuilds_its_device_state() {
             .place(cuda)
             .unwrap();
         let before = cuda_transfer_stats();
-        plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut workspace)
+        plan.execute_into(cuda, &lhs, &rhs, &mut workspace, Dest::overwrite(&mut dst))
             .unwrap();
         let allocs = cuda_transfer_stats().device_allocs - before.device_allocs;
         let written = dst.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
@@ -1091,8 +1091,8 @@ fn invalid_bindings_preserve_poisoned_destination() {
             cuda,
             &short,
             &rhs,
-            Dest::overwrite(&mut dst),
-            &mut workspace
+            &mut workspace,
+            Dest::overwrite(&mut dst)
         )
         .is_err());
     let other_case = candidate_core_probes::<_, f64>(engine, &other_runtime, &u1_non_self_dual())
@@ -1109,8 +1109,8 @@ fn invalid_bindings_preserve_poisoned_destination() {
             cuda,
             &wrong_runtime,
             &rhs,
-            Dest::overwrite(&mut dst),
-            &mut workspace
+            &mut workspace,
+            Dest::overwrite(&mut dst)
         )
         .is_err());
     let other_space = u1(&[(0, 2)]);
@@ -1130,12 +1130,12 @@ fn invalid_bindings_preserve_poisoned_destination() {
             cuda,
             &wrong_signature,
             &rhs,
-            Dest::overwrite(&mut dst),
-            &mut workspace
+            &mut workspace,
+            Dest::overwrite(&mut dst)
         )
         .is_err());
     assert!(plan
-        .execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut foreign)
+        .execute_into(cuda, &lhs, &rhs, &mut foreign, Dest::overwrite(&mut dst))
         .is_err());
     assert_eq!(payload_snapshot(engine, &dst), before);
     drop(plan);
@@ -1346,7 +1346,7 @@ fn copy_c_nonzero_single_public_admission() {
                     .place(cuda)
                     .unwrap();
                 let (_, into) = observe(|| {
-                    plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut other)
+                    plan.execute_into(cuda, &lhs, &rhs, &mut other, Dest::overwrite(&mut dst))
                         .unwrap()
                 });
                 assert_eq!(into.cuda.copy_calls, cold.cuda.copy_calls);
@@ -1356,7 +1356,7 @@ fn copy_c_nonzero_single_public_admission() {
                 );
                 assert_eq!(into.cuda.d2h_calls, 0);
                 let (_, warm_into) = observe(|| {
-                    plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut other)
+                    plan.execute_into(cuda, &lhs, &rhs, &mut other, Dest::overwrite(&mut dst))
                         .unwrap()
                 });
                 assert_eq!(warm_into.cuda.copy_calls, cold.cuda.copy_calls);
@@ -1405,8 +1405,8 @@ fn copy_c_nonzero_single_public_admission() {
                             cuda,
                             &lhs,
                             &short_rhs,
-                            Dest::overwrite(&mut invalid),
                             &mut other,
+                            Dest::overwrite(&mut invalid),
                         )
                     });
                     assert!(rejected.is_err());
@@ -1579,10 +1579,10 @@ fn check_dynamic_tree<R: DeviceRule, D: DevicePayload>(
             .unwrap()
             .place(cuda)
             .unwrap();
-        plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut other)
+        plan.execute_into(cuda, &lhs, &rhs, &mut other, Dest::overwrite(&mut dst))
             .unwrap();
         let (_, warm_into) = observe(|| {
-            plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut other)
+            plan.execute_into(cuda, &lhs, &rhs, &mut other, Dest::overwrite(&mut dst))
                 .unwrap();
         });
         assert_eq!(
@@ -1622,8 +1622,8 @@ fn check_dynamic_tree<R: DeviceRule, D: DevicePayload>(
                     cuda,
                     &lhs,
                     &short_rhs,
-                    Dest::overwrite(&mut invalid),
                     &mut other,
+                    Dest::overwrite(&mut invalid),
                 )
             });
             assert!(rejected.is_err());
@@ -1731,7 +1731,7 @@ fn check_high_water<R: DeviceRule, D: DevicePayload>(
                 .place(cuda)
                 .unwrap();
             let (_, written_metrics) = observe(|| {
-                plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut into)
+                plan.execute_into(cuda, &lhs, &rhs, &mut into, Dest::overwrite(&mut dst))
                     .unwrap();
             });
             let written = dst.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
@@ -2006,8 +2006,8 @@ fn assert_dest_modes_on_device<R: DeviceRule, D: DevicePayload>(
             };
             let start = cuda_transfer_stats();
             match (&contract, &compose) {
-                (Some(plan), _) => plan.execute_into(cuda, &lhs, &rhs, dest, &mut workspace),
-                (_, Some(plan)) => plan.execute_into(cuda, &lhs, &rhs, dest, &mut workspace),
+                (Some(plan), _) => plan.execute_into(cuda, &lhs, &rhs, &mut workspace, dest),
+                (_, Some(plan)) => plan.execute_into(cuda, &lhs, &rhs, &mut workspace, dest),
                 _ => unreachable!(),
             }
             .unwrap();
@@ -2176,7 +2176,7 @@ fn prepared_host_empty_product_accumulate_refuses_a_cuda_engine() {
     let mut dst = StackedTensorMap::pack(&[&member, &member]).unwrap();
     let before = member.dense_data().unwrap().to_vec();
     assert!(plan
-        .execute_into(cuda, &lhs, &rhs, Dest::accumulate(&mut dst), &mut workspace)
+        .execute_into(cuda, &lhs, &rhs, &mut workspace, Dest::accumulate(&mut dst))
         .is_err());
     for i in 0..2 {
         assert_eq!(dst.member(good, i).unwrap().dense_data().unwrap(), before);

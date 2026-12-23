@@ -113,8 +113,8 @@ fn row(codomain: &[usize], reach: i32) -> Row {
                 engine,
                 &lhs,
                 &rhs,
-                Dest::overwrite(&mut dst),
                 &mut workspace,
+                Dest::overwrite(&mut dst),
             )
             .unwrap()
         });
@@ -124,8 +124,8 @@ fn row(codomain: &[usize], reach: i32) -> Row {
                 engine,
                 &lhs,
                 &rhs,
-                Dest::overwrite(&mut dst),
                 &mut workspace,
+                Dest::overwrite(&mut dst),
             )
             .unwrap()
         });

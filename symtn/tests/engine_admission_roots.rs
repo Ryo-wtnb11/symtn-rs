@@ -411,8 +411,8 @@ macro_rules! non_forking_ops_create_no_root {
                                 e,
                                 &left,
                                 &right,
-                                Dest::scaled(&mut stacked_out, one, beta),
                                 &mut workspace,
+                                Dest::scaled(&mut stacked_out, one, beta),
                             )
                             .unwrap()
                         }),

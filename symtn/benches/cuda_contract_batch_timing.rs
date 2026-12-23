@@ -144,8 +144,8 @@ fn dynamic_tree_release_measurement() {
                     &mut *cuda,
                     &lhs,
                     &rhs,
-                    Dest::overwrite(&mut dst),
                     &mut workspace,
+                    Dest::overwrite(&mut dst),
                 )
                 .unwrap();
             });
@@ -248,8 +248,8 @@ fn direct_core_release_measurement() {
                     &mut *cuda,
                     &lhs,
                     &rhs,
-                    Dest::overwrite(&mut dst),
                     &mut workspace,
+                    Dest::overwrite(&mut dst),
                 )
                 .unwrap();
                 black_box(&dst);
@@ -262,8 +262,8 @@ fn direct_core_release_measurement() {
                                 &mut *cuda,
                                 &lhs,
                                 &rhs,
-                                Dest::overwrite(&mut dst),
                                 &mut workspace,
+                                Dest::overwrite(&mut dst),
                             )
                             .unwrap();
                             black_box(&dst);
@@ -377,8 +377,8 @@ fn signed_core_release_measurement() {
                     &mut *cuda,
                     &lhs,
                     &rhs,
-                    Dest::overwrite(&mut dst),
                     &mut workspace,
+                    Dest::overwrite(&mut dst),
                 )
                 .unwrap()
             });
@@ -390,8 +390,8 @@ fn signed_core_release_measurement() {
                                 &mut *cuda,
                                 &lhs,
                                 &rhs,
-                                Dest::overwrite(&mut dst),
                                 &mut workspace,
+                                Dest::overwrite(&mut dst),
                             )
                             .unwrap();
                         })

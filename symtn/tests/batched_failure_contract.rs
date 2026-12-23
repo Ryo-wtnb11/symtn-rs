@@ -127,8 +127,8 @@ fn compose_failures_leave_no_output_and_the_next_call_recovers() {
             engine,
             &lhs,
             &rhs,
-            Dest::overwrite(&mut short),
-            &mut workspace
+            &mut workspace,
+            Dest::overwrite(&mut short)
         )
         .is_invalid_argument("member count"));
     assert!(
@@ -174,8 +174,8 @@ fn contract_case(codomain: [usize; 2], label: &str) {
             engine,
             &lhs,
             &rhs,
-            Dest::overwrite(&mut short),
-            &mut workspace
+            &mut workspace,
+            Dest::overwrite(&mut short)
         )
         .is_invalid_argument("member count"));
     assert!(
@@ -243,8 +243,8 @@ mod cuda {
                 cuda,
                 &lhs,
                 &rhs,
-                Dest::overwrite(&mut short),
-                &mut workspace
+                &mut workspace,
+                Dest::overwrite(&mut short)
             )
             .is_err());
         assert!(workspace.take_output().is_none(), "compose execute_into");
@@ -267,8 +267,8 @@ mod cuda {
                     cuda,
                     &lhs,
                     &rhs,
-                    Dest::overwrite(&mut short),
-                    &mut workspace
+                    &mut workspace,
+                    Dest::overwrite(&mut short)
                 )
                 .is_err());
             assert!(workspace.take_output().is_none(), "{label} execute_into");

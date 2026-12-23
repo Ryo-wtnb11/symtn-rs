@@ -458,8 +458,8 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         lhs: &StackedTensorMap<R, D, S>,
         rhs: &StackedTensorMap<R, D, S>,
-        dst: Dest<'_, StackedTensorMap<R, D, S>, D>,
         workspace: &mut ContractWorkspace<R, D, S>,
+        dst: Dest<'_, StackedTensorMap<R, D, S>, D>,
     ) -> Result<(), Error> {
         let engines = &mut cx.engines();
         self.execute_into_impl(engines, lhs, rhs, dst, workspace)
@@ -555,7 +555,7 @@ where
 /// let plan = ComposePlan::new(engine, &lhs, &rhs)?;
 /// let mut workspace = plan.workspace()?;
 /// let _output = plan.execute(engine, &lhs, &rhs, &mut workspace)?;
-/// plan.execute_into(engine, &lhs, &rhs, Dest::overwrite(&mut destination), &mut workspace)?;
+/// plan.execute_into(engine, &lhs, &rhs, &mut workspace, Dest::overwrite(&mut destination))?;
 /// # Ok(())
 /// # }
 /// ```
@@ -651,8 +651,8 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         lhs: &StackedTensorMap<R, D, S>,
         rhs: &StackedTensorMap<R, D, S>,
-        dst: Dest<'_, StackedTensorMap<R, D, S>, D>,
         workspace: &mut ContractWorkspace<R, D, S>,
+        dst: Dest<'_, StackedTensorMap<R, D, S>, D>,
     ) -> Result<(), Error> {
         self.0
             .execute_into_impl(&mut cx.engines(), lhs, rhs, dst, workspace)
