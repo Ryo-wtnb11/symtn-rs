@@ -5,12 +5,13 @@
 
 use super::contract::ContractOp;
 use super::factor::{
-    check_payload, current_split, payload_spectrum, publish_spectrum, record_factor, session_tol,
-    FactorKind, FactorMap, FactorOperation, FACTOR_FAMILY,
+    payload_spectrum, publish_spectrum, record_factor, session_tol, with_payload, FactorKind,
+    FactorMap, FactorOperation, FACTOR_FAMILY,
 };
 use super::phase::infinitesimal_phases;
 use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp};
 use super::*;
+use symtn_matrixalgebra::seam::FactorSource;
 
 /// Records `eigh_full` of `t`'s current split as one factorization op: the factor
 /// spaces are staged from the structure by the compact-factor plan the
@@ -43,7 +44,7 @@ where
         .map_err(map_error)?;
     symtn_matrixalgebra::seam::validate_endomorphism_region_stacking(plan.source_regions(), family)
         .map_err(Error::from)?;
-    check_payload(t, |data| {
+    with_payload(t, |data| {
         symtn_matrixalgebra::seam::require_finite_eigh_input(data)?;
         let regions = plan.source_regions();
         Ok(symtn_matrixalgebra::seam::validate_hermitian_regions(
@@ -84,10 +85,10 @@ where
     fn factorize(
         &self,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        space: &BoundDynamicFusionMapSpace<R>,
+        source: FactorSource<'_, R, D>,
     ) -> Result<Vec<TensorMap<R, D>>, Error> {
-        let (rows, cols) = current_split(t);
-        let Eigh { d, v } = t.eigh_full(&mut *engines, &rows, &cols, self.hermitian_tol)?;
+        let Eigh { d, v } = TensorMap::eigh_full_of(engines, space, source, self.hermitian_tol)?;
         Ok(vec![payload_spectrum(engines, &d)?, v])
     }
 

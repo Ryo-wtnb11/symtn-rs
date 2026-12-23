@@ -104,7 +104,7 @@ where
             source,
         )
         .map_err(Error::from)?;
-        self.factor_output(engines, out)
+        Self::factor_output(engines, out)
     }
 }
 

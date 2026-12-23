@@ -19,11 +19,11 @@
 
 use super::contract::ContractOp;
 use super::factor::{
-    check_payload, record_factor, session_tol, FactorKind, FactorMap, FactorOperation,
-    FACTOR_FAMILY,
+    record_factor, session_tol, with_payload, FactorKind, FactorMap, FactorOperation, FACTOR_FAMILY,
 };
 use super::spectral::Check;
 use super::*;
+use symtn_matrixalgebra::seam::FactorSource;
 
 mod sylvester;
 use sylvester::eigenbasis_derivative;
@@ -55,7 +55,7 @@ where
     let [w_space, p_space] =
         symtn_matrixalgebra::seam::polar_factor_spaces::<R::Mode, R>(source, right)
             .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
-    check_payload(t, |data| {
+    with_payload(t, |data| {
         Ok(symtn_matrixalgebra::seam::require_finite_factor_input(
             data,
             symtn_matrixalgebra::seam::FactorFamily::Polar,
@@ -106,9 +106,10 @@ where
     fn factorize(
         &self,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        _: &BoundDynamicFusionMapSpace<R>,
+        source: FactorSource<'_, R, D>,
     ) -> Result<Vec<TensorMap<R, D>>, Error> {
-        Ok(t.polar_eigenbasis(engines, self.right)?.into())
+        Ok(TensorMap::polar_eigenbasis_of(engines, source, self.right)?.into())
     }
 
     /// MatrixAlgebraKit's `left_polar_pushforward!`

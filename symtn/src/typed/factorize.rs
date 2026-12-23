@@ -1,4 +1,5 @@
 use super::*;
+use symtn_matrixalgebra::seam::{FactorOutput, FactorSource};
 
 mod api;
 mod exp_solve;
@@ -59,16 +60,38 @@ const fn redirects(op: FactorOp) -> bool {
 /// dense payload bound to its space.
 fn owned_factor_source<'a, R, D>(
     body: &'a TypedTensorBody<R, D>,
-) -> Result<symtn_matrixalgebra::seam::FactorSource<'a, R, D>, Error> {
+) -> Result<FactorSource<'a, R, D>, Error> {
     Ok(match body.data.as_ref() {
-        TypedData::Diagonal(spectrum) => symtn_matrixalgebra::seam::FactorSource::Diagonal {
+        TypedData::Diagonal(spectrum) => FactorSource::Diagonal {
             space: &body.space,
             spectrum,
         },
-        TypedData::Dense(data) => symtn_matrixalgebra::seam::FactorSource::Dense(
-            BoundDynamicTensorRef::try_new(&body.space, data)?,
-        ),
+        TypedData::Dense(data) => {
+            FactorSource::Dense(BoundDynamicTensorRef::try_new(&body.space, data)?)
+        }
     })
+}
+
+/// `seam_op` of `source` on the Host engine: the one call of the
+/// factorization seam, eager or tracked.
+fn seam_factor<R, D, O>(
+    engines: &mut Engines<'_>,
+    seam_op: O,
+    source: FactorSource<'_, R, D>,
+) -> Result<O::Output, Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+    O: symtn_matrixalgebra::seam::FactorOp<R, D>,
+{
+    symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
+        crate::typed::host_engine(engines),
+        DenseStage,
+        seam_op,
+        source,
+    )
+    .map_err(|error| R::Mode::map_factor_error(EXEC, error))
 }
 
 impl<R, D> TensorMap<R, D>
@@ -97,21 +120,20 @@ where
         engines: &mut Engines<'_>,
         op: FactorOp,
         local: &'a mut Option<Arc<TypedTensorBody<R, D>>>,
-    ) -> Result<symtn_matrixalgebra::seam::FactorSource<'a, R, D>, Error> {
+    ) -> Result<FactorSource<'a, R, D>, Error> {
         let view = match &self.repr {
             TypedTensorRepr::Owned(body) => return owned_factor_source(body),
             TypedTensorRepr::Adjoint(view) => view,
         };
+        let parent = || BoundDynamicTensorRef::try_new(&view.parent.space, view.parent_data());
         match op.adjoint_rule() {
-            AdjointRule::Parent => Ok(symtn_matrixalgebra::seam::FactorSource::Dense(
-                BoundDynamicTensorRef::try_new(&view.parent.space, view.parent_data())
-                    .map_err(Error::from)?,
-            )),
+            AdjointRule::Parent => Ok(FactorSource::Dense(parent()?)),
+            AdjointRule::AdjointSeam => Ok(FactorSource::AdjointOf { parent: parent()? }),
             AdjointRule::Materialize => {
                 let local = local.insert(self.materialized_body_uncached(engines)?);
-                Ok(owned_factor_source(local)?)
+                owned_factor_source(local)
             }
-            AdjointRule::Redirect | AdjointRule::AdjointSeam => Err(internal_layout_error(
+            AdjointRule::Redirect => Err(internal_layout_error(
                 "a redirected factorization must not read its own lazy input",
             )),
         }
@@ -132,17 +154,11 @@ where
 
     /// A seam factor in the storage its route produced; the adjoint of a
     /// dense factor is materialized detached.
-    fn factor_output(
-        &self,
-        engines: &mut Engines<'_>,
-        output: symtn_matrixalgebra::seam::FactorOutput<R, D>,
-    ) -> Result<Self, Error> {
+    fn factor_output(engines: &mut Engines<'_>, output: FactorOutput<R, D>) -> Result<Self, Error> {
         Ok(match output {
-            symtn_matrixalgebra::seam::FactorOutput::Dense(factor) => wrap_factor(factor),
-            symtn_matrixalgebra::seam::FactorOutput::Diagonal { space, values } => {
-                TensorMap::with_spectrum_on(space, values)
-            }
-            symtn_matrixalgebra::seam::FactorOutput::DenseAdjoint(factor) => wrap_factor(factor)
+            FactorOutput::Dense(factor) => wrap_factor(factor),
+            FactorOutput::Diagonal { space, values } => TensorMap::with_spectrum_on(space, values),
+            FactorOutput::DenseAdjoint(factor) => wrap_factor(factor)
                 .adjoint(&mut *engines)?
                 .materialized_tensor_uncached(engines)?,
         })
@@ -167,13 +183,7 @@ where
     {
         let mut local = None;
         let source = self.factor_input(engines, op, &mut local)?;
-        let raw = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
-            crate::typed::host_engine(engines),
-            DenseStage,
-            seam_op,
-            source,
-        )
-        .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
+        let raw = seam_factor(engines, seam_op, source)?;
         let provider = self.logical_space().provider();
         let mut decoded = raw
             .into_iter()
@@ -189,7 +199,7 @@ where
         Ok(decoded)
     }
 
-    /// The one body of QR: each factor keeps the storage its route produced.
+    /// QR of `self`: the source `op` selects, factored by [`Self::qr_of`].
     fn factor_qr<O>(
         &self,
         engines: &mut Engines<'_>,
@@ -197,31 +207,30 @@ where
         seam_op: O,
     ) -> Result<Qr<Self>, Error>
     where
-        D: FactorScalar,
-        O: symtn_matrixalgebra::seam::FactorOp<
-            R,
-            D,
-            Output = Qr<symtn_matrixalgebra::seam::FactorOutput<R, D>>,
-        >,
+        O: symtn_matrixalgebra::seam::FactorOp<R, D, Output = Qr<FactorOutput<R, D>>>,
     {
         let mut local = None;
         let source = self.factor_input(engines, op, &mut local)?;
-        let Qr { q, r } = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
-            crate::typed::host_engine(engines),
-            DenseStage,
-            seam_op,
-            source,
-        )
-        .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
+        Self::qr_of(engines, seam_op, source)
+    }
+
+    /// The one body of QR: each factor keeps the storage its route produced.
+    pub(super) fn qr_of<O>(
+        engines: &mut Engines<'_>,
+        seam_op: O,
+        source: FactorSource<'_, R, D>,
+    ) -> Result<Qr<Self>, Error>
+    where
+        O: symtn_matrixalgebra::seam::FactorOp<R, D, Output = Qr<FactorOutput<R, D>>>,
+    {
+        let Qr { q, r } = seam_factor(engines, seam_op, source)?;
         Ok(Qr {
-            q: self.factor_output(engines, q)?,
-            r: self.factor_output(engines, r)?,
+            q: Self::factor_output(engines, q)?,
+            r: Self::factor_output(engines, r)?,
         })
     }
 
-    /// The one body of LQ: each factor keeps the storage its route produced.
-    /// Under [`AdjointRule::AdjointSeam`] a lazy adjoint's dense parent is
-    /// read in place.
+    /// LQ of `self`: the source `op` selects, factored by [`Self::lq_of`].
     fn factor_lq<O>(
         &self,
         engines: &mut Engines<'_>,
@@ -229,17 +238,26 @@ where
         seam_op: O,
     ) -> Result<Lq<Self>, Error>
     where
-        D: FactorScalar,
-        O: symtn_matrixalgebra::seam::FactorOp<
-            R,
-            D,
-            Output = Lq<symtn_matrixalgebra::seam::FactorOutput<R, D>>,
-        >,
+        O: symtn_matrixalgebra::seam::FactorOp<R, D, Output = Lq<FactorOutput<R, D>>>,
     {
-        let Lq { l, q } = self.seam_factors(engines, op, seam_op)?;
+        let mut local = None;
+        let source = self.factor_input(engines, op, &mut local)?;
+        Self::lq_of(engines, seam_op, source)
+    }
+
+    /// The one body of LQ: each factor keeps the storage its route produced.
+    pub(super) fn lq_of<O>(
+        engines: &mut Engines<'_>,
+        seam_op: O,
+        source: FactorSource<'_, R, D>,
+    ) -> Result<Lq<Self>, Error>
+    where
+        O: symtn_matrixalgebra::seam::FactorOp<R, D, Output = Lq<FactorOutput<R, D>>>,
+    {
+        let Lq { l, q } = seam_factor(engines, seam_op, source)?;
         Ok(Lq {
-            l: self.factor_output(engines, l)?,
-            q: self.factor_output(engines, q)?,
+            l: Self::factor_output(engines, l)?,
+            q: Self::factor_output(engines, q)?,
         })
     }
 
@@ -269,13 +287,7 @@ where
         }
         let mut local = None;
         let source = self.factor_input(engines, op, &mut local)?;
-        let factor = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
-            crate::typed::host_engine(engines),
-            DenseStage,
-            seam_op,
-            source,
-        )
-        .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
+        let factor = seam_factor(engines, seam_op, source)?;
         Ok(wrap_factor(factor))
     }
 
@@ -287,46 +299,37 @@ where
     where
         D: FactorizationScalar,
     {
-        let LeftPolar { w, p } = self.seam_factors(
-            engines,
-            FactorOp::LeftPolar,
-            symtn_matrixalgebra::seam::op::LeftPolar,
-        )?;
+        let mut local = None;
+        let source = self.factor_input(engines, FactorOp::LeftPolar, &mut local)?;
+        let LeftPolar { w, p } =
+            seam_factor(engines, symtn_matrixalgebra::seam::op::LeftPolar, source)?;
         Ok(LeftPolar {
-            w: self.factor_output(engines, w)?,
-            p: self.factor_output(engines, p)?,
+            w: Self::factor_output(engines, w)?,
+            p: Self::factor_output(engines, p)?,
         })
     }
 
-    /// The polar factors of dense `self` with the eigendecomposition of
-    /// its `P` from the same SVD, `[w, p, vh, s]` (left) or `[p, wh, vh, s]`
+    /// The polar factors of `source` with the eigendecomposition of its `P`
+    /// from the same SVD, `[w, p, vh, s]` (left) or `[p, wh, vh, s]`
     /// (`right`): `vh` and `s` on `P`'s space, `s` with the singular values
     /// on its diagonal, and `w`, `p` bit for bit [`Self::left_polar`]'s
     /// (`right_polar`'s). What a tracked polar records.
     #[cfg(feature = "autodiff")]
-    pub(super) fn polar_eigenbasis(
-        &self,
+    pub(super) fn polar_eigenbasis_of(
         engines: &mut Engines<'_>,
+        source: FactorSource<'_, R, D>,
         right: bool,
     ) -> Result<[Self; 4], Error>
     where
         D: FactorizationScalar,
     {
-        let op = if right {
-            FactorOp::RightPolar
-        } else {
-            FactorOp::LeftPolar
-        };
-        let [a, b, c, d] = self.seam_factors(
-            engines,
-            op,
-            symtn_matrixalgebra::seam::op::PolarEigenbasis { right },
-        )?;
+        let seam_op = symtn_matrixalgebra::seam::op::PolarEigenbasis { right };
+        let [a, b, c, d] = seam_factor(engines, seam_op, source)?;
         Ok([
-            self.factor_output(engines, a)?,
-            self.factor_output(engines, b)?,
-            self.factor_output(engines, c)?,
-            self.factor_output(engines, d)?,
+            Self::factor_output(engines, a)?,
+            Self::factor_output(engines, b)?,
+            Self::factor_output(engines, c)?,
+            Self::factor_output(engines, d)?,
         ])
     }
 
@@ -336,19 +339,17 @@ where
     where
         D: FactorizationScalar,
     {
-        let RightPolar { p, wh } = self.seam_factors(
-            engines,
-            FactorOp::RightPolar,
-            symtn_matrixalgebra::seam::op::RightPolar,
-        )?;
+        let mut local = None;
+        let source = self.factor_input(engines, FactorOp::RightPolar, &mut local)?;
+        let RightPolar { p, wh } =
+            seam_factor(engines, symtn_matrixalgebra::seam::op::RightPolar, source)?;
         Ok(RightPolar {
-            p: self.factor_output(engines, p)?,
-            wh: self.factor_output(engines, wh)?,
+            p: Self::factor_output(engines, p)?,
+            wh: Self::factor_output(engines, wh)?,
         })
     }
 
-    /// The one body of the Hermitian eigendecomposition: `d` is a compact
-    /// diagonal on the spectrum bond `fuse(V)` (`seam::spectrum_bond`).
+    /// The Hermitian eigendecomposition of `self`, by [`Self::eigh_full_of`].
     fn factor_eigh_full(
         &self,
         engines: &mut Engines<'_>,
@@ -359,28 +360,34 @@ where
     {
         let mut local = None;
         let source = self.factor_input(engines, FactorOp::EighFull, &mut local)?;
-        let out = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
-            crate::typed::host_engine(engines),
-            DenseStage,
-            symtn_matrixalgebra::seam::op::EighFull { hermitian_tol },
-            source,
-        )
-        .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
-        let (v, mut eigenvalues) = out.into_parts();
-        let space = symtn_matrixalgebra::seam::spectrum_bond::<R::Mode, _, _>(
-            self.logical_space(),
-            &eigenvalues,
-        )
-        .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
+        Self::eigh_full_of(engines, self.logical_space(), source, hermitian_tol)
+    }
+
+    /// The one body of the Hermitian eigendecomposition of `source`, whose
+    /// logical space is `space`: `d` is a compact diagonal on the spectrum
+    /// bond `fuse(V)` (`seam::spectrum_bond`).
+    pub(super) fn eigh_full_of(
+        engines: &mut Engines<'_>,
+        space: &BoundDynamicFusionMapSpace<R>,
+        source: FactorSource<'_, R, D>,
+        hermitian_tol: HermitianTol,
+    ) -> Result<Eigh<Self, TensorMap<R, RealOf<D>>>, Error>
+    where
+        D: FactorizationScalar,
+    {
+        let seam_op = symtn_matrixalgebra::seam::op::EighFull { hermitian_tol };
+        let (v, mut eigenvalues) = seam_factor(engines, seam_op, source)?.into_parts();
+        let bond = symtn_matrixalgebra::seam::spectrum_bond::<R::Mode, _, _>(space, &eigenvalues)
+            .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
         Ok(Eigh {
-            d: diagonal_factor_on_bound(space, &mut eigenvalues, |value| value),
+            d: diagonal_factor_on_bound(bond, &mut eigenvalues, |value| value),
             v: wrap_factor(v),
         })
     }
 
     /// The one body of the general eigendecomposition; complex factors at the
     /// payload's precision, `d` on the spectrum bond as for
-    /// [`Self::factor_eigh_full`].
+    /// [`Self::eigh_full_of`].
     #[allow(clippy::type_complexity)]
     fn factor_eig_full(
         &self,
@@ -392,13 +399,7 @@ where
     {
         let mut local = None;
         let source = self.factor_input(engines, FactorOp::EigFull, &mut local)?;
-        let out = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
-            crate::typed::host_engine(engines),
-            DenseStage,
-            symtn_matrixalgebra::seam::op::EigFull,
-            source,
-        )
-        .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
+        let out = seam_factor(engines, symtn_matrixalgebra::seam::op::EigFull, source)?;
         let (v, mut eigenvalues) = out.into_parts();
         let space = symtn_matrixalgebra::seam::spectrum_bond::<R::Mode, _, _>(
             self.logical_space(),
@@ -415,39 +416,7 @@ where
         })
     }
 
-    /// The factors `seam_op` computes. Under [`AdjointRule::AdjointSeam`] a
-    /// lazy adjoint's dense parent is read in place.
-    fn seam_factors<O>(
-        &self,
-        engines: &mut Engines<'_>,
-        op: FactorOp,
-        seam_op: O,
-    ) -> Result<O::Output, Error>
-    where
-        D: FactorScalar,
-        O: symtn_matrixalgebra::seam::FactorOp<R, D>,
-    {
-        let mut local = None;
-        let source = match &self.repr {
-            TypedTensorRepr::Adjoint(view) if op.adjoint_rule() == AdjointRule::AdjointSeam => {
-                symtn_matrixalgebra::seam::FactorSource::AdjointOf {
-                    parent: BoundDynamicTensorRef::try_new(&view.parent.space, view.parent_data())
-                        .map_err(Error::from)?,
-                }
-            }
-            _ => self.factor_input(engines, op, &mut local)?,
-        };
-        symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
-            crate::typed::host_engine(engines),
-            DenseStage,
-            seam_op,
-            source,
-        )
-        .map_err(|error| R::Mode::map_factor_error(EXEC, error))
-    }
-
-    /// The one body of compact SVD: `s` is a compact diagonal on the fresh
-    /// spectrum bond `fuse(V)` (`seam::spectrum_bond`).
+    /// The compact SVD of `self`, by [`Self::svd_compact_of`].
     fn factor_svd_compact(
         &self,
         engines: &mut Engines<'_>,
@@ -455,19 +424,29 @@ where
     where
         D: FactorizationScalar,
     {
-        let (u, vh, mut spectrum) = self.seam_factors(
-            engines,
-            FactorOp::SvdCompact,
-            symtn_matrixalgebra::seam::op::SvdCompact,
-        )?;
-        let space = symtn_matrixalgebra::seam::spectrum_bond::<R::Mode, _, _>(
-            self.logical_space(),
-            &spectrum,
-        )
-        .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
+        let mut local = None;
+        let source = self.factor_input(engines, FactorOp::SvdCompact, &mut local)?;
+        Self::svd_compact_of(engines, self.logical_space(), source)
+    }
+
+    /// The one body of compact SVD of `source`, whose logical space is
+    /// `space`: `s` is a compact diagonal on the fresh spectrum bond
+    /// `fuse(V)` (`seam::spectrum_bond`).
+    pub(super) fn svd_compact_of(
+        engines: &mut Engines<'_>,
+        space: &BoundDynamicFusionMapSpace<R>,
+        source: FactorSource<'_, R, D>,
+    ) -> Result<Svd<Self, TensorMap<R, RealOf<D>>>, Error>
+    where
+        D: FactorizationScalar,
+    {
+        let (u, vh, mut spectrum) =
+            seam_factor(engines, symtn_matrixalgebra::seam::op::SvdCompact, source)?;
+        let bond = symtn_matrixalgebra::seam::spectrum_bond::<R::Mode, _, _>(space, &spectrum)
+            .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
         Ok(Svd {
             u: wrap_factor(u),
-            s: diagonal_factor_on_bound(space, &mut spectrum, |value| value),
+            s: diagonal_factor_on_bound(bond, &mut spectrum, |value| value),
             vh: wrap_factor(vh),
         })
     }
@@ -487,11 +466,9 @@ where
         if self.spectrum().is_some() {
             return self.factor_svd_compact(engines);
         }
-        let factors = self.seam_factors(
-            engines,
-            FactorOp::SvdFull,
-            symtn_matrixalgebra::seam::op::SvdFull,
-        )?;
+        let mut local = None;
+        let source = self.factor_input(engines, FactorOp::SvdFull, &mut local)?;
+        let factors = seam_factor(engines, symtn_matrixalgebra::seam::op::SvdFull, source)?;
         let (u, vh, mut spectrum, row_dimensions, col_dimensions) = factors.into_parts();
         if full_svd_compact_bond(&u, &vh, &spectrum) {
             let space = symtn_matrixalgebra::seam::spectrum_bond::<R::Mode, _, _>(

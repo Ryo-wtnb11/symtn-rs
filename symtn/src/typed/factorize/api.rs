@@ -252,10 +252,10 @@ where
     /// # Tracked storage
     ///
     /// With feature `autodiff`, a `Tracked` tensor is factored by the same
-    /// Host kernel after the same admission. It differentiates in reverse
-    /// mode by MatrixAlgebraKit's `qr_pullback!` on every coupled sector,
-    /// under the session's `FactorizationAdTol` (`AdSession::set_factorization_tol`,
-    /// required before the call); forward mode is refused.
+    /// Host kernel after the same admission. It differentiates by
+    /// MatrixAlgebraKit's `qr_pushforward!` and `qr_pullback!` on every
+    /// coupled sector, under the session's `FactorizationAdTol`
+    /// (`AdSession::set_factorization_tol`, required before the call).
     ///
     /// # CUDA storage
     ///
@@ -503,8 +503,10 @@ where
     /// `svd_pullback!` with the kept set as its `ind`, multiplying on the `p`
     /// kept positions alone, `O(m n p + (m + n) k p)`, where the
     /// composition's costs `O(m n k)`. It is therefore the truncation entry
-    /// to differentiate through. A reverse pass over a derivative (`grad` of
-    /// a `grad` or of a `jvp`), which also carries cotangents of the compact
+    /// to differentiate through. It needs the session's `FactorizationAdTol`
+    /// (`AdSession::set_factorization_tol`); without it the call is refused
+    /// before the SVD runs. A reverse pass over a derivative (`grad` of a
+    /// `grad` or of a `jvp`), which also carries cotangents of the compact
     /// factors, pulls back once on the whole bond, `O(m n k)`.
     ///
     /// A tracked tensor lives on the Host, so there is no device derivative.
@@ -828,10 +830,10 @@ where
     /// # Tracked storage
     ///
     /// With feature `autodiff`, a `Tracked` tensor is factored by the same
-    /// Host kernel after the same admission. It differentiates in reverse
-    /// mode by MatrixAlgebraKit's `lq_pullback!` on every coupled sector,
-    /// under the session's `FactorizationAdTol` (`AdSession::set_factorization_tol`,
-    /// required before the call); forward mode is refused.
+    /// Host kernel after the same admission. It differentiates by
+    /// MatrixAlgebraKit's `lq_pushforward!` and `lq_pullback!` on every
+    /// coupled sector, under the session's `FactorizationAdTol`
+    /// (`AdSession::set_factorization_tol`, required before the call).
     pub fn lq_compact(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

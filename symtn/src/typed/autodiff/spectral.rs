@@ -36,7 +36,7 @@ use smallvec::SmallVec;
 
 use super::contract::ContractOp;
 use super::factor::{
-    check_payload, checked_log, hash_tol, judge, read_spectrum, regions, session_tol, ByCoupled,
+    checked_log, hash_tol, judge, read_spectrum, regions, session_tol, with_payload, ByCoupled,
     Finding,
 };
 use super::*;
@@ -1690,7 +1690,7 @@ where
             ));
         }
         let refused = |reason: &str| Err(Error::InvalidArgument(format!("diagonal_pow {reason}")));
-        check_payload(self, |data| {
+        with_payload(self, |data| {
             for region in regions(space)?.iter() {
                 let k = region.rows();
                 for (at, value) in data[region.range()].iter().enumerate() {

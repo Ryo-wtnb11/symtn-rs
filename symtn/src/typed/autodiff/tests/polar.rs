@@ -8,6 +8,7 @@
 use super::super::polar::{sylvester, Solve};
 use super::factor::*;
 use super::*;
+use symtn_matrixalgebra::seam::FactorSource;
 
 type Fixture<R, D, const RIGHT: bool> = FactorFixture<R, D, PolarOp<RIGHT>>;
 
@@ -948,6 +949,17 @@ where
     x.with_data(out)
 }
 
+/// The left polar kernel's `[w, p, vh, s]` of the owned dense `a`.
+fn eigenbasis<R, D>(engine: &mut CpuEngine, a: &TensorMap<R, D>) -> [TensorMap<R, D>; 4]
+where
+    R: TensorRule<D>,
+    D: FactorizationScalar,
+{
+    let source = BoundDynamicTensorRef::try_new(a.logical_space(), a.dense_data().unwrap());
+    let source = FactorSource::Dense(source.unwrap());
+    TensorMap::polar_eigenbasis_of(&mut engine.engines(), source, false).unwrap()
+}
+
 /// A positive definite `P` on `legs` copies of the leg (codomain and
 /// domain) with `values` as its spectrum, its eigendecomposition `(Vᴴ, S)`
 /// from the polar kernel, `X` on `P`'s space (or, for `Inverse` on one leg,
@@ -982,7 +994,7 @@ where
     };
     let a = rand(engine, 1, legs);
     let a = PolarOp::<false>::with_spectrum(engine, &a, values);
-    let [_, p, vh, s] = a.polar_eigenbasis(&mut engine.engines(), false).unwrap();
+    let [_, p, vh, s] = eigenbasis(engine, &a);
     // A rectangular `X` on one leg; on two legs `X` stays square, where the
     // dense oracle's Kronecker form stays small.
     let rows = if matches!(solve, Solve::Inverse | Solve::Kernel) && legs == 1 {
@@ -1076,7 +1088,7 @@ where
     /// The op's value at `x` and `p`, with `p`'s own eigenbasis from the
     /// polar kernel.
     fn value_at(&self, engine: &mut CpuEngine, p: &TensorMap<R, D>) -> TensorMap<R, D> {
-        let [_, _, vh, values] = p.polar_eigenbasis(&mut engine.engines(), false).unwrap();
+        let [_, _, vh, values] = eigenbasis(engine, p);
         let ad = AdRuntime::new().unwrap();
         let s = &mut ad.session(engine).unwrap();
         let (x, p) = (s.constant(&self.x).unwrap(), s.constant(p).unwrap());
