@@ -73,16 +73,14 @@ where
             // The compact SVD of `t`'s value, which the recorded op takes as
             // constants: the op differentiates it from `t` itself.
             let value = untracked(t, payload(t)?)?;
-            let (rows, cols) = current_split(&value);
-            let Svd { u, s, vh } = value.svd_compact(&mut *engines, &rows, &cols)?;
-            let compact = Svd {
-                u,
-                s: s.materialize(&mut *engines)?,
-                vh,
-            };
+            let compact = <Vec<D> as FactorExec<R, D>>::svd_compact(engines, EXEC, &value)?;
             // The kept set is discrete: it is decided on the detached spectrum.
             let spectra = compact.s.diagview(&mut *engines)?;
             let found = compact.s.domain()[0].find_truncated(&spectra, truncation)?;
+            let compact = Svd {
+                s: compact.s.materialize(&mut *engines)?,
+                ..compact
+            };
             let kept = super::svd::record_trunc(engines, t, compact, &found.selection)?;
             Ok((kept, found))
         })

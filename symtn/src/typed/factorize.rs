@@ -619,9 +619,24 @@ where
 /// The factors of a truncated SVD and the truncation decision.
 pub(crate) type TruncatedSvd<R, D, S = Vec<D>> = (Svd<TensorMap<R, D, S>>, TruncatedSelection<R>);
 
+/// The legs of `u`, `s` and `vh` (in that order) a selection of the compact
+/// bond restricts: `u`'s domain leg (axis `u_nout`), both legs of `s`, `vh`'s
+/// codomain leg. The one cut list of every truncated SVD: eager
+/// [`truncate_svd`], and the tracked op's record and executor.
+pub(crate) fn svd_bond_legs<R>(
+    u_nout: usize,
+    selection: &LegSelection<R>,
+) -> [Vec<(usize, &LegSelection<R>)>; 3] {
+    [
+        vec![(u_nout, selection)],
+        vec![(0, selection), (1, selection)],
+        vec![(0, selection)],
+    ]
+}
+
 /// `factors` cut to the [`GradedSpace::find_truncated`] decision on their
-/// spectrum `spectra`: `restrict_leg` of `u`'s bond leg, both legs of `s` and
-/// `vh`'s bond leg, with the decision itself.
+/// spectrum `spectra`: `restrict_leg` of each factor on its
+/// [`svd_bond_legs`], with the decision itself.
 pub(crate) fn truncate_svd<R, D, S>(
     engines: &mut Engines<'_>,
     factors: Svd<TensorMap<R, D, S>>,
@@ -636,11 +651,13 @@ where
 {
     let Svd { u, s, vh } = factors;
     let found = s.domain()[0].find_truncated(spectra, truncation)?;
-    let kept = &found.selection;
-    let u = S::restrict_leg(engines, EXEC, &u, &[(u.codomain_rank(), kept)])?;
-    let s = S::restrict_leg(engines, EXEC, &s, &[(0, kept), (1, kept)])?;
-    let vh = S::restrict_leg(engines, EXEC, &vh, &[(0, kept)])?;
-    Ok((Svd { u, s, vh }, found))
+    let [u_legs, s_legs, vh_legs] = svd_bond_legs(u.codomain_rank(), &found.selection);
+    let kept = Svd {
+        u: S::restrict_leg(engines, EXEC, &u, &u_legs)?,
+        s: S::restrict_leg(engines, EXEC, &s, &s_legs)?,
+        vh: S::restrict_leg(engines, EXEC, &vh, &vh_legs)?,
+    };
+    Ok((kept, found))
 }
 
 /// The compact LQ kernel of one storage: the Host payload is factored by the

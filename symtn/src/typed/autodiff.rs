@@ -2055,33 +2055,6 @@ impl<M: StructuralMap> PayloadTransform for M {
     }
 }
 
-/// An executor's output: the payload of the untracked result, which must
-/// be on the space the recording staged.
-fn finish<R, D: TensorScalar>(
-    family: &'static str,
-    output: Result<TensorMap<R, D>, impl std::fmt::Display>,
-    staged: &BoundDynamicFusionMapSpace<R>,
-) -> tenferro_tensor::Result<Vec<Tensor>> {
-    let fail = failure(family);
-    let output = output.map_err(|error| fail(&error))?;
-    require_staged(output.logical_space(), staged).map_err(|error| fail(&error))?;
-    payload_output(into_dense_payload(output).map_err(|error| fail(&error))?)
-}
-
-/// Refuses a result `published` on another space than the one the recording
-/// `staged`.
-fn require_staged<R>(
-    published: &BoundDynamicFusionMapSpace<R>,
-    staged: &BoundDynamicFusionMapSpace<R>,
-) -> Result<(), Error> {
-    if published.space() != staged.space() {
-        return Err(Error::Internal(
-            "the operation published another space than it staged",
-        ));
-    }
-    Ok(())
-}
-
 /// `operation` of a payload on `source`, publishing on `target`.
 struct TreeTransformMap<R, D> {
     runtime: Runtime,
