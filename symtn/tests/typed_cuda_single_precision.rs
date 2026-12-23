@@ -14,12 +14,11 @@
 //! * transfer is **bit exact** at every dtype — a byte-for-byte round trip;
 //! * elementwise arithmetic and the structural transforms are compared at
 //!   `8 * sqrt(n) * eps(real(D)) * scale`, `n` the number of terms combined;
-//! * `inner` accumulates in `f64` on the device like the host
-//!   (`weighted_inner_cuda`), and `norm` in the payload's real dtype like
-//!   the host (`norm_cuda`), so `inner` is compared under the workspace rule of
+//! * `inner` and `norm` accumulate in the payload's own precision on the
+//!   device like the host (`weighted_inner_cuda`, `norm_cuda`), and `inner` is compared under the workspace rule of
 //!   `docs/testing_numerics.md`; the range cases are pinned by
 //!   `device_norm_matches_the_host_where_a_payload_sum_would_overflow_or_underflow`
-//!   and `device_inner_matches_the_host_where_single_precision_products_overflow`.
+//!   and `device_inner_accumulates_in_payload_precision`.
 //!
 //! Fixture entries are dyadic rationals, so every fixture is exactly
 //! representable in `f32` and no fixture value is itself a rounding of the
@@ -70,8 +69,7 @@ fn combined(terms: usize, scale: f64) -> Combined {
 
 /// Absolute bound `2 * terms * eps(real(D)) * scale` for the `norm` check,
 /// `scale` an upper bound on `sum |conj(a_i) * b_i|`.
-/// It is looser than the `f64` accumulation needs; `inner` uses the workspace
-/// rule instead.
+/// `inner` uses the workspace rule instead.
 fn reduction_tolerance<D: DevicePayload>(terms: usize, scale: f64) -> f64 {
     2.0 * (terms as f64) * D::EPS * scale.max(1.0)
 }
@@ -498,7 +496,7 @@ fn device_reductions_match_the_host() {
     assert_reductions_match_host::<_, f32>(engine, cuda, &runtime, &u1);
     assert_reductions_match_host::<_, Complex32>(engine, cuda, &runtime, &u1);
     // SU(2): several coupled sectors carrying different quantum dimensions, so
-    // the wide *cross-sector* half of the contract is exercised too.
+    // the *cross-sector* half of the contract is exercised too.
     assert_reductions_match_host::<_, f32>(engine, cuda, &runtime, &su2);
     assert_reductions_match_host::<_, Complex32>(engine, cuda, &runtime, &su2);
 }
@@ -551,8 +549,8 @@ where
 /// computes from the leg's sectors and degeneracies. For `[leg] <- [leg]`
 /// every coupled sector `c` is one leg sector of degeneracy `d_c`, so its
 /// block is `d_c x d_c` and `W = sum_c dim(c) * d_c^2`.
-/// `inner(t, t)` narrows its `f64` total to the payload like the Host, so on
-/// these fixtures it saturates / underflows exactly where the Host's does.
+/// `inner(t, t)` sums the unscaled squares in the payload's precision, so on
+/// these fixtures its real part is infinite / zero on the device and the Host.
 /// `f64`/`Complex64` run the same fixtures as the control.
 fn assert_norm_is_overflow_and_underflow_safe<R, D>(
     engine: &mut dyn symtn::typed::Engine,
@@ -600,14 +598,15 @@ fn assert_norm_is_overflow_and_underflow_safe<R, D>(
             let square = magnitude as f32 * magnitude as f32;
             let expected = if overflows { f32::INFINITY } else { 0.0 };
             assert_eq!(square, expected, "{what} [{}]: squares leave f32", D::NAME);
-            // The wide total `|x|^2 * W` itself leaves the `f32` range, so the
-            // one narrowing saturates / flushes both sides identically.
-            assert_eq!(
-                device.inner(cuda, &device).unwrap(),
-                host.inner(engine, &host).unwrap(),
-                "{what} inner [{}] must narrow like the host",
-                D::NAME
-            );
+            // Only the real part: a complex payload's imaginary part is
+            // `inf - inf` in the overflowing fixture.
+            for (side, inner) in [
+                ("device", device.inner(cuda, &device).unwrap()),
+                ("host", host.inner(engine, &host).unwrap()),
+            ] {
+                let want = f64::from(expected);
+                assert_eq!(inner.parts().0, want, "{what} {side} inner [{}]", D::NAME);
+            }
         }
     }
 }
@@ -681,8 +680,9 @@ fn device_norm_matches_the_host_where_a_payload_sum_would_overflow_or_underflow(
     );
 }
 
-/// The device `inner` accumulates in `f64` like the Host, so a
-/// cancelling sum whose every product exceeds `f32::MAX` stays finite.
+/// The device `inner` accumulates in the payload's precision like the Host: a
+/// cancelling sum whose every product exceeds `f32::MAX` is `inf - inf = NaN`
+/// for a single-precision payload and exact for a double-precision one.
 ///
 /// Every coupled block of `[leg] <- [leg]` is `2 x 2` (all degeneracies two).
 /// `a` holds `x (1 + i)` everywhere, `x = 2^64`, so every `|a_i|^2` and every
@@ -690,11 +690,9 @@ fn device_norm_matches_the_host_where_a_payload_sum_would_overflow_or_underflow(
 /// `x (1 + i) (-1)^(i+j) (1 + 2^-10 [i = j = 0])`. Per block the four products
 /// cancel to `u x^2 2^-10 = u 2^118`, `u = |1 + i|^2` in the payload (1 for a
 /// real payload, whose entries drop the imaginary part, 2 for a complex one),
-/// so the hand oracle is `u 2^118 sum_c dim(c)`. Every partial sum is a small
-/// multiple of `2^118`, exact in `f64` in any order, and the result is exact
-/// in `f32`. A payload-dtype accumulation instead meets `inf - inf` and
-/// returns NaN.
-fn assert_inner_survives_overflowing_products<R, D>(
+/// so the `f64` hand oracle is `u 2^118 sum_c dim(c)`. Every partial sum is a
+/// small multiple of `2^118`, exact in `f64` in any order.
+fn assert_overflowing_products<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
@@ -734,15 +732,20 @@ fn assert_inner_survives_overflowing_products<R, D>(
     let host = a.inner(engine, &b).unwrap();
     let b_device = b.place(cuda).unwrap();
     let device = a.place(cuda).unwrap().inner(cuda, &b_device).unwrap();
+    if D::EPS > f64::EPSILON {
+        for (side, value) in [("host", host), ("device", device)] {
+            assert!(
+                value.parts().0.is_nan(),
+                "{side} inner [{}]: {value:?}",
+                D::NAME
+            );
+        }
+        return;
+    }
     assert_eq!(
         host,
         hand,
         "host inner [{}] against the hand value",
-        D::NAME
-    );
-    assert!(
-        device.magnitude().is_finite(),
-        "device inner [{}] must stay finite, got {device:?}",
         D::NAME
     );
     // `terms`: the `a.data().len()` products reaching the scalar.
@@ -756,7 +759,7 @@ fn assert_inner_survives_overflowing_products<R, D>(
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn device_inner_matches_the_host_where_single_precision_products_overflow() {
+fn device_inner_accumulates_in_payload_precision() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let runtime = cuda_runtime();
@@ -767,19 +770,18 @@ fn device_inner_matches_the_host_where_single_precision_products_overflow() {
     .unwrap();
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(2), 2)]).unwrap();
     // `sum_c dim(c)`: three U(1) charges; SU(2) spins 0 and 1, 1 + 3.
-    assert_inner_survives_overflowing_products::<_, f32>(engine, cuda, &runtime, &u1, 3.0);
-    assert_inner_survives_overflowing_products::<_, Complex32>(engine, cuda, &runtime, &u1, 3.0);
-    assert_inner_survives_overflowing_products::<_, f32>(engine, cuda, &runtime, &su2, 4.0);
-    assert_inner_survives_overflowing_products::<_, Complex32>(engine, cuda, &runtime, &su2, 4.0);
-    // Control: the double-precision payloads never overflowed.
-    assert_inner_survives_overflowing_products::<_, f64>(engine, cuda, &runtime, &su2, 4.0);
-    assert_inner_survives_overflowing_products::<_, Complex64>(engine, cuda, &runtime, &su2, 4.0);
+    assert_overflowing_products::<_, f32>(engine, cuda, &runtime, &u1, 3.0);
+    assert_overflowing_products::<_, Complex32>(engine, cuda, &runtime, &u1, 3.0);
+    assert_overflowing_products::<_, f32>(engine, cuda, &runtime, &su2, 4.0);
+    assert_overflowing_products::<_, Complex32>(engine, cuda, &runtime, &su2, 4.0);
+    // Control: the double-precision products do not overflow.
+    assert_overflowing_products::<_, f64>(engine, cuda, &runtime, &su2, 4.0);
+    assert_overflowing_products::<_, Complex64>(engine, cuda, &runtime, &su2, 4.0);
 }
 
-/// Widening costs nothing, warm: a single-precision reduction widens each
-/// element inside the block-dot kernel, so it runs exactly the device
-/// schedule of its double-precision twin, transferred bytes included (the
-/// per-tile sums are `f64` either way).
+/// A warm single-precision reduction runs exactly the device schedule of its
+/// double-precision twin, transferred bytes included (the per-tile sums are
+/// carried in `f64` words either way).
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn single_precision_reduction_costs_as_double() {

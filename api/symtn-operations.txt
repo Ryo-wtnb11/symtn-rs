@@ -1428,26 +1428,6 @@ pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structu
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_overwrite_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)], &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError>
 pub trait symtn_operations::TreeTransformScalar: core::marker::Copy + core::ops::arith::Add<Self, Output = Self> + core::ops::arith::Mul<Self, Output = Self> + core::cmp::PartialEq + num_traits::identities::Zero + num_traits::identities::One + symtn_operations::ConjugateValue + core::marker::Send + core::marker::Sync
 impl<T> symtn_operations::TreeTransformScalar for T where T: core::marker::Copy + core::ops::arith::Add<T, Output = T> + core::ops::arith::Mul<T, Output = T> + core::cmp::PartialEq + num_traits::identities::Zero + num_traits::identities::One + symtn_operations::ConjugateValue + core::marker::Send + core::marker::Sync
-pub trait symtn_operations::WideScalar: symtn_operations::DenseBlockScalar + symtn_operations::RecouplingCoefficientAction<f64>
-pub type symtn_operations::WideScalar::Wide: symtn_operations::DenseBlockScalar + symtn_operations::RecouplingCoefficientAction<f64> + symtn_operations::WideScalar<Wide = Self::Wide>
-pub fn symtn_operations::WideScalar::narrow(Self::Wide) -> Self
-pub fn symtn_operations::WideScalar::widen(self) -> Self::Wide
-impl symtn_operations::WideScalar for f32
-pub type f32::Wide = f64
-pub fn f32::narrow(Self::Wide) -> Self
-pub fn f32::widen(self) -> Self::Wide
-impl symtn_operations::WideScalar for f64
-pub type f64::Wide = f64
-pub fn f64::narrow(Self::Wide) -> Self
-pub fn f64::widen(self) -> Self::Wide
-impl symtn_operations::WideScalar for num_complex::Complex32
-pub type num_complex::Complex32::Wide = num_complex::Complex<f64>
-pub fn num_complex::Complex32::narrow(Self::Wide) -> Self
-pub fn num_complex::Complex32::widen(self) -> Self::Wide
-impl symtn_operations::WideScalar for num_complex::Complex64
-pub type num_complex::Complex64::Wide = num_complex::Complex<f64>
-pub fn num_complex::Complex64::narrow(Self::Wide) -> Self
-pub fn num_complex::Complex64::widen(self) -> Self::Wide
 pub unsafe trait symtn_operations::ZeroBytes: core::marker::Copy
 impl symtn_operations::ZeroBytes for f32
 impl symtn_operations::ZeroBytes for f64
@@ -1455,7 +1435,7 @@ impl symtn_operations::ZeroBytes for num_complex::Complex32
 impl symtn_operations::ZeroBytes for num_complex::Complex64
 pub fn symtn_operations::admit_tree_transform_members_overwrite_raw<D, C>(&mut symtn_operations::TreeTransformWorkspace<D>, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, usize, usize) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_operations::DenseRecouplingScalar + symtn_operations::RecouplingCoefficientAction<C>, C: core::marker::Copy
 pub fn symtn_operations::axpby_raw_strided_kernel_trusted<T>(threadteam::exec::Exec<'_>, &mut [T], &[T], &[usize], &[isize], &[isize], isize, isize, T, T) -> core::result::Result<(), symtn_operations::OperationError> where T: core::marker::Copy + core::ops::arith::Add<T, Output = T> + core::ops::arith::Mul<T, Output = T> + core::cmp::PartialEq + num_traits::identities::Zero + num_traits::identities::One + symtn_operations::ConjugateValue + core::marker::Send + core::marker::Sync
-pub fn symtn_operations::bilinear_raw_strided_kernel_mapped<T, L, R>(&[T], &[T], &[usize], L, R, isize, isize, bool, bool) -> core::result::Result<<T as symtn_operations::WideScalar>::Wide, symtn_operations::OperationError> where T: symtn_operations::WideScalar, L: core::marker::Copy + core::ops::function::Fn(usize) -> core::result::Result<isize, symtn_operations::OperationError>, R: core::marker::Copy + core::ops::function::Fn(usize) -> core::result::Result<isize, symtn_operations::OperationError>
+pub fn symtn_operations::bilinear_raw_strided_kernel_mapped<T, L, R>(&[T], &[T], &[usize], L, R, isize, isize, bool, bool) -> core::result::Result<T, symtn_operations::OperationError> where T: symtn_operations::DenseBlockScalar, L: core::marker::Copy + core::ops::function::Fn(usize) -> core::result::Result<isize, symtn_operations::OperationError>, R: core::marker::Copy + core::ops::function::Fn(usize) -> core::result::Result<isize, symtn_operations::OperationError>
 pub fn symtn_operations::block_region(&symtn_core::block_structure::structure::BlockStructure, &[symtn_core::block_structure::content::CoupledSectorRegion], usize) -> core::result::Result<core::option::Option<usize>, symtn_operations::OperationError>
 pub fn symtn_operations::check_axis_runs(&[usize], &[symtn_operations::AxisRuns<'_>]) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::follow_data(usize, &[symtn_core::storage::Device], impl core::iter::traits::collect::IntoIterator<Item = (usize, usize, usize)>) -> alloc::boxed::Box<[symtn_core::storage::Device]>

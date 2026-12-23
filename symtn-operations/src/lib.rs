@@ -103,7 +103,6 @@ pub use replay_backend::*;
 pub use scalar::{
     scale_value, ConjugateValue, DenseBlockScalar, DenseRecouplingScalar,
     RealStructuralCoefficient, RecouplingCoefficientAction, TransformScale, TreeTransformScalar,
-    WideScalar,
 };
 pub use transform_key::{TreeTransformOperation, TreeTransformOperationKind};
 #[cfg(any(test, feature = "testing"))]

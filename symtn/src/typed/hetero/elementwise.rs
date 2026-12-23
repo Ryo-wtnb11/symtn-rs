@@ -540,15 +540,15 @@ enum IntoPart<'a, D: CudaPayload> {
 
 /// `inner(x, y)` weighted by each block's `dim(c)`, conjugate-linear in `x`,
 /// `y` staged to `x`'s residency: each part's weighted per-block products in
-/// the wide `f64` lane, summed from zero in global block order whatever part
-/// holds each block ([`sum_in_block_order`]), the grouping of the serial Host
-/// reduction over the whole payload.
+/// `D`, summed from zero in global block order whatever part holds each block
+/// ([`sum_in_block_order`]), the grouping of the serial Host reduction over
+/// the whole payload.
 fn weighted_inner<R, D>(
     engines: &mut Engines<'_>,
     x: &TensorMap<R, D, Mixed<D>>,
     lhs: &Mixed<D>,
     rhs: &Mixed<D>,
-) -> Result<num_complex::Complex64, Error>
+) -> Result<D, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -675,7 +675,7 @@ where
         values.sort_by_key(|&(block, _)| block);
         Ok((values, maxima))
     };
-    let weighted_sum = |values: Vec<(usize, _)>| {
+    let weighted_total = |values: Vec<(usize, _)>| {
         weighted_block_norms(
             values
                 .into_iter()
@@ -688,7 +688,7 @@ where
     // returns NaN there (which ends the rescue) and is reported here.
     let mut failed = None;
     let norm = rescaled_power_norm(
-        weighted_sum(sums),
+        weighted_total(sums),
         2.0,
         || match pass(NormPass::HostMax) {
             Ok((host_maxima, _)) => host_maxima
@@ -701,7 +701,7 @@ where
                 Float::nan()
             }
         },
-        |scale| pass(NormPass::Sum(scale)).map(|(sums, _)| weighted_sum(sums)),
+        |scale| pass(NormPass::Sum(scale)).map(|(sums, _)| weighted_total(sums)),
     )?;
     match failed {
         Some(error) => Err(error),
@@ -746,25 +746,22 @@ fn host_block_norms<D: CudaPayload>(
 /// serial Host reduction over the whole payload does (block by block, in
 /// block order), whatever the residency, so moving a block between devices
 /// does not regroup the sum.
-pub(super) fn sum_in_block_order(
-    values: impl IntoIterator<Item = (usize, num_complex::Complex64)>,
-) -> num_complex::Complex64 {
+pub(super) fn sum_in_block_order<T: Zero>(values: impl IntoIterator<Item = (usize, T)>) -> T {
     let mut values: Vec<_> = values.into_iter().collect();
     values.sort_by_key(|&(block, _)| block);
-    values.into_iter().fold(
-        num_complex::Complex64::new(0.0, 0.0),
-        |total, (_, value)| total + value,
-    )
+    values
+        .into_iter()
+        .fold(T::zero(), |total, (_, value)| total + value)
 }
 
-/// Per block of a Host part, `weight * <x_b, y_b>` in the wide `f64` lane,
-/// in block order, `y` read from its pieces ([`host_block_pieces`]).
+/// Per block of a Host part, `weight * <x_b, y_b>` in `D`, in block order,
+/// `y` read from its pieces ([`host_block_pieces`]).
 pub(super) fn host_block_inners<D: CudaPayload>(
     engine: &mut dyn Engine,
     x: &[D],
     y: &Read<'_, [D]>,
     weights: &[f64],
-) -> Result<Vec<(usize, num_complex::Complex64)>, Error> {
+) -> Result<Vec<(usize, D)>, Error> {
     host_block_pieces(
         engine,
         x.len(),
@@ -772,8 +769,7 @@ pub(super) fn host_block_inners<D: CudaPayload>(
         |block, range| {
             let from = block.from + (range.start - block.at);
             let rhs = &y.pieces[block.piece][from..from + range.len()];
-            let dot = super::super::numeric::wide_conj_dot(&x[range], rhs);
-            dot.widen_complex() * weights[block.block]
+            conj_dot(&x[range], rhs).scale_by_coefficient(weights[block.block])
         },
         |a, b| a + b,
     )
@@ -783,7 +779,7 @@ pub(super) fn host_block_inners<D: CudaPayload>(
 /// `piece(block, range)` of each piece of the block, combined by `combine`.
 ///
 /// The part is split into the fixed chunks of the engine's team, as the
-/// Host reduction splits a whole payload (`numeric::chunked_region_sum`): a
+/// Host reduction splits a whole payload (`numeric::weighted_payload_sum`): a
 /// chunk reduces each piece of a block it covers, and a block split across
 /// chunks combines its pieces in chunk order. On a serial engine each block
 /// is one piece, so its value is the serial Host reduction's term for it.
@@ -866,7 +862,7 @@ where
     ) -> Result<D, Error> {
         let (lhs, rhs) = (owned(x, "inner")?, owned(y, "inner")?);
         admit_operands(engines, "inner", &[lhs, rhs])?;
-        weighted_inner(engines, x, lhs, rhs).map(D::from_complex64)
+        weighted_inner(engines, x, lhs, rhs)
     }
 }
 /// An operand on a target residency over the logical layout `regions`: its

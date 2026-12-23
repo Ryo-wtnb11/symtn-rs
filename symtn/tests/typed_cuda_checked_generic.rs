@@ -816,7 +816,7 @@ fn elementwise_and_reductions<D: Payload>(
         },
     );
     let got = dx.inner(cuda, &dy).unwrap();
-    // `inner` narrows to `D`, so the bound is `D`'s.
+    // `inner` accumulates in `D`, so the bound is `D`'s.
     let error = (got.wide() - weighted).norm();
     let bound = numerics::tolerance::<D>(terms, magnitude);
     assert!(

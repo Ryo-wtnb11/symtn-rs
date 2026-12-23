@@ -2787,7 +2787,7 @@ fn execute_tr(
             |sector| layout.weight_of(sector),
         )
         .map_err(failed(TR_FAMILY))?;
-        scalar_output(<D as FactorScalar>::from_complex64(value))
+        scalar_output(value)
     })
 }
 
@@ -2803,7 +2803,9 @@ fn trace_identity<D: ScalarOps>(
     let mut data = vec![D::zero(); structure.required_len()];
     for_each_trace_diagonal(structure, nout, |_, runs| {
         for run in runs {
-            run.for_each(|position| data[position] = value);
+            for index in 0..run.len() {
+                data[run.position(index)] = value;
+            }
         }
         Ok::<_, Error>(())
     })?;

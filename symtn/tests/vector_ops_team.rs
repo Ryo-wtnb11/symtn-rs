@@ -326,14 +326,13 @@ macro_rules! vector_matrix {
                 assert_eq!(norm.to_bits(), x.norm(&mut forked()).unwrap().to_bits());
 
                 // γ_N with N bounded by the element count plus the combine
-                // chain, in the f64 unit roundoff the sums accumulate in.
-                let u = f64::EPSILON / 2.0;
+                // chain, in the unit roundoff of the payload's real dtype, which
+                // every sum accumulates in.
+                let u = f64::max($eps, f64::EPSILON) / 2.0;
                 let n = (count + 8 + THREADS) as f64;
                 let gamma = 2.0 * n * u / (1.0 - 2.0 * n * u);
                 let serial = wide(x.inner(&mut CpuEngine::serial(), &y).unwrap());
-                // The result is narrowed once to the payload dtype: one
-                // rounding of the result itself, `$eps` relative.
-                let tolerance = gamma * magnitude + $eps * serial.norm();
+                let tolerance = gamma * magnitude;
                 assert!((first - serial).norm() <= tolerance, "{first} vs {serial}");
 
                 // An entrywise p-norm off the inner product: the same chunked
@@ -345,11 +344,7 @@ macro_rules! vector_matrix {
                     cubic.to_bits(),
                     x.norm_with(&mut forked(), 3.0).unwrap().to_bits()
                 );
-                // The norm is computed in the payload's real dtype, so the
-                // bound is `γ_N` and the `powf` ulps in that dtype's unit
-                // roundoff.
-                let u = f64::max($eps, f64::EPSILON) / 2.0;
-                let gamma = 2.0 * n * u / (1.0 - 2.0 * n * u);
+                // `γ_N` and the `powf` ulps.
                 let cubic: f64 = cubic.into();
                 let serial_cubic: f64 = x.norm_with(&mut CpuEngine::serial(), 3.0).unwrap().into();
                 assert!(

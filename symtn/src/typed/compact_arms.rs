@@ -613,8 +613,8 @@ where
 /// `k²` buffer. Why not the per-sector `dim(c) · θ(c)` formula: each mode
 /// rounds its trace channel factor differently, and only the compiled
 /// coefficients keep compact and dense on one authority per mode. The sum is
-/// widened into `Complex64` and narrowed once, so it equals the dense
-/// route's `D` accumulation within dtype tolerance, not bitwise. A term
+/// blocked ([`lane_sum`]), so it equals the dense route's accumulation, also
+/// in `D`, within dtype tolerance, not bitwise. A term
 /// whose block is not this spectrum's (`get`, coupled sector, square shape
 /// of the spectrum's length) declines, and the dense route executes in the
 /// same transaction.
@@ -626,7 +626,7 @@ pub(super) fn full_trace_terms<D: TensorScalar>(
     if structure.src_rank() != 2 {
         return None;
     }
-    let mut total = num_complex::Complex64::new(0.0, 0.0);
+    let mut total = D::zero();
     for term in structure.terms() {
         let entry = spectrum.get(term.src_block())?;
         let block = source.block(term.src_block()).ok()?;
@@ -639,11 +639,8 @@ pub(super) fn full_trace_terms<D: TensorScalar>(
         {
             return None;
         }
-        let mut partial = D::Wide::from_real(0.0);
-        for &value in &entry.values {
-            partial = partial + value.widen();
-        }
-        total += partial.widen_complex() * *term.coefficient();
+        let partial = lane_sum(&entry.values, |value| value);
+        total = total + partial.scale_by_coefficient(*term.coefficient());
     }
-    Some(D::from_complex64(total))
+    Some(total)
 }

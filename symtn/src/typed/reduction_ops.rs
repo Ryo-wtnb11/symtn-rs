@@ -1,5 +1,6 @@
 use super::*;
-use symtn_operations::host_pool::{vector_region, Exec};
+use std::ops::Range;
+use symtn_operations::host_pool::vector_region;
 
 impl<R, D, S> TensorMap<R, D, S>
 where
@@ -46,36 +47,28 @@ pub(super) fn rank0_value<D: TensorScalar>(data: &[D]) -> D {
 }
 
 /// The quantum-dimension-weighted inner product of two compact spectra,
-/// `Σ_c dim(c) * Σ_i conj(a_i) b_i` — [`coupled_region_inner`]'s reduction
-/// with the zeros left out, since a bond space's dense form is zero off the
-/// per-sector diagonal.
+/// `Σ_c dim(c) * Σ_i conj(a_i) b_i` in `D` — the dense reduction with the
+/// zeros left out, since a bond space's dense form is zero off the per-sector
+/// diagonal.
 fn compact_inner<D, E>(
     lhs: &[symtn_matrixalgebra::SectorSpectrum<D>],
     rhs: &[symtn_matrixalgebra::SectorSpectrum<D>],
-    mut weight_of: impl FnMut(SectorId) -> Result<f64, E>,
-) -> Result<num_complex::Complex64, E>
+    weight_of: impl FnMut(SectorId) -> Result<f64, E>,
+) -> Result<D, E>
 where
     D: TensorScalar,
     E: From<Error>,
 {
-    if lhs.len() != rhs.len() {
+    let pairs = || lhs.iter().zip(rhs);
+    if lhs.len() != rhs.len()
+        || pairs().any(|(l, r)| l.sector != r.sector || l.values.len() != r.values.len())
+    {
         return Err(spectra_disagree().into());
     }
-    let mut total = num_complex::Complex64::new(0.0, 0.0);
-    for (left, right) in lhs.iter().zip(rhs) {
-        if left.sector != right.sector || left.values.len() != right.values.len() {
-            return Err(spectra_disagree().into());
-        }
-        // `D::Wide` for the same reason as `coupled_region_inner`: the
-        // identity for the double pair, double precision for the single
-        // one, so a compact `norm`/`inner` answers like its dense twin.
-        let mut partial = D::Wide::from_real(0.0);
-        for (&a, &b) in left.values.iter().zip(&right.values) {
-            partial = partial + FactorScalar::adjoint(a.widen()) * b.widen();
-        }
-        total += partial.widen_complex() * weight_of(left.sector)?;
-    }
-    Ok(total)
+    weighted_sum(
+        pairs().map(|(l, r)| (l.sector, conj_dot(&l.values, &r.values))),
+        weight_of,
+    )
 }
 
 /// The largest stored magnitude of a compact spectrum, as [`max_abs`].
@@ -89,73 +82,23 @@ fn spectrum_max_abs<D: TensorScalar>(
     )
 }
 
-/// `Σ_c dim(c) · Σ_k term(s_{c,k})` over a compact spectrum, in the norm's
-/// real dtype: the stored diagonal of each coupled block, whose off-diagonal
-/// zeros add nothing to any power sum with `p > 0`.
-fn spectrum_weighted_sum<D, E>(
+/// `Σ_c dim(c) · Σ_k term(s_{c,k})` over a compact spectrum, accumulated in
+/// `T`: the stored diagonal of each coupled block, whose off-diagonal zeros
+/// add nothing to a trace or to any power sum with `p > 0`.
+fn spectrum_weighted_sum<D, T, E>(
     spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
-    mut weight_of: impl FnMut(SectorId) -> Result<f64, E>,
-    term: impl Fn(D) -> <D as FactorScalar>::Real,
-) -> Result<<D as FactorScalar>::Real, E>
-where
-    D: TensorScalar,
-{
-    spectrum
-        .iter()
-        .try_fold(<D as FactorScalar>::Real::zero(), |total, entry| {
-            Ok(total
-                + <D as FactorScalar>::Real::from_real(weight_of(entry.sector)?)
-                    * lane_sum(&entry.values, &term))
-        })
-}
-
-/// The dimension-weighted dense inner product `Σ_c dim(c) * <a_c, b_c>`, with
-/// TensorKit's `UniqueFusion` specialization: every `dim(c) == 1` and the
-/// coupled buffer is a padding-free concatenation of the per-sector blocks, so
-/// the weighted per-block sum collapses to one whole-buffer conjugated dot
-/// (`vectorinterface.jl:124`, `linalg.jl:277`).
-///
-/// A serial `exec` reduces on the calling thread in the fixed
-/// multi-accumulator order; any other splits the flat payload across it
-/// (`numeric::chunked_conj_dot`, `numeric::chunked_region_sum`).
-fn dense_weighted_inner<D, E>(
-    unique: bool,
-    structure: &BlockStructure,
-    nout: usize,
-    a: &[D],
-    b: &[D],
     weight_of: impl FnMut(SectorId) -> Result<f64, E>,
-    exec: Exec<'_>,
-) -> Result<num_complex::Complex64, E>
+    term: impl Fn(D) -> T,
+) -> Result<T, E>
 where
     D: TensorScalar,
-    E: From<Error>,
+    T: Copy + Zero + RecouplingCoefficientAction<f64>,
 {
-    if exec.is_serial() {
-        if unique {
-            return Ok(super::numeric::wide_conj_dot(a, b).widen_complex());
-        }
-        return coupled_region_inner(structure, nout, a, b, weight_of);
-    }
-    if unique {
-        return Ok(super::numeric::chunked_conj_dot(a, b, exec)?.widen_complex());
-    }
-    if a.len() != b.len() {
-        return Err(internal_layout_error(
-            "coupled-sector regions do not cover the scalar buffers",
-        )
-        .into());
-    }
-    super::numeric::chunked_region_sum(
-        structure,
-        nout,
-        a.len(),
+    weighted_sum(
+        spectrum
+            .iter()
+            .map(|entry| (entry.sector, lane_sum(&entry.values, &term))),
         weight_of,
-        exec,
-        num_complex::Complex64::new(0.0, 0.0),
-        |piece, weight| {
-            super::numeric::wide_conj_dot(&a[piece.clone()], &b[piece]).widen_complex() * weight
-        },
     )
 }
 
@@ -348,8 +291,17 @@ where
     /// positions and therefore propagates their non-finite values. See
     /// [`Self::norm`] for the weighting, lazy behavior, and example.
     ///
-    /// On Host storage owned dense sums use a fixed multi-accumulator order, widening
-    /// single-precision inputs to double precision before arithmetic. On a
+    /// Every storage sums and weights in the payload type `D`, as TensorKit
+    /// does, so an `f32` product has `f32` rounding and is infinite when the
+    /// sum passes `f32::MAX`, also where [`Self::norm`], which rescales, is
+    /// finite. On Host storage the sum inside one block is itself blocked, so
+    /// its rounding error does not grow in proportion to the block's length.
+    /// The partial sums are then added one by one, as TensorKit adds its
+    /// sector partials, which adds up to (number of partials) · `u` to the
+    /// relative error bound, `u` the unit roundoff of `D`'s real dtype. There
+    /// is one partial per coupled sector, one per fusion-tree block for a
+    /// lazy adjoint operand, and a single one for a dense unique-fusion
+    /// payload; a team adds one per chunk. On a
     /// team engine whose dispatch cost the payload pays for, the sum is split
     /// into fixed chunks of the flat payload across the engine's team and
     /// the chunk partials are added in chunk order: the result is bitwise
@@ -357,10 +309,9 @@ where
     /// in rounding from a call on another width. If an intermediate partial
     /// sum overflows, the result is unspecified among ±Inf/NaN.
     ///
-    /// On CUDA storage the sum accumulates in `f64` within and across coupled
-    /// sectors at every payload dtype and narrows to `D` once, as on the
-    /// Host, each entry widened inside one block-dot launch in a fixed
-    /// order, so a replay is bitwise reproducible; no operand is copied. A
+    /// On CUDA storage one block-dot launch sums every coupled sector in `D`
+    /// in a fixed order, so a replay is bitwise reproducible, though not
+    /// bitwise the Host's value; no operand is copied. A
     /// call makes one launch and one download, whatever the sector count,
     /// plus one table upload on the engine's first call with a block
     /// structure. A lazy adjoint CUDA operand returns
@@ -521,57 +472,6 @@ where
         let factor = inverse_norm(self)?;
         t.scale(engines, D::from_real(factor.into()))
     }
-}
-
-/// `Σ_c dim(c) · Σ_{x ∈ block_c} term(x)` of one dense payload in the norm's
-/// real dtype, with TensorKit's `UniqueFusion` specialization
-/// (`linalg.jl:279`, `norm(t.data, p)`): every `dim(c) == 1`, so the whole
-/// buffer is one sum and no dimension is read. A serial `exec` reduces on the
-/// calling thread ([`coupled_region_weighted_sum`] or [`lane_sum`]); any
-/// other splits the flat payload across it, the chunk partials added in
-/// chunk order.
-#[allow(clippy::too_many_arguments)]
-fn power_sum<D, E>(
-    unique: bool,
-    structure: &BlockStructure,
-    nout: usize,
-    data: &[D],
-    weight_of: impl FnMut(SectorId) -> Result<f64, E>,
-    exec: Exec<'_>,
-    term: impl Fn(D) -> <D as FactorScalar>::Real + Sync,
-) -> Result<<D as FactorScalar>::Real, E>
-where
-    D: TensorScalar,
-    E: From<Error>,
-{
-    if unique {
-        if exec.is_serial() {
-            return Ok(lane_sum(data, &term));
-        }
-        let partials = symtn_operations::host_vector::reduce_chunks(data.len(), exec, |chunk| {
-            lane_sum(&data[chunk], &term)
-        })
-        .map_err(Error::from)?;
-        return Ok(partials
-            .into_iter()
-            .fold(<D as FactorScalar>::Real::zero(), |total, partial| {
-                total + partial
-            }));
-    }
-    if exec.is_serial() {
-        return coupled_region_weighted_sum(structure, nout, data, weight_of, term);
-    }
-    super::numeric::chunked_region_sum(
-        structure,
-        nout,
-        data.len(),
-        weight_of,
-        exec,
-        <D as FactorScalar>::Real::zero(),
-        |piece, weight| {
-            <D as FactorScalar>::Real::from_real(weight) * lane_sum(&data[piece], &term)
-        },
-    )
 }
 
 /// The compact arm of [`TensorMap::norm_with`] over a validated `p`: the stored
@@ -760,8 +660,9 @@ where
 }
 
 /// The owned dense Host kernel of `inner`, shared by [`ReduceExec::dense_inner`]
-/// and the tracked `inner` executor: [`dense_weighted_inner`] on the engine's
-/// team when the payload pays for it, narrowed to `D` once.
+/// and the tracked `inner` executor: [`weighted_payload_sum`] of the
+/// conjugated products in `D`, on the engine's team when the payload pays for
+/// it.
 pub(super) fn host_weighted_inner<D, E>(
     engine: &mut dyn Engine,
     unique: bool,
@@ -775,13 +676,21 @@ where
     D: TensorScalar,
     E: From<Error>,
 {
-    let value = vector_region(engine, lhs.len(), |exec| {
-        dense_weighted_inner(unique, structure, nout, lhs, rhs, weight_of, exec)
+    if lhs.len() != rhs.len() {
+        return Err(internal_layout_error("inner operands of different payload lengths").into());
+    }
+    vector_region(engine, lhs.len(), |exec| {
+        weighted_payload_sum(
+            unique,
+            structure,
+            nout,
+            lhs.len(),
+            weight_of,
+            exec,
+            |piece| conj_dot(&lhs[piece.clone()], &rhs[piece]),
+        )
     })
-    .map_err(Error::from)??;
-    // `D::from_complex64` is `.re` for the real scalar and the identity for
-    // the complex one, so one static conversion covers both scalar types.
-    Ok(D::from_complex64(value))
+    .map_err(Error::from)?
 }
 
 /// The owned dense Host kernel of `norm(t, p)`, `p` validated, shared by
@@ -818,29 +727,22 @@ where
         if p.is_infinite() {
             return Ok(max()?);
         }
-        let sum = if p == 2.0 {
-            let mut exec = exec.borrow_mut();
-            power_sum(
+        let sum_of = |partial: &(dyn Fn(Range<usize>) -> <D as FactorScalar>::Real + Sync)| {
+            weighted_payload_sum(
                 unique,
                 structure,
                 nout,
-                data,
+                data.len(),
                 weight,
-                exec.reborrow(),
-                |value: D| value.abs2_real(),
-            )?
+                exec.borrow_mut().reborrow(),
+                partial,
+            )
+        };
+        let sum = if p == 2.0 {
+            sum_of(&|piece| lane_sum(&data[piece], |value| value.abs2_real()))?
         } else {
             let p_real = <D as FactorScalar>::Real::from_real(p);
-            let mut exec = exec.borrow_mut();
-            power_sum(
-                unique,
-                structure,
-                nout,
-                data,
-                weight,
-                exec.reborrow(),
-                |value: D| value.abs_real().powf(p_real),
-            )?
+            sum_of(&|piece| lane_sum(&data[piece], |value| value.abs_real().powf(p_real)))?
         };
         // `rescaled_power_norm` takes an infallible scale; a failed
         // maximum returns NaN there (which ends the rescue) and is
@@ -855,18 +757,7 @@ where
                     <D as FactorScalar>::Real::nan()
                 })
             },
-            |max| {
-                let mut exec = exec.borrow_mut();
-                power_sum(
-                    unique,
-                    structure,
-                    nout,
-                    data,
-                    weight,
-                    exec.reborrow(),
-                    |value: D| scaled_power(value, max, p),
-                )
-            },
+            |max| sum_of(&|piece| lane_sum(&data[piece], |value| scaled_power(value, max, p))),
         )?;
         match failed {
             Some(error) => Err(error.into()),
@@ -886,15 +777,15 @@ where
     /// compact. Compact operands reduce without materializing their
     /// structural zeros.
     fn compact_inner_arms(&self, other: &Self) -> Result<Option<D>, Error> {
-        let value = match (self.spectrum(), other.spectrum()) {
+        match (self.spectrum(), other.spectrum()) {
             (Some(lhs), Some(rhs)) => {
-                compact_inner(lhs, rhs, run_cached_dim(self.logical_space().provider()))?
+                compact_inner(lhs, rhs, run_cached_dim(self.logical_space().provider()))
             }
-            (Some(lhs), None) => Self::compact_dense_inner(lhs, other, true)?,
-            (None, Some(rhs)) => Self::compact_dense_inner(rhs, self, false)?,
+            (Some(lhs), None) => Self::compact_dense_inner(lhs, other, true),
+            (None, Some(rhs)) => Self::compact_dense_inner(rhs, self, false),
             (None, None) => return Ok(None),
-        };
-        Ok(Some(D::from_complex64(value)))
+        }
+        .map(Some)
     }
 
     /// Mixed compact/dense inner over the stored diagonal only. A compact
@@ -904,7 +795,7 @@ where
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
         dense: &Self,
         compact_is_lhs: bool,
-    ) -> Result<num_complex::Complex64, Error> {
+    ) -> Result<D, Error> {
         let logical_structure = dense.logical_space().space().structure();
         let (data_structure, data, dense_is_adjoint) = match &dense.repr {
             TypedTensorRepr::Owned(body) => {
@@ -936,7 +827,7 @@ where
         }
 
         let provider = dense.logical_space().provider();
-        let mut total = num_complex::Complex64::new(0.0, 0.0);
+        let mut total = D::zero();
         for (index, entry) in spectrum.iter().enumerate() {
             let logical_block = logical_structure.block(index).map_err(Error::from)?;
             let Some(pair) = logical_block.key().as_fusion_tree_pair() else {
@@ -957,26 +848,27 @@ where
                 return Err(spectra_disagree());
             }
             let stride = data_block.strides()[0] + data_block.strides()[1];
-            let mut partial = D::Wide::from_real(0.0);
-            for (i, &compact_value) in entry.values.iter().enumerate() {
-                let dense_value = *data.get(data_block.offset() + i * stride).ok_or_else(|| {
-                    internal_layout_error("compact/dense inner diagonal exceeds scalar storage")
-                })?;
-                let compact_value = compact_value.widen();
-                let dense_value = dense_value.widen();
-                partial = partial
-                    + match (compact_is_lhs, dense_is_adjoint) {
-                        (true, false) => FactorScalar::adjoint(compact_value) * dense_value,
-                        (true, true) => {
-                            FactorScalar::adjoint(compact_value)
-                                * FactorScalar::adjoint(dense_value)
-                        }
-                        (false, false) => FactorScalar::adjoint(dense_value) * compact_value,
-                        (false, true) => dense_value * compact_value,
-                    };
+            let offset = data_block.offset();
+            if (entry.values.len().checked_sub(1))
+                .is_some_and(|last| offset + last * stride >= data.len())
+            {
+                return Err(internal_layout_error(
+                    "compact/dense inner diagonal exceeds scalar storage",
+                ));
             }
-            total += partial.widen_complex()
-                * <R::Mode as TypedSpaceModeDispatch<R>>::dim(EXEC, provider, entry.sector)?;
+            let partial = strided_sum(entry.values.len(), |i| {
+                let (compact_value, dense_value) = (entry.values[i], data[offset + i * stride]);
+                match (compact_is_lhs, dense_is_adjoint) {
+                    (true, false) => FactorScalar::adjoint(compact_value) * dense_value,
+                    (true, true) => {
+                        FactorScalar::adjoint(compact_value) * FactorScalar::adjoint(dense_value)
+                    }
+                    (false, false) => FactorScalar::adjoint(dense_value) * compact_value,
+                    (false, true) => dense_value * compact_value,
+                }
+            });
+            let weight = <R::Mode as TypedSpaceModeDispatch<R>>::dim(EXEC, provider, entry.sector)?;
+            total = total + partial.scale_by_coefficient(weight);
         }
         Ok(total)
     }
@@ -1006,7 +898,10 @@ where
     /// applied. Use [`Self::trace_pairs`] for the categorical contraction
     /// trace, which includes the provider's pivotal/twist data.
     ///
-    /// Compact diagonal input is summed directly in `O(sum_c k_c)`. A
+    /// The sum and the weighting run in the payload type `D`, with the
+    /// rounding of [`Self::inner`]; the partials added one by one are the
+    /// diagonals of the coupled fusion trees. Compact diagonal input is summed directly in
+    /// `O(sum_c k_c)`. A
     /// lazy adjoint returns the conjugate of its parent's trace without
     /// materializing. On tracked storage (feature `autodiff`) the trace is
     /// recorded and returned as an `AdScalar<D>`: a sum of `D` entries is a
@@ -1061,16 +956,9 @@ where
             if let Some(spectrum) = host.spectrum() {
                 // `Σ_c dim(c) * Σ_i d_i`: TensorKit's block trace on a
                 // `DiagonalTensorMap`, read straight off the stored values.
-                let mut weight_of = run_cached_dim(self.logical_space().provider());
-                let mut total = num_complex::Complex64::new(0.0, 0.0);
-                for entry in spectrum {
-                    let mut partial = D::Wide::from_real(0.0);
-                    for &value in &entry.values {
-                        partial = partial + value.widen();
-                    }
-                    total += partial.widen_complex() * weight_of(entry.sector)?;
-                }
-                return S::host_inner(EXEC, D::from_complex64(total));
+                let weight_of = run_cached_dim(self.logical_space().provider());
+                let trace = spectrum_weighted_sum(spectrum, weight_of, |value| value)?;
+                return S::host_inner(EXEC, trace);
             }
             if let TypedTensorRepr::Adjoint(view) = &host.repr {
                 let parent = TensorMap::adjoint_parent(view, &host.runtime).tr(&mut *engines)?;
@@ -1115,7 +1003,7 @@ where
     D: TensorScalar,
 {
     fn dense_tr(_: &mut Engines<'_>, _: ExecToken, t: &TensorMap<R, D>) -> Result<D, Error> {
-        Ok(D::from_complex64(weighted_trace(
+        weighted_trace(
             t.logical_space().space().structure(),
             t.logical_space().space().nout(),
             t.owned_body()
@@ -1123,7 +1011,7 @@ where
                 .materialized_dense_data()
                 .as_ref(),
             run_cached_dim(t.logical_space().provider()),
-        )?))
+        )
     }
 
     fn dense_scalar(

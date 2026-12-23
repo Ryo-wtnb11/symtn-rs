@@ -301,7 +301,7 @@ impl ScalarOps for num_complex::Complex32 {
         // Via `Complex64` rather than `Complex32::norm`: the f32 hypot can
         // overflow or flush to zero for components that the f64 return type
         // represents exactly.
-        symtn_tensors::WideScalar::widen(self).norm()
+        FactorScalar::widen_complex(self).norm()
     }
 
     fn exp_value(self) -> Self {
@@ -316,7 +316,7 @@ impl ScalarOps for num_complex::Complex32 {
         // way a naive `Complex64` reciprocal does — it
         // shares the naming and citation style for one reciprocal family,
         // not because it needs the fix.
-        let wide = symtn_tensors::WideScalar::widen(self);
+        let wide = FactorScalar::widen_complex(self);
         let (re, im) = julia_complex32_reciprocal_wide(wide.re, wide.im);
         Self::new(re as f32, im as f32)
     }
@@ -359,35 +359,32 @@ pub(crate) fn sector_regions(
         .ok_or_else(|| internal_layout_error("non-packed coupled-sector layout"))
 }
 
-/// `Σ conj(a_i) b_i` in the wide accumulator, by [`lane_fold`].
+/// `Σ conj(a_i) b_i` in `D`, in [`paired_lane_sum`]'s order.
 #[inline]
-pub(super) fn wide_conj_dot<D: ScalarOps>(a: &[D], b: &[D]) -> D::Wide {
-    lane_fold(a, b, D::Wide::from_real(0.0), |a: D, b: D| {
-        FactorScalar::adjoint(a.widen()) * b.widen()
-    })
+pub(super) fn conj_dot<D: ScalarOps>(a: &[D], b: &[D]) -> D {
+    paired_lane_sum(a, b, |a, b| FactorScalar::adjoint(a) * b)
 }
 
-/// `Σ_i term(a_i, b_i)` over the common prefix of `a` and `b`. Eight
-/// independent sums break the serial dependency chain; the fixed pairwise
-/// combine keeps the result independent of scheduling.
-#[inline]
-fn lane_fold<A: Copy, B: Copy, T: Copy + core::ops::Add<Output = T>>(
-    a: &[A],
-    b: &[B],
-    zero: T,
-    term: impl Fn(A, B) -> T,
+const LANES: usize = 8;
+
+/// `Σ_i term(a_i, b_i)` over whole groups of eight. Eight independent sums
+/// break the serial dependency chain; the fixed pairwise combine keeps the
+/// result independent of scheduling.
+///
+/// Why not inline, or one body with the remainder of [`lane_fold`]: the
+/// vectorizer then splits the sums into scalars for some payload types and
+/// shuffles lanes on every iteration.
+#[inline(never)]
+fn full_lanes<D: Copy, T: Copy + Zero>(
+    a: &[[D; LANES]],
+    b: &[[D; LANES]],
+    term: &impl Fn(D, D) -> T,
 ) -> T {
-    const LANES: usize = 8;
-    let mut sums = [zero; LANES];
-    let (aa, a_remainder) = a.as_chunks::<LANES>();
-    let (bb, b_remainder) = b.as_chunks::<LANES>();
-    for (a, b) in aa.iter().zip(bb) {
+    let mut sums = [T::zero(); LANES];
+    for (a, b) in a.iter().zip(b) {
         for i in 0..LANES {
             sums[i] = sums[i] + term(a[i], b[i]);
         }
-    }
-    for (i, (&a, &b)) in a_remainder.iter().zip(b_remainder).enumerate() {
-        sums[i] = sums[i] + term(a, b);
     }
     let mut width = LANES;
     while width > 1 {
@@ -399,43 +396,64 @@ fn lane_fold<A: Copy, B: Copy, T: Copy + core::ops::Add<Output = T>>(
     sums[0]
 }
 
-/// [`wide_conj_dot`] split across `exec`: one partial per chunk of the flat
-/// payload (`symtn_operations::host_vector`'s chunk map), the partials added
-/// in chunk order, so the result depends only on the inputs and the width.
-pub(super) fn chunked_conj_dot<D: ScalarOps>(
-    a: &[D],
-    b: &[D],
-    exec: Exec<'_>,
-) -> Result<D::Wide, Error> {
-    let partials = host_vector::reduce_chunks(a.len().min(b.len()), exec, |chunk| {
-        wide_conj_dot(&a[chunk.clone()], &b[chunk])
-    })?;
-    Ok(partials
-        .into_iter()
-        .fold(D::Wide::from_real(0.0), |total, partial| total + partial))
+/// `Σ_i term(a_i, b_i)` over the common prefix of `a` and `b`: the whole
+/// groups of eight ([`full_lanes`]), then the fewer than eight terms left,
+/// added in order.
+#[inline]
+fn lane_fold<D: Copy, T: Copy + Zero>(a: &[D], b: &[D], term: impl Fn(D, D) -> T) -> T {
+    let (aa, a_remainder) = a.as_chunks::<LANES>();
+    let (bb, b_remainder) = b.as_chunks::<LANES>();
+    (a_remainder.iter().zip(b_remainder))
+        .fold(full_lanes(aa, bb, &term), |sum, (&a, &b)| sum + term(a, b))
 }
 
-/// `Σ_r dim(r) · contribution(piece)` over the coupled-sector regions of one
-/// `len`-element payload, split across `exec` on the flat chunk map: each
-/// chunk adds, in region order, `contribution(piece, dim(r))` for every piece
-/// of a region inside it, and the chunk totals are added in chunk order.
+/// `Σ_c dim(c) · partial(block_c)` over the coupled sectors of one
+/// `len`-element payload, accumulated in `T`: the one reduction under the
+/// dense Host `norm` and `inner`. `partial(range)` sums the terms of a
+/// contiguous piece of the flat payload.
 ///
-/// Every weight is read on the calling thread before the section, so a
-/// checked provider's `dim` never runs under the token or on a worker.
-pub(crate) fn chunked_region_sum<T, W, E>(
+/// TensorKit's `UniqueFusion` specialization (`vectorinterface.jl:124`,
+/// `linalg.jl:277`): every `dim(c) == 1` and the buffer is a padding-free
+/// concatenation of the blocks, so the whole buffer is one `partial` and no
+/// dimension is read.
+///
+/// A serial `exec` reduces on the calling thread, block by block. Any other
+/// splits the flat payload into the fixed chunks of
+/// `symtn_operations::host_vector`: each chunk adds, in block order, the
+/// pieces of the blocks inside it, and the chunk totals are added in chunk
+/// order, so the result depends only on the inputs and the width. Every
+/// weight is then read on the calling thread before the section, so a checked
+/// provider's `dim` never runs under the token or on a worker.
+///
+/// The partials are added one by one, as TensorKit adds its sector partials,
+/// so the error bound is that of one `partial` plus
+/// (number of pieces and chunks) `· u`.
+pub(super) fn weighted_payload_sum<T, E>(
+    unique: bool,
     structure: &BlockStructure,
     nout: usize,
     len: usize,
-    mut weight_of: W,
+    mut weight_of: impl FnMut(SectorId) -> Result<f64, E>,
     exec: Exec<'_>,
-    zero: T,
-    contribution: impl Fn(Range<usize>, f64) -> T + Sync,
+    partial: impl Fn(Range<usize>) -> T + Sync,
 ) -> Result<T, E>
 where
-    T: Copy + Send + Sync + core::ops::Add<Output = T>,
-    W: FnMut(SectorId) -> Result<f64, E>,
+    T: Copy + Send + Sync + Zero + RecouplingCoefficientAction<f64>,
     E: From<Error>,
 {
+    let in_chunks = |exec, chunk_sum: &(dyn Fn(Range<usize>) -> T + Sync)| {
+        let partials = host_vector::reduce_chunks(len, exec, chunk_sum).map_err(Error::from)?;
+        Ok(partials
+            .into_iter()
+            .fold(T::zero(), |total, partial| total + partial))
+    };
+    if unique {
+        return if exec.is_serial() {
+            Ok(partial(0..len))
+        } else {
+            in_chunks(exec, &partial)
+        };
+    }
     let regions = sector_regions(structure, nout)?;
     if len != structure.required_len() {
         return Err(internal_layout_error(
@@ -443,13 +461,21 @@ where
         )
         .into());
     }
+    if exec.is_serial() {
+        return weighted_sum(
+            regions
+                .iter()
+                .map(|region| (region.coupled(), partial(region.range()))),
+            weight_of,
+        );
+    }
     let weights = regions
         .iter()
         .map(|region| weight_of(region.coupled()))
         .collect::<Result<Vec<f64>, E>>()?;
-    let partials = host_vector::reduce_chunks(len, exec, |chunk| {
+    in_chunks(exec, &|chunk| {
         let first = regions.partition_point(|region| region.range().end <= chunk.start);
-        let mut total = zero;
+        let mut total = T::zero();
         for (region, &weight) in regions[first..].iter().zip(&weights[first..]) {
             let range = region.range();
             if range.start >= chunk.end {
@@ -457,15 +483,30 @@ where
             }
             let piece = range.start.max(chunk.start)..range.end.min(chunk.end);
             if !piece.is_empty() {
-                total = total + contribution(piece, weight);
+                total = total + partial(piece).scale_by_coefficient(weight);
             }
         }
         total
     })
-    .map_err(Error::from)?;
-    Ok(partials
+}
+
+/// `Σ dim(c) · partial` over `(c, partial)` in order from zero, in `T`: each
+/// weight is converted to `T`'s real dtype once and scales a finished block
+/// sum, as TensorKit's `dim(c) * dot(b1, b2)` (`linalg.jl`).
+///
+/// `weight_of` is fallible because a checked provider's `dim` is.
+pub(super) fn weighted_sum<T, E>(
+    partials: impl IntoIterator<Item = (SectorId, T)>,
+    mut weight_of: impl FnMut(SectorId) -> Result<f64, E>,
+) -> Result<T, E>
+where
+    T: Zero + RecouplingCoefficientAction<f64>,
+{
+    partials
         .into_iter()
-        .fold(zero, |total, partial| total + partial))
+        .try_fold(T::zero(), |total, (sector, partial)| {
+            Ok(total + partial.scale_by_coefficient(weight_of(sector)?))
+        })
 }
 
 /// The largest entry magnitude as [`max_abs`], split across `exec`; the
@@ -482,65 +523,41 @@ pub(super) fn chunked_max_abs<D: ScalarOps>(
         .fold(<D as FactorScalar>::Real::zero(), max_propagating_nan))
 }
 
-/// `Σ term(x)` over `data` in `F`, the norm's real dtype: blocks of
-/// [`LANE_SUM_BLOCK`] elements each summed by [`lane_fold`], the block sums
-/// added in order.
-///
-/// Why blocks: a sum held in `F = f32` gains a rounding error of about one
-/// `f32` ulp of the running sum per term, so one lane over a long payload
-/// grows its error with `len / 8`; blocked, it grows with the block length
-/// plus the block count, at one lane combine per block.
+/// `Σ term(x)` over `data` in `T`, in [`paired_lane_sum`]'s order.
 #[inline]
-pub(super) fn lane_sum<D: Copy, F: Float>(data: &[D], term: impl Fn(D) -> F) -> F {
-    data.chunks(LANE_SUM_BLOCK).fold(F::zero(), |total, block| {
-        total + lane_fold(block, block, F::zero(), |value, _| term(value))
+pub(super) fn lane_sum<D: Copy, T: Copy + Zero>(data: &[D], term: impl Fn(D) -> T) -> T {
+    paired_lane_sum(data, data, |value, _| term(value))
+}
+
+/// `Σ_i term(a_i, b_i)` in `T`: blocks of [`SUM_BLOCK`] elements each summed
+/// by [`lane_fold`], the block sums added in order.
+///
+/// Why blocks: a sum held in `f32` gains a rounding error of about one `f32`
+/// ulp of the running sum per term, so one lane over a long payload grows its
+/// error with `len / 8`. Blocked, the error of `n` terms is at most
+/// `(SUM_BLOCK / 8 + 9 + n / SUM_BLOCK) · u · Σ|term_i|` to first order in the
+/// unit roundoff `u`, at one lane combine per block.
+#[inline]
+fn paired_lane_sum<D: Copy, T: Copy + Zero>(a: &[D], b: &[D], term: impl Fn(D, D) -> T) -> T {
+    a.chunks(SUM_BLOCK)
+        .zip(b.chunks(SUM_BLOCK))
+        .fold(T::zero(), |total, (a, b)| total + lane_fold(a, b, &term))
+}
+
+/// `Σ_{i < len} term(i)` in `T` for terms that are not contiguous (a block
+/// diagonal): blocks of [`SUM_BLOCK`] terms summed in order, the block sums
+/// added in order, so the error of [`paired_lane_sum`] with `SUM_BLOCK` in
+/// place of `SUM_BLOCK / 8`.
+pub(super) fn strided_sum<T: Zero>(len: usize, term: impl Fn(usize) -> T) -> T {
+    (0..len).step_by(SUM_BLOCK).fold(T::zero(), |total, start| {
+        total
+            + (start..len.min(start + SUM_BLOCK))
+                .fold(T::zero(), |block, index| block + term(index))
     })
 }
 
-/// Elements of one [`lane_sum`] block: 128 terms per lane.
-const LANE_SUM_BLOCK: usize = 1024;
-
-/// Quantum-dimension-weighted region inner product `sum_c dim(c) * <a_c, b_c>`
-/// over the packed coupled-sector regions, first argument conjugated.
-///
-/// `weight_of` supplies `dim(c)` and is fallible for the same reason as
-/// [`weighted_trace`]'s: the checked Generic mode queries its provider in
-/// place, once per region, instead of materializing a per-call weight map.
-pub(crate) fn coupled_region_inner<D, W, E>(
-    structure: &BlockStructure,
-    nout: usize,
-    a: &[D],
-    b: &[D],
-    mut weight_of: W,
-) -> Result<Complex64, E>
-where
-    D: ScalarOps,
-    W: FnMut(SectorId) -> Result<f64, E>,
-    E: From<Error>,
-{
-    let regions = sector_regions(structure, nout)?;
-    let required_len = structure.required_len();
-    if a.len() != required_len || b.len() != required_len {
-        return Err(internal_layout_error(
-            "coupled-sector regions do not cover the scalar buffers",
-        )
-        .into());
-    }
-
-    let mut total = Complex64::new(0.0, 0.0);
-    for region in regions.iter() {
-        let range = region.range();
-        let lhs = a.get(range.clone()).ok_or_else(|| {
-            internal_layout_error("coupled-sector region exceeds the left scalar buffer")
-        })?;
-        let rhs = b.get(range).ok_or_else(|| {
-            internal_layout_error("coupled-sector region exceeds the right scalar buffer")
-        })?;
-        let partial = wide_conj_dot(lhs, rhs);
-        total += partial.widen_complex() * weight_of(region.coupled())?;
-    }
-    Ok(total)
-}
+/// Terms of one block of a blocked sum: 128 per lane of [`lane_fold`].
+const SUM_BLOCK: usize = 1024;
 
 /// `dim(c)` of a multiplicity-free rule through its coefficient algebra,
 /// the one place the facade reads a multiplicity-free quantum
@@ -559,7 +576,7 @@ where
 
 /// Quantum-dimension-weighted block trace of an endomorphism:
 /// `sum_c dim(c) * tr(b_c)`, matching TensorKit's `tr` (`linalg.jl`, the
-/// native `sum_c dim(c) * tr(block)`). Only fusion-tree blocks whose codomain
+/// native `sum_c dim(c) * tr(block)`), accumulated in `D`. Only fusion-tree blocks whose codomain
 /// and domain trees coincide sit on the coupled-block diagonal; every other
 /// block is off-diagonal in `b_c` and contributes nothing. Within a diagonal
 /// block the trace pairs codomain degeneracy axis `i` with domain axis
@@ -575,19 +592,18 @@ pub(crate) fn weighted_trace<D, W, E>(
     nout: usize,
     data: &[D],
     mut weight_of: W,
-) -> Result<Complex64, E>
+) -> Result<D, E>
 where
     D: ScalarOps,
     W: FnMut(SectorId) -> Result<f64, E>,
     E: From<Error>,
 {
-    let mut total = Complex64::new(0.0, 0.0);
+    let mut total = D::zero();
     for_each_trace_diagonal(structure, nout, |coupled, runs| {
         let weight = weight_of(coupled)?;
         for run in runs {
-            let mut partial = D::Wide::from_real(0.0);
-            run.for_each(|position| partial = partial + data[position].widen());
-            total += partial.widen_complex() * weight;
+            let partial = strided_sum(run.len(), |index| data[run.position(index)]);
+            total = total + partial.scale_by_coefficient(weight);
         }
         Ok::<_, E>(())
     })?;
@@ -614,30 +630,34 @@ pub(crate) enum DiagonalRun<'a> {
 }
 
 impl DiagonalRun<'_> {
-    pub(crate) fn for_each(self, mut f: impl FnMut(usize)) {
-        match self {
-            Self::Strided { start, step, len } => {
-                for diagonal in 0..len {
-                    f(start + diagonal * step);
-                }
-            }
+    /// The number of entries on this piece.
+    pub(crate) fn len(&self) -> usize {
+        match *self {
+            Self::Strided { len, .. } => len,
+            Self::Block { shape, nout, .. } => shape[..nout].iter().product(),
+        }
+    }
+
+    /// The payload position of entry `index`, column-major in the codomain
+    /// axes.
+    #[inline]
+    pub(crate) fn position(&self, index: usize) -> usize {
+        match *self {
+            Self::Strided { start, step, .. } => start + index * step,
             Self::Block {
                 offset,
                 shape,
                 strides,
                 nout,
             } => {
-                let count: usize = shape[..nout].iter().product();
-                for linear in 0..count {
-                    let mut remainder = linear;
-                    let mut position = offset;
-                    for axis in 0..nout {
-                        let coordinate = remainder % shape[axis];
-                        remainder /= shape[axis];
-                        position += coordinate * (strides[axis] + strides[nout + axis]);
-                    }
-                    f(position);
+                let mut remainder = index;
+                let mut position = offset;
+                for axis in 0..nout {
+                    let coordinate = remainder % shape[axis];
+                    remainder /= shape[axis];
+                    position += coordinate * (strides[axis] + strides[nout + axis]);
                 }
+                position
             }
         }
     }
@@ -733,41 +753,6 @@ pub(super) fn max_propagating_nan<F: Float>(accumulator: F, magnitude: F) -> F {
     } else {
         accumulator
     }
-}
-
-/// `Σ_c dim(c) · Σ_{x ∈ block_c} term(x)` over the coupled-sector regions of
-/// one dense payload, in the norm's real dtype: the weighted sum under
-/// TensorKit `_norm(blocks(t), p, 0)` (`linalg.jl:266-270`) for finite
-/// `p > 0`, each block's sum weighted in that dtype.
-pub(crate) fn coupled_region_weighted_sum<D, W, E>(
-    structure: &BlockStructure,
-    nout: usize,
-    data: &[D],
-    mut weight_of: W,
-    term: impl Fn(D) -> <D as FactorScalar>::Real,
-) -> Result<<D as FactorScalar>::Real, E>
-where
-    D: ScalarOps,
-    W: FnMut(SectorId) -> Result<f64, E>,
-    E: From<Error>,
-{
-    let regions = sector_regions(structure, nout)?;
-    if data.len() != structure.required_len() {
-        return Err(
-            internal_layout_error("coupled-sector regions do not cover the scalar buffer").into(),
-        );
-    }
-
-    let mut total = <D as FactorScalar>::Real::zero();
-    for region in regions.iter() {
-        let block = data.get(region.range()).ok_or_else(|| {
-            internal_layout_error("coupled-sector region exceeds the scalar buffer")
-        })?;
-        let partial = lane_sum(block, &term);
-        total =
-            total + <D as FactorScalar>::Real::from_real(weight_of(region.coupled())?) * partial;
-    }
-    Ok(total)
 }
 
 /// The largest entry magnitude in the real dtype, NaN-propagating like

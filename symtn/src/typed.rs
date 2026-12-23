@@ -389,10 +389,12 @@ pub use scalar::{AdvancedLinalgScalar, FactorizationScalar, TensorScalar};
 pub use scalar::{CudaFactorizationPayload, CudaPayload};
 mod numeric;
 pub(crate) use numeric::{
-    absorb_compact_source, absorb_mapped, coupled_region_inner, coupled_region_weighted_sum,
-    multiplicity_free_dim, sector_regions, validate_norm_p, weighted_trace,
+    absorb_compact_source, absorb_mapped, multiplicity_free_dim, sector_regions, validate_norm_p,
+    weighted_trace,
 };
-use numeric::{lane_sum, max_abs, scaled_power};
+use numeric::{
+    conj_dot, lane_sum, max_abs, scaled_power, strided_sum, weighted_payload_sum, weighted_sum,
+};
 mod block_layout;
 pub(crate) mod probe;
 use block_layout::uncoupled_sector_of_leg;

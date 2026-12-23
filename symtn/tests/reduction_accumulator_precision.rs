@@ -1,13 +1,11 @@
 //! Where the reductions accumulate, and what that is allowed to change.
 //!
-//! `inner`, `tr` and the compact full trace sum over a whole coupled region,
-//! so they accumulate in `WideScalar::Wide` — the payload type itself for
-//! `f64`/`Complex64`, double precision for `f32`/`Complex32`. `norm` is
-//! computed in the payload's real dtype, as TensorKit's is, and rescales a
-//! sum that leaves that dtype's range. Two things need pinning, and neither
-//! is reachable through the widened-input oracle in
+//! `inner`, `tr`, the compact full trace and `norm` accumulate in the
+//! payload's own dtype, as TensorKit's `inner` and `tr` do; `norm` also
+//! rescales a sum that leaves that dtype's range. Two things need pinning, and
+//! neither is reachable through the widened-input oracle in
 //! `single_precision_base.rs`, whose tolerance is far larger than the
-//! difference between a wide and a narrow accumulator.
+//! difference between an `f32` and an `f64` accumulator.
 //!
 //! 1. **Double precision matches an independent oracle.** Each `f64` and
 //!    `Complex64` reduction is compared, under the workspace tolerance rule
@@ -35,18 +33,10 @@
 //!    the other component non-dyadic so the result is nonzero and the
 //!    conjugation direction shows in its sign.
 //!
-//! 2. **Single-precision `inner` and `tr` really do accumulate wide.** The
-//!    fixture is one
-//!    entry of `8192.0f32` and the rest `1.0f32`. `8192^2` is `2^26`, whose
-//!    `f32` spacing is 8, so a narrow accumulator swallows every `1.0` that
-//!    follows and returns exactly `2^26`, while a double accumulator returns
-//!    `2^26 + (n - 1)`. With `n - 1 > 8` the two differ *after* narrowing to
-//!    `f32`, so even `inner`, which returns the payload type, tells them
-//!    apart. Each assertion is paired with `assert_ne!` against the value a
-//!    narrow accumulator would produce, computed in this file, so the test
-//!    cannot pass by both paths agreeing. These comparisons stay exact: every
-//!    entry and partial sum is an integer below `2^53`, so every summation
-//!    order gives the same bits.
+//! 2. **Single-precision `inner` and `tr` accumulate in `f32`**, without an
+//!    error that grows in proportion to a block's length. The first is pinned by
+//!    `2^24 + 1 - 2^24`, which is `0` in `f32` and `1` in `f64`; the second by
+//!    a long constant sum that a running `f32` sum gets wrong by percents.
 //!
 //! Single-precision `norm` is pinned against the exact oracle within the `f32`
 //! rule, and for range: entries of `1e20f32` square to `1e40`, far past the
@@ -78,9 +68,7 @@ fn leg() -> GradedSpace<U1FusionRule> {
     GradedSpace::new(U1FusionRule, [(charge(0), 4)]).unwrap()
 }
 
-/// Degeneracy 32: 1024 dense entries and a 32-entry compact spectrum, both
-/// long enough for the swallowed `1.0`s below to add up past one `f32` step of
-/// `2^26`.
+/// Degeneracy 32: 1024 dense entries and a 32-entry compact spectrum.
 fn wide_leg() -> GradedSpace<U1FusionRule> {
     GradedSpace::new(U1FusionRule, [(charge(0), 32)]).unwrap()
 }
@@ -434,168 +422,135 @@ fn double_precision_reductions_match_a_double_double_oracle() {
     assert_measurements_match_the_oracle(&measurements);
 }
 
-// --- 2. single precision accumulates wide ------------------------------------
+// --- 2. single precision accumulates in f32 -----------------------------------
 
 /// The one large entry; `8192^2 == 2^26`, where the `f32` spacing is 8.
 const PEAK: f32 = 8192.0;
 
-/// `sum |x|^2` as a narrow accumulator computes it: `2^26` first, then `n - 1`
-/// additions of `1.0` that each round straight back to `2^26`.
-fn narrow_sum(n: usize) -> f32 {
-    let mut sum = PEAK * PEAK;
-    for _ in 1..n {
-        sum += 1.0f32 * 1.0f32;
-    }
-    sum
-}
-
-/// `sum |x|^2` as a double accumulator computes it: exact.
-fn wide_sum(n: usize) -> f64 {
+/// `sum |x|^2` over [`PEAK`] and `n - 1` ones, exact.
+fn exact_sum(n: usize) -> f64 {
     f64::from(PEAK) * f64::from(PEAK) + (n - 1) as f64
 }
 
+/// Spin 0 (`dim` 1) holds the diagonal `2^24, 1` and spin 1/2 (`dim` 2) the
+/// entry `-2^23`, so `tr(t)` and `inner(1, t)` are `2^24 + 1 - 2 * 2^23`. The
+/// spin-0 block sum rounds to `2^24` in `f32`, in either order, so the value
+/// is exactly `0`; an `f64` accumulation gives `1`. Every storage form and
+/// both single-precision dtypes have their own path here.
 #[test]
-fn mixed_compact_dense_single_precision_cancellation_accumulates_wide() {
+fn single_precision_inner_tr_accumulate_in_f32() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
-    let leg = wide_leg();
-    let large = PEAK * PEAK;
-    let mut narrow = large;
-    for _ in 1..31 {
-        narrow += 1.0;
-    }
-    narrow -= large;
-    assert_ne!(narrow, 30.0, "fixture must distinguish narrow accumulation");
-
-    let real_dense: TensorMap<U1FusionRule, f32> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
-            if index[0] != index[1] {
-                0.0
-            } else if index[0] == 0 {
-                large
-            } else if index[0] == 31 {
-                -large
-            } else {
-                1.0
+    let leg = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 1)]).unwrap();
+    assert_eq!(16_777_216.0_f32 + 1.0, 16_777_216.0);
+    macro_rules! check {
+        ($dtype:ty, $cast:expr) => {{
+            let zero = ($cast)(0.0_f32);
+            let entries = [
+                (su2_irrep(0), [16_777_216.0_f32, 1.0].as_slice()),
+                (su2_irrep(1), &[-8_388_608.0]),
+            ];
+            let spectrum = |one: bool| {
+                entries.clone().map(|(sector, values)| {
+                    let values = values.iter().map(|&v| ($cast)(if one { 1.0 } else { v }));
+                    (sector, values.collect::<Vec<$dtype>>())
+                })
+            };
+            let compact_t = TensorMap::diagonal(engine, &runtime, &leg, spectrum(false)).unwrap();
+            let compact_one = TensorMap::diagonal(engine, &runtime, &leg, spectrum(true)).unwrap();
+            let dense = |engine: &mut symtn_dense::CpuEngine, one: bool| -> TensorMap<_, $dtype> {
+                TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, index| {
+                    let (_, values) = entries.iter().find(|(c, _)| c == trees.coupled()).unwrap();
+                    match (index[0] == index[1], one) {
+                        (false, _) => zero,
+                        (true, true) => ($cast)(1.0),
+                        (true, false) => ($cast)(values[index[0]]),
+                    }
+                })
+                .unwrap()
+            };
+            let (t, one) = (dense(engine, false), dense(engine, true));
+            let (lazy_t, lazy_one) = (t.adjoint(engine).unwrap(), one.adjoint(engine).unwrap());
+            for (what, lhs, rhs) in [
+                ("dense", &one, &t),
+                ("lazy", &lazy_one, &lazy_t),
+                ("lazy/dense", &lazy_one, &t),
+                ("compact", &compact_one, &compact_t),
+                ("compact/dense", &compact_one, &t),
+                ("dense/compact", &one, &compact_t),
+                ("compact/lazy", &compact_one, &lazy_t),
+                ("lazy/compact", &lazy_one, &compact_t),
+            ] {
+                assert_eq!(lhs.inner(engine, rhs).unwrap(), zero, "inner {what}");
             }
-        })
-        .unwrap();
-    let real_compact: TensorMap<U1FusionRule, f32> =
-        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), vec![1.0; 32])]).unwrap();
-    let real_lazy = real_dense.adjoint(engine).unwrap();
-    for value in [
-        real_compact.inner(engine, &real_dense).unwrap(),
-        real_dense.inner(engine, &real_compact).unwrap(),
-        real_compact.inner(engine, &real_lazy).unwrap(),
-        real_lazy.inner(engine, &real_compact).unwrap(),
-    ] {
-        assert_eq!(value, 30.0);
+            for (what, t) in [("dense", &t), ("lazy", &lazy_t), ("compact", &compact_t)] {
+                assert_eq!(t.tr(engine).unwrap(), zero, "tr {what}");
+            }
+            let full = compact_t.trace_pairs(engine, &[(0, 1)]).unwrap();
+            assert_eq!(full.scalar(engine).unwrap(), zero, "compact full trace");
+        }};
     }
-
-    let complex_dense = real_dense.convert::<Complex32>(engine).unwrap();
-    let complex_compact = real_compact.convert::<Complex32>(engine).unwrap();
-    let complex_lazy = complex_dense.adjoint(engine).unwrap();
-    for value in [
-        complex_compact.inner(engine, &complex_dense).unwrap(),
-        complex_dense.inner(engine, &complex_compact).unwrap(),
-        complex_compact.inner(engine, &complex_lazy).unwrap(),
-        complex_lazy.inner(engine, &complex_compact).unwrap(),
-    ] {
-        assert_eq!(value, Complex32::new(30.0, 0.0));
-    }
+    check!(f32, |v: f32| v);
+    check!(Complex32, |v: f32| Complex32::new(v, 0.0));
 }
 
+/// `inner(a u, b u) = conj(a) b * sum_c dim(c) d_c^2` for the all-ones `u` on
+/// spins 0 and 1/2 of degeneracy 2 and 1: `(1 - 2i)(3 + 4i) * (4 + 2) =
+/// 66 - 12i`, exact in `f32`.
 #[test]
-fn single_precision_inner_tr_accumulate_wide() {
+fn complex32_inner_conjugates_and_weights() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
-    let leg = wide_leg();
-    let dense_entries = 32 * 32;
-    let dense: TensorMap<U1FusionRule, f32> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
-            if index == [0, 0] {
-                PEAK
-            } else {
-                1.0
-            }
-        })
-        .unwrap();
-    assert_eq!(dense.dense_data().unwrap().len(), dense_entries);
-
-    let expected = wide_sum(dense_entries);
-    assert_ne!(
-        expected as f32,
-        narrow_sum(dense_entries),
-        "the fixture must distinguish a wide from a narrow accumulator in f32"
-    );
-
-    // `inner(self, self)` is `sum |x|^2` unweighted (dim(c) == 1).
-    assert_eq!(
-        dense.inner(engine, &dense).unwrap(),
-        expected as f32,
-        "dense inner"
-    );
-    // The lazy-adjoint operands run `oriented_fusion_inner`, a different
-    // kernel with its own per-block and cross-block accumulators.
-    let lazy = dense.adjoint(engine).unwrap();
-    assert_eq!(
-        lazy.inner(engine, &lazy).unwrap(),
-        expected as f32,
-        "lazy adjoint inner must accumulate like the dense form"
-    );
-
-    // Compact diagonal storage: `compact_inner`, a third accumulator.
-    let mut values = vec![1.0f32; 32];
-    values[0] = PEAK;
-    let compact: TensorMap<U1FusionRule, f32> =
-        TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), values)]).unwrap();
-    let compact_expected = wide_sum(32);
-    assert_ne!(compact_expected as f32, narrow_sum(32));
-    assert_eq!(
-        compact.inner(engine, &compact).unwrap(),
-        compact_expected as f32,
-        "compact inner"
-    );
-
-    // Compact `tr` and the compact full trace sum the values themselves, which
-    // are exact here; what they must not do is disagree with each other.
-    let trace = PEAK + 31.0;
-    assert_eq!(compact.tr(engine).unwrap(), trace, "compact tr");
-    assert_eq!(
-        compact
-            .trace_pairs(engine, &[(0, 1)])
-            .unwrap()
-            .scalar(engine)
-            .unwrap(),
-        trace,
-        "compact full trace"
-    );
+    let leg = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 1)]).unwrap();
+    let mut constant = |value| -> TensorMap<_, Complex32> {
+        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| value).unwrap()
+    };
+    let a = constant(Complex32::new(1.0, 2.0));
+    let b = constant(Complex32::new(3.0, 4.0));
+    assert_eq!(a.inner(engine, &b).unwrap(), Complex32::new(66.0, -12.0));
 }
 
+/// `n = 2^20` terms of the `f32` nearest `0.1`: a running `f32` sum is off by
+/// percents, the blocked sums stay within `(1024 + n / 1024) u` of the exact
+/// `n * 0.1f32`, for the dense, lazy and compact kernels.
 #[test]
-fn complex32_inner_accumulates_wide() {
+fn single_precision_error_does_not_grow_with_length() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
-    let leg = wide_leg();
-    let dense_entries = 32 * 32;
-    let dense: TensorMap<U1FusionRule, Complex32> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
-            Complex32::new(if index == [0, 0] { PEAK } else { 1.0 }, 0.0)
-        })
-        .unwrap();
-    let expected = Complex32::new(wide_sum(dense_entries) as f32, 0.0);
-    assert_ne!(expected.re, narrow_sum(dense_entries));
-    assert_eq!(
-        dense.inner(engine, &dense).unwrap(),
-        expected,
-        "dense inner"
-    );
-    let lazy = dense.adjoint(engine).unwrap();
-    assert_eq!(
-        lazy.inner(engine, &lazy).unwrap(),
-        expected,
-        "lazy adjoint inner"
-    );
+    let n = 1_usize << 20;
+    let tenth = 0.1_f32;
+    let exact = n as f64 * f64::from(tenth);
+    // Unit roundoff `u = 2^-24`; two more roundings for the weight and total.
+    let bound = (1024.0 + n as f64 / 1024.0 + 2.0) * 2.0_f64.powi(-24) * exact;
+    let naive: f32 = std::iter::repeat_n(tenth, n).fold(0.0, |sum, x| sum + x);
+    assert!((f64::from(naive) - exact).abs() > 10.0 * bound);
+
+    let long = GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+    let unit = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
+    let mut vector = |value| -> TensorMap<U1FusionRule, f32> {
+        TensorMap::from_subblock_fn(engine, &runtime, [&long], [&unit], |_, _| value).unwrap()
+    };
+    let (ones, x) = (vector(1.0), vector(tenth));
+    let mut spectrum = |value| -> TensorMap<U1FusionRule, f32> {
+        TensorMap::diagonal(engine, &runtime, &long, [(charge(0), vec![value; n])]).unwrap()
+    };
+    let (compact_ones, compact) = (spectrum(1.0), spectrum(tenth));
+    let (lazy_ones, lazy) = (ones.adjoint(engine).unwrap(), x.adjoint(engine).unwrap());
+    for (what, got) in [
+        ("dense inner", ones.inner(engine, &x).unwrap()),
+        ("lazy inner", lazy_ones.inner(engine, &lazy).unwrap()),
+        (
+            "compact inner",
+            compact_ones.inner(engine, &compact).unwrap(),
+        ),
+        ("compact tr", compact.tr(engine).unwrap()),
+    ] {
+        let error = (f64::from(got) - exact).abs();
+        assert!(
+            error <= bound,
+            "{what}: {got} against {exact}, off by {error:e} > {bound:e}"
+        );
+    }
 }
 
 /// Single-precision `norm`, computed in `f32`, equals the exact oracle
@@ -616,7 +571,7 @@ fn single_precision_norm_matches_oracle() {
             }
         })
         .unwrap();
-    let want = wide_sum(dense_entries).sqrt() as f32;
+    let want = exact_sum(dense_entries).sqrt() as f32;
     numerics::assert_close(
         "dense norm",
         dense.norm(engine).unwrap(),
@@ -647,7 +602,7 @@ fn single_precision_norm_matches_oracle() {
     numerics::assert_close(
         "compact norm",
         compact.norm(engine).unwrap(),
-        wide_sum(32).sqrt() as f32,
+        exact_sum(32).sqrt() as f32,
         32,
     );
 }
@@ -802,60 +757,4 @@ fn dense_inner_lane_lengths_match_serial_oracle_all_dtypes() {
         v.re as f32,
         v.im as f32
     ));
-}
-
-#[test]
-fn dense_inner_cancellation_accumulates_wide() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = host_runtime();
-    macro_rules! check {
-        ($engine:ident, $rule:expr, $sector:expr, $weight:expr, $dtype:ty, $cast:expr) => {{
-            let rule = Arc::new($rule);
-            let out = GradedSpace::new(rule.clone(), [($sector, 17)]).unwrap();
-            let input = GradedSpace::new(rule, [($sector, 1)]).unwrap();
-            // Each lane sees a large value, a unit value, then cancellation;
-            // even an eight-lane f32 accumulator loses the unit in lane zero.
-            let mut values = [1.0_f32; 17];
-            values[0] = 1e8;
-            values[16] = -1e8;
-            let narrow = values.iter().copied().sum::<f32>();
-            assert!((narrow - 15.0).abs() > 1.0);
-            let a: TensorMap<_, $dtype> =
-                TensorMap::from_subblock_fn($engine, &runtime, [&out], [&input], |_, _| {
-                    ($cast)(1.0)
-                })
-                .unwrap();
-            let b: TensorMap<_, $dtype> =
-                TensorMap::from_subblock_fn($engine, &runtime, [&out], [&input], |_, index| {
-                    ($cast)(values[index[0]])
-                })
-                .unwrap();
-            numerics::assert_close(
-                "wide cancellation",
-                a.inner($engine, &b).unwrap(),
-                ($cast)(15.0 * $weight),
-                17,
-            );
-        }};
-    }
-    check!(
-        engine,
-        U1FusionRule,
-        U1Irrep::new(0).unwrap(),
-        1.0,
-        f32,
-        |v| v
-    );
-    check!(engine, su2_rule(), su2_irrep(1), 2.0, f32, |v| v);
-    check!(
-        engine,
-        U1FusionRule,
-        U1Irrep::new(0).unwrap(),
-        1.0,
-        Complex32,
-        |v| { Complex32::new(v, 0.0) }
-    );
-    check!(engine, su2_rule(), su2_irrep(1), 2.0, Complex32, |v| {
-        Complex32::new(v, 0.0)
-    });
 }
