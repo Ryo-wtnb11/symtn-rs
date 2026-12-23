@@ -61,7 +61,7 @@ fn checked_generic_lazy_polar_second_svd_failure_keeps_parent_unchanged() {
 
         assert!(matches!(
             result,
-            Err(GenericTensorError::Plan(
+            Err(error) if matches!(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>(&error), Some(
                 symtn::typed::CheckedGenericPlanError::Operation(_)
             ))
         ));
@@ -94,7 +94,7 @@ fn checked_generic_null_dense_failure_is_typed_and_nonpublishing() {
     let before = source.dense_data().unwrap().to_vec();
     assert!(matches!(
         source.left_null(engine, &[0], &[1]),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>(&error), Some(
             symtn::typed::CheckedGenericPlanError::Operation(_)
         ))
     ));
@@ -121,7 +121,7 @@ fn checked_generic_polar_provider_error_precedes_dense_work() {
     provider.fail_algebra.store(true, Ordering::Relaxed);
     assert!(matches!(
         source.left_polar(engine, &[0], &[1]),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::test_errors::plan_cause(&error), Some(
             symtn::typed::CheckedGenericPlanError::Provider(ToyError::Algebra)
         ))
     ));
@@ -134,7 +134,7 @@ fn checked_generic_polar_provider_error_precedes_dense_work() {
     // reached.
     assert!(matches!(
         refused_compact.left_polar(engine, &[0], &[1]),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>(&error), Some(
             symtn::typed::CheckedGenericPlanError::Operation(
                 symtn::typed::OperationError::InvalidArgument {
                     message: "polar input components must be finite"
@@ -348,7 +348,7 @@ fn checked_generic_polar_stages_each_svd_without_publication() {
         if fail_svd.is_some() || fail_gemm.is_some() {
             assert!(matches!(
                 result,
-                Err(GenericTensorError::Plan(
+                Err(error) if matches!(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>(&error), Some(
                     symtn::typed::CheckedGenericPlanError::Operation(_)
                 ))
             ));

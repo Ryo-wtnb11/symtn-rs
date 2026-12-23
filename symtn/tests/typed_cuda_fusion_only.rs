@@ -36,7 +36,7 @@ use symtn::sector::{
 };
 use symtn::typed::{
     BraidingOp, CheckedGenericPlanError, ContractSpec, CoreError, CudaPayload, Engine, Error,
-    GenericTensorError, GradedSpace, OperationError, Runtime, TensorMap, TensorScalar,
+    GradedSpace, OperationError, Runtime, TensorMap, TensorScalar,
 };
 
 /// Fibonacci's fusion category with real symbols and no braiding.
@@ -203,10 +203,7 @@ fn planar_operations<D: Payload>(
     // work, and its crossing-free steps run on the device instead.
     let refused = dh.planar_contract(cuda, &dtheta, spec).unwrap_err();
     assert!(
-        matches!(
-            &refused,
-            GenericTensorError::Facade(Error::UnsupportedOnDevice(_))
-        ),
+        matches!(&refused, Error::UnsupportedOnDevice(_)),
         "{what}: {refused:?}"
     );
     // `planarcontract!`'s own steps on the device: crossing-free transposes
@@ -313,8 +310,10 @@ fn device_fusion_only_refuses_every_operation_that_needs_r() {
     let error = source.braid(cuda, &[1, 0], &[2], &[0, 1, 2]).unwrap_err();
     assert!(
         matches!(
-            &error,
-            GenericTensorError::Plan(CheckedGenericPlanError::Core(
+            crate::common::plan_cause::<<Fib as symtn::sector::CheckedGenericFusion>::Error>(
+                &error
+            ),
+            Some(CheckedGenericPlanError::Core(
                 CoreError::UnsupportedSectorBraid {
                     style: BraidingStyleKind::NoBraiding,
                     ..
@@ -327,7 +326,7 @@ fn device_fusion_only_refuses_every_operation_that_needs_r() {
     assert!(
         matches!(
             &error,
-            GenericTensorError::Facade(Error::Operation(operation)) if matches!(
+            Error::Operation(operation) if matches!(
                 **operation,
                 OperationError::UnsupportedBraidingStyle {
                     style: BraidingStyleKind::NoBraiding,
@@ -349,7 +348,7 @@ fn device_fusion_only_refuses_every_operation_that_needs_r() {
     assert!(
         matches!(
             &error,
-            GenericTensorError::Facade(Error::Operation(operation)) if matches!(
+            Error::Operation(operation) if matches!(
                 **operation,
                 OperationError::UnsupportedContractionBraiding {
                     operation: BraidingOp::Contraction,

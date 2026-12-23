@@ -41,7 +41,7 @@ the solver runs on the caller's engine and threads.
 
 For `eigsolve`, `exponentiate`, `linsolve` and Arnoldi solvers, a linear map
 is a closure
-`FnMut(&mut (dyn ExecContext + 'static), &TensorMap<R, D, S>, &mut TensorMap<R, D, S>) -> Result<(), FacadeError<R>>`
+`FnMut(&mut (dyn ExecContext + 'static), &TensorMap<R, D, S>, &mut TensorMap<R, D, S>) -> Result<(), Error>`
 that runs on the context it receives rather than capturing one. A closure
 annotates that argument as `&mut (dyn ExecContext + 'static)`, the type
 krylov passes; a plain `&mut dyn ExecContext` annotation does not satisfy the

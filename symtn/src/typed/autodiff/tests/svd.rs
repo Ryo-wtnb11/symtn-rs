@@ -895,7 +895,7 @@ impl<const K: usize> Factorization for TruncOp<K> {
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
         a: &TensorMap<R, D, Tracked>,
-    ) -> Result<Svd<TensorMap<R, D, Tracked>>, FacadeError<R>>
+    ) -> Result<Svd<TensorMap<R, D, Tracked>>, Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -909,7 +909,7 @@ impl<const K: usize> Factorization for TruncOp<K> {
     fn untracked<R, D>(
         engine: &mut CpuEngine,
         a: &TensorMap<R, D>,
-    ) -> Result<Svd<TensorMap<R, D>>, FacadeError<R>>
+    ) -> Result<Svd<TensorMap<R, D>>, Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,

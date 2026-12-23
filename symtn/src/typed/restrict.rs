@@ -8,7 +8,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorRootDispatch<R>,
@@ -25,10 +25,10 @@ where
                 }
                 // A compact diagonal stays compact only with one selection on
                 // both legs; any other restriction needs the dense payload.
-                _ => Err(FacadeError::<R>::from(Error::Unsupported {
+                _ => Err(Error::Unsupported {
                     operation: "restrict_leg",
                     alternative: Alternative::Materialize,
-                })),
+                }),
             })
             .transpose()?;
         let destination = restricted_space(self.logical_space(), legs)?;
@@ -45,10 +45,10 @@ where
                     .map(|index| &spectrum[index].values)
                     .filter(|values| runs.last().is_some_and(|run| run.end <= values.len()))
                     .ok_or_else(|| {
-                        FacadeError::<R>::from(Error::InvalidArgument(format!(
+                        Error::InvalidArgument(format!(
                             "restrict_leg: the compact payload has no positions {runs:?} for \
                              sector {sector:?}"
-                        )))
+                        ))
                     })?;
                 kept.push(symtn_matrixalgebra::SectorSpectrum {
                     sector: *sector,
@@ -78,7 +78,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorRootDispatch<R>,
@@ -86,8 +86,7 @@ where
         if self.network_has_compact_payload() {
             return Err(Error::InvalidArgument(
                 "embed_leg requires a dense Host payload".to_string(),
-            )
-            .into());
+            ));
         }
         require_embedding_set(self.logical_space(), legs)?;
         let destination = embedded_space(self.logical_space(), legs)?;
@@ -231,7 +230,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         S::restrict_leg(engines, EXEC, self, legs)
     }
@@ -284,7 +283,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         S::embed_leg(engines, EXEC, self, legs)
     }
@@ -305,7 +304,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D, Self>, FacadeError<R>>;
+    ) -> Result<TensorMap<R, D, Self>, Error>;
 
     /// [`TensorMap::embed_leg`] of `t`.
     fn embed_leg(
@@ -313,7 +312,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D, Self>, FacadeError<R>>;
+    ) -> Result<TensorMap<R, D, Self>, Error>;
 }
 
 impl<R, D> RestrictExec<R, D> for Vec<D>
@@ -327,7 +326,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D>, FacadeError<R>> {
+    ) -> Result<TensorMap<R, D>, Error> {
         t.restrict_leg_impl(engines, legs)
     }
 
@@ -336,7 +335,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D>, FacadeError<R>> {
+    ) -> Result<TensorMap<R, D>, Error> {
         t.embed_leg_impl(engines, legs)
     }
 }

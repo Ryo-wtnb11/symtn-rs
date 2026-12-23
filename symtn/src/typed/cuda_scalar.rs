@@ -62,7 +62,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &CudaStorage<D>,
         rhs: &CudaStorage<D>,
-    ) -> Result<num_complex::Complex64, FacadeError<R>> {
+    ) -> Result<num_complex::Complex64, Error> {
         let space = self.logical_space().space();
         let provider = self.logical_space().provider();
         let blocks = sector_regions(space.structure(), space.nout())?
@@ -73,13 +73,8 @@ where
                 let offset = region.range().start;
                 Ok((offset, 0, offset, region.rows() * region.cols(), dim))
             })
-            .collect::<Result<Vec<_>, FacadeError<R>>>()?;
-        Ok(cuda_weighted_inner(
-            crate::typed::cuda_engine(engines, lhs),
-            lhs,
-            rhs,
-            &blocks,
-        )?)
+            .collect::<Result<Vec<_>, Error>>()?;
+        cuda_weighted_inner(crate::typed::cuda_engine(engines, lhs), lhs, rhs, &blocks)
     }
 }
 
@@ -187,12 +182,11 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         p: f64,
-    ) -> Result<Self::Norm, FacadeError<R>> {
+    ) -> Result<Self::Norm, Error> {
         if p != 2.0 {
             return Err(Error::UnsupportedOnDevice(format!(
                 "device norm supports only p = 2, got {p}"
-            ))
-            .into());
+            )));
         }
         let storage = t.direct_cuda_storage("norm")?;
         // `<t, t>` is real up to rounding; the norm is its real part's root,
@@ -207,7 +201,7 @@ where
         _: ExecToken,
         x: &TensorMap<R, D, Self>,
         y: &TensorMap<R, D, Self>,
-    ) -> Result<D, FacadeError<R>> {
+    ) -> Result<D, Error> {
         let lhs = x.direct_cuda_storage("inner")?;
         let rhs = y.direct_cuda_storage("inner")?;
         x.weighted_inner_cuda(engines, lhs, rhs)

@@ -49,7 +49,7 @@ pub(super) const KEPT_SVD_FAMILY: &str = "symtn.kept_svd.v1";
 pub(super) fn record_svd<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
-) -> Result<Svd<TensorMap<R, D, Tracked>>, FacadeError<R>>
+) -> Result<Svd<TensorMap<R, D, Tracked>>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R>
@@ -102,7 +102,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D>,
-    ) -> Result<Vec<TensorMap<R, D>>, FacadeError<R>> {
+    ) -> Result<Vec<TensorMap<R, D>>, Error> {
         let (rows, cols) = current_split(t);
         let Svd { u, s, vh } = t.svd_compact(&mut *engines, &rows, &cols)?;
         Ok(vec![u, s.materialize(engines)?, vh])
@@ -559,7 +559,7 @@ pub(super) fn record_trunc<R, D>(
     t: &TensorMap<R, D, Tracked>,
     compact: Svd<TensorMap<R, D>>,
     selection: &LegSelection<R>,
-) -> Result<Svd<TensorMap<R, D, Tracked>>, FacadeError<R>>
+) -> Result<Svd<TensorMap<R, D, Tracked>>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R>

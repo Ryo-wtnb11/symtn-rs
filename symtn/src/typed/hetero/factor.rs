@@ -75,7 +75,7 @@ fn admit<'t, R, D>(
     t: &'t TensorMap<R, D, Mixed<D>>,
     operation: &'static str,
     endomorphism: Option<EndomorphismFamily>,
-) -> Result<(&'t Mixed<D>, CompactFactorPlan), FacadeError<R>>
+) -> Result<(&'t Mixed<D>, CompactFactorPlan), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -221,7 +221,7 @@ fn bond<'a, R, D>(
     x: &Mixed<D>,
     t: &TensorMap<R, D, Mixed<D>>,
     plan: &CompactFactorPlan,
-) -> Result<Bond<'a, R>, FacadeError<R>>
+) -> Result<Bond<'a, R>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -310,8 +310,8 @@ where
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, FacadeError<R>>,
-    ) -> Result<T, FacadeError<R>>
+        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error>
     where
         D: TensorScalar,
         R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -326,15 +326,14 @@ where
             "a factorization of Mixed storage on moved leg roles: permute to the split \
              first, then factor the current split"
                 .into(),
-        )
-        .into())
+        ))
     }
 
     fn qr_compact(
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Qr<TensorMap<R, D, Self>>, FacadeError<R>> {
+    ) -> Result<Qr<TensorMap<R, D, Self>>, Error> {
         let (x, plan) = admit(engines, t, "qr_compact", None)?;
         let input = t.logical_space();
         let left_space = plan.left_space(input).map_err(Error::from)?;
@@ -387,7 +386,7 @@ where
         _: &[usize],
         _: &[usize],
         _: &Truncation,
-    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, FacadeError<R>>
+    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, Error>
     where
         D: FactorizationScalar + SpectrumMagnitude,
         R::Mode: TypedTensorTransformDispatch<R, D>
@@ -397,15 +396,14 @@ where
         Err(Error::UnsupportedOnDevice(
             "svd_trunc of a tensor whose blocks span several devices: place it on one device first"
                 .into(),
-        )
-        .into())
+        ))
     }
 
     fn svd_compact(
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>>, FacadeError<R>> {
+    ) -> Result<Svd<TensorMap<R, D, Self>>, Error> {
         let (x, plan) = admit(engines, t, "svd_compact", None)?;
         let input = t.logical_space();
         let left_space = plan.left_space(input).map_err(Error::from)?;
@@ -469,7 +467,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>>, FacadeError<R>> {
+    ) -> Result<Eigh<TensorMap<R, D, Self>>, Error> {
         let (x, plan) = admit(engines, t, "eigh_full", Some(EndomorphismFamily::EighFull))?;
         let left_space = plan.left_space(t.logical_space()).map_err(Error::from)?;
         let bond = bond(x, t, &plan)?;

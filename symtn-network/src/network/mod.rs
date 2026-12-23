@@ -155,8 +155,6 @@ fn invalid(message: impl std::fmt::Display) -> Error {
     Error::InvalidArgument(message.to_string())
 }
 
-pub(crate) use symtn::typed::FacadeError;
-
 /// Network-owned payload accounting for one symmetric sliced execution.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SymmetricSliceStats {

@@ -51,9 +51,7 @@ use crate::sector::{
 };
 use crate::typed::Engines;
 use crate::typed::ExecContext;
-use crate::typed::{
-    Error, FacadeError, SectorSpectrum, TensorMap, TensorScalar, TypedTensorRootDispatch,
-};
+use crate::typed::{Error, SectorSpectrum, TensorMap, TensorScalar, TypedTensorRootDispatch};
 
 /// Returns the compact diagonal spectrum without materializing dense data.
 ///
@@ -67,7 +65,7 @@ use crate::typed::{
 pub fn diagonal_spectrum<R, D>(
     cx: &mut (impl ExecContext + ?Sized),
     tensor: &TensorMap<R, D>,
-) -> Result<Option<Vec<SectorSpectrum<R::Sector, D>>>, FacadeError<R>>
+) -> Result<Option<Vec<SectorSpectrum<R::Sector, D>>>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -81,7 +79,7 @@ where
 fn diagonal_spectrum_impl<R, D>(
     engines: &mut Engines<'_>,
     tensor: &TensorMap<R, D>,
-) -> Result<Option<Vec<SectorSpectrum<R::Sector, D>>>, FacadeError<R>>
+) -> Result<Option<Vec<SectorSpectrum<R::Sector, D>>>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,

@@ -13,7 +13,7 @@ where
         provider.vacuum()
     }
 
-    fn dim(_: ExecToken, provider: &R, sector: SectorId) -> Result<f64, FacadeError<R>> {
+    fn dim(_: ExecToken, provider: &R, sector: SectorId) -> Result<f64, Error> {
         <Self as symtn_tensors::RigidCoefficientAlgebra<R>>::dim(provider, sector)
             .map_err(Into::into)
     }
@@ -30,13 +30,13 @@ where
         CheckedGenericFusion::vacuum(provider)
     }
 
-    fn dim(_: ExecToken, provider: &R, sector: SectorId) -> Result<f64, FacadeError<R>> {
+    fn dim(_: ExecToken, provider: &R, sector: SectorId) -> Result<f64, Error> {
         <Self as symtn_tensors::RigidCoefficientAlgebra<R>>::dim(provider, sector).map_err(
             |error| match error {
                 symtn_tensors::CheckedGenericPlanError::Provider(error) => {
                     <Self as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
                 }
-                other => GenericTensorError::Plan(other),
+                other => Error::CheckedGenericPlan(other.into()),
             },
         )
     }
@@ -83,7 +83,7 @@ where
         provider: &R,
         spectra: &[symtn_matrixalgebra::SectorSpectrum<V>],
         truncation: &Truncation,
-    ) -> Result<symtn_matrixalgebra::TruncationDecision, Self::FacadeError>
+    ) -> Result<symtn_matrixalgebra::TruncationDecision, Error>
     where
         V: SpectrumMagnitude,
     {
@@ -103,12 +103,7 @@ where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
         + CheckedFusionAlgebra,
 {
-    type FacadeError = Error;
-
-    fn map_provider_error(
-        _: ExecToken,
-        error: <R as TypedSectorAdmission>::Error,
-    ) -> Self::FacadeError {
+    fn map_provider_error(_: ExecToken, error: <R as TypedSectorAdmission>::Error) -> Error {
         error.into()
     }
 
@@ -132,7 +127,7 @@ where
         _: ExecToken,
         provider: &R,
         product: &FusionProductSpace,
-    ) -> Result<std::collections::BTreeMap<SectorId, usize>, Self::FacadeError> {
+    ) -> Result<std::collections::BTreeMap<SectorId, usize>, Error> {
         Self::coupled_block_dimensions_structure(EXEC, provider, product).map_err(|error| {
             match error {
                 CheckedGenericStructureError::Provider(error) => error.into(),
@@ -164,7 +159,7 @@ where
         _: ExecToken,
         provider: Arc<R>,
         homspace: FusionTreeHomSpace,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
             provider, homspace,
         )
@@ -174,8 +169,8 @@ where
     fn build_root_with(
         _: ExecToken,
         provider: Arc<R>,
-        build_homspace: impl FnOnce() -> Result<FusionTreeHomSpace, Self::FacadeError>,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+        build_homspace: impl FnOnce() -> Result<FusionTreeHomSpace, Error>,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked_with(
             provider,
             build_homspace,
@@ -198,7 +193,7 @@ where
         _: ExecToken,
         provider: Arc<R>,
         homspace: FusionTreeHomSpace,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
             provider, homspace,
         )
@@ -213,13 +208,8 @@ where
             Mode = CheckedGenericAdmissionMode,
         > + CheckedGenericFusion,
 {
-    type FacadeError = GenericTensorError<<R as CheckedGenericFusion>::Error>;
-
-    fn map_provider_error(
-        _: ExecToken,
-        error: <R as TypedSectorAdmission>::Error,
-    ) -> Self::FacadeError {
-        GenericTensorError::Structure(CheckedGenericStructureError::Provider(error))
+    fn map_provider_error(_: ExecToken, error: <R as TypedSectorAdmission>::Error) -> Error {
+        Error::CheckedGenericStructure(CheckedGenericStructureError::Provider(error).into())
     }
 
     // Why not ask the provider: admission already required the Generic
@@ -246,9 +236,9 @@ where
         _: ExecToken,
         provider: &R,
         product: &FusionProductSpace,
-    ) -> Result<std::collections::BTreeMap<SectorId, usize>, Self::FacadeError> {
+    ) -> Result<std::collections::BTreeMap<SectorId, usize>, Error> {
         Self::coupled_block_dimensions_structure(EXEC, provider, product)
-            .map_err(GenericTensorError::Structure)
+            .map_err(|error| Error::CheckedGenericStructure(error.into()))
     }
 
     fn coupled_block_dimensions_structure(
@@ -274,7 +264,7 @@ where
         _: ExecToken,
         provider: Arc<R>,
         homspace: FusionTreeHomSpace,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(provider, homspace)
             .map_err(Into::into)
     }
@@ -282,8 +272,8 @@ where
     fn build_root_with(
         _: ExecToken,
         provider: Arc<R>,
-        build_homspace: impl FnOnce() -> Result<FusionTreeHomSpace, Self::FacadeError>,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+        build_homspace: impl FnOnce() -> Result<FusionTreeHomSpace, Error>,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         BoundDynamicFusionMapSpace::from_final_homspace_generic_checked_with(
             provider,
             build_homspace,
@@ -303,7 +293,7 @@ where
         _: ExecToken,
         provider: Arc<R>,
         homspace: FusionTreeHomSpace,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(provider, homspace)
             .map_err(Into::into)
     }
@@ -407,7 +397,7 @@ where
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
         operation: &TreeTransformOperation,
         require_representable: bool,
-    ) -> Result<BondTransform<R, D>, Self::FacadeError> {
+    ) -> Result<BondTransform<R, D>, Error> {
         let source = tensor.logical_space();
         let (destination, outcome) =
             crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
@@ -436,7 +426,7 @@ where
                             )
                         },
                     )?;
-                Ok::<_, Self::FacadeError>(outcome)
+                Ok::<_, Error>(outcome)
             })?;
         Ok(BondTransform::from_outcome(destination, outcome))
     }
@@ -446,7 +436,7 @@ where
         engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D, S>,
         operation: &TreeTransformOperation,
-    ) -> Result<Option<TensorMap<R, D, S>>, Self::FacadeError> {
+    ) -> Result<Option<TensorMap<R, D, S>>, Error> {
         lazy_adjoint_of_transformed_parent(engines, tensor, operation)
     }
 
@@ -455,7 +445,7 @@ where
         engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D, S>,
         operation: TreeTransformOperation,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         // Why owned: the facade routes every lazy adjoint through
         // `try_lazy_adjoint_transform` above.
         let body = tensor
@@ -476,7 +466,7 @@ where
         engines: &mut Engines<'_>,
         source: &BoundDynamicFusionMapSpace<R>,
         operation: &TreeTransformOperation,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         tree_transform_checked_generic::<R, D, Vec<D>, _>(
             engines,
             source,
@@ -497,7 +487,7 @@ where
         target: &BoundDynamicFusionMapSpace<R>,
         payload: &[D],
         operation: &TreeTransformOperation,
-    ) -> Result<Vec<D>, Self::FacadeError> {
+    ) -> Result<Vec<D>, Error> {
         tree_transform_onto_checked_generic::<R, D, Vec<D>, _, _>(
             engines,
             (symtn_tensors::FusionSource::Direct(source), payload.len()),
@@ -519,7 +509,7 @@ where
         beta: D,
         operation: impl FnOnce() -> Result<TreeTransformOperation, Error>,
         _exact_layout_probe: impl FnOnce(&mut dyn FnMut(symtn_tensors::TreeTransformOperationView<'_>)),
-    ) -> Result<(), Self::FacadeError> {
+    ) -> Result<(), Error> {
         let operation = operation()?;
         // Why a clone: the destination's storage is borrowed mutably below.
         let target = destination.logical_space().clone();
@@ -551,7 +541,7 @@ fn tree_transform_onto_checked_generic<R, D, S, X, T>(
     operation: &TreeTransformOperation,
     admit: impl FnOnce() -> Result<X, Error>,
     kernel: impl FnOnce(&mut Engines<'_>, TreeReplay<'_, D, f64>, X) -> Result<T, TransformExecError>,
-) -> Result<T, FacadeError<R>>
+) -> Result<T, Error>
 where
     R: TypedSectorAdmission<
             Error = <R as CheckedGenericFusion>::Error,
@@ -565,7 +555,7 @@ where
             .context()
             .generic_lane::<D>()?
             .tree_context_mut()
-            .stage_tree_transform_into_checked_generic_in::<R, FacadeError<R>>(
+            .stage_tree_transform_into_checked_generic_in::<R, Error>(
                 crate::typed::resolve_engine::<S>(engines),
                 source,
                 source_len,
@@ -578,7 +568,7 @@ where
             TreeReplay::staged::<CheckedGenericTreeLane, _, _>(lease, &staged),
             admitted,
         )
-        .map_err(checked_generic_exec_error)?;
+        .map_err(checked_generic_exec_error::<<R as CheckedGenericFusion>::Error>)?;
         staged.commit()?;
         Ok(value)
     })
@@ -594,7 +584,7 @@ fn tree_transform_checked_generic<R, D, S, T>(
     src_len: usize,
     operation: &TreeTransformOperation,
     kernel: impl FnOnce(&mut Engines<'_>, TreeReplay<'_, D, f64>) -> Result<T, TransformExecError>,
-) -> Result<(BoundDynamicFusionMapSpace<R>, T), FacadeError<R>>
+) -> Result<(BoundDynamicFusionMapSpace<R>, T), Error>
 where
     R: TypedSectorAdmission<
             Error = <R as CheckedGenericFusion>::Error,
@@ -618,7 +608,7 @@ where
             engines,
             TreeReplay::staged::<CheckedGenericTreeLane, _, _>(lease, &staged),
         )
-        .map_err(checked_generic_exec_error)?;
+        .map_err(checked_generic_exec_error::<<R as CheckedGenericFusion>::Error>)?;
         Ok((staged.commit()?, value))
     })
 }
@@ -666,16 +656,13 @@ where
         structure: &symtn_core::BlockStructure,
         codomain_rank: usize,
         legs: &[usize],
-    ) -> Result<Option<impl Fn(SectorId) -> f64 + 'a>, Self::FacadeError> {
+    ) -> Result<Option<impl Fn(SectorId) -> f64 + 'a>, Error> {
         // Why stage first: a late provider failure must leave no scaled
         // payload to publish, and replay over the staged table must never
         // call the provider.
         let mut staged = HashMap::<SectorId, f64>::new();
         for block_index in 0..structure.block_count() {
-            let block = structure
-                .block(block_index)
-                .map_err(Error::from)
-                .map_err(GenericTensorError::Facade)?;
+            let block = structure.block(block_index).map_err(Error::from)?;
             let BlockKey::FusionTree(key) = block.key() else {
                 continue;
             };
@@ -683,7 +670,7 @@ where
                 let sector = uncoupled_sector_of_leg(key, codomain_rank, leg);
                 if let std::collections::hash_map::Entry::Vacant(entry) = staged.entry(sector) {
                     let value = provider.try_twist_scalar(sector).map_err(|error| {
-                        GenericTensorError::Plan(CheckedGenericPlanError::Provider(error))
+                        Error::CheckedGenericPlan(CheckedGenericPlanError::Provider(error).into())
                     })?;
                     entry.insert(value);
                 }
@@ -745,7 +732,7 @@ where
         _: ExecToken,
         space: &BoundDynamicFusionMapSpace<R>,
         homspace: FusionTreeHomSpace,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         <Self as TypedTensorRootDispatch<R>>::build_root(
             EXEC,
             Arc::clone(space.provider_arc()),
@@ -759,16 +746,13 @@ where
         structure: &symtn_core::BlockStructure,
         codomain_rank: usize,
         occurrences: &[(usize, bool)],
-    ) -> Result<impl Fn(SectorId) -> (f64, f64) + 'a, Self::FacadeError> {
+    ) -> Result<impl Fn(SectorId) -> (f64, f64) + 'a, Error> {
         // Why stage first: any pivotal failure leaves the input and
         // destination unpublished, while replay over this table cannot query
         // the provider.
         let mut staged = HashMap::<SectorId, (f64, f64)>::new();
         for block_index in 0..structure.block_count() {
-            let block = structure
-                .block(block_index)
-                .map_err(Error::from)
-                .map_err(GenericTensorError::Facade)?;
+            let block = structure.block(block_index).map_err(Error::from)?;
             let BlockKey::FusionTree(key) = block.key() else {
                 continue;
             };
@@ -779,10 +763,12 @@ where
                         provider
                             .try_frobenius_schur_phase_scalar(sector)
                             .map_err(|error| {
-                                GenericTensorError::Plan(CheckedGenericPlanError::Provider(error))
+                                Error::CheckedGenericPlan(
+                                    CheckedGenericPlanError::Provider(error).into(),
+                                )
                             })?;
                     let theta = provider.try_twist_scalar(sector).map_err(|error| {
-                        GenericTensorError::Plan(CheckedGenericPlanError::Provider(error))
+                        Error::CheckedGenericPlan(CheckedGenericPlanError::Provider(error).into())
                     })?;
                     entry.insert((chi, theta));
                 }
@@ -832,7 +818,7 @@ where
         lhs_data: &[D],
         rhs_space: &BoundDynamicFusionMapSpace<R>,
         rhs_data: &[D],
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<D>), Self::FacadeError> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<D>), Error> {
         Ok(tensorproduct_owned_checked_generic(
             lhs_space, lhs_data, rhs_space, rhs_data,
         )?)
@@ -927,7 +913,7 @@ where
         rhs: &TensorMap<R, D, S>,
         spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         let output_axes = spec.output_axes();
         let request = contract_request(spec, &output_axes, planar);
         checked_generic_contract_owned(engines, lhs, rhs, request)
@@ -943,7 +929,7 @@ where
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
         beta: D,
-    ) -> Result<(), Self::FacadeError> {
+    ) -> Result<(), Error> {
         let output_axes = spec.output_axes();
         // Why a clone: the destination's storage is borrowed mutably below.
         let target = destination.logical_space().clone();
@@ -965,7 +951,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         checked_generic_contract_owned(engines, lhs, rhs, symtn_tensors::ContractRequest::Compose)
     }
 
@@ -980,7 +966,7 @@ where
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
         spec: Option<ContractSpec<'_>>,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Self::ContractRoute), Self::FacadeError> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Self::ContractRoute), Error> {
         let output_axes = spec.map(ContractSpec::output_axes);
         contract_staged_checked_generic::<R, D, Vec<D>, _, _>(
             engines,
@@ -1002,7 +988,7 @@ where
         target: &BoundDynamicFusionMapSpace<R>,
         spec: Option<ContractSpec<'_>>,
         route: Option<&Self::ContractRoute>,
-    ) -> Result<Vec<D>, Self::FacadeError> {
+    ) -> Result<Vec<D>, Error> {
         let inputs = [ContractInput::payload(lhs), ContractInput::payload(rhs)];
         let replay =
             |engines: &mut Engines<'_>,
@@ -1022,7 +1008,7 @@ where
             return crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
                 replay(engines, lease, &route.0)
             })
-            .map_err(checked_generic_exec_error);
+            .map_err(checked_generic_exec_error::<<R as CheckedGenericFusion>::Error>);
         }
         let output_axes = spec.map(ContractSpec::output_axes);
         contract_staged_checked_generic::<R, D, Vec<D>, _, _>(
@@ -1062,7 +1048,7 @@ fn contract_staged_checked_generic<'a, R, D, S, X, T>(
         ContractReplay<'_, D, f64>,
         X,
     ) -> Result<T, TransformExecError>,
-) -> Result<(BoundDynamicFusionMapSpace<R>, T), FacadeError<R>>
+) -> Result<(BoundDynamicFusionMapSpace<R>, T), Error>
 where
     R: TypedSectorAdmission<
             Error = <R as CheckedGenericFusion>::Error,
@@ -1099,7 +1085,7 @@ where
             admitted,
         )
     })
-    .map_err(checked_generic_exec_error)?;
+    .map_err(checked_generic_exec_error::<<R as CheckedGenericFusion>::Error>)?;
     Ok((staged.commit(&resolution)?, value))
 }
 
@@ -1109,7 +1095,7 @@ fn checked_generic_contract_owned<'a, R, D, S>(
     lhs: &'a TensorMap<R, D, S>,
     rhs: &'a TensorMap<R, D, S>,
     request: symtn_tensors::ContractRequest<'a>,
-) -> Result<(BoundDynamicFusionMapSpace<R>, S), FacadeError<R>>
+) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>
 where
     R: TypedSectorAdmission<
             Error = <R as CheckedGenericFusion>::Error,

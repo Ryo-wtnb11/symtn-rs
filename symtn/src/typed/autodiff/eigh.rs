@@ -21,7 +21,7 @@ pub(super) fn record_eigh<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
     hermitian_tol: HermitianTol,
-) -> Result<Eigh<TensorMap<R, D, Tracked>>, FacadeError<R>>
+) -> Result<Eigh<TensorMap<R, D, Tracked>>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
@@ -80,7 +80,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D>,
-    ) -> Result<Vec<TensorMap<R, D>>, FacadeError<R>> {
+    ) -> Result<Vec<TensorMap<R, D>>, Error> {
         let (rows, cols) = current_split(t);
         let Eigh { d, v } = t.eigh_full(&mut *engines, &rows, &cols, self.hermitian_tol)?;
         Ok(vec![d.materialize(engines)?, v])

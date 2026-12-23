@@ -56,68 +56,50 @@ fn bad_permutations() -> [(Vec<usize>, Vec<usize>); 3] {
     ]
 }
 
-/// Every entry point, eager; `$facade` turns an entry's error into the
-/// facade `Error` (identity for multiplicity-free, `Facade` for Generic).
+/// Every entry point, eager.
 macro_rules! eager_matrix {
-    ($engine:ident, $t:expr, $facade:expr) => {{
+    ($engine:ident, $t:expr) => {{
         let t = &$t;
-        let facade = $facade;
         for (codomain, domain) in bad_permutations() {
             let linear: Vec<usize> = codomain.iter().chain(&domain).copied().collect();
             permutation(
-                &facade(t.permute($engine, &codomain, &domain).unwrap_err()),
+                &t.permute($engine, &codomain, &domain).unwrap_err(),
                 &linear,
                 4,
             );
             permutation(
-                &facade(t.transpose($engine, &codomain, &domain).unwrap_err()),
+                &t.transpose($engine, &codomain, &domain).unwrap_err(),
                 &linear,
                 4,
             );
             permutation(
-                &facade(
-                    t.braid($engine, &codomain, &domain, &[0, 1, 2, 3])
-                        .unwrap_err(),
-                ),
+                &t.braid($engine, &codomain, &domain, &[0, 1, 2, 3])
+                    .unwrap_err(),
                 &linear,
                 4,
             );
             permutation(
-                &facade(t.svd_compact($engine, &codomain, &domain).unwrap_err()),
+                &t.svd_compact($engine, &codomain, &domain).unwrap_err(),
                 &linear,
                 4,
             );
             let spec = ContractSpec::new(&[2, 3], &[0, 1], &codomain, &domain);
-            permutation(
-                &facade(t.contract($engine, t, spec).unwrap_err()),
-                &linear,
-                4,
-            );
+            permutation(&t.contract($engine, t, spec).unwrap_err(), &linear, 4);
         }
         for axes in [vec![2, 9], vec![2, 2]] {
             let spec = ContractSpec::new(&axes, &[0, 1], &[0, 1], &[2, 3]);
-            subset(
-                &facade(t.contract($engine, t, spec).unwrap_err()),
-                "lhs",
-                &axes,
-                4,
-            );
+            subset(&t.contract($engine, t, spec).unwrap_err(), "lhs", &axes, 4);
             let spec = ContractSpec::new(&[2, 3], &axes, &[0, 1], &[2, 3]);
-            subset(
-                &facade(t.contract($engine, t, spec).unwrap_err()),
-                "rhs",
-                &axes,
-                4,
-            );
+            subset(&t.contract($engine, t, spec).unwrap_err(), "rhs", &axes, 4);
         }
         subset(
-            &facade(t.trace_pairs($engine, &[(0, 9)]).unwrap_err()),
+            &t.trace_pairs($engine, &[(0, 9)]).unwrap_err(),
             "trace pairs",
             &[0, 9],
             4,
         );
         subset(
-            &facade(t.trace_pairs($engine, &[(0, 0)]).unwrap_err()),
+            &t.trace_pairs($engine, &[(0, 0)]).unwrap_err(),
             "trace pairs",
             &[0, 0],
             4,
@@ -220,7 +202,7 @@ macro_rules! multiplicity_free {
         let host =
             TensorMap::<_, $d>::rand_with_seed($engine, rt, [&v, &vd], [&v, &vd], 3).unwrap();
         let t = lift(&mut *$ops, &host);
-        eager_matrix!($ops, t, |error: Error| error);
+        eager_matrix!($ops, t);
         into_matrix!(
             $ops,
             t,
@@ -285,7 +267,6 @@ fn multiplicity_free_device_axis_errors_match_the_host() {
 fn checked_generic_axis_errors_are_the_multiplicity_free_facade_errors() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::GenericTensorError;
 
     let rt = Runtime::new();
     let v = GradedSpace::new(
@@ -298,15 +279,9 @@ fn checked_generic_axis_errors_are_the_multiplicity_free_facade_errors() {
     )
     .unwrap();
     let vd = v.dual().unwrap();
-    fn facade<E: std::fmt::Debug>(error: GenericTensorError<E>) -> Error {
-        match error {
-            GenericTensorError::Facade(error) => error,
-            other => panic!("axis misuse must be a facade error, got {other:?}"),
-        }
-    }
     let t = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &vd], [&v, &vd], 3).unwrap();
-    eager_matrix!(engine, t, facade);
+    eager_matrix!(engine, t);
     let t =
         TensorMap::<_, Complex64>::rand_with_seed(engine, &rt, [&v, &vd], [&v, &vd], 3).unwrap();
-    eager_matrix!(engine, t, facade);
+    eager_matrix!(engine, t);
 }

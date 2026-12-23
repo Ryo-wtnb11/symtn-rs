@@ -58,20 +58,22 @@
 //!   crate re-exported, with [`typed::TensorMap`] on every storage as its vector type
 //!   and the caller's [`typed::ExecContext`] as its execution context.
 //!
-//! Checked-provider failures remain structured as
-//! [`typed::GenericTensorError`] variants whose nested errors retain their
-//! standard [`std::error::Error::source`] chains.
+//! Every operation returns [`typed::Error`], for checked Generic rules as
+//! well. A checked provider's failure is one of the `CheckedGeneric*`
+//! variants; its typed cause, carrying the provider's own error, is the
+//! [`std::error::Error::source`], recovered with `downcast_ref`.
 //!
 //! ```
-//! use std::error::Error;
-//! use symtn::typed::GenericTensorError;
+//! use std::error::Error as _;
+//! use symtn::typed::{CheckedGenericPlanError, Error};
 //!
-//! fn is_plan<E>(error: &GenericTensorError<E>) -> bool {
-//!     matches!(error, GenericTensorError::Plan(_))
-//! }
-//!
-//! fn source<E: Error + 'static>(error: &GenericTensorError<E>) -> Option<&(dyn Error + 'static)> {
-//!     error.source()
+//! fn plan_cause<E: std::error::Error + 'static>(
+//!     error: &Error,
+//! ) -> Option<&CheckedGenericPlanError<E>> {
+//!     match error {
+//!         Error::CheckedGenericPlan(_) => error.source()?.downcast_ref(),
+//!         _ => None,
+//!     }
 //! }
 //! ```
 //!

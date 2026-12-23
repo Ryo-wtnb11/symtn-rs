@@ -8,9 +8,7 @@ use std::sync::Arc;
 use symtn::typed::Engine;
 
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::{
-    BlockFusionTrees, CheckedGenericPlanError, GenericTensorError, GradedSpace, TensorMap,
-};
+use symtn::typed::{BlockFusionTrees, CheckedGenericPlanError, GradedSpace, TensorMap};
 use symtn::typed::{Complex64, ContractSpec, Runtime, TensorScalar};
 use symtn_network::{
     configure_plan_cache, plan_cache_config, plan_cache_stats, GreedyDenseOptimizer,
@@ -421,7 +419,7 @@ fn assert_injected_recovery(
     provider.arm_symbol(ordinal);
     assert!(matches!(
         planned.execute(engine, tensors, &mut workspace),
-        Err(GenericTensorError::Plan(_))
+        Err(symtn::typed::Error::CheckedGenericPlan(_))
     ));
     provider.reset_symbols();
     let recovered = planned.execute(engine, tensors, &mut workspace).unwrap();
@@ -544,7 +542,7 @@ fn checked_generic_failures_stay_typed_and_workspace_recovers_at_every_step() {
     provider.fail_encode.store(true, Ordering::SeqCst);
     assert!(matches!(
         GradedSpace::new(Arc::clone(&provider), [(su3_octet(), 1)]),
-        Err(GenericTensorError::Structure(_))
+        Err(symtn::typed::Error::CheckedGenericStructure(_))
     ));
     provider.fail_encode.store(false, Ordering::SeqCst);
 
@@ -553,7 +551,7 @@ fn checked_generic_failures_stay_typed_and_workspace_recovers_at_every_step() {
     provider.fail_dual.store(true, Ordering::SeqCst);
     assert!(matches!(
         injected_network(4, true).plan(&refs, &GreedyDenseOptimizer),
-        Err(GenericTensorError::Structure(_))
+        Err(symtn::typed::Error::CheckedGenericStructure(_))
     ));
     provider.fail_dual.store(false, Ordering::SeqCst);
 
@@ -594,8 +592,8 @@ fn checked_generic_trace_provider_failure_stays_typed_and_recovers() {
     let error = tensor.trace_pairs(engine, &[(0, 1)]).unwrap_err();
     assert!(
         matches!(
-            error,
-            GenericTensorError::Plan(CheckedGenericPlanError::Provider(InjectedError::Symbol))
+            plan_cause(&error),
+            Some(CheckedGenericPlanError::Provider(InjectedError::Symbol))
         ),
         "{error:?}"
     );
@@ -1078,4 +1076,10 @@ fn su3_octet() -> symtn_core::LieIrrep {
         .category()
         .irrep(&[1, 1])
         .unwrap()
+}
+
+fn plan_cause<E: std::error::Error + 'static>(
+    error: &symtn::typed::Error,
+) -> Option<&CheckedGenericPlanError<E>> {
+    std::error::Error::source(error)?.downcast_ref()
 }

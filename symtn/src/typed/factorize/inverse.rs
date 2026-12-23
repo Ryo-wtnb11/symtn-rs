@@ -10,7 +10,7 @@ where
     /// The one body of the inverse. A lazy adjoint is redirected,
     /// `(A^H)^-1 = (A^-1)^H`; a compact diagonal inverts its entries
     /// (TensorKit `inv(::DiagonalTensorMap)`).
-    pub(super) fn factor_inv(&self, engines: &mut Engines<'_>) -> Result<Self, FacadeError<R>> {
+    pub(super) fn factor_inv(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
         self.require_isomorphic("inv requires isomorphic codomain and domain")?;
         self.factor_inv_admitted(engines)
     }
@@ -18,7 +18,7 @@ where
     /// The representation stage of [`Self::factor_inv`]. The redirect
     /// re-enters here rather than at the preflight: `A^H` and `A` are
     /// isomorphic together, so the parent needs no second check.
-    fn factor_inv_admitted(&self, engines: &mut Engines<'_>) -> Result<Self, FacadeError<R>> {
+    fn factor_inv_admitted(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
         if matches!(&self.repr, TypedTensorRepr::Adjoint(_)) {
             const { assert!(redirects(FactorOp::Inv)) };
             return self.adjoint_of_parent(engines, |t, engines| t.factor_inv_admitted(engines));
@@ -46,11 +46,7 @@ where
     /// The one body of the pseudo-inverse: a lazy adjoint `A^H` is read
     /// through its parent's SVD, `(A^H)^+ = U S^+ Vh`; a compact diagonal
     /// inverts its retained entries.
-    pub(super) fn factor_pinv(
-        &self,
-        engines: &mut Engines<'_>,
-        rcond: f64,
-    ) -> Result<Self, FacadeError<R>> {
+    pub(super) fn factor_pinv(&self, engines: &mut Engines<'_>, rcond: f64) -> Result<Self, Error> {
         // Ahead of every arm, so all of them answer alike: the dense arms of
         // the seam repeat this check for their own expert callers, but its
         // compact arm relies on this one, as on the compact admission below.
@@ -58,8 +54,7 @@ where
         if !rcond.is_finite() || rcond < 0.0 {
             return Err(Error::InvalidArgument(
                 "pinv rcond must be finite and non-negative".to_string(),
-            )
-            .into());
+            ));
         }
         // A lazy adjoint is never compact; the dense stage reads its parent.
         const {
@@ -120,7 +115,7 @@ where
     D: TensorScalar,
 {
     /// TensorKit `cod ≅ dom` (`inv`, `\`), refused with `message`.
-    pub(super) fn require_isomorphic(&self, message: &'static str) -> Result<(), FacadeError<R>> {
+    pub(super) fn require_isomorphic(&self, message: &'static str) -> Result<(), Error> {
         let space = self.logical_space();
         if <R::Mode as symtn_matrixalgebra::seam::FactorMode<R>>::authority(space)
             .isomorphic(space)
@@ -128,7 +123,9 @@ where
         {
             return Ok(());
         }
-        Err(Error::from(symtn_tensors::OperationError::SpaceMismatch { message }).into())
+        Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
+            message,
+        }))
     }
 
     /// The mode's output space of `homspace` on this tensor's provider: the
@@ -136,14 +133,14 @@ where
     pub(super) fn factor_output_space(
         &self,
         homspace: FusionTreeHomSpace,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         <R::Mode as symtn_matrixalgebra::seam::FactorMode<R>>::authority(self.logical_space())
             .output_space(homspace)
             .map_err(|error| R::Mode::map_root_error(EXEC, error))
     }
 
     /// `domain <- codomain`: the output of the inverse and pseudo-inverse.
-    fn swapped_output_space(&self) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>> {
+    fn swapped_output_space(&self) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         let homspace = self.logical_space().space().homspace();
         self.factor_output_space(FusionTreeHomSpace::new(
             homspace.domain().clone(),
@@ -157,7 +154,7 @@ where
     pub(super) fn admit_compact(
         &self,
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         symtn_matrixalgebra::seam::admit_compact_diagonal::<R::Mode, _, _>(
             self.logical_space(),
             spectrum,

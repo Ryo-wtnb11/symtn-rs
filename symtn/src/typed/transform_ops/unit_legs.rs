@@ -144,15 +144,15 @@ where
     ///
     /// [`Error::InvalidArgument`] when `position` exceeds the rank. Otherwise
     /// the layout derivation's and unit-correspondence validator's own
-    /// classes; checked-Generic failures retain their typed
-    /// [`GenericTensorError`] variants.
+    /// classes; checked-Generic failures are the `CheckedGeneric*` variants of
+    /// [`Error`].
     pub fn insert_unit(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         position: usize,
         seam: Side,
         dual: Duality,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.insert_unit_impl(engines, position, seam, dual)
     }
@@ -163,7 +163,7 @@ where
         position: usize,
         seam: Side,
         dual: Duality,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let dual = dual.is_dual();
         let insertion = match seam {
             Side::Domain => UnitLegInsertion::Left { position, dual },
@@ -183,22 +183,18 @@ where
     ///
     /// [`Error::InvalidArgument`] when `axis` is out of range or the leg is
     /// not a canonical unit leg. Otherwise the layout derivation's and
-    /// validator's own classes; checked-Generic failures retain their typed
-    /// [`GenericTensorError`] variants.
+    /// validator's own classes; checked-Generic failures are the
+    /// `CheckedGeneric*` variants of [`Error`].
     pub fn remove_unit(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         axis: usize,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.remove_unit_impl(engines, axis)
     }
 
-    fn remove_unit_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        axis: usize,
-    ) -> Result<Self, FacadeError<R>> {
+    fn remove_unit_impl(&self, engines: &mut Engines<'_>, axis: usize) -> Result<Self, Error> {
         <R::Mode as TypedTensorUnitDispatch<R, D>>::remove_unit(EXEC, engines, self, axis)
     }
 }
@@ -207,7 +203,7 @@ pub(in crate::typed) fn generic_insert_unit<R, D>(
     engines: &mut Engines<'_>,
     tensor: &TensorMap<R, D>,
     insertion: UnitLegInsertion,
-) -> Result<TensorMap<R, D>, GenericTensorError<R::Error>>
+) -> Result<TensorMap<R, D>, Error>
 where
     R: CheckedCanonicalUnitFusionRule,
     D: TensorScalar,
@@ -215,20 +211,20 @@ where
     let (UnitLegInsertion::Left { position, .. } | UnitLegInsertion::Right { position, .. }) =
         insertion;
     if position > tensor.rank() {
-        return Err(GenericTensorError::Facade(Error::InvalidArgument(format!(
+        return Err(Error::InvalidArgument(format!(
             "TensorMap::insert_unit: position {position} exceeds rank {}",
             tensor.rank()
-        ))));
+        )));
     }
     let provider = tensor.logical_space().provider();
     let source_hom = tensor.logical_space().space().homspace();
     let homspace = match insertion {
         UnitLegInsertion::Left { position, dual } => source_hom
             .insert_left_unit_checked(provider, position, dual)
-            .map_err(|error| GenericTensorError::Facade(error.into()))?,
+            .map_err(Error::from)?,
         UnitLegInsertion::Right { position, dual } => source_hom
             .insert_right_unit_checked(provider, position, dual)
-            .map_err(|error| GenericTensorError::Facade(error.into()))?,
+            .map_err(Error::from)?,
     };
     // TensorKit cfaa073e4d1e3eb2167edcbdc3be9872f41e7d91 derives the result
     // space before sharing `t.data` in `insertleftunit` / `insertrightunit`:
@@ -239,18 +235,18 @@ where
     let prepared = tensor
         .logical_space()
         .prepare_final_homspace_generic_with_checked(provider, homspace)
-        .map_err(GenericTensorError::Structure)?;
+        .map_err(|error| Error::CheckedGenericStructure(error.into()))?;
     validate_unit_layout_correspondence_generic_checked(
         provider,
         (source_hom, tensor.logical_space().space().structure()),
         (&validation_homspace, prepared.structure()),
         insertion,
     )
-    .map_err(GenericTensorError::Structure)?;
+    .map_err(|error| Error::CheckedGenericStructure(error.into()))?;
     let destination = tensor
         .logical_space()
         .commit_final_homspace_generic_bound_checked(prepared)
-        .map_err(map_checked_unit_commit_error)?;
+        .map_err(map_checked_unit_commit_error::<<R as CheckedGenericFusion>::Error>)?;
     let data = tensor.shareable_dense_payload(engines);
     Ok(TensorMap {
         runtime: tensor.runtime.clone(),
@@ -262,16 +258,16 @@ pub(in crate::typed) fn generic_remove_unit<R, D>(
     engines: &mut Engines<'_>,
     tensor: &TensorMap<R, D>,
     axis: usize,
-) -> Result<TensorMap<R, D>, GenericTensorError<R::Error>>
+) -> Result<TensorMap<R, D>, Error>
 where
     R: CheckedCanonicalUnitFusionRule,
     D: TensorScalar,
 {
     if axis >= tensor.rank() {
-        return Err(GenericTensorError::Facade(Error::InvalidArgument(format!(
+        return Err(Error::InvalidArgument(format!(
             "TensorMap::remove_unit: axis {axis} is out of range for rank {}",
             tensor.rank()
-        ))));
+        )));
     }
     let provider = tensor.logical_space().provider();
     let source_hom = tensor.logical_space().space().homspace();
@@ -283,9 +279,9 @@ where
     };
     let vacuum = CheckedGenericFusion::vacuum(provider);
     if leg.sectors() != [vacuum] || leg.degeneracy(vacuum) != Some(1) {
-        return Err(GenericTensorError::Facade(Error::InvalidArgument(format!(
+        return Err(Error::InvalidArgument(format!(
             "TensorMap::remove_unit: axis {axis} is not a canonical unit leg"
-        ))));
+        )));
     }
     let insertion = if axis < nout {
         UnitLegInsertion::Right {
@@ -300,7 +296,7 @@ where
     };
     let homspace = source_hom
         .remove_unit_checked(provider, axis)
-        .map_err(|error| GenericTensorError::Facade(error.into()))?;
+        .map_err(Error::from)?;
     // TensorKit cfaa073e4d1e3eb2167edcbdc3be9872f41e7d91 keeps the payload
     // only after deriving the smaller space in `removeunit`:
     // https://github.com/Jutho/TensorKit.jl/blob/cfaa073e4d1e3eb2167edcbdc3be9872f41e7d91/src/tensors/indexmanipulations.jl#L174-L197
@@ -310,18 +306,18 @@ where
     let prepared = tensor
         .logical_space()
         .prepare_final_homspace_generic_with_checked(provider, homspace)
-        .map_err(GenericTensorError::Structure)?;
+        .map_err(|error| Error::CheckedGenericStructure(error.into()))?;
     validate_unit_layout_correspondence_generic_checked(
         provider,
         (&validation_homspace, prepared.structure()),
         (source_hom, tensor.logical_space().space().structure()),
         insertion,
     )
-    .map_err(GenericTensorError::Structure)?;
+    .map_err(|error| Error::CheckedGenericStructure(error.into()))?;
     let destination = tensor
         .logical_space()
         .commit_final_homspace_generic_bound_checked(prepared)
-        .map_err(map_checked_unit_commit_error)?;
+        .map_err(map_checked_unit_commit_error::<<R as CheckedGenericFusion>::Error>)?;
     let data = tensor.shareable_dense_payload(engines);
     Ok(TensorMap {
         runtime: tensor.runtime.clone(),
@@ -329,11 +325,13 @@ where
     })
 }
 
-fn map_checked_unit_commit_error<E>(error: OperationError) -> GenericTensorError<E> {
+fn map_checked_unit_commit_error<E: std::error::Error + Send + Sync + 'static>(
+    error: OperationError,
+) -> Error {
     match error {
         OperationError::Core(error) => {
-            GenericTensorError::Structure(CheckedGenericStructureError::Core(error))
+            Error::CheckedGenericStructure(CheckedGenericStructureError::<E>::Core(error).into())
         }
-        error => GenericTensorError::from(error),
+        error => Error::from(error),
     }
 }

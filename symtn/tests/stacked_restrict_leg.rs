@@ -224,17 +224,11 @@ fn a_selection_of_another_rule_instance_is_a_rule_mismatch() {
     let expected = member.restrict_leg(engine, &[(0, &foreign)]).unwrap_err();
     let actual = stack.restrict_leg(engine, &[(0, &foreign)]).unwrap_err();
     assert!(
-        matches!(
-            expected,
-            symtn::typed::GenericTensorError::Facade(symtn::typed::Error::RuleMismatch)
-        ),
+        matches!(expected, symtn::typed::Error::RuleMismatch),
         "{expected:?}"
     );
     assert!(
-        matches!(
-            actual,
-            symtn::typed::GenericTensorError::Facade(symtn::typed::Error::RuleMismatch)
-        ),
+        matches!(actual, symtn::typed::Error::RuleMismatch),
         "{actual:?}"
     );
 }

@@ -15,7 +15,7 @@ use crate::sector::{
     SectorId, SectorVec, TypedSectorAdmission,
 };
 use crate::typed::__network::NetworkReuseClass;
-use crate::typed::{GenericTensorError, TensorMap};
+use crate::typed::TensorMap;
 
 include!("../../../tests/common/checked_only_toy.rs");
 

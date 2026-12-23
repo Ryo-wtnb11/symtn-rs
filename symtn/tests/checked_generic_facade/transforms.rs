@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
+use symtn::typed::Error;
 
 #[cfg(feature = "cgc-gen")]
 #[test]
@@ -346,8 +347,8 @@ fn checked_only_cold_permute_surfaces_a_provider_algebra_failure() {
     provider.fail_algebra.store(true, Ordering::Relaxed);
     let error = source.permute(engine, &[2, 1, 0], &[]).unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Provider(
+        crate::common::plan_cause(&error),
+        Some(symtn::typed::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));
@@ -376,7 +377,7 @@ fn sun_checked_generic_unit_insert_remove_preserves_authority_and_payload() {
 
         assert!(matches!(
             source.remove_unit(engine, 0),
-            Err(GenericTensorError::Facade(symtn::typed::Error::InvalidArgument(reason)))
+            Err(symtn::typed::Error::InvalidArgument(reason))
                 if reason.contains("not a canonical unit leg")
         ));
         let inserted = source
@@ -446,8 +447,8 @@ fn checked_unit_insert_correspondence_failure_does_not_publish_destination() {
         .unwrap_err();
 
     assert!(matches!(
-        error,
-        GenericTensorError::Structure(CheckedGenericStructureError::Core(
+        crate::common::structure_cause::<crate::checked_generic_facade::ToyError>(&error),
+        Some(CheckedGenericStructureError::Core(
             symtn::typed::CoreError::UnitLayoutCorrespondence
         ))
     ));
@@ -491,8 +492,8 @@ fn checked_unit_remove_correspondence_failure_does_not_publish_destination() {
     let error = source.remove_unit(engine, 0).unwrap_err();
 
     assert!(matches!(
-        error,
-        GenericTensorError::Structure(CheckedGenericStructureError::Core(
+        crate::common::structure_cause::<crate::checked_generic_facade::ToyError>(&error),
+        Some(CheckedGenericStructureError::Core(
             symtn::typed::CoreError::UnitLayoutCorrespondence
         ))
     ));
@@ -524,8 +525,8 @@ fn checked_unit_final_provider_guard_remains_structure_typed() {
         .unwrap_err();
 
     assert!(matches!(
-        error,
-        GenericTensorError::Structure(CheckedGenericStructureError::Core(
+        crate::common::structure_cause::<crate::checked_generic_facade::ToyError>(&error),
+        Some(CheckedGenericStructureError::Core(
             symtn::typed::CoreError::UnsupportedFusionStyle {
                 expected: FusionStyleKind::Generic,
                 actual: FusionStyleKind::Unique,
@@ -597,9 +598,7 @@ fn checked_only_contract_and_compose_keep_left_authority() {
             &foreign_runtime_identity,
             ContractSpec::new(&[1], &[0], &[0], &[1])
         ),
-        Err(GenericTensorError::Facade(
-            symtn::typed::Error::RuntimeMismatch
-        ))
+        Err(symtn::typed::Error::RuntimeMismatch)
     ));
     assert_eq!(left_provider.algebra_queries.load(Ordering::Relaxed), 0);
     assert_eq!(right_provider.algebra_queries.load(Ordering::Relaxed), 0);
@@ -617,7 +616,7 @@ fn checked_only_contract_and_compose_keep_left_authority() {
             &wrong_identity,
             ContractSpec::new(&[1], &[0], &[0], &[1])
         ),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::common::plan_cause::<ToyError>(&error), Some(
             symtn::typed::CheckedGenericPlanError::Core(
                 symtn_core::CoreError::FusionRuleMismatch { .. }
             )
@@ -637,8 +636,8 @@ fn checked_only_contract_and_compose_keep_left_authority() {
         )
         .unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Provider(
+        crate::common::plan_cause(&error),
+        Some(symtn::typed::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));
@@ -719,8 +718,8 @@ fn checked_only_otimes_preserves_typed_late_f_failures() {
         .store(final_f_query, Ordering::Relaxed);
     let error = source.otimes(engine, &source).unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::TensorProduct(CheckedGenericTensorProductError::Provider(
+        crate::common::product_cause(&error),
+        Some(CheckedGenericTensorProductError::Provider(
             ToyError::Algebra
         ))
     ));
@@ -733,11 +732,8 @@ fn checked_only_otimes_preserves_typed_late_f_failures() {
     provider.malformed_f.store(true, Ordering::Relaxed);
     let error = source.otimes(engine, &source).unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::TensorProduct(CheckedGenericTensorProductError::SymbolShape {
-            symbol: "F",
-            ..
-        })
+        crate::common::product_cause::<crate::checked_generic_facade::ToyError>(&error),
+        Some(CheckedGenericTensorProductError::SymbolShape { symbol: "F", .. })
     ));
     assert!(!provider.final_style_guard_ran_last());
     assert_eq!(provider.r_queries.load(Ordering::Relaxed), 0);
@@ -784,13 +780,11 @@ fn checked_only_otimes_rejects_runtime_identity_and_style_before_algebra() {
 
     assert!(matches!(
         lhs.otimes(engine, &wrong_runtime),
-        Err(GenericTensorError::Facade(
-            symtn::typed::Error::RuntimeMismatch
-        ))
+        Err(symtn::typed::Error::RuntimeMismatch)
     ));
     assert!(matches!(
         lhs.otimes(engine, &wrong_identity),
-        Err(GenericTensorError::TensorProduct(
+        Err(error) if matches!(crate::common::product_cause::<ToyError>(&error), Some(
             CheckedGenericTensorProductError::Core(
                 symtn_core::CoreError::FusionRuleMismatch { .. }
             )
@@ -799,7 +793,7 @@ fn checked_only_otimes_rejects_runtime_identity_and_style_before_algebra() {
     first.invalid_style.store(true, Ordering::Relaxed);
     assert!(matches!(
         lhs.otimes(engine, &lhs),
-        Err(GenericTensorError::TensorProduct(
+        Err(error) if matches!(crate::common::product_cause::<ToyError>(&error), Some(
             CheckedGenericTensorProductError::Core(symtn_core::CoreError::UnsupportedFusionStyle {
                 actual: symtn::sector::FusionStyleKind::Unique,
                 ..
@@ -1139,16 +1133,14 @@ fn checked_generic_cat_rule_check_and_admission_failure_are_typed_nonpublishing(
 
     assert!(matches!(
         lhs.cat(engine, &wrong_identity, Side::Domain),
-        Err(GenericTensorError::Facade(
-            symtn::typed::Error::RuleMismatch
-        ))
+        Err(symtn::typed::Error::RuleMismatch)
     ));
     assert_eq!(provider.identity_queries.load(Ordering::Relaxed), 0);
     assert_eq!(provider.algebra_queries.load(Ordering::Relaxed), 0);
 
     assert!(matches!(
         lhs.cat(engine, &valid_rhs, Side::Domain),
-        Err(GenericTensorError::Structure(
+        Err(error) if matches!(crate::common::structure_cause(&error), Some(
             CheckedGenericStructureError::Provider(ToyError::Algebra)
         ))
     ));
@@ -1697,8 +1689,8 @@ fn checked_multiplicity_lazy_adjoint_matches_the_literal_kernel_for_real_and_com
     // exercise the lazy adjoint's parent route.
     type ToyStep<D> = (
         &'static str,
-        Result<TensorMap<CheckedOnlyToy, D>, GenericTensorError<ToyError>>,
-        Result<TensorMap<CheckedOnlyToy, D>, GenericTensorError<ToyError>>,
+        Result<TensorMap<CheckedOnlyToy, D>, Error>,
+        Result<TensorMap<CheckedOnlyToy, D>, Error>,
     );
     fn two_sided_ops<D: symtn::typed::TensorScalar>(
         engine: &mut dyn Engine,
@@ -1746,7 +1738,7 @@ fn checked_multiplicity_lazy_adjoint_matches_the_literal_kernel_for_real_and_com
         let parent = lazy.adjoint(engine).unwrap();
         assert!(matches!(
             owned.permute(engine, &[], &[1, 0, 2]),
-            Err(GenericTensorError::Plan(
+            Err(error) if matches!(crate::common::plan_cause::<ToyError>(&error), Some(
                 symtn::typed::CheckedGenericPlanError::Operation(
                     symtn::typed::OperationError::EmptyTransformBlock
                 )
@@ -1754,7 +1746,7 @@ fn checked_multiplicity_lazy_adjoint_matches_the_literal_kernel_for_real_and_com
         ));
         assert!(matches!(
             owned.braid(engine, &[], &[1, 0, 2], &[0, 1, 2]),
-            Err(GenericTensorError::Plan(
+            Err(error) if matches!(crate::common::plan_cause::<ToyError>(&error), Some(
                 symtn::typed::CheckedGenericPlanError::Operation(
                     symtn::typed::OperationError::EmptyTransformBlock
                 )
@@ -1893,14 +1885,8 @@ fn sun_lazy_adjoint_matches_the_literal_kernel_under_all_transforms() {
     }));
     type SunStep<D> = (
         &'static str,
-        Result<
-            TensorMap<LieGroupFusionRule, D>,
-            GenericTensorError<symtn::sector::LieGroupFusionRuleError>,
-        >,
-        Result<
-            TensorMap<LieGroupFusionRule, D>,
-            GenericTensorError<symtn::sector::LieGroupFusionRuleError>,
-        >,
+        Result<TensorMap<LieGroupFusionRule, D>, Error>,
+        Result<TensorMap<LieGroupFusionRule, D>, Error>,
     );
     fn ops<D: symtn::typed::TensorScalar>(
         engine: &mut dyn Engine,

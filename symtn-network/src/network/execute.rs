@@ -554,7 +554,7 @@ pub(super) fn cuda_operand_admission<R, D>(
     engines: &mut symtn::typed::Engines<'_>,
     tensors: &[&TensorMap<R, D, CudaStorage<D>>],
     contracts: bool,
-) -> Result<(), FacadeError<R>>
+) -> Result<(), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -570,7 +570,7 @@ where
 pub(super) fn device_preflight<R, D, S>(
     tensors: &[&TensorMap<R, D, S>],
     contracts: bool,
-) -> Result<(), FacadeError<R>>
+) -> Result<(), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -578,16 +578,16 @@ where
     S: NetworkPayloadStorage<D>,
 {
     if tensors.is_empty() {
-        return Err(invalid("network execution requires at least one operand").into());
+        return Err(invalid("network execution requires at least one operand"));
     }
     let braiding = <R::Mode as NetworkModeDispatch<R, D>>::braiding_style(tensors[0].rule());
-    Ok(device_operand_admission(
+    device_operand_admission(
         contracts,
         braiding,
         tensors
             .iter()
             .map(|tensor| __network::network_reuse_class(tensor, false)),
-    )?)
+    )
 }
 
 /// Representation and category checks of the device network preflight,
@@ -655,7 +655,7 @@ impl PlannedNetwork {
         cx: &mut (impl ExecContext + ?Sized),
         tensors: &[&TensorMap<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
+    ) -> Result<TensorMap<R, D, S>, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -685,7 +685,7 @@ impl PlannedNetwork {
         engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
+    ) -> Result<TensorMap<R, D, S>, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -697,8 +697,7 @@ impl PlannedNetwork {
                 "plan has {} operands but {} tensors were given",
                 self.schedule.input_ranks.len(),
                 tensors.len()
-            ))
-            .into());
+            )));
         }
         S::admit_operands(engines, tensors, !self.schedule.steps.is_empty())?;
         self.execute_unmetered(engines, tensors, workspace, false)
@@ -712,7 +711,7 @@ impl PlannedNetwork {
         engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
+    ) -> Result<TensorMap<R, D, S>, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -728,7 +727,7 @@ impl PlannedNetwork {
         tensors: &[&TensorMap<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
         preflighted: bool,
-    ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
+    ) -> Result<TensorMap<R, D, S>, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -751,7 +750,7 @@ impl PlannedNetwork {
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
         mut meter: Option<&mut PayloadMeter>,
         preflighted: bool,
-    ) -> std::result::Result<TensorMap<R, D, S>, MeteredNetworkError<FacadeError<R>>>
+    ) -> std::result::Result<TensorMap<R, D, S>, MeteredNetworkError<Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -759,14 +758,10 @@ impl PlannedNetwork {
         S: NetworkOperandStorage<R, D>,
     {
         debug_assert_eq!(tensors.len(), self.schedule.input_ranks.len());
-        let prepared: Result<_, FacadeError<R>> = (|| {
+        let prepared: Result<_, Error> = (|| {
             let runtime = tensors
                 .first()
-                .ok_or_else(|| {
-                    FacadeError::<R>::from(invalid(
-                        "network execution requires at least one operand",
-                    ))
-                })?
+                .ok_or_else(|| invalid("network execution requires at least one operand"))?
                 .runtime();
             let runtime_identity = __network::runtime_identity(runtime);
             let rule_identity = TypedSectorAdmission::typed_rule_identity(tensors[0].rule());
@@ -785,8 +780,7 @@ impl PlannedNetwork {
                             self.input_codomain_ranks[index],
                             tensor.rank(),
                             tensor.codomain_rank()
-                        ))
-                        .into());
+                        )));
                     }
                 }
             }
@@ -815,7 +809,7 @@ impl PlannedNetwork {
                         Ok((*tensor).clone())
                     }
                 })
-                .collect::<Result<Vec<_>, FacadeError<R>>>()?;
+                .collect::<Result<Vec<_>, Error>>()?;
             let new_snapshot = if snapshot_matches {
                 None
             } else {
@@ -861,9 +855,7 @@ impl PlannedNetwork {
         })();
         let (runtime_identity, rule_identity, lowered, new_snapshot, reuse_enabled) = prepared?;
         if new_snapshot.is_none() && reuse_enabled {
-            workspace
-                .activate_parked(tensors[0].runtime(), tensors, &self.schedule.steps)
-                .map_err(FacadeError::<R>::from)?;
+            workspace.activate_parked(tensors[0].runtime(), tensors, &self.schedule.steps)?;
         }
         if let Some(snapshot) = new_snapshot {
             workspace.clear_replay_state();

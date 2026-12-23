@@ -1,20 +1,10 @@
 use super::*;
 
-/// The error every fallible [`TensorMap`] / [`GradedSpace`] operation returns
-/// for fusion rule `R`: [`Error`] for a multiplicity-free rule, and
-/// [`GenericTensorError`]`<R::Error>` for a checked Generic rule.
-///
-/// The error type depends on the rule's admission mode, so generic code over
-/// `R` names it through this alias rather than through the mode-dispatch
-/// traits. Both types convert from [`Error`].
-pub type FacadeError<R> =
-    <<R as TypedSectorAdmission>::Mode as TypedTensorModeDispatch<R>>::FacadeError;
-
 /// The one bound generic code over a fusion rule names: for
 /// `R: TensorRule<D>`, every Host [`TensorMap`]`<R, D>` and [`GradedSpace`]`<R>`
 /// operation that dispatches on the rule's admission mode (construction,
 /// contraction, trace, twist, flip, products, unit legs and truncation) is
-/// available, with errors of type [`FacadeError`]`<R>`.
+/// available, with errors of type [`Error`].
 ///
 /// It holds for every rule, multiplicity-free or checked Generic, that has all
 /// the bundled capabilities, including canonical-unit admission
@@ -33,14 +23,14 @@ pub type FacadeError<R> =
 /// ```
 /// use symtn::sector::{charge, LieGroupFusionRule, U1FusionRule};
 /// use symtn::typed::{
-///     ExecContext, FacadeError, FactorizationScalar, GradedSpace, Runtime, TensorMap, TensorRule,
+///     Error, ExecContext, FactorizationScalar, GradedSpace, Runtime, TensorMap, TensorRule,
 /// };
 ///
 /// /// `‖t − U·S·V‖` for the compact SVD of `t` split after its first leg.
 /// fn svd_residual<R, D>(
 ///     cx: &mut (impl ExecContext + ?Sized),
 ///     t: &TensorMap<R, D>,
-/// ) -> Result<f64, FacadeError<R>>
+/// ) -> Result<f64, Error>
 /// where
 ///     R: TensorRule<D>,
 ///     D: FactorizationScalar,
@@ -104,11 +94,8 @@ pub trait TypedTensorModeDispatch<R>: typed_admission_private::Sealed
 where
     R: TypedSectorAdmission,
 {
-    /// Error returned by the ordinary typed facade.
-    type FacadeError: std::error::Error + From<Error> + From<symtn_tensors::OperationError>;
-
     /// Preserves a provider-side admission error.
-    fn map_provider_error(_: ExecToken, error: R::Error) -> Self::FacadeError;
+    fn map_provider_error(_: ExecToken, error: R::Error) -> Error;
 
     /// The provider's fusion style, which selects TensorKit's
     /// `UniqueFusion` whole-buffer reductions.
@@ -128,7 +115,7 @@ where
         _: ExecToken,
         provider: &R,
         product: &FusionProductSpace,
-    ) -> Result<std::collections::BTreeMap<SectorId, usize>, Self::FacadeError>;
+    ) -> Result<std::collections::BTreeMap<SectorId, usize>, Error>;
 
     /// [`Self::coupled_block_dimensions`] before the facade mapping: the
     /// mode's core fold entry with its provider and overflow errors kept
@@ -160,14 +147,14 @@ where
         _: ExecToken,
         provider: Arc<R>,
         homspace: FusionTreeHomSpace,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
 
     /// Derives the final HomSpace before the existing root admission, in one epoch.
     fn build_root_with(
         _: ExecToken,
         provider: Arc<R>,
-        build_homspace: impl FnOnce() -> Result<FusionTreeHomSpace, Self::FacadeError>,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+        build_homspace: impl FnOnce() -> Result<FusionTreeHomSpace, Error>,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
 }
 
 /// Tensor-side construction gate for payload/provider coefficient pairs.
@@ -182,7 +169,7 @@ where
         _: ExecToken,
         provider: Arc<R>,
         homspace: FusionTreeHomSpace,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
 }
 
 /// Tensor-side tree-transform execution selected by a provider-owned mode.
@@ -219,7 +206,7 @@ where
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
         operation: &TreeTransformOperation,
         require_representable: bool,
-    ) -> Result<BondTransform<R, D>, Self::FacadeError>;
+    ) -> Result<BondTransform<R, D>, Error>;
 
     /// The lazy adjoint of the transformed parent for a lazy-adjoint input,
     /// else `None`. The method is where a mode discharges
@@ -230,7 +217,7 @@ where
         _engines: &mut Engines<'_>,
         _tensor: &TensorMap<R, D, S>,
         _operation: &TreeTransformOperation,
-    ) -> Result<Option<TensorMap<R, D, S>>, Self::FacadeError> {
+    ) -> Result<Option<TensorMap<R, D, S>>, Error> {
         Ok(None)
     }
 
@@ -242,7 +229,7 @@ where
         engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D, S>,
         operation: TreeTransformOperation,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     /// The space [`Self::transform`] publishes for `operation` of an owned
     /// dense payload stored on `source`: the same staging, from the same
@@ -254,7 +241,7 @@ where
         engines: &mut Engines<'_>,
         source: &BoundDynamicFusionMapSpace<R>,
         operation: &TreeTransformOperation,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
 
     /// The Host payload `operation` writes for `payload`, stored on
     /// `source`, onto `target`, the space [`Self::transformed_space`]
@@ -268,7 +255,7 @@ where
         target: &BoundDynamicFusionMapSpace<R>,
         payload: &[D],
         operation: &TreeTransformOperation,
-    ) -> Result<Vec<D>, Self::FacadeError>;
+    ) -> Result<Vec<D>, Error>;
 
     /// `destination = alpha · operation(source) + beta · destination` for a
     /// `source` of any representation (a lazy adjoint read through its
@@ -289,7 +276,7 @@ where
         beta: D,
         operation: impl FnOnce() -> Result<TreeTransformOperation, Error>,
         exact_layout_probe: impl FnOnce(&mut dyn FnMut(symtn_tensors::TreeTransformOperationView<'_>)),
-    ) -> Result<(), Self::FacadeError>;
+    ) -> Result<(), Error>;
 }
 
 /// The committed destination of a compact rank-(1,1) transform and its
@@ -470,7 +457,7 @@ where
         structure: &symtn_core::BlockStructure,
         codomain_rank: usize,
         legs: &[usize],
-    ) -> Result<Option<impl Fn(SectorId) -> Self::Coeff + 'a>, Self::FacadeError>;
+    ) -> Result<Option<impl Fn(SectorId) -> Self::Coeff + 'a>, Error>;
 }
 
 /// Z-isomorphism execution selected by the admitted provider mode.
@@ -489,21 +476,17 @@ where
         _: ExecToken,
         space: &BoundDynamicFusionMapSpace<R>,
         homspace: FusionTreeHomSpace,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
 
     /// (χ, θ) of every sector the flip `occurrences` carry in `structure`'s
     /// fusion-tree blocks, with every fallible provider query made here.
-    #[expect(
-        clippy::type_complexity,
-        reason = "the staged (χ, θ) table is one opaque closure"
-    )]
     fn pivotal_values<'a>(
         _: ExecToken,
         provider: &'a R,
         structure: &symtn_core::BlockStructure,
         codomain_rank: usize,
         occurrences: &[(usize, bool)],
-    ) -> Result<impl Fn(SectorId) -> (Self::Coeff, Self::Coeff) + 'a, Self::FacadeError>;
+    ) -> Result<impl Fn(SectorId) -> (Self::Coeff, Self::Coeff) + 'a, Error>;
 }
 
 /// Tensor-product execution selected by a provider-owned mode.
@@ -520,7 +503,7 @@ where
         lhs_data: &[D],
         rhs_space: &BoundDynamicFusionMapSpace<R>,
         rhs_data: &[D],
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<D>), Self::FacadeError>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<D>), Error>;
 }
 
 /// Contraction execution selected by a provider-owned mode.
@@ -550,7 +533,7 @@ where
         rhs: &TensorMap<R, D, S>,
         spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     /// `destination = alpha · contract(lhs, rhs) + beta · destination` on
     /// the dense route (a lazy adjoint read through its parent's payload, a
@@ -571,7 +554,7 @@ where
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
         beta: D,
-    ) -> Result<(), Self::FacadeError>;
+    ) -> Result<(), Error>;
 
     /// Composes two operands, a lazy adjoint read through its parent's
     /// payload, into a fresh destination payload of their storage.
@@ -580,7 +563,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     /// What a recorded contraction keeps for its executor: the checked
     /// Generic route, which no cache keeps, so the executor replays it
@@ -602,7 +585,7 @@ where
         lhs: &BoundDynamicFusionMapSpace<R>,
         rhs: &BoundDynamicFusionMapSpace<R>,
         spec: Option<ContractSpec<'_>>,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Self::ContractRoute), Self::FacadeError>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Self::ContractRoute), Error>;
 
     /// The Host payload [`Self::contract`] (with `spec`) or [`Self::compose`]
     /// (without) writes for two stored payloads on `target`, the space
@@ -618,7 +601,7 @@ where
         target: &BoundDynamicFusionMapSpace<R>,
         spec: Option<ContractSpec<'_>>,
         route: Option<&Self::ContractRoute>,
-    ) -> Result<Vec<D>, Self::FacadeError>;
+    ) -> Result<Vec<D>, Error>;
 }
 
 /// Partial categorical trace execution selected by provider-owned mode.
@@ -640,7 +623,7 @@ where
         read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     /// `destination = alpha · trace + beta · destination` for a
     /// `destination` that passed [`destination_precheck`]:
@@ -659,7 +642,7 @@ where
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
         beta: D,
-    ) -> Result<(), Self::FacadeError>;
+    ) -> Result<(), Error>;
 
     /// The space [`Self::trace`] publishes for an owned dense payload
     /// stored on `source`: the same staging and compile, committed without
@@ -671,7 +654,7 @@ where
         source: &BoundDynamicFusionMapSpace<R>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
 
     /// The Host payload the trace writes for `payload`, stored on `source`,
     /// onto `target`, the space [`Self::traced_space`] published: the
@@ -687,7 +670,7 @@ where
         payload: &[D],
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<Vec<D>, Self::FacadeError>;
+    ) -> Result<Vec<D>, Error>;
 }
 
 mod typed_admission_private {
@@ -705,11 +688,7 @@ where
     R: TypedSectorAdmission,
 {
     fn vacuum(_: ExecToken, provider: &R) -> SectorId;
-    fn dim(
-        _: ExecToken,
-        provider: &R,
-        sector: SectorId,
-    ) -> Result<f64, <Self as TypedTensorModeDispatch<R>>::FacadeError>;
+    fn dim(_: ExecToken, provider: &R, sector: SectorId) -> Result<f64, Error>;
 }
 
 /// The bond-truncation decision, selected by a provider-owned mode.
@@ -727,7 +706,7 @@ where
         provider: &R,
         spectra: &[symtn_matrixalgebra::SectorSpectrum<V>],
         truncation: &Truncation,
-    ) -> Result<symtn_matrixalgebra::TruncationDecision, Self::FacadeError>
+    ) -> Result<symtn_matrixalgebra::TruncationDecision, Error>
     where
         V: SpectrumMagnitude;
 }
@@ -744,19 +723,19 @@ where
     fn lazy_adjoint(
         _: ExecToken,
         parent: &BoundDynamicFusionMapSpace<R>,
-    ) -> Result<symtn_tensors::LazyAdjointSpace<R>, Self::FacadeError>;
+    ) -> Result<symtn_tensors::LazyAdjointSpace<R>, Error>;
 }
 
 impl<R, M> TypedAdjointSpace<R> for M
 where
     R: TypedSectorAdmission,
     M: TypedTensorModeDispatch<R> + symtn_tensors::CoefficientAlgebra<R>,
-    M::FacadeError: From<<M as symtn_tensors::CoefficientAlgebra<R>>::Error>,
+    Error: From<<M as symtn_tensors::CoefficientAlgebra<R>>::Error>,
 {
     fn lazy_adjoint(
         _: ExecToken,
         parent: &BoundDynamicFusionMapSpace<R>,
-    ) -> Result<symtn_tensors::LazyAdjointSpace<R>, Self::FacadeError> {
+    ) -> Result<symtn_tensors::LazyAdjointSpace<R>, Error> {
         symtn_tensors::LazyAdjointSpace::new::<M>(parent.clone()).map_err(Into::into)
     }
 }
@@ -773,14 +752,14 @@ where
         engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         insertion: UnitLegInsertion,
-    ) -> Result<TensorMap<R, D>, Self::FacadeError>;
+    ) -> Result<TensorMap<R, D>, Error>;
 
     fn remove_unit(
         _: ExecToken,
         engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         axis: usize,
-    ) -> Result<TensorMap<R, D>, Self::FacadeError>;
+    ) -> Result<TensorMap<R, D>, Error>;
 }
 
 impl<R, D> TypedTensorUnitDispatch<R, D> for MultiplicityFreeAdmissionMode
@@ -797,7 +776,7 @@ where
         engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         insertion: UnitLegInsertion,
-    ) -> Result<TensorMap<R, D>, Self::FacadeError> {
+    ) -> Result<TensorMap<R, D>, Error> {
         tensor.insert_unit_multiplicity_free(engines, insertion)
     }
 
@@ -806,7 +785,7 @@ where
         engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         axis: usize,
-    ) -> Result<TensorMap<R, D>, Self::FacadeError> {
+    ) -> Result<TensorMap<R, D>, Error> {
         tensor.remove_unit_multiplicity_free(engines, axis)
     }
 }
@@ -824,7 +803,7 @@ where
         engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         insertion: UnitLegInsertion,
-    ) -> Result<TensorMap<R, D>, Self::FacadeError> {
+    ) -> Result<TensorMap<R, D>, Error> {
         generic_insert_unit(engines, tensor, insertion)
     }
 
@@ -833,7 +812,7 @@ where
         engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         axis: usize,
-    ) -> Result<TensorMap<R, D>, Self::FacadeError> {
+    ) -> Result<TensorMap<R, D>, Error> {
         generic_remove_unit(engines, tensor, axis)
     }
 }

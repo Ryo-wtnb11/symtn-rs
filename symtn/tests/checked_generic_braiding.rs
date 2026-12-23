@@ -16,9 +16,7 @@ use symtn::sector::{
     CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
     SectorVec, TypedSectorAdmission,
 };
-use symtn::typed::{
-    CheckedGenericPlanError, GenericTensorError, GradedSpace, TensorMap, TensorScalar,
-};
+use symtn::typed::{CheckedGenericPlanError, GradedSpace, TensorMap, TensorScalar};
 use symtn::typed::{Complex64, Error, OperationError, Runtime};
 
 #[cfg(feature = "cgc-gen")]
@@ -555,7 +553,7 @@ fn checked_generic_twist_precedence_and_late_failure_are_typed_and_nonpublishing
     provider.reset_ledger(0);
     assert!(matches!(
         source.twist(engine, &[source.rank()], Direction::Forward),
-        Err(GenericTensorError::Facade(Error::InvalidArgument(_)))
+        Err(Error::InvalidArgument(_))
     ));
     assert_eq!(provider.style_queries.load(Ordering::Relaxed), 0);
     assert_eq!(provider.twist_queries.load(Ordering::Relaxed), 0);
@@ -575,7 +573,7 @@ fn checked_generic_twist_precedence_and_late_failure_are_typed_and_nonpublishing
     provider.fail_twist_on.store(2, Ordering::Relaxed);
     assert!(matches!(
         source.twist(engine, &[0], Direction::Forward),
-        Err(GenericTensorError::Plan(CheckedGenericPlanError::Provider(
+        Err(error) if matches!(crate::common::plan_cause(&error), Some(CheckedGenericPlanError::Provider(
             PivotalError::Twist
         )))
     ));
@@ -619,7 +617,7 @@ fn checked_generic_twist_handles_nobraiding_bosonic_and_staged_identity_sharing(
     no_braiding.reset_ledger(0);
     assert!(matches!(
         nonunit.twist(engine, &[0], Direction::Forward),
-        Err(GenericTensorError::Facade(Error::InvalidArgument(_)))
+        Err(Error::InvalidArgument(_))
     ));
     assert_eq!(no_braiding.style_queries.load(Ordering::Relaxed), 1);
     assert_eq!(no_braiding.vacuum_queries.load(Ordering::Relaxed), 1);
@@ -696,7 +694,7 @@ where
 
     provider.reset_ledger(0);
     match source.flip(engine, &[0, 0], Direction::Forward) {
-        Err(GenericTensorError::Facade(Error::InvalidArgument(message))) => {
+        Err(Error::InvalidArgument(message)) => {
             assert!(message.contains("listed more than once"), "{message}");
         }
         other => panic!("expected InvalidArgument, got {:?}", other.map(|_| ())),
@@ -771,7 +769,7 @@ fn checked_generic_flip_rejects_nobraiding_before_pivotal_queries() {
 
     provider.reset_ledger(0);
     match source.flip(engine, &[0, 0], Direction::Forward) {
-        Err(GenericTensorError::Facade(Error::InvalidArgument(message))) => {
+        Err(Error::InvalidArgument(message)) => {
             assert!(message.contains("listed more than once"), "{message}");
         }
         other => panic!("expected InvalidArgument, got {:?}", other.map(|_| ())),
@@ -781,7 +779,7 @@ fn checked_generic_flip_rejects_nobraiding_before_pivotal_queries() {
     provider.reset_ledger(0);
     assert!(matches!(
         source.flip(engine, &[0], Direction::Forward),
-        Err(GenericTensorError::Facade(Error::InvalidArgument(_)))
+        Err(Error::InvalidArgument(_))
     ));
     assert_eq!(provider.style_queries.load(Ordering::Relaxed), 1);
     assert_eq!(provider.vacuum_queries.load(Ordering::Relaxed), 0);
@@ -801,7 +799,7 @@ fn checked_generic_flip_precedence_and_staged_failures_are_nonpublishing() {
     provider.reset_ledger(0);
     assert!(matches!(
         source.flip(engine, &[source.rank()], Direction::Forward),
-        Err(GenericTensorError::Facade(Error::InvalidArgument(_)))
+        Err(Error::InvalidArgument(_))
     ));
     assert_eq!(provider.style_queries.load(Ordering::Relaxed), 0);
     assert_eq!(provider.fs_queries.load(Ordering::Relaxed), 0);
@@ -821,7 +819,7 @@ fn checked_generic_flip_precedence_and_staged_failures_are_nonpublishing() {
     provider.fail_fs_on.store(2, Ordering::Relaxed);
     assert!(matches!(
         source.flip(engine, &[0], Direction::Forward),
-        Err(GenericTensorError::Plan(CheckedGenericPlanError::Provider(
+        Err(error) if matches!(crate::common::plan_cause(&error), Some(CheckedGenericPlanError::Provider(
             PivotalError::FrobeniusSchur
         )))
     ));
@@ -831,7 +829,7 @@ fn checked_generic_flip_precedence_and_staged_failures_are_nonpublishing() {
     provider.fail_twist_on.store(2, Ordering::Relaxed);
     assert!(matches!(
         source.flip(engine, &[0], Direction::Forward),
-        Err(GenericTensorError::Plan(CheckedGenericPlanError::Provider(
+        Err(error) if matches!(crate::common::plan_cause(&error), Some(CheckedGenericPlanError::Provider(
             PivotalError::Twist
         )))
     ));
@@ -1179,7 +1177,7 @@ fn assert_compose_any_braiding<D>(
     // `mul!` over `block(a, c)'`).
     assert!(matches!(
         a.compose(engine, &a),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::common::plan_cause::<PivotalError>(&error), Some(
             CheckedGenericPlanError::Operation(OperationError::ContractAxisCountMismatch {
                 lhs: 1,
                 ..
@@ -1326,7 +1324,7 @@ where
                     if planar { &oracle } else { &ordinary_oracle },
                     2,
                 ),
-                (true, Err(GenericTensorError::Facade(Error::Operation(operation)))) => {
+                (true, Err(Error::Operation(operation))) => {
                     assert!(matches!(*operation,
                         OperationError::UnsupportedContractionBraiding { operation: Contraction, style }
                             if style == braiding));
@@ -1361,8 +1359,8 @@ fn factorization_leg_roles_keep_the_permute_braiding_boundary() {
     // provider refuses it with the permute's typed error before any
     // factorization work, while its current split, which needs no braid,
     // factorizes. A braiding-style refusal is a facade capability boundary,
-    // so a non-identity `permute` and a moved split both report it in
-    // `GenericTensorError::Facade`, as the multiplicity-free mode does.
+    // so a non-identity `permute` and a moved split both report it as the
+    // multiplicity-free mode does, not as `Error::CheckedGenericPlan`.
     let runtime = Runtime::new();
     let provider = Arc::new(CheckedPivotalToy::new(40, BraidingStyleKind::Anyonic, 1.0));
     let unit = GradedSpace::new(Arc::clone(&provider), [(Label::Unit, 2)]).unwrap();
@@ -1373,7 +1371,7 @@ fn factorization_leg_roles_keep_the_permute_braiding_boundary() {
         })
         .unwrap();
     assert!(t.svd_compact(engine, &[0], &[1]).is_ok());
-    let anyonic_permute = |error: &GenericTensorError<_>| {
+    let anyonic_permute = |error: &Error| {
         matches!(
             cause::<OperationError>(error),
             Some(OperationError::UnsupportedBraidingStyle {
@@ -1396,7 +1394,7 @@ fn factorization_leg_roles_keep_the_permute_braiding_boundary() {
         assert!(
             matches!(
                 &error,
-                GenericTensorError::Facade(Error::Operation(operation))
+                Error::Operation(operation)
                     if matches!(**operation, OperationError::UnsupportedBraidingStyle {
                         style: BraidingStyleKind::Anyonic,
                         ..
@@ -1506,8 +1504,8 @@ fn checked_trace_pivotal_failure_does_not_publish_destination() {
 
     let result = source.trace_pairs(engine, &[(0, 1)]);
     assert!(matches!(
-        result,
-        Err(GenericTensorError::Plan(CheckedGenericPlanError::Provider(
+                &result,
+        Err(error) if matches!(crate::common::plan_cause(error), Some(CheckedGenericPlanError::Provider(
             PivotalError::Twist
         )))
     ));
@@ -1615,8 +1613,8 @@ fn checked_contract_twist_failure_keeps_destination_and_staged_owners_unpublishe
         );
         assert!(
             matches!(
-                result,
-                Err(GenericTensorError::Plan(CheckedGenericPlanError::Provider(
+                &result,
+                Err(error) if matches!(crate::common::plan_cause(error), Some(CheckedGenericPlanError::Provider(
                     PivotalError::Twist
                 )))
             ),

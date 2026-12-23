@@ -718,7 +718,7 @@ mod su3 {
         assert!(
             matches!(
                 a.block(&su_irrep(&[1i64])),
-                Err(symtn::typed::GenericTensorError::Structure(
+                Err(error) if matches!(crate::common::structure_cause(&error), Some(
                     symtn::typed::CheckedGenericStructureError::Provider(
                         symtn::sector::LieGroupFusionRuleError::Provider(
                             fusion_symbols::lie::LieError::InvalidLabel

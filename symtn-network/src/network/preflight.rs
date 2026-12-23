@@ -4,7 +4,7 @@ use super::*;
 /// every preflight; the shared rule identity, `None` without operands.
 pub(super) fn typed_operand_identity<R, D, S>(
     tensors: &[&TensorMap<R, D, S>],
-) -> Result<Option<RuleIdentity>, FacadeError<R>>
+) -> Result<Option<RuleIdentity>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -27,17 +27,17 @@ pub(super) fn match_operand_identity<R, D, S>(
     runtime: &RuntimeIdentity,
     identity: &RuleIdentity,
     tensor: &TensorMap<R, D, S>,
-) -> Result<(), FacadeError<R>>
+) -> Result<(), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
     S: TensorStorage<D>,
 {
     if !runtime.matches(tensor.runtime()) {
-        return Err(Error::RuntimeMismatch.into());
+        return Err(Error::RuntimeMismatch);
     }
     if *identity != TypedSectorAdmission::typed_rule_identity(tensor.rule()) {
-        return Err(Error::RuleMismatch.into());
+        return Err(Error::RuleMismatch);
     }
     Ok(())
 }
@@ -66,7 +66,7 @@ pub(super) fn network_operand_preflight<R, D, S, L, C>(
     conj: &[bool],
     splits: &[usize],
     contracted: &[C],
-) -> Result<(), FacadeError<R>>
+) -> Result<(), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -83,16 +83,14 @@ where
                 "operand {index} has {} labels but tensor rank {}",
                 labels.len(),
                 tensor.rank()
-            ))
-            .into());
+            )));
         }
         let split = splits[index];
         if split != tensor.codomain_rank() {
             return Err(invalid(format!(
                 "operand {index} puts {split} label(s) before `;` but the tensor's codomain rank is {}",
                 tensor.codomain_rank()
-            ))
-            .into());
+            )));
         }
     }
     let (Some(first), Some(identity)) = (tensors.first(), identity) else {
@@ -159,8 +157,7 @@ where
                     written,
                     (previous_operand, previous_axis),
                     (operand, axis),
-                )
-                .into());
+                ));
             }
         }
     }
@@ -174,7 +171,7 @@ fn lowered_leg<'t, R, D, S>(
     conj: &[bool],
     operand: usize,
     axis: usize,
-) -> Result<(&'t SectorLeg, bool), FacadeError<R>>
+) -> Result<(&'t SectorLeg, bool), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -189,7 +186,7 @@ where
         axis
     };
     let stored = __network::network_source_leg(tensor, source)
-        .ok_or_else(|| FacadeError::<R>::from(invalid(format!("operand {operand} has no leg"))))?;
+        .ok_or_else(|| invalid(format!("operand {operand} has no leg")))?;
     Ok((stored, (source >= codomain_rank) != adjoint))
 }
 
@@ -202,7 +199,7 @@ where
 pub(super) fn admit_network_braiding<R, D, S>(
     tensors: &[&TensorMap<R, D, S>],
     contracts: bool,
-) -> Result<(), FacadeError<R>>
+) -> Result<(), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -214,7 +211,7 @@ where
     };
     let braiding = <R::Mode as NetworkModeDispatch<R, D>>::braiding_style(first.rule());
     symtn::typed::admit_braiding(symtn::typed::BraidingOp::Contraction, braiding)
-        .map_err(|error| FacadeError::<R>::from(Error::from(error)))
+        .map_err(Error::from)
 }
 
 /// Every contracted pair of a plan's schedule, in lowered coordinates, by the
@@ -225,7 +222,7 @@ pub(super) fn validate_typed_contracted_pairs<R, D, S>(
     conj: &[bool],
     pairs: &[InputLegPair],
     identity: &RuleIdentity,
-) -> Result<(), FacadeError<R>>
+) -> Result<(), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -245,8 +242,7 @@ where
                 label,
                 (*lhs_slot, *lhs_axis),
                 (*rhs_slot, *rhs_axis),
-            )
-            .into());
+            ));
         }
     }
     Ok(())
@@ -267,7 +263,7 @@ fn contracted_space_mismatch(
 pub(super) fn typed_effective_spaces<R, D, S>(
     tensor: &TensorMap<R, D, S>,
     adjoint: bool,
-) -> Result<Vec<GradedSpace<R>>, FacadeError<R>>
+) -> Result<Vec<GradedSpace<R>>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,

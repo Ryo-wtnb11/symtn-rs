@@ -262,12 +262,12 @@ impl From<TransformExecError> for Error {
 
 /// [`TransformExecError`] classified as the checked Generic staging
 /// classifies its own replay: a plan failure.
-pub(in crate::typed) fn checked_generic_exec_error<E>(
+pub(in crate::typed) fn checked_generic_exec_error<E: std::error::Error + Send + Sync + 'static>(
     error: TransformExecError,
-) -> GenericTensorError<E> {
+) -> Error {
     match error {
         TransformExecError::Replay(error) => CheckedGenericPlanError::<E>::from(error).into(),
-        TransformExecError::Storage(error) => error.into(),
+        TransformExecError::Storage(error) => error,
     }
 }
 
@@ -343,7 +343,7 @@ pub trait TransformExec<R, D>: TypedStorage<R, D> {
         _: ExecToken,
         _t: &TensorMap<R, D, Self>,
         _operation: &TreeTransformOperation,
-    ) -> Option<Result<TensorMap<R, D, Self>, FacadeError<R>>>
+    ) -> Option<Result<TensorMap<R, D, Self>, Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorTransformDispatch<R, D>,

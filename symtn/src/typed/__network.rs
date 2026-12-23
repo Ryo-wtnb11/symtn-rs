@@ -136,7 +136,7 @@ pub fn network_restrict_degeneracies<R, D>(
     tensor: &TensorMap<R, D>,
     adjoint: bool,
     restrictions: &[NetworkDegeneracyRestriction],
-) -> Result<TensorMap<R, D>, FacadeError<R>>
+) -> Result<TensorMap<R, D>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -158,7 +158,7 @@ pub fn network_zeros_from_effective_legs<R, D>(
     tensor: &TensorMap<R, D>,
     codomain: &[GradedSpace<R>],
     domain: &[GradedSpace<R>],
-) -> Result<TensorMap<R, D>, FacadeError<R>>
+) -> Result<TensorMap<R, D>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -211,7 +211,7 @@ pub fn network_legs_contract<R>(
     identity: &RuleIdentity,
     (lhs, lhs_dualised): (&SectorLeg, bool),
     rhs: (&SectorLeg, bool),
-) -> Result<bool, FacadeError<R>>
+) -> Result<bool, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -240,12 +240,9 @@ where
             })
         },
         |sector| {
-            LegError::Facade(
-                Error::InvalidArgument(format!(
-                    "dual map is not injective: sector {sector:?} appears multiple times"
-                ))
-                .into(),
-            )
+            LegError::Facade(Error::InvalidArgument(format!(
+                "dual map is not injective: sector {sector:?} appears multiple times"
+            )))
         },
     );
     match checked {

@@ -24,7 +24,7 @@ const NOT_ISO_INV: &str = "space mismatch: inv requires isomorphic codomain and 
 const NOT_ENDO: &str = "space mismatch: exp requires an endomorphism (codomain == domain)";
 
 /// The row text of a result: `ok`, or the error's root cause without the
-/// per-mode wrapper (the facade error type is per mode by design).
+/// checked mode's `CheckedGeneric*` wrapper.
 fn text<T, E: std::error::Error + 'static>(result: &Result<T, E>) -> String {
     match result {
         Ok(_) => "ok".to_string(),

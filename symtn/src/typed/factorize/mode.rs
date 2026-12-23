@@ -15,21 +15,17 @@ where
     fn map_factor_error(
         _: ExecToken,
         error: <Self as symtn_matrixalgebra::seam::FactorMode<R>>::Error,
-    ) -> Self::FacadeError;
+    ) -> Error;
 
     /// The public label of a coupled sector the provider's own algebra
     /// produced.
-    fn decode_label(
-        _: ExecToken,
-        provider: &R,
-        sector: SectorId,
-    ) -> Result<R::Sector, Self::FacadeError>;
+    fn decode_label(_: ExecToken, provider: &R, sector: SectorId) -> Result<R::Sector, Error>;
 
     /// A factor-space root constructor error as this mode's facade error.
     fn map_root_error(
         _: ExecToken,
         error: <Self as symtn_matrixalgebra::seam::FactorMode<R>>::RootError,
-    ) -> Self::FacadeError;
+    ) -> Error;
 }
 
 /// A factorization that reads a possibly lazy-adjoint input.
@@ -164,24 +160,20 @@ where
         error: symtn_matrixalgebra::seam::CheckedGenericFactorPlanError<
             <R as CheckedGenericFusion>::Error,
         >,
-    ) -> Self::FacadeError {
+    ) -> Error {
         error.into()
     }
 
-    fn decode_label(
-        _: ExecToken,
-        provider: &R,
-        sector: SectorId,
-    ) -> Result<R::Sector, Self::FacadeError> {
-        provider
-            .try_decode_label(sector)
-            .map_err(|error| GenericTensorError::Plan(CheckedGenericPlanError::Provider(error)))
+    fn decode_label(_: ExecToken, provider: &R, sector: SectorId) -> Result<R::Sector, Error> {
+        provider.try_decode_label(sector).map_err(|error| {
+            Error::CheckedGenericPlan(CheckedGenericPlanError::Provider(error).into())
+        })
     }
 
     fn map_root_error(
         _: ExecToken,
         error: CheckedGenericStructureError<<R as CheckedGenericFusion>::Error>,
-    ) -> Self::FacadeError {
+    ) -> Error {
         error.into()
     }
 }

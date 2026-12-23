@@ -7,7 +7,7 @@
 //! (`Mixed`, feature `cuda`). Every krylov solver then runs directly on
 //! tensors. For `eigsolve`, `exponentiate`, `linsolve` and the Arnoldi
 //! solvers a linear map is any closure
-//! `FnMut(&mut (dyn ExecContext + 'static), &TensorMap<R, D, S>, &mut TensorMap<R, D, S>) -> Result<(), FacadeError<R>>`;
+//! `FnMut(&mut (dyn ExecContext + 'static), &TensorMap<R, D, S>, &mut TensorMap<R, D, S>) -> Result<(), Error>`;
 //! `svdsolve` also needs the adjoint, so its map is a type of your own
 //! implementing [`AdjointMap`].
 //!
@@ -124,7 +124,7 @@ use num_complex::{Complex32, Complex64};
 use crate::sector::TypedSectorAdmission;
 // `Error` is not imported: it would shadow the re-exported `krylov::Error`.
 use crate::typed::{
-    Dest, ElementwiseExec, ExecContext, FacadeError, ReduceExec, TensorMap, TypedAdjointSpace,
+    Dest, ElementwiseExec, ExecContext, ReduceExec, TensorMap, TypedAdjointSpace,
     TypedSpaceModeDispatch, TypedTensorModeDispatch,
 };
 
@@ -139,7 +139,7 @@ macro_rules! vector {
             S: ElementwiseExec<R, $d> + ReduceExec<R, $d, Norm = $real, Inner = $d>,
         {
             type Scalar = $d;
-            type Error = FacadeError<R>;
+            type Error = crate::typed::Error;
             type Context = dyn ExecContext;
 
             fn similar(&self, engine: &mut Self::Context) -> Result<Self, Self::Error> {

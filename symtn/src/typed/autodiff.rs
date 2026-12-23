@@ -825,7 +825,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Tracked>,
-    ) -> Result<TensorMap<R, D, Tracked>, FacadeError<R>> {
+    ) -> Result<TensorMap<R, D, Tracked>, Error> {
         super::reduction_ops::inverse_norm(self.read()?)?;
         let factor = self.recip(&mut *engines)?;
         scaled_by(engines, t, &factor)
@@ -846,7 +846,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Tracked>,
-    ) -> Result<TensorMap<R, D, Tracked>, FacadeError<R>> {
+    ) -> Result<TensorMap<R, D, Tracked>, Error> {
         scaled_by(engines, t, self)
     }
 }
@@ -860,7 +860,7 @@ fn scaled_by<R, D, F>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
     factor: &AdScalar<F>,
-) -> Result<TensorMap<R, D, Tracked>, FacadeError<R>>
+) -> Result<TensorMap<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -1013,10 +1013,10 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         p: f64,
-    ) -> Result<Self::Norm, FacadeError<R>> {
+    ) -> Result<Self::Norm, Error> {
         // TensorKit's norm rule is for `p = 2` only.
         if p != 2.0 {
-            return Err(unsupported("norm with p != 2").into());
+            return Err(unsupported("norm with p != 2"));
         }
         // Every weight: the norm's out-of-range rescue pass reads `dim(c)`
         // for unique fusion too, as the untracked norm does.
@@ -1030,7 +1030,7 @@ where
         _: ExecToken,
         x: &TensorMap<R, D, Self>,
         y: &TensorMap<R, D, Self>,
-    ) -> Result<AdScalar<D>, FacadeError<R>> {
+    ) -> Result<AdScalar<D>, Error> {
         let op = InnerOp(Weighted::of(x.logical_space(), false)?);
         let value = record(engines, Arc::new(op), &[payload(x)?, payload(y)?])?;
         Ok(AdScalar::new(value))
@@ -1047,7 +1047,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<AdScalar<D>, FacadeError<R>> {
+    ) -> Result<AdScalar<D>, Error> {
         // `tr` reads `dim(c)` for unique fusion too, as the untracked one.
         let op = TrOp(Weighted::of(t.logical_space(), true)?);
         let value = record(engines, Arc::new(op), &[payload(t)?])?;
@@ -1102,7 +1102,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         operation: &TreeTransformOperation,
-    ) -> Option<Result<TensorMap<R, D, Self>, FacadeError<R>>>
+    ) -> Option<Result<TensorMap<R, D, Self>, Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -1120,7 +1120,7 @@ fn record_tree_transform<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
     operation: &TreeTransformOperation,
-) -> Result<TensorMap<R, D, Tracked>, FacadeError<R>>
+) -> Result<TensorMap<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -1208,7 +1208,7 @@ fn scale_blocks_op<D: TensorScalar>(
 fn twist_op<R, D>(
     space: &BoundDynamicFusionMapSpace<R>,
     legs: &[usize],
-) -> Result<Option<ScaleBlocksOp>, FacadeError<R>>
+) -> Result<Option<ScaleBlocksOp>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTwistDispatch<R, D>,
@@ -1672,7 +1672,7 @@ struct Weighted {
 impl Weighted {
     /// The layout of `space`, with `dim(c)` read for every coupled sector
     /// when `every`, else only for non-unique fusion.
-    fn of<R>(space: &BoundDynamicFusionMapSpace<R>, every: bool) -> Result<Self, FacadeError<R>>
+    fn of<R>(space: &BoundDynamicFusionMapSpace<R>, every: bool) -> Result<Self, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedSpaceModeDispatch<R>,
@@ -1984,7 +1984,7 @@ trait StructuralMap: std::fmt::Debug + Send + Sync + Sized + 'static {
         &self,
         engines: &mut Engines<'_>,
         input: &[Self::Scalar],
-    ) -> Result<Vec<Self::Scalar>, FacadeError<Self::Rule>>;
+    ) -> Result<Vec<Self::Scalar>, Error>;
 
     fn key(&self, hasher: &mut dyn Hasher);
 
@@ -2147,7 +2147,7 @@ where
         &self.target
     }
 
-    fn apply(&self, engines: &mut Engines<'_>, input: &[D]) -> Result<Vec<D>, FacadeError<R>> {
+    fn apply(&self, engines: &mut Engines<'_>, input: &[D]) -> Result<Vec<D>, Error> {
         <R::Mode as TypedTensorTransformDispatch<R, D>>::transform_payload(
             EXEC,
             engines,

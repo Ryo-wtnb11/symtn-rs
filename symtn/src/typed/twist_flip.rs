@@ -61,7 +61,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         legs: &[usize],
         direction: Direction,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.twist_impl(engines, legs, direction)
     }
@@ -71,15 +71,14 @@ where
         engines: &mut Engines<'_>,
         legs: &[usize],
         direction: Direction,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let inverse = direction.is_inverse();
         let rank = self.rank();
         let name = if inverse { "inverse twist" } else { "twist" };
         if let Some(&leg) = legs.iter().find(|&&leg| leg >= rank) {
             return Err(Error::InvalidArgument(format!(
                 "{name} leg {leg} out of range for rank {rank}"
-            ))
-            .into());
+            )));
         }
         if legs.is_empty() {
             self.admit_shortcut_engine(engines)?;
@@ -101,8 +100,7 @@ where
                 if sectors.iter().any(|&sector| sector != vacuum) {
                     return Err(Error::InvalidArgument(format!(
                         "{name} leg {leg} carries non-unit sectors but the fusion rule has no braiding"
-                    ))
-                    .into());
+                    )));
                 }
             }
             self.admit_shortcut_engine(engines)?;
@@ -121,10 +119,10 @@ where
             // Why not call `adjoint()`: the original view already owns the
             // exact admitted space pair, and re-deriving it would query the
             // provider after all fallible twist values had been staged.
-            return Ok(self
+            return self
                 .parent_of(view)
                 .twist_owned(engines, &axes, !inverse)?
-                .lazy_adjoint_on(&view.adjoint)?);
+                .lazy_adjoint_on(&view.adjoint);
         }
         self.twist_owned(engines, legs, inverse)
     }
@@ -136,7 +134,7 @@ where
         engines: &mut Engines<'_>,
         legs: &[usize],
         inverse: bool,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let nout = self.codomain_rank();
         let Some(theta) = staged_theta::<R, D>(self.logical_space(), legs)? else {
             self.admit_shortcut_engine(engines)?;
@@ -148,16 +146,16 @@ where
         if let Some(compact) = S::as_host(EXEC, self)
             .and_then(|t| compact_arms::twist_spectrum(t, legs, inverse, &theta))
         {
-            return Ok(S::from_host(EXEC, compact)?);
+            return S::from_host(EXEC, compact);
         }
         let name = if inverse { "inverse twist" } else { "twist" };
-        Ok(S::scale_blocks(
+        S::scale_blocks(
             engines,
             EXEC,
             self,
             &twist_block_factor(&theta, nout, legs, inverse),
             name,
-        )?)
+        )
     }
 }
 
@@ -169,7 +167,7 @@ pub(super) fn staged_theta<'a, R, D>(
     legs: &'a [usize],
 ) -> Result<
     Option<impl Fn(SectorId) -> <R::Mode as TypedTensorTwistDispatch<R, D>>::Coeff + 'a>,
-    FacadeError<R>,
+    Error,
 >
 where
     R: TypedSectorAdmission,
@@ -292,14 +290,14 @@ where
     /// an identical clone.
     /// Otherwise [`Error::Operation`] /
     /// [`Error::Core`] from the layout derivation of the toggled hom space.
-    /// Checked-Generic admission and pivotal failures retain their typed
-    /// [`GenericTensorError`] variants.
+    /// Checked-Generic admission and pivotal failures are
+    /// [`Error::CheckedGenericStructure`] and [`Error::CheckedGenericPlan`].
     pub fn flip(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         legs: &[usize],
         direction: Direction,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.flip_impl(engines, legs, direction)
     }
@@ -309,7 +307,7 @@ where
         engines: &mut Engines<'_>,
         legs: &[usize],
         direction: Direction,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         admit_host_engine(engines)?;
         let inverse = direction.is_inverse();
         let rank = self.rank();
@@ -317,17 +315,16 @@ where
         if let Some(&leg) = legs.iter().find(|&&leg| leg >= rank) {
             return Err(Error::InvalidArgument(format!(
                 "{name} leg {leg} out of range for rank {rank}"
-            ))
-            .into());
+            )));
         }
         if let Some((_, &leg)) = legs
             .iter()
             .enumerate()
             .find(|&(index, leg)| legs[..index].contains(leg))
         {
-            return Err(
-                Error::InvalidArgument(format!("{name} leg {leg} listed more than once")).into(),
-            );
+            return Err(Error::InvalidArgument(format!(
+                "{name} leg {leg} listed more than once"
+            )));
         }
         if legs.is_empty() {
             return Ok(self.clone());
@@ -338,8 +335,7 @@ where
             let leg = legs[0];
             return Err(Error::InvalidArgument(format!(
                 "{name} leg {leg} needs the twist and Frobenius-Schur coefficients but the fusion rule has no braiding"
-            ))
-            .into());
+            )));
         }
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
             let parent = Self {
@@ -359,7 +355,7 @@ where
             let adjoint = <R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(EXEC, &space)?;
             let flipped_parent = parent.flip_onto(engines, space, &occurrences, !inverse)?;
             let TypedTensorRepr::Owned(parent) = &flipped_parent.repr else {
-                return Err(internal_layout_error("a parent flip stays owned").into());
+                return Err(internal_layout_error("a parent flip stays owned"));
             };
             return Ok(Self {
                 runtime: self.runtime.clone(),
@@ -379,7 +375,7 @@ where
         engines: &mut Engines<'_>,
         legs: &[usize],
         inverse: bool,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let (space, occurrences) = self.flip_destination(legs)?;
         self.flip_onto(engines, space, &occurrences, inverse)
     }
@@ -391,7 +387,7 @@ where
         space: BoundDynamicFusionMapSpace<R>,
         occurrences: &[(usize, bool)],
         inverse: bool,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let nout = self.codomain_rank();
         let values = <R::Mode as TypedTensorFlipDispatch<R, D>>::pivotal_values(
             EXEC,
@@ -400,7 +396,7 @@ where
             nout,
             occurrences,
         )?;
-        Ok(S::scale_blocks_onto(engines, EXEC, self, space, &|key| {
+        S::scale_blocks_onto(engines, EXEC, self, space, &|key| {
             super::block_layout::non_identity(match key {
                 BlockKey::FusionTree(key) => {
                     flip_block_factor(&values, key, nout, occurrences, inverse)
@@ -409,7 +405,7 @@ where
                     <<R::Mode as TypedTensorFlipDispatch<R, D>>::Coeff as CategoricalScalar>::one()
                 }
             })
-        })?)
+        })
     }
 
     /// The admitted duality-toggled space of a flip of `legs`, with each
@@ -421,7 +417,7 @@ where
     fn flip_destination(
         &self,
         legs: &[usize],
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<(usize, bool)>), FacadeError<R>> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<(usize, bool)>), Error> {
         let (homspace, occurrences) =
             flip_toggled_homspace(self.logical_space().space().homspace(), legs);
         let space =

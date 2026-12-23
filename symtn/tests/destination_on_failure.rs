@@ -952,14 +952,13 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
 
 /// Checked Generic tree-transform `_into`: every destination class
 /// in the multiplicity-free order — runtime, rule, then (for the destination
-/// kind, alias and space) the same `Error` in [`GenericTensorError::Facade`],
+/// kind, alias and space) the same `Error`,
 /// space before sharing.
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::GenericTensorError;
 
     let rt = Runtime::new();
     let other_rt = Runtime::new();
@@ -1025,14 +1024,14 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked permute_into runtime",
         fresh(&other_rt),
-        GenericTensorError::Facade(Error::RuntimeMismatch),
+        Error::RuntimeMismatch,
         |d: &mut _| into(engine, d)
     );
     rejects!(
         host_snap,
         "checked permute_into rule",
         foreign_rule,
-        GenericTensorError::Facade(Error::RuleMismatch),
+        Error::RuleMismatch,
         |d: &mut _| into(engine, d)
     );
     let compact = TensorMap::<_, f64>::diagonal(
@@ -1056,9 +1055,9 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         compact_snap,
         "checked permute_into compact destination",
         compact,
-        GenericTensorError::Facade(Error::UnsupportedDestination {
+        Error::UnsupportedDestination {
             representation: PayloadRepresentation::CompactDiagonal
-        }),
+        },
         |d: &mut _| into(engine, d)
     );
     rejects!(
@@ -1071,16 +1070,16 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         },
         "checked permute_into lazy destination",
         permuted.adjoint(engine).unwrap(),
-        GenericTensorError::Facade(Error::UnsupportedDestination {
+        Error::UnsupportedDestination {
             representation: PayloadRepresentation::LazyAdjoint
-        }),
+        },
         |d: &mut _| into(engine, d)
     );
     rejects!(
         host_snap,
         "checked permute_into alias",
         t.clone(),
-        GenericTensorError::Facade(Error::DestinationShared),
+        Error::DestinationShared,
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let source = d.clone();
             source.permute_into(engine, &[0, 1], &[2], Dest::scaled(d, 1.0, 0.5))
@@ -1090,7 +1089,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked permute_into space",
         wrong.clone(),
-        GenericTensorError::Facade(Error::Operation(operation))
+        Error::Operation(operation)
             if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. }),
         |d: &mut _| into(engine, d)
     );
@@ -1098,7 +1097,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked permute_into space before shared",
         wrong,
-        GenericTensorError::Facade(Error::Operation(operation))
+        Error::Operation(operation)
             if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. }),
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let clone = d.clone();
@@ -1111,7 +1110,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked permute_into shared",
         fresh(&rt),
-        GenericTensorError::Facade(Error::DestinationShared),
+        Error::DestinationShared,
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let clone = d.clone();
             let result = into(engine, d);
@@ -1124,13 +1123,13 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
 /// Checked Generic `contract_into` rejects every malformed destination class
 /// in the multiplicity-free order (runtime, rule, destination kind, alias
 /// including a lazy operand's parent, the contraction's own errors, space
-/// before sharing), the same `Error` in [`GenericTensorError::Facade`].
+/// before sharing), the same `Error`.
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::{ContractSpec, GenericTensorError};
+    use symtn::typed::ContractSpec;
 
     let rt = Runtime::new();
     let other_rt = Runtime::new();
@@ -1166,14 +1165,14 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked contract_into runtime",
         fresh(&other_rt),
-        GenericTensorError::Facade(Error::RuntimeMismatch),
+        Error::RuntimeMismatch,
         |d: &mut _| into(engine, d)
     );
     rejects!(
         host_snap,
         "checked contract_into rule",
         foreign_rule,
-        GenericTensorError::Facade(Error::RuleMismatch),
+        Error::RuleMismatch,
         |d: &mut _| into(engine, d)
     );
     rejects!(
@@ -1186,16 +1185,16 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         },
         "checked contract_into lazy destination",
         contracted.adjoint(engine).unwrap(),
-        GenericTensorError::Facade(Error::UnsupportedDestination {
+        Error::UnsupportedDestination {
             representation: PayloadRepresentation::LazyAdjoint
-        }),
+        },
         |d: &mut _| into(engine, d)
     );
     rejects!(
         host_snap,
         "checked contract_into alias",
         fresh(&rt),
-        GenericTensorError::Facade(Error::DestinationShared),
+        Error::DestinationShared,
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let lhs = d.clone();
             lhs.contract_into(engine, &r, spec, Dest::scaled(d, 1.0, 0.5))
@@ -1205,7 +1204,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked contract_into alias of a lazy operand's parent",
         fresh(&rt),
-        GenericTensorError::Facade(Error::DestinationShared),
+        Error::DestinationShared,
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let lazy = d.adjoint(engine).unwrap();
             t.contract_into(engine, &lazy, spec, Dest::scaled(d, 1.0, 0.5))
@@ -1227,9 +1226,12 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked contract_into legs not dual before wrong space",
         wrong.clone(),
-        GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Core(
-            symtn::typed::CoreError::ContractedLegDualityMismatch { .. }
-        )),
+        error if matches!(
+            crate::common::plan_cause::<symtn::sector::LieGroupFusionRuleError>(error),
+            Some(symtn::typed::CheckedGenericPlanError::Core(
+                symtn::typed::CoreError::ContractedLegDualityMismatch { .. }
+            ))
+        ),
         |d: &mut TensorMap<LieGroupFusionRule, f64>| t.contract_into(
             engine,
             &undual,
@@ -1241,7 +1243,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked contract_into space",
         wrong.clone(),
-        GenericTensorError::Facade(Error::Operation(operation))
+        Error::Operation(operation)
             if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. }),
         |d: &mut _| into(engine, d)
     );
@@ -1249,7 +1251,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked contract_into space before shared",
         wrong,
-        GenericTensorError::Facade(Error::Operation(operation))
+        Error::Operation(operation)
             if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. }),
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let clone = d.clone();
@@ -1262,7 +1264,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked contract_into shared",
         fresh(&rt),
-        GenericTensorError::Facade(Error::DestinationShared),
+        Error::DestinationShared,
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let clone = d.clone();
             let result = into(engine, d);
@@ -1276,14 +1278,13 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
 /// multiplicity-free one does, in its order (runtime, rule, destination
 /// kind, alias including a lazy source's parent, then TensorKit's
 /// `space(tdst)` before the pair duality, space before sharing), the same
-/// `Error` in [`GenericTensorError::Facade`]; the duality is eager's own
+/// `Error`; the duality is eager's own
 /// staging error.
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::GenericTensorError;
 
     let rt = Runtime::new();
     let other_rt = Runtime::new();
@@ -1320,8 +1321,8 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
         drop(clone);
         result
     };
-    let space = |error: &GenericTensorError<_>| {
-        matches!(error, GenericTensorError::Facade(Error::Operation(operation))
+    let space = |error: &Error| {
+        matches!(error, Error::Operation(operation)
             if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. }))
     };
 
@@ -1331,21 +1332,21 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked trace_pairs_into runtime",
         fresh(&other_rt),
-        GenericTensorError::Facade(Error::RuntimeMismatch),
+        Error::RuntimeMismatch,
         |d: &mut _| into(engine, d)
     );
     rejects!(
         host_snap,
         "checked trace_pairs_into rule",
         foreign_rule,
-        GenericTensorError::Facade(Error::RuleMismatch),
+        Error::RuleMismatch,
         |d: &mut _| into(engine, d)
     );
     rejects!(
         host_snap,
         "checked trace_pairs_into leg out of range",
         fresh(&rt),
-        GenericTensorError::Facade(Error::Operation(_)),
+        Error::Operation(_),
         |d: &mut TensorMap<LieGroupFusionRule, f64>| t.trace_pairs_into(
             engine,
             &[(0, 9)],
@@ -1362,16 +1363,16 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
         },
         "checked trace_pairs_into lazy destination",
         traced.adjoint(engine).unwrap(),
-        GenericTensorError::Facade(Error::UnsupportedDestination {
+        Error::UnsupportedDestination {
             representation: PayloadRepresentation::LazyAdjoint
-        }),
+        },
         |d: &mut _| into(engine, d)
     );
     rejects!(
         host_snap,
         "checked trace_pairs_into alias of a lazy source's parent",
         sentinel!(&rt, t),
-        GenericTensorError::Facade(Error::DestinationShared),
+        Error::DestinationShared,
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let lazy = d.adjoint(engine).unwrap();
             lazy.trace_pairs_into(engine, &[(0, 1)], Dest::scaled(d, 1.0, 0.5))
@@ -1381,7 +1382,7 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked trace_pairs_into legs not dual",
         fresh(&rt),
-        GenericTensorError::Plan(_),
+        Error::CheckedGenericPlan(_),
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let into = undual.trace_pairs_into(engine, &[(0, 2)], Dest::scaled(d, 1.0, 0.5));
             // Eager's own staging error, in the same wrapper.
@@ -1415,7 +1416,7 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
         host_snap,
         "checked trace_pairs_into shared",
         fresh(&rt),
-        GenericTensorError::Facade(Error::DestinationShared),
+        Error::DestinationShared,
         |d: &mut _| shared(engine, d)
     );
 }

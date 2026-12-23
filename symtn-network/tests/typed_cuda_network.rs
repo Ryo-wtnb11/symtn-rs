@@ -2522,8 +2522,7 @@ mod checked_generic {
     use symtn::expert::cuda_transfer_stats;
     use symtn::sector::LieGroupFusionRule;
     use symtn::typed::{
-        Complex64, ContractSpec, CudaPayload, CudaStorage, Engine, GenericTensorError, Runtime,
-        TensorMap, TensorScalar,
+        Complex64, ContractSpec, CudaPayload, CudaStorage, Engine, Runtime, TensorMap, TensorScalar,
     };
     use symtn_network::{GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
@@ -2633,7 +2632,15 @@ mod checked_generic {
         // a facade refusal before any step.
         let refused = network(false).contract(cpu, &[&da, &db, &dc]);
         assert!(
-            matches!(refused, Err(GenericTensorError::Facade(_))),
+            matches!(
+                refused,
+                Err(ref error) if !matches!(
+                    error,
+                    symtn::typed::Error::CheckedGenericStructure(_)
+                        | symtn::typed::Error::CheckedGenericPlan(_)
+                        | symtn::typed::Error::CheckedGenericTensorProduct(_)
+                )
+            ),
             "{what}: {refused:?}"
         );
     }

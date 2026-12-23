@@ -69,7 +69,7 @@ where
         rhs: &TensorMap<R, D>,
         rhs_rows: &[usize],
         rhs_cols: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.solve_impl(engines, rows, cols, rhs, rhs_rows, rhs_cols)
     }
@@ -83,7 +83,7 @@ where
         rhs: &TensorMap<R, D>,
         rhs_rows: &[usize],
         rhs_cols: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         // Runtime and rule first, ahead of the leg roles: the permute cannot
         // change them, so the first error does not depend on the roles or on
         // the rhs's ownership; the shape checks need the permuted operands. A moved compact divisor also becomes dense.
@@ -168,7 +168,7 @@ where
         rows: &[usize],
         cols: &[usize],
         rcond: f64,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.pinv_impl(engines, rows, cols, rcond)
     }
@@ -179,7 +179,7 @@ where
         rows: &[usize],
         cols: &[usize],
         rcond: f64,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_pinv(engines, rcond)
         })
@@ -280,7 +280,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Qr<Self>, FacadeError<R>> {
+    ) -> Result<Qr<Self>, Error> {
         let engines = &mut cx.engines();
         self.qr_compact_impl(engines, rows, cols)
     }
@@ -290,7 +290,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Qr<Self>, FacadeError<R>> {
+    ) -> Result<Qr<Self>, Error> {
         S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
             S::qr_compact(engines, EXEC, t)
         })
@@ -430,7 +430,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Svd<Self>, FacadeError<R>> {
+    ) -> Result<Svd<Self>, Error> {
         let engines = &mut cx.engines();
         self.svd_compact_impl(engines, rows, cols)
     }
@@ -440,7 +440,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Svd<Self>, FacadeError<R>> {
+    ) -> Result<Svd<Self>, Error> {
         S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
             S::svd_compact(engines, EXEC, t)
         })
@@ -536,7 +536,7 @@ where
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
-    ) -> Result<(Svd<Self>, TruncatedSelection<R>), FacadeError<R>>
+    ) -> Result<(Svd<Self>, TruncatedSelection<R>), Error>
     where
         D: SpectrumMagnitude,
         R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
@@ -676,7 +676,7 @@ where
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self>, FacadeError<R>> {
+    ) -> Result<Eigh<Self>, Error> {
         let engines = &mut cx.engines();
         self.eigh_full_impl(engines, rows, cols, hermitian_tol)
     }
@@ -687,7 +687,7 @@ where
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self>, FacadeError<R>> {
+    ) -> Result<Eigh<Self>, Error> {
         S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
             S::eigh_full(engines, EXEC, t, hermitian_tol)
         })
@@ -758,7 +758,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Svd<Self>, FacadeError<R>> {
+    ) -> Result<Svd<Self>, Error> {
         let engines = &mut cx.engines();
         self.svd_full_impl(engines, rows, cols)
     }
@@ -768,7 +768,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Svd<Self>, FacadeError<R>> {
+    ) -> Result<Svd<Self>, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_svd_full(engines))
     }
 }
@@ -832,7 +832,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Lq<Self>, FacadeError<R>> {
+    ) -> Result<Lq<Self>, Error> {
         let engines = &mut cx.engines();
         S::lq_compact(engines, EXEC, self, rows, cols)
     }
@@ -1029,7 +1029,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Qr<Self>, FacadeError<R>> {
+    ) -> Result<Qr<Self>, Error> {
         let engines = &mut cx.engines();
         self.qr_full_impl(engines, rows, cols)
     }
@@ -1039,7 +1039,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Qr<Self>, FacadeError<R>> {
+    ) -> Result<Qr<Self>, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_qr(
                 engines,
@@ -1083,7 +1083,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Lq<Self>, FacadeError<R>> {
+    ) -> Result<Lq<Self>, Error> {
         let engines = &mut cx.engines();
         self.lq_full_impl(engines, rows, cols)
     }
@@ -1093,7 +1093,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Lq<Self>, FacadeError<R>> {
+    ) -> Result<Lq<Self>, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_lq(
                 engines,
@@ -1136,7 +1136,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, FacadeError<R>> {
+    ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, Error> {
         let engines = &mut cx.engines();
         self.svd_vals_impl(engines, rows, cols)
     }
@@ -1146,7 +1146,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, FacadeError<R>> {
+    ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_values(
                 engines,
@@ -1189,7 +1189,7 @@ where
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
-    ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, FacadeError<R>> {
+    ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, Error> {
         let engines = &mut cx.engines();
         self.eigh_vals_impl(engines, rows, cols, hermitian_tol)
     }
@@ -1200,7 +1200,7 @@ where
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
-    ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, FacadeError<R>> {
+    ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_values(
                 engines,
@@ -1244,7 +1244,7 @@ where
         cols: &[usize],
     ) -> Result<
         Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, num_complex::Complex64>>,
-        FacadeError<R>,
+        Error,
     > {
         let engines = &mut cx.engines();
         self.eig_vals_impl(engines, rows, cols)
@@ -1257,7 +1257,7 @@ where
         cols: &[usize],
     ) -> Result<
         Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, num_complex::Complex64>>,
-        FacadeError<R>,
+        Error,
     > {
         self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_values(
@@ -1335,7 +1335,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig>>, FacadeError<R>> {
+    ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig>>, Error> {
         let engines = &mut cx.engines();
         self.eig_full_impl(engines, rows, cols)
     }
@@ -1345,7 +1345,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig>>, FacadeError<R>> {
+    ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig>>, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_eig_full(engines))
     }
 }
@@ -1451,7 +1451,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.left_null_impl(engines, rows, cols)
     }
@@ -1461,7 +1461,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_null(
                 engines,
@@ -1473,10 +1473,9 @@ where
                         |_, _| {
                             // A lazy adjoint's parent is owned, so it is
                             // never redirected again.
-                            Err(
-                                internal_layout_error("an owned null-space parent was redirected")
-                                    .into(),
-                            )
+                            Err(internal_layout_error(
+                                "an owned null-space parent was redirected",
+                            ))
                         },
                         symtn_matrixalgebra::seam::op::RightNull,
                     )
@@ -1545,7 +1544,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.right_null_impl(engines, rows, cols)
     }
@@ -1555,7 +1554,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_null(
                 engines,
@@ -1567,10 +1566,9 @@ where
                         |_, _| {
                             // A lazy adjoint's parent is owned, so it is
                             // never redirected again.
-                            Err(
-                                internal_layout_error("an owned null-space parent was redirected")
-                                    .into(),
-                            )
+                            Err(internal_layout_error(
+                                "an owned null-space parent was redirected",
+                            ))
                         },
                         symtn_matrixalgebra::seam::op::LeftNull,
                     )
@@ -1650,7 +1648,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<LeftPolar<Self>, FacadeError<R>> {
+    ) -> Result<LeftPolar<Self>, Error> {
         let engines = &mut cx.engines();
         S::left_polar(engines, EXEC, self, rows, cols)
     }
@@ -1680,7 +1678,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<RightPolar<Self>, FacadeError<R>> {
+    ) -> Result<RightPolar<Self>, Error> {
         let engines = &mut cx.engines();
         S::right_polar(engines, EXEC, self, rows, cols)
     }
@@ -1743,7 +1741,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.inv_impl(engines, rows, cols)
     }
@@ -1753,7 +1751,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_inv(engines))
     }
 }
@@ -1848,7 +1846,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.exp_impl(engines, rows, cols)
     }
@@ -1858,7 +1856,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_exp(engines))
     }
 }

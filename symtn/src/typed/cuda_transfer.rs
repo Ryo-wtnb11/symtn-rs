@@ -347,7 +347,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D, Self>, FacadeError<R>> {
+    ) -> Result<TensorMap<R, D, Self>, Error> {
         require_restriction_set(t.logical_space(), legs)?;
         let source = t.direct_cuda_storage("restrict_leg")?;
         let destination = restricted_space(t.logical_space(), legs)?;
@@ -378,7 +378,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D, Self>, FacadeError<R>> {
+    ) -> Result<TensorMap<R, D, Self>, Error> {
         require_embedding_set(t.logical_space(), legs)?;
         let source = t.direct_cuda_storage("embed_leg")?;
         let destination = embedded_space(t.logical_space(), legs)?;

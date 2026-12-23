@@ -21,7 +21,7 @@ fn execute_sliced<R, D>(
     planned: &PlannedNetwork,
     tensors: &[&TensorMap<R, D>],
     payload_ceiling: usize,
-) -> std::result::Result<(TensorMap<R, D>, SymmetricSliceStats), FacadeError<R>>
+) -> std::result::Result<(TensorMap<R, D>, SymmetricSliceStats), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -2182,7 +2182,7 @@ fn a_network_workspace_follows_the_engine_of_each_call() {
 fn checked_generic_sliced_late_provider_failure_is_typed_and_recovers() {
     use crate::injected_generic::{InjectedError, InjectedGeneric};
     use std::sync::atomic::Ordering;
-    use symtn::typed::{CheckedGenericStructureError, GenericTensorError};
+    use symtn::typed::CheckedGenericStructureError;
 
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
@@ -2250,8 +2250,8 @@ fn checked_generic_sliced_late_provider_failure_is_typed_and_recovers() {
     provider.arm_decode(first_rectangle_end + 1);
     let error = execute_sliced(engine, &multi, &tensors, usize::MAX).unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::Structure(CheckedGenericStructureError::Provider(
+        structure_cause(&error),
+        Some(CheckedGenericStructureError::Provider(
             InjectedError::Decode
         ))
     ));
@@ -2455,4 +2455,11 @@ mod mixed_host {
             Err(Error::UnsupportedOnDevice(_))
         ));
     }
+}
+
+#[cfg(feature = "cgc-gen")]
+fn structure_cause<E: std::error::Error + 'static>(
+    error: &symtn::typed::Error,
+) -> Option<&symtn::typed::CheckedGenericStructureError<E>> {
+    std::error::Error::source(error)?.downcast_ref()
 }

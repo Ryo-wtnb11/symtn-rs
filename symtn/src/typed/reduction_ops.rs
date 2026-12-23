@@ -158,9 +158,7 @@ where
 /// a canonical structure lists each coupled sector as one contiguous run of
 /// blocks, so this asks once per coupled sector with no allocation and no
 /// hashing.
-pub(super) fn run_cached_dim<R>(
-    provider: &R,
-) -> impl FnMut(SectorId) -> Result<f64, FacadeError<R>> + '_
+pub(super) fn run_cached_dim<R>(provider: &R) -> impl FnMut(SectorId) -> Result<f64, Error> + '_
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -198,7 +196,7 @@ where
     /// assert!((id.norm(engine)? - 2.0_f64.sqrt()).abs() < 1e-12);
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
-    pub fn norm(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<S::Norm, FacadeError<R>> {
+    pub fn norm(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<S::Norm, Error> {
         self.norm_with(cx, 2.0)
     }
 
@@ -296,19 +294,19 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         p: f64,
-    ) -> Result<S::Norm, FacadeError<R>> {
+    ) -> Result<S::Norm, Error> {
         let engines = &mut cx.engines();
         self.norm_impl(engines, p)
     }
 
-    fn norm_impl(&self, engines: &mut Engines<'_>, p: f64) -> Result<S::Norm, FacadeError<R>> {
+    fn norm_impl(&self, engines: &mut Engines<'_>, p: f64) -> Result<S::Norm, Error> {
         // Checked before any dispatch so an invalid `p` is rejected the same
         // way on every representation and storage.
         validate_norm_p(p)?;
         if let Some(spectrum) = S::as_host(EXEC, self).and_then(TensorMap::spectrum) {
             admit_host_engine(engines)?;
             let norm = compact_norm(spectrum, self.logical_space().provider(), p)?;
-            return Ok(S::host_norm(EXEC, norm)?);
+            return S::host_norm(EXEC, norm);
         }
         // Every entrywise norm is adjoint invariant: reduce the parent's
         // payload without materializing the logical adjoint.
@@ -367,7 +365,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D, S>,
-    ) -> Result<S::Inner, FacadeError<R>> {
+    ) -> Result<S::Inner, Error> {
         let engines = &mut cx.engines();
         self.inner_impl(engines, other)
     }
@@ -376,14 +374,14 @@ where
         &self,
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
-    ) -> Result<S::Inner, FacadeError<R>> {
+    ) -> Result<S::Inner, Error> {
         super::linear_ops::require_same_runtime_and_space(self, other)?;
         if let (Some(lhs), Some(rhs)) = (S::as_host(EXEC, self), S::as_host(EXEC, other)) {
             if lhs.spectrum().is_some() || rhs.spectrum().is_some() {
                 admit_host_engine(engines)?;
             }
             if let Some(value) = lhs.compact_inner_arms(rhs)? {
-                return Ok(S::host_inner(EXEC, value)?);
+                return S::host_inner(EXEC, value);
             }
         }
         S::dense_inner(engines, EXEC, self, other)
@@ -431,7 +429,7 @@ where
     /// assert!(matches!(zero.normalize(engine), Err(Error::InvalidArgument(_))));
     /// # Ok::<(), Error>(())
     /// ```
-    pub fn normalize(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Self, FacadeError<R>> {
+    pub fn normalize(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         let norm = self.norm_impl(engines, 2.0)?;
         norm.scale_by_inverse(engines, EXEC, self)
@@ -455,7 +453,7 @@ where
     pub fn normalize_in_place(
         &mut self,
         cx: &mut (impl ExecContext + ?Sized),
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         let engines = &mut cx.engines();
         let factor = inverse_norm(self.norm_impl(engines, 2.0)?)?;
         self.scale_in_place(engines, D::from_real(factor.into()))
@@ -494,7 +492,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, FacadeError<R>>;
+    ) -> Result<TensorMap<R, D, S>, Error>;
 }
 
 impl<R, D, S, F> ScaleByInverse<R, D, S> for F
@@ -510,7 +508,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, FacadeError<R>> {
+    ) -> Result<TensorMap<R, D, S>, Error> {
         let factor = inverse_norm(self)?;
         t.scale(engines, D::from_real(factor.into()))
     }
@@ -551,7 +549,7 @@ fn compact_norm<R, D>(
     spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
     provider: &R,
     p: f64,
-) -> Result<f64, FacadeError<R>>
+) -> Result<f64, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -618,7 +616,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         p: f64,
-    ) -> Result<Self::Norm, FacadeError<R>>;
+    ) -> Result<Self::Norm, Error>;
 
     /// `inner(x, y)` of two dense operands, owned or lazy adjoint, on one
     /// runtime and one space.
@@ -627,7 +625,7 @@ where
         _: ExecToken,
         x: &TensorMap<R, D, Self>,
         y: &TensorMap<R, D, Self>,
-    ) -> Result<Self::Inner, FacadeError<R>>;
+    ) -> Result<Self::Inner, Error>;
 }
 
 impl<R, D> ReduceExec<R, D> for Vec<D>
@@ -652,7 +650,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D>,
         p: f64,
-    ) -> Result<<D as FactorScalar>::Real, FacadeError<R>> {
+    ) -> Result<<D as FactorScalar>::Real, Error> {
         admit_host_engine(engines)?;
         let provider = t.logical_space().provider();
         let payload = t
@@ -678,7 +676,7 @@ where
         _: ExecToken,
         x: &TensorMap<R, D>,
         y: &TensorMap<R, D>,
-    ) -> Result<D, FacadeError<R>> {
+    ) -> Result<D, Error> {
         admit_host_engine(engines)?;
         let provider = x.logical_space().provider();
         if matches!(&x.repr, TypedTensorRepr::Adjoint(_))
@@ -840,7 +838,7 @@ where
     /// The compact arms of [`Self::inner`]: `None` when neither operand is
     /// compact. Compact operands reduce without materializing their
     /// structural zeros.
-    fn compact_inner_arms(&self, other: &Self) -> Result<Option<D>, FacadeError<R>> {
+    fn compact_inner_arms(&self, other: &Self) -> Result<Option<D>, Error> {
         let value = match (self.spectrum(), other.spectrum()) {
             (Some(lhs), Some(rhs)) => {
                 compact_inner(lhs, rhs, run_cached_dim(self.logical_space().provider()))?
@@ -859,7 +857,7 @@ where
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
         dense: &Self,
         compact_is_lhs: bool,
-    ) -> Result<num_complex::Complex64, FacadeError<R>> {
+    ) -> Result<num_complex::Complex64, Error> {
         let logical_structure = dense.logical_space().space().structure();
         let (data_structure, data, dense_is_adjoint) = match &dense.repr {
             TypedTensorRepr::Owned(body) => {
@@ -877,7 +875,7 @@ where
         if logical_structure.block_count() != spectrum.len()
             || data_structure.required_len() != data.len()
         {
-            return Err(spectra_disagree().into());
+            return Err(spectra_disagree());
         }
         // A compact operand proves a rank-(1,1) bond endomorphism. Its equal
         // codomain and domain make the adjoint parent's admitted structure
@@ -887,8 +885,7 @@ where
         if dense_is_adjoint && logical_structure != data_structure {
             return Err(internal_layout_error(
                 "compact/dense inner adjoint parent has a different bond layout",
-            )
-            .into());
+            ));
         }
 
         let provider = dense.logical_space().provider();
@@ -896,21 +893,21 @@ where
         for (index, entry) in spectrum.iter().enumerate() {
             let logical_block = logical_structure.block(index).map_err(Error::from)?;
             let Some(pair) = logical_block.key().as_fusion_tree_pair() else {
-                return Err(spectra_disagree().into());
+                return Err(spectra_disagree());
             };
             if pair.codomain_tree().coupled() != entry.sector
                 || logical_block.shape().len() != 2
                 || logical_block.shape()[0] != logical_block.shape()[1]
                 || logical_block.shape()[0] != entry.values.len()
             {
-                return Err(spectra_disagree().into());
+                return Err(spectra_disagree());
             }
             let data_block = data_structure.block(index).map_err(Error::from)?;
             if data_block.shape().len() != 2
                 || data_block.shape()[0] != data_block.shape()[1]
                 || data_block.shape()[0] != entry.values.len()
             {
-                return Err(spectra_disagree().into());
+                return Err(spectra_disagree());
             }
             let stride = data_block.strides()[0] + data_block.strides()[1];
             let mut partial = D::Wide::from_real(0.0);
@@ -998,12 +995,12 @@ where
     /// assert!((id.tr(engine)? - Complex64::new(golden_ratio, 0.0)).norm() < 1e-15);
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
-    pub fn tr(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<S::Inner, FacadeError<R>> {
+    pub fn tr(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<S::Inner, Error> {
         let engines = &mut cx.engines();
         self.tr_impl(engines)
     }
 
-    fn tr_impl(&self, engines: &mut Engines<'_>) -> Result<S::Inner, FacadeError<R>> {
+    fn tr_impl(&self, engines: &mut Engines<'_>) -> Result<S::Inner, Error> {
         admit_host_engine(engines)?;
         let hom = self.logical_space().space().homspace();
         // The weighted trace below indexes codomain axis `i` together with
@@ -1011,8 +1008,7 @@ where
         if hom.codomain().legs() != hom.domain().legs() {
             return Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
                 message: "tr() requires an endomorphism (domain == codomain)",
-            })
-            .into());
+            }));
         }
         if let Some(host) = S::as_host(EXEC, self) {
             if let Some(spectrum) = host.spectrum() {
@@ -1027,11 +1023,11 @@ where
                     }
                     total += partial.widen_complex() * weight_of(entry.sector)?;
                 }
-                return Ok(S::host_inner(EXEC, D::from_complex64(total))?);
+                return S::host_inner(EXEC, D::from_complex64(total));
             }
             if let TypedTensorRepr::Adjoint(view) = &host.repr {
                 let parent = TensorMap::adjoint_parent(view, &host.runtime).tr(&mut *engines)?;
-                return Ok(S::host_inner(EXEC, FactorScalar::adjoint(parent))?);
+                return S::host_inner(EXEC, FactorScalar::adjoint(parent));
             }
         }
         S::dense_tr(engines, EXEC, self)
@@ -1055,7 +1051,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Self::Inner, FacadeError<R>>;
+    ) -> Result<Self::Inner, Error>;
 
     /// `scalar(t)` of a rank-0 tensor, owned or lazy adjoint.
     fn dense_scalar(
@@ -1071,11 +1067,7 @@ where
     R::Mode: TypedSpaceModeDispatch<R>,
     D: TensorScalar,
 {
-    fn dense_tr(
-        _: &mut Engines<'_>,
-        _: ExecToken,
-        t: &TensorMap<R, D>,
-    ) -> Result<D, FacadeError<R>> {
+    fn dense_tr(_: &mut Engines<'_>, _: ExecToken, t: &TensorMap<R, D>) -> Result<D, Error> {
         Ok(D::from_complex64(weighted_trace(
             t.logical_space().space().structure(),
             t.logical_space().space().nout(),

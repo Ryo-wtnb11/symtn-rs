@@ -38,9 +38,9 @@ use symtn_tensors::{FusionOperand, OperationError};
 use super::{dense_err, CudaFactorizationPayload, CudaPayload, CudaStorage};
 use super::{
     owned_repr, require_restriction_set, restricted_space, restriction_runs,
-    BoundDynamicFusionMapSpace, ExecToken, FacadeError, FactorExec, FactorizationScalar,
-    LegSelection, Runtime, SectorSpectrum, TensorMap, TensorScalar, TypedData,
-    TypedSectorAdmission, TypedTensorBody, TypedTensorRepr, TypedTensorRootDispatch, EXEC,
+    BoundDynamicFusionMapSpace, ExecToken, FactorExec, FactorizationScalar, LegSelection, Runtime,
+    SectorSpectrum, TensorMap, TensorScalar, TypedData, TypedSectorAdmission, TypedTensorBody,
+    TypedTensorRepr, TypedTensorRootDispatch, EXEC,
 };
 use crate::error::Error;
 use crate::runtime::RuntimeIdentity;
@@ -516,7 +516,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         R::Mode: TypedTensorRootDispatch<R>,
     {
@@ -528,13 +528,13 @@ where
         &self,
         engines: &mut Engines<'_>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         R::Mode: TypedTensorRootDispatch<R>,
     {
         require_restriction_set(&self.space, legs)?;
         let destination = restricted_space(&self.space, legs)?;
-        Ok(S::restrict_members(engines, EXEC, self, destination, legs)?)
+        S::restrict_members(engines, EXEC, self, destination, legs)
     }
 }
 

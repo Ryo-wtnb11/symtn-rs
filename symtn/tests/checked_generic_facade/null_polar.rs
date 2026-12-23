@@ -72,15 +72,13 @@ fn checked_generic_polar_lazy_redirects_to_the_opposite_parent_operation() {
         .unwrap()
         .left_polar(engine, &[0], &[1])
         .unwrap_err();
-    assert!(matches!(
-        error,
-        GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Operation(error))
-            if matches!(
-                error,
-                symtn::typed::OperationError::InvalidArgument { message }
-                    if message == "left_polar requires rows >= columns in every coupled-sector matrix"
-            )
-    ));
+    assert!(
+        matches!(crate::common::plan_cause::<ToyError>(&error), Some(symtn::typed::CheckedGenericPlanError::Operation(error)) if matches!(
+            error,
+            symtn::typed::OperationError::InvalidArgument { message }
+                if *message == "left_polar requires rows >= columns in every coupled-sector matrix"
+        ))
+    );
 }
 
 #[test]

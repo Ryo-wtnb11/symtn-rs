@@ -303,7 +303,7 @@ fn sun_checked_generic_inv_preflight_counts_outer_multiplicity() {
     .unwrap();
     let before = rejected.dense_data().unwrap().to_vec();
     assert!(
-        matches!(rejected.inv(engine, &[0, 1], &[2]), Err(GenericTensorError::Facade(symtn::typed::Error::Operation(e))) if matches!(*e, symtn::typed::OperationError::SpaceMismatch { message } if message.contains("inv requires isomorphic")))
+        matches!(rejected.inv(engine, &[0, 1], &[2]), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::SpaceMismatch { message } if message.contains("inv requires isomorphic")))
     );
     assert_eq!(rejected.dense_data().unwrap(), before.as_slice());
 }
@@ -457,7 +457,7 @@ fn checked_generic_inv_isomorphism_preflight_failure_is_typed_and_nonpublishing(
     provider.fail_algebra.store(true, Ordering::Relaxed);
     assert!(matches!(
         source.inv(engine, &[0], &[1]),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::common::plan_cause(&error), Some(
             symtn::typed::CheckedGenericPlanError::Provider(ToyError::Algebra)
         ))
     ));
@@ -477,7 +477,7 @@ fn checked_generic_inv_destination_admission_failure_is_typed_and_nonpublishing(
     provider.invalid_style.store(true, Ordering::Relaxed);
     assert!(matches!(
         source.inv(engine, &[0], &[1]),
-        Err(GenericTensorError::Structure(
+        Err(error) if matches!(crate::common::structure_cause::<ToyError>(&error), Some(
             CheckedGenericStructureError::Core(symtn_core::CoreError::UnsupportedFusionStyle {
                 actual: symtn::sector::FusionStyleKind::Unique,
                 ..
@@ -572,7 +572,7 @@ fn checked_generic_left_solve_preflight_failures_are_nonpublishing() {
         TensorMap::from_subblock_fn(engine, &runtime, [&x], [&x], |_, _| 1.0).unwrap();
     let before = lhs.dense_data().unwrap().to_vec();
     assert!(
-        matches!(lhs.solve(engine, &[0], &[1], &rhs, &[0], &[1]), Err(GenericTensorError::Facade(symtn::typed::Error::Operation(e))) if matches!(*e, symtn::typed::OperationError::SpaceMismatch { message } if message.contains("isomorphic divisor")))
+        matches!(lhs.solve(engine, &[0], &[1], &rhs, &[0], &[1]), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::SpaceMismatch { message } if message.contains("isomorphic divisor")))
     );
     assert_eq!(lhs.dense_data().unwrap(), before.as_slice());
 
@@ -582,9 +582,7 @@ fn checked_generic_left_solve_preflight_failures_are_nonpublishing() {
     reset_provider_queries(&provider);
     assert!(matches!(
         lhs.solve(engine, &[0], &[1], &runtime_rhs, &[0], &[1]),
-        Err(GenericTensorError::Facade(
-            symtn::typed::Error::RuntimeMismatch
-        ))
+        Err(symtn::typed::Error::RuntimeMismatch)
     ));
     assert_no_provider_queries(&provider);
 
@@ -597,9 +595,7 @@ fn checked_generic_left_solve_preflight_failures_are_nonpublishing() {
     reset_provider_queries(&foreign_provider);
     assert!(matches!(
         lhs.solve(engine, &[0], &[1], &foreign_rhs, &[0], &[1]),
-        Err(GenericTensorError::Facade(
-            symtn::typed::Error::RuleMismatch
-        ))
+        Err(symtn::typed::Error::RuleMismatch)
     ));
     assert_no_provider_queries(&provider);
     assert_no_provider_queries(&foreign_provider);
@@ -610,7 +606,7 @@ fn checked_generic_left_solve_preflight_failures_are_nonpublishing() {
     reset_provider_queries(&provider);
     assert!(matches!(
         lhs.solve(engine, &[0], &[1], &codomain_rhs, &[0], &[1]),
-        Err(GenericTensorError::Facade(symtn::typed::Error::Operation(error)))
+        Err(symtn::typed::Error::Operation(error))
             if matches!(*error, symtn::typed::OperationError::SpaceMismatch { .. })
     ));
     assert_no_provider_queries(&provider);
@@ -634,7 +630,7 @@ fn checked_generic_left_solve_singular_sectors_are_nonpublishing() {
             .unwrap();
         let before = divisor.dense_data().unwrap().to_vec();
         assert!(
-            matches!(divisor.solve(engine, &[0], &[1], &rhs, &[0], &[1]), Err(GenericTensorError::Facade(symtn::typed::Error::Operation(e))) if matches!(*e, symtn::typed::OperationError::Dense(symtn_dense::DenseError::NumericalFailure { op: "solve_into", .. })))
+            matches!(divisor.solve(engine, &[0], &[1], &rhs, &[0], &[1]), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::Dense(symtn_dense::DenseError::NumericalFailure { op: "solve_into", .. })))
         );
         assert_eq!(divisor.dense_data().unwrap(), before.as_slice());
     }

@@ -58,7 +58,7 @@ where
         source: &TensorMap<R, D, Self>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Option<Result<TensorMap<R, D, Self>, FacadeError<R>>>
+    ) -> Option<Result<TensorMap<R, D, Self>, Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorTraceDispatch<R, D>,
@@ -77,7 +77,7 @@ fn record_trace<R, D>(
     t: &TensorMap<R, D, Tracked>,
     axes: symtn_tensors::TensorTraceAxisSpec<'_>,
     dst_nout: usize,
-) -> Result<TensorMap<R, D, Tracked>, FacadeError<R>>
+) -> Result<TensorMap<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: TypedTensorTraceDispatch<R, D>
@@ -194,7 +194,7 @@ where
     /// non-dual `q₁` leg, `src/tensors/tensoroperations.jl:246-300`), so the
     /// pullback is its adjoint in TensorKit's metric for fermions too; a
     /// bosonic rule's is the identity and is skipped.
-    fn embed(&self, engines: &mut Engines<'_>, delta: &[D]) -> Result<Vec<D>, FacadeError<R>> {
+    fn embed(&self, engines: &mut Engines<'_>, delta: &[D]) -> Result<Vec<D>, Error> {
         let mut identity = TensorMap::<R, D>::isomorphism(
             &mut *engines,
             &self.runtime,
@@ -256,7 +256,7 @@ where
         }
     }
 
-    fn apply(&self, engines: &mut Engines<'_>, input: &[D]) -> Result<Vec<D>, FacadeError<R>> {
+    fn apply(&self, engines: &mut Engines<'_>, input: &[D]) -> Result<Vec<D>, Error> {
         if self.adjoint {
             return self.embed(engines, input);
         }

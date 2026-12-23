@@ -2776,14 +2776,7 @@ fn run_checked_sun(
                     "cold",
                     "warm",
                     min_time,
-                    || {
-                        Ok::<
-                            _,
-                            symtn::typed::GenericTensorError<
-                                symtn::sector::LieGroupFusionRuleError,
-                            >,
-                        >(lhs.scale(engine, 0.5).unwrap())
-                    },
+                    || Ok::<_, symtn::typed::Error>(lhs.scale(engine, 0.5).unwrap()),
                 )?;
                 for (&actual, &input) in scaled
                     .dense_data()

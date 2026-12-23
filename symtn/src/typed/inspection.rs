@@ -340,7 +340,7 @@ where
         runtime: &Runtime,
         bond: &GradedSpace<R>,
         spectra: impl IntoIterator<Item = (L, Vec<D>)>,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         L: IntoSector<R, M>,
     {
@@ -354,15 +354,14 @@ where
                     values,
                 })
             })
-            .collect::<Result<Vec<_>, FacadeError<R>>>()?;
+            .collect::<Result<Vec<_>, Error>>()?;
         let mut labels: Vec<_> = spectra.iter().map(|entry| &entry.sector).collect();
         labels.sort_unstable();
         if let Some(duplicate) = labels.windows(2).find(|pair| pair[0] == pair[1]) {
             return Err(Error::InvalidArgument(format!(
                 "sector label {:?} is declared more than once",
                 duplicate[0]
-            ))
-            .into());
+            )));
         }
 
         let mut encoded = Vec::with_capacity(spectra.len());
@@ -381,8 +380,7 @@ where
             return Err(Error::InvalidArgument(format!(
                 "SectorCodec law violation: labels {:?} and {:?} both encode to {:?}",
                 spectra[duplicate[0].0].sector, spectra[duplicate[1].0].sector, duplicate[0].1
-            ))
-            .into());
+            )));
         }
         let mut supplied: HashMap<_, _> = encoded
             .into_iter()
@@ -397,14 +395,12 @@ where
         {
             return Err(Error::InvalidArgument(
                 "diagonal spectrum is missing a bond sector".into(),
-            )
-            .into());
+            ));
         }
         if supplied.len() != bond.leg().sectors().len() {
             return Err(Error::InvalidArgument(
                 "diagonal spectrum contains an unknown bond sector".into(),
-            )
-            .into());
+            ));
         }
         let mut spectrum = Vec::with_capacity(bond.degeneracies().len());
         for (&sector, &degeneracy) in bond.leg().sectors().iter().zip(bond.degeneracies()) {
@@ -414,8 +410,7 @@ where
             if values.len() != degeneracy {
                 return Err(Error::InvalidArgument(
                     "diagonal spectrum length does not match bond degeneracy".into(),
-                )
-                .into());
+                ));
             }
             spectrum.push(symtn_matrixalgebra::SectorSpectrum { sector, values });
         }
@@ -452,7 +447,7 @@ pub(super) struct BlockDiagonal {
 pub(super) fn dense_diagonals<R, D, S>(
     t: &TensorMap<R, D, S>,
     operation: &str,
-) -> Result<Vec<BlockDiagonal>, FacadeError<R>>
+) -> Result<Vec<BlockDiagonal>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -464,8 +459,7 @@ where
         let BlockKey::FusionTree(key) = block.key() else {
             return Err(Error::InvalidArgument(format!(
                 "{operation} requires a fusion-tree block layout"
-            ))
-            .into());
+            )));
         };
         diagonals.push(BlockDiagonal {
             sector: key.codomain_tree().coupled(),
@@ -482,8 +476,7 @@ where
         return Err(Error::InvalidArgument(format!(
             "{operation}: coupled sector {:?} names more than one block",
             pair[0].sector
-        ))
-        .into());
+        )));
     }
     Ok(diagonals)
 }
@@ -493,7 +486,7 @@ where
 pub(super) fn labelled_spectra<R, D, S>(
     t: &TensorMap<R, D, S>,
     raw: Vec<symtn_matrixalgebra::SectorSpectrum<D>>,
-) -> Result<Vec<SectorSpectrum<R::Sector, D>>, FacadeError<R>>
+) -> Result<Vec<SectorSpectrum<R::Sector, D>>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -522,15 +515,14 @@ where
 {
     /// The leg of a `bond <- bond` endomorphism, after proving that is what
     /// the receiver is.
-    fn require_bond_map(&self, operation: &str) -> Result<(), FacadeError<R>> {
+    fn require_bond_map(&self, operation: &str) -> Result<(), Error> {
         let homspace = self.logical_space().space().homspace();
         if homspace.codomain().len() != 1 || homspace.domain().len() != 1 {
             return Err(Error::InvalidArgument(format!(
                 "{operation} requires a rank-(1,1) bond <- bond map, got rank {}|{}",
                 homspace.codomain().len(),
                 homspace.domain().len()
-            ))
-            .into());
+            )));
         }
         Ok(())
     }
@@ -568,7 +560,7 @@ where
     ///
     /// Each sector is decoded to its provider label. A provider that cannot
     /// decode one returns its own error: for a checked Generic provider that
-    /// is [`GenericTensorError::Structure`] wrapping
+    /// is [`Error::CheckedGenericStructure`] with source
     /// [`CheckedGenericStructureError::Provider`],
     /// and for a multiplicity-free provider [`Error::FusionAlgebra`]. No
     /// partial spectrum is returned. In a truncated factorization this is the
@@ -576,7 +568,7 @@ where
     pub fn diagview(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-    ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, FacadeError<R>> {
+    ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, Error> {
         let engines = &mut cx.engines();
         self.diagview_impl(engines)
     }
@@ -584,12 +576,12 @@ where
     fn diagview_impl(
         &self,
         engines: &mut Engines<'_>,
-    ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, FacadeError<R>> {
+    ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, Error> {
         admit_host_engine(engines)?;
         let body = self.owned_body().ok_or_else(|| {
-            FacadeError::<R>::from(Error::InvalidArgument(
+            Error::InvalidArgument(
                 "diagview requires an owned tensor, not a lazy adjoint".to_string(),
-            ))
+            )
         })?;
         self.require_bond_map("diagview")?;
         let raw: Vec<symtn_matrixalgebra::SectorSpectrum<D>> = match body.data.as_ref() {
@@ -623,7 +615,7 @@ where
     )]
     pub(crate) fn diagonal_spectrum(
         &self,
-    ) -> Result<Option<Vec<SectorSpectrum<R::Sector, D>>>, FacadeError<R>> {
+    ) -> Result<Option<Vec<SectorSpectrum<R::Sector, D>>>, Error> {
         self.spectrum()
             .map(|spectrum| labelled_spectra(self, spectrum.to_vec()))
             .transpose()
@@ -705,27 +697,19 @@ where
     /// if the provider cannot decode a stored fusion-tree label, or if stored
     /// block metadata does not form a valid view into the logical tensor
     /// data.
-    #[expect(
-        clippy::type_complexity,
-        reason = "the public block iterator yields labelled trees with borrowed block views"
-    )]
     pub fn subblocks<'a>(
         &'a self,
     ) -> Result<
         impl ExactSizeIterator<Item = (BlockFusionTrees<R::Sector>, BlockView<'a, D>)> + 'a,
-        FacadeError<R>,
+        Error,
     > {
         let data = self
             .dense_data()
-            .map_err(|_| materialize_unsupported("subblocks"))
-            .map_err(FacadeError::<R>::from)?;
+            .map_err(|_| materialize_unsupported("subblocks"))?;
         let structure = self.logical_space().space().structure();
         let mut labelled = Vec::with_capacity(structure.block_count());
         for index in 0..structure.block_count() {
-            let block = structure
-                .block(index)
-                .map_err(Error::from)
-                .map_err(FacadeError::<R>::from)?;
+            let block = structure.block(index).map_err(Error::from)?;
             let trees = decode_block_fusion_trees(self.logical_space().provider(), block.key())?;
             labelled.push((trees, block));
         }
@@ -736,7 +720,6 @@ where
                 BlockView::new(data, block.shape(), block.strides(), block.offset())
                     .map(|values| (trees, values))
                     .map_err(Error::from)
-                    .map_err(FacadeError::<R>::from)
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(blocks.into_iter())
@@ -747,14 +730,13 @@ where
     pub fn subblock_fusion_trees(
         &self,
         index: usize,
-    ) -> Result<BlockFusionTrees<R::Sector>, FacadeError<R>> {
+    ) -> Result<BlockFusionTrees<R::Sector>, Error> {
         let block = self
             .logical_space()
             .space()
             .structure()
             .block(index)
-            .map_err(Error::from)
-            .map_err(FacadeError::<R>::from)?;
+            .map_err(Error::from)?;
         decode_block_fusion_trees(self.logical_space().provider(), block.key())
     }
 }
@@ -791,7 +773,7 @@ where
     pub fn block<M>(
         &self,
         coupled: impl IntoSector<R, M>,
-    ) -> Result<CoupledBlock<'_, R, D, S>, FacadeError<R>> {
+    ) -> Result<CoupledBlock<'_, R, D, S>, Error> {
         let provider = self.logical_space().provider();
         let coupled = sector_of(provider, coupled)?;
         let id = TypedSectorAdmission::try_encode_label(provider, &coupled).map_err(|error| {
@@ -799,9 +781,7 @@ where
         })?;
         let regions = self.stored_sector_regions()?;
         match regions.binary_search_by_key(&id, CoupledSectorRegion::coupled) {
-            Ok(index) => self
-                .coupled_block(regions, index)
-                .map_err(FacadeError::<R>::from),
+            Ok(index) => self.coupled_block(regions, index),
             Err(_) => {
                 let homspace = self.logical_space().space().homspace();
                 let rows = <R::Mode as TypedTensorModeDispatch<R>>::coupled_block_dimensions(
@@ -823,9 +803,9 @@ where
                 // A coupled sector nonempty on both sides always has a stored
                 // region, so a miss with two nonzero dimensions is a broken layout.
                 if rows != 0 && cols != 0 {
-                    return Err(FacadeError::<R>::from(internal_layout_error(
+                    return Err(internal_layout_error(
                         "a sector fused on both sides has no stored block",
-                    )));
+                    ));
                 }
                 let payload = match self.storage_body().data.as_ref() {
                     TypedData::Dense(storage) => CoupledBlockPayload::Dense {
@@ -863,10 +843,8 @@ where
     )]
     pub fn blocks<'a>(
         &'a self,
-    ) -> Result<
-        impl ExactSizeIterator<Item = (R::Sector, CoupledBlock<'a, R, D, S>)> + 'a,
-        FacadeError<R>,
-    > {
+    ) -> Result<impl ExactSizeIterator<Item = (R::Sector, CoupledBlock<'a, R, D, S>)> + 'a, Error>
+    {
         let regions = self.stored_sector_regions()?;
         let provider = self.logical_space().provider();
         let blocks = (0..regions.len())
@@ -876,21 +854,18 @@ where
                         .map_err(|error| {
                             <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
                         })?;
-                let block = self
-                    .coupled_block(Arc::clone(&regions), index)
-                    .map_err(FacadeError::<R>::from)?;
+                let block = self.coupled_block(Arc::clone(&regions), index)?;
                 Ok((sector, block))
             })
-            .collect::<Result<Vec<_>, FacadeError<R>>>()?;
+            .collect::<Result<Vec<_>, Error>>()?;
         Ok(blocks.into_iter())
     }
 
     /// Coupled regions of the stored payload's own layout. For a lazy adjoint
     /// that is the parent's layout, whose sector `c` holds `block(t', c)'`.
-    fn stored_sector_regions(&self) -> Result<Arc<[CoupledSectorRegion]>, FacadeError<R>> {
+    fn stored_sector_regions(&self) -> Result<Arc<[CoupledSectorRegion]>, Error> {
         let space = self.storage_body().space.space();
-        let regions =
-            sector_regions(space.structure(), space.nout()).map_err(FacadeError::<R>::from)?;
+        let regions = sector_regions(space.structure(), space.nout())?;
         debug_assert!(
             regions
                 .windows(2)

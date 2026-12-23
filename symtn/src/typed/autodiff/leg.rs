@@ -28,7 +28,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D, Self>, FacadeError<R>> {
+    ) -> Result<TensorMap<R, D, Self>, Error> {
         let (op, restricted) = leg_op::<R, D>(&t.runtime, t.logical_space(), legs, false)?;
         let value = record(engines, Arc::new(op), &[payload(t)?])?;
         Ok(t.published(restricted, Tracked { value }))
@@ -39,7 +39,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D, Self>, FacadeError<R>> {
+    ) -> Result<TensorMap<R, D, Self>, Error> {
         require_embedding_set(t.logical_space(), legs)?;
         let parent = embedded_space(t.logical_space(), legs)?;
         let map = LegMap::<R, D> {
@@ -66,7 +66,7 @@ pub(super) fn leg_op<R, D>(
     parent: &BoundDynamicFusionMapSpace<R>,
     legs: &[(usize, &LegSelection<R>)],
     embed: bool,
-) -> Result<(LegOp, BoundDynamicFusionMapSpace<R>), FacadeError<R>>
+) -> Result<(LegOp, BoundDynamicFusionMapSpace<R>), Error>
 where
     R: TypedSectorAdmission + Send + Sync + 'static,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -146,7 +146,7 @@ where
         }
     }
 
-    fn apply(&self, engines: &mut Engines<'_>, input: &[D]) -> Result<Vec<D>, FacadeError<R>> {
+    fn apply(&self, engines: &mut Engines<'_>, input: &[D]) -> Result<Vec<D>, Error> {
         let legs: Vec<_> = self
             .legs
             .iter()

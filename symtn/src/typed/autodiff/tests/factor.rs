@@ -47,7 +47,7 @@ pub(super) trait Factorization {
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
         a: &TensorMap<R, D, Tracked>,
-    ) -> Result<TrackedFactors<Self, R, D>, FacadeError<R>>
+    ) -> Result<TrackedFactors<Self, R, D>, Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude;
@@ -55,7 +55,7 @@ pub(super) trait Factorization {
     fn untracked<R, D>(
         engine: &mut CpuEngine,
         a: &TensorMap<R, D>,
-    ) -> Result<Self::Factors<TensorMap<R, D>>, FacadeError<R>>
+    ) -> Result<Self::Factors<TensorMap<R, D>>, Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude;
@@ -107,7 +107,7 @@ impl Factorization for EighOp {
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
         a: &TensorMap<R, D, Tracked>,
-    ) -> Result<Eigh<TensorMap<R, D, Tracked>>, FacadeError<R>>
+    ) -> Result<Eigh<TensorMap<R, D, Tracked>>, Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -119,7 +119,7 @@ impl Factorization for EighOp {
     fn untracked<R, D>(
         engine: &mut CpuEngine,
         a: &TensorMap<R, D>,
-    ) -> Result<Eigh<TensorMap<R, D>>, FacadeError<R>>
+    ) -> Result<Eigh<TensorMap<R, D>>, Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -174,7 +174,7 @@ impl Factorization for SvdOp {
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
         a: &TensorMap<R, D, Tracked>,
-    ) -> Result<Svd<TensorMap<R, D, Tracked>>, FacadeError<R>>
+    ) -> Result<Svd<TensorMap<R, D, Tracked>>, Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -186,7 +186,7 @@ impl Factorization for SvdOp {
     fn untracked<R, D>(
         engine: &mut CpuEngine,
         a: &TensorMap<R, D>,
-    ) -> Result<Svd<TensorMap<R, D>>, FacadeError<R>>
+    ) -> Result<Svd<TensorMap<R, D>>, Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -212,7 +212,7 @@ impl<const LQ: bool> Factorization for QrOp<LQ> {
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
         a: &TensorMap<R, D, Tracked>,
-    ) -> Result<[TensorMap<R, D, Tracked>; 2], FacadeError<R>>
+    ) -> Result<[TensorMap<R, D, Tracked>; 2], Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -230,7 +230,7 @@ impl<const LQ: bool> Factorization for QrOp<LQ> {
     fn untracked<R, D>(
         engine: &mut CpuEngine,
         a: &TensorMap<R, D>,
-    ) -> Result<[TensorMap<R, D>; 2], FacadeError<R>>
+    ) -> Result<[TensorMap<R, D>; 2], Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -261,7 +261,7 @@ impl<const RIGHT: bool> Factorization for PolarOp<RIGHT> {
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
         a: &TensorMap<R, D, Tracked>,
-    ) -> Result<[TensorMap<R, D, Tracked>; 2], FacadeError<R>>
+    ) -> Result<[TensorMap<R, D, Tracked>; 2], Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -279,7 +279,7 @@ impl<const RIGHT: bool> Factorization for PolarOp<RIGHT> {
     fn untracked<R, D>(
         engine: &mut CpuEngine,
         a: &TensorMap<R, D>,
-    ) -> Result<[TensorMap<R, D>; 2], FacadeError<R>>
+    ) -> Result<[TensorMap<R, D>; 2], Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -1282,7 +1282,7 @@ where
     F: Factorization,
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude,
-    FacadeError<R>: PartialEq,
+    Error: PartialEq,
 {
     let untracked = F::untracked(engine, bad).err();
     assert!(

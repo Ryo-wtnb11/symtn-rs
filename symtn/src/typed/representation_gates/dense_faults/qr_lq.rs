@@ -694,10 +694,10 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     )
     .unwrap();
     assert!(
-        matches!(nonfinite.qr_compact(engine, &[0], &[1]), Err(GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Operation(symtn::typed::OperationError::InvalidArgument { message }))) if message.contains("qr input components must be finite"))
+        matches!(nonfinite.qr_compact(engine, &[0], &[1]).as_ref().err().and_then(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>), Some(symtn::typed::CheckedGenericPlanError::Operation(symtn::typed::OperationError::InvalidArgument { message })) if message.contains("qr input components must be finite"))
     );
     assert!(
-        matches!(nonfinite.lq_full(engine, &[0], &[1]), Err(GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Operation(symtn::typed::OperationError::InvalidArgument { message }))) if message.contains("lq input components must be finite"))
+        matches!(nonfinite.lq_full(engine, &[0], &[1]).as_ref().err().and_then(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>), Some(symtn::typed::CheckedGenericPlanError::Operation(symtn::typed::OperationError::InvalidArgument { message })) if message.contains("lq input components must be finite"))
     );
     assert_eq!(calls.of(Kernel::QR), 0);
 

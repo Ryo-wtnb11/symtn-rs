@@ -3,6 +3,7 @@
 
 use super::*;
 use symtn::typed::Dest;
+use symtn::typed::Error;
 
 type ToyTensor = TensorMap<CheckedOnlyToy, f64>;
 
@@ -29,14 +30,8 @@ fn bits(tensor: &ToyTensor) -> Vec<u64> {
         .collect()
 }
 
-type Eager = fn(&mut dyn Engine, &ToyTensor) -> Result<ToyTensor, GenericTensorError<ToyError>>;
-type IntoOp = fn(
-    &mut dyn Engine,
-    &ToyTensor,
-    &mut ToyTensor,
-    f64,
-    f64,
-) -> Result<(), GenericTensorError<ToyError>>;
+type Eager = fn(&mut dyn Engine, &ToyTensor) -> Result<ToyTensor, Error>;
+type IntoOp = fn(&mut dyn Engine, &ToyTensor, &mut ToyTensor, f64, f64) -> Result<(), Error>;
 
 /// Why only permute and braid: this toy's planar bends are malformed
 /// (`EmptyTransformBlock` in eager too); checked transpose and repartition
@@ -142,8 +137,8 @@ fn checked_transform_into_publishes_nothing_before_the_write() {
         provider.fail_algebra.store(false, Ordering::Relaxed);
         assert!(
             matches!(
-                error,
-                GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Provider(
+                crate::common::plan_cause(&error),
+                Some(symtn::typed::CheckedGenericPlanError::Provider(
                     ToyError::Algebra
                 ))
             ),
@@ -159,10 +154,7 @@ fn checked_transform_into_publishes_nothing_before_the_write() {
         let shared = destination.clone();
         let error = into(engine, &source, &mut destination, 1.0, 0.5).unwrap_err();
         assert!(
-            matches!(
-                error,
-                GenericTensorError::Facade(symtn::typed::Error::DestinationShared)
-            ),
+            matches!(error, symtn::typed::Error::DestinationShared),
             "{name}: {error:?}"
         );
         drop(shared);

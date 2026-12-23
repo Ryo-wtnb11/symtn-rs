@@ -1111,7 +1111,7 @@ fn checked_generic_left_solve_preserves_injected_backend_provenance() {
     let before_rhs = rhs.dense_data().unwrap().to_vec();
     assert!(matches!(
         lhs.solve(engine, &[0], &[1], &rhs, &[0], &[1]),
-        Err(GenericTensorError::Facade(Error::Operation(error)))
+        Err(Error::Operation(error))
             if matches!(*error, symtn_tensors::OperationError::Dense(
                 DenseError::Backend { op: "solve_into", ref message, .. }
             ) if message == "injected checked solve failure")

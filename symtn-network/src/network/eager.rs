@@ -60,7 +60,7 @@ impl Network {
     ///
     /// # Errors
     ///
-    /// The typed error of the operands' mode (`FacadeError<R>`), on Host and
+    /// The typed error of the operands' mode (`Error`), on Host and
     /// device alike, as [`PlannedNetwork::execute`] returns it.
     pub fn contract<T: NetworkOperand>(
         &self,
@@ -84,7 +84,7 @@ impl Network {
     pub(super) fn contract_preflight<R, D, S>(
         &self,
         tensors: &[&TensorMap<R, D, S>],
-    ) -> Result<(), FacadeError<R>>
+    ) -> Result<(), Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -128,7 +128,7 @@ where
         engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, Self>],
         contracts: bool,
-    ) -> Result<(), FacadeError<R>>;
+    ) -> Result<(), Error>;
 
     /// Whether a workspace may keep this storage's step results to
     /// overwrite them on a later call; a storage that cannot runs every
@@ -136,16 +136,12 @@ where
     const KEEPS_STEP_RESULTS: bool = true;
 
     /// [`PlannedNetwork::execute`] of a sliced plan.
-    #[expect(
-        clippy::type_complexity,
-        reason = "sliced execution returns its tensor and measured statistics together"
-    )]
     fn execute_sliced(
         engines: &mut symtn::typed::Engines<'_>,
         planned: &PlannedNetwork,
         tensors: &[&TensorMap<R, D, Self>],
         payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), FacadeError<R>>;
+    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), Error>;
 }
 
 impl<R, D> NetworkOperandStorage<R, D> for Vec<D>
@@ -158,7 +154,7 @@ where
         _engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D>],
         contracts: bool,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         admit_network_braiding(tensors, contracts)
     }
 
@@ -167,7 +163,7 @@ where
         planned: &PlannedNetwork,
         tensors: &[&TensorMap<R, D>],
         payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D>, SymmetricSliceStats), FacadeError<R>> {
+    ) -> Result<(TensorMap<R, D>, SymmetricSliceStats), Error> {
         let sliced = planned.sliced_execution();
         sliced
             .network
@@ -187,7 +183,7 @@ where
         engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, Self>],
         contracts: bool,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         cuda_operand_admission(engines, tensors, contracts)
     }
 
@@ -196,11 +192,10 @@ where
         _planned: &PlannedNetwork,
         _tensors: &[&TensorMap<R, D, Self>],
         _payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), FacadeError<R>> {
+    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), Error> {
         Err(Error::UnsupportedOnDevice(
             "sliced network execution has no device implementation".to_string(),
-        )
-        .into())
+        ))
     }
 }
 
@@ -219,7 +214,7 @@ where
         engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, Self>],
         contracts: bool,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         __network::admit_mixed_tensors(engines, tensors)?;
         device_preflight(tensors, contracts)
     }
@@ -229,11 +224,10 @@ where
         _planned: &PlannedNetwork,
         _tensors: &[&TensorMap<R, D, Self>],
         _payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), FacadeError<R>> {
+    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), Error> {
         Err(Error::UnsupportedOnDevice(
             "sliced network execution has no Mixed implementation".to_string(),
-        )
-        .into())
+        ))
     }
 }
 
@@ -256,7 +250,7 @@ where
         engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, Self>],
         contracts: bool,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         __network::admit_tracked_engine(engines)?;
         admit_network_braiding(tensors, contracts)
     }
@@ -268,11 +262,10 @@ where
         _planned: &PlannedNetwork,
         _tensors: &[&TensorMap<R, D, Self>],
         _payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), FacadeError<R>> {
+    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), Error> {
         Err(Error::UnsupportedAutodiff {
             operation: "sliced PlannedNetwork::execute",
-        }
-        .into())
+        })
     }
 }
 
@@ -292,7 +285,7 @@ where
     D: TensorScalar + Send + Sync + 'static,
     S: NetworkOperandStorage<R, D>,
 {
-    type Error = FacadeError<R>;
+    type Error = Error;
 
     fn contract_network(
         engines: &mut symtn::typed::Engines<'_>,

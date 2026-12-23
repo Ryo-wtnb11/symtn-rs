@@ -101,9 +101,8 @@ where
     /// aliases the source (a lazy adjoint's parent included); then the operation's own errors, as for [`Self::permute`];
     /// `SpaceMismatch` for a destination whose space or block layout does not
     /// match the result, and [`Error::DestinationShared`] when `destination` shares its
-    /// storage with a clone. Checked Generic reports these in
-    /// [`GenericTensorError::Facade`] and staging failures in
-    /// [`GenericTensorError::Plan`], as for [`Self::permute`]. On CUDA the
+    /// storage with a clone. Checked Generic reports these alike and staging
+    /// failures in [`Error::CheckedGenericPlan`], as for [`Self::permute`]. On CUDA the
     /// storage noun names the placement, and a payload of another device or
     /// engine is [`Error::PlacementMismatch`], checked first under the device
     /// lease.
@@ -148,7 +147,7 @@ where
         codomain_axes: &[usize],
         domain_axes: &[usize],
         destination: Dest<'_, Self, D>,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         let (destination, alpha, beta) = destination.into_parts();
         let engines = &mut cx.engines();
         self.permute_into_impl(
@@ -170,7 +169,7 @@ where
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         self.tree_transform_into(
             engines,
             destination,
@@ -212,7 +211,7 @@ where
         domain_axes: &[usize],
         levels: &[usize],
         destination: Dest<'_, Self, D>,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         let (destination, alpha, beta) = destination.into_parts();
         let engines = &mut cx.engines();
         self.braid_into_impl(
@@ -236,7 +235,7 @@ where
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         let operation = braid_operation(
             self.rank(),
             self.codomain_rank(),
@@ -276,7 +275,7 @@ where
         codomain_axes: &[usize],
         domain_axes: &[usize],
         destination: Dest<'_, Self, D>,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         let (destination, alpha, beta) = destination.into_parts();
         let engines = &mut cx.engines();
         self.transpose_into_impl(
@@ -298,7 +297,7 @@ where
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         self.tree_transform_into(
             engines,
             destination,
@@ -346,7 +345,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         destination: Dest<'_, Self, D>,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         let (destination, alpha, beta) = destination.into_parts();
         let engines = &mut cx.engines();
         self.repartition_into_impl(engines, destination, alpha, beta)
@@ -358,7 +357,7 @@ where
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         let source_codomain_rank = self.codomain_rank();
         let source_rank = self.rank();
         let destination_codomain_rank = destination.codomain_rank();
@@ -412,16 +411,16 @@ where
         beta: D,
         operation: impl FnOnce() -> Result<TreeTransformOperation, Error>,
         exact_layout_probe: impl FnOnce(&mut dyn FnMut(symtn_tensors::TreeTransformOperationView<'_>)),
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         if !self.runtime.same_runtime(&destination.runtime) {
-            return Err(Error::RuntimeMismatch.into());
+            return Err(Error::RuntimeMismatch);
         }
         // The held admitted identities: provider-free, and the provider's
         // own.
         if self.logical_space().space().rule_identity()
             != destination.logical_space().space().rule_identity()
         {
-            return Err(Error::RuleMismatch.into());
+            return Err(Error::RuleMismatch);
         }
         // Why the storage body: a lazy-adjoint source aliases its parent.
         destination_precheck(destination, &self.storage_body().data)?;
@@ -465,9 +464,8 @@ where
     /// Checked Generic providers report an axis misuse and a non-identity
     /// permutation their braiding style refuses
     /// ([`crate::typed::OperationError::UnsupportedBraidingStyle`]) in
-    /// [`GenericTensorError::Facade`] with the same [`Error`], and other
-    /// failures in [`GenericTensorError::Plan`] with the concrete provider error
-    /// preserved as its source. On CUDA a payload of another device or engine
+    /// the same [`Error`], and other failures in [`Error::CheckedGenericPlan`]
+    /// with the concrete provider error preserved in its source. On CUDA a payload of another device or engine
     /// is [`Error::PlacementMismatch`], before any device write.
     ///
     /// # CUDA storage
@@ -533,7 +531,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         codomain_axes: &[usize],
         domain_axes: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.permute_impl(engines, codomain_axes, domain_axes)
     }
@@ -543,7 +541,7 @@ where
         engines: &mut Engines<'_>,
         codomain_axes: &[usize],
         domain_axes: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         if self.axes_are_identity(codomain_axes, domain_axes) {
             self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
@@ -568,8 +566,8 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-        op: impl FnOnce(&Self, &mut Engines<'_>) -> Result<T, FacadeError<R>>,
-    ) -> Result<T, FacadeError<R>> {
+        op: impl FnOnce(&Self, &mut Engines<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         if self.axes_are_identity(rows, cols) {
             return op(self, engines);
         }
@@ -605,16 +603,15 @@ where
     /// lists, and [`Error::Operation`] / [`Error::Core`] /
     /// [`Error::FusionAlgebra`] from the expert layer for a provider that
     /// cannot support the requested braiding; this layer does not re-validate
-    /// axes. Checked Generic reports an axis misuse in
-    /// [`GenericTensorError::Facade`] and other failures in
-    /// [`GenericTensorError::Plan`], as for [`Self::permute`].
+    /// axes. Checked Generic reports an axis misuse alike and other failures
+    /// in [`Error::CheckedGenericPlan`], as for [`Self::permute`].
     pub fn braid(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         codomain_axes: &[usize],
         domain_axes: &[usize],
         levels: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.braid_impl(engines, codomain_axes, domain_axes, levels)
     }
@@ -625,7 +622,7 @@ where
         codomain_axes: &[usize],
         domain_axes: &[usize],
         levels: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         // Keep the established axis/level pre-check and diagnostic.
         let rank = self.rank();
         if levels.len() != rank {
@@ -633,8 +630,7 @@ where
                 "braid levels must list one level per source axis \
                  (expected {rank}, got {})",
                 levels.len()
-            ))
-            .into());
+            )));
         }
         if self.axes_are_identity(codomain_axes, domain_axes) {
             self.admit_shortcut_engine(engines)?;
@@ -670,13 +666,13 @@ where
     /// owns the validation this facade passes through; an axis misuse is
     /// [`Error::Operation`] with
     /// [`crate::typed::OperationError::InvalidPermutation`]. Checked Generic
-    /// reports these in [`GenericTensorError::Facade`] or
-    /// [`GenericTensorError::Plan`] as for [`Self::permute`].
+    /// reports these alike or in [`Error::CheckedGenericPlan`] as for
+    /// [`Self::permute`].
     pub fn repartition(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         num_codomain: usize,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.repartition_impl(engines, num_codomain)
     }
@@ -685,7 +681,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         num_codomain: usize,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         if num_codomain == self.codomain_rank() {
             self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
@@ -727,7 +723,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         codomain_axes: &[usize],
         domain_axes: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.transpose_impl(engines, codomain_axes, domain_axes)
     }
@@ -737,7 +733,7 @@ where
         engines: &mut Engines<'_>,
         codomain_axes: &[usize],
         domain_axes: &[usize],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         if self.axes_are_identity(codomain_axes, domain_axes) {
             self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
@@ -760,7 +756,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         kind: PlanarRequestKind<'_>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let operation = with_planar_axes(
             self.codomain_rank(),
             self.rank(),
@@ -775,8 +771,7 @@ where
                     domain_axes.iter().copied(),
                 ))
             },
-        )
-        .map_err(FacadeError::<R>::from)?;
+        )?;
         self.tree_transform(engines, operation)
     }
 
@@ -788,7 +783,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         operation: TreeTransformOperation,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         #[cfg(feature = "autodiff")]
         if let Some(recorded) = S::record_transform(engines, EXEC, self, &operation) {
             return recorded;
@@ -797,7 +792,7 @@ where
             if let Some(compact) =
                 compact_arms::transform_rank_one_diagonal(engines, host, &operation)?
             {
-                return Ok(S::from_host(EXEC, compact)?);
+                return S::from_host(EXEC, compact);
             }
         }
         if let TypedTensorRepr::Adjoint(_) = &self.repr {
@@ -872,12 +867,12 @@ where
     /// assert_eq!(t.adjoint(engine)?.adjoint(engine)?.dense_data()?, t.dense_data()?);
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
-    pub fn adjoint(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Self, FacadeError<R>> {
+    pub fn adjoint(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.adjoint_impl(engines)
     }
 
-    fn adjoint_impl(&self, engines: &mut Engines<'_>) -> Result<Self, FacadeError<R>> {
+    fn adjoint_impl(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
         // A dense lazy view moves no payload, so it needs nothing of the
         // engine; a compact spectrum is conjugated into a new one here, Host
         // arithmetic the engine admits like any other.
@@ -888,14 +883,12 @@ where
             admit_host_engine(engines)?;
         }
         let view = self.lazy_adjoint()?;
-        Ok(<S as super::storage::sealed::Sealed>::finish_adjoint(
-            engines, view,
-        )?)
+        <S as super::storage::sealed::Sealed>::finish_adjoint(engines, view)
     }
 
     /// [`Self::adjoint`] without an engine: a lazy view or a compact
     /// conjugate, never a payload pass.
-    pub(super) fn lazy_adjoint(&self) -> Result<Self, FacadeError<R>> {
+    pub(super) fn lazy_adjoint(&self) -> Result<Self, Error> {
         // Why not a lazy view of a compact diagonal: densifying its unstored
         // zeros through conjugation would publish them as `0-0i`.
         if let Some(adjoint) = self.compact_adjoint() {

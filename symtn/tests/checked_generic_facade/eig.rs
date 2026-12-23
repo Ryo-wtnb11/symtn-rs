@@ -371,7 +371,7 @@ fn checked_generic_compact_eigh_vals_surfaces_a_decode_failure() {
     provider.fail_decode.store(true, Ordering::Relaxed);
     assert!(matches!(
         compact.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::common::plan_cause(&error), Some(
             symtn::typed::CheckedGenericPlanError::Provider(ToyError::Decode)
         ))
     ));
@@ -409,12 +409,11 @@ fn checked_generic_eigh_lazy_success_and_failure_leave_the_view_lazy() {
         })
         .unwrap();
     let lazy = nonhermitian.adjoint(engine).unwrap();
-    assert!(matches!(
-        lazy.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT),
-        Err(GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Operation(
+    assert!(
+        matches!(lazy.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT).as_ref().err().and_then(crate::common::plan_cause::<crate::checked_generic_facade::ToyError>), Some(symtn::typed::CheckedGenericPlanError::Operation(
             symtn::typed::OperationError::InvalidArgument { message }
-        ))) if message.contains("Hermitian coupled-sector blocks")
-    ));
+        )) if message.contains("Hermitian coupled-sector blocks"))
+    );
     assert!(
         symtn::typed::__network::network_reuse_class(&lazy, false)
             == symtn::typed::__network::NetworkReuseClass::LazyAdjoint
@@ -443,7 +442,7 @@ fn checked_generic_eigh_qdim_and_decode_failures_publish_no_pair() {
     provider.fail_decode.store(true, Ordering::Relaxed);
     assert!(matches!(
         d.diagview(engine),
-        Err(GenericTensorError::Structure(
+        Err(error) if matches!(crate::common::structure_cause(&error), Some(
             CheckedGenericStructureError::Provider(ToyError::Decode)
         ))
     ));
@@ -453,7 +452,7 @@ fn checked_generic_eigh_qdim_and_decode_failures_publish_no_pair() {
     provider.fail_dim.store(true, Ordering::Relaxed);
     assert!(matches!(
         d.domain()[0].find_truncated(&spectra, &Truncation::rank(1)),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::common::plan_cause(&error), Some(
             symtn::typed::CheckedGenericPlanError::Provider(ToyError::Algebra)
         ))
     ));
@@ -483,7 +482,7 @@ fn checked_generic_eig_qdim_and_decode_failures_publish_no_pair() {
     provider.fail_decode.store(true, Ordering::Relaxed);
     assert!(matches!(
         d.diagview(engine),
-        Err(GenericTensorError::Structure(
+        Err(error) if matches!(crate::common::structure_cause(&error), Some(
             CheckedGenericStructureError::Provider(ToyError::Decode)
         ))
     ));
@@ -493,7 +492,7 @@ fn checked_generic_eig_qdim_and_decode_failures_publish_no_pair() {
     provider.fail_dim.store(true, Ordering::Relaxed);
     assert!(matches!(
         d.domain()[0].find_truncated(&spectra, &Truncation::rank(1)),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::common::plan_cause(&error), Some(
             symtn::typed::CheckedGenericPlanError::Provider(ToyError::Algebra)
         ))
     ));
@@ -632,7 +631,7 @@ fn checked_generic_eig_vals_preserves_spectrum_and_dtype() {
     provider.fail_decode.store(true, Ordering::Relaxed);
     assert!(matches!(
         compact.eig_vals(engine, &[0], &[1]),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::common::plan_cause(&error), Some(
             symtn::typed::CheckedGenericPlanError::Provider(ToyError::Decode)
         ))
     ));
