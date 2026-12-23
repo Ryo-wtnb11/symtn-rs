@@ -126,9 +126,7 @@ mod cuda_scalar_sealed {
 /// rejects an `F64` operand against it
 /// (`benchmarks/history/cuda-single-precision-probe-2026-09-20.md`). A lane
 /// value enters the payload dtype through `From` (`(s, 0)` for a complex
-/// payload) when it must meet the payload in one elementwise op. Metadata
-/// symtn decides on is widened to `f64` at the download, so the host-side
-/// spectrum contract is unchanged.
+/// payload) when it must meet the payload in one elementwise op.
 ///
 /// Admitting a dtype here does not by itself open a typed tensor API for it;
 /// `symtn`'s `CudaPayload` admits all four.
@@ -189,14 +187,13 @@ pub trait CudaScalar:
 /// [`TenferroScalar::Real`] types of the admitted payloads. It exists so the
 /// adapter's real-metadata paths — spectrum and reduction downloads, the
 /// Hermitian normalizers, the Hermitian tolerance — are typed by the payload
-/// instead of assuming double precision, while the values symtn's host-side
-/// decisions consume stay `f64`.
+/// instead of assuming double precision.
 pub trait CudaRealScalar: TenferroScalar + cuda_scalar_sealed::Sealed {
     /// This lane's machine epsilon, in the `f64` the host decides in.
     const EPSILON: f64;
 
-    /// Widens one downloaded metadata value to the host decision type. Exact:
-    /// every `f32` is an `f64`.
+    /// Widens one lane value to the host decision type. Exact: every `f32` is
+    /// an `f64`.
     fn widen(self) -> f64;
 
     /// Narrows a host scalar to this lane, rounding to nearest: a device
@@ -516,28 +513,10 @@ fn isize_strides(strides: &[usize]) -> Result<Vec<isize>, DenseError> {
         })
         .collect()
 }
-/// Downloads a small real device tensor of the payload's lane `R` as host
-/// values, widened to `f64`. Only used for spectra / diagonals / reductions —
-/// the sole tensor-shaped data that is allowed to cross the device boundary
-/// implicitly (truncation decisions are host scalar logic).
-///
-/// The lane is the caller's, not `f64` by assumption: a single-precision
-/// payload's singular values, eigenvalues and reductions come back as `F32`,
-/// and demanding `F64` here would make every such call an error. Widening happens on
-/// the host after the transfer, so the bytes moved are the lane's own and
-/// symtn's spectrum contract stays `f64`.
-fn download_values<R: CudaRealScalar>(
-    ctx: &CudaDenseContext,
-    tensor: &Tensor,
-) -> Result<Vec<f64>, DenseError> {
-    Ok(download_scalars::<R>(ctx, tensor)?
-        .into_iter()
-        .map(R::widen)
-        .collect())
-}
 /// Downloads a small device tensor of dtype `T` as host values, counted as
-/// metadata traffic: the transfer under [`download_values`], and the payload
-/// scalar of a device reduction.
+/// metadata traffic: a spectrum in the payload's real lane (truncation and
+/// ordering decisions are host scalar logic), or the payload scalar of a
+/// device reduction.
 fn download_scalars<T: TenferroScalar>(
     ctx: &CudaDenseContext,
     tensor: &Tensor,

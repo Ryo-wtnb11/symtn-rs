@@ -31,6 +31,7 @@
 //! charges and SU(2) spins, whose TensorKit order is the label order the hand
 //! selection breaks ties in, so the kept bond is part of the exact gate.
 
+use crate::fixtures::at_payload;
 use crate::report;
 use crate::su2::su2_irrep;
 use report::Report;
@@ -218,7 +219,7 @@ macro_rules! assert_svd_composition {
         let got_vh_adjoint = got_vh.adjoint($engine).unwrap();
         assert_relation!(
             source.compose($engine, &got_vh_adjoint).unwrap(),
-            got_u.compose($engine, &got_s).unwrap(),
+            got_u.compose($engine, &at_payload(&got_s)).unwrap(),
             terms,
             format!("{case}: t vh^H = u s")
         );
@@ -228,7 +229,7 @@ macro_rules! assert_svd_composition {
                 .unwrap()
                 .compose($engine, source)
                 .unwrap(),
-            got_s.compose($engine, &got_vh).unwrap(),
+            at_payload(&got_s).compose($engine, &got_vh).unwrap(),
             terms,
             format!("{case}: u^H t = s vh")
         );
@@ -323,7 +324,7 @@ macro_rules! assert_eigh_composition {
         );
         assert_relation!(
             source.compose($engine, &got_v).unwrap(),
-            got_v.compose($engine, &got_d).unwrap(),
+            got_v.compose($engine, &at_payload(&got_d)).unwrap(),
             terms,
             format!("{case}: t v = v d")
         );

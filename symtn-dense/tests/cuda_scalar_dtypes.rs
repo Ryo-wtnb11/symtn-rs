@@ -46,7 +46,7 @@ fn cuda_is_hermitian_region<D: CudaScalar>(
 
 /// The payload dtypes under test, with just enough host arithmetic for a
 /// double-precision oracle over the widened fixture.
-trait ProbeScalar: CudaScalar + Copy + Debug + PartialEq {
+trait ProbeScalar: CudaScalar<Real: Into<f64>> + Copy + Debug + PartialEq {
     const NAME: &'static str;
     /// Machine epsilon of this payload's real lane, widened.
     const EPSILON: f64;
@@ -663,10 +663,13 @@ fn download_spectrum<D: ProbeScalar>(
     cuda_download_spectra::<D>(ctx, &[spectrum])
         .expect("spectrum download")
         .remove(0)
+        .into_iter()
+        .map(Into::into)
+        .collect()
 }
 
 /// `U diag(s) Vt == A`, `U^H U == I`, `Vt Vt^H == I`, and a spectrum that is
-/// non-negative, descending and downloaded as `f64` whatever the lane.
+/// non-negative and descending.
 fn svd_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, rows: usize, cols: usize) {
     let k = rows.min(cols);
     let (payload, wide) = fixture::<D>(rows, cols, 0.0);

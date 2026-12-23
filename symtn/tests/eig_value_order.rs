@@ -14,7 +14,7 @@ use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{Eig, Eigh, GradedSpace, HermitianTol, TensorMap};
 
-use crate::fixtures;
+use crate::fixtures::{self, at_payload};
 
 use fixtures::host_runtime;
 
@@ -241,12 +241,18 @@ macro_rules! check_dtype {
             assert_eq!(entry.values.len(), want.len());
             for ((&got, &val), &want) in entry.values.iter().zip(&vals.values).zip(&want) {
                 assert!((got.widen() - want).norm() <= tol, "eigh {got:?} vs {want}");
+                let val = f64::from(val);
                 assert!((val - want).abs() <= tol, "eigh_vals {val} vs {want}");
             }
         }
         assert_relation(
             &widen(h.compose($engine, &v).unwrap().dense_data().unwrap()),
-            &widen(v.compose($engine, &d).unwrap().dense_data().unwrap()),
+            &widen(
+                v.compose($engine, &at_payload(&d))
+                    .unwrap()
+                    .dense_data()
+                    .unwrap(),
+            ),
             tol,
             "eigh t v = v d",
         );
@@ -312,11 +318,17 @@ macro_rules! check_dtype {
             let want = ascending(eigh_values(charge(&entry.sector)));
             let got: Vec<f64> = entry.values.iter().map(|&x| x.widen().re).collect();
             assert_eq!(got, want);
-            assert_eq!(vals.values, want);
+            let vals: Vec<f64> = vals.values.iter().map(|&x| x.into()).collect();
+            assert_eq!(vals, want);
         }
         assert_relation(
             &widen(compact.compose($engine, &v).unwrap().dense_data().unwrap()),
-            &widen(v.compose($engine, &d).unwrap().dense_data().unwrap()),
+            &widen(
+                v.compose($engine, &at_payload(&d))
+                    .unwrap()
+                    .dense_data()
+                    .unwrap(),
+            ),
             0.0,
             "compact eigh t v = v d",
         );

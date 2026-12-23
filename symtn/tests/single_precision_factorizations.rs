@@ -26,6 +26,7 @@
 //! (a gauge-fixed factor, a null-space annihilation). Reconstruction and
 //! isometry laws are backward stable and take `kappa = 1`.
 
+use crate::fixtures::at_payload;
 use crate::single_precision_oracle;
 
 use crate::numerics;
@@ -48,16 +49,16 @@ use single_precision_oracle::{
 /// `svd_compact`/`eigh_full`/`eig_full` → `diagview` → `find_truncated` →
 /// `restrict_leg`.
 #[allow(dead_code)] // each case reads the factors it checks
-struct SvdTruncated<T> {
+struct SvdTruncated<T, V> {
     u: T,
-    s: T,
+    s: V,
     vh: T,
     error: f64,
 }
 
 #[allow(dead_code)] // each case reads the factors it checks
-struct EigenTruncated<T> {
-    d: T,
+struct EigenTruncated<T, V> {
+    d: V,
     v: T,
     error: f64,
 }
@@ -278,8 +279,8 @@ macro_rules! assert_spectra_agree {
             for (index, (&value, &oracle)) in got.values.iter().zip(&expected.values).enumerate() {
                 assert_scalars_agree(
                     &format!("{}: sector {:?} value {index}", $what, got.sector),
-                    Complex64::new(value, 0.0),
-                    Complex64::new(oracle, 0.0),
+                    Complex64::new(value.into(), 0.0),
+                    Complex64::new(oracle.into(), 0.0),
                     $terms,
                 );
             }
@@ -447,7 +448,7 @@ macro_rules! factor_checks {
         assert_reconstruction!(
             $engine,
             format!("{name}: svd_compact"),
-            &u.compose($engine, &s)
+            &u.compose($engine, &at_payload(&s))
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap(),
@@ -476,7 +477,7 @@ macro_rules! factor_checks {
         assert_reconstruction!(
             $engine,
             format!("{name}: svd_full"),
-            &u.compose($engine, &s)
+            &u.compose($engine, &at_payload(&s))
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap(),
@@ -543,7 +544,7 @@ macro_rules! factor_checks {
         );
         let reconstructed = truncated
             .u
-            .compose($engine, &truncated.s)
+            .compose($engine, &crate::fixtures::at_payload(&truncated.s))
             .unwrap()
             .compose($engine, &truncated.vh)
             .unwrap();
@@ -578,7 +579,7 @@ macro_rules! factor_checks {
         assert_reconstruction!(
             $engine,
             format!("{name}: eigh_full"),
-            &v.compose($engine, &d)
+            &v.compose($engine, &at_payload(&d))
                 .unwrap()
                 .compose($engine, &v_adjoint)
                 .unwrap(),
@@ -736,7 +737,7 @@ macro_rules! factor_checks {
                 .unwrap()
                 .iter()
                 .flat_map(|entry| &entry.values)
-                .all(|&value| value
+                .all(|&value| f64::from(value)
                     >= -tolerance(terms, p.norm($engine).map(Into::<f64>::into).unwrap())),
             "{name}: the left polar positive factor must be positive semidefinite"
         );
@@ -781,7 +782,7 @@ macro_rules! factor_checks {
         assert_reconstruction!(
             $engine,
             format!("{name}: svd_compact on a lazy adjoint"),
-            &u.compose($engine, &s)
+            &u.compose($engine, &at_payload(&s))
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap(),
@@ -881,9 +882,14 @@ macro_rules! hermitian_predicate_checks {
         let _ = u;
         let Svd { s: spectrum, .. } = tall.svd_compact($engine, &[0], &[1]).unwrap();
         assert!(
-            is_posdef_compact!($engine, spectrum, PREDICATE_TOL, |v: $narrow| {
-                numerics::Numeric::wide(v).re
-            }),
+            is_posdef_compact!(
+                $engine,
+                spectrum,
+                PREDICATE_TOL,
+                |v: <$narrow as symtn::typed::FactorScalar>::Real| {
+                    numerics::Numeric::wide(v).re
+                }
+            ),
             "{name}: a compact singular-value factor with positive values is positive definite"
         );
     }};
@@ -1049,7 +1055,10 @@ mod checked_generic {
                     assert_reconstruction!(
                         engine,
                         format!("{name}: svd_compact"),
-                        &u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap(),
+                        &u.compose(engine, &at_payload(&s))
+                            .unwrap()
+                            .compose(engine, &vh)
+                            .unwrap(),
                         &tall,
                         terms,
                         $narrow
@@ -1137,7 +1146,7 @@ mod checked_generic {
                         engine,
                         format!("{name}: eigh_full h∘v == v∘d"),
                         &h.compose(engine, &v).unwrap(),
-                        &v.compose(engine, &d).unwrap(),
+                        &v.compose(engine, &at_payload(&d)).unwrap(),
                         h_terms,
                         $narrow
                     );

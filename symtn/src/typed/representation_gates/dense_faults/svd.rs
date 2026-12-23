@@ -108,16 +108,8 @@ fn checked_compact_diagonal_svd_is_direct_for_subnormal_and_overflowing_values()
             }
         };
     }
-    assert_complex_overflow!(
-        Complex32,
-        Complex32::new(f32::MAX, f32::MAX),
-        Complex32::new(f32::INFINITY, 0.0)
-    );
-    assert_complex_overflow!(
-        Complex64,
-        Complex64::new(f64::MAX, f64::MAX),
-        Complex64::new(f64::INFINITY, 0.0)
-    );
+    assert_complex_overflow!(Complex32, Complex32::new(f32::MAX, f32::MAX), f32::INFINITY);
+    assert_complex_overflow!(Complex64, Complex64::new(f64::MAX, f64::MAX), f64::INFINITY);
 }
 #[test]
 fn checked_compact_diagonal_svd_rejects_nonfinite_and_skips_the_provider_when_finite() {

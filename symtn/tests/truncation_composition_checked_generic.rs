@@ -19,6 +19,7 @@
 
 #![cfg(feature = "cgc-gen")]
 
+use crate::fixtures::at_payload;
 use std::sync::Arc;
 use symtn::sector::LieIrrep;
 use symtn::typed::HermitianTol;
@@ -165,7 +166,7 @@ macro_rules! assert_su3_svd_composition {
                     source.compose($engine, &adjoint)
                 }
                 .unwrap(),
-                got_u.compose($engine, &got_s).unwrap(),
+                got_u.compose($engine, &at_payload(&got_s)).unwrap(),
                 terms,
                 format!("{case}: t vh^H = u s")
             );
@@ -173,7 +174,7 @@ macro_rules! assert_su3_svd_composition {
                 owned_adjoint!($engine, got_u, $one)
                     .compose($engine, &source)
                     .unwrap(),
-                got_s.compose($engine, &got_vh).unwrap(),
+                at_payload(&got_s).compose($engine, &got_vh).unwrap(),
                 terms,
                 format!("{case}: u^H t = s vh")
             );
@@ -251,7 +252,7 @@ macro_rules! assert_su3_eigh_composition {
             );
             assert_relation!(
                 source.compose($engine, &got_v).unwrap(),
-                got_v.compose($engine, &got_d).unwrap(),
+                got_v.compose($engine, &at_payload(&got_d)).unwrap(),
                 terms,
                 format!("{case}: t v = v d")
             );

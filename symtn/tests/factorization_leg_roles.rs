@@ -9,6 +9,7 @@
 //! Reconstructions against the permuted tensor are checked as well, so a
 //! wrong permutation cannot hide behind an equally wrong oracle.
 
+use crate::fixtures::at_payload;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 use symtn::sector::charge;
@@ -173,7 +174,7 @@ macro_rules! check_rectangular {
             assert_same!($engine, u, expected.u, format!("{} svd_compact u", $label));
             assert_same!($engine, s, expected.s, format!("{} svd_compact s", $label));
             assert_same!($engine, vh, expected.vh, format!("{} svd_compact vh", $label));
-            assert_close!($engine, u.compose($engine, &s).unwrap().compose($engine, &vh).unwrap(), p, tol, $label);
+            assert_close!($engine, u.compose($engine, &at_payload(&s)).unwrap().compose($engine, &vh).unwrap(), p, tol, $label);
         }
 
         let Svd { u, s, vh } = t.svd_full($engine, rows, cols).unwrap();
@@ -181,7 +182,7 @@ macro_rules! check_rectangular {
         assert_same!($engine, u, expected.u, format!("{} svd_full u", $label));
         assert_same!($engine, s, expected.s, format!("{} svd_full s", $label));
         assert_same!($engine, vh, expected.vh, format!("{} svd_full vh", $label));
-        assert_close!($engine, u.compose($engine, &s).unwrap().compose($engine, &vh).unwrap(), p, tol, $label);
+        assert_close!($engine, u.compose($engine, &at_payload(&s)).unwrap().compose($engine, &vh).unwrap(), p, tol, $label);
 
         assert_eq!(
             t.svd_vals($engine, rows, cols).unwrap(),
@@ -282,7 +283,7 @@ macro_rules! check_square {
             let v_adjoint = &v.adjoint($engine).unwrap().materialize($engine).unwrap();
             assert_close!(
                 $engine,
-                v.compose($engine, &d)
+                v.compose($engine, &at_payload(&d))
                     .unwrap()
                     .compose($engine, v_adjoint)
                     .unwrap(),

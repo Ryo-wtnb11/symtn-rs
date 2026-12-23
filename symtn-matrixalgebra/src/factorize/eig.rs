@@ -94,8 +94,8 @@ pub(crate) const EXP_SPECTRAL_ROUTE_EPSILONS: f64 = 64.0;
 /// forward LAPACK's ascending order unsorted, and `DiagonalAlgorithm`
 /// sorts by `real` with the stable `sortperm`
 /// (<https://github.com/QuantumKitHub/MatrixAlgebraKit.jl/blob/33d77fdf032d5ffa36310a04c21aef0c51a554f3/src/implementations/eigh.jl#L179>).
-pub fn ascending_eigh_order(values: &[f64], order: &mut [usize]) -> bool {
-    stable_ascending_order(values, order, f64::total_cmp)
+pub fn ascending_eigh_order<V: Copy + Into<f64>>(values: &[V], order: &mut [usize]) -> bool {
+    stable_ascending_order(values, order, real_total_cmp)
 }
 
 /// symtn's EIG value order within one coupled sector: ascending
@@ -110,6 +110,12 @@ pub fn ascending_eigh_order(values: &[f64], order: &mut [usize]) -> bool {
 /// O(n³) solver.
 pub fn lexicographic_eig_order(values: &[Complex64], order: &mut [usize]) -> bool {
     stable_ascending_order(values, order, lexicographic_eig_cmp)
+}
+
+/// The total order of a real scalar of either precision, compared in `f64`:
+/// the widening is exact and keeps the order.
+pub(super) fn real_total_cmp<V: Copy + Into<f64>>(left: &V, right: &V) -> std::cmp::Ordering {
+    (*left).into().total_cmp(&(*right).into())
 }
 
 fn lexicographic_eig_cmp(left: &Complex64, right: &Complex64) -> std::cmp::Ordering {
@@ -153,31 +159,31 @@ fn sort_spectrum<T>(values: &mut [T], cmp: impl Fn(&T, &T) -> std::cmp::Ordering
 /// ([`ascending_eigh_order`]); `eigenvalues` keeps the signed values in that
 /// order and `D : W <- W` is their diagonal tensor.
 #[derive(Clone, Debug)]
-pub(crate) struct EighFull<R, D> {
-    pub d: BoundTensorMap<R, D>,
+pub(crate) struct EighFull<R, D: FactorScalar> {
+    pub d: BoundTensorMap<R, D::Real>,
     pub v: BoundTensorMap<R, D>,
-    pub eigenvalues: Vec<SectorSpectrum>,
+    pub eigenvalues: Vec<SectorSpectrum<D::Real>>,
 }
 
 /// Dynamic-rank `EighFull`. Carries only the eigenvector map and the O(rank)
 /// spectrum, so callers that keep `D` diagonal (the user layer, via compact
 /// diagonal storage) never pay the O(rank²) materialization.
 #[derive(Clone, Debug)]
-pub struct EighFullDyn<R, D> {
+pub struct EighFullDyn<R, D: FactorScalar> {
     pub(super) v: BoundDynFactor<R, D>,
-    pub(super) eigenvalues: Vec<SectorSpectrum>,
+    pub(super) eigenvalues: Vec<SectorSpectrum<D::Real>>,
 }
 
-impl<R, D> EighFullDyn<R, D> {
+impl<R, D: FactorScalar> EighFullDyn<R, D> {
     pub fn v(&self) -> &BoundDynFactor<R, D> {
         &self.v
     }
 
-    pub fn eigenvalues(&self) -> &[SectorSpectrum] {
+    pub fn eigenvalues(&self) -> &[SectorSpectrum<D::Real>] {
         &self.eigenvalues
     }
 
-    pub fn into_parts(self) -> (BoundDynFactor<R, D>, Vec<SectorSpectrum>) {
+    pub fn into_parts(self) -> (BoundDynFactor<R, D>, Vec<SectorSpectrum<D::Real>>) {
         (self.v, self.eigenvalues)
     }
 }
@@ -201,7 +207,7 @@ where
     let out = eigh_full_dyn(engine, dense, &dynamic, HermitianTol::DEFAULT)?;
     // Materialize the dense diagonal here (this wrapper returns a dense `D`);
     // the dyn producer does not build it.
-    let d = diagonal_bond_svd_factor(dynamic.space(), &out.eigenvalues, &D::from_real)?;
+    let d = diagonal_bond_svd_factor(dynamic.space(), &out.eigenvalues, &|value| value)?;
     Ok(EighFull {
         d: typed_from_bound_factor(d)?,
         v: typed_from_bound_factor(out.v)?,
@@ -267,12 +273,13 @@ where
 /// The one Host body of a whole payload (the plan itself) and of a part of a
 /// mixed-residency payload ([`CompactFactorPlan::restrict`]); publishing is
 /// the caller's.
+#[allow(clippy::type_complexity)]
 pub fn eigh_full_regions<E, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
     data: &[D],
     plan: &CompactFactorPlan,
-) -> Result<(Vec<D>, Vec<SectorSpectrum>), OperationError>
+) -> Result<(Vec<D>, Vec<SectorSpectrum<D::Real>>), OperationError>
 where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
@@ -438,11 +445,11 @@ where
 /// Sorts one admitted real diagonal sector into [`ascending_eigh_order`]
 /// and writes the matching permutation into the zeroed column-major `n x n`
 /// `vectors` (MAK `eigh_full!(::Diagonal, …, ::DiagonalAlgorithm)`).
-fn compact_diagonal_eigh_sector<D: FactorScalar>(values: &[D], vectors: &mut [D]) -> Vec<f64> {
+fn compact_diagonal_eigh_sector<D: FactorScalar>(values: &[D], vectors: &mut [D]) -> Vec<D::Real> {
     let n = values.len();
-    let real: Vec<f64> = values
+    let real: Vec<D::Real> = values
         .iter()
-        .map(|value| value.widen_complex().re)
+        .map(|value| D::Real::from_real(value.widen_complex().re))
         .collect();
     let mut order = vec![0; n];
     ascending_eigh_order(&real, &mut order);
@@ -656,7 +663,7 @@ fn eigh_vals_diagonal<A, R, D>(
     space: &BoundDynamicFusionMapSpace<R>,
     spectrum: &[SectorSpectrum<D>],
     hermitian_tol: HermitianTol,
-) -> Result<Vec<SectorSpectrum>, A::Error>
+) -> Result<Vec<SectorSpectrum<D::Real>>, A::Error>
 where
     A: FactorSpaceAuthority<R>,
     A::Error: From<OperationError>,
@@ -665,14 +672,14 @@ where
     let bond = hermitian_diagonal_bond(authority, space, spectrum, hermitian_tol)?;
     let mut result = Vec::with_capacity(bond.len());
     for region in bond.iter() {
-        let mut values: Vec<f64> = bond
+        let mut values: Vec<D::Real> = bond
             .entry(region)
             .values
             .iter()
-            .map(|&value| value.widen_complex().re)
+            .map(|&value| D::Real::from_real(value.widen_complex().re))
             .collect();
         validate_real_eigenvalues(&values)?;
-        sort_spectrum(&mut values, f64::total_cmp);
+        sort_spectrum(&mut values, real_total_cmp);
         result.push(SectorSpectrum {
             sector: region.coupled(),
             values,
@@ -785,7 +792,7 @@ pub(crate) fn eigh_vals<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
     input: &BoundTensorMapRef<'_, R, D>,
-) -> Result<Vec<SectorSpectrum>, OperationError>
+) -> Result<Vec<SectorSpectrum<D::Real>>, OperationError>
 where
     E: DenseExecutor + ?Sized,
     R: MultiplicityFreeRigidSymbols,
@@ -800,7 +807,7 @@ pub fn eigh_vals_dyn<E, R, D>(
     dense: &mut E,
     input: &BoundDynamicTensorRef<'_, R, D>,
     hermitian_tol: HermitianTol,
-) -> Result<Vec<SectorSpectrum>, OperationError>
+) -> Result<Vec<SectorSpectrum<D::Real>>, OperationError>
 where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
@@ -869,8 +876,6 @@ pub struct EighScratch<D: FactorScalar> {
     order: Vec<usize>,
     visited: Vec<bool>,
     column: Vec<D>,
-    /// The solver's values of [`eigh_sector_into`], in its order.
-    real: Vec<f64>,
 }
 
 impl<D: FactorScalar> EighScratch<D> {
@@ -879,7 +884,6 @@ impl<D: FactorScalar> EighScratch<D> {
             order: Vec::with_capacity(max_n),
             visited: vec![false; max_n],
             column: vec![D::zero(); max_n],
-            real: Vec::with_capacity(max_n),
         }
     }
 }
@@ -895,7 +899,7 @@ impl<D: FactorScalar> EighScratch<D> {
 /// solved ([`FactorGauge::LargestInLeft`]).
 #[inline]
 fn order_eigh_sector<D: FactorScalar>(
-    real_values: &[f64],
+    real_values: &[D::Real],
     vectors: &mut [D],
     n: usize,
     scratch: &mut EighScratch<D>,
@@ -905,7 +909,6 @@ fn order_eigh_sector<D: FactorScalar>(
         order,
         visited,
         column,
-        ..
     } = scratch;
     order.clear();
     order.resize(n, 0);
@@ -930,7 +933,7 @@ fn eigh_sectors_staged<E, D>(
     blocks: &[(&[D], usize, usize)],
     vectors: Vec<&mut [D]>,
     scratch: &mut EighScratch<D>,
-    mut stage: impl FnMut(usize, Vec<f64>, &mut [D]) -> Result<(), OperationError>,
+    mut stage: impl FnMut(usize, Vec<D::Real>, &mut [D]) -> Result<(), OperationError>,
 ) -> Result<(), OperationError>
 where
     E: DenseExecutor + ?Sized,
@@ -970,16 +973,16 @@ where
             outcome.map_err(|failure| OperationError::Dense(failure.into_error()))?;
             let n = blocks[index].1;
             let [values, vectors, _] = dest.outputs_mut();
-            let real_values = widened_spectrum(dest_data::<D::Real>(values, "eigh_into")?);
+            let real_values = dest_data::<D::Real>(values, "eigh_into")?;
             let vectors = dest_data::<D>(vectors, "eigh_into")?;
-            let sorted_values = if order_eigh_sector(&real_values, vectors, n, scratch)? {
+            let sorted_values = if order_eigh_sector(real_values, vectors, n, scratch)? {
                 scratch
                     .order
                     .iter()
                     .map(|&index| real_values[index])
                     .collect()
             } else {
-                real_values
+                real_values.to_vec()
             };
             stage(index, sorted_values, vectors)
         },
@@ -994,9 +997,9 @@ where
 /// applies), and no allocation beyond the executor's outputs. The input must already be
 /// admitted (endomorphism stacking, finite, Hermitian).
 ///
-/// Why the owned one-input batch, not `factorize_batch_into`: the caller
-/// widens the spectrum to `f64` and reorders both outputs before placing
-/// them, so destinations would still need this scratch and a second copy.
+/// Why the owned one-input batch, not `factorize_batch_into`: both outputs
+/// may be reordered before the caller places them, so destinations would
+/// still need this scratch and a second copy.
 #[doc(hidden)]
 pub fn eigh_sector_into<E, D>(
     engine: &mut dyn Engine,
@@ -1004,32 +1007,27 @@ pub fn eigh_sector_into<E, D>(
     matrix: &[D],
     n: usize,
     scratch: &mut EighScratch<D>,
-    values: &mut [f64],
+    values: &mut [D::Real],
 ) -> Result<Vec<D>, OperationError>
 where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
 {
     let (values_tensor, vectors_tensor) = compact_eigh_outputs(engine, dense, matrix, n)?;
-    let mut real = std::mem::take(&mut scratch.real);
-    let result = (|| {
-        D::real_spectrum_into(DENSE_IO, &values_tensor, &mut real)
-            .map_err(OperationError::Dense)?;
-        check_contiguous_output("eigh_into", real.len(), values_tensor.shape(), &[n])
-            .map_err(OperationError::Dense)?;
-        let mut vectors = compact_factor_output_owned::<D>(vectors_tensor, &[n, n], "eigh_into")?;
-        if order_eigh_sector(&real, &mut vectors, n, scratch)? {
-            for (slot, &index) in values.iter_mut().zip(&scratch.order) {
-                *slot = real[index];
-            }
-        } else {
-            values.copy_from_slice(&real);
+    let real = <D::Real as DenseIo>::dense_slice(DENSE_IO, &values_tensor)
+        .map_err(OperationError::Dense)?;
+    check_contiguous_output("eigh_into", real.len(), values_tensor.shape(), &[n])
+        .map_err(OperationError::Dense)?;
+    let mut vectors = compact_factor_output_owned::<D>(vectors_tensor, &[n, n], "eigh_into")?;
+    if order_eigh_sector(real, &mut vectors, n, scratch)? {
+        for (slot, &index) in values.iter_mut().zip(&scratch.order) {
+            *slot = real[index];
         }
-        gauge_eigenvectors(&mut vectors, n)?;
-        Ok(vectors)
-    })();
-    scratch.real = real;
-    result
+    } else {
+        values.copy_from_slice(real);
+    }
+    gauge_eigenvectors(&mut vectors, n)?;
+    Ok(vectors)
 }
 
 /// The finite-input admission of [`op::EighFull`](super::op::EighFull), for a prepared caller.
@@ -1156,7 +1154,7 @@ fn eigh_vals_spectra<E, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
     matrices: &(impl SectorMatrices<D> + ?Sized),
-) -> Result<Vec<SectorSpectrum>, OperationError>
+) -> Result<Vec<SectorSpectrum<D::Real>>, OperationError>
 where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
@@ -1173,11 +1171,11 @@ where
         |index, outcome| {
             let values_tensor = single_output(outcome, "eigh_vals")?;
             let n = blocks[index].1;
-            let mut sorted =
-                D::real_spectrum(DENSE_IO, &values_tensor).map_err(OperationError::Dense)?;
+            let mut sorted = <D::Real as DenseIo>::dense_into_vec(DENSE_IO, values_tensor)
+                .map_err(OperationError::Dense)?;
             sorted.truncate(n);
             validate_real_eigenvalues(&sorted)?;
-            sort_spectrum(&mut sorted, f64::total_cmp);
+            sort_spectrum(&mut sorted, real_total_cmp);
             eigenvalues.push(SectorSpectrum {
                 sector: sectors[index],
                 values: sorted,
@@ -1535,12 +1533,16 @@ pub(super) fn invalid_eigenvalues(op: &'static str) -> OperationError {
     })
 }
 
-pub(crate) fn validate_real_eigenvalues(values: &[f64]) -> Result<(), OperationError> {
+pub(crate) fn validate_real_eigenvalues<V: Copy + Into<f64>>(
+    values: &[V],
+) -> Result<(), OperationError> {
     symtn_dense::finite_eigenvalues(values.iter().copied()).map_err(OperationError::Dense)
 }
 
 #[cfg(test)]
-pub(crate) fn validate_real_eigenvalues_for_test(values: &[f64]) -> Result<(), OperationError> {
+pub(crate) fn validate_real_eigenvalues_for_test<V: Copy + Into<f64>>(
+    values: &[V],
+) -> Result<(), OperationError> {
     validate_real_eigenvalues(values)
 }
 
@@ -1759,7 +1761,7 @@ where
 }
 
 impl<R, D: FactorScalar> FactorOp<R, D> for op::EighVals {
-    type Output = Vec<SectorSpectrum>;
+    type Output = Vec<SectorSpectrum<D::Real>>;
 }
 
 /// Hermitian eigenvalues in fusion mode `M`, ascending per coupled sector.

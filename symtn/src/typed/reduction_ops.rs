@@ -460,7 +460,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: TypedAdjointSpace<R>,
     D: TensorScalar + FactorScalar<Real = F>,
-    F: FactorScalar + Into<f64>,
+    F: RealScalar,
     S: ElementwiseExec<R, D>,
 {
     fn scale_by_inverse(

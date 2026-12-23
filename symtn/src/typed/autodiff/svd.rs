@@ -28,14 +28,14 @@ use num_complex::Complex64;
 
 use super::contract::ContractOp;
 use super::factor::{
-    check_payload, current_split, hash_tol, record_factor, regions, session_tol, FactorKind,
-    FactorMap, FactorOperation, FACTOR_FAMILY,
+    check_payload, current_split, hash_tol, payload_spectrum, publish_spectrum, record_factor,
+    regions, session_tol, FactorKind, FactorMap, FactorOperation, FACTOR_FAMILY,
 };
 use super::leg::{leg_op, LegOp};
 use super::phase::infinitesimal_phases;
 use super::spectral::{BondPositions, Check, Kernel, Part, Spectral, SpectralScaleOp, Term};
 use super::*;
-use crate::typed::factorize::svd_bond_legs;
+use crate::typed::factorize::{svd_bond_legs, SpectrumMap};
 
 pub(super) const KEPT_SVD_FAMILY: &str = "symtn.kept_svd.v1";
 
@@ -45,11 +45,12 @@ pub(super) const KEPT_SVD_FAMILY: &str = "symtn.kept_svd.v1";
 /// publishes), and an executor that runs the untracked decomposition; the
 /// engine is admitted when the op records, after these checks. `s` is a dense
 /// tracked tensor (a tracked payload is dense), the singular values on its
-/// diagonal.
+/// diagonal, converted to the real dtype ([`publish_spectrum`]).
+#[allow(clippy::type_complexity)]
 pub(super) fn record_svd<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
-) -> Result<Svd<TensorMap<R, D, Tracked>>, Error>
+) -> Result<Svd<TensorMap<R, D, Tracked>, SpectrumMap<R, D, Tracked>>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R>
@@ -75,6 +76,7 @@ where
         plan.right_space(source).map_err(Error::from)?,
     ];
     let [u, s, vh] = record_factor(engines, t, outputs, SvdKind, tol)?;
+    let s = publish_spectrum(engines, s)?;
     Ok(Svd { u, s, vh })
 }
 
@@ -105,7 +107,7 @@ where
     ) -> Result<Vec<TensorMap<R, D>>, Error> {
         let (rows, cols) = current_split(t);
         let Svd { u, s, vh } = t.svd_compact(&mut *engines, &rows, &cols)?;
-        Ok(vec![u, s.materialize(engines)?, vh])
+        Ok(vec![u, payload_spectrum(engines, &s)?, vh])
     }
 
     /// [`svd_pushforward`] reading every vector of the bond.
@@ -552,14 +554,15 @@ where
 }
 
 /// Records tracked `svd_trunc` of `t`: [`KeptSvdOp`] on `t` and its
-/// untracked compact SVD `compact` (which enters as constants), cut to
+/// untracked compact SVD `compact`, `[u, s, vh]` (which enters as constants), cut to
 /// `selection` of the bond. Returns the kept factors.
+#[allow(clippy::type_complexity)]
 pub(super) fn record_trunc<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
-    compact: Svd<TensorMap<R, D>>,
+    compact: [TensorMap<R, D>; 3],
     selection: &LegSelection<R>,
-) -> Result<Svd<TensorMap<R, D, Tracked>>, Error>
+) -> Result<Svd<TensorMap<R, D, Tracked>, SpectrumMap<R, D, Tracked>>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R>
@@ -569,9 +572,7 @@ where
     D: FactorizationScalar,
 {
     let tol = session_tol(engines)?;
-    let Svd { u, s, vh } = compact;
-    let factors = [u, s, vh];
-    let spaces = factors
+    let spaces = compact
         .each_ref()
         .map(|factor| factor.logical_space().clone());
     let legs = svd_bond_legs(spaces[0].space().nout(), selection);
@@ -585,7 +586,7 @@ where
     let source = payload(t)?;
     let mut inputs = vec![source.clone()];
     // The owned compact factors move into the constants, uncopied.
-    for factor in factors {
+    for factor in compact {
         let data = into_dense_payload(factor)?;
         let tensor = Tensor::from_vec_col_major(vec![data.len()], data).map_err(ad_error)?;
         inputs.push(
@@ -620,6 +621,7 @@ where
         .collect::<Vec<_>>()
         .try_into()
         .map_err(|_| Error::Internal("the truncated SVD returns three kept factors"))?;
+    let s = publish_spectrum(engines, s)?;
     Ok(Svd { u, s, vh })
 }
 

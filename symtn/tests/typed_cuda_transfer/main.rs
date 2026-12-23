@@ -29,10 +29,11 @@ use symtn::sector::{
 use symtn::typed::FusionAlgebraError;
 use symtn::typed::TensorScalar;
 use symtn::typed::{
-    BlockFusionTrees, ContractSpec, CudaStorage, Eigh, GradedSpace, Qr, Runtime, Svd, TensorMap,
-    Truncation,
+    BlockFusionTrees, ContractSpec, CudaPayload, CudaStorage, Eigh, FactorScalar, GradedSpace, Qr,
+    Runtime, Svd, TensorMap, Truncation,
 };
 
+use crate::fixtures::at_payload;
 use crate::numerics;
 
 /// Floating terms per compared entry, per family of device gates: a
@@ -44,9 +45,9 @@ const FACTOR_TERMS: usize = 64;
 /// The Host truncated SVD the device composition is compared with: the same
 /// composition on Host factors, with the kept values widened to `f64` and
 /// ordered by provider label.
-struct HostSvdTrunc<R: SectorCodec, D> {
+struct HostSvdTrunc<R: SectorCodec, D: FactorScalar> {
     u: TensorMap<R, D>,
-    s: TensorMap<R, D>,
+    s: TensorMap<R, D::Real>,
     vh: TensorMap<R, D>,
     singular_values: Vec<symtn::typed::SectorSpectrum<R::Sector, f64>>,
     error: f64,
@@ -325,14 +326,15 @@ fn assert_typed_cuda_svd_matches_host<R>(
 }
 
 /// Host and device factors, as `svd_compact` returns them.
-type HostSvdFactors<R, D> = Svd<TensorMap<R, D>>;
-type DeviceSvdFactors<R, D> = Svd<TensorMap<R, D, CudaStorage<D>>>;
+type HostSvdFactors<R> = Svd<TensorMap<R, f64>, TensorMap<R, f64>>;
+type DeviceSvdFactors<R> =
+    Svd<TensorMap<R, f64, CudaStorage<f64>>, TensorMap<R, f64, CudaStorage<f64>>>;
 
 fn assert_cuda_svd_result<R>(
     engine: &mut dyn symtn::typed::Engine,
     source: &TensorMap<R, f64>,
-    expected: &HostSvdFactors<R, f64>,
-    factors: DeviceSvdFactors<R, f64>,
+    expected: &HostSvdFactors<R>,
+    factors: DeviceSvdFactors<R>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -445,9 +447,9 @@ fn distinct_c64_fill<S>() -> impl FnMut(&BlockFusionTrees<S>, &[usize]) -> Compl
     }
 }
 
-fn assert_device_factor_handles<R, const N: usize>(
+fn assert_device_factor_handles<R, D: CudaPayload, const N: usize>(
     source: &TensorMap<R, Complex64>,
-    factors: [&TensorMap<R, Complex64, CudaStorage<Complex64>>; N],
+    factors: [&TensorMap<R, D, CudaStorage<D>>; N],
 ) where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
 {
@@ -490,7 +492,8 @@ fn assert_c64_svd_matches_host<R>(
     } = device
         .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap();
-    assert_device_factor_handles(source, [&u_device, &s_device, &vh_device]);
+    assert_device_factor_handles(source, [&u_device, &vh_device]);
+    assert_device_factor_handles(source, [&s_device]);
 
     let u = u_device
         .place(&mut symtn::typed::CpuEngine::serial())
@@ -501,9 +504,10 @@ fn assert_c64_svd_matches_host<R>(
     let vh = vh_device
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
-    for (actual, expected) in [(&u, &expected.u), (&s, &expected.s), (&vh, &expected.vh)] {
+    for (actual, expected) in [(&u, &expected.u), (&vh, &expected.vh)] {
         assert_eq!(structural_snapshot(actual), structural_snapshot(expected));
     }
+    assert_eq!(structural_snapshot(&s), structural_snapshot(&expected.s));
     // `u`/`vh` are basis-dependent in a degenerate spectrum, so only
     // gauge-invariant quantities are compared: the spectrum, both
     // orthonormality relations, and `u s vh`.
@@ -525,7 +529,7 @@ fn assert_c64_svd_matches_host<R>(
     );
     numerics::assert_slices_close(
         "u.compose(s)  .compose(vh)",
-        u.compose(engine, &s)
+        u.compose(engine, &at_payload(&s))
             .unwrap()
             .compose(engine, &vh)
             .unwrap()

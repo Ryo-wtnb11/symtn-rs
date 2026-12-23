@@ -3,6 +3,7 @@
 //! `[l] <- [l, l]` wide.
 
 use super::*;
+use crate::fixtures::at_payload;
 use symtn::typed::{Eig, Eigh, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, Truncation};
 
 fn magnitude<T: numerics::Numeric>(value: T) -> f64 {
@@ -64,8 +65,8 @@ macro_rules! assert_decompositions {
             ("svd_compact", a.svd_compact($engine, &rows, &cols).unwrap()),
             ("svd_full", a.svd_full($engine, &rows, &cols).unwrap()),
         ] {
-            for factor in [&u, &s, &vh] {
-                assert!(std::ptr::eq(factor.rule(), $provider.as_ref()), "{name}");
+            for rule in [u.rule(), s.rule(), vh.rule()] {
+                assert!(std::ptr::eq(rule, $provider.as_ref()), "{name}");
             }
             if name == "svd_compact" {
                 assert!(s.dense_data().is_err(), "compact S is a compact diagonal");
@@ -85,7 +86,7 @@ macro_rules! assert_decompositions {
             assert_eq!(u.domain(), s.codomain(), "{name}");
             assert_eq!(s.domain(), vh.codomain(), "{name}");
             let rebuilt = u
-                .compose($engine, &s)
+                .compose($engine, &at_payload(&s))
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap();
@@ -444,15 +445,9 @@ in_both_modes! {
         assert_isometry!(engine, &runtime, &v, "V");
         let Eigh { d: complex_d, v: complex_v } =
             complex.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-        assert!(complex_d
-            .diagview(engine)
-            .unwrap()
-            .iter()
-            .flat_map(|e| &e.values)
-            .all(|value| value.im == 0.0));
         let complex_v_adjoint = complex_v.adjoint(engine).unwrap().materialize(engine).unwrap();
         let rebuilt = complex_v
-            .compose(engine, &complex_d)
+            .compose(engine, &at_payload(&complex_d))
             .unwrap()
             .compose(engine, &complex_v_adjoint)
             .unwrap();

@@ -198,7 +198,7 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
     );
     let Svd { u, s: sigma, vh } = adjoint.svd_compact(engine, &[0], &[1]).unwrap();
     let reconstructed = u
-        .compose(engine, &sigma)
+        .compose(engine, &crate::fixtures::at_payload(&sigma))
         .unwrap()
         .compose(engine, &vh)
         .unwrap();

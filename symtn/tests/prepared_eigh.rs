@@ -17,6 +17,7 @@ use crate::report;
 use report::Report;
 
 use std::fmt::Debug;
+use symtn::typed::FactorScalar;
 use symtn::typed::HermitianTol;
 
 use num_complex::{Complex32, Complex64};
@@ -670,11 +671,11 @@ fn members_equal_eager_bitwise_across_member_counts() {
     bitwise_across_member_counts("fz2u1", fz2u1_legs().0);
 }
 
-fn bits<D: crate::common::Payload>(data: &[D]) -> Vec<(u64, u64)> {
+fn bits<D: crate::numerics::Numeric>(data: &[D]) -> Vec<(u64, u64)> {
     data.iter()
         .map(|z| {
-            let (re, im) = z.parts();
-            (re.to_bits(), im.to_bits())
+            let z = z.wide();
+            (z.re.to_bits(), z.im.to_bits())
         })
         .collect()
 }
@@ -686,7 +687,7 @@ fn bits<D: crate::common::Payload>(data: &[D]) -> Vec<(u64, u64)> {
 fn check_complex_member<R, D>(
     what: &str,
     input: &TensorMap<R, D>,
-    d: &TensorMap<R, D>,
+    d: &TensorMap<R, <D as FactorScalar>::Real>,
     v: &TensorMap<R, D>,
     oracle: Option<&[SectorOracle<<R as SectorCodec>::Sector>]>,
 ) where

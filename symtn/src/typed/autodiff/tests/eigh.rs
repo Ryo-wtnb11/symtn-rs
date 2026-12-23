@@ -233,7 +233,7 @@ fn eigh_derivatives() {
 /// degeneracy tolerance, the diagonal included.
 pub(super) fn gauge_residuals<R, D>(
     engine: &mut CpuEngine,
-    f: &Eigh<TensorMap<R, D>>,
+    f: &Eigh<TensorMap<R, D>, TensorMap<R, D>>,
     c_v: &TensorMap<R, D>,
 ) -> Vec<(crate::sector::SectorId, f64)>
 where

@@ -8,7 +8,7 @@ pub trait FactorScalar: DenseRecouplingScalar + ZeroBytes + sealed::DenseIo {
     /// Output scalar of the general (non-Hermitian) eigendecomposition.
     type Eig: FactorScalar;
     /// Real scalar used by singular-value/eigenvalue outputs.
-    type Real: FactorScalar<Real = Self::Real> + Into<f64>;
+    type Real: FactorScalar<Real = Self::Real> + SpectrumMagnitude + Into<f64>;
 
     fn from_real(value: f64) -> Self;
     /// Widens to `Complex64` (general eigenvalue bookkeeping).
@@ -192,11 +192,12 @@ impl SpectrumMagnitude for num_complex::Complex32 {
     }
 }
 
-/// One coupled sector's factorization spectrum: singular values (`f64`,
-/// descending), Hermitian eigenvalues (signed `f64`, ascending), or general
-/// eigenvalues (`Complex64`, ascending lexicographic `(re, im)`).
+/// One coupled sector's factorization spectrum: singular values
+/// ([`FactorScalar::Real`], descending), Hermitian eigenvalues (signed
+/// [`FactorScalar::Real`], ascending), or general eigenvalues (`Complex64`,
+/// ascending lexicographic `(re, im)`).
 #[derive(Clone, Debug, PartialEq)]
-pub struct SectorSpectrum<V = f64> {
+pub struct SectorSpectrum<V> {
     pub sector: SectorId,
     pub values: Vec<V>,
 }
@@ -286,16 +287,6 @@ mod sealed {
         fn dense_slice(_: Token, tensor: &DenseTensor) -> Result<&[Self], DenseError>;
         /// Consuming conversions may transfer backend-owned host storage.
         fn dense_into_vec(_: Token, tensor: DenseTensor) -> Result<Vec<Self>, DenseError>;
-        /// Real spectrum output (singular values, Hermitian eigenvalues)
-        /// widened to `f64` for the host-side truncation policies.
-        fn real_spectrum(_: Token, tensor: &DenseTensor) -> Result<Vec<f64>, DenseError>;
-        /// [`Self::real_spectrum`] into `out` (cleared first), reusing its
-        /// capacity.
-        fn real_spectrum_into(
-            _: Token,
-            tensor: &DenseTensor,
-            out: &mut Vec<f64>,
-        ) -> Result<(), DenseError>;
     }
 
     impl DenseIo for f32 {
@@ -305,25 +296,6 @@ mod sealed {
 
         fn dense_into_vec(_: Token, tensor: DenseTensor) -> Result<Vec<Self>, DenseError> {
             tensor.into_f32_vec()
-        }
-
-        fn real_spectrum(_: Token, tensor: &DenseTensor) -> Result<Vec<f64>, DenseError> {
-            Ok(tensor
-                .as_f32_slice()?
-                .iter()
-                .map(|&value| value as f64)
-                .collect())
-        }
-
-        fn real_spectrum_into(
-            _: Token,
-            tensor: &DenseTensor,
-            out: &mut Vec<f64>,
-        ) -> Result<(), DenseError> {
-            let values = tensor.as_f32_slice()?;
-            out.clear();
-            out.extend(values.iter().map(|&value| value as f64));
-            Ok(())
         }
     }
 
@@ -335,21 +307,6 @@ mod sealed {
         fn dense_into_vec(_: Token, tensor: DenseTensor) -> Result<Vec<Self>, DenseError> {
             tensor.into_f64_vec()
         }
-
-        fn real_spectrum(_: Token, tensor: &DenseTensor) -> Result<Vec<f64>, DenseError> {
-            Ok(tensor.as_f64_slice()?.to_vec())
-        }
-
-        fn real_spectrum_into(
-            _: Token,
-            tensor: &DenseTensor,
-            out: &mut Vec<f64>,
-        ) -> Result<(), DenseError> {
-            let values = tensor.as_f64_slice()?;
-            out.clear();
-            out.extend_from_slice(values);
-            Ok(())
-        }
     }
 
     impl DenseIo for num_complex::Complex32 {
@@ -360,25 +317,6 @@ mod sealed {
         fn dense_into_vec(_: Token, tensor: DenseTensor) -> Result<Vec<Self>, DenseError> {
             tensor.into_c32_vec()
         }
-
-        fn real_spectrum(_: Token, tensor: &DenseTensor) -> Result<Vec<f64>, DenseError> {
-            Ok(tensor
-                .as_f32_slice()?
-                .iter()
-                .map(|&value| value as f64)
-                .collect())
-        }
-
-        fn real_spectrum_into(
-            _: Token,
-            tensor: &DenseTensor,
-            out: &mut Vec<f64>,
-        ) -> Result<(), DenseError> {
-            let values = tensor.as_f32_slice()?;
-            out.clear();
-            out.extend(values.iter().map(|&value| value as f64));
-            Ok(())
-        }
     }
 
     impl DenseIo for Complex64 {
@@ -388,21 +326,6 @@ mod sealed {
 
         fn dense_into_vec(_: Token, tensor: DenseTensor) -> Result<Vec<Self>, DenseError> {
             tensor.into_c64_vec()
-        }
-
-        fn real_spectrum(_: Token, tensor: &DenseTensor) -> Result<Vec<f64>, DenseError> {
-            Ok(tensor.as_f64_slice()?.to_vec())
-        }
-
-        fn real_spectrum_into(
-            _: Token,
-            tensor: &DenseTensor,
-            out: &mut Vec<f64>,
-        ) -> Result<(), DenseError> {
-            let values = tensor.as_f64_slice()?;
-            out.clear();
-            out.extend_from_slice(values);
-            Ok(())
         }
     }
 }

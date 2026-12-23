@@ -2,7 +2,10 @@ use super::*;
 #[cfg(test)]
 use crate::su2::su2_rule;
 
-fn scale_vt_rows_by_singular_values(vt: &mut TestTensor<f64>, singular_values: &[SectorSpectrum]) {
+fn scale_vt_rows_by_singular_values(
+    vt: &mut TestTensor<f64>,
+    singular_values: &[SectorSpectrum<f64>],
+) {
     let structure = std::sync::Arc::clone(vt.structure());
     for index in 0..structure.block_count() {
         let block = structure.block(index).unwrap();

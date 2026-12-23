@@ -357,7 +357,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self>, Error>
+    ) -> Result<Eigh<Self, TensorMap<R, RealOf<D>>>, Error>
     where
         D: FactorizationScalar,
     {
@@ -377,7 +377,7 @@ where
         )
         .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
         Ok(Eigh {
-            d: diagonal_factor_on_bound(&self.runtime, space, &mut eigenvalues, D::from_real),
+            d: diagonal_factor_on_bound(&self.runtime, space, &mut eigenvalues, |value| value),
             v: wrap_factor_on(&self.runtime, v),
         })
     }
@@ -453,7 +453,10 @@ where
 
     /// The one body of compact SVD: `s` is a compact diagonal on the fresh
     /// spectrum bond `fuse(V)` (`seam::spectrum_bond`).
-    fn factor_svd_compact(&self, engines: &mut Engines<'_>) -> Result<Svd<Self>, Error>
+    fn factor_svd_compact(
+        &self,
+        engines: &mut Engines<'_>,
+    ) -> Result<Svd<Self, TensorMap<R, RealOf<D>>>, Error>
     where
         D: FactorizationScalar,
     {
@@ -469,7 +472,7 @@ where
         .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
         Ok(Svd {
             u: wrap_factor_on(&self.runtime, u),
-            s: diagonal_factor_on_bound(&self.runtime, space, &mut spectrum, D::from_real),
+            s: diagonal_factor_on_bound(&self.runtime, space, &mut spectrum, |value| value),
             vh: wrap_factor_on(&self.runtime, vh),
         })
     }
@@ -479,7 +482,10 @@ where
     /// `svd_compact!(::DiagonalAlgorithm)` is `svd_full!`). Otherwise `s` is
     /// compact on the spectrum bond when every sector is square, and
     /// dense (possibly rectangular) when not.
-    fn factor_svd_full(&self, engines: &mut Engines<'_>) -> Result<Svd<Self>, Error>
+    fn factor_svd_full(
+        &self,
+        engines: &mut Engines<'_>,
+    ) -> Result<Svd<Self, TensorMap<R, RealOf<D>>>, Error>
     where
         D: FactorizationScalar,
     {
@@ -500,7 +506,7 @@ where
             .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
             return Ok(Svd {
                 u: wrap_factor_on(&self.runtime, u),
-                s: diagonal_factor_on_bound(&self.runtime, space, &mut spectrum, D::from_real),
+                s: diagonal_factor_on_bound(&self.runtime, space, &mut spectrum, |value| value),
                 vh: wrap_factor_on(&self.runtime, vh),
             });
         }
@@ -539,7 +545,12 @@ pub trait FactorExec<R, D>: TypedStorage<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
+    D: FactorScalar,
 {
+    /// The storage of a real spectrum factor (`s`, `d`): this one's, at the
+    /// payload's real dtype.
+    type Spectrum: TypedStorage<R, D::Real>;
+
     /// `op` of the matrix view `t.permute(rows, cols)`: `t` itself when the
     /// leg roles keep the current split, else one permute first.
     ///
@@ -565,11 +576,12 @@ where
     ) -> Result<Qr<TensorMap<R, D, Self>>, Error>;
 
     /// Compact SVD of `t`'s current split.
+    #[allow(clippy::type_complexity)]
     fn svd_compact(
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>>, Error>;
+    ) -> Result<Svd<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error>;
 
     /// [`TensorMap::svd_trunc`] of `t`'s matrix view `rows <- cols`.
     fn svd_trunc(
@@ -579,20 +591,21 @@ where
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
-    ) -> Result<TruncatedSvd<R, D, Self>, Error>
+    ) -> Result<TruncatedSvd<R, D, Self, Self::Spectrum>, Error>
     where
-        D: FactorizationScalar + SpectrumMagnitude,
+        D: FactorizationScalar,
         R::Mode: TypedTensorTransformDispatch<R, D>
             + TypedTensorRootDispatch<R>
             + TypedTruncationDispatch<R>;
 
     /// Hermitian eigendecomposition of `t`'s current split.
+    #[allow(clippy::type_complexity)]
     fn eigh_full(
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>>, Error>;
+    ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error>;
 
     /// [`EighFullPlan::execute`]'s solve of every member of `source` into
     /// `buffers` (allocated when `None`) and `workspace`'s sorted spectra,
@@ -609,8 +622,19 @@ where
         R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec;
 }
 
+/// The spectrum factor (`s`, `d`) of a decomposition of a
+/// `TensorMap<R, D, S>`: real, on the same storage.
+pub(crate) type SpectrumMap<R, D, S> = TensorMap<R, RealOf<D>, <S as FactorExec<R, D>>::Spectrum>;
+
+/// The labelled real spectra of a payload `D`, one per coupled sector.
+pub(crate) type RealSpectra<R, D> =
+    Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, RealOf<D>>>;
+
 /// The factors of a truncated SVD and the truncation decision.
-pub(crate) type TruncatedSvd<R, D, S = Vec<D>> = (Svd<TensorMap<R, D, S>>, TruncatedSelection<R>);
+pub(crate) type TruncatedSvd<R, D, S, V> = (
+    Svd<TensorMap<R, D, S>, TensorMap<R, RealOf<D>, V>>,
+    TruncatedSelection<R>,
+);
 
 /// The legs of `u`, `s` and `vh` (in that order) a selection of the compact
 /// bond restricts: `u`'s domain leg (axis `u_nout`), both legs of `s`, `vh`'s
@@ -630,24 +654,26 @@ pub(crate) fn svd_bond_legs<R>(
 /// `factors` cut to the [`GradedSpace::find_truncated`] decision on their
 /// spectrum `spectra`: `restrict_leg` of each factor on its
 /// [`svd_bond_legs`], with the decision itself.
-pub(crate) fn truncate_svd<R, D, S>(
+#[allow(clippy::type_complexity)]
+pub(crate) fn truncate_svd<R, D, S, V>(
     engines: &mut Engines<'_>,
-    factors: Svd<TensorMap<R, D, S>>,
-    spectra: &[SectorSpectrum<R::Sector, D>],
+    factors: Svd<TensorMap<R, D, S>, TensorMap<R, RealOf<D>, V>>,
+    spectra: &[SectorSpectrum<R::Sector, RealOf<D>>],
     truncation: &Truncation,
-) -> Result<TruncatedSvd<R, D, S>, Error>
+) -> Result<TruncatedSvd<R, D, S, V>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
-    D: SpectrumMagnitude,
+    D: FactorizationScalar,
     S: RestrictExec<R, D>,
+    V: RestrictExec<R, RealOf<D>>,
 {
     let Svd { u, s, vh } = factors;
     let found = s.domain()[0].find_truncated(spectra, truncation)?;
     let [u_legs, s_legs, vh_legs] = svd_bond_legs(u.codomain_rank(), &found.selection);
     let kept = Svd {
         u: S::restrict_leg(engines, EXEC, &u, &u_legs)?,
-        s: S::restrict_leg(engines, EXEC, &s, &s_legs)?,
+        s: V::restrict_leg(engines, EXEC, &s, &s_legs)?,
         vh: S::restrict_leg(engines, EXEC, &vh, &vh_legs)?,
     };
     Ok((kept, found))
@@ -762,6 +788,8 @@ where
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
 {
+    type Spectrum = Vec<RealOf<D>>;
+
     fn with_factor_view<T>(
         engines: &mut Engines<'_>,
         _: ExecToken,
@@ -793,7 +821,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D>,
-    ) -> Result<Svd<TensorMap<R, D>>, Error> {
+    ) -> Result<Svd<TensorMap<R, D>, TensorMap<R, RealOf<D>>>, Error> {
         t.factor_svd_compact(engines)
     }
 
@@ -804,9 +832,9 @@ where
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
-    ) -> Result<TruncatedSvd<R, D>, Error>
+    ) -> Result<TruncatedSvd<R, D, Self, Self::Spectrum>, Error>
     where
-        D: FactorizationScalar + SpectrumMagnitude,
+        D: FactorizationScalar,
         R::Mode: TypedTensorTransformDispatch<R, D>
             + TypedTensorRootDispatch<R>
             + TypedTruncationDispatch<R>,
@@ -823,7 +851,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D>>, Error> {
+    ) -> Result<Eigh<TensorMap<R, D>, TensorMap<R, RealOf<D>>>, Error> {
         t.factor_eigh_full(engines, hermitian_tol)
     }
 

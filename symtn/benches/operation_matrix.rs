@@ -1020,7 +1020,7 @@ fn assert_checked_pair_reconstructs<D: HarnessScalar>(
 
 fn assert_checked_svd_reconstructs<D: HarnessScalar>(
     u: &BoundDynFactor<LayoutGenericRule, D>,
-    spectrum: &[symtn_matrixalgebra::SectorSpectrum],
+    spectrum: &[symtn_matrixalgebra::SectorSpectrum<D::Real>],
     vh: &BoundDynFactor<LayoutGenericRule, D>,
     sector_count: usize,
 ) {
@@ -1034,13 +1034,16 @@ fn assert_checked_svd_reconstructs<D: HarnessScalar>(
         let kept = u_block.shape()[1];
         let columns = vh_block.shape()[1];
         assert_eq!(vh_block.shape()[0], kept);
-        let singular_values = &spectrum
+        let singular_values: Vec<f64> = spectrum
             .iter()
             .find(|entry| entry.sector == sector)
             .expect("one spectrum entry per coupled sector")
-            .values;
+            .values
+            .iter()
+            .map(|&value| value.into())
+            .collect();
         assert_eq!(singular_values.len(), kept);
-        for &value in singular_values {
+        for &value in &singular_values {
             assert!(value >= 0.0);
         }
         for adjacent in singular_values.windows(2) {

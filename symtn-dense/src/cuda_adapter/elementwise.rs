@@ -32,11 +32,18 @@ pub(super) fn ensure_payload_dtype<D: CudaScalar>(
     op: &'static str,
     storage: &CudaDenseStorage,
 ) -> Result<(), DenseError> {
+    ensure_dtype(op, storage, D::DTYPE)
+}
+pub(super) fn ensure_dtype(
+    op: &'static str,
+    storage: &CudaDenseStorage,
+    expected: DenseDType,
+) -> Result<(), DenseError> {
     let actual = storage.dtype();
-    if actual != D::DTYPE {
+    if actual != expected {
         return Err(DenseError::DTypeMismatch {
             op,
-            expected: D::DTYPE,
+            expected,
             actual,
         });
     }

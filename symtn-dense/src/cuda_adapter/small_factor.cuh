@@ -127,8 +127,8 @@ __device__ inline void pair_of(int k, int j, int np, int* p, int* q) {
 }
 
 // Field order and types match `SmallFactorArgs` in small_factor.rs
-// (repr(C), five u64). The kernels that report a status write it into the
-// table's status section.
+// (repr(C), five u64); `middle`, the spectrum, is in the real lane. The
+// kernels that report a status write it into the table's status section.
 template <typename T> struct SmallArgs {
-  const T* src; T* left; T* right; T* middle; i64* table;
+  const T* src; T* left; T* right; typename Lane<T>::R* middle; i64* table;
 };

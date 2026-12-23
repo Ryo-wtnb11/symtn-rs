@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixtures::at_payload;
 use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
@@ -28,14 +29,7 @@ fn compact_diagonal_eigh_full_skips_dense_input_and_solver() {
     let Eigh { d, v } = input
         .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
         .unwrap();
-    assert_eq!(
-        d.diagview(engine).unwrap()[0].values,
-        vec![
-            Complex64::new(-2.0, 0.0),
-            Complex64::new(1.0, 0.0),
-            Complex64::new(2.0, 0.0)
-        ]
-    );
+    assert_eq!(d.diagview(engine).unwrap()[0].values, vec![-2.0, 1.0, 2.0]);
     assert_eq!(v.dense_data().unwrap().len(), 9);
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(calls.total(), 0);
@@ -79,11 +73,14 @@ fn compact_diagonal_eigh_full_hand_permutation_all_scalars() {
             assert_eq!(v.dense_data().unwrap(), [z, o, z, z, z, o, o, z, z]);
             assert_eq!(
                 input.compose($engine, &v).unwrap().dense_data().unwrap(),
-                v.compose($engine, &d).unwrap().dense_data().unwrap()
+                v.compose($engine, &at_payload(&d))
+                    .unwrap()
+                    .dense_data()
+                    .unwrap()
             );
             let v_adjoint = &v.adjoint($engine).unwrap();
             assert_eq!(
-                v.compose($engine, &d)
+                v.compose($engine, &at_payload(&d))
                     .unwrap()
                     .compose($engine, v_adjoint)
                     .unwrap()
@@ -126,11 +123,7 @@ fn compact_diagonal_eigh_full_hand_permutation_all_scalars() {
             num_complex::Complex32::new(-2.0, 0.0),
             num_complex::Complex32::new(1.0, 0.0)
         ],
-        vec![
-            num_complex::Complex32::new(-2.0, 0.0),
-            num_complex::Complex32::new(1.0, 0.0),
-            num_complex::Complex32::new(2.0, 0.0)
-        ],
+        vec![-2.0_f32, 1.0, 2.0],
         num_complex::Complex32::new(0.0, 0.0),
         num_complex::Complex32::new(1.0, 0.0)
     );
@@ -142,11 +135,7 @@ fn compact_diagonal_eigh_full_hand_permutation_all_scalars() {
             Complex64::new(-2.0, 0.0),
             Complex64::new(1.0, 0.0)
         ],
-        vec![
-            Complex64::new(-2.0, 0.0),
-            Complex64::new(1.0, 0.0),
-            Complex64::new(2.0, 0.0)
-        ],
+        vec![-2.0_f64, 1.0, 2.0],
         Complex64::new(0.0, 0.0),
         Complex64::new(1.0, 0.0)
     );
@@ -361,10 +350,7 @@ fn compact_diagonal_eigh_full_is_direct_for_near_hermitian_input() {
     let Eigh { d, .. } = near
         .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
         .unwrap();
-    assert_eq!(
-        d.diagview(engine).unwrap()[0].values,
-        [Complex64::new(1.0, 0.0)]
-    );
+    assert_eq!(d.diagview(engine).unwrap()[0].values, [1.0]);
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(calls.total(), 0);
 
@@ -1225,6 +1211,7 @@ fn compact_diagonal_eigh_vals_match_hand_spectra_across_scalars_and_sectors() {
                 for ((&actual, &dense), expected) in
                     actual.values.iter().zip(&dense.values).zip(expected)
                 {
+                    let (actual, dense) = (f64::from(actual), f64::from(dense));
                     assert!((actual - expected).abs() <= $tol);
                     assert!((actual - dense).abs() <= $tol);
                 }
@@ -1359,12 +1346,12 @@ fn compact_diagonal_eigh_vals_applies_the_dense_hermiticity_check_directly() {
 }
 
 #[test]
-fn compact_diagonal_eigh_vals_widens_stored_single_precision_values() {
+fn compact_diagonal_eigh_vals_are_the_stored_single_precision_values() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
     let values = [1.0000001_f32, -1.0000002_f32, 0.3_f32];
-    let expected = vec![values[1] as f64, values[2] as f64, values[0] as f64];
+    let expected = [values[1], values[2], values[0]];
     let real: TensorMap<_, f32> =
         TensorMap::diagonal(engine, &runtime, &leg, [(charge(0), values.to_vec())]).unwrap();
     let complex: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(

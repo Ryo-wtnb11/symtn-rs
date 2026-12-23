@@ -145,7 +145,7 @@ pub(super) fn assert_factor_layout_matches_per_tree_shapes<R>(
 pub(super) fn assert_compact_factors_reconstruct_input<R, D>(
     input: &BoundDynamicTensorRef<'_, R, D>,
     left: &BoundDynFactor<R, D>,
-    diagonal: Option<&BoundDynFactor<R, D>>,
+    diagonal: Option<&BoundDynFactor<R, D::Real>>,
     right: &BoundDynFactor<R, D>,
 ) where
     D: FactorScalar,
@@ -216,8 +216,12 @@ pub(super) fn assert_compact_factors_reconstruct_input<R, D>(
                     );
                     let right_value = right.data()[right_offset + bond * right_block.strides()[0]];
                     let scale = diagonal_block.map_or_else(D::one, |block| {
-                        diagonal.unwrap().data()
-                            [block.offset() + bond * block.strides()[0] + bond * block.strides()[1]]
+                        D::from_real(
+                            diagonal.unwrap().data()[block.offset()
+                                + bond * block.strides()[0]
+                                + bond * block.strides()[1]]
+                                .into(),
+                        )
                     });
                     reconstructed = reconstructed + left_value * scale * right_value;
                 }

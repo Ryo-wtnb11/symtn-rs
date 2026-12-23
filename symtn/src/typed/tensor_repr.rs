@@ -950,7 +950,7 @@ where
     ///   result would accept less than the owned one `to_c64` always
     ///   returned. Why not one fused pass: `materialize_adjoint_data_dyn` has
     ///   no mapped variant, and adding one would duplicate its block walk.
-    fn convert_payload<E>(
+    pub(super) fn convert_payload<E>(
         &self,
         engines: &mut Engines<'_>,
         convert: impl Fn(D) -> E,

@@ -256,8 +256,7 @@ fn every_spectrum_consumer_rejects_a_foreign_spectrum_before_any_device_work() {
         values.device = on(1);
         values
     };
-    let mut dst =
-        CudaDenseStorage::upload::<Complex64>(&ctx, &[Complex64::new(7.0, 0.0); 4]).unwrap();
+    let mut dst = CudaDenseStorage::upload::<f64>(&ctx, &[7.0; 4]).unwrap();
     for len in [2, 0] {
         let local = || spectrum_at(here, 0);
         let spectra = [
@@ -292,13 +291,12 @@ fn every_spectrum_consumer_rejects_a_foreign_spectrum_before_any_device_work() {
             foreign(&mut ctx, 2)
         };
         let before = cuda_transfer_stats();
-        let err =
-            cuda_copy_spectrum_into::<Complex64>(&mut ctx, spectrum, &mut dst, 0, 3).unwrap_err();
+        let err = cuda_copy_spectrum_into::<f64>(&mut ctx, spectrum, &mut dst, 0, 3).unwrap_err();
         assert_foreign_spectrum(err, "cuda_copy_spectrum", "spectrum");
         assert_eq!(cuda_transfer_stats(), before, "copy, len {len}");
 
         // A local spectrum into a `dst` recorded on device 1: rejected before
-        // the complex cast and before the empty-spectrum early return.
+        // the empty-spectrum early return.
         let spectrum = if len == 0 {
             spectrum_at(here, 0)
         } else {
@@ -306,15 +304,14 @@ fn every_spectrum_consumer_rejects_a_foreign_spectrum_before_any_device_work() {
         };
         dst.device = on(1);
         let before = cuda_transfer_stats();
-        let err =
-            cuda_copy_spectrum_into::<Complex64>(&mut ctx, spectrum, &mut dst, 0, 3).unwrap_err();
+        let err = cuda_copy_spectrum_into::<f64>(&mut ctx, spectrum, &mut dst, 0, 3).unwrap_err();
         dst.device = here;
         assert_foreign_spectrum(err, "cuda_copy_spectrum", "dst");
         assert_eq!(cuda_transfer_stats(), before, "foreign dst, len {len}");
     }
     assert_eq!(
-        dst.download::<Complex64>(&ctx).unwrap(),
-        vec![Complex64::new(7.0, 0.0); 4],
+        dst.download::<f64>(&ctx).unwrap(),
+        vec![7.0; 4],
         "a rejected copy writes nothing"
     );
 }
@@ -399,19 +396,17 @@ fn a_spectrum_from_another_device_is_rejected_by_every_consumer() {
     let local = cuda_eigh_region::<f64>(&mut consumer, &local_src, 0, 2)
         .unwrap()
         .0;
-    let mut foreign_dst =
-        CudaDenseStorage::upload::<Complex64>(&producer, &[Complex64::new(7.0, 0.0); 4]).unwrap();
+    let mut foreign_dst = CudaDenseStorage::upload::<f64>(&producer, &[7.0; 4]).unwrap();
     for spectrum in [local, spectrum_at(consumer.device, 0)] {
         let before = cuda_transfer_stats();
-        let err =
-            cuda_copy_spectrum_into::<Complex64>(&mut consumer, spectrum, &mut foreign_dst, 0, 3)
-                .unwrap_err();
+        let err = cuda_copy_spectrum_into::<f64>(&mut consumer, spectrum, &mut foreign_dst, 0, 3)
+            .unwrap_err();
         assert_foreign_spectrum(err, "cuda_copy_spectrum", "dst");
         assert_eq!(cuda_transfer_stats(), before, "foreign dst submits nothing");
     }
     assert_eq!(
-        foreign_dst.download::<Complex64>(&producer).unwrap(),
-        vec![Complex64::new(7.0, 0.0); 4]
+        foreign_dst.download::<f64>(&producer).unwrap(),
+        vec![7.0; 4]
     );
 }
 
@@ -526,7 +521,7 @@ fn a_bad_later_gather_row_rejects_the_call_before_any_write() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn an_empty_spectrum_copy_touches_nothing_even_for_a_complex_payload() {
+fn an_empty_spectrum_copy_touches_nothing() {
     let mut ctx_engine = cuda_engine(0);
     let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
     let empty = CudaDenseStorage::upload_owned::<f64>(&ctx, Vec::new()).unwrap();
@@ -534,12 +529,12 @@ fn an_empty_spectrum_copy_touches_nothing_even_for_a_complex_payload() {
         tensor: empty.tensor,
         device: ctx.device,
     };
-    let values = vec![Complex64::new(1.0, 2.0); 4];
-    let mut dst = CudaDenseStorage::upload::<Complex64>(&ctx, &values).unwrap();
+    let values = vec![1.0; 4];
+    let mut dst = CudaDenseStorage::upload::<f64>(&ctx, &values).unwrap();
     let before = cuda_transfer_stats();
-    cuda_copy_spectrum_into::<Complex64>(&mut ctx, spectrum, &mut dst, 0, 3).unwrap();
-    assert_eq!(cuda_transfer_stats(), before, "no cast, copy or transfer");
-    assert_eq!(dst.download::<Complex64>(&ctx).unwrap(), values);
+    cuda_copy_spectrum_into::<f64>(&mut ctx, spectrum, &mut dst, 0, 3).unwrap();
+    assert_eq!(cuda_transfer_stats(), before, "no copy or transfer");
+    assert_eq!(dst.download::<f64>(&ctx).unwrap(), values);
 }
 
 #[test]

@@ -38,6 +38,14 @@ this page records intentional differences.
   device. SVD-based null-space selection uses
   `svd_full`, `extend_spectrum`, `Truncation::below` and `restrict_leg`.
   `left_null` / `right_null` remain shape-based.
+- **Explicit dtype conversion.** Singular values and Hermitian eigenvalues
+  have the payload's real dtype, as in TensorKit, but `u * s` for a complex
+  `u` is written with `s.convert::<Complex64>(engine)`: every operation takes
+  operands of one dtype, where TensorKit promotes. Likewise a transform of a
+  real `s` or `d` under a category with complex coefficients is an error
+  until it is converted. Why: a conversion copies the payload, and a copy is
+  visible at the call site. The spectra of `eig_vals` are `Complex64` at every
+  payload dtype.
 - **Engine-first execution.** Every numerical operation takes the caller's
   `ExecContext` as its first argument. Thread count and pinning belong to that
   engine; a `Runtime` holds structural caches only. Destination methods and

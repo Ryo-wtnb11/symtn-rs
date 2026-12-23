@@ -5,8 +5,8 @@
 
 use super::contract::ContractOp;
 use super::factor::{
-    check_payload, current_split, record_factor, session_tol, FactorKind, FactorMap,
-    FactorOperation, FACTOR_FAMILY,
+    check_payload, current_split, payload_spectrum, publish_spectrum, record_factor, session_tol,
+    FactorKind, FactorMap, FactorOperation, FACTOR_FAMILY,
 };
 use super::phase::infinitesimal_phases;
 use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp};
@@ -16,12 +16,14 @@ use super::*;
 /// spaces are staged from the structure by the compact-factor plan the
 /// untracked call builds them with, and the executor runs the untracked
 /// decomposition. `d` is a dense tracked tensor (a tracked payload is
-/// dense), the eigenvalues on its diagonal.
+/// dense), the eigenvalues on its diagonal, converted to the real dtype
+/// ([`publish_spectrum`]).
+#[allow(clippy::type_complexity)]
 pub(super) fn record_eigh<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
     hermitian_tol: HermitianTol,
-) -> Result<Eigh<TensorMap<R, D, Tracked>>, Error>
+) -> Result<Eigh<TensorMap<R, D, Tracked>, TensorMap<R, RealOf<D>, Tracked>>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
@@ -54,7 +56,10 @@ where
     let d_space = plan.bond_space::<R::Mode, R>(source).map_err(map_error)?;
     let kind = EighKind { hermitian_tol };
     let [d, v] = record_factor(engines, t, [d_space, v_space], kind, tol)?;
-    Ok(Eigh { d, v })
+    Ok(Eigh {
+        d: publish_spectrum(engines, d)?,
+        v,
+    })
 }
 
 /// `eigh_full` under `hermitian_tol`: outputs `d` (dense) and `v`.
@@ -83,7 +88,7 @@ where
     ) -> Result<Vec<TensorMap<R, D>>, Error> {
         let (rows, cols) = current_split(t);
         let Eigh { d, v } = t.eigh_full(&mut *engines, &rows, &cols, self.hermitian_tol)?;
-        Ok(vec![d.materialize(engines)?, v])
+        Ok(vec![payload_spectrum(engines, &d)?, v])
     }
 
     /// MatrixAlgebraKit's `eigh_pushforward!` (`src/pushforwards/eigh.jl:

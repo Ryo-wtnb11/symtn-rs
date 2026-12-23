@@ -11,14 +11,18 @@ use std::fmt::Debug;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{FactorScalar, GradedSpace, Runtime, TensorMap};
 
+use crate::numerics::Numeric;
 use crate::truncation_oracle::Matrix;
 
 use crate::prepared::members;
 
 /// Complex members: the bounds of a payload the Host plan factors.
-pub trait ComplexPayload: crate::common::Payload + symtn::typed::FactorizationScalar {}
+pub trait ComplexPayload:
+    crate::common::Payload + crate::fixtures::SpectrumPayload + FactorScalar<Real: Numeric>
+{
+}
 impl ComplexPayload for Complex32 {}
 impl ComplexPayload for Complex64 {}
 
@@ -177,7 +181,7 @@ where
 /// sector: another solver's output compared through [`check_spectral`].
 #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
 pub fn spectral_reference<R, D>(
-    d: &TensorMap<R, D>,
+    d: &TensorMap<R, <D as FactorScalar>::Real>,
     v: &TensorMap<R, D>,
 ) -> Vec<SectorOracle<<R as SectorCodec>::Sector>>
 where
@@ -220,7 +224,7 @@ where
 pub fn check_spectral<R, D>(
     what: &str,
     input: &TensorMap<R, D>,
-    d: &TensorMap<R, D>,
+    d: &TensorMap<R, <D as FactorScalar>::Real>,
     v: &TensorMap<R, D>,
     reference: Option<&[SectorOracle<<R as SectorCodec>::Sector>]>,
 ) where

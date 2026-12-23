@@ -10,30 +10,30 @@ use symtn_dense::Engine;
 /// Per block the bond is `min(rows, cols)`; the square-`U` variant is
 /// MatrixAlgebraKit `svd_full` ([`SvdFull`]).
 #[derive(Clone, Debug)]
-pub(crate) struct SvdCompact<R, D> {
+pub(crate) struct SvdCompact<R, D: FactorScalar> {
     pub u: BoundTensorMap<R, D>,
-    pub s: BoundTensorMap<R, D>,
+    pub s: BoundTensorMap<R, D::Real>,
     pub vh: BoundTensorMap<R, D>,
-    pub singular_values: Vec<SectorSpectrum>,
+    pub singular_values: Vec<SectorSpectrum<D::Real>>,
 }
 
 #[cfg(test)]
 /// Dynamic-rank [`SvdCompact`].
 #[derive(Clone, Debug)]
-pub(crate) struct SvdCompactDyn<R, D> {
+pub(crate) struct SvdCompactDyn<R, D: FactorScalar> {
     pub(super) u: BoundDynFactor<R, D>,
-    pub(super) s: BoundDynFactor<R, D>,
+    pub(super) s: BoundDynFactor<R, D::Real>,
     pub(super) vh: BoundDynFactor<R, D>,
-    pub(super) singular_values: Vec<SectorSpectrum>,
+    pub(super) singular_values: Vec<SectorSpectrum<D::Real>>,
 }
 
 #[cfg(test)]
-impl<R, D> SvdCompactDyn<R, D> {
+impl<R, D: FactorScalar> SvdCompactDyn<R, D> {
     pub fn u(&self) -> &BoundDynFactor<R, D> {
         &self.u
     }
 
-    pub fn s(&self) -> &BoundDynFactor<R, D> {
+    pub fn s(&self) -> &BoundDynFactor<R, D::Real> {
         &self.s
     }
 
@@ -41,7 +41,7 @@ impl<R, D> SvdCompactDyn<R, D> {
         &self.vh
     }
 
-    pub fn singular_values(&self) -> &[SectorSpectrum] {
+    pub fn singular_values(&self) -> &[SectorSpectrum<D::Real>] {
         &self.singular_values
     }
 }
@@ -146,12 +146,14 @@ pub(crate) fn scale_axis_by_spectrum<D>(
     space: &DynamicFusionMapSpace,
     data: &mut [D],
     axis: Option<usize>,
-    spectrum: &[SectorSpectrum],
+    spectrum: &[SectorSpectrum<D::Real>],
 ) -> Result<(), OperationError>
 where
     D: FactorScalar,
 {
-    scale_axis_by_spectrum_mapped(space, data, axis, spectrum, D::from_real)
+    scale_axis_by_spectrum_mapped(space, data, axis, spectrum, |value| {
+        D::from_real(value.into())
+    })
 }
 
 /// Scales one axis of `data` by a per-sector spectrum whose values are mapped
@@ -337,7 +339,7 @@ pub(crate) fn svd_vals<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
     input: &BoundTensorMapRef<'_, R, D>,
-) -> Result<Vec<SectorSpectrum>, OperationError>
+) -> Result<Vec<SectorSpectrum<D::Real>>, OperationError>
 where
     E: DenseExecutor + ?Sized,
     R: MultiplicityFreeRigidSymbols,
@@ -351,7 +353,7 @@ pub(crate) fn svd_vals_dyn<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
     input: &BoundDynamicTensorRef<'_, R, D>,
-) -> Result<Vec<SectorSpectrum>, OperationError>
+) -> Result<Vec<SectorSpectrum<D::Real>>, OperationError>
 where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
@@ -374,7 +376,7 @@ pub(super) fn svd_vals_spectra<E, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
     matrices: &(impl SectorMatrices<D> + ?Sized),
-) -> Result<Vec<SectorSpectrum>, OperationError>
+) -> Result<Vec<SectorSpectrum<D::Real>>, OperationError>
 where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
@@ -391,7 +393,8 @@ where
         |index, outcome| {
             let s_tensor = single_output(outcome, "svd_vals")?;
             let (_, rows, cols) = blocks[index];
-            let mut s = D::real_spectrum(DENSE_IO, &s_tensor).map_err(OperationError::Dense)?;
+            let mut s = <D::Real as DenseIo>::dense_into_vec(DENSE_IO, s_tensor)
+                .map_err(OperationError::Dense)?;
             s.truncate(rows.min(cols));
             singular_values.push(SectorSpectrum {
                 sector: sectors[index],
@@ -409,7 +412,7 @@ fn svd_vals_diagonal<A, R, D>(
     authority: &A,
     space: &BoundDynamicFusionMapSpace<R>,
     spectrum: &[SectorSpectrum<D>],
-) -> Result<Vec<SectorSpectrum>, A::Error>
+) -> Result<Vec<SectorSpectrum<D::Real>>, A::Error>
 where
     A: FactorSpaceAuthority<R>,
     A::Error: From<OperationError>,
@@ -418,17 +421,13 @@ where
     let bond = diagonal_bond(authority, space, spectrum, FactorFamily::Svd)?;
     let mut values = Vec::with_capacity(bond.len());
     for region in bond.iter() {
-        let mut sorted: Vec<f64> = bond
+        let mut sorted: Vec<D::Real> = bond
             .entry(region)
             .values
             .iter()
-            .map(|&value| {
-                D::from_real(value.widen_complex().norm())
-                    .widen_complex()
-                    .re
-            })
+            .map(|&value| D::Real::from_real(value.widen_complex().norm()))
             .collect();
-        sorted.sort_unstable_by(|a, b| b.total_cmp(a));
+        sorted.sort_unstable_by(|a, b| real_total_cmp(b, a));
         values.push(SectorSpectrum {
             sector: region.coupled(),
             values: sorted,
@@ -438,7 +437,7 @@ where
 }
 
 impl<R, D: FactorScalar> FactorOp<R, D> for op::SvdVals {
-    type Output = Vec<SectorSpectrum>;
+    type Output = Vec<SectorSpectrum<D::Real>>;
 }
 
 /// Singular values, descending per coupled sector. A compact diagonal is
@@ -496,7 +495,7 @@ where
 pub type SvdFactorsDyn<R, D> = (
     BoundDynFactor<R, D>,
     BoundDynFactor<R, D>,
-    Vec<SectorSpectrum>,
+    Vec<SectorSpectrum<<D as FactorScalar>::Real>>,
 );
 
 /// Compact diagonal input, MAK `svd_full!(::DiagonalAlgorithm)`: sort each
@@ -549,7 +548,7 @@ fn compact_diagonal_svd_factor_data<D: FactorScalar>(
     left_len: usize,
     right_len: usize,
     by_sector: &FxHashMap<SectorId, &SectorSpectrum<D>>,
-) -> Result<(Vec<D>, Vec<D>, Vec<SectorSpectrum>), OperationError> {
+) -> Result<(Vec<D>, Vec<D>, Vec<SectorSpectrum<D::Real>>), OperationError> {
     if by_sector.len() != routes.len() {
         return Err(OperationError::InvalidArgument {
             message: "compact diagonal spectrum does not match source sectors",
@@ -585,7 +584,7 @@ fn compact_diagonal_svd_factor_data<D: FactorScalar>(
     Ok((u_data, vh_data, singular_values))
 }
 
-fn compact_diagonal_svd_sector<D: FactorScalar>(values: &[D]) -> (Vec<D>, Vec<D>, Vec<f64>) {
+fn compact_diagonal_svd_sector<D: FactorScalar>(values: &[D]) -> (Vec<D>, Vec<D>, Vec<D::Real>) {
     let k = values.len();
     let mut order = values
         .iter()
@@ -603,7 +602,10 @@ fn compact_diagonal_svd_sector<D: FactorScalar>(values: &[D]) -> (Vec<D>, Vec<D>
     (
         u,
         vh,
-        order.into_iter().map(|(_, magnitude)| magnitude).collect(),
+        order
+            .into_iter()
+            .map(|(_, magnitude)| D::Real::from_real(magnitude))
+            .collect(),
     )
 }
 
@@ -696,13 +698,13 @@ where
 /// One sector of [`compact_svd_sectors_staged`]: its gauged factors, in
 /// place in the batch's storage at `u_range`/`vt_range` (the whole
 /// per-sector factor under [`SvdStorage::PerSector`]), and its spectrum.
-pub(super) struct CompactSvdSector<'s, D> {
+pub(super) struct CompactSvdSector<'s, D: FactorScalar> {
     pub(super) rows: usize,
     pub(super) cols: usize,
     pub(super) rank: usize,
     pub(super) u: &'s mut [D],
     pub(super) u_range: std::ops::Range<usize>,
-    pub(super) singular_values: Vec<f64>,
+    pub(super) singular_values: Vec<D::Real>,
     pub(super) vt: &'s mut [D],
     pub(super) vt_range: std::ops::Range<usize>,
 }
@@ -800,7 +802,7 @@ where
     // it.
     let mut deliver = |position: usize,
                        u: &mut [D],
-                       singular_values: Vec<f64>,
+                       singular_values: Vec<D::Real>,
                        vt: &mut [D],
                        ranges: [std::ops::Range<usize>; 2]|
      -> Result<(), OperationError> {
@@ -919,7 +921,7 @@ where
                         dest_data::<D>(u, "svd_into")?,
                         dest_data::<D>(vt, "svd_into")?,
                     );
-                    let singular_values = widened_spectrum(dest_data::<D::Real>(s, "svd_into")?);
+                    let singular_values = dest_data::<D::Real>(s, "svd_into")?.to_vec();
                     let ranges = [u_ranges[position].clone(), vt_ranges[position].clone()];
                     deliver(position, u, singular_values, vt, ranges)
                 },
@@ -1063,7 +1065,7 @@ pub fn svd_compact_regions<E, D>(
     dense: &mut E,
     data: &[D],
     plan: &CompactFactorPlan,
-) -> Result<(Vec<D>, Vec<D>, Vec<SectorSpectrum>), OperationError>
+) -> Result<(Vec<D>, Vec<D>, Vec<SectorSpectrum<D::Real>>), OperationError>
 where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
@@ -1090,7 +1092,7 @@ fn svd_compact_regions_placed<E, D>(
     placement: FactorPlacement,
     adjoint_regions: Option<&[(std::ops::Range<usize>, std::ops::Range<usize>)]>,
     [u_len, vh_len]: [usize; 2],
-) -> Result<(Vec<D>, Vec<D>, Vec<SectorSpectrum>), OperationError>
+) -> Result<(Vec<D>, Vec<D>, Vec<SectorSpectrum<D::Real>>), OperationError>
 where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
@@ -1194,7 +1196,7 @@ where
                     outcome.map_err(|failure| OperationError::Dense(failure.into_error()))?;
                     let [_, s, _] = dest.outputs_mut();
                     singular_values[solved[index].0.source_region].values =
-                        widened_spectrum(dest_data::<D::Real>(s, "svd_into")?);
+                        dest_data::<D::Real>(s, "svd_into")?.to_vec();
                     Ok(())
                 },
             )
@@ -1217,7 +1219,7 @@ where
     D: FactorScalar,
 {
     let (u, vh, singular_values) = svd_compact_factors_dyn(engine, dense, input)?;
-    let s = diagonal_bond_svd_factor(input.space(), &singular_values, &D::from_real)?;
+    let s = diagonal_bond_svd_factor(input.space(), &singular_values, &|value| value)?;
     Ok(SvdCompactDyn {
         u,
         s,
@@ -1272,35 +1274,35 @@ where
 /// per sector `U` is the square `m x m` unitary, `S` the rectangular
 /// `m x n` diagonal, and `Vh` the square `n x n` unitary.
 #[derive(Clone, Debug)]
-pub(crate) struct SvdFull<R, D> {
+pub(crate) struct SvdFull<R, D: FactorScalar> {
     pub u: BoundTensorMap<R, D>,
-    pub s: BoundTensorMap<R, D>,
+    pub s: BoundTensorMap<R, D::Real>,
     pub vh: BoundTensorMap<R, D>,
 }
 
 #[cfg(test)]
 /// Dynamic-rank [`SvdFull`].
 #[derive(Clone, Debug)]
-pub(crate) struct SvdFullDyn<R, D> {
+pub(crate) struct SvdFullDyn<R, D: FactorScalar> {
     pub(super) u: BoundDynFactor<R, D>,
-    pub(super) s: BoundDynFactor<R, D>,
+    pub(super) s: BoundDynFactor<R, D::Real>,
     pub(super) vh: BoundDynFactor<R, D>,
-    pub(super) singular_values: Vec<SectorSpectrum>,
+    pub(super) singular_values: Vec<SectorSpectrum<D::Real>>,
 }
 
 /// Numerical full-SVD factors before choosing the storage of `S`.
 #[doc(hidden)]
-pub struct SvdFullFactorsDyn<R, D> {
+pub struct SvdFullFactorsDyn<R, D: FactorScalar> {
     u: BoundDynFactor<R, D>,
     vh: BoundDynFactor<R, D>,
-    singular_values: Vec<SectorSpectrum>,
+    singular_values: Vec<SectorSpectrum<D::Real>>,
     row_dimensions: BTreeMap<SectorId, usize>,
     col_dimensions: BTreeMap<SectorId, usize>,
     #[cfg(test)]
     adjoint_space: Option<BoundDynamicFusionMapSpace<R>>,
 }
 
-impl<R, D> SvdFullFactorsDyn<R, D> {
+impl<R, D: FactorScalar> SvdFullFactorsDyn<R, D> {
     #[expect(
         clippy::type_complexity,
         reason = "full-SVD factors retain both output bond maps"
@@ -1310,7 +1312,7 @@ impl<R, D> SvdFullFactorsDyn<R, D> {
     ) -> (
         BoundDynFactor<R, D>,
         BoundDynFactor<R, D>,
-        Vec<SectorSpectrum>,
+        Vec<SectorSpectrum<D::Real>>,
         BTreeMap<SectorId, usize>,
         BTreeMap<SectorId, usize>,
     ) {
@@ -1325,17 +1327,17 @@ impl<R, D> SvdFullFactorsDyn<R, D> {
 }
 
 #[cfg(test)]
-impl<R, D> SvdFullDyn<R, D> {
+impl<R, D: FactorScalar> SvdFullDyn<R, D> {
     pub fn u(&self) -> &BoundDynFactor<R, D> {
         &self.u
     }
-    pub fn s(&self) -> &BoundDynFactor<R, D> {
+    pub fn s(&self) -> &BoundDynFactor<R, D::Real> {
         &self.s
     }
     pub fn vh(&self) -> &BoundDynFactor<R, D> {
         &self.vh
     }
-    pub fn singular_values(&self) -> &[SectorSpectrum] {
+    pub fn singular_values(&self) -> &[SectorSpectrum<D::Real>] {
         &self.singular_values
     }
 }
@@ -1432,12 +1434,13 @@ where
 /// full SVD of `X` (`u = Vh^H`, `vh = U^H`), so no adjoint is staged.
 /// Past `min(rows, cols)`, `u`'s columns and `vh`'s rows are any
 /// orthonormal basis of the complement, which may differ by executor.
+#[allow(clippy::type_complexity)]
 fn full_svd_packed<E, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
     matrices: &(impl SectorMatrices<D> + ?Sized),
     placement: FactorPlacement,
-) -> Result<(PackedFactorPairs<D>, Vec<SectorSpectrum>), OperationError>
+) -> Result<(PackedFactorPairs<D>, Vec<SectorSpectrum<D::Real>>), OperationError>
 where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
@@ -1505,8 +1508,7 @@ where
             &mut dests,
             |index, dest| {
                 let [_, s, _] = dest.outputs_mut();
-                singular_values[index].values =
-                    widened_spectrum(dest_data::<D::Real>(s, "svd_into")?);
+                singular_values[index].values = dest_data::<D::Real>(s, "svd_into")?.to_vec();
                 Ok(())
             },
         )?;
@@ -1668,7 +1670,7 @@ fn adjoint_col_major_in_place<D: FactorScalar>(data: &mut [D], rows: usize, cols
 #[doc(hidden)]
 pub fn rectangular_diagonal_bond_tensor<A, R, D>(
     authority: &A,
-    spectra: &[SectorSpectrum],
+    spectra: &[SectorSpectrum<D>],
     row_dimensions: &BTreeMap<SectorId, usize>,
     col_dimensions: &BTreeMap<SectorId, usize>,
 ) -> Result<BoundDynFactor<R, D>, A::Error>
@@ -1694,7 +1696,7 @@ where
         FusionProductSpace::new([col_leg]),
     );
     let space = authority.output_space(homspace)?;
-    let data = diagonal_bond_data(space.space(), spectra, &D::from_real)?;
+    let data = diagonal_bond_data(space.space(), spectra, &|value| value)?;
     Ok(BoundDynFactor::from_bound(space, data, 1, 1)?)
 }
 
@@ -1706,7 +1708,7 @@ pub(super) fn compact_svd_outputs<D: FactorScalar>(
     mut outputs: Vec<DenseTensor>,
     rows: usize,
     cols: usize,
-) -> Result<(Vec<D>, Vec<f64>, Vec<D>), OperationError> {
+) -> Result<(Vec<D>, Vec<D::Real>, Vec<D>), OperationError> {
     let rank = rows.min(cols);
     if outputs.len() != 3 {
         return Err(OperationError::Dense(arity_mismatch(
@@ -1716,7 +1718,8 @@ pub(super) fn compact_svd_outputs<D: FactorScalar>(
         )));
     }
     let u = compact_factor_output_owned::<D>(outputs.remove(0), &[rows, rank], "svd_into")?;
-    let singular_values = compact_real_spectrum_owned::<D>(outputs.remove(0), &[rank], "svd_into")?;
+    let singular_values =
+        compact_factor_output_owned::<D::Real>(outputs.remove(0), &[rank], "svd_into")?;
     let vt = compact_factor_output_owned::<D>(outputs.remove(0), &[rank, cols], "svd_into")?;
     Ok((u, singular_values, vt))
 }
@@ -1758,11 +1761,15 @@ where
 /// Checked-Generic compact SVD. Dense SVD is unchanged; all provider-bound
 /// output spaces are admitted through the checked staging boundary.
 #[cfg(test)]
+#[allow(clippy::type_complexity)]
 pub(crate) fn svd_compact_dyn_checked_generic<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
     input: &BoundDynamicTensorRef<'_, R, D>,
-) -> Result<Svd<BoundDynFactor<R, D>>, CheckedGenericFactorPlanError<R::Error>>
+) -> Result<
+    Svd<BoundDynFactor<R, D>, BoundDynFactor<R, D::Real>>,
+    CheckedGenericFactorPlanError<R::Error>,
+>
 where
     E: DenseExecutor + ?Sized,
     R: CheckedGenericFusion,
@@ -1771,7 +1778,7 @@ where
     let (u, vh, singular_values) =
         svd_compact_factors_with_spectrum_dyn_checked_generic(engine, dense, input)?;
     let s =
-        diagonal_bond_svd_factor_generic_checked(input.space(), &singular_values, &D::from_real)?;
+        diagonal_bond_svd_factor_generic_checked(input.space(), &singular_values, &|value| value)?;
     Ok(Svd { u, s, vh })
 }
 
@@ -1779,7 +1786,7 @@ where
 pub type CheckedCompactSvdFactorsWithSpectrum<R, D> = (
     BoundDynFactor<R, D>,
     BoundDynFactor<R, D>,
-    Vec<SectorSpectrum>,
+    Vec<SectorSpectrum<<D as FactorScalar>::Real>>,
 );
 
 /// Checked compact SVD factors and sector values before diagonal publication.

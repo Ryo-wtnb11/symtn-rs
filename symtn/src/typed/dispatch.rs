@@ -26,8 +26,8 @@ use super::*;
 ///     Error, ExecContext, FactorizationScalar, GradedSpace, Runtime, TensorMap, TensorRule,
 /// };
 ///
-/// /// `‖t − U·S·V‖` for the compact SVD of `t` split after its first leg.
-/// fn svd_residual<R, D>(
+/// /// `‖t − Q·R‖` for the compact QR of `t` split after its first leg.
+/// fn qr_residual<R, D>(
 ///     cx: &mut (impl ExecContext + ?Sized),
 ///     t: &TensorMap<R, D>,
 /// ) -> Result<f64, Error>
@@ -35,8 +35,8 @@ use super::*;
 ///     R: TensorRule<D>,
 ///     D: FactorizationScalar,
 /// {
-///     let f = t.svd_compact(cx, &[0], &[1])?;
-///     let rebuilt = f.u.compose(cx, &f.s)?.compose(cx, &f.vh)?;
+///     let f = t.qr_compact(cx, &[0], &[1])?;
+///     let rebuilt = f.q.compose(cx, &f.r)?;
 ///     // The norm has the payload's real dtype; widen it for one return type.
 ///     let residual = rebuilt.axpby(cx, D::from_real(1.0), t, D::from_real(-1.0))?.norm(cx)?;
 ///     Ok(residual.into())
@@ -46,7 +46,7 @@ use super::*;
 /// let runtime = Runtime::new();
 /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
 /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
-/// assert!(svd_residual(engine, &t)? < 1e-12);
+/// assert!(qr_residual(engine, &t)? < 1e-12);
 ///
 /// // A checked Generic rule satisfies the same bound.
 /// fn generic_over<R: TensorRule<f64>>() {}

@@ -307,6 +307,11 @@ where
     /// descending. [`Self::svd_full`] instead returns square outer factors and
     /// a generally rectangular `s`.
     ///
+    /// `s` has the payload's real dtype [`FactorScalar::Real`] on every
+    /// storage (TensorKit's `real(scalartype(t))`). For a complex payload,
+    /// convert it explicitly before a product with `u` or `vh`:
+    /// `s.convert::<Complex64>(engine)?`.
+    ///
     /// On Host, compact `s` stores only `sum_c k_c` diagonal values for both
     /// multiplicity-free and checked-Generic providers. `s.materialize()`
     /// produces dense storage when needed.
@@ -362,7 +367,8 @@ where
     ///
     /// With feature `autodiff`, a `Tracked` tensor is decomposed by the same
     /// Host kernel after the same admission, and `s` is a dense tracked
-    /// tensor (a tracked payload is dense). It differentiates by
+    /// tensor (a tracked payload is dense); for a complex payload its real
+    /// dtype costs one recorded conversion. It differentiates by
     /// MatrixAlgebraKit's `svd_pushforward!` and `svd_pullback!` on every
     /// coupled sector, emitted as tracked operations so that its derivatives
     /// differentiate again, under the session's `FactorizationAdTol`
@@ -430,7 +436,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Svd<Self>, Error> {
+    ) -> Result<Svd<Self, SpectrumMap<R, D, S>>, Error> {
         let engines = &mut cx.engines();
         self.svd_compact_impl(engines, rows, cols)
     }
@@ -440,7 +446,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Svd<Self>, Error> {
+    ) -> Result<Svd<Self, SpectrumMap<R, D, S>>, Error> {
         S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
             S::svd_compact(engines, EXEC, t)
         })
@@ -513,8 +519,7 @@ where
     /// The SVD runs on the device, as [`Self::svd_compact`]. The `K = sum_c k_c`
     /// diagonal entries of `s` are gathered on the device, by one move launch,
     /// and downloaded. Device-to-host: `svd_compact`'s own transfers plus
-    /// exactly one download of `K` payload values (a complex payload's have
-    /// zero imaginary parts), which waits for the SVD; host-to-device: four
+    /// exactly one download of `K` real values, which waits for the SVD; host-to-device: four
     /// small move tables (the spectrum gather and the three restrictions).
     /// The decision is
     /// [`GradedSpace::find_truncated`] on the host, the one implementation of
@@ -530,15 +535,15 @@ where
     /// [`Self::restrict_leg`], before any factor is returned. A tensor whose
     /// blocks span several devices returns [`Error::UnsupportedOnDevice`]:
     /// place it on one device first.
+    #[allow(clippy::type_complexity)]
     pub fn svd_trunc(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
-    ) -> Result<(Svd<Self>, TruncatedSelection<R>), Error>
+    ) -> Result<(Svd<Self, SpectrumMap<R, D, S>>, TruncatedSelection<R>), Error>
     where
-        D: SpectrumMagnitude,
         R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
     {
         let engines = &mut cx.engines();
@@ -559,6 +564,10 @@ where
     /// eigenvector's phase is fixed by making
     /// its largest-magnitude component real and non-negative. Bases inside an
     /// exactly degenerate eigenspace remain backend-dependent.
+    ///
+    /// `d` has the payload's real dtype on every storage, like
+    /// [`Self::svd_compact`]'s `s`: convert it before a product with a
+    /// complex `v`.
     ///
     /// Both multiplicity-free and checked-Generic `d` factors use compact
     /// diagonal storage. Checked factors retain the exact source provider
@@ -603,7 +612,8 @@ where
     ///
     /// With feature `autodiff`, a `Tracked` tensor is decomposed by the same
     /// Host kernel after the same admission, and `d` is a dense tracked
-    /// tensor (a tracked payload is dense). It differentiates by
+    /// tensor (a tracked payload is dense); for a complex payload its real
+    /// dtype costs one recorded conversion. It differentiates by
     /// MatrixAlgebraKit's `eigh_pullback!` and `eigh_pushforward!` on every
     /// coupled sector, under the session's `FactorizationAdTol`
     /// (`AdSession::set_factorization_tol`, required before the call), to
@@ -676,7 +686,7 @@ where
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self>, Error> {
+    ) -> Result<Eigh<Self, SpectrumMap<R, D, S>>, Error> {
         let engines = &mut cx.engines();
         self.eigh_full_impl(engines, rows, cols, hermitian_tol)
     }
@@ -687,7 +697,7 @@ where
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self>, Error> {
+    ) -> Result<Eigh<Self, SpectrumMap<R, D, S>>, Error> {
         S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
             S::eigh_full(engines, EXEC, t, hermitian_tol)
         })
@@ -703,7 +713,8 @@ where
     /// Returns the full SVD `self = u * s * vh` with square outer factors.
     ///
     /// In sector `c`, `u` is `m_c x m_c`, `vh` is `n_c x n_c`, and `s` is
-    /// the rectangular `m_c x n_c` diagonal matrix. The spaces are
+    /// the rectangular `m_c x n_c` diagonal matrix, in the payload's real
+    /// dtype (see [`Self::svd_compact`]). The spaces are
     /// `u : codomain <- W_out`, `s : W_out <- W_in`, and
     /// `vh : W_in <- domain`. It accepts the same inputs as
     /// [`Self::svd_compact`], but its square outer factors can require more
@@ -745,6 +756,8 @@ where
     /// let t: TensorMap<_, Complex64> =
     ///     TensorMap::rand_with_seed(engine, &runtime, [&v, &v], [&v], 7)?;
     /// let Svd { u, s, vh } = t.svd_full(engine, &[0, 1], &[2])?;
+    /// // `s` is real; the product with `u` needs it in the payload dtype.
+    /// let s = s.convert::<Complex64>(engine)?;
     /// let rebuilt = u.compose(engine, &s)?.compose(engine, &vh)?;
     /// assert!(rebuilt.axpby(engine, Complex64::ONE, &t, -Complex64::ONE)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::typed::Error>(())
@@ -758,7 +771,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Svd<Self>, Error> {
+    ) -> Result<Svd<Self, TensorMap<R, RealOf<D>>>, Error> {
         let engines = &mut cx.engines();
         self.svd_full_impl(engines, rows, cols)
     }
@@ -768,7 +781,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Svd<Self>, Error> {
+    ) -> Result<Svd<Self, TensorMap<R, RealOf<D>>>, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_svd_full(engines))
     }
 }
@@ -1110,8 +1123,8 @@ where
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
 {
-    /// Returns only the singular values, grouped by provider-labelled coupled
-    /// sector and descending within each sector.
+    /// Returns only the singular values, in the payload's real dtype, grouped
+    /// by provider-labelled coupled sector and descending within each sector.
     ///
     /// No factor tensor or intermediate bond is built. This is the least
     /// allocating member of the SVD family when only the spectrum is needed.
@@ -1136,7 +1149,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, Error> {
+    ) -> Result<RealSpectra<R, D>, Error> {
         let engines = &mut cx.engines();
         self.svd_vals_impl(engines, rows, cols)
     }
@@ -1146,7 +1159,7 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, Error> {
+    ) -> Result<RealSpectra<R, D>, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_values(
                 engines,
@@ -1163,8 +1176,9 @@ where
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
 {
-    /// Returns only the real Hermitian eigenvalues, grouped by
-    /// provider-labelled coupled sector and ascending within each sector.
+    /// Returns only the Hermitian eigenvalues, in the payload's real dtype,
+    /// grouped by provider-labelled coupled sector and ascending within each
+    /// sector.
     ///
     /// No eigenvector factor or bond space is built. The input must be an
     /// endomorphism and every sector must pass the same Hermiticity admission
@@ -1189,7 +1203,7 @@ where
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
-    ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, Error> {
+    ) -> Result<RealSpectra<R, D>, Error> {
         let engines = &mut cx.engines();
         self.eigh_vals_impl(engines, rows, cols, hermitian_tol)
     }
@@ -1200,7 +1214,7 @@ where
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
-    ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, Error> {
+    ) -> Result<RealSpectra<R, D>, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_values(
                 engines,
@@ -1220,8 +1234,8 @@ where
     // factor: the three are one API surface.
     <D as FactorScalar>::Eig: TensorScalar,
 {
-    /// Returns only the general eigenvalues as `Complex64` (at every payload
-    /// dtype, like every spectrum of this crate), grouped by
+    /// Returns only the general eigenvalues as `Complex64` at every payload
+    /// dtype, grouped by
     /// provider-labelled sector and ascending in lexicographic
     /// `(real(λ), imag(λ))` order within each sector.
     ///

@@ -336,7 +336,9 @@ where
             },
         )?;
         let cutoff = pinv_cutoff(
-            staged.iter().flat_map(|stage| stage.4.iter().copied()),
+            staged
+                .iter()
+                .flat_map(|stage| stage.4.iter().map(|&sigma| sigma.into())),
             rcond,
         )?;
         for (position, (stage, landing)) in staged.iter().zip(&landings).enumerate() {
@@ -347,6 +349,7 @@ where
             let (u, vt) = factors.sector_mut(position, u_range.clone(), vt_range.clone());
             let u = &*u;
             for (row, &sigma) in singular_values.iter().enumerate() {
+                let sigma: f64 = sigma.into();
                 let reciprocal = D::from_real(if sigma > cutoff { 1.0 / sigma } else { 0.0 });
                 for column in 0..cols {
                     vt[row + rank * column] = vt[row + rank * column] * reciprocal;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixtures::at_payload;
 
 #[cfg(feature = "cgc-gen")]
 #[test]
@@ -729,11 +730,11 @@ fn checked_compact_diagonal_eigh_full_avoids_input_materialization_and_solver() 
                 vec![
                     SectorSpectrum {
                         sector: su_irrep(&[0, 0]),
-                        values: vec![from(-4.0), from(0.0)],
+                        values: vec![-4.0, 0.0],
                     },
                     SectorSpectrum {
                         sector: su_irrep(&[1, 0]),
-                        values: vec![from(-2.0), from(1.0), from(2.0)],
+                        values: vec![-2.0, 1.0, 2.0],
                     },
                 ]
             );
@@ -899,15 +900,15 @@ fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
                 vec![
                     SectorSpectrum {
                         sector: su_irrep(&[0, 0]),
-                        values: vec![from(1.0), from(1.0)],
+                        values: vec![1.0, 1.0],
                     },
                     SectorSpectrum {
                         sector: su_irrep(&[1, 0]),
-                        values: vec![from(-2.0), from(2.0), from(2.0)],
+                        values: vec![-2.0, 2.0, 2.0],
                     },
                 ]
             );
-            let multiset = |spectrum: Vec<SectorSpectrum<symtn_core::LieIrrep, $dtype>>| {
+            let multiset = |spectrum: Vec<SectorSpectrum<symtn_core::LieIrrep, _>>| {
                 spectrum
                     .into_iter()
                     .map(|entry| {
@@ -933,7 +934,7 @@ fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
             }
             let v_adjoint = &v.adjoint($engine).unwrap().materialize($engine).unwrap();
             let rebuilt = v
-                .compose($engine, &d)
+                .compose($engine, &at_payload(&d))
                 .unwrap()
                 .compose($engine, v_adjoint)
                 .unwrap();
@@ -1477,10 +1478,7 @@ fn checked_compact_diagonal_eigh_full_applies_the_dense_hermiticity_check_direct
         .unwrap();
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(calls.total(), 0);
-    assert_eq!(
-        d.diagview(engine).unwrap()[0].values,
-        [Complex64::new(1.0, 0.0)]
-    );
+    assert_eq!(d.diagview(engine).unwrap()[0].values, [1.0]);
 
     let non_hermitian = complex(
         engine,

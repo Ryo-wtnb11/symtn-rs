@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixtures::at_payload;
 use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
@@ -163,7 +164,11 @@ fn dense_multisector_full_svd_publishes_compact_s_for_real_and_complex() {
     let Svd { u, s, vh } = complex.svd_full(engine, &[0], &[1]).unwrap();
     assert!(s.dense_data().is_err());
     assert_eq!(s.diagview(engine).unwrap().len(), 2);
-    let rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+    let rebuilt = u
+        .compose(engine, &at_payload(&s))
+        .unwrap()
+        .compose(engine, &vh)
+        .unwrap();
     assert!(rebuilt
         .dense_data()
         .unwrap()
@@ -318,7 +323,7 @@ fn compact_diagonal_svd_full_sorted_hand_oracle_all_scalars() {
             let out = input.svd_full($engine, &[0], &[1]).unwrap();
             assert_eq!(
                 out.s.diagview($engine).unwrap()[0].values,
-                [4.0, 2.0, 2.0, 0.0].map(<$ty as FactorScalar>::from_real)
+                [4.0, 2.0, 2.0, 0.0]
             );
             // Hand order: magnitude 4, the two 2s in source order, then zero.
             let permutation = [3, 1, 2, 0];
@@ -399,7 +404,7 @@ fn compact_diagonal_svd_full_subnormal_phase_and_overflow() {
             assert!((out.vh.dense_data().unwrap()[0].widen_complex() - $phase).norm() < $tol);
             assert_eq!(
                 out.u
-                    .compose($engine, &out.s)
+                    .compose($engine, &at_payload(&out.s))
                     .unwrap()
                     .compose($engine, &out.vh)
                     .unwrap()
@@ -577,7 +582,7 @@ fn compact_diagonal_svd_vals_rounds_at_payload_precision() {
     .unwrap();
     assert_eq!(
         real.svd_vals(engine, &[0], &[1]).unwrap()[0].values,
-        [1.000_000_1_f32 as f64, 0.0]
+        [1.000_000_1_f32, 0.0]
     );
 
     let complex: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
@@ -595,7 +600,7 @@ fn compact_diagonal_svd_vals_rounds_at_payload_precision() {
     .unwrap();
     assert_eq!(
         complex.svd_vals(engine, &[0], &[1]).unwrap()[0].values,
-        [5.0, (2.0_f64.sqrt() as f32) as f64]
+        [5.0, 2.0_f64.sqrt() as f32]
     );
 }
 
@@ -617,7 +622,7 @@ fn compact_diagonal_svd_vals_overflows_at_range_edges() {
     let densified = probe::record();
     let result = input.svd_vals(engine, &[0], &[1]);
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-    assert_eq!(result.unwrap()[0].values[0], f64::INFINITY);
+    assert_eq!(result.unwrap()[0].values[0], f32::INFINITY);
 }
 
 #[test]
@@ -691,12 +696,13 @@ fn compact_diagonal_svd_complex_permutation_and_phase() {
                 .iter()
                 .map(|e| e.values.clone())
                 .collect::<Vec<_>>(),
-            vec![
-                vec![z(3.0, 0.0), z(root2, 0.0), z(0.0, 0.0)],
-                vec![z(4.0, 0.0), z(2.0, 0.0)]
-            ]
+            vec![vec![3.0, root2, 0.0], vec![4.0, 2.0]]
         );
-        let rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+        let rebuilt = u
+            .compose(engine, &at_payload(&s))
+            .unwrap()
+            .compose(engine, &vh)
+            .unwrap();
         assert!(rebuilt
             .dense_data()
             .unwrap()
@@ -748,7 +754,7 @@ fn compact_diagonal_svd_other_host_scalars_and_sectors() {
                 .unwrap();
                 assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
                 let rebuilt = u
-                    .compose($engine, &s)
+                    .compose($engine, &at_payload(&s))
                     .unwrap()
                     .compose($engine, &vh)
                     .unwrap();
@@ -861,10 +867,7 @@ fn compact_diagonal_svd_at_c32_range_edge_overflows_like_mak() {
             input.svd_compact(engine, &[0], &[1])
         }
         .unwrap();
-        assert_eq!(
-            s.diagview(engine).unwrap()[0].values,
-            [num_complex::Complex32::new(f32::INFINITY, 0.0)]
-        );
+        assert_eq!(s.diagview(engine).unwrap()[0].values, [f32::INFINITY]);
         let phase = vh.dense_data().unwrap()[0];
         let half = std::f32::consts::FRAC_1_SQRT_2;
         assert!((phase - num_complex::Complex32::new(half, half)).norm() <= 4.0 * f32::EPSILON);
@@ -893,7 +896,11 @@ fn compact_diagonal_svd_subnormal_complex_phase_is_unit() {
         .unwrap();
         assert!((vh.dense_data().unwrap()[0].norm() - 1.0).abs() < 1e-12);
         assert!((u.dense_data().unwrap()[0].norm() - 1.0).abs() < 1e-12);
-        let rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+        let rebuilt = u
+            .compose(engine, &at_payload(&s))
+            .unwrap()
+            .compose(engine, &vh)
+            .unwrap();
         assert_eq!(rebuilt.dense_data().unwrap()[0], Complex64::new(tiny, tiny));
     }
 }

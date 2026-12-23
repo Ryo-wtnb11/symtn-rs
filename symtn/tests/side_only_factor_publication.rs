@@ -4,6 +4,7 @@
 //! out of the null spaces, so the factors must stay exactly unitary /
 //! complementary on the complete fused spaces.
 
+use crate::fixtures::at_payload;
 use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
@@ -85,7 +86,7 @@ macro_rules! side_only_case {
         let Svd { u, s, vh } = t.svd_full($engine, &[0, 1], &[2]).unwrap();
         assert_close!(
             $engine,
-            &u.compose($engine, &s)
+            &u.compose($engine, &at_payload(&s))
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap(),

@@ -99,7 +99,7 @@ macro_rules! is_posdef {
                 .unwrap()
                 .iter()
                 .flat_map(|spectrum| spectrum.values.iter())
-                .all(|&value| value > threshold)
+                .all(|&value| norm_f64(value) > threshold)
         }
     }};
 }

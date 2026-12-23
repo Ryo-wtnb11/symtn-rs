@@ -144,7 +144,7 @@ pub(crate) fn typed_cuda_eigh_region<D: CudaPayload>(
 pub(crate) fn cuda_download_spectra<D: CudaPayload>(
     cuda: &mut CudaDenseContext,
     spectra: &[symtn_dense::CudaSpectrum],
-) -> Result<Vec<Vec<f64>>, Error> {
+) -> Result<Vec<Vec<RealOf<D>>>, Error> {
     symtn_dense::cuda_download_spectra::<D>(cuda, spectra).map_err(dense_err)
 }
 
@@ -244,7 +244,7 @@ pub(crate) fn write_diagonal_values<D: CudaPayload>(
     cuda: &mut CudaDenseContext,
     regions: &[CoupledSectorRegion],
     data: &mut CudaStorage<D>,
-    spectra: &[symtn_matrixalgebra::SectorSpectrum<f64>],
+    spectra: &[symtn_matrixalgebra::SectorSpectrum<D>],
     skip: &HashSet<SectorId>,
 ) -> Result<(), Error> {
     let mut cursor = super::fusion_tree::SpectrumCursor::default();
@@ -268,11 +268,7 @@ pub(crate) fn write_diagonal_values<D: CudaPayload>(
             continue;
         }
         runs.push((values.len(), region.range().start, region.rows() + 1, count));
-        values.extend(
-            entry.values[..count]
-                .iter()
-                .map(|&value| D::from_real(value)),
-        );
+        values.extend_from_slice(&entry.values[..count]);
     }
     if values.is_empty() {
         return Ok(());
@@ -301,7 +297,7 @@ pub(crate) fn write_diagonal_values<D: CudaPayload>(
 pub(crate) fn fill_diagonal_values<D: CudaPayload>(
     structure: &BlockStructure,
     data: &mut [D],
-    spectra: &[symtn_matrixalgebra::SectorSpectrum<f64>],
+    spectra: &[symtn_matrixalgebra::SectorSpectrum<D>],
 ) -> Result<(), Error> {
     let mut cursor = super::fusion_tree::SpectrumCursor::default();
     for index in 0..structure.block_count() {
@@ -317,8 +313,7 @@ pub(crate) fn fill_diagonal_values<D: CudaPayload>(
         let offset = block.offset();
         let count = block.shape()[0].min(block.shape()[1]);
         for position in 0..count {
-            data[offset + position * (strides[0] + strides[1])] =
-                D::from_real(entry.values[position]);
+            data[offset + position * (strides[0] + strides[1])] = entry.values[position];
         }
     }
     Ok(())
@@ -479,7 +474,8 @@ pub(super) fn small_svd_routes<D: CudaPayload>(
     routes: &[(&CompactFactorRoute, usize, usize)],
     diagonals: &[usize],
     source: &CudaDenseStorage,
-    [left, right, middle]: [&mut CudaStorage<D>; 3],
+    [left, right]: [&mut CudaStorage<D>; 2],
+    middle: &mut CudaStorage<RealOf<D>>,
 ) -> Result<(Vec<bool>, Option<SmallFactorLaunch>), Error> {
     let op = symtn_dense::CudaSmallFactorOp::Svd;
     let SmallFactorSplit {
@@ -564,7 +560,7 @@ pub(super) fn small_eigh_routes<D: CudaPayload>(
     middle_regions: &[CoupledSectorRegion],
     source: &CudaDenseStorage,
     vectors: &mut CudaStorage<D>,
-    diagonal: &mut CudaStorage<D>,
+    diagonal: &mut CudaStorage<RealOf<D>>,
 ) -> Result<(Vec<bool>, Option<SmallFactorLaunch>), Error> {
     use symtn_dense::{CudaSmallFactorJob, CudaSmallFactorOp};
     let op = CudaSmallFactorOp::Eigh;

@@ -20,7 +20,7 @@ use symtn_core::MultiplicityFreeAdmissionMode;
 /// sector order.
 fn checked_decision(
     provider: &InfallibleGeneric<'_, Su2Generic>,
-    spectra: &[SectorSpectrum],
+    spectra: &[SectorSpectrum<f64>],
     truncation: &Truncation,
 ) -> TruncationDecision {
     decide_bond_truncation::<CheckedGenericAdmissionMode, _, _>(
@@ -115,7 +115,7 @@ impl GenericRigidSymbols for Su2Generic {
 
 /// `(2j, values)` per sector: dims 1, 2, 3, 5, 7, 8; `sqrt(dim)^2` is off
 /// for all but 1.
-fn spectra() -> Vec<SectorSpectrum> {
+fn spectra() -> Vec<SectorSpectrum<f64>> {
     [
         (0, vec![0.93, 0.41]),
         (1, vec![0.87, 0.52, 0.11]),
@@ -212,11 +212,10 @@ type BlockBits = (SectorId, Vec<usize>, Vec<String>);
 
 /// The rectangular `S` of a full SVD on one SU(2) bond `W_row <- W_col`,
 /// published through mode `M`'s factor-space authority, in block order.
-fn rectangular_bond_blocks<M, R, D>(space: &BoundDynamicFusionMapSpace<R>) -> Vec<BlockBits>
+fn rectangular_bond_blocks<M, R>(space: &BoundDynamicFusionMapSpace<R>) -> Vec<BlockBits>
 where
     M: crate::seam::FactorMode<R>,
     M::Error: fmt::Debug,
-    D: crate::factorize::FactorScalar + fmt::Debug,
 {
     let sector = SectorId::new;
     let rows = BTreeMap::from([(sector(0), 2), (sector(2), 3), (sector(4), 1)]);
@@ -232,7 +231,7 @@ where
             values: vec![2.5, 0.25],
         },
     ];
-    let s = crate::seam::rectangular_diagonal_bond_tensor::<_, R, D>(
+    let s = crate::seam::rectangular_diagonal_bond_tensor::<_, R, f64>(
         &M::authority(space),
         &spectra,
         &rows,
@@ -264,8 +263,7 @@ where
 #[test]
 fn multiplicity_free_and_checked_publish_one_rectangular_bond() {
     // What: the full-SVD `S` on SU(2) through either tier has the same
-    // blocks, shapes and values bit for bit, for a real and a complex
-    // payload.
+    // blocks, shapes and values bit for bit.
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(SectorId::new(2), 1)], false)]),
         FusionProductSpace::new([SectorLeg::new([(SectorId::new(2), 1)], false)]),
@@ -280,7 +278,7 @@ fn multiplicity_free_and_checked_publish_one_rectangular_bond() {
         homspace,
     )
     .unwrap();
-    let real = rectangular_bond_blocks::<MultiplicityFreeAdmissionMode, _, f64>(&mf);
+    let real = rectangular_bond_blocks::<MultiplicityFreeAdmissionMode, _>(&mf);
     assert_eq!(
         real.iter()
             .map(|(sector, shape, _)| (sector.id(), shape.clone()))
@@ -289,10 +287,6 @@ fn multiplicity_free_and_checked_publish_one_rectangular_bond() {
     );
     assert_eq!(
         real,
-        rectangular_bond_blocks::<CheckedGenericAdmissionMode, _, f64>(&checked)
-    );
-    assert_eq!(
-        rectangular_bond_blocks::<MultiplicityFreeAdmissionMode, _, Complex64>(&mf),
-        rectangular_bond_blocks::<CheckedGenericAdmissionMode, _, Complex64>(&checked),
+        rectangular_bond_blocks::<CheckedGenericAdmissionMode, _>(&checked)
     );
 }

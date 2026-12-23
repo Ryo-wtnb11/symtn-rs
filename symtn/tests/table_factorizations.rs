@@ -20,6 +20,7 @@
 //! coordinates (Ising entries there carry AnyonWiki's vertex sign
 //! `u^{σσ}_ψ = −1`, so both sides are the same morphism).
 
+use crate::fixtures::at_payload;
 use crate::su2::su2_rule;
 use std::f64::consts::SQRT_2;
 use std::sync::Arc;
@@ -330,7 +331,10 @@ fn decompositions_reconstruct(case: &Case) {
     let Svd { u, s, vh } = t.svd_compact(engine, &[0, 1], &[2, 3]).unwrap();
     assert_near(
         "u s vh",
-        &u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap(),
+        &u.compose(engine, &at_payload(&s))
+            .unwrap()
+            .compose(engine, &vh)
+            .unwrap(),
         &t,
     );
     assert_isometry("svd u", runtime, &u);
@@ -342,7 +346,10 @@ fn decompositions_reconstruct(case: &Case) {
     let Svd { u, s, vh } = t.svd_full(engine, &[0, 1], &[2, 3]).unwrap();
     assert_near(
         "full u s vh",
-        &u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap(),
+        &u.compose(engine, &at_payload(&s))
+            .unwrap()
+            .compose(engine, &vh)
+            .unwrap(),
         &t,
     );
     assert_isometry("full svd u", runtime, &u);
@@ -394,7 +401,7 @@ fn decompositions_reconstruct(case: &Case) {
         "v d v^H",
         &eigh
             .v
-            .compose(engine, &eigh.d)
+            .compose(engine, &at_payload(&eigh.d))
             .unwrap()
             .compose(engine, &eigh_v_adjoint)
             .unwrap(),
@@ -440,7 +447,7 @@ fn decompositions_reconstruct(case: &Case) {
     let small_eigh_v_adjoint = small_eigh.v.adjoint(engine).unwrap();
     let spectral_exp = small_eigh
         .v
-        .compose(engine, &exp_d)
+        .compose(engine, &at_payload(&exp_d))
         .unwrap()
         .compose(engine, &small_eigh_v_adjoint)
         .unwrap();
@@ -627,7 +634,7 @@ fn truncation_follows_the_weighted_rule(case: &Case, kept: [&[(u16, usize)]; 3])
         .into_iter()
         .map(|entry| SectorSpectrum {
             sector: entry.sector,
-            values: entry.values.iter().map(|value| value.norm()).collect(),
+            values: entry.values,
         })
         .collect();
     for (compact, values) in spectrum
@@ -682,7 +689,11 @@ fn truncation_follows_the_weighted_rule(case: &Case, kept: [&[(u16, usize)]; 3])
             found.error
         );
         // The truncated map is orthogonal to what was discarded.
-        let truncated = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+        let truncated = u
+            .compose(engine, &at_payload(&s))
+            .unwrap()
+            .compose(engine, &vh)
+            .unwrap();
         let want_norm = (norm * norm - want_error * want_error).sqrt();
         assert!(
             close(truncated.norm(engine).unwrap(), want_norm, norm),
@@ -762,7 +773,11 @@ fn exact_cutoff_is_inclusive(
             "cutoff {cutoff}: error {} != {want_error}",
             found.error
         );
-        let truncated = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
+        let truncated = u
+            .compose(engine, &at_payload(&s))
+            .unwrap()
+            .compose(engine, &vh)
+            .unwrap();
         assert!(
             close(
                 truncated.norm(engine).unwrap(),

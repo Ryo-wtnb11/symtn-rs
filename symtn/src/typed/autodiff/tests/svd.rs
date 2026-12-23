@@ -15,7 +15,7 @@ type Fixture<R, D> = FactorFixture<R, D, SvdOp>;
 /// `U S² Vᴴ`: gauge-invariant, with cotangents on every factor.
 fn rebuilt_with_squares<R, D, S>(
     cx: &mut impl ExecContext,
-    f: &Svd<TensorMap<R, D, S>>,
+    f: &Svd<TensorMap<R, D, S>, TensorMap<R, D, S>>,
 ) -> TensorMap<R, D, S>
 where
     R: TensorRule<D>,
@@ -31,7 +31,10 @@ where
 }
 
 /// `U S Vᴴ`.
-fn rebuilt<R, D, S>(cx: &mut impl ExecContext, f: &Svd<TensorMap<R, D, S>>) -> TensorMap<R, D, S>
+fn rebuilt<R, D, S>(
+    cx: &mut impl ExecContext,
+    f: &Svd<TensorMap<R, D, S>, TensorMap<R, D, S>>,
+) -> TensorMap<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -68,9 +71,9 @@ where
 /// `f` cut to `selection` of its bond: `restrict_leg` on `u`, `s` and `vh`.
 fn restricted<R, D, S>(
     cx: &mut impl ExecContext,
-    f: &Svd<TensorMap<R, D, S>>,
+    f: &Svd<TensorMap<R, D, S>, TensorMap<R, D, S>>,
     selection: &LegSelection<R>,
-) -> Svd<TensorMap<R, D, S>>
+) -> Svd<TensorMap<R, D, S>, TensorMap<R, D, S>>
 where
     R: TensorRule<D>,
     D: FactorizationScalar + SpectrumMagnitude,
@@ -133,7 +136,7 @@ where
 /// phase, read from `Vᴴ` alone.
 fn right_projector<R, D, S>(
     cx: &mut impl ExecContext,
-    f: &Svd<TensorMap<R, D, S>>,
+    f: &Svd<TensorMap<R, D, S>, TensorMap<R, D, S>>,
 ) -> TensorMap<R, D, S>
 where
     R: TensorRule<D>,
@@ -291,7 +294,7 @@ where
     let want = fixture.central_second(engine, STRICT, projector);
     fixture.check_second(engine, STRICT, projector, want, Reverse::Full);
     for gauged in [
-        &(|s: &mut AdSession<'_>, f: &Svd<TensorMap<R, D, Tracked>>| against_c(s, &f.u))
+        &(|s: &mut AdSession<'_>, f: &TrackedFactors<SvdOp, R, D>| against_c(s, &f.u))
             as TrackedLoss<'_, R, D, SvdOp>,
         &|s, f| against_c(s, &f.vh),
     ] {
@@ -487,7 +490,7 @@ fn svd_derivatives() {
 /// components ([`gauge_components`]).
 pub(super) fn gauge_residuals<R, D>(
     engine: &mut CpuEngine,
-    f: &Svd<TensorMap<R, D>>,
+    f: &<SvdOp as Factorization>::Factors<TensorMap<R, D>>,
     c_u: &TensorMap<R, D>,
 ) -> Vec<(crate::sector::SectorId, f64)>
 where
@@ -508,7 +511,7 @@ where
 /// (`svd.jl:87-88`).
 fn gauge_components<R, D>(
     engine: &mut CpuEngine,
-    f: &Svd<TensorMap<R, D>>,
+    f: &<SvdOp as Factorization>::Factors<TensorMap<R, D>>,
     c_u: &TensorMap<R, D>,
 ) -> Vec<(crate::sector::SectorId, [f64; 2])>
 where
@@ -588,8 +591,8 @@ fn rank_deficient_gauge_invariant() {
 
 /// A cotangent on a value or column past the rank is gauge-dependent, as
 /// MatrixAlgebraKit counts it (`src/pullbacks/svd.jl:94`): `Re inner(C, U S
-/// Vᴴ)` puts `(UᴴCV)_jj` on the zero value; a purely imaginary `ΔS = i` on
-/// it is refused with its complex magnitude `1`; and a `U` cotangent on a
+/// Vᴴ)` puts `(UᴴCV)_jj` on the zero value; `ΔS = 1` on it is refused with
+/// its magnitude `1`; and a `U` cotangent on a
 /// column past the rank is refused under `Strict` and cautioned under
 /// `Broadened`.
 #[test]
@@ -613,18 +616,18 @@ fn past_rank_cotangent_refused() {
         for i in 0..k {
             let at = start + i * (k + 1);
             if f.s.dense_data().unwrap()[at].re < STRICT.rank_atol {
-                data[at] = Complex64::i();
+                data[at] = Complex64::ONE;
             }
         }
     }
-    let imaginary = f.s.with_data(data);
+    let on_past_rank = f.s.with_data(data);
     let product: TrackedLoss<'_, _, Complex64, SvdOp> = &|s, f| {
         let c = s.constant(&fixture.c).unwrap();
         let y = rebuilt(s, f);
         c.inner(s, &y).unwrap()
     };
     let on_zero: TrackedLoss<'_, _, Complex64, SvdOp> = &|s, f| {
-        let c = s.constant(&imaginary).unwrap();
+        let c = s.constant(&on_past_rank).unwrap();
         c.inner(s, &f.s).unwrap()
     };
     for (loss, magnitude) in [(product, None), (on_zero, Some(1.0))] {
@@ -829,7 +832,8 @@ fn past_rank_vector_cotangent_refused() {
     }
 }
 
-/// A cotangent of `s` off the real axis is dropped (`real.(ΔS)`,
+/// A cotangent of the converted `s` off the real axis is dropped by the
+/// conversion's reverse (MatrixAlgebraKit's `real.(ΔS)`,
 /// `src/pullbacks/svd.jl:93`): `Re inner(i D, S)` for a real diagonal `D`
 /// is zero for every `A`, since `S` is real, and so is its gradient.
 #[test]
@@ -889,13 +893,13 @@ where
 }
 
 impl<const K: usize> Factorization for TruncOp<K> {
-    type Factors<T> = Svd<T>;
+    type Factors<T> = Svd<T, T>;
     const NAME: &'static str = "svd_compact";
 
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
         a: &TensorMap<R, D, Tracked>,
-    ) -> Result<Svd<TensorMap<R, D, Tracked>>, Error>
+    ) -> Result<TrackedFactors<Self, R, D>, Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -903,23 +907,25 @@ impl<const K: usize> Factorization for TruncOp<K> {
         let value = s.value(a)?;
         let truncation = &truncations(s, &value)[K];
         let (rows, cols) = (codomain_axes(a), domain_axes(a));
-        Ok(a.svd_trunc(s, &rows, &cols, truncation)?.0)
+        let (cut, _) = a.svd_trunc(s, &rows, &cols, truncation)?;
+        Ok(tracked_payload_svd(s, cut))
     }
 
     fn untracked<R, D>(
         engine: &mut CpuEngine,
         a: &TensorMap<R, D>,
-    ) -> Result<Svd<TensorMap<R, D>>, Error>
+    ) -> Result<Self::Factors<TensorMap<R, D>>, Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
     {
         let truncation = &truncations(engine, a)[K];
         let (rows, cols) = (codomain_axes(a), domain_axes(a));
-        Ok(a.svd_trunc(engine, &rows, &cols, truncation)?.0)
+        let (cut, _) = a.svd_trunc(engine, &rows, &cols, truncation)?;
+        payload_svd(engine, cut)
     }
 
-    fn parts<T>(f: &Svd<T>) -> Vec<&T> {
+    fn parts<T>(f: &Svd<T, T>) -> Vec<&T> {
         vec![&f.u, &f.s, &f.vh]
     }
 }
@@ -1024,24 +1030,25 @@ where
 {
     let truncation = Truncation::absolute_cutoff(2.0);
     let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));
-    let kept_loss = |s: &mut AdSession<'_>, cut: &Svd<TensorMap<R, D, Tracked>>| {
+    let kept_loss = |s: &mut AdSession<'_>, cut: &TrackedFactors<SvdOp, R, D>| {
         let y = rebuilt(s, cut);
         let y = first_rows(s, &y);
         against_c(s, &y)
     };
     let entry = |s: &mut AdSession<'_>, a: &TensorMap<R, D, Tracked>| {
         let (cut, _) = a.svd_trunc(s, &rows, &cols, &truncation).unwrap();
+        let cut = tracked_payload_svd(s, cut);
         kept_loss(s, &cut)
     };
     let composed = |s: &mut AdSession<'_>, a: &TensorMap<R, D, Tracked>| {
-        let f = a.svd_compact(s, &rows, &cols).unwrap();
+        let f = SvdOp::tracked(s, a).unwrap();
         let values = s.value(&f.s).unwrap();
         let selection = kept_set(s, &values, &truncation).selection;
         let cut = restricted(s, &f, &selection);
         kept_loss(s, &cut)
     };
     let trace = |s: &mut AdSession<'_>, a: &TensorMap<R, D, Tracked>| {
-        a.svd_compact(s, &rows, &cols).unwrap().s.tr(s).unwrap()
+        SvdOp::tracked(s, a).unwrap().s.tr(s).unwrap()
     };
     let grad = |engine: &mut CpuEngine, loss: LossOfA<'_, R, D, D>| {
         let ad = AdRuntime::new().unwrap();
@@ -1159,7 +1166,7 @@ fn inv_safe_needed() {
 fn check_tangent_frame<R, D>(
     engine: &mut CpuEngine,
     fixture: &Fixture<R, D>,
-    f: &Svd<TensorMap<R, D>>,
+    f: &<SvdOp as Factorization>::Factors<TensorMap<R, D>>,
 ) where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
@@ -1305,6 +1312,7 @@ where
     let a = s.variable(&fixture.a).unwrap();
     let (rows, cols) = (codomain_axes(&a), domain_axes(&a));
     let (f, _) = a.svd_trunc(s, &rows, &cols, truncation).unwrap();
+    let f = tracked_payload_svd(s, f);
     let y = rebuilt(s, &f);
     let loss = against_c(s, &y);
     let mut dl = s.jvp(&loss, &a, &fixture.delta).unwrap();
@@ -1487,6 +1495,7 @@ where
         None => a.svd_compact(s, &rows, &cols).unwrap(),
     };
     let mut loss: Option<AdScalar<D>> = None;
+    let f = tracked_payload_svd(s, f);
     for (t, read) in [&f.u, &f.s, &f.vh].into_iter().zip(reads) {
         if read {
             let term = against_c(s, t);

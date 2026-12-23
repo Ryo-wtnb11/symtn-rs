@@ -257,9 +257,8 @@ that gathers the `K = Σ_c k_c` diagonal entries of the device `s` into a
 `K`-element buffer, then the host decision (`find_truncated`, the one
 implementation of its ties and quantum-dimension weights), then three device
 `restrict_leg`. Device-to-host: `svd_compact`'s own transfers plus exactly
-one download of `K` payload values (for a complex payload, values with zero
-imaginary parts), which waits for the SVD; host-to-device: four small move
-tables (the spectrum gather and the three restrictions). `u`, `s` and `vh`
+one download of `K` values in the payload's real dtype, which waits for the
+SVD; host-to-device: four small move tables (the spectrum gather and the three restrictions). `u`, `s` and `vh`
 are never downloaded, and `s` stays dense on the device. `svd_trunc` of a
 `Mixed` tensor is `UnsupportedOnDevice`: place it on one device first.
 
@@ -468,7 +467,7 @@ its solve, split over that lane's team: one sweep over the gauged indices
 finds each phase, scales the column-scaled factor and records the row
 multipliers in the lane's typed scratch (`max(m, n)` elements per call),
 and one sweep over the row-scaled factor's columns applies them, skipping
-the structural zeros of `R` and `L`. Each sector's public `f64` spectrum is
+the structural zeros of `R` and `L`. Each sector's public real spectrum is
 still its own allocation. The positive-diagonal LQ is unique only when a
 sector's leading `k x k` triangular factor is nonsingular; otherwise the
 native transpose route and the lazy parent's QR return valid but possibly

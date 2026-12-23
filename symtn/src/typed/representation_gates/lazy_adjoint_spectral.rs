@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixtures::at_payload;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
 
@@ -129,7 +130,7 @@ fn eigh_dense_lazy_near_hermitian_uses_logical_triangle_and_stays_cold() {
         .values
         .iter()
         .zip(&parent_vals[0].values)
-        .any(|(logical, parent)| (logical - parent).abs() > 1.0e-15));
+        .any(|(logical, parent): (&f64, &f64)| (logical - parent).abs() > 1.0e-15));
 
     assert_eigh_uses_a_cold_logical_copy(engine, &source);
 }
@@ -174,7 +175,7 @@ fn eigh_dense_lazy_complex_orientation_and_failures_match_logical_oracles() {
     let actual_v = &actual.v.adjoint(engine).unwrap();
     let reconstructed = actual
         .v
-        .compose(engine, &actual.d)
+        .compose(engine, &at_payload(&actual.d))
         .unwrap()
         .compose(engine, actual_v)
         .unwrap();
