@@ -862,41 +862,29 @@ fn spectral_scale_rank_cotangent_checked() {
     }
 }
 
-/// A sum of terms over two blocks in one op, the SVD pullback's middle
-/// factor with its `diag(Re ΔS)` term: its value is the sum of the oracle over the terms, each on its
-/// weighted blocks; its tangent along `[δX₀, δX₁, δD]` matches the central
-/// difference of that sum; and its transpose toward each input passes the
-/// dot-product test. Real and complex, U(1) and SU(2).
-fn check_sum<R, D>(engine: &mut CpuEngine, f: &Fixture<R, D>)
+/// The sum `terms` over the first blocks of `[X, C, δX₂]` in one op: its
+/// value is the sum of the oracle over the terms, each on its weighted
+/// blocks; its tangent toward each block and `D` matches the central
+/// difference of that sum; its transpose toward each passes the dot-product
+/// test; and its second derivatives along all of them at once, in every
+/// mode, match the central differences.
+fn check_sum<R, D>(engine: &mut CpuEngine, f: &Fixture<R, D>, what: &str, terms: &[Term])
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + Numeric + AdTangent<AdScalar<D>>,
 {
-    let terms = || {
-        let term = |kernel, part, operands: Vec<(usize, f64)>| Term {
-            spec: ranked(kernel, 0, part),
-            operands,
-        };
-        vec![
-            term(Kernel::Diff, Part::AntiHermitian, vec![(0, 1.0), (1, -1.0)]),
-            term(Kernel::Sum, Part::AntiHermitian, vec![(0, 1.0), (1, 1.0)]),
-            term(Kernel::InvCol, Part::All, vec![(0, -1.0)]),
-            term(Kernel::InvRow, Part::All, vec![(1, -1.0)]),
-            // The in-rank real diagonal of a generic block.
-            Term {
-                spec: spec(Kernel::RankDiagRe, 0, Part::All),
-                operands: vec![(1, 0.5)],
-            },
-        ]
-    };
+    let operands = terms.iter().flat_map(|term| &term.operands);
+    let read = 1 + operands.map(|&(input, _)| input).max().unwrap();
     let one = D::from_real(1.0);
-    let oracle_sum = |engine: &mut CpuEngine, xs: [&TensorMap<R, D>; 2], d: &TensorMap<R, D>| {
+    let oracle_sum = |inputs: &[TensorMap<R, D>]| {
+        let engine = &mut CpuEngine::serial();
+        let (d, xs) = inputs.split_last().unwrap();
         let mut total = xs[0].scale(engine, D::from_real(0.0)).unwrap();
-        for term in terms() {
+        for term in terms {
             let mut combined = xs[0].scale(engine, D::from_real(0.0)).unwrap();
-            for (input, c) in term.operands {
+            for &(input, c) in &term.operands {
                 combined = combined
-                    .axpby(engine, one, xs[input], D::from_real(c))
+                    .axpby(engine, one, &xs[input], D::from_real(c))
                     .unwrap();
             }
             let value = oracle(&combined, d, term.spec, RANKED);
@@ -904,77 +892,104 @@ where
         }
         total
     };
-    let (x0, x1, d) = (&f.x, &f.c, &f.d);
-    let (dx0, dx1, dd) = (&f.dirs[0][0], &f.dirs[1][0], &f.dirs[0][1]);
-    let terms_len = x0.dense_data().unwrap().len();
+    let tracked_sum = |s: &mut AdSession<'_>, inputs: &[TensorMap<R, D, Tracked>]| {
+        let (d, xs) = inputs.split_last().unwrap();
+        let xs: Vec<_> = xs.iter().collect();
+        spectral_sum(
+            &mut s.engines(),
+            &xs,
+            d,
+            terms.to_vec(),
+            "svd_compact",
+            RANKED,
+        )
+    };
+    let [[dx1, dd1], [dx2, dd2]] = &f.dirs;
+    let (blocks, along) = ([&f.x, &f.c, dx2], [dx1, dx2, &f.x]);
+    let mut inputs = blocks[..read].to_vec();
+    inputs.push(&f.d);
+    let dirs = [dd1, dd2].map(|dd| along[..read].iter().copied().chain([dd]).collect());
+    let operator = Operator {
+        inputs,
+        dirs: dirs.into(),
+        c: &f.c,
+        dim: f.dim,
+    };
+    let terms_len = f.x.dense_data().unwrap().len();
     let ad = AdRuntime::new().unwrap();
     let s = &mut ad.session(engine).unwrap();
-    let (v0, v1, vd) = (
-        s.variable(x0).unwrap(),
-        s.variable(x1).unwrap(),
-        s.variable(d).unwrap(),
-    );
-    let y = spectral_sum(
-        &mut s.engines(),
-        &[&v0, &v1],
-        &vd,
-        terms(),
-        "svd_compact",
-        RANKED,
-    )
-    .unwrap();
-    let along = [
-        s.jvp(&y, &v0, dx0).unwrap(),
-        s.jvp(&y, &v1, dx1).unwrap(),
-        s.jvp(&y, &vd, dd).unwrap(),
-    ];
-    let backs = [
-        s.vjp(&y, &v0, &f.c).unwrap(),
-        s.vjp(&y, &v1, &f.c).unwrap(),
-        s.vjp(&y, &vd, &f.c).unwrap(),
-    ];
+    let variables: Vec<_> = operator
+        .inputs
+        .iter()
+        .map(|input| s.variable(input).unwrap())
+        .collect();
+    let y = tracked_sum(s, &variables).unwrap();
+    let tangents: Vec<_> = variables
+        .iter()
+        .zip(&operator.dirs[0])
+        .map(|(v, &dir)| s.jvp(&y, v, dir).unwrap())
+        .collect();
     let value = s.value(&y).unwrap();
-    let along = along.map(|t| s.value(&t).unwrap());
-    let backs = backs.map(|t| s.value(&t).unwrap());
-    let want = oracle_sum(engine, [x0, x1], d);
+    let tangents: Vec<_> = tangents.iter().map(|t| s.value(t).unwrap()).collect();
+    let start: Vec<_> = operator.inputs.iter().map(|&input| input.clone()).collect();
     assert_slices_close_scaled(
-        "value",
+        what,
         value.dense_data().unwrap(),
-        want.dense_data().unwrap(),
+        oracle_sum(&start).dense_data().unwrap(),
         4,
         1.0,
     );
-    let dirs = [dx0, dx1, dd];
-    for (input, dir) in dirs.into_iter().enumerate() {
+    for (input, tangent) in tangents.iter().enumerate() {
         let central = richardson(|h| {
-            let mut moved = [x0.clone(), x1.clone(), d.clone()];
+            let mut moved = start.clone();
             moved[input] = moved[input]
-                .axpby(engine, one, dir, D::from_real(h))
+                .axpby(engine, one, operator.dirs[0][input], D::from_real(h))
                 .unwrap();
-            let y = oracle_sum(engine, [&moved[0], &moved[1]], &moved[2]);
-            tk_inner(&f.c, &y, &f.dim)
+            tk_inner(&f.c, &oracle_sum(&moved), &f.dim)
         })
         .re;
-        let got = tk_inner(&f.c, &along[input], &f.dim).re;
-        assert_close_scaled("jvp", got, central, terms_len, 2.0 / STEP);
-        let back = tk_inner(&backs[input], dir, &f.dim).re;
-        assert_close_scaled("vjp", back, got, terms_len, 4.0);
+        let got = tk_inner(&f.c, tangent, &f.dim).re;
+        let what = format!("{what} jvp {input}");
+        assert_close_scaled(&what, got, central, terms_len, 2.0 / STEP);
     }
+    operator.check_transpose(engine, what, read + 1, &tracked_sum);
+    operator.check_derivatives(engine, what, &tracked_sum, &oracle_sum);
 }
 
+/// The sums the SVD's rules emit, on a spectrum with a value past the rank:
+/// the pullback's middle factor with its `diag(Re ΔS)` term. Real and
+/// complex, U(1) and SU(2).
 #[test]
 fn spectral_sum_against_oracle() {
+    let term = |spec, operands: &[(usize, f64)]| Term {
+        spec,
+        operands: operands.to_vec(),
+    };
+    let skew = Part::AntiHermitian;
+    let sums = [(
+        "pullback",
+        vec![
+            term(ranked(Kernel::Diff, 0, skew), &[(0, 1.0), (1, -1.0)]),
+            term(ranked(Kernel::Sum, 0, skew), &[(0, 1.0), (1, 1.0)]),
+            term(ranked(Kernel::InvCol, 0, Part::All), &[(0, -1.0)]),
+            term(ranked(Kernel::InvRow, 0, Part::All), &[(1, -1.0)]),
+            // The in-rank real diagonal of a generic block.
+            term(spec(Kernel::RankDiagRe, 0, Part::All), &[(1, 0.5)]),
+        ],
+    )];
     let engine = &mut CpuEngine::serial();
-    let f = fixture::<_, f64>(engine, &u1_leg_2_3_2(), 1, &ranked_spectrum, |_| 1.0);
-    check_sum(engine, &f);
-    let f = fixture::<_, Complex64>(engine, &su2_leg_2_2_1(), 1, &ranked_spectrum, su2_dim);
-    check_sum(engine, &f);
+    let real = fixture::<_, f64>(engine, &u1_leg_2_3_2(), 1, &ranked_spectrum, |_| 1.0);
+    let complex = fixture::<_, Complex64>(engine, &su2_leg_2_2_1(), 1, &ranked_spectrum, su2_dim);
+    for (what, terms) in &sums {
+        check_sum(engine, &real, what, terms);
+        check_sum(engine, &complex, what, terms);
+    }
 }
 
 /// A sum runs only the terms its emitter builds; any other is refused as an
 /// internal error rather than computed by a pass that does not handle it: a
 /// tangent check, a cotangent check off the gap factor, a complement factor,
-/// three blocks, and a rank mask on the diagonal kernel.
+/// no block, and a rank mask on the diagonal kernel.
 #[test]
 fn spectral_sum_other_terms_refused() {
     let engine = &mut CpuEngine::serial();
@@ -987,10 +1002,7 @@ fn spectral_sum_other_terms_refused() {
         (checked(Kernel::Diff, Check::Tangent), vec![(0, 1.0)]),
         (checked(Kernel::InvCol, Check::Cotangent), vec![(0, 1.0)]),
         (spec(Kernel::RankCol, 0, Part::All), vec![(0, 1.0)]),
-        (
-            spec(Kernel::Sum, 0, Part::All),
-            vec![(0, 1.0), (0, 1.0), (0, 1.0)],
-        ),
+        (spec(Kernel::Sum, 0, Part::All), vec![]),
         (ranked(Kernel::RankDiagRe, 0, Part::All), vec![(0, 1.0)]),
     ];
     for (spec, operands) in refused {
