@@ -448,8 +448,8 @@ fn assert_reductions_match_host<R, D>(
     let device_a = a.place(cuda).unwrap();
     let device_b = b.place(cuda).unwrap();
 
-    let host_norm = a.norm(engine).unwrap();
-    let device_norm = device_a.norm(cuda).unwrap();
+    let host_norm = a.norm(engine).map(Into::<f64>::into).unwrap();
+    let device_norm = device_a.norm(cuda).map(Into::<f64>::into).unwrap();
     // `norm` takes a square root of the reduction, so its error is the
     // reduction's own bound or the rounding of a result of that magnitude,
     // whichever is larger. Both halves are absolute and documented.
@@ -574,9 +574,9 @@ fn assert_norm_is_overflow_and_underflow_safe<R, D>(
         // Both norms are f64 sums of exactly widened squares.
         let wide_tolerance = 4.0 * n as f64 * f64::EPSILON;
 
-        let host_norm = host.norm(engine).unwrap();
+        let host_norm = host.norm(engine).map(Into::<f64>::into).unwrap();
         let hand = magnitude * hand_weight.sqrt();
-        let device_norm = device.norm(cuda).unwrap();
+        let device_norm = device.norm(cuda).map(Into::<f64>::into).unwrap();
         assert!(
             device_norm.is_finite() && device_norm > 0.0,
             "{what} norm [{}] must be finite and nonzero, got {device_norm}",
@@ -821,7 +821,7 @@ fn single_precision_reduction_costs_as_double() {
         };
         [
             warm(&mut || {
-                a.norm(cuda).unwrap();
+                a.norm(cuda).map(Into::<f64>::into).unwrap();
             }),
             warm(&mut || {
                 a.inner(cuda, &a).unwrap();

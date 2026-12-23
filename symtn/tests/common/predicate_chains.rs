@@ -12,6 +12,13 @@ trait ChainCoefficient: Copy {
     fn real(value: f64) -> Self;
 }
 
+/// A norm of any payload precision as `f64`, so one tolerance reads every
+/// dtype.
+#[allow(dead_code)]
+fn norm_f64(norm: impl Into<f64>) -> f64 {
+    norm.into()
+}
+
 /// `‖t - t†‖ <= tol · max(‖t‖, 1)`; a non-endomorphism is `false`.
 #[allow(unused_macros)]
 macro_rules! is_hermitian {
@@ -19,15 +26,15 @@ macro_rules! is_hermitian {
         let t = &$tensor;
         t.codomain() == t.domain() && {
             let t_adjoint = &t.adjoint($engine).unwrap();
-            t.axpby($engine,
+            norm_f64(t.axpby($engine,
                 ChainCoefficient::real(1.0),
                 t_adjoint,
                 ChainCoefficient::real(-1.0),
             )
             .unwrap()
             .norm($engine)
-            .unwrap()
-                <= ($tol) * t.norm($engine).unwrap().max(1.0)
+            .unwrap())
+                <= ($tol) * norm_f64(t.norm($engine).unwrap()).max(1.0)
         }
     }};
 }
@@ -39,15 +46,15 @@ macro_rules! is_antihermitian {
         let t = &$tensor;
         t.codomain() == t.domain() && {
             let adjoint = t.adjoint($engine).unwrap();
-            t.axpby($engine,
+            norm_f64(t.axpby($engine,
                 ChainCoefficient::real(1.0),
                 &adjoint,
                 ChainCoefficient::real(1.0),
             )
             .unwrap()
             .norm($engine)
-            .unwrap()
-                <= ($tol) * t.norm($engine).unwrap().max(1.0)
+            .unwrap())
+                <= ($tol) * norm_f64(t.norm($engine).unwrap()).max(1.0)
         }
     }};
 }
@@ -59,15 +66,15 @@ macro_rules! is_isometric {
         let t: &TensorMap<_, _> = &$tensor;
         let gram = t.adjoint($engine).unwrap().compose($engine, t).unwrap();
         let identity = TensorMap::isomorphism($engine, t.runtime(), &t.domain(), &t.domain()).unwrap();
-        gram.axpby($engine,
+        norm_f64(gram.axpby($engine,
             ChainCoefficient::real(1.0),
             &identity,
             ChainCoefficient::real(-1.0),
         )
         .unwrap()
         .norm($engine)
-        .unwrap()
-            <= ($tol) * gram.norm($engine).unwrap().max(1.0)
+        .unwrap())
+            <= ($tol) * norm_f64(gram.norm($engine).unwrap()).max(1.0)
     }};
 }
 
@@ -87,7 +94,7 @@ macro_rules! is_posdef {
     ($engine:ident, $tensor:expr, $tol:expr) => {{
         let t = &$tensor;
         is_hermitian!($engine, t, $tol) && {
-            let threshold = ($tol) * t.norm($engine).unwrap().max(1.0);
+            let threshold = ($tol) * norm_f64(t.norm($engine).unwrap()).max(1.0);
             t.eigh_vals($engine, &codomain_axes(&t), &domain_axes(&t), symtn::typed::HermitianTol::DEFAULT)
                 .unwrap()
                 .iter()
@@ -105,7 +112,7 @@ macro_rules! is_posdef_compact {
     ($engine:ident, $tensor:expr, $tol:expr, $re:expr) => {{
         let t = &$tensor;
         is_hermitian!($engine, t, $tol) && {
-            let threshold = ($tol) * t.norm($engine).unwrap().max(1.0);
+            let threshold = ($tol) * norm_f64(t.norm($engine).unwrap()).max(1.0);
             let re = $re;
             t.diagview($engine)
                 .unwrap()

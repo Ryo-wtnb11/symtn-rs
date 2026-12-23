@@ -55,6 +55,12 @@ this page records intentional differences.
   and `normalize_in_place` use the 2-norm only, and a `p`-normalization is
   `scale` by `1 / norm_with(p)`. Why: Rust has no default arguments, and
   every caller but the norm tests passes `p = 2`.
+- **Reduction accumulator.** `norm` returns TensorKit's
+  `real(scalartype(t))` and `inner` and `tr` the payload type, but for
+  `f32` and `Complex32` payloads all three sum in `f64` and round the
+  finished value once; TensorKit sums its block norms in `Float32`. Why: the
+  wide sum costs no extra pass, keeps `|t|²` out of the `f32` overflow and
+  subnormal range, and the Host and CUDA kernels share it.
 - **Nested products.** Provider order and association remain in the Rust type
   and nested `ProductSector` label. TensorKit flattens product association.
   Why: a product rule is itself a category-backed provider, so it is a valid

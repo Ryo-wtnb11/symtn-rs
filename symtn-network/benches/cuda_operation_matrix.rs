@@ -1207,7 +1207,12 @@ mod device {
                     )
                     .expect("Host norm arm");
                     let check = verdict(
-                        (device_first - host_first).abs() <= tolerance * (1.0 + host_first.abs()),
+                        {
+                            let (device_first, host_first): (f64, f64) =
+                                (device_first.into(), host_first.into());
+                            (device_first - host_first).abs()
+                                <= tolerance * (1.0 + host_first.abs())
+                        },
                         "host_scalar_equality",
                     );
                     print_rows(label("norm"), "cuda", &device_rows, &check);

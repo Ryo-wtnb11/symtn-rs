@@ -36,7 +36,7 @@ where
         + TypedAdjointSpace<R>
         + TypedSpaceModeDispatch<R>
         + TypedTensorRootDispatch<R>,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     let (codomain, domain) = (case.x.codomain()[0].clone(), case.x.domain()[0].clone());
     let (first, last) = (selection(&codomain), selection(&domain));

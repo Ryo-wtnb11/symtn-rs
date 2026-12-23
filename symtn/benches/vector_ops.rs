@@ -113,7 +113,7 @@ macro_rules! bench {
                 "inner {prefix}"
             );
             let norm = ($abs)(weighted(x, x)).sqrt();
-            assert!((a.norm(engine)? - norm).abs() <= 2e-5 * (1.0 + norm));
+            assert!((f64::from(a.norm(engine)?) - norm).abs() <= 2e-5 * (1.0 + norm));
             macro_rules! lanes {
                 ($n:literal) => {{
                     let v = dot::<_, _, $n>(x, y, $widen, $conj);

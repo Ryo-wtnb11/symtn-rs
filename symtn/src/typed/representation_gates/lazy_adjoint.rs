@@ -1010,24 +1010,37 @@ fn assert_parent_native_elementwise<R, D>(
             "{what}"
         );
     }
-    assert!((lazy.norm(engine).unwrap() - eager.norm(engine).unwrap()).abs() < 1e-12);
     assert!(
-        (lazy.norm_with(engine, f64::INFINITY).unwrap()
-            - eager.norm_with(engine, f64::INFINITY).unwrap())
+        (lazy.norm(engine).map(Into::<f64>::into).unwrap()
+            - eager.norm(engine).map(Into::<f64>::into).unwrap())
         .abs()
             < 1e-12
     );
     assert!(
-        (lazy.norm_with(engine, 1.5).unwrap() - eager.norm_with(engine, 1.5).unwrap()).abs()
+        (lazy
+            .norm_with(engine, f64::INFINITY)
+            .map(Into::<f64>::into)
+            .unwrap()
+            - eager
+                .norm_with(engine, f64::INFINITY)
+                .map(Into::<f64>::into)
+                .unwrap())
+        .abs()
             < 1e-12
     );
-    let operand = D::from_real(1.0 / lazy.norm(engine).unwrap());
+    assert!(
+        (lazy.norm_with(engine, 1.5).map(Into::<f64>::into).unwrap()
+            - eager.norm_with(engine, 1.5).map(Into::<f64>::into).unwrap())
+        .abs()
+            < 1e-12
+    );
+    let operand = D::from_real(1.0 / lazy.norm(engine).map(Into::<f64>::into).unwrap());
 
     let normalized = lazy.scale(engine, operand).unwrap();
     let TypedTensorRepr::Adjoint(_) = &normalized.repr else {
         panic!("normalizing a lazy adjoint must remain parent-backed");
     };
-    assert!((normalized.norm(engine).unwrap() - 1.0).abs() < 1e-12);
+    assert!((normalized.norm(engine).map(Into::<f64>::into).unwrap() - 1.0).abs() < 1e-12);
 }
 
 #[test]

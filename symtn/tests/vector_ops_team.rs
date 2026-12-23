@@ -251,14 +251,21 @@ macro_rules! vector_matrix {
                     let value = wide(x.inner(engine, &y).unwrap());
                     let expected = wide(scalar((inner.re, inner.im)));
                     assert_eq!(value, expected);
-                    assert_eq!(x.norm(engine).unwrap(), norm2.sqrt());
+                    // The root of the exact sum, rounded once to the payload's precision.
+                    let rounded = wide(scalar((norm2.sqrt(), 0.0))).re;
+                    assert_eq!(x.norm(engine).map(Into::<f64>::into).unwrap(), rounded);
                     let max = x
                         .dense_data()
                         .unwrap()
                         .iter()
                         .map(|&v| wide(v).norm())
                         .fold(0.0, f64::max);
-                    assert_eq!(x.norm_with(engine, f64::INFINITY).unwrap(), max);
+                    assert_eq!(
+                        x.norm_with(engine, f64::INFINITY)
+                            .map(Into::<f64>::into)
+                            .unwrap(),
+                        wide(scalar((max, 0.0))).re
+                    );
                 }
             }
 
@@ -337,9 +344,12 @@ macro_rules! vector_matrix {
                     cubic.to_bits(),
                     x.norm_with(&mut forked(), 3.0).unwrap().to_bits()
                 );
-                let serial_cubic = x.norm_with(&mut CpuEngine::serial(), 3.0).unwrap();
+                // Each norm is narrowed once to the payload's real dtype:
+                // `$eps` relative between the two roundings.
+                let cubic: f64 = cubic.into();
+                let serial_cubic: f64 = x.norm_with(&mut CpuEngine::serial(), 3.0).unwrap().into();
                 assert!(
-                    (cubic - serial_cubic).abs() <= (gamma + 16.0 * u) * serial_cubic,
+                    (cubic - serial_cubic).abs() <= (gamma + 16.0 * u + $eps) * serial_cubic,
                     "{cubic} vs {serial_cubic}"
                 );
             }
@@ -394,7 +404,10 @@ macro_rules! vector_matrix {
                     if stored.re != magnitude {
                         continue; // not representable in this payload dtype
                     }
-                    assert_eq!(x.norm(team).unwrap(), magnitude * weight.sqrt());
+                    assert_eq!(
+                        x.norm(team).map(Into::<f64>::into).unwrap(),
+                        magnitude * weight.sqrt()
+                    );
                 }
                 let poisoned = |value: f64| {
                     let mut count = 0;
@@ -409,11 +422,23 @@ macro_rules! vector_matrix {
                     .unwrap()
                 };
                 let nan = poisoned(f64::NAN);
-                assert!(nan.norm(team).unwrap().is_nan());
-                assert!(nan.norm_with(team, f64::INFINITY).unwrap().is_nan());
+                assert!(nan.norm(team).map(Into::<f64>::into).unwrap().is_nan());
+                assert!(nan
+                    .norm_with(team, f64::INFINITY)
+                    .map(Into::<f64>::into)
+                    .unwrap()
+                    .is_nan());
                 let inf = poisoned(f64::INFINITY);
-                assert_eq!(inf.norm(team).unwrap(), f64::INFINITY);
-                assert_eq!(inf.norm_with(team, f64::INFINITY).unwrap(), f64::INFINITY);
+                assert_eq!(
+                    inf.norm(team).map(Into::<f64>::into).unwrap(),
+                    f64::INFINITY
+                );
+                assert_eq!(
+                    inf.norm_with(team, f64::INFINITY)
+                        .map(Into::<f64>::into)
+                        .unwrap(),
+                    f64::INFINITY
+                );
             }
         }
     };

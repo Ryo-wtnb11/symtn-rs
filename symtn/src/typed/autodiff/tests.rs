@@ -142,7 +142,7 @@ where
     R: TypedSectorAdmission,
     R::Mode:
         TypedTensorConstructionDispatch<R, D> + TypedAdjointSpace<R> + TypedSpaceModeDispatch<R>,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     /// `x + step · phase · delta`.
     fn moved(&self, engine: &mut CpuEngine, step: f64, phase: D) -> TensorMap<R, D> {
@@ -349,7 +349,7 @@ where
         self.check_scalar(
             engine,
             |s, x| x.norm(s).unwrap(),
-            |e, x| Complex64::new(x.norm(e).unwrap(), 0.0),
+            |e, x| Complex64::new(x.norm(e).unwrap().into(), 0.0),
         );
     }
 
@@ -394,7 +394,7 @@ where
             |e, x| {
                 let a = x.adjoint(e).unwrap().materialize(e).unwrap();
                 let y = a.axpby(e, alpha, &c, D::from_real(-0.7)).unwrap();
-                Complex64::new(y.norm(e).unwrap(), 0.0)
+                Complex64::new(y.norm(e).unwrap().into(), 0.0)
             },
         );
     }
@@ -444,7 +444,7 @@ where
 
     /// Losses composed with `AdScalar` arithmetic, against central
     /// differences: `inner(c, x) / norm(x)` (a payload-dtype scalar over the
-    /// `f64` norm) and `-(3 r - inner(x, x) r)` with `r = 1 / (norm(x) +
+    /// real norm) and `-(3 r - inner(x, x) r)` with `r = 1 / (norm(x) +
     /// 0.5)`, which reach `add`, `sub`, `mul`, `div`, `neg` and `recip` with
     /// tracked and plain operands.
     fn check_scalar_arithmetic(&self, engine: &mut CpuEngine)
@@ -460,14 +460,15 @@ where
                 let n = D::from_norm(s, &n);
                 c.inner(s, x).unwrap().div(s, &n).unwrap()
             },
-            |e, x| tk_inner(c, x, &self.dim) / x.norm(e).unwrap(),
+            |e, x| tk_inner(c, x, &self.dim) / Into::<f64>::into(x.norm(e).unwrap()),
         );
         self.check_scalar(
             engine,
             |s, x| {
                 let n = x.norm(s).unwrap();
                 let squared = x.inner(s, x).unwrap();
-                let shifted = n.add(s, 0.5).unwrap().recip(s).unwrap();
+                let half = <D as FactorScalar>::Real::from_real(0.5);
+                let shifted = n.add(s, half).unwrap().recip(s).unwrap();
                 let shifted = D::from_norm(s, &shifted);
                 let product = squared.mul(s, &shifted).unwrap();
                 shifted
@@ -479,7 +480,7 @@ where
                     .unwrap()
             },
             |e, x| {
-                let n = x.norm(e).unwrap();
+                let n: f64 = x.norm(e).unwrap().into();
                 let squared = tk_inner(x, x, &self.dim);
                 let shifted = 1.0 / (n + 0.5);
                 -(Complex64::new(3.0 * shifted, 0.0) - squared * shifted)
@@ -511,7 +512,10 @@ where
 /// A norm as a scalar of the payload dtype, the explicit `convert` real
 /// and complex scalar arithmetic needs (identity for `f64`).
 trait FromNorm: TensorScalar {
-    fn from_norm(s: &mut AdSession<'_>, norm: &AdScalar<f64>) -> AdScalar<Self>;
+    fn from_norm(
+        s: &mut AdSession<'_>,
+        norm: &AdScalar<<Self as FactorScalar>::Real>,
+    ) -> AdScalar<Self>;
 }
 
 impl FromNorm for f64 {
@@ -718,7 +722,7 @@ fn unsupported_refused() {
 /// `value` returns the tracked payload unchanged, and tracked `scale`,
 /// `adjoint`, `norm` and `normalize` compute bit for bit what the untracked
 /// ones do (one kernel each), `normalize` in single precision too (its
-/// reciprocal is rounded once, to the payload dtype).
+/// reciprocal is taken in the `f32` norm's dtype).
 #[test]
 fn values_match_untracked() {
     let engine = &mut CpuEngine::serial();
@@ -918,7 +922,7 @@ where
     R: TypedSectorAdmission,
     R::Mode:
         TypedTensorConstructionDispatch<R, D> + TypedAdjointSpace<R> + TypedSpaceModeDispatch<R>,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     let ad = AdRuntime::new().unwrap();
     let s = &mut ad.session(engine).unwrap();
@@ -926,7 +930,7 @@ where
     let loss = xt.norm(s).unwrap();
     let grad = s.grad(&loss, &xt).unwrap();
     let grad = s.value(&grad).unwrap();
-    let h = x.norm(engine).unwrap().hypot(D::EPS);
+    let h = Into::<f64>::into(x.norm(engine).unwrap()).hypot(D::EPS);
     let expected = x.scale(engine, D::from_real(1.0 / h)).unwrap();
     let data = expected.dense_data().unwrap();
     assert_slices_close_scaled("grad", grad.dense_data().unwrap(), data, data.len(), 1.0);
@@ -948,8 +952,8 @@ fn norm_gradient_extreme_scales() {
     check_norm_gradient(engine, &small);
 }
 
-/// Single precision: the `f32` epsilon and the conversions between the
-/// payload dtype and the `f64` norm.
+/// Single precision: the `f32` epsilon and the conversion between a
+/// `Complex32` payload and its `f32` norm.
 #[test]
 fn norm_gradient_f32() {
     let engine = &mut CpuEngine::serial();
@@ -1112,7 +1116,7 @@ fn check_single_precision_arithmetic<R, D>(
     R: TypedSectorAdmission,
     R::Mode:
         TypedTensorConstructionDispatch<R, D> + TypedAdjointSpace<R> + TypedSpaceModeDispatch<R>,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     let ad = AdRuntime::new().unwrap();
     let s = &mut ad.session(engine).unwrap();
@@ -1163,7 +1167,7 @@ where
     R: TypedSectorAdmission,
     R::Mode:
         TypedTensorConstructionDispatch<R, D> + TypedAdjointSpace<R> + TypedSpaceModeDispatch<R>,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     /// A tracked tree transform against its untracked twin `reference`
     /// and TensorKit's pullback `pullback`, written out with the untracked
@@ -1229,7 +1233,7 @@ where
         + TypedAdjointSpace<R>
         + TypedSpaceModeDispatch<R>
         + TypedTensorTransformDispatch<R, D>,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     case.check_transform(
         engine,
@@ -1250,7 +1254,7 @@ where
         + TypedAdjointSpace<R>
         + TypedSpaceModeDispatch<R>
         + TypedTensorTransformDispatch<R, D>,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     case.check_transform(
         engine,
@@ -1278,7 +1282,7 @@ where
         + TypedAdjointSpace<R>
         + TypedSpaceModeDispatch<R>
         + TypedTensorTransformDispatch<R, D>,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     case.check_transform(
         engine,
@@ -1297,7 +1301,7 @@ where
         + TypedAdjointSpace<R>
         + TypedSpaceModeDispatch<R>
         + TypedTensorTwistDispatch<R, D>,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     case.check_transform(
         engine,
@@ -1316,7 +1320,7 @@ where
         + TypedAdjointSpace<R>
         + TypedSpaceModeDispatch<R>
         + TypedTensorFlipDispatch<R, D>,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     case.check_transform(
         engine,
@@ -1671,7 +1675,7 @@ where
 fn check_contract<R, D>(engine: &mut CpuEngine, fixture: &ContractFixture<R, D>)
 where
     R: TensorRule<D> + Send + Sync,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     let (a, b) = (&fixture.a.x, &fixture.b.x);
     for (spec, pullbacks) in [
@@ -1706,7 +1710,7 @@ fn check_compose<R, D>(engine: &mut CpuEngine, fixture: &ContractFixture<R, D>)
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: TypedTensorContractDispatch<R, D> + TypedTensorConstructionDispatch<R, D>,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     let (a, m) = (&fixture.a.x, &fixture.m.x);
     fixture.a.check_transform(
@@ -1739,7 +1743,7 @@ where
 fn check_contract_network<R, D>(engine: &mut CpuEngine, fixture: &ContractFixture<R, D>)
 where
     R: TensorRule<D> + Send + Sync,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     let m = &fixture.m.x;
     let spec = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2]);
@@ -1752,7 +1756,10 @@ where
         },
         |e, x| {
             let xm = x.compose(e, m).unwrap();
-            Complex64::new(xm.contract(e, x, spec).unwrap().norm(e).unwrap(), 0.0)
+            Complex64::new(
+                xm.contract(e, x, spec).unwrap().norm(e).unwrap().into(),
+                0.0,
+            )
         },
     );
 }
@@ -2188,7 +2195,7 @@ where
 fn check_trace<R, D>(engine: &mut CpuEngine, (case, spec): &(Case<R, D>, TraceSpec))
 where
     R: TensorRule<D> + Send + Sync,
-    D: TensorScalar + Numeric,
+    D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     let x = &case.x;
     case.check_transform(

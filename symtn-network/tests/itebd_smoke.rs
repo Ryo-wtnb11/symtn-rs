@@ -193,7 +193,7 @@ fn neel_product_state_contracts_with_the_full_gate() {
     let vl = space(&rule, [(0, 1)]);
     let vm = space(&rule, [(1, 1)]);
     let vr = space(&rule, [(0, 1)]);
-    let a = TensorMap::from_subblock_fn(engine, &rt, [&vl, &p], [&vm], |_, _| 1.0).unwrap();
+    let a = TensorMap::from_subblock_fn(engine, &rt, [&vl, &p], [&vm], |_, _| 1.0_f64).unwrap();
     let b = TensorMap::from_subblock_fn(engine, &rt, [&vm, &p], [&vr], |_, _| 1.0).unwrap();
 
     // The legs report the full graded space, not just populated sectors.

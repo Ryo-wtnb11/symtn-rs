@@ -171,10 +171,10 @@ where
     R::Mode: CudaAdmission<R> + TypedSpaceModeDispatch<R>,
     D: CudaPayload,
 {
-    type Norm = f64;
+    type Norm = <D as FactorScalar>::Real;
     type Inner = D;
 
-    fn host_norm(_: ExecToken, _: f64) -> Result<f64, Error> {
+    fn host_norm(_: ExecToken, _: f64) -> Result<Self::Norm, Error> {
         Err(Error::Internal("a device tensor has no compact arm"))
     }
 
@@ -187,7 +187,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         p: f64,
-    ) -> Result<f64, FacadeError<R>> {
+    ) -> Result<Self::Norm, FacadeError<R>> {
         if p != 2.0 {
             return Err(Error::UnsupportedOnDevice(format!(
                 "device norm supports only p = 2, got {p}"
@@ -197,7 +197,9 @@ where
         let storage = t.direct_cuda_storage("norm")?;
         // `<t, t>` is real up to rounding; the norm is its real part's root,
         // matching the Host norm.
-        Ok(t.weighted_inner_cuda(engines, storage, storage)?.re.sqrt())
+        Ok(<D as FactorScalar>::Real::from_real(
+            t.weighted_inner_cuda(engines, storage, storage)?.re.sqrt(),
+        ))
     }
 
     fn dense_inner(

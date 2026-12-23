@@ -47,7 +47,9 @@ pub type FacadeError<R> =
 /// {
 ///     let f = t.svd_compact(cx, &[0], &[1])?;
 ///     let rebuilt = f.u.compose(cx, &f.s)?.compose(cx, &f.vh)?;
-///     rebuilt.axpby(cx, D::from_real(1.0), t, D::from_real(-1.0))?.norm(cx)
+///     // The norm has the payload's real dtype; widen it for one return type.
+///     let residual = rebuilt.axpby(cx, D::from_real(1.0), t, D::from_real(-1.0))?.norm(cx)?;
+///     Ok(residual.into())
 /// }
 ///
 /// let engine = &mut symtn::typed::CpuEngine::serial();

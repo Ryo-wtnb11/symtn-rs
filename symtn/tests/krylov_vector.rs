@@ -407,7 +407,8 @@ macro_rules! eigsolve_case {
             let r = hx
                 .axpby(engine, Sample::real(1.0), x, Sample::real(-got))
                 .unwrap();
-            assert!(r.norm(engine).unwrap() < 10.0 * tol, "{}: residual", $what);
+            let residual: f64 = r.norm(engine).unwrap().into();
+            assert!(residual < 10.0 * tol, "{}: residual", $what);
         }
     }};
 }

@@ -782,10 +782,12 @@ fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
             let tol: f64 = $tol;
             let distance =
                 |$engine: &mut dyn Engine, a: &TensorMap<_, $dtype>, b: &TensorMap<_, $dtype>| {
-                    a.axpby($engine, from(1.0), b, from(-1.0))
-                        .unwrap()
-                        .norm($engine)
-                        .unwrap()
+                    f64::from(
+                        a.axpby($engine, from(1.0), b, from(-1.0))
+                            .unwrap()
+                            .norm($engine)
+                            .unwrap(),
+                    )
                 };
             let build = |$engine: &mut dyn Engine,
                          space: &GradedSpace<_>,
@@ -1098,10 +1100,12 @@ fn checked_compact_diagonal_eig_full_matches_independent_dense_oracle() {
             let im = if $complex { 1.0 } else { 0.0 };
             let distance =
                 |$engine: &mut dyn Engine, a: &TensorMap<_, $eig>, b: &TensorMap<_, $eig>| {
-                    a.axpby($engine, <$eig>::new(1.0, 0.0), b, <$eig>::new(-1.0, 0.0))
-                        .unwrap()
-                        .norm($engine)
-                        .unwrap()
+                    f64::from(
+                        a.axpby($engine, <$eig>::new(1.0, 0.0), b, <$eig>::new(-1.0, 0.0))
+                            .unwrap()
+                            .norm($engine)
+                            .unwrap(),
+                    )
                 };
             let build = |$engine: &mut dyn Engine,
                          space: &GradedSpace<_>,

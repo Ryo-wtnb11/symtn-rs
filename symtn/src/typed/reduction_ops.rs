@@ -224,6 +224,11 @@ where
     /// On a team engine the Host norm splits its passes across the team as
     /// [`Self::inner`] does, with the same reproducibility.
     ///
+    /// The norm has the payload's real dtype, TensorKit's
+    /// `real(scalartype(t))`: `f32` for `f32` and `Complex32`, `f64` for
+    /// `f64` and `Complex64`. Every storage sums in `f64` and rounds the
+    /// finished norm to that dtype once, as [`Self::inner`] does.
+    ///
     /// The Host norm does not overflow or underflow while the norm itself is
     /// representable: when the unscaled sum of squares leaves the `f64` range,
     /// two more passes rescale every entry by the largest magnitude, as Julia's
@@ -241,17 +246,16 @@ where
     /// The device norm accumulates in `f64` at every payload dtype, within
     /// and across coupled sectors, like the Host norm: an `f32`/`Complex32`
     /// entry is widened per element inside the one block-dot launch, with no
-    /// copy of the payload. A call makes one launch and one download,
-    /// whatever the sector count; the engine keeps the block table, so only
+    /// copy of the payload, and the finished norm is rounded once. A call
+    /// makes one launch and one download, whatever the sector count; the engine keeps the block table, so only
     /// its first call on a block structure also uploads one. Unlike the Host
     /// norm, an `f64`/`Complex64` device sum is not rescaled: it returns
     /// `inf` once the squared norm exceeds `f64::MAX` and loses accuracy
     /// below `f64::MIN_POSITIVE`.
     ///
     /// On tracked storage (feature `autodiff`) the `p = 2` norm is recorded
-    /// and returned as an `AdScalar<f64>`, real because a norm is, and `f64`
-    /// as the untracked norm is at every payload dtype; its gradient at a zero tensor is
-    /// zero (TensorKit divides by `hypot(norm, eps)`).
+    /// and returned as an `AdScalar` of the same real dtype; its gradient at
+    /// a zero tensor is zero (TensorKit divides by `hypot(norm, eps)`).
     ///
     /// # Errors
     ///
@@ -397,7 +401,9 @@ where
     /// TensorKit `normalize(t)`: `self` scaled by `1 / norm(self)`,
     /// composed from [`Self::norm`] and [`Self::scale`], so it has their
     /// storages, representations and costs. The result has unit 2-norm up
-    /// to rounding; another `p` is `scale` by `1 / norm_with(p)`.
+    /// to rounding; another `p` is `scale` by `1 / norm_with(p)`. The
+    /// reciprocal is taken in the norm's real dtype, as TensorKit's
+    /// `inv(norm(t))`.
     ///
     /// On tracked storage (feature `autodiff`) it is the tracked `scale` by
     /// the reciprocal of the tracked norm, so it differentiates through the
@@ -452,24 +458,30 @@ where
     ) -> Result<(), FacadeError<R>> {
         let engines = &mut cx.engines();
         let factor = inverse_norm(self.norm_impl(engines, 2.0)?)?;
-        self.scale_in_place(engines, D::from_real(factor))
+        self.scale_in_place(engines, D::from_real(factor.into()))
     }
 }
 
-/// `1 / norm`, refused for a zero norm (see [`TensorMap::normalize`]).
-pub(super) fn inverse_norm(norm: f64) -> Result<f64, Error> {
+/// `1 / norm` in the norm's own dtype, refused for a zero norm (see
+/// [`TensorMap::normalize`]).
+///
+/// Why the `f64` detour is not a widened reciprocal: `f64` carries more than
+/// twice `f32`'s significand, so rounding the `f64` quotient of an `f32` norm
+/// gives exactly the correctly rounded `f32` reciprocal.
+pub(super) fn inverse_norm<F: FactorScalar + Into<f64>>(norm: F) -> Result<F, Error> {
+    let norm: f64 = norm.into();
     if norm == 0.0 {
         return Err(Error::InvalidArgument(
             "normalize of a tensor whose norm is zero".into(),
         ));
     }
-    Ok(norm.recip())
+    Ok(F::from_real(norm.recip()))
 }
 
 /// What [`TensorMap::norm`] returns on a storage, as the factor
-/// [`TensorMap::normalize`] divides by: an `f64` scales through
-/// [`TensorMap::scale`], a tracked scalar through the tracked scale by a
-/// scalar.
+/// [`TensorMap::normalize`] divides by: a real scalar of the payload's
+/// precision scales through [`TensorMap::scale`], a tracked scalar through
+/// the tracked scale by a scalar.
 #[doc(hidden)]
 pub trait ScaleByInverse<R, D, S>
 where
@@ -485,11 +497,12 @@ where
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>>;
 }
 
-impl<R, D, S> ScaleByInverse<R, D, S> for f64
+impl<R, D, S, F> ScaleByInverse<R, D, S> for F
 where
     R: TypedSectorAdmission,
     R::Mode: TypedAdjointSpace<R>,
-    D: TensorScalar,
+    D: TensorScalar + FactorScalar<Real = F>,
+    F: FactorScalar + Into<f64>,
     S: ElementwiseExec<R, D>,
 {
     fn scale_by_inverse(
@@ -499,7 +512,7 @@ where
         t: &TensorMap<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>> {
         let factor = inverse_norm(self)?;
-        t.scale(engines, D::from_real(factor))
+        t.scale(engines, D::from_real(factor.into()))
     }
 }
 
@@ -584,8 +597,8 @@ where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
 {
-    /// What [`TensorMap::norm`] returns: `f64`, or a recorded scalar on
-    /// tracked storage.
+    /// What [`TensorMap::norm`] returns: the payload's real dtype
+    /// `D::Real`, or a recorded scalar of it on tracked storage.
     type Norm;
     /// What [`TensorMap::inner`] returns: `D`, or a recorded scalar on
     /// tracked storage.
@@ -623,11 +636,11 @@ where
     R::Mode: TypedSpaceModeDispatch<R>,
     D: TensorScalar,
 {
-    type Norm = f64;
+    type Norm = <D as FactorScalar>::Real;
     type Inner = D;
 
-    fn host_norm(_: ExecToken, value: f64) -> Result<f64, Error> {
-        Ok(value)
+    fn host_norm(_: ExecToken, value: f64) -> Result<<D as FactorScalar>::Real, Error> {
+        Ok(<D as FactorScalar>::Real::from_real(value))
     }
 
     fn host_inner(_: ExecToken, value: D) -> Result<D, Error> {
@@ -639,7 +652,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D>,
         p: f64,
-    ) -> Result<f64, FacadeError<R>> {
+    ) -> Result<<D as FactorScalar>::Real, FacadeError<R>> {
         admit_host_engine(engines)?;
         let provider = t.logical_space().provider();
         let payload = t
@@ -657,6 +670,7 @@ where
             run_cached_dim(provider),
             p,
         )
+        .map(<D as FactorScalar>::Real::from_real)
     }
 
     fn dense_inner(
