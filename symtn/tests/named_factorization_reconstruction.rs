@@ -9,7 +9,7 @@
 //! The isometry and reconstruction laws hold in every valid gauge, so no
 //! factor values are pinned.
 
-use crate::fixtures::{self, at_payload};
+use crate::fixtures::{self};
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::charge;
 
@@ -100,7 +100,8 @@ macro_rules! check_all {
                 ("svd_compact", tall.svd_compact($engine, &[0, 1], &[2]).unwrap()),
                 ("svd_full", tall.svd_full($engine, &[0, 1], &[2]).unwrap()),
             ] {
-                let product = u.compose($engine, &at_payload(&s)).unwrap().compose($engine, &vh).unwrap();
+                let s_payload = s.convert($engine).unwrap();
+                let product = u.compose($engine, &s_payload).unwrap().compose($engine, &vh).unwrap();
                 assert_close!($engine, what(name, lazy), product, tall_m, one);
                 assert_isometry!($engine, what(name, lazy) + " u", runtime, u, one);
                 assert_coisometry!($engine, what(name, lazy) + " vh", runtime, vh, one);
@@ -127,10 +128,11 @@ macro_rules! check_all {
             assert_coisometry!($engine, what("right_polar", lazy) + " wh", runtime, wh, one);
 
             let Eigh { d, v: vectors } = herm.eigh_full($engine, &[0], &[1], HermitianTol::DEFAULT).unwrap();
+            let d_payload = d.convert($engine).unwrap();
             assert_close!($engine,
                 what("eigh_full", lazy),
                 herm_m.compose($engine, &vectors).unwrap(),
-                vectors.compose($engine, &at_payload(&d)).unwrap(),
+                vectors.compose($engine, &d_payload).unwrap(),
                 one
             );
             assert_isometry!($engine, what("eigh_full", lazy) + " v", runtime, vectors, one);

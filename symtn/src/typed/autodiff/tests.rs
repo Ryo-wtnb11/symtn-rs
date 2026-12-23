@@ -2326,6 +2326,10 @@ fn convert_tracked_matches_host() {
     check_tracked_convert::<Complex32, Complex64>(engine, 5);
     check_tracked_convert::<f64, f32>(engine, 6);
     check_tracked_convert::<Complex64, Complex32>(engine, 7);
+    check_tracked_convert::<f32, f32>(engine, 8);
+    check_tracked_convert::<f64, f64>(engine, 9);
+    check_tracked_convert::<Complex32, Complex32>(engine, 10);
+    check_tracked_convert::<Complex64, Complex64>(engine, 11);
 }
 
 /// `convert` of a real `x` to complex: for `L = inner(y, convert(x))`

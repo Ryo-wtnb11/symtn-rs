@@ -35,18 +35,7 @@ pub(super) fn broadened(epsilon: f64) -> FactorizationAdTol {
 /// The tracked factors of `F`.
 pub(super) type TrackedFactors<F, R, D> = <F as Factorization>::Factors<TensorMap<R, D, Tracked>>;
 
-/// A tracked real spectrum at the payload dtype, as the losses multiply it
-/// back: [`TensorMap::convert`], which has no identity pair for a real `D`.
-pub(super) fn tracked_payload_spectrum<R, D: TensorScalar>(
-    s: &mut AdSession<'_>,
-    x: TensorMap<R, RealOf<D>, Tracked>,
-) -> TensorMap<R, D, Tracked> {
-    let dtype = <D as tenferro_tensor::TensorScalar>::dtype();
-    let value = cast(&mut s.engines(), payload(&x).unwrap(), dtype).unwrap();
-    x.published(x.logical_space().clone(), Tracked { value })
-}
-
-/// `f` with [`tracked_payload_spectrum`] of its values.
+/// `f` with its values at the payload dtype.
 #[allow(clippy::type_complexity)]
 pub(super) fn tracked_payload_svd<R, D: TensorScalar>(
     s: &mut AdSession<'_>,
@@ -54,7 +43,7 @@ pub(super) fn tracked_payload_svd<R, D: TensorScalar>(
 ) -> TrackedFactors<SvdOp, R, D> {
     Svd {
         u: f.u,
-        s: tracked_payload_spectrum(s, f.s),
+        s: f.s.convert(s).unwrap(),
         vh: f.vh,
     }
 }
@@ -155,7 +144,7 @@ impl Factorization for EighOp {
     {
         let (rows, cols) = (codomain_axes(a), domain_axes(a));
         let Eigh { d, v } = a.eigh_full(s, &rows, &cols, HermitianTol::DEFAULT)?;
-        let d = tracked_payload_spectrum(s, d);
+        let d = d.convert(s).unwrap();
         Ok(Eigh { d, v })
     }
 

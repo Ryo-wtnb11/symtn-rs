@@ -241,7 +241,7 @@ where
     D: FactorizationScalar,
 {
     spectrum
-        .convert_payload(engines, |value| D::from_real(value.into()))?
+        .convert_payload(engines, |value| value.convert_value(EXEC))?
         .materialize(engines)
 }
 

@@ -1,5 +1,4 @@
 use super::*;
-use crate::fixtures::at_payload;
 use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
@@ -71,16 +70,17 @@ fn compact_diagonal_eigh_full_hand_permutation_all_scalars() {
             let z: $dtype = $zero;
             let o: $dtype = $one;
             assert_eq!(v.dense_data().unwrap(), [z, o, z, z, z, o, o, z, z]);
+            let d_payload = d.convert($engine).unwrap();
             assert_eq!(
                 input.compose($engine, &v).unwrap().dense_data().unwrap(),
-                v.compose($engine, &at_payload(&d))
+                v.compose($engine, &d_payload)
                     .unwrap()
                     .dense_data()
                     .unwrap()
             );
             let v_adjoint = &v.adjoint($engine).unwrap();
             assert_eq!(
-                v.compose($engine, &at_payload(&d))
+                v.compose($engine, &d_payload)
                     .unwrap()
                     .compose($engine, v_adjoint)
                     .unwrap()

@@ -1,5 +1,4 @@
 use super::*;
-use crate::fixtures::at_payload;
 use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
@@ -164,8 +163,9 @@ fn dense_multisector_full_svd_publishes_compact_s_for_real_and_complex() {
     let Svd { u, s, vh } = complex.svd_full(engine, &[0], &[1]).unwrap();
     assert!(s.dense_data().is_err());
     assert_eq!(s.diagview(engine).unwrap().len(), 2);
+    let s_payload = s.convert(engine).unwrap();
     let rebuilt = u
-        .compose(engine, &at_payload(&s))
+        .compose(engine, &s_payload)
         .unwrap()
         .compose(engine, &vh)
         .unwrap();
@@ -402,9 +402,10 @@ fn compact_diagonal_svd_full_subnormal_phase_and_overflow() {
                     < $tol
             );
             assert!((out.vh.dense_data().unwrap()[0].widen_complex() - $phase).norm() < $tol);
+            let out_s_payload = out.s.convert($engine).unwrap();
             assert_eq!(
                 out.u
-                    .compose($engine, &at_payload(&out.s))
+                    .compose($engine, &out_s_payload)
                     .unwrap()
                     .compose($engine, &out.vh)
                     .unwrap()
@@ -698,8 +699,9 @@ fn compact_diagonal_svd_complex_permutation_and_phase() {
                 .collect::<Vec<_>>(),
             vec![vec![3.0, root2, 0.0], vec![4.0, 2.0]]
         );
+        let s_payload = s.convert(engine).unwrap();
         let rebuilt = u
-            .compose(engine, &at_payload(&s))
+            .compose(engine, &s_payload)
             .unwrap()
             .compose(engine, &vh)
             .unwrap();
@@ -753,8 +755,9 @@ fn compact_diagonal_svd_other_host_scalars_and_sectors() {
                 })
                 .unwrap();
                 assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
+                let s_payload = s.convert($engine).unwrap();
                 let rebuilt = u
-                    .compose($engine, &at_payload(&s))
+                    .compose($engine, &s_payload)
                     .unwrap()
                     .compose($engine, &vh)
                     .unwrap();
@@ -896,8 +899,9 @@ fn compact_diagonal_svd_subnormal_complex_phase_is_unit() {
         .unwrap();
         assert!((vh.dense_data().unwrap()[0].norm() - 1.0).abs() < 1e-12);
         assert!((u.dense_data().unwrap()[0].norm() - 1.0).abs() < 1e-12);
+        let s_payload = s.convert(engine).unwrap();
         let rebuilt = u
-            .compose(engine, &at_payload(&s))
+            .compose(engine, &s_payload)
             .unwrap()
             .compose(engine, &vh)
             .unwrap();

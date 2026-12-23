@@ -86,10 +86,10 @@ impl TruncationSpace {
 ///
 /// # Tolerances and the payload's precision
 ///
-/// Every tolerance here is `f64` and every spectrum reaching a decision is
-/// `f64`, at *every* payload dtype: the dense spectrum readback
-/// widens a single-precision spectrum rather than recomputing it. The `f64`
-/// type therefore says nothing about how accurate the values are. A spectrum
+/// Every tolerance here is `f64` at *every* payload dtype, while a spectrum
+/// has the payload's real dtype and is compared through its exact `f64`
+/// value. The `f64` type of a tolerance therefore says nothing about how
+/// accurate the values are. A spectrum
 /// produced by an `f32`/`Complex32` factorization carries a relative error of
 /// order `f32::EPSILON` times the block's condition number, so a cutoff chosen
 /// at `f64` scale keeps that noise, and two values closer together than that

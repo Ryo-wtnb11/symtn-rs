@@ -568,14 +568,16 @@ fn assert_c64_svd_trunc_matches_host<R>(
         is_isometric!(engine, vh.adjoint(engine).unwrap(), 1e-10),
         "V^H V = I"
     );
+    let s_payload = s.convert(engine).unwrap();
     let actual_rebuilt = u
-        .compose(engine, &at_payload(&s))
+        .compose(engine, &s_payload)
         .unwrap()
         .compose(engine, &vh)
         .unwrap();
+    let expected_s_payload = expected.s.convert(engine).unwrap();
     let expected_rebuilt = expected
         .u
-        .compose(engine, &at_payload(&expected.s))
+        .compose(engine, &expected_s_payload)
         .unwrap()
         .compose(engine, &expected.vh)
         .unwrap();

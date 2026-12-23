@@ -114,7 +114,10 @@ fn double_precision_upload(engine: &mut symtn::typed::CudaEngine, tensor: &Tenso
 ```"
 )]
 #[allow(private_bounds)]
-pub trait TensorScalar: ScalarOps + FactorScalar<Real: RealScalar> {}
+pub trait TensorScalar:
+    ScalarOps + FactorScalar<Real: RealScalar + PayloadConversion<Self>>
+{
+}
 
 impl<T: RealScalar> TensorScalar for T {}
 impl TensorScalar for num_complex::Complex64 {}
@@ -126,7 +129,12 @@ impl TensorScalar for num_complex::Complex32 {}
 /// spectrum of a factorization). A family naming `Real: Self` directly would
 /// be a supertrait cycle.
 pub(crate) trait RealScalar:
-    ScalarOps + FactorScalar<Real = Self> + SpectrumMagnitude + Into<f64> + DeviceReal
+    ScalarOps
+    + FactorScalar<Real = Self>
+    + SpectrumMagnitude
+    + PayloadConversion<Self>
+    + Into<f64>
+    + DeviceReal
 {
 }
 

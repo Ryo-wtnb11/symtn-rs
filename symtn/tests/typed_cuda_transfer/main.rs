@@ -33,7 +33,6 @@ use symtn::typed::{
     Runtime, Svd, TensorMap, Truncation,
 };
 
-use crate::fixtures::at_payload;
 use crate::numerics;
 
 /// Floating terms per compared entry, per family of device gates: a
@@ -527,9 +526,10 @@ fn assert_c64_svd_matches_host<R>(
         is_isometric!(engine, vh.adjoint(engine).unwrap(), 1e-10),
         "V^H V = I"
     );
+    let s_payload = s.convert(engine).unwrap();
     numerics::assert_slices_close(
         "u.compose(s)  .compose(vh)",
-        u.compose(engine, &at_payload(&s))
+        u.compose(engine, &s_payload)
             .unwrap()
             .compose(engine, &vh)
             .unwrap()

@@ -1161,7 +1161,7 @@ where
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: crate::fixtures::SpectrumPayload + std::fmt::Debug,
+    D: symtn::typed::FactorizationScalar + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut next: f64 = 0.0;
@@ -1171,7 +1171,8 @@ where
             fill(next)
         })
         .unwrap();
-    crate::fixtures::at_payload(&typed.svd_compact(engine, &[0], &[1]).unwrap().s)
+    let s = typed.svd_compact(engine, &[0], &[1]).unwrap().s;
+    s.convert(engine).unwrap()
 }
 
 /// The typed compact trace against the typed forced-dense engine route, both

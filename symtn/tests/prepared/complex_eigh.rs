@@ -20,7 +20,7 @@ use crate::prepared::members;
 
 /// Complex members: the bounds of a payload the Host plan factors.
 pub trait ComplexPayload:
-    crate::common::Payload + crate::fixtures::SpectrumPayload + FactorScalar<Real: Numeric>
+    crate::common::Payload + symtn::typed::FactorizationScalar + FactorScalar<Real: Numeric>
 {
 }
 impl ComplexPayload for Complex32 {}

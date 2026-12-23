@@ -842,8 +842,9 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
     assert!(is_isometric!(engine, v, 1e-10), "V^H V = I");
     if *truncation == Truncation::full() {
         let v_adjoint = v.adjoint(engine).unwrap();
+        let d_payload = d.convert(engine).unwrap();
         let rebuilt = v
-            .compose(engine, &at_payload(&d))
+            .compose(engine, &d_payload)
             .unwrap()
             .compose(engine, &v_adjoint)
             .unwrap();
@@ -897,9 +898,10 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     let v = v.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
     assert!(is_isometric!(engine, v, 1e-10), "V^H V = I");
     let v_adjoint = v.adjoint(engine).unwrap();
+    let d_payload = d.convert(engine).unwrap();
     numerics::assert_slices_close(
         "v.compose(d)  .compose(v.adjoint())",
-        v.compose(engine, &at_payload(&d))
+        v.compose(engine, &d_payload)
             .unwrap()
             .compose(engine, &v_adjoint)
             .unwrap()

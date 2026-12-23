@@ -54,8 +54,8 @@ mod device {
     use symtn::typed::FusionAlgebraError;
     use symtn::typed::{Complex32, Complex64};
     use symtn::typed::{
-        ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, Eigh, FactorScalar,
-        GradedSpace, Qr, Runtime, SpectrumMagnitude, Svd, TensorMap, Truncation,
+        ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, Eigh, GradedSpace, Qr,
+        Runtime, SpectrumMagnitude, Svd, TensorMap, Truncation,
     };
     use symtn_network::Network;
 
@@ -185,22 +185,6 @@ mod device {
         const CHECK_TOLERANCE: f64;
         fn entry(real: f64, imaginary: f64) -> Self;
         fn distance(self, other: Self) -> f64;
-        /// The real spectrum factor in the payload dtype its vectors carry.
-        fn from_spectrum<R>(
-            cuda: &mut CudaEngine,
-            s: TensorMap<
-                R,
-                <Self as FactorScalar>::Real,
-                CudaStorage<<Self as FactorScalar>::Real>,
-            >,
-        ) -> TensorMap<R, Self, CudaStorage<Self>>
-        where
-            R: TypedSectorAdmission<
-                    Error = FusionAlgebraError,
-                    Mode = MultiplicityFreeAdmissionMode,
-                > + MultiplicityFreeRigidSymbols<Scalar = f64>
-                + CheckedFusionAlgebra
-                + SectorCodec;
     }
 
     /// The double-precision verdict bound, unchanged from the revision the
@@ -216,20 +200,6 @@ mod device {
         fn distance(self, other: Self) -> f64 {
             (self - other).abs()
         }
-        fn from_spectrum<R>(
-            _: &mut CudaEngine,
-            s: TensorMap<R, f64, CudaStorage<f64>>,
-        ) -> TensorMap<R, Self, CudaStorage<Self>>
-        where
-            R: TypedSectorAdmission<
-                    Error = FusionAlgebraError,
-                    Mode = MultiplicityFreeAdmissionMode,
-                > + MultiplicityFreeRigidSymbols<Scalar = f64>
-                + CheckedFusionAlgebra
-                + SectorCodec,
-        {
-            s
-        }
     }
 
     impl HarnessScalar for Complex64 {
@@ -240,20 +210,6 @@ mod device {
         }
         fn distance(self, other: Self) -> f64 {
             (self - other).norm()
-        }
-        fn from_spectrum<R>(
-            cuda: &mut CudaEngine,
-            s: TensorMap<R, f64, CudaStorage<f64>>,
-        ) -> TensorMap<R, Self, CudaStorage<Self>>
-        where
-            R: TypedSectorAdmission<
-                    Error = FusionAlgebraError,
-                    Mode = MultiplicityFreeAdmissionMode,
-                > + MultiplicityFreeRigidSymbols<Scalar = f64>
-                + CheckedFusionAlgebra
-                + SectorCodec,
-        {
-            s.convert::<Complex64>(cuda).expect("device convert")
         }
     }
 
@@ -273,20 +229,6 @@ mod device {
         fn distance(self, other: Self) -> f64 {
             f64::from((self - other).abs())
         }
-        fn from_spectrum<R>(
-            _: &mut CudaEngine,
-            s: TensorMap<R, f32, CudaStorage<f32>>,
-        ) -> TensorMap<R, Self, CudaStorage<Self>>
-        where
-            R: TypedSectorAdmission<
-                    Error = FusionAlgebraError,
-                    Mode = MultiplicityFreeAdmissionMode,
-                > + MultiplicityFreeRigidSymbols<Scalar = f64>
-                + CheckedFusionAlgebra
-                + SectorCodec,
-        {
-            s
-        }
     }
 
     impl HarnessScalar for Complex32 {
@@ -297,20 +239,6 @@ mod device {
         }
         fn distance(self, other: Self) -> f64 {
             f64::from((self - other).norm())
-        }
-        fn from_spectrum<R>(
-            cuda: &mut CudaEngine,
-            s: TensorMap<R, f32, CudaStorage<f32>>,
-        ) -> TensorMap<R, Self, CudaStorage<Self>>
-        where
-            R: TypedSectorAdmission<
-                    Error = FusionAlgebraError,
-                    Mode = MultiplicityFreeAdmissionMode,
-                > + MultiplicityFreeRigidSymbols<Scalar = f64>
-                + CheckedFusionAlgebra
-                + SectorCodec,
-        {
-            s.convert::<Complex32>(cuda).expect("device convert")
         }
     }
 
@@ -1359,7 +1287,7 @@ mod device {
                         |_: &mut _| {},
                     )
                     .expect("Host svd_compact arm");
-                    let s = D::from_spectrum(&mut cuda, s);
+                    let s = s.convert::<D>(&mut cuda).expect("device convert");
                     let rebuilt = u
                         .compose(&mut cuda, &s)
                         .and_then(|left| left.compose(&mut cuda, &vh))
@@ -1492,7 +1420,7 @@ mod device {
                                 |_: &mut _| {},
                             )
                             .expect("Host eigh_full arm");
-                            let d = D::from_spectrum(&mut cuda, d);
+                            let d = d.convert::<D>(&mut cuda).expect("device convert");
                             let rebuilt = v
                                 .compose(&mut cuda, &d)
                                 .and_then(|left| {

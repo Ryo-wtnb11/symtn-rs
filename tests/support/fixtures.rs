@@ -8,7 +8,7 @@
 #![allow(dead_code)]
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{CpuEngine, FactorScalar, FactorizationScalar, Runtime, TensorMap};
+use symtn::typed::{Runtime, TensorMap};
 
 /// A host Runtime with one dense thread, so results and allocation counts do
 /// not depend on the machine's core count.
@@ -24,39 +24,6 @@ pub fn codomain_axes<R, D, S>(t: &TensorMap<R, D, S>) -> Vec<usize> {
 /// The receiver's own split as leg roles: `cols = nout..rank`.
 pub fn domain_axes<R, D, S>(t: &TensorMap<R, D, S>) -> Vec<usize> {
     (t.codomain_rank()..t.rank()).collect()
-}
-
-/// A payload dtype, with its real spectrum factors brought back to it for a
-/// product with the vectors: [`TensorMap::convert`] for a complex payload,
-/// and the factor itself for a real one, which has no conversion to itself.
-pub trait SpectrumPayload: FactorizationScalar {
-    fn from_spectrum<R>(s: &TensorMap<R, <Self as FactorScalar>::Real>) -> TensorMap<R, Self>;
-}
-
-macro_rules! spectrum_payload {
-    ($($dtype:ty, |$s:ident| $at_payload:expr;)*) => {$(
-        impl SpectrumPayload for $dtype {
-            fn from_spectrum<R>(
-                $s: &TensorMap<R, <Self as FactorScalar>::Real>,
-            ) -> TensorMap<R, Self> {
-                $at_payload
-            }
-        }
-    )*};
-}
-
-spectrum_payload! {
-    f32, |s| s.clone();
-    f64, |s| s.clone();
-    symtn::typed::Complex32, |s| s.convert(&mut CpuEngine::serial()).unwrap();
-    symtn::typed::Complex64, |s| s.convert(&mut CpuEngine::serial()).unwrap();
-}
-
-/// [`SpectrumPayload::from_spectrum`], the payload dtype from the context.
-pub fn at_payload<R, D: SpectrumPayload>(
-    s: &TensorMap<R, <D as FactorScalar>::Real>,
-) -> TensorMap<R, D> {
-    D::from_spectrum(s)
 }
 
 /// TensorKit's argument-free `transpose(t)` as leg roles: the full planar
@@ -143,22 +110,7 @@ mod cuda {
     use std::sync::{Mutex, MutexGuard, PoisonError};
 
     use symtn::expert::{cuda_transfer_stats, CudaTransferStats, Device};
-    use symtn::sector::TypedSectorAdmission;
-    use symtn::typed::{
-        BlockShape, CpuEngine, CudaDeviceId, CudaEngine, CudaPayload, CudaStorage, FactorScalar,
-        HeteroEngine, TensorMap,
-    };
-
-    use super::{at_payload, SpectrumPayload};
-
-    /// [`at_payload`] of a device spectrum, by way of the Host.
-    pub fn device_at_payload<R: TypedSectorAdmission, D: SpectrumPayload + CudaPayload>(
-        cuda: &mut CudaEngine,
-        s: &TensorMap<R, <D as FactorScalar>::Real, CudaStorage<<D as FactorScalar>::Real>>,
-    ) -> TensorMap<R, D, CudaStorage<D>> {
-        let host: TensorMap<R, D> = at_payload(&s.place(&mut CpuEngine::serial()).unwrap());
-        host.place(cuda).unwrap()
-    }
+    use symtn::typed::{BlockShape, CpuEngine, CudaDeviceId, CudaEngine, HeteroEngine};
 
     pub const H: Device = Device::Host;
     pub const G: Device = Device::Cuda(0);

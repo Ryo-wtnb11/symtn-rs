@@ -57,20 +57,10 @@ use symtn::typed::{
 };
 use symtn_core as sector_types;
 
-/// The real spectrum factor in the payload dtype its vectors carry.
-macro_rules! at_payload {
-    ($session:expr, $factor:expr, f64) => {
-        $factor
-    };
-    ($session:expr, $factor:expr, Complex64) => {
-        $factor.convert::<Complex64>($session).unwrap()
-    };
-}
-
 /// `grad` of `Re inner(C, V D V†)` through tracked `eigh_full` of `A + A†`,
 /// `A` random on `leg ← leg`.
 macro_rules! eigh_grad_row {
-    ($engine:expr, $ad:expr, $label:expr, $leg:expr, $scalar:ident) => {{
+    ($engine:expr, $ad:expr, $label:expr, $leg:expr, $scalar:ty) => {{
         let (engine, runtime) = (&mut *$engine, Runtime::new());
         let x: TensorMap<_, $scalar> =
             TensorMap::rand_with_seed(engine, &runtime, [$leg], [$leg], 1)?;
@@ -94,7 +84,7 @@ macro_rules! eigh_grad_row {
                 .eigh_full(s, &[0], &[1], HermitianTol::DEFAULT)
                 .unwrap();
             let v_adjoint = f.v.adjoint(s).unwrap();
-            let d = at_payload!(s, f.d, $scalar);
+            let d = f.d.convert::<$scalar>(s).unwrap();
             let y = f.v.compose(s, &d).unwrap().compose(s, &v_adjoint).unwrap();
             let loss = c.inner(s, &y).unwrap();
             black_box(s.grad(&loss, &variable).unwrap());
@@ -115,7 +105,7 @@ enum SvdLoss {
 /// `jvp` along a random `δ` and `grad` of `$loss` through tracked
 /// `svd_compact` or `svd_trunc` of `A` on `codomain ← domain`.
 macro_rules! svd_rows {
-    ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $domain:expr, $scalar:ident, $loss:expr) => {{
+    ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $domain:expr, $scalar:ty, $loss:expr) => {{
         let (engine, runtime) = (&mut *$engine, Runtime::new());
         let random = |engine: &mut CpuEngine, seed| {
             TensorMap::<_, $scalar>::rand_with_seed(
@@ -149,7 +139,7 @@ macro_rules! svd_rows {
                     variable.svd_compact(s, &rows, &cols).unwrap()
                 }
             };
-            let sigma = at_payload!(s, f.s, $scalar);
+            let sigma = f.s.convert::<$scalar>(s).unwrap();
             if let SvdLoss::Values = kind {
                 return sigma.tr(s).unwrap();
             }

@@ -1,5 +1,4 @@
 use super::*;
-use crate::fixtures::at_payload;
 
 #[cfg(feature = "cgc-gen")]
 #[test]
@@ -933,8 +932,9 @@ fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
                 }
             }
             let v_adjoint = &v.adjoint($engine).unwrap().materialize($engine).unwrap();
+            let d_payload = d.convert($engine).unwrap();
             let rebuilt = v
-                .compose($engine, &at_payload(&d))
+                .compose($engine, &d_payload)
                 .unwrap()
                 .compose($engine, v_adjoint)
                 .unwrap();

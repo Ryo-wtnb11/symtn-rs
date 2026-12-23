@@ -1124,12 +1124,18 @@ impl<R, D: symtn::typed::TensorScalar> symtn::typed::MaterializeExec<R, D> for a
 pub fn alloc::vec::Vec<D>::materialize(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D>, &Self, core::option::Option<&symtn_tensors::adjoint::AdjointBlockMap<'_>>) -> core::result::Result<Self, symtn::typed::Error>
 pub trait symtn::typed::PayloadConversion<To>: core::marker::Copy + symtn::typed::tensor_repr::typed_payload_conversion_private::Sealed<To>
 pub fn symtn::typed::PayloadConversion::convert_value(self, symtn::typed::storage::sealed::ExecToken) -> To
+impl symtn::typed::PayloadConversion<f32> for f32
+pub fn f32::convert_value(self, symtn::typed::storage::sealed::ExecToken) -> f32
 impl symtn::typed::PayloadConversion<f32> for f64
 pub fn f64::convert_value(self, symtn::typed::storage::sealed::ExecToken) -> f32
 impl symtn::typed::PayloadConversion<f64> for f32
 pub fn f32::convert_value(self, symtn::typed::storage::sealed::ExecToken) -> f64
+impl symtn::typed::PayloadConversion<f64> for f64
+pub fn f64::convert_value(self, symtn::typed::storage::sealed::ExecToken) -> f64
 impl symtn::typed::PayloadConversion<num_complex::Complex<f32>> for f32
 pub fn f32::convert_value(self, symtn::typed::storage::sealed::ExecToken) -> num_complex::Complex32
+impl symtn::typed::PayloadConversion<num_complex::Complex<f32>> for num_complex::Complex32
+pub fn num_complex::Complex32::convert_value(self, symtn::typed::storage::sealed::ExecToken) -> num_complex::Complex32
 impl symtn::typed::PayloadConversion<num_complex::Complex<f32>> for num_complex::Complex64
 pub fn num_complex::Complex64::convert_value(self, symtn::typed::storage::sealed::ExecToken) -> num_complex::Complex32
 impl symtn::typed::PayloadConversion<num_complex::Complex<f64>> for f32
@@ -1138,6 +1144,8 @@ impl symtn::typed::PayloadConversion<num_complex::Complex<f64>> for f64
 pub fn f64::convert_value(self, symtn::typed::storage::sealed::ExecToken) -> num_complex::Complex64
 impl symtn::typed::PayloadConversion<num_complex::Complex<f64>> for num_complex::Complex32
 pub fn num_complex::Complex32::convert_value(self, symtn::typed::storage::sealed::ExecToken) -> num_complex::Complex64
+impl symtn::typed::PayloadConversion<num_complex::Complex<f64>> for num_complex::Complex64
+pub fn num_complex::Complex64::convert_value(self, symtn::typed::storage::sealed::ExecToken) -> num_complex::Complex64
 pub trait symtn::typed::PlaceExec<D, E>: symtn_core::storage::TensorStorage<D> + symtn::typed::storage::sealed::Sealed + core::marker::Sized
 pub type symtn::typed::PlaceExec::Dest: symtn_core::storage::TensorStorage<D>
 pub fn symtn::typed::PlaceExec::place_stack<R>(&mut E, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, Self::Dest>, symtn::typed::Error>
@@ -1210,7 +1218,7 @@ pub fn alloc::vec::Vec<D>::restrict_members<R: symtn_sectors::algebra::TypedSect
 pub fn alloc::vec::Vec<D>::select_members<R>(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D>, &[usize], usize) -> core::result::Result<symtn::typed::StackedTensorMap<R, D>, symtn::typed::Error>
 pub trait symtn::typed::TensorRule<D: symtn::typed::TensorScalar>: core::marker::Sized + symtn_sectors::algebra::TypedSectorAdmission<Modesymtn::typed::FusionMode<Self> + symtn::typed::TypedTensorRootDispatch<Self> + symtn::typed::TypedTensorConstructionDispatch<Self, D> + symtn::typed::TypedTensorContractDispatch<Self, D> + symtn::typed::TypedTensorTraceDispatch<Self, D> + symtn::typed::TypedTensorTwistDispatch<Self, D> + symtn::typed::TypedTensorFlipDispatch<Self, D> + symtn::typed::TypedTensorProductDispatch<Self, D> + symtn::typed::TypedTensorUnitDispatch<Self, D> + symtn::typed::TypedTruncationDispatch<Self>>
 impl<R, D> symtn::typed::TensorRule<D> for R where D: symtn::typed::TensorScalar, R: symtn_sectors::algebra::TypedSectorAdmission<Modesymtn::typed::FusionMode<R> + symtn::typed::TypedTensorRootDispatch<R> + symtn::typed::TypedTensorConstructionDispatch<R, D> + symtn::typed::TypedTensorContractDispatch<R, D> + symtn::typed::TypedTensorTraceDispatch<R, D> + symtn::typed::TypedTensorTwistDispatch<R, D> + symtn::typed::TypedTensorFlipDispatch<R, D> + symtn::typed::TypedTensorProductDispatch<R, D> + symtn::typed::TypedTensorUnitDispatch<R, D> + symtn::typed::TypedTruncationDispatch<R>>
-pub trait symtn::typed::TensorScalar: ScalarOps + symtn_matrixalgebra::factorize::scalar::FactorScalar<RealRealScalar>
+pub trait symtn::typed::TensorScalar: ScalarOps + symtn_matrixalgebra::factorize::scalar::FactorScalar<RealRealScalar + symtn::typed::PayloadConversion<Self>>
 impl symtn::typed::TensorScalar for num_complex::Complex32
 impl symtn::typed::TensorScalar for num_complex::Complex64
 impl<T: RealScalar> symtn::typed::TensorScalar for T

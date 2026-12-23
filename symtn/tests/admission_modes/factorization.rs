@@ -3,7 +3,6 @@
 //! `[l] <- [l, l]` wide.
 
 use super::*;
-use crate::fixtures::at_payload;
 use symtn::typed::{Eig, Eigh, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, Truncation};
 
 fn magnitude<T: numerics::Numeric>(value: T) -> f64 {
@@ -85,8 +84,9 @@ macro_rules! assert_decompositions {
             assert_eq!(vh.domain(), a.domain(), "{name}");
             assert_eq!(u.domain(), s.codomain(), "{name}");
             assert_eq!(s.domain(), vh.codomain(), "{name}");
+            let s_payload = s.convert($engine).unwrap();
             let rebuilt = u
-                .compose($engine, &at_payload(&s))
+                .compose($engine, &s_payload)
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap();
@@ -446,8 +446,9 @@ in_both_modes! {
         let Eigh { d: complex_d, v: complex_v } =
             complex.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT).unwrap();
         let complex_v_adjoint = complex_v.adjoint(engine).unwrap().materialize(engine).unwrap();
+        let complex_d_payload = complex_d.convert(engine).unwrap();
         let rebuilt = complex_v
-            .compose(engine, &at_payload(&complex_d))
+            .compose(engine, &complex_d_payload)
             .unwrap()
             .compose(engine, &complex_v_adjoint)
             .unwrap();

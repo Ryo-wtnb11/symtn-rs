@@ -1,5 +1,4 @@
 use super::*;
-use crate::fixtures::at_payload;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
 
@@ -173,9 +172,10 @@ fn eigh_dense_lazy_complex_orientation_and_failures_match_logical_oracles() {
         expected.v.dense_data().unwrap()
     );
     let actual_v = &actual.v.adjoint(engine).unwrap();
+    let actual_d_payload = actual.d.convert(engine).unwrap();
     let reconstructed = actual
         .v
-        .compose(engine, &at_payload(&actual.d))
+        .compose(engine, &actual_d_payload)
         .unwrap()
         .compose(engine, actual_v)
         .unwrap();

@@ -64,7 +64,7 @@ use single_precision_oracle::{fermion_su2_leg_with, K};
 
 use crate::fixtures;
 
-use fixtures::{at_payload, codomain_axes, domain_axes, host_runtime, SpectrumPayload};
+use fixtures::{codomain_axes, domain_axes, host_runtime};
 
 use crate::legs::su2_leg_2_2;
 
@@ -74,14 +74,11 @@ use crate::legs::su2_leg_2_2;
 
 /// A device payload admitted to the device factorization family.
 trait FactorPayload:
-    DevicePayload + CudaFactorizationPayload + SpectrumPayload + FactorScalar<Real: common::Payload>
+    DevicePayload + CudaFactorizationPayload + FactorScalar<Real: common::Payload>
 {
 }
 impl<D> FactorPayload for D where
-    D: DevicePayload
-        + CudaFactorizationPayload
-        + SpectrumPayload
-        + FactorScalar<Real: common::Payload>
+    D: DevicePayload + CudaFactorizationPayload + FactorScalar<Real: common::Payload>
 {
 }
 
@@ -382,8 +379,9 @@ fn assert_device_svd_matches_host<R, D>(
         identity_bound,
         "svd vh coisometry",
     );
+    let s_payload = s.convert(engine).unwrap();
     let reconstruction = u
-        .compose(engine, &at_payload(&s))
+        .compose(engine, &s_payload)
         .unwrap()
         .compose(engine, &vh)
         .unwrap();
@@ -876,8 +874,9 @@ fn assert_device_eigh_matches_host<R, D>(
         "eigh v isometry",
     );
     let v_adjoint = v.adjoint(engine).unwrap();
+    let d_payload = d.convert(engine).unwrap();
     let host_result = v
-        .compose(engine, &at_payload(&d))
+        .compose(engine, &d_payload)
         .unwrap()
         .compose(engine, &v_adjoint)
         .unwrap();
@@ -1240,13 +1239,15 @@ fn assert_truncation_composition<R, D>(
         found.error,
         expected_error
     );
+    let s_payload = s.convert(engine).unwrap();
     let host_product = u
-        .compose(engine, &at_payload(&s))
+        .compose(engine, &s_payload)
         .unwrap()
         .compose(engine, &vh)
         .unwrap();
+    let expected_s_payload = expected_s.convert(engine).unwrap();
     let host_result = expected_u
-        .compose(engine, &at_payload(&expected_s))
+        .compose(engine, &expected_s_payload)
         .unwrap()
         .compose(engine, &expected_vh)
         .unwrap();
@@ -1632,8 +1633,9 @@ fn assert_shared_plan_matches_host<R, D>(
         terms,
         kappa,
     );
+    let s_payload = s.convert(engine).unwrap();
     let product = u
-        .compose(engine, &at_payload(&s))
+        .compose(engine, &s_payload)
         .unwrap()
         .compose(engine, &vh)
         .unwrap();
@@ -1700,8 +1702,9 @@ fn assert_shared_plan_matches_host<R, D>(
             scale.max(1.0),
         );
         let v_adjoint = v.adjoint(engine).unwrap();
+        let d_payload = d.convert(engine).unwrap();
         let product = v
-            .compose(engine, &at_payload(&d))
+            .compose(engine, &d_payload)
             .unwrap()
             .compose(engine, &v_adjoint)
             .unwrap();

@@ -1,5 +1,4 @@
 use super::*;
-use crate::fixtures::at_payload;
 
 #[cfg(feature = "cgc-gen")]
 #[test]
@@ -40,8 +39,9 @@ fn sun_checked_generic_compact_svd_preserves_provider_and_reconstructs() {
     assert!(std::ptr::eq(complex_u.rule(), provider.as_ref()));
     assert!(std::ptr::eq(complex_s.rule(), provider.as_ref()));
     assert!(std::ptr::eq(complex_vh.rule(), provider.as_ref()));
+    let complex_s_payload = complex_s.convert(engine).unwrap();
     let complex_rebuilt = complex_u
-        .compose(engine, &at_payload(&complex_s))
+        .compose(engine, &complex_s_payload)
         .unwrap()
         .compose(engine, &complex_vh)
         .unwrap();
@@ -165,8 +165,9 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
             .zip(identity.dense_data().unwrap())
             .all(|(actual, expected)| (*actual - expected).norm() <= 1e-12));
     }
+    let s_payload = s.convert(engine).unwrap();
     let rebuilt = u
-        .compose(engine, &at_payload(&s))
+        .compose(engine, &s_payload)
         .unwrap()
         .compose(engine, &vh)
         .unwrap();
@@ -190,8 +191,9 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
             .zip(expected.dense_data().unwrap())
             .all(|(actual, expected)| (*actual - expected).norm() <= 1e-12));
     }
+    let s_payload = s.convert(engine).unwrap();
     let rebuilt = u
-        .compose(engine, &at_payload(&s))
+        .compose(engine, &s_payload)
         .unwrap()
         .compose(engine, &vh)
         .unwrap();
@@ -205,8 +207,9 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
     let narrow = input.convert::<Complex32>(engine).unwrap();
     let Svd { u, s, vh } = narrow.svd_compact(engine, &[0], &[1]).unwrap();
     assert_eq!(s.diagview(engine).unwrap()[0].values, [2.0_f32, 0.0]);
+    let s_payload = s.convert(engine).unwrap();
     let rebuilt = u
-        .compose(engine, &at_payload(&s))
+        .compose(engine, &s_payload)
         .unwrap()
         .compose(engine, &vh)
         .unwrap();
@@ -217,8 +220,9 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
         .zip(narrow.materialize(engine).unwrap().dense_data().unwrap())
         .all(|(actual, expected)| (*actual - expected).norm() <= 1e-5));
     let Svd { u, s, vh } = narrow.svd_full(engine, &[0], &[1]).unwrap();
+    let s_payload = s.convert(engine).unwrap();
     let rebuilt = u
-        .compose(engine, &at_payload(&s))
+        .compose(engine, &s_payload)
         .unwrap()
         .compose(engine, &vh)
         .unwrap();
@@ -349,8 +353,9 @@ fn sun_checked_generic_full_svd_preserves_provider_reconstructs_and_accepts_lazy
         s: complex_s,
         vh: complex_vh,
     } = complex.svd_full(engine, &[0], &[1]).unwrap();
+    let complex_s_payload = complex_s.convert(engine).unwrap();
     let complex_rebuilt = complex_u
-        .compose(engine, &at_payload(&complex_s))
+        .compose(engine, &complex_s_payload)
         .unwrap()
         .compose(engine, &complex_vh)
         .unwrap();
@@ -378,9 +383,11 @@ fn sun_checked_generic_full_svd_preserves_provider_reconstructs_and_accepts_lazy
         .unwrap()
         .svd_full(engine, &[0], &[1])
         .unwrap();
+    let lazy_s_payload = lazy_s.convert(engine).unwrap();
+    let eager_s_payload = eager_s.convert(engine).unwrap();
     for (lazy, eager) in [
         (lazy_u, eager_u),
-        (at_payload(&lazy_s), at_payload(&eager_s)),
+        (lazy_s_payload, eager_s_payload),
         (lazy_vh, eager_vh),
     ] {
         assert_eq!(lazy.codomain(), eager.codomain());
@@ -609,8 +616,9 @@ macro_rules! assert_sun_compact_laws {
         let Svd { u, s, vh } = source
             .svd_compact($engine, &codomain_axes(&source), &domain_axes(&source))
             .unwrap();
+        let s_payload = s.convert($engine).unwrap();
         let u_compose = &u
-            .compose($engine, &at_payload(&s))
+            .compose($engine, &s_payload)
             .unwrap()
             .compose($engine, &vh)
             .unwrap();

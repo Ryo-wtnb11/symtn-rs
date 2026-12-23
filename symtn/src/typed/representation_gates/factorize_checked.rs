@@ -1,5 +1,4 @@
 use super::*;
-use crate::fixtures::at_payload;
 use crate::sector::charge;
 use symtn_matrixalgebra::seam::CheckedGenericFactorPlanError;
 
@@ -316,8 +315,9 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
             .zip(expected.dense_data().unwrap())
             .all(|(actual, expected)| (*actual - *expected).norm() <= 1e-12));
     }
+    let s_payload = s.convert(engine).unwrap();
     let rebuilt = u
-        .compose(engine, &at_payload(&s))
+        .compose(engine, &s_payload)
         .unwrap()
         .compose(engine, &vh)
         .unwrap();
@@ -329,9 +329,10 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
         .all(|(actual, expected)| (*actual - *expected).norm() <= 1e-12));
 
     let changed = input.svd_full(engine, &[1], &[0]).unwrap();
+    let changed_s_payload = changed.s.convert(engine).unwrap();
     let rebuilt = changed
         .u
-        .compose(engine, &at_payload(&changed.s))
+        .compose(engine, &changed_s_payload)
         .unwrap()
         .compose(engine, &changed.vh)
         .unwrap();

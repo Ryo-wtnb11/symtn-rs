@@ -26,7 +26,6 @@
 //! (a gauge-fixed factor, a null-space annihilation). Reconstruction and
 //! isometry laws are backward stable and take `kappa = 1`.
 
-use crate::fixtures::at_payload;
 use crate::single_precision_oracle;
 
 use crate::numerics;
@@ -445,10 +444,11 @@ macro_rules! factor_checks {
 
         // ---- SVD: spectra are ordered, so they are the pointwise oracle. ---
         let Svd { u, s, vh } = tall.svd_compact($engine, &[0], &[1]).unwrap();
+        let s_payload = s.convert($engine).unwrap();
         assert_reconstruction!(
             $engine,
             format!("{name}: svd_compact"),
-            &u.compose($engine, &at_payload(&s))
+            &u.compose($engine, &s_payload)
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap(),
@@ -474,10 +474,11 @@ macro_rules! factor_checks {
         );
 
         let Svd { u, s, vh } = tall.svd_full($engine, &[0], &[1]).unwrap();
+        let s_payload = s.convert($engine).unwrap();
         assert_reconstruction!(
             $engine,
             format!("{name}: svd_full"),
-            &u.compose($engine, &at_payload(&s))
+            &u.compose($engine, &s_payload)
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap(),
@@ -542,9 +543,10 @@ macro_rules! factor_checks {
             Complex64::new(wide_truncated.error, 0.0),
             terms,
         );
+        let truncated_s_payload = truncated.s.convert($engine).unwrap();
         let reconstructed = truncated
             .u
-            .compose($engine, &crate::fixtures::at_payload(&truncated.s))
+            .compose($engine, &truncated_s_payload)
             .unwrap()
             .compose($engine, &truncated.vh)
             .unwrap();
@@ -576,10 +578,11 @@ macro_rules! factor_checks {
             .eigh_full($engine, &[0], &[1], HermitianTol::DEFAULT)
             .unwrap();
         let v_adjoint = v.adjoint($engine).unwrap();
+        let d_payload = d.convert($engine).unwrap();
         assert_reconstruction!(
             $engine,
             format!("{name}: eigh_full"),
-            &v.compose($engine, &at_payload(&d))
+            &v.compose($engine, &d_payload)
                 .unwrap()
                 .compose($engine, &v_adjoint)
                 .unwrap(),
@@ -779,10 +782,11 @@ macro_rules! factor_checks {
         // factorization asks for its blocks.
         let lazy = short.adjoint($engine).unwrap();
         let Svd { u, s, vh } = lazy.svd_compact($engine, &[0], &[1]).unwrap();
+        let s_payload = s.convert($engine).unwrap();
         assert_reconstruction!(
             $engine,
             format!("{name}: svd_compact on a lazy adjoint"),
-            &u.compose($engine, &at_payload(&s))
+            &u.compose($engine, &s_payload)
                 .unwrap()
                 .compose($engine, &vh)
                 .unwrap(),
@@ -1052,10 +1056,11 @@ mod checked_generic {
 
                     // SVD and the checked-Generic truncation decision.
                     let Svd { u, s, vh } = tall.svd_compact(engine, &[0], &[1]).unwrap();
+                    let s_payload = s.convert(engine).unwrap();
                     assert_reconstruction!(
                         engine,
                         format!("{name}: svd_compact"),
-                        &u.compose(engine, &at_payload(&s))
+                        &u.compose(engine, &s_payload)
                             .unwrap()
                             .compose(engine, &vh)
                             .unwrap(),
@@ -1142,11 +1147,12 @@ mod checked_generic {
                     );
                     // `v` is checked by the law that does not need an adjoint
                     // operand: `h ∘ v == v ∘ d`, with `h` and `d` both owned.
+                    let d_payload = d.convert(engine).unwrap();
                     assert_reconstruction!(
                         engine,
                         format!("{name}: eigh_full h∘v == v∘d"),
                         &h.compose(engine, &v).unwrap(),
-                        &v.compose(engine, &at_payload(&d)).unwrap(),
+                        &v.compose(engine, &d_payload).unwrap(),
                         h_terms,
                         $narrow
                     );

@@ -1,5 +1,4 @@
 use super::*;
-use crate::fixtures::at_payload;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
 
@@ -81,7 +80,7 @@ where
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: crate::fixtures::SpectrumPayload + core::fmt::Debug,
+    D: FactorizationScalar + core::fmt::Debug,
 {
     let eager = eager_adjoint_oracle(source);
     let lazy = source.adjoint(engine).unwrap();
@@ -91,9 +90,11 @@ where
     let TypedTensorRepr::Adjoint(_) = &lazy.repr else {
         unreachable!()
     };
+    let actual_s_payload = actual.s.convert(engine).unwrap();
+    let expected_s_payload = expected.s.convert(engine).unwrap();
     for (actual, expected) in [
         (&actual.u, &expected.u),
-        (&at_payload(&actual.s), &at_payload(&expected.s)),
+        (&actual_s_payload, &expected_s_payload),
         (&actual.vh, &expected.vh),
     ] {
         assert_eq!(
@@ -118,7 +119,7 @@ where
     assert!(is_isometric!(engine, actual.u, 1e-12));
     let rebuilt = actual
         .u
-        .compose(engine, &at_payload(&actual.s))
+        .compose(engine, &actual_s_payload)
         .unwrap()
         .compose(engine, &actual.vh)
         .unwrap();
@@ -155,7 +156,7 @@ fn assert_full_svd_reads_parent<R, D>(
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: crate::fixtures::SpectrumPayload + core::fmt::Debug,
+    D: FactorizationScalar + core::fmt::Debug,
 {
     let eager = eager_adjoint_oracle(source);
     let lazy = source.adjoint(engine).unwrap();
@@ -169,9 +170,11 @@ fn assert_full_svd_reads_parent<R, D>(
     let TypedTensorRepr::Adjoint(_) = &lazy.repr else {
         unreachable!()
     };
+    let actual_s_payload = actual.s.convert(engine).unwrap();
+    let expected_s_payload = expected.s.convert(engine).unwrap();
     for (actual, expected) in [
         (&actual.u, &expected.u),
-        (&at_payload(&actual.s), &at_payload(&expected.s)),
+        (&actual_s_payload, &expected_s_payload),
         (&actual.vh, &expected.vh),
     ] {
         assert_eq!(
@@ -206,7 +209,7 @@ fn assert_full_svd_reads_parent<R, D>(
     assert!(is_isometric!(engine, actual.vh, 1e-12));
     let rebuilt = actual
         .u
-        .compose(engine, &at_payload(&actual.s))
+        .compose(engine, &actual_s_payload)
         .unwrap()
         .compose(engine, &actual.vh)
         .unwrap();
@@ -953,7 +956,7 @@ where
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: crate::fixtures::SpectrumPayload + SpectrumMagnitude + core::fmt::Debug,
+    D: FactorizationScalar + SpectrumMagnitude + core::fmt::Debug,
 {
     // The truncated SVD is the composition `svd_compact` -> `diagview` ->
     // `find_truncated` -> `restrict_*`.
@@ -977,7 +980,7 @@ where
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec,
-        D: crate::fixtures::SpectrumPayload + SpectrumMagnitude,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         let Svd { u, s, vh } = tensor.svd_compact(engine, &[0], &[1, 2]).unwrap();
         let found = s.domain()[0]
@@ -998,7 +1001,7 @@ where
                     values: entry.values.iter().map(|v| v.magnitude()).collect(),
                 })
                 .collect(),
-            s: at_payload(&s),
+            s: s.convert(engine).unwrap(),
             vh: vh.restrict_leg(engine, &[(0, &found.selection)]).unwrap(),
             error: found.error,
         }

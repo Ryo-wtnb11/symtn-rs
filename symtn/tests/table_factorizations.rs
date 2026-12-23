@@ -20,7 +20,6 @@
 //! coordinates (Ising entries there carry AnyonWiki's vertex sign
 //! `u^{σσ}_ψ = −1`, so both sides are the same morphism).
 
-use crate::fixtures::at_payload;
 use crate::su2::su2_rule;
 use std::f64::consts::SQRT_2;
 use std::sync::Arc;
@@ -329,9 +328,10 @@ fn decompositions_reconstruct(case: &Case) {
     let wide = case.filled("y", 1, 2);
 
     let Svd { u, s, vh } = t.svd_compact(engine, &[0, 1], &[2, 3]).unwrap();
+    let s_payload = s.convert(engine).unwrap();
     assert_near(
         "u s vh",
-        &u.compose(engine, &at_payload(&s))
+        &u.compose(engine, &s_payload)
             .unwrap()
             .compose(engine, &vh)
             .unwrap(),
@@ -344,9 +344,10 @@ fn decompositions_reconstruct(case: &Case) {
         &vh.adjoint(engine).unwrap().materialize(engine).unwrap(),
     );
     let Svd { u, s, vh } = t.svd_full(engine, &[0, 1], &[2, 3]).unwrap();
+    let s_payload = s.convert(engine).unwrap();
     assert_near(
         "full u s vh",
-        &u.compose(engine, &at_payload(&s))
+        &u.compose(engine, &s_payload)
             .unwrap()
             .compose(engine, &vh)
             .unwrap(),
@@ -397,11 +398,12 @@ fn decompositions_reconstruct(case: &Case) {
         .eigh_full(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap();
     let eigh_v_adjoint = eigh.v.adjoint(engine).unwrap();
+    let eigh_d_payload = eigh.d.convert(engine).unwrap();
     assert_near(
         "v d v^H",
         &eigh
             .v
-            .compose(engine, &at_payload(&eigh.d))
+            .compose(engine, &eigh_d_payload)
             .unwrap()
             .compose(engine, &eigh_v_adjoint)
             .unwrap(),
@@ -445,9 +447,10 @@ fn decompositions_reconstruct(case: &Case) {
         .unwrap();
     let exp_d = small_eigh.d.map_diagonal(engine, |x| x.exp()).unwrap();
     let small_eigh_v_adjoint = small_eigh.v.adjoint(engine).unwrap();
+    let exp_d_payload = exp_d.convert(engine).unwrap();
     let spectral_exp = small_eigh
         .v
-        .compose(engine, &at_payload(&exp_d))
+        .compose(engine, &exp_d_payload)
         .unwrap()
         .compose(engine, &small_eigh_v_adjoint)
         .unwrap();
@@ -689,8 +692,9 @@ fn truncation_follows_the_weighted_rule(case: &Case, kept: [&[(u16, usize)]; 3])
             found.error
         );
         // The truncated map is orthogonal to what was discarded.
+        let s_payload = s.convert(engine).unwrap();
         let truncated = u
-            .compose(engine, &at_payload(&s))
+            .compose(engine, &s_payload)
             .unwrap()
             .compose(engine, &vh)
             .unwrap();
@@ -773,8 +777,9 @@ fn exact_cutoff_is_inclusive(
             "cutoff {cutoff}: error {} != {want_error}",
             found.error
         );
+        let s_payload = s.convert(engine).unwrap();
         let truncated = u
-            .compose(engine, &at_payload(&s))
+            .compose(engine, &s_payload)
             .unwrap()
             .compose(engine, &vh)
             .unwrap();

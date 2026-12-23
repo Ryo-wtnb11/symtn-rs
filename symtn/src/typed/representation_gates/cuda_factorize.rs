@@ -1,5 +1,4 @@
 use super::*;
-use crate::fixtures::at_payload;
 use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
@@ -902,9 +901,10 @@ fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
                     "{got} vs {want}"
                 );
             }
+            let d_payload = d.convert(cpu).unwrap();
             let (av, vd) = (
                 host.compose(cpu, &v).unwrap(),
-                v.compose(cpu, &at_payload(&d)).unwrap(),
+                v.compose(cpu, &d_payload).unwrap(),
             );
             assert_typed_map_close(cpu, &av, &vd, tolerance);
             assert!(is_isometric!(cpu, v, tolerance));
@@ -1030,8 +1030,9 @@ fn typed_cuda_svd_solves_fitting_blocks_in_one_launch_beside_cusolver() {
                     "{got} vs {want}"
                 );
             }
+            let s_payload = s.convert(cpu).unwrap();
             let rebuilt = u
-                .compose(cpu, &at_payload(&s))
+                .compose(cpu, &s_payload)
                 .unwrap()
                 .compose(cpu, &vh)
                 .unwrap();
@@ -2321,7 +2322,7 @@ fn typed_cuda_svd_diagonal_written_on_device_equals_the_downloaded_diagonal_bitw
 
 /// A payload built from widened components; the imaginary part is dropped
 /// for a real payload.
-trait NonfiniteFixture: CudaFactorizationPayload + crate::fixtures::SpectrumPayload {
+trait NonfiniteFixture: CudaFactorizationPayload + FactorizationScalar {
     const MAX: f64;
     const SUBNORMAL: f64;
     fn from_parts(re: f64, im: f64) -> Self;

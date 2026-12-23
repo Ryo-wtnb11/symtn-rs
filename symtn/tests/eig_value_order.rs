@@ -14,7 +14,7 @@ use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{Eig, Eigh, GradedSpace, HermitianTol, TensorMap};
 
-use crate::fixtures::{self, at_payload};
+use crate::fixtures::{self};
 
 use fixtures::host_runtime;
 
@@ -245,10 +245,11 @@ macro_rules! check_dtype {
                 assert!((val - want).abs() <= tol, "eigh_vals {val} vs {want}");
             }
         }
+        let d_payload = d.convert($engine).unwrap();
         assert_relation(
             &widen(h.compose($engine, &v).unwrap().dense_data().unwrap()),
             &widen(
-                v.compose($engine, &at_payload(&d))
+                v.compose($engine, &d_payload)
                     .unwrap()
                     .dense_data()
                     .unwrap(),
@@ -321,10 +322,11 @@ macro_rules! check_dtype {
             let vals: Vec<f64> = vals.values.iter().map(|&x| x.into()).collect();
             assert_eq!(vals, want);
         }
+        let d_payload = d.convert($engine).unwrap();
         assert_relation(
             &widen(compact.compose($engine, &v).unwrap().dense_data().unwrap()),
             &widen(
-                v.compose($engine, &at_payload(&d))
+                v.compose($engine, &d_payload)
                     .unwrap()
                     .dense_data()
                     .unwrap(),
