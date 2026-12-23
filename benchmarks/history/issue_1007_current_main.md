@@ -7,7 +7,7 @@ This review measures the completed Host GenericSymmetry provider path at main
 algorithms, add caches or prepared APIs, or extend the B/C/D providers.
 
 > Historical measurement only; not current performance authority. See the
-> [benchmark index](README.md).
+> [benchmark index](../README.md).
 
 - Host: Apple M4 Max, arm64, Darwin 24.5.0
 - Toolchain: rustc/cargo 1.96.0

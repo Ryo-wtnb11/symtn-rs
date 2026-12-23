@@ -520,7 +520,7 @@ mod device {
             config.blocks, config.degeneracy
         );
         println!(
-            "# protocol fresh_Runtime_per_row fixture_before_timer first_call warmup={} \
+            "# protocol fresh_engines_per_row fixture_before_timer first_call warmup={} \
              warm_iterations={} statistic=per_iteration_median(+ns_min) \
              correctness_checked_after_both_timed_phases",
             config.warmup, config.iterations

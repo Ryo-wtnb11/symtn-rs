@@ -37,7 +37,7 @@
 //! The route planner alone is not reachable from outside the crates.
 //!
 //! Timings are evidence, never a CI gate. Run on a CUDA host with
-//! `cargo bench -p symtn-network --bench hetero_l5d --features cuda --
+//! `cargo bench -p symtn-network --bench hetero_network --features cuda --
 //! --row heff-u1:64`; `--gpus 0` runs the `vec` and `mixed-all-host` rows without a device.
 
 #[path = "../../tests/support/bench_protocol.rs"]
@@ -412,7 +412,7 @@ fn main() {
         )
     );
     println!(
-        "# hetero_l5d: cpu_threads={} provider=cpu-faer dtype=f64 gpus={} build={} \
+        "# hetero_network: cpu_threads={} provider=cpu-faer dtype=f64 gpus={} build={} \
          min_reps={} max_reps={} budget_ms={}",
         config.threads,
         config.gpus,

@@ -34,11 +34,11 @@ lru = "0.12"
 [dev-dependencies]
 # Native test providers implement the provider seal through `testing`.
 symtn-core = { version = "0.1.1", path = "../symtn-core", features = ["testing"] }
-# `order_l0 --store-limit-mib`: the engine's extension-store limit is set
-# only through tenferro's `ExecutionEngine`; the version symtn resolves.
+# `contraction_order --store-limit-mib`: the engine's extension-store limit is
+# set only through tenferro's `ExecutionEngine`; the version symtn resolves.
 tenferro-runtime = "=0.14.0"
-# `order_l0 --strategy`: the CPU batch policy types; the version symtn-dense
-# resolves.
+# `contraction_order --strategy`: the CPU batch policy types; the version
+# symtn-dense resolves.
 tenferro-cpu = "0.14.0"
 
 [[bench]]
@@ -47,7 +47,7 @@ harness = false
 required-features = ["cuda"]
 
 [[bench]]
-name = "hetero_l5d"
+name = "hetero_network"
 harness = false
 required-features = ["cuda"]
 
@@ -60,11 +60,11 @@ name = "cache_scaling"
 harness = false
 
 [[bench]]
-name = "order_l0"
+name = "contraction_order"
 harness = false
 
 [[bench]]
-name = "tree_transform_l0"
+name = "tree_transform"
 harness = false
 
 [[test]]

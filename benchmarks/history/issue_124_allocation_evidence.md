@@ -2,7 +2,7 @@
 
 > Historical measurement only; not current performance authority. Evidence
 > finalized at TeNeT `b5f3efa63df8b0371e7df927a5bd9010aa3d52f2`. See the
-> [benchmark index](README.md).
+> [benchmark index](../README.md).
 
 ## Measurement boundary
 

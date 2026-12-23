@@ -1,7 +1,7 @@
 # Issue #245 fusion-layout cache benchmark
 
 > Historical measurement only; not current performance authority. The exact
-> compared revisions are recorded below; see the [benchmark index](README.md).
+> compared revisions are recorded below; see the [benchmark index](../README.md).
 
 This report records an exploratory non-regression check for commit
 `e42a34138b2a06482cf18213f9a2042eb59eff17` against `origin/main` at

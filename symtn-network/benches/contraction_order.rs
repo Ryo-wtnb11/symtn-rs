@@ -47,7 +47,7 @@
 //!
 //! Measurement protocol: `tests/support/bench_protocol.rs`; `--row
 //! WORKLOAD:D` (`heff-u1`, `heff-su2`, `peps-fz2u1` with `D` or `χ`, or
-//! `chain:T`) selects the process's one row. Columns are `hetero_l5d`'s
+//! `chain:T`) selects the process's one row. Columns are `hetero_network`'s
 //! (`h2d_bytes`, `d2h_bytes` are 0: Host only), with `rule` the cell
 //! (`G`, `S`, … for the full fixture; `P:S:k`; `search:greedy`), `plan_us`
 //! the same cell's warm median on the degeneracy-1 twin (empty for `P` and
@@ -69,7 +69,7 @@
 //! prints it.
 //!
 //! Timings are evidence, never a CI gate. Run
-//! `cargo bench -p symtn-network --bench order_l0 --features omeco --
+//! `cargo bench -p symtn-network --bench contraction_order --features omeco --
 //! --arm S --row heff-u1:64 --threads 8`.
 
 #[path = "../../tests/support/bench_protocol.rs"]
@@ -730,7 +730,7 @@ fn main() {
         )
     );
     println!(
-        "# order_l0: arm={} cpu_threads={} provider=cpu-faer dtype=f64 build={} omeco={} \
+        "# contraction_order: arm={} cpu_threads={} provider=cpu-faer dtype=f64 build={} omeco={} \
          min_reps={} max_reps={} budget_ms={} plans={} store_limit_bytes={store_limit} strategy={}",
         config.arm.name(),
         config.threads,

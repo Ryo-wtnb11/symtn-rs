@@ -3,7 +3,7 @@
 > Historical measurement only; not current performance authority. Compared
 > TeNeT `55b82747d5ab9309190cd89febfe5aedd00d3d6a` with
 > `d99e9b2c96f7ee5d59f53d4d8fbade789ac36ebd`. See the
-> [benchmark index](README.md).
+> [benchmark index](../README.md).
 
 ## Identity and complexity
 
@@ -30,7 +30,7 @@ MKL_NUM_THREADS=1 \
 FINITE_TORUS_DIR=/path/to/finite-torus/migrate \
 TENFERRO_DIR=/path/to/tenferro \
 RUNS=5 WARMLOOP=40 \
-sh benchmarks/issue_118_audit.sh | tee issue-118-audit.txt
+sh benchmarks/history/issue_118_audit.sh | tee issue-118-audit.txt
 ```
 
 The finite-torus manifest must resolve TeNeT from the checkout running the
