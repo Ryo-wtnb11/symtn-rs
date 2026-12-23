@@ -1316,8 +1316,8 @@ mod compact_diagonal {
                     let wide_view = wide.diagview(engine).unwrap();
                     for policy in [
                         Truncation::rank(3),
-                        Truncation::relative_cutoff(0.2).unwrap(),
-                        Truncation::relative_error(0.1).unwrap(),
+                        Truncation::relative_cutoff(0.2),
+                        Truncation::relative_error(0.1),
                     ] {
                         let got = leg.find_truncated(&narrow_view, &policy).unwrap();
                         let expected = leg.find_truncated(&wide_view, &policy).unwrap();
@@ -1383,9 +1383,9 @@ fn find_truncated_is_dtype_independent_on_an_exactly_representable_spectrum() {
     let wide_view = wide.diagview(engine).unwrap();
     for policy in [
         Truncation::rank(3),
-        Truncation::relative_cutoff(0.2).unwrap(),
-        Truncation::relative_error(0.1).unwrap(),
-        Truncation::relative_inf_cutoff(0.4).unwrap(),
+        Truncation::relative_cutoff(0.2),
+        Truncation::relative_error(0.1),
+        Truncation::relative_inf_cutoff(0.4),
     ] {
         let got = leg.find_truncated(&narrow_view, &policy).unwrap();
         let expected = leg.find_truncated(&wide_view, &policy).unwrap();
@@ -1537,23 +1537,23 @@ fn double_precision_truncation_decisions_and_errors_match_hand_values() {
     let cases: [(Truncation, usize, f64); 8] = [
         (Truncation::rank(4), 4, 0.4),
         (Truncation::rank(7), 7, 0.02f64.sqrt()),
-        (Truncation::relative_cutoff(0.25).unwrap(), 3, 0.5),
-        (Truncation::relative_error(0.1).unwrap(), 8, 0.1),
-        (Truncation::relative_error(0.2).unwrap(), 5, 0.07f64.sqrt()),
-        (Truncation::relative_error(0.3).unwrap(), 4, 0.4),
+        (Truncation::relative_cutoff(0.25), 3, 0.5),
+        (Truncation::relative_error(0.1), 8, 0.1),
+        (Truncation::relative_error(0.2), 5, 0.07f64.sqrt()),
+        (Truncation::relative_error(0.3), 4, 0.4),
         // The budget is exactly the weight of the two smallest tails, so the
         // rounding slack is what decides: `0.1 * 0.1` twice sums to
         // `0.020000000000000004`, four ulps above the budget, and only the
         // budget-relative `(n + 5) * eps` slack lets the second tail
         // go. Without it this case keeps 8.
         (
-            Truncation::relative_error((1.0f64 / 90.0).sqrt()).unwrap(),
+            Truncation::relative_error((1.0f64 / 90.0).sqrt()),
             7,
             0.02f64.sqrt(),
         ),
         // A composite, so the intersection path is pinned too.
         (
-            Truncation::rank(4).and(Truncation::relative_error(0.2).unwrap()),
+            Truncation::rank(4).and(Truncation::relative_error(0.2)),
             4,
             0.4,
         ),

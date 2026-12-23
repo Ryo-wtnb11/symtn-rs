@@ -358,7 +358,7 @@ fn assert_sun_checked_generic_null_spaces<D>(
     let symtn::typed::Svd { u, s, .. } = source.svd_full(engine, &[0, 1], &[2]).unwrap();
     let bond = u.domain()[0].clone();
     let spectrum = bond.extend_spectrum(&s.diagview(engine).unwrap()).unwrap();
-    let below = symtn::typed::Truncation::below(0.0, f64::EPSILON.powf(2.0 / 3.0)).unwrap();
+    let below = symtn::typed::Truncation::below(0.0, f64::EPSILON.powf(2.0 / 3.0));
     let found = bond.find_truncated(&spectrum, &below).unwrap();
     let revealed = u.restrict_leg(engine, &[(2, &found.selection)]).unwrap();
     assert!(std::ptr::eq(revealed.provider(), provider.as_ref()));

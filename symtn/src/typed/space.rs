@@ -536,17 +536,17 @@ where
     /// and complex `eig` eigenvalues can be passed as published, in any order
     /// within a sector; non-finite values are rejected. The kept set is
     /// TensorKit's: ties in magnitude go to the earlier sector in TensorKit's
-    /// order, then to the earlier position, which [`Truncation::Rank`] keeps
-    /// first and [`Truncation::DiscardWeight`] discards first. Kept states
-    /// stay in stored order (see [`Truncation::Space`] for the one policy
+    /// order, then to the earlier position, which [`Truncation::rank`] keeps
+    /// first and [`Truncation::relative_error`] discards first. Kept states
+    /// stay in stored order (see [`Truncation::space`] for the one policy
     /// where TensorKit reorders them).
     ///
     /// # Complexity
     ///
     /// Spectrum-sized only, never payload-sized, for `K = sum_c n_c` values
-    /// in `G` sectors: `O(K)` to copy and validate; for [`Truncation::Rank`],
-    /// [`Truncation::RankSmallest`], [`Truncation::DiscardWeight`] and
-    /// [`Truncation::Space`] each sector's positions in magnitude order,
+    /// in `G` sectors: `O(K)` to copy and validate; for [`Truncation::rank`],
+    /// [`Truncation::rank_smallest`], [`Truncation::relative_error`] and
+    /// [`Truncation::space`] each sector's positions in magnitude order,
     /// `O(n_c)` when that sector is monotone in magnitude in either
     /// direction, ties included (an SVD spectrum, padded or not, or a
     /// spectrum stored by ascending magnitude), and `O(n_c log n_c)`
@@ -554,10 +554,10 @@ where
     /// monotone runs in magnitude; the stable sort merges them), then
     /// `O(G + k log G)` to merge `k` kept (`Rank`, `RankSmallest`) or
     /// discarded (`DiscardWeight`) values; `O(K)` for the threshold policies
-    /// ([`Truncation::Tolerance`], [`Truncation::ToleranceInf`],
-    /// [`Truncation::ToleranceBelow`]: one norm and one pass) and for the
+    /// ([`Truncation::relative_cutoff`], [`Truncation::relative_inf_cutoff`],
+    /// [`Truncation::below`]: one norm and one pass) and for the
     /// error; and `O(K + G log G)` to build the selection.
-    /// [`Truncation::RankMaxWeight`] adds its knapsack over the same keep
+    /// [`Truncation::rank_max_weight`] adds its knapsack over the same keep
     /// orders; `select_truncation` states its cost, which for `rtol = 0` and
     /// non-integer quantum dimensions can be exponential in their number.
     ///

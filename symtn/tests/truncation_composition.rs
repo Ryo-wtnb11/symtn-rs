@@ -705,7 +705,7 @@ fn svd_trunc_error_is_weighted_discarded_norm() {
             }
         })
         .unwrap();
-    let cut = Truncation::absolute_cutoff(2.5).unwrap();
+    let cut = Truncation::absolute_cutoff(2.5);
     let (Svd { s, .. }, found) = source.svd_trunc(engine, &[0], &[1], &cut).unwrap();
     assert!((found.error - 3.0).abs() < 1e-14, "error {}", found.error);
     let kept: Vec<_> = s
@@ -735,7 +735,7 @@ fn a_whole_sector_is_dropped_from_the_bond() {
     let found = assert_svd_composition!(
         engine,
         source,
-        Truncation::relative_cutoff(1e-3).unwrap(),
+        Truncation::relative_cutoff(1e-3),
         Policy::RelativeCutoff(1e-3),
         "drop"
     );
@@ -1039,7 +1039,7 @@ fn a_no_op_decision_is_reported_as_full_and_copies_the_same_bits() {
     let Svd { u, s, .. } = source.svd_compact(engine, &[0], &[1]).unwrap();
     let bond = s.domain()[0].clone();
     let found = bond
-        .find_truncated(&s.diagview(engine).unwrap(), &Truncation::Full)
+        .find_truncated(&s.diagview(engine).unwrap(), &Truncation::full())
         .unwrap();
     assert!(found.selection.is_full());
     assert_eq!(found.error.to_bits(), 0.0_f64.to_bits());
@@ -1269,7 +1269,7 @@ fn spectrum(charge: i32, values: &[f64]) -> SectorSpectrum<U1Irrep, f64> {
 #[test]
 fn find_truncated_rejects_a_malformed_input_spectrum() {
     let leg = u1_leg(&[(0, 3), (1, 2)]);
-    let full = Truncation::Full;
+    let full = Truncation::full();
 
     let missing = [spectrum(0, &[3.0, 2.0, 1.0])];
     assert!(matches!(

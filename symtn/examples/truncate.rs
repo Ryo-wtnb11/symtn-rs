@@ -21,7 +21,7 @@ fn main() -> Result<(), Error> {
     assert!((kept.error - 0.5).abs() < 1e-12);
 
     // Discard at most 20% of the norm, and keep at most two values.
-    let policy = Truncation::relative_error(0.2)?.and(Truncation::rank(2));
+    let policy = Truncation::relative_error(0.2).and(Truncation::rank(2));
     let (_, cut) = a.svd_trunc(engine, &[0], &[1], &policy)?;
     assert!(cut.error <= 0.2 * a.norm(engine, 2.0)?);
 

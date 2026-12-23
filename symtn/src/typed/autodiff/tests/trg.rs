@@ -29,7 +29,7 @@ fn trg_ln_z(
         s.constant(r)?,
     );
     let mut t = p.axpby(s, 1.0, &q, 1.0)?.axpby(s, 1.0, &r, 1.0)?;
-    let trunc = Truncation::rank(8).and(Truncation::relative_inf_cutoff(1e-12)?);
+    let trunc = Truncation::rank(8).and(Truncation::relative_inf_cutoff(1e-12));
     let (mut ln_z, mut kept) = (None::<AdScalar>, Vec::new());
     for k in 0..=STEPS {
         let n = t.permute(s, &[0, 1], &[3, 2])?.tr(s)?;

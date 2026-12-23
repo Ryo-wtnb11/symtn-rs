@@ -610,7 +610,7 @@ macro_rules! policies {
             .zip(target.degeneracies().iter().copied())
             .collect();
         vec![
-            ("Full", Truncation::Full, Policy::Full),
+            ("Full", Truncation::full(), Policy::Full),
             ("Rank(huge)", Truncation::rank(4096), Policy::Rank(4096)),
             ("Rank(4)", Truncation::rank(4), Policy::Rank(4)),
             ("Rank(3)", Truncation::rank(3), Policy::Rank(3)),
@@ -618,22 +618,22 @@ macro_rules! policies {
             ("Rank(0)", Truncation::rank(0), Policy::Rank(0)),
             (
                 "Tolerance",
-                Truncation::relative_cutoff(0.25).unwrap(),
+                Truncation::relative_cutoff(0.25),
                 Policy::RelativeCutoff(0.25),
             ),
             (
                 "ToleranceInf",
-                Truncation::relative_inf_cutoff(0.4).unwrap(),
+                Truncation::relative_inf_cutoff(0.4),
                 Policy::RelativeInfCutoff(0.4),
             ),
             (
                 "AbsoluteCutoff",
-                Truncation::absolute_cutoff(0.5).unwrap(),
+                Truncation::absolute_cutoff(0.5),
                 Policy::AbsoluteCutoff(0.5),
             ),
             (
                 "Below(atol)",
-                Truncation::below(0.5, 0.0).unwrap(),
+                Truncation::below(0.5, 0.0),
                 Policy::Below {
                     atol: 0.5,
                     rtol: 0.0,
@@ -641,7 +641,7 @@ macro_rules! policies {
             ),
             (
                 "Below(rtol)",
-                Truncation::below(0.0, 0.25).unwrap(),
+                Truncation::below(0.0, 0.25),
                 Policy::Below {
                     atol: 0.0,
                     rtol: 0.25,
@@ -654,7 +654,7 @@ macro_rules! policies {
             ),
             (
                 "DiscardWeight",
-                Truncation::relative_error(0.2).unwrap(),
+                Truncation::relative_error(0.2),
                 Policy::RelativeError(0.2),
             ),
             (

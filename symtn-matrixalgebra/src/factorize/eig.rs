@@ -36,26 +36,43 @@ impl HermitianTol {
 
     /// An explicit relative tolerance.
     ///
-    /// # Errors
-    ///
+    /// Not checked here: the eigendecomposition that takes it returns
     /// [`OperationError::InvalidArgument`] unless `tol` is finite and
     /// non-negative.
-    pub fn relative(tol: f64) -> Result<Self, OperationError> {
-        if !tol.is_finite() || tol < 0.0 {
-            return Err(OperationError::InvalidArgument {
-                message: "hermitian_tol must be finite and non-negative",
-            });
-        }
-        Ok(Self {
+    pub fn relative(tol: f64) -> Self {
+        Self {
             relative: Some(tol),
-        })
+        }
+    }
+
+    /// Checks an explicit tolerance: what every eigendecomposition taking
+    /// this value runs before it reads the payload, and what a prepared plan
+    /// runs when it fixes the value.
+    ///
+    /// # Errors
+    ///
+    /// [`OperationError::InvalidArgument`] for an explicit tolerance that is
+    /// negative or not finite.
+    #[doc(hidden)]
+    pub fn validate(self) -> Result<(), OperationError> {
+        match self.relative {
+            Some(tol) if !tol.is_finite() || tol < 0.0 => Err(OperationError::InvalidArgument {
+                message: "hermitian_tol must be finite and non-negative",
+            }),
+            _ => Ok(()),
+        }
     }
 
     /// The relative tolerance at a payload precision with machine epsilon
-    /// `epsilon`.
+    /// `epsilon`, after [`Self::validate`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::validate`].
     #[doc(hidden)]
-    pub fn resolve(self, epsilon: f64) -> f64 {
-        self.relative.unwrap_or_else(|| epsilon.powf(0.75))
+    pub fn resolve(self, epsilon: f64) -> Result<f64, OperationError> {
+        self.validate()?;
+        Ok(self.relative.unwrap_or_else(|| epsilon.powf(0.75)))
     }
 }
 
@@ -679,7 +696,7 @@ where
     D: FactorScalar,
 {
     let bond = diagonal_bond(authority, space, spectrum, FactorFamily::Eigh)?;
-    let tol = hermitian_tol.resolve(D::epsilon());
+    let tol = hermitian_tol.resolve(D::epsilon())?;
     for region in bond.iter() {
         let values = &bond.entry(region).values;
         let hermitian = if D::epsilon() == f32::EPSILON as f64 {
@@ -1403,7 +1420,7 @@ pub(super) fn validate_hermitian_matrix_shape<D>(
 /// Scale-invariant normwise hermiticity predicate at the working precision of
 /// `D`, with relative tolerance `tol`.
 ///
-/// Extracted from [`validate_hermitian_matrix_contents`] so the `exp` dispatch
+/// Shared with [`validate_hermitian_regions`] so the `exp` dispatch
 /// can ask the question without provoking — and then having to
 /// interpret — an EIGH failure. Same measure; `exp` passes its own route
 /// threshold ([`EXP_SPECTRAL_ROUTE_EPSILONS`]).
@@ -1417,25 +1434,15 @@ pub(super) fn hermitian_matrix_contents<D: FactorScalar>(data: &[D], n: usize, t
     }
 }
 
-pub(super) fn validate_hermitian_matrix_contents<D: FactorScalar>(
-    data: &[D],
-    n: usize,
-    hermitian_tol: HermitianTol,
-) -> Result<(), OperationError> {
-    if !hermitian_matrix_contents(data, n, hermitian_tol.resolve(D::epsilon())) {
-        return Err(OperationError::InvalidArgument {
-            message: EIGH_NOT_HERMITIAN,
-        });
-    }
-    Ok(())
-}
-
 #[doc(hidden)]
 pub fn validate_hermitian_regions<D: FactorScalar>(
     data: &[D],
     regions: &[CoupledSectorRegion],
     hermitian_tol: HermitianTol,
 ) -> Result<(), OperationError> {
+    // Resolved before the region loop so an empty tensor still rejects an
+    // invalid tolerance.
+    let tol = hermitian_tol.resolve(D::epsilon())?;
     for region in regions {
         let range = region.range();
         let matrix = data
@@ -1454,7 +1461,11 @@ pub fn validate_hermitian_regions<D: FactorScalar>(
                 expected: range.end,
                 actual: data.len(),
             })?;
-        validate_hermitian_matrix_contents(matrix, region.rows(), hermitian_tol)?;
+        if !hermitian_matrix_contents(matrix, region.rows(), tol) {
+            return Err(OperationError::InvalidArgument {
+                message: EIGH_NOT_HERMITIAN,
+            });
+        }
     }
     Ok(())
 }

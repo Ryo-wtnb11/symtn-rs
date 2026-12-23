@@ -63,8 +63,8 @@ where
 fn cases() -> [(Truncation, [usize; 2], f64); 3] {
     [
         (Truncation::rank(3), [2, 0], 10.0),
-        (Truncation::relative_cutoff(0.3).unwrap(), [2, 1], 2.0),
-        (Truncation::relative_error(0.5).unwrap(), [1, 1], 6.0),
+        (Truncation::relative_cutoff(0.3), [2, 1], 2.0),
+        (Truncation::relative_error(0.5), [1, 1], 6.0),
     ]
 }
 

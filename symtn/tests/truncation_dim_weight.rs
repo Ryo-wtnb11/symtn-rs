@@ -90,11 +90,7 @@ fn su3_exact_dimension_tie_breaks_in_tensorkit_order() {
         ),
         (Truncation::rank(6), [1, 1], 1.5f64.sqrt()),
         (Truncation::rank(9), [1, 2], 0.75f64.sqrt()),
-        (
-            Truncation::relative_error(0.35).unwrap(),
-            [2, 1],
-            0.75f64.sqrt(),
-        ),
+        (Truncation::relative_error(0.35), [2, 1], 0.75f64.sqrt()),
     ];
     for order in [
         [spectrum(&three), spectrum(&three_bar)],
@@ -136,9 +132,9 @@ fn boundary_policies(spectra: &[(usize, Vec<f64>)]) -> Vec<Truncation> {
     for value in spectra.iter().flat_map(|(_, v)| v.iter().copied()) {
         for scale in [value, value / norm] {
             for step in [scale.next_down(), scale, scale.next_up()] {
-                policies.push(Truncation::absolute_cutoff(step).unwrap());
-                policies.push(Truncation::relative_cutoff(step).unwrap());
-                policies.push(Truncation::relative_error(step).unwrap());
+                policies.push(Truncation::absolute_cutoff(step));
+                policies.push(Truncation::relative_cutoff(step));
+                policies.push(Truncation::relative_error(step));
             }
         }
     }

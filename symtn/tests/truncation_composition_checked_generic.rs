@@ -485,7 +485,7 @@ fn checked_generic_decision_keeps_stored_positions() {
     assert_eq!(positions(Truncation::rank(6)), [vec![1, 2], vec![]]);
     // Budget 1: 0.5 (0.75) goes, 1.0 (27.75 in total) does not.
     assert_eq!(
-        positions(Truncation::relative_error(1.0 / 127.5f64.sqrt()).unwrap()),
+        positions(Truncation::relative_error(1.0 / 127.5f64.sqrt())),
         [vec![1, 2], vec![0, 1]]
     );
 }

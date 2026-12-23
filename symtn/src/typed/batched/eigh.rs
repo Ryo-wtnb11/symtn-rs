@@ -220,6 +220,8 @@ where
     /// # Errors
     ///
     /// [`Error::InvalidArgument`] for leg roles other than the current split;
+    /// [`Error::Operation`] for an invalid explicit `hermitian_tol`, as the
+    /// eager call rejects it;
     /// or the eager structural errors (not an endomorphism, a non-square
     /// coupled-sector block).
     pub fn new(
@@ -242,6 +244,9 @@ where
     ) -> Result<Self, Error> {
         // Host-local work: the engine is the uniform call shape.
         let _ = engines;
+        // Checked here rather than per execution: the CPU route reads every
+        // `InvalidArgument` of the region check as a non-Hermitian member.
+        hermitian_tol.validate()?;
         let nout = source.space.space().nout();
         if !rows.iter().copied().eq(0..nout)
             || !cols.iter().copied().eq(nout..source.space.space().rank())
@@ -933,7 +938,8 @@ where
             members,
             self.member_len,
             self.hermitian_tol
-                .resolve(<D as symtn_matrixalgebra::FactorScalar>::epsilon()),
+                .resolve(<D as symtn_matrixalgebra::FactorScalar>::epsilon())
+                .map_err(Error::from)?,
         )
         .map_err(dense_err)?;
         let rejected: Vec<_> = accepted

@@ -300,44 +300,6 @@ pub fn symtn_matrixalgebra::seam::validate_endomorphism_region_stacking(&[symtn_
 pub fn symtn_matrixalgebra::seam::validate_hermitian_regions<D: symtn_matrixalgebra::FactorScalar>(&[D], &[symtn_core::block_structure::content::CoupledSectorRegion], symtn_matrixalgebra::HermitianTol) -> core::result::Result<(), symtn_operations::error::OperationError>
 pub type symtn_matrixalgebra::seam::SvdFactorsDyn<R, D> = (symtn_matrixalgebra::BoundDynFactor<R, D>, symtn_matrixalgebra::BoundDynFactor<R, D>, alloc::vec::Vec<symtn_matrixalgebra::SectorSpectrum>)
 pub mod symtn_matrixalgebra::truncation
-pub enum symtn_matrixalgebra::truncation::Truncation
-pub symtn_matrixalgebra::truncation::Truncation::All(alloc::vec::Vec<symtn_matrixalgebra::truncation::Truncation>)
-#[non_exhaustive] pub symtn_matrixalgebra::truncation::Truncation::DiscardWeight
-pub symtn_matrixalgebra::truncation::Truncation::DiscardWeight::rtol: f64
-pub symtn_matrixalgebra::truncation::Truncation::Full
-pub symtn_matrixalgebra::truncation::Truncation::Rank(usize)
-#[non_exhaustive] pub symtn_matrixalgebra::truncation::Truncation::RankMaxWeight
-pub symtn_matrixalgebra::truncation::Truncation::RankMaxWeight::rank: usize
-pub symtn_matrixalgebra::truncation::Truncation::RankMaxWeight::rtol: f64
-pub symtn_matrixalgebra::truncation::Truncation::RankSmallest(usize)
-pub symtn_matrixalgebra::truncation::Truncation::Space(symtn_matrixalgebra::truncation::TruncationSpace)
-#[non_exhaustive] pub symtn_matrixalgebra::truncation::Truncation::Tolerance
-pub symtn_matrixalgebra::truncation::Truncation::Tolerance::atol: f64
-pub symtn_matrixalgebra::truncation::Truncation::Tolerance::rtol: f64
-#[non_exhaustive] pub symtn_matrixalgebra::truncation::Truncation::ToleranceBelow
-pub symtn_matrixalgebra::truncation::Truncation::ToleranceBelow::atol: f64
-pub symtn_matrixalgebra::truncation::Truncation::ToleranceBelow::rtol: f64
-#[non_exhaustive] pub symtn_matrixalgebra::truncation::Truncation::ToleranceInf
-pub symtn_matrixalgebra::truncation::Truncation::ToleranceInf::atol: f64
-pub symtn_matrixalgebra::truncation::Truncation::ToleranceInf::rtol: f64
-impl symtn_matrixalgebra::truncation::Truncation
-pub fn symtn_matrixalgebra::truncation::Truncation::absolute_cutoff(f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
-pub fn symtn_matrixalgebra::truncation::Truncation::and(self, symtn_matrixalgebra::truncation::Truncation) -> Self
-pub fn symtn_matrixalgebra::truncation::Truncation::below(f64, f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
-pub fn symtn_matrixalgebra::truncation::Truncation::rank(usize) -> Self
-pub fn symtn_matrixalgebra::truncation::Truncation::rank_max_weight(usize, f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
-pub fn symtn_matrixalgebra::truncation::Truncation::rank_smallest(usize) -> Self
-pub fn symtn_matrixalgebra::truncation::Truncation::relative_cutoff(f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
-pub fn symtn_matrixalgebra::truncation::Truncation::relative_error(f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
-pub fn symtn_matrixalgebra::truncation::Truncation::relative_inf_cutoff(f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
-pub fn symtn_matrixalgebra::truncation::Truncation::space(symtn_matrixalgebra::truncation::TruncationSpace) -> Self
-impl core::clone::Clone for symtn_matrixalgebra::truncation::Truncation
-pub fn symtn_matrixalgebra::truncation::Truncation::clone(&self) -> symtn_matrixalgebra::truncation::Truncation
-impl core::cmp::PartialEq for symtn_matrixalgebra::truncation::Truncation
-pub fn symtn_matrixalgebra::truncation::Truncation::eq(&self, &symtn_matrixalgebra::truncation::Truncation) -> bool
-impl core::fmt::Debug for symtn_matrixalgebra::truncation::Truncation
-pub fn symtn_matrixalgebra::truncation::Truncation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::StructuralPartialEq for symtn_matrixalgebra::truncation::Truncation
 pub enum symtn_matrixalgebra::truncation::TruncationError
 pub symtn_matrixalgebra::truncation::TruncationError::InvalidPolicy
 pub symtn_matrixalgebra::truncation::TruncationError::InvalidPolicy::message: &'static str
@@ -358,6 +320,26 @@ pub fn symtn_matrixalgebra::truncation::TruncationError::fmt(&self, &mut core::f
 impl core::fmt::Display for symtn_matrixalgebra::truncation::TruncationError
 pub fn symtn_matrixalgebra::truncation::TruncationError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_matrixalgebra::truncation::TruncationError
+pub struct symtn_matrixalgebra::truncation::Truncation(_)
+impl symtn_matrixalgebra::truncation::Truncation
+pub fn symtn_matrixalgebra::truncation::Truncation::absolute_cutoff(f64) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::and(self, symtn_matrixalgebra::truncation::Truncation) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::below(f64, f64) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::full() -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::rank(usize) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::rank_max_weight(usize, f64) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::rank_smallest(usize) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::relative_cutoff(f64) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::relative_error(f64) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::relative_inf_cutoff(f64) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::space(symtn_matrixalgebra::truncation::TruncationSpace) -> Self
+impl core::clone::Clone for symtn_matrixalgebra::truncation::Truncation
+pub fn symtn_matrixalgebra::truncation::Truncation::clone(&self) -> symtn_matrixalgebra::truncation::Truncation
+impl core::cmp::PartialEq for symtn_matrixalgebra::truncation::Truncation
+pub fn symtn_matrixalgebra::truncation::Truncation::eq(&self, &symtn_matrixalgebra::truncation::Truncation) -> bool
+impl core::fmt::Debug for symtn_matrixalgebra::truncation::Truncation
+pub fn symtn_matrixalgebra::truncation::Truncation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_matrixalgebra::truncation::Truncation
 pub struct symtn_matrixalgebra::truncation::TruncationDecision
 pub symtn_matrixalgebra::truncation::TruncationDecision::error: f64
 pub symtn_matrixalgebra::truncation::TruncationDecision::kept: alloc::vec::Vec<alloc::vec::Vec<bool>>
@@ -392,44 +374,6 @@ pub fn symtn_matrixalgebra::truncation::WeightedSpectrum<'a>::fmt(&self, &mut co
 impl<'a> core::marker::Copy for symtn_matrixalgebra::truncation::WeightedSpectrum<'a>
 pub fn symtn_matrixalgebra::truncation::rescaled_power_norm<E>(f64, f64, impl core::ops::function::FnOnce() -> f64, impl core::ops::function::FnOnce(f64) -> core::result::Result<f64, E>) -> core::result::Result<f64, E>
 pub fn symtn_matrixalgebra::truncation::select_truncation(&[symtn_matrixalgebra::truncation::WeightedSpectrum<'_>], &symtn_matrixalgebra::truncation::Truncation, &symtn_sectors::rule_identity::RuleIdentity, impl core::ops::function::Fn(symtn_sectors::SectorId) -> symtn_sectors::algebra::SectorOrderKey) -> core::result::Result<symtn_matrixalgebra::truncation::TruncationDecision, symtn_matrixalgebra::truncation::TruncationError>
-pub enum symtn_matrixalgebra::Truncation
-pub symtn_matrixalgebra::Truncation::All(alloc::vec::Vec<symtn_matrixalgebra::truncation::Truncation>)
-#[non_exhaustive] pub symtn_matrixalgebra::Truncation::DiscardWeight
-pub symtn_matrixalgebra::Truncation::DiscardWeight::rtol: f64
-pub symtn_matrixalgebra::Truncation::Full
-pub symtn_matrixalgebra::Truncation::Rank(usize)
-#[non_exhaustive] pub symtn_matrixalgebra::Truncation::RankMaxWeight
-pub symtn_matrixalgebra::Truncation::RankMaxWeight::rank: usize
-pub symtn_matrixalgebra::Truncation::RankMaxWeight::rtol: f64
-pub symtn_matrixalgebra::Truncation::RankSmallest(usize)
-pub symtn_matrixalgebra::Truncation::Space(symtn_matrixalgebra::truncation::TruncationSpace)
-#[non_exhaustive] pub symtn_matrixalgebra::Truncation::Tolerance
-pub symtn_matrixalgebra::Truncation::Tolerance::atol: f64
-pub symtn_matrixalgebra::Truncation::Tolerance::rtol: f64
-#[non_exhaustive] pub symtn_matrixalgebra::Truncation::ToleranceBelow
-pub symtn_matrixalgebra::Truncation::ToleranceBelow::atol: f64
-pub symtn_matrixalgebra::Truncation::ToleranceBelow::rtol: f64
-#[non_exhaustive] pub symtn_matrixalgebra::Truncation::ToleranceInf
-pub symtn_matrixalgebra::Truncation::ToleranceInf::atol: f64
-pub symtn_matrixalgebra::Truncation::ToleranceInf::rtol: f64
-impl symtn_matrixalgebra::truncation::Truncation
-pub fn symtn_matrixalgebra::truncation::Truncation::absolute_cutoff(f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
-pub fn symtn_matrixalgebra::truncation::Truncation::and(self, symtn_matrixalgebra::truncation::Truncation) -> Self
-pub fn symtn_matrixalgebra::truncation::Truncation::below(f64, f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
-pub fn symtn_matrixalgebra::truncation::Truncation::rank(usize) -> Self
-pub fn symtn_matrixalgebra::truncation::Truncation::rank_max_weight(usize, f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
-pub fn symtn_matrixalgebra::truncation::Truncation::rank_smallest(usize) -> Self
-pub fn symtn_matrixalgebra::truncation::Truncation::relative_cutoff(f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
-pub fn symtn_matrixalgebra::truncation::Truncation::relative_error(f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
-pub fn symtn_matrixalgebra::truncation::Truncation::relative_inf_cutoff(f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
-pub fn symtn_matrixalgebra::truncation::Truncation::space(symtn_matrixalgebra::truncation::TruncationSpace) -> Self
-impl core::clone::Clone for symtn_matrixalgebra::truncation::Truncation
-pub fn symtn_matrixalgebra::truncation::Truncation::clone(&self) -> symtn_matrixalgebra::truncation::Truncation
-impl core::cmp::PartialEq for symtn_matrixalgebra::truncation::Truncation
-pub fn symtn_matrixalgebra::truncation::Truncation::eq(&self, &symtn_matrixalgebra::truncation::Truncation) -> bool
-impl core::fmt::Debug for symtn_matrixalgebra::truncation::Truncation
-pub fn symtn_matrixalgebra::truncation::Truncation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::StructuralPartialEq for symtn_matrixalgebra::truncation::Truncation
 pub enum symtn_matrixalgebra::TruncationError
 pub symtn_matrixalgebra::TruncationError::InvalidPolicy
 pub symtn_matrixalgebra::TruncationError::InvalidPolicy::message: &'static str
@@ -476,8 +420,9 @@ pub fn symtn_matrixalgebra::Eigh<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -
 pub struct symtn_matrixalgebra::HermitianTol
 impl symtn_matrixalgebra::HermitianTol
 pub const symtn_matrixalgebra::HermitianTol::DEFAULT: Self
-pub fn symtn_matrixalgebra::HermitianTol::relative(f64) -> core::result::Result<Self, symtn_operations::error::OperationError>
-pub fn symtn_matrixalgebra::HermitianTol::resolve(self, f64) -> f64
+pub fn symtn_matrixalgebra::HermitianTol::relative(f64) -> Self
+pub fn symtn_matrixalgebra::HermitianTol::resolve(self, f64) -> core::result::Result<f64, symtn_operations::error::OperationError>
+pub fn symtn_matrixalgebra::HermitianTol::validate(self) -> core::result::Result<(), symtn_operations::error::OperationError>
 impl core::clone::Clone for symtn_matrixalgebra::HermitianTol
 pub fn symtn_matrixalgebra::HermitianTol::clone(&self) -> symtn_matrixalgebra::HermitianTol
 impl core::clone::TrivialClone for symtn_matrixalgebra::HermitianTol
@@ -533,6 +478,26 @@ impl<T: core::clone::Clone> core::clone::Clone for symtn_matrixalgebra::Svd<T>
 pub fn symtn_matrixalgebra::Svd<T>::clone(&self) -> symtn_matrixalgebra::Svd<T>
 impl<T: core::fmt::Debug> core::fmt::Debug for symtn_matrixalgebra::Svd<T>
 pub fn symtn_matrixalgebra::Svd<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct symtn_matrixalgebra::Truncation(_)
+impl symtn_matrixalgebra::truncation::Truncation
+pub fn symtn_matrixalgebra::truncation::Truncation::absolute_cutoff(f64) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::and(self, symtn_matrixalgebra::truncation::Truncation) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::below(f64, f64) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::full() -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::rank(usize) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::rank_max_weight(usize, f64) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::rank_smallest(usize) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::relative_cutoff(f64) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::relative_error(f64) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::relative_inf_cutoff(f64) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::space(symtn_matrixalgebra::truncation::TruncationSpace) -> Self
+impl core::clone::Clone for symtn_matrixalgebra::truncation::Truncation
+pub fn symtn_matrixalgebra::truncation::Truncation::clone(&self) -> symtn_matrixalgebra::truncation::Truncation
+impl core::cmp::PartialEq for symtn_matrixalgebra::truncation::Truncation
+pub fn symtn_matrixalgebra::truncation::Truncation::eq(&self, &symtn_matrixalgebra::truncation::Truncation) -> bool
+impl core::fmt::Debug for symtn_matrixalgebra::truncation::Truncation
+pub fn symtn_matrixalgebra::truncation::Truncation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_matrixalgebra::truncation::Truncation
 pub struct symtn_matrixalgebra::TruncationDecision
 pub symtn_matrixalgebra::TruncationDecision::error: f64
 pub symtn_matrixalgebra::TruncationDecision::kept: alloc::vec::Vec<alloc::vec::Vec<bool>>

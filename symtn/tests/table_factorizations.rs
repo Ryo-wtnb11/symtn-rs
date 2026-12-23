@@ -646,14 +646,14 @@ fn truncation_follows_the_weighted_rule(case: &Case, kept: [&[(u16, usize)]; 3])
         ("rank 7", Truncation::rank(7), ByHand::Rank(7.0)),
         (
             "cutoff 1",
-            Truncation::absolute_cutoff(1.0).unwrap(),
+            Truncation::absolute_cutoff(1.0),
             ByHand::Cutoff(1.0),
         ),
         // symtn's budget is `(rtol · norm)²`, `norm` the weighted norm of the
         // spectrum (= ‖t‖), so `rtol = 1.5 / ‖t‖` is the absolute budget 1.5.
         (
             "error 1.5",
-            Truncation::relative_error(1.5 / norm).unwrap(),
+            Truncation::relative_error(1.5 / norm),
             ByHand::Error(1.5),
         ),
     ]
@@ -700,7 +700,7 @@ fn truncation_follows_the_weighted_rule(case: &Case, kept: [&[(u16, usize)]; 3])
     let found = s.domain()[0]
         .find_truncated(
             &s.diagview(engine).unwrap(),
-            &Truncation::absolute_cutoff(at).unwrap(),
+            &Truncation::absolute_cutoff(at),
         )
         .unwrap();
     let s = s
@@ -745,7 +745,7 @@ fn exact_cutoff_is_inclusive(
         let found = s.domain()[0]
             .find_truncated(
                 &s.diagview(engine).unwrap(),
-                &Truncation::absolute_cutoff(cutoff).unwrap(),
+                &Truncation::absolute_cutoff(cutoff),
             )
             .unwrap();
         let u = u

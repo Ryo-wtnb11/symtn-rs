@@ -1141,7 +1141,7 @@ fn typed_cuda_eigh_reads_the_lower_triangle_on_both_routes() {
         |_, index| entry(index[0], index[1]),
     )
     .unwrap();
-    let tol = HermitianTol::relative(1e-6).unwrap();
+    let tol = HermitianTol::relative(1e-6);
     let expected = mirrored.eigh_full(cpu, &[0], &[1], tol).unwrap();
     for route in [
         symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL,

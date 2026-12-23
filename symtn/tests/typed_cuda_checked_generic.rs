@@ -1324,7 +1324,7 @@ fn truncation<D: FactorPayload>(
     let rank = 7;
     for (truncation, by_rank) in [
         (Truncation::rank(rank), true),
-        (Truncation::relative_error(0.3).unwrap(), false),
+        (Truncation::relative_error(0.3), false),
     ] {
         let case = format!("{what}: {truncation:?}");
         let found = bond.find_truncated(&spectra, &truncation).unwrap();

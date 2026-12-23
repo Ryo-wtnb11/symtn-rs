@@ -848,7 +848,7 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
     assert!((found.error - expected.error).abs() <= 1e-9 * (1.0 + expected.error));
 
     assert!(is_isometric!(engine, v, 1e-10), "V^H V = I");
-    if matches!(truncation, Truncation::Full) {
+    if *truncation == Truncation::full() {
         let v_adjoint = v.adjoint(engine).unwrap();
         let rebuilt = v
             .compose(engine, &d)
@@ -888,7 +888,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     )
     .unwrap();
     let hermitian = hermitian_c64(engine, &host_result);
-    assert_c64_eigh_trunc_composition_matches_host(engine, cuda, &hermitian, &Truncation::Full);
+    assert_c64_eigh_trunc_composition_matches_host(engine, cuda, &hermitian, &Truncation::full());
     assert_c64_eigh_trunc_composition_matches_host(engine, cuda, &hermitian, &Truncation::rank(2));
 
     let Eigh { d, v } = hermitian
@@ -927,7 +927,12 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     )
     .unwrap();
     let su2_hermitian = hermitian_c64(engine, &host_result);
-    assert_c64_eigh_trunc_composition_matches_host(engine, cuda, &su2_hermitian, &Truncation::Full);
+    assert_c64_eigh_trunc_composition_matches_host(
+        engine,
+        cuda,
+        &su2_hermitian,
+        &Truncation::full(),
+    );
 
     // `a^T = a` but `a^H != a`: a transpose-only admission rule would accept.
     let complex_symmetric = TensorMap::<_, Complex64>::from_subblock_fn(

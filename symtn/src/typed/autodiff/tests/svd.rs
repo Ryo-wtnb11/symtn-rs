@@ -877,13 +877,13 @@ where
     R: TensorRule<D>,
     D: FactorizationScalar + SpectrumMagnitude,
 {
-    let cut = Truncation::absolute_cutoff(2.0).unwrap();
+    let cut = Truncation::absolute_cutoff(2.0);
     let (rows, cols) = (codomain_axes(a), domain_axes(a));
     let (_, found) = a.svd_trunc(cx, &rows, &cols, &cut).unwrap();
     let rank = found.selection.subspace().dim().unwrap().round() as usize;
     [
         Truncation::rank(rank),
-        Truncation::rank_max_weight(rank, 0.0).unwrap(),
+        Truncation::rank_max_weight(rank, 0.0),
         cut,
     ]
 }
@@ -1022,7 +1022,7 @@ where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    let truncation = Truncation::absolute_cutoff(2.0).unwrap();
+    let truncation = Truncation::absolute_cutoff(2.0);
     let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));
     let kept_loss = |s: &mut AdSession<'_>, cut: &Svd<TensorMap<R, D, Tracked>>| {
         let y = rebuilt(s, cut);
@@ -1362,7 +1362,7 @@ fn trunc_forward_judges_kept_gauge() {
         let mut every: Vec<_> = regions.iter().map(|region| region.coupled()).collect();
         every.sort();
         assert_eq!((bond_3.len(), every.len()), (1, 3));
-        let cut = Truncation::absolute_cutoff(2.0).unwrap();
+        let cut = Truncation::absolute_cutoff(2.0);
         assert_eq!(trunc_cautions(engine, &discarded, &cut, false), []);
         assert_eq!(trunc_cautions(engine, &discarded, &cut, true), every);
         // Every nonzero value and one of the two zeros: the kept zero is a
@@ -1529,7 +1529,7 @@ where
 #[test]
 fn pullback_contractions() {
     let engine = &mut CpuEngine::serial();
-    let cut = Truncation::absolute_cutoff(1.0).unwrap();
+    let cut = Truncation::absolute_cutoff(1.0);
     let want = |[u, _, vh]: [bool; 3], complement: bool| {
         let vectors = u || vh;
         let cross = vectors && complement;

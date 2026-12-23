@@ -75,7 +75,7 @@ fn a_decision_that_discards_nothing_reports_positive_zero() {
     // bitwise against another path's zero must be `+0.0`.
     let entries = [(1.0, vec![2.0, 1.0]), (3.0, vec![4.0, 0.5])];
     let spectra = spectra(&entries);
-    for truncation in [Truncation::Full, Truncation::rank(usize::MAX)] {
+    for truncation in [Truncation::full(), Truncation::rank(usize::MAX)] {
         let decision = select(&spectra, &truncation).unwrap();
         assert_eq!(counts(&decision.kept), vec![2, 2]);
         assert_eq!(
@@ -132,13 +132,13 @@ fn rank_ties_keep_parent_storage_order() {
 fn tolerance_thresholds_against_weighted_norm() {
     let entries = [(1.0, vec![4.0, 3.0, 0.1])];
     let spectra = spectra(&entries);
-    let truncation = Truncation::absolute_cutoff(1.0).unwrap();
+    let truncation = Truncation::absolute_cutoff(1.0);
     let decision = select(&spectra, &truncation).unwrap();
     assert_eq!(counts(&decision.kept), vec![2]);
     assert!((decision.error - 0.1).abs() < 1e-12);
 
     // norm = 5.001..., rtol 0.5 => threshold ~2.5: keeps 4 and 3.
-    let truncation = Truncation::relative_cutoff(0.5).unwrap();
+    let truncation = Truncation::relative_cutoff(0.5);
     let decision = select(&spectra, &truncation).unwrap();
     assert_eq!(counts(&decision.kept), vec![2]);
 }
@@ -147,7 +147,7 @@ fn tolerance_thresholds_against_weighted_norm() {
 fn tolerance_inf_thresholds_against_unweighted_max() {
     let entries = [(3.0, vec![4.0, 3.0, 0.1]), (1.0, vec![2.5])];
     let spectra = spectra(&entries);
-    let truncation = Truncation::relative_inf_cutoff(0.7).unwrap();
+    let truncation = Truncation::relative_inf_cutoff(0.7);
     let decision = select(&spectra, &truncation).unwrap();
     assert_eq!(counts(&decision.kept), vec![2, 0]);
 }
@@ -156,11 +156,11 @@ fn tolerance_inf_thresholds_against_unweighted_max() {
 fn and_composition_takes_the_stricter_prefix() {
     let entries = [(1.0, vec![4.0, 3.0, 2.0, 1.0])];
     let spectra = spectra(&entries);
-    let combined = Truncation::rank(3).and(Truncation::absolute_cutoff(2.5).unwrap());
+    let combined = Truncation::rank(3).and(Truncation::absolute_cutoff(2.5));
     let decision = select(&spectra, &combined).unwrap();
     assert_eq!(counts(&decision.kept), vec![2]);
 
-    let combined = Truncation::rank(1).and(Truncation::absolute_cutoff(0.5).unwrap());
+    let combined = Truncation::rank(1).and(Truncation::absolute_cutoff(0.5));
     let decision = select(&spectra, &combined).unwrap();
     assert_eq!(counts(&decision.kept), vec![1]);
 }
@@ -169,7 +169,7 @@ fn and_composition_takes_the_stricter_prefix() {
 fn full_keeps_everything_with_zero_error() {
     let entries = [(1.0, vec![2.0, 1.0]), (2.0, vec![1.5])];
     let spectra = spectra(&entries);
-    let decision = select(&spectra, &Truncation::Full).unwrap();
+    let decision = select(&spectra, &Truncation::full()).unwrap();
     assert_eq!(counts(&decision.kept), vec![2, 1]);
     assert_eq!(decision.error, 0.0);
 }
@@ -203,10 +203,10 @@ fn non_finite_spectrum_returns_typed_error_for_every_policy() {
     let spectra = spectra(&entries);
     let policies = [
         Truncation::rank(1),
-        Truncation::absolute_cutoff(1.0).unwrap(),
-        Truncation::relative_inf_cutoff(0.5).unwrap(),
-        Truncation::relative_error(0.1).unwrap(),
-        Truncation::rank(2).and(Truncation::absolute_cutoff(0.5).unwrap()),
+        Truncation::absolute_cutoff(1.0),
+        Truncation::relative_inf_cutoff(0.5),
+        Truncation::relative_error(0.1),
+        Truncation::rank(2).and(Truncation::absolute_cutoff(0.5)),
     ];
 
     for policy in policies {
@@ -218,33 +218,63 @@ fn non_finite_spectrum_returns_typed_error_for_every_policy() {
 }
 
 #[test]
-fn invalid_policy_returns_typed_error() {
-    let policies = [
-        Truncation::absolute_cutoff(f64::NAN),
-        Truncation::relative_cutoff(f64::INFINITY),
-        Truncation::relative_inf_cutoff(-1.0),
-        Truncation::relative_error(f64::NAN),
-        Truncation::below(-1.0, 0.0),
-        Truncation::below(0.0, f64::NAN),
-        Truncation::rank_max_weight(1, 1.0),
-        Truncation::rank_max_weight(1, -0.1),
-        Truncation::rank_max_weight(1, f64::NAN),
-    ];
-
-    for policy in policies {
-        assert!(matches!(policy, Err(TruncationError::InvalidPolicy { .. })));
-    }
-
+fn invalid_policy_is_rejected_by_the_operation() {
+    // What: the builders take any value; the decision that uses the policy
+    // rejects each builder's out-of-domain argument, alone or inside `and`.
     let entries = [(1.0, vec![3.0, 2.0, 1.0])];
     let spectra = spectra(&entries);
-    let unchecked = Truncation::rank(3).and(Truncation::Tolerance {
-        atol: 0.0,
-        rtol: f64::NAN,
-    });
-    assert!(matches!(
-        select(&spectra, &unchecked),
-        Err(TruncationError::InvalidPolicy { .. })
-    ));
+    let cases = [
+        (
+            Truncation::absolute_cutoff(-1.0),
+            "tolerance absolute cutoff must be finite and non-negative",
+        ),
+        (
+            Truncation::relative_cutoff(f64::INFINITY),
+            "tolerance relative cutoff must be finite and non-negative",
+        ),
+        (
+            Truncation::below(f64::NAN, 0.0),
+            "keep-below absolute cutoff must be finite and non-negative",
+        ),
+        (
+            Truncation::below(0.0, -1.0),
+            "keep-below relative cutoff must be finite and non-negative",
+        ),
+        (
+            Truncation::rank_max_weight(1, 1.0),
+            "rank-max-weight tolerance must be in [0, 1)",
+        ),
+        (
+            Truncation::rank_max_weight(1, f64::NAN),
+            "rank-max-weight tolerance must be in [0, 1)",
+        ),
+        (
+            Truncation::relative_inf_cutoff(-1.0),
+            "infinity-norm relative cutoff must be finite and non-negative",
+        ),
+        (
+            Truncation(Policy::ToleranceInf {
+                atol: f64::NAN,
+                rtol: 0.0,
+            }),
+            "infinity-norm absolute cutoff must be finite and non-negative",
+        ),
+        (
+            Truncation::relative_error(f64::NAN),
+            "discard-weight tolerance must be finite and non-negative",
+        ),
+        (
+            Truncation::rank(3).and(Truncation::relative_error(-0.5)),
+            "discard-weight tolerance must be finite and non-negative",
+        ),
+    ];
+    for (policy, message) in cases {
+        assert_eq!(
+            select(&spectra, &policy),
+            Err(TruncationError::InvalidPolicy { message }),
+            "{policy:?}"
+        );
+    }
 }
 
 #[test]
@@ -282,7 +312,7 @@ fn space_profile_composes_as_a_prefix_rule() {
     let entries = [(1.0, vec![4.0, 3.0, 0.1]), (1.0, vec![2.0, 1.0])];
     let spectra = spectra(&entries);
     let combined =
-        Truncation::space(profile([(0, 3), (1, 1)])).and(Truncation::absolute_cutoff(1.0).unwrap());
+        Truncation::space(profile([(0, 3), (1, 1)])).and(Truncation::absolute_cutoff(1.0));
     let decision = select(&spectra, &combined).unwrap();
     assert_eq!(counts(&decision.kept), vec![2, 1]);
 }
@@ -331,9 +361,9 @@ fn a_shuffled_feed_decides_exactly_as_the_ascending_one() {
         (Truncation::rank(4), vec![2, 1, 1]),
         (Truncation::rank(5), vec![2, 2, 1]),
         // norm^2 = 20, budget 0.09 * 20 = 1.8: one 1.0 tail (sector 0).
-        (Truncation::relative_error(0.3).unwrap(), vec![1, 2, 2]),
-        (Truncation::relative_inf_cutoff(0.5).unwrap(), vec![1, 1, 1]),
-        (Truncation::Full, vec![2, 2, 2]),
+        (Truncation::relative_error(0.3), vec![1, 2, 2]),
+        (Truncation::relative_inf_cutoff(0.5), vec![1, 1, 1]),
+        (Truncation::full(), vec![2, 2, 2]),
     ];
     let permutations = [
         [0, 1, 2],
@@ -361,7 +391,7 @@ fn a_shuffled_feed_decides_exactly_as_the_ascending_one() {
     let mut duplicated = ascending.clone();
     duplicated[0].sector = duplicated[2].sector;
     assert!(matches!(
-        select(&duplicated, &Truncation::Full),
+        select(&duplicated, &Truncation::full()),
         Err(TruncationError::InvalidSpectrum { message }) if message.contains("one spectrum")
     ));
 }
@@ -385,9 +415,9 @@ fn stored_order_spectra_select_the_tensorkit_kept_set() {
     let both = mask(4, &[0, 3]);
     for policy in [
         Truncation::rank(2),
-        Truncation::relative_error(0.3).unwrap(),
-        Truncation::absolute_cutoff(1.5).unwrap(),
-        Truncation::rank(3).and(Truncation::absolute_cutoff(1.5).unwrap()),
+        Truncation::relative_error(0.3),
+        Truncation::absolute_cutoff(1.5),
+        Truncation::rank(3).and(Truncation::absolute_cutoff(1.5)),
     ] {
         let decision = select(&eigh, &policy).unwrap();
         assert_eq!(decision.kept, std::slice::from_ref(&both), "{policy:?}");
@@ -482,8 +512,8 @@ fn an_ascending_out_of_range_spectrum_scales_by_its_maximum() {
     let norm = full_norm(&ascending);
     assert!((norm - 1e200).abs() <= 1e200 * f64::EPSILON, "{norm:e}");
     for policy in [
-        Truncation::relative_cutoff(0.5).unwrap(),
-        Truncation::relative_error(0.5).unwrap(),
+        Truncation::relative_cutoff(0.5),
+        Truncation::relative_error(0.5),
     ] {
         let decision = select(&ascending, &policy).unwrap();
         assert_eq!(decision.kept, [mask(2, &[1])], "{policy:?}");
@@ -531,7 +561,7 @@ fn oracle_norm(spectra: &[WeightedSpectrum<'_>], selected: impl Fn(usize, usize)
 /// the documented stop rule; `Space` sorts each sector the same way and
 /// takes its rank. Shares no code with the per-sector sorts or the heap
 /// merge. Sector ids are entry positions, and so is the sector order.
-fn flat_oracle(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec<Vec<bool>> {
+fn flat_oracle(spectra: &[WeightedSpectrum<'_>], truncation: &Policy) -> Vec<Vec<bool>> {
     let flat = |sector_filter: Option<usize>| -> Vec<(f64, usize, usize)> {
         spectra
             .iter()
@@ -555,7 +585,7 @@ fn flat_oracle(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec
     match truncation {
         // MatrixAlgebraKit `truncrank(rank; rev = false)`: the flat
         // stable ascending order, then the same `dim(c)` walk.
-        Truncation::RankSmallest(rank) => {
+        Policy::RankSmallest(rank) => {
             let mut kept: Vec<Vec<bool>> = spectra
                 .iter()
                 .map(|spectrum| vec![false; spectrum.values.len()])
@@ -577,14 +607,14 @@ fn flat_oracle(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec
             }
             kept
         }
-        Truncation::ToleranceBelow { atol, rtol } => {
+        Policy::ToleranceBelow { atol, rtol } => {
             let threshold = atol.max(rtol * oracle_norm(spectra, |_, _| true));
             spectra
                 .iter()
                 .map(|spectrum| spectrum.values.iter().map(|&v| v <= threshold).collect())
                 .collect()
         }
-        Truncation::All(components) => {
+        Policy::All(components) => {
             let mut kept: Vec<Vec<bool>> = spectra
                 .iter()
                 .map(|spectrum| vec![true; spectrum.values.len()])
@@ -598,7 +628,7 @@ fn flat_oracle(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec
             }
             kept
         }
-        Truncation::Rank(rank) => {
+        Policy::Rank(rank) => {
             let mut kept: Vec<Vec<bool>> = spectra
                 .iter()
                 .map(|spectrum| vec![false; spectrum.values.len()])
@@ -615,7 +645,7 @@ fn flat_oracle(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec
             }
             kept
         }
-        Truncation::DiscardWeight { rtol } => {
+        Policy::DiscardWeight { rtol } => {
             let norm = oracle_norm(spectra, |_, _| true);
             let budget = (rtol * norm) * (rtol * norm);
             let count: usize = spectra.iter().map(|spectrum| spectrum.values.len()).sum();
@@ -641,7 +671,7 @@ fn flat_oracle(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec
             }
             kept
         }
-        Truncation::Space(profile) => spectra
+        Policy::Space(profile) => spectra
             .iter()
             .enumerate()
             .map(|(sector, spectrum)| {
@@ -697,7 +727,7 @@ fn discard_weight_decision_is_invariant_under_uniform_rescaling() {
     for entries in scale_fixtures() {
         let unit = spectra(&entries);
         for rtol in SCALE_RTOLS {
-            let policy = Truncation::relative_error(rtol).unwrap();
+            let policy = Truncation::relative_error(rtol);
             let reference = select(&unit, &policy).unwrap();
             for exponent in [-60, -30, -10, 0, 10, 30, 60] {
                 let s = 2f64.powi(exponent);
@@ -736,7 +766,7 @@ fn discard_weight_discards_a_state_that_meets_the_budget_exactly() {
     // keep all four.)
     let entries = [(1.0, vec![1.0, 1.0, 1.0, 1.0])];
     let spectra = spectra(&entries);
-    let decision = select(&spectra, &Truncation::relative_error(0.5).unwrap()).unwrap();
+    let decision = select(&spectra, &Truncation::relative_error(0.5)).unwrap();
     assert_eq!(decision.kept, [mask(4, &[1, 2, 3])]);
     assert_eq!(decision.error, 1.0);
 }
@@ -781,24 +811,18 @@ fn ordering_policies_match_the_flatten_and_sort_oracle() {
                 let weighted = spectra(entries);
                 let policies = RTOLS
                     .iter()
-                    .map(|&rtol| Truncation::relative_error(rtol).unwrap())
+                    .map(|&rtol| Truncation::relative_error(rtol))
                     .chain(RANKS.iter().map(|&rank| Truncation::rank(rank)))
                     .chain([Truncation::space(profile.clone())])
                     // MatrixAlgebraKit `null_truncation_strategy` parts
                     // and their intersection.
-                    .chain(
-                        RTOLS
-                            .iter()
-                            .map(|&rtol| Truncation::below(0.25, rtol).unwrap()),
-                    )
+                    .chain(RTOLS.iter().map(|&rtol| Truncation::below(0.25, rtol)))
                     .chain(RANKS.iter().map(|&rank| Truncation::rank_smallest(rank)))
                     .chain(RANKS.iter().map(|&rank| {
-                        Truncation::below(0.0, 0.3)
-                            .unwrap()
-                            .and(Truncation::rank_smallest(rank))
+                        Truncation::below(0.0, 0.3).and(Truncation::rank_smallest(rank))
                     }));
                 for policy in policies {
-                    let kept = flat_oracle(&weighted, &policy);
+                    let kept = flat_oracle(&weighted, &policy.0);
                     let decision = select(&weighted, &policy).unwrap();
                     assert_eq!(decision.kept, kept, "entries {entries:?} {policy:?}");
                     let error = oracle_norm(&weighted, |s, p| !kept[s][p]);
@@ -850,7 +874,7 @@ fn discard_weight_cross_sector_ties_go_to_the_lower_sector() {
         (1.0, vec![1.0]),
     ];
     let spectra = spectra(&entries);
-    let decision = select(&spectra, &Truncation::relative_error(0.31).unwrap()).unwrap();
+    let decision = select(&spectra, &Truncation::relative_error(0.31)).unwrap();
     assert_eq!(counts(&decision.kept), vec![1, 1, 1]);
     assert!((decision.error - 2f64.sqrt()).abs() < 1e-12);
 }
@@ -863,20 +887,12 @@ fn discard_weight_within_sector_ties_discard_the_earlier_position() {
     // TensorKit 0.17.0 (cfaa073) `findtruncated` gives these masks.
     // norm^2 = 14; rtol 0.6 -> budget 5.04 admits two of the three 2*1^2.
     let entries = [(2.0, vec![2.0, 1.0, 1.0, 1.0])];
-    let decision = select(
-        &spectra(&entries),
-        &Truncation::relative_error(0.6).unwrap(),
-    )
-    .unwrap();
+    let decision = select(&spectra(&entries), &Truncation::relative_error(0.6)).unwrap();
     assert_eq!(decision.kept, [mask(4, &[0, 3])]);
     assert!((decision.error - 2.0).abs() < 1e-12);
     // `[3, 1, 1]`, norm^2 = 11; rtol 0.35 -> budget 1.3475 admits one 1.
     let entries = [(1.0, vec![3.0, 1.0, 1.0])];
-    let decision = select(
-        &spectra(&entries),
-        &Truncation::relative_error(0.35).unwrap(),
-    )
-    .unwrap();
+    let decision = select(&spectra(&entries), &Truncation::relative_error(0.35)).unwrap();
     assert_eq!(decision.kept, [mask(3, &[0, 2])]);
     assert_eq!(decision.error, 1.0);
 }
@@ -888,7 +904,7 @@ fn discard_weight_stops_at_the_first_failure() {
     // fails, so nothing is discarded even though 2.25 alone would fit.
     let entries = [(4.0, vec![5.0, 1.0]), (1.0, vec![5.0, 1.5])];
     let spectra = spectra(&entries);
-    let decision = select(&spectra, &Truncation::relative_error(0.16).unwrap()).unwrap();
+    let decision = select(&spectra, &Truncation::relative_error(0.16)).unwrap();
     assert_eq!(counts(&decision.kept), vec![2, 2]);
     assert_eq!(decision.error, 0.0);
 }
@@ -897,13 +913,13 @@ fn discard_weight_stops_at_the_first_failure() {
 fn discard_weight_zero_values_cost_nothing() {
     let entries = [(1.0, vec![1.0, 0.0, -0.0]), (3.0, vec![0.0])];
     let mixed = spectra(&entries);
-    let decision = select(&mixed, &Truncation::relative_error(0.0).unwrap()).unwrap();
+    let decision = select(&mixed, &Truncation::relative_error(0.0)).unwrap();
     assert_eq!(counts(&decision.kept), vec![1, 0]);
     assert_eq!(decision.error, 0.0);
 
     let entries = [(1.0, vec![0.0, 0.0]), (2.0, vec![-0.0])];
     let all_zero = spectra(&entries);
-    let decision = select(&all_zero, &Truncation::relative_error(0.0).unwrap()).unwrap();
+    let decision = select(&all_zero, &Truncation::relative_error(0.0)).unwrap();
     assert_eq!(counts(&decision.kept), vec![0, 0]);
     assert_eq!(decision.error, 0.0);
 }
@@ -919,11 +935,11 @@ fn discard_weight_skips_empty_sectors() {
         (1.0, vec![0.5]),
     ];
     let spectra = spectra(&entries);
-    let decision = select(&spectra, &Truncation::relative_error(0.4).unwrap()).unwrap();
+    let decision = select(&spectra, &Truncation::relative_error(0.4)).unwrap();
     assert_eq!(counts(&decision.kept), vec![0, 1, 0, 0]);
     assert!((decision.error - 0.75f64.sqrt()).abs() < 1e-12);
 
-    let decision = select(&[], &Truncation::relative_error(0.5).unwrap()).unwrap();
+    let decision = select(&[], &Truncation::relative_error(0.5)).unwrap();
     assert!(decision.kept.is_empty());
     assert_eq!(decision.error, 0.0);
 }
@@ -933,12 +949,12 @@ fn discard_weight_no_all_and_partial_discard() {
     // norm^2 = 9 + 4 + 1 + 2 * 6.25 = 26.5.
     let entries = [(1.0, vec![3.0, 2.0, 1.0]), (2.0, vec![2.5])];
     let spectra = spectra(&entries);
-    let decision = select(&spectra, &Truncation::relative_error(0.0).unwrap()).unwrap();
+    let decision = select(&spectra, &Truncation::relative_error(0.0)).unwrap();
     assert_eq!(counts(&decision.kept), vec![3, 1]);
-    let decision = select(&spectra, &Truncation::relative_error(1.0).unwrap()).unwrap();
+    let decision = select(&spectra, &Truncation::relative_error(1.0)).unwrap();
     assert_eq!(counts(&decision.kept), vec![0, 0]);
     // budget 2.385: 1.0 fits, then 2.0 (cost 4) fails.
-    let decision = select(&spectra, &Truncation::relative_error(0.3).unwrap()).unwrap();
+    let decision = select(&spectra, &Truncation::relative_error(0.3)).unwrap();
     assert_eq!(counts(&decision.kept), vec![2, 1]);
     assert!((decision.error - 1.0).abs() < 1e-12);
 }
@@ -948,7 +964,7 @@ fn discard_weight_composes_as_per_sector_minimum() {
     let entries = [(1.0, vec![4.0, 3.0, 2.0, 1.0]), (2.0, vec![3.5, 0.5])];
     let spectra = spectra(&entries);
     let rank = Truncation::rank(3);
-    let error = Truncation::relative_error(0.3).unwrap();
+    let error = Truncation::relative_error(0.3);
     let by_rank = select(&spectra, &rank).unwrap().kept;
     let by_error = select(&spectra, &error).unwrap().kept;
     assert_ne!(by_rank, by_error, "fixture must make both components bind");
@@ -979,8 +995,8 @@ fn out_of_range_powers_of_two_scale_norms_and_decisions_exactly() {
         let unit = spectra(&entries);
         for rtol in SCALE_RTOLS {
             for policy in [
-                Truncation::relative_error(rtol).unwrap(),
-                Truncation::relative_cutoff(rtol).unwrap(),
+                Truncation::relative_error(rtol),
+                Truncation::relative_cutoff(rtol),
                 Truncation::rank(3),
             ] {
                 let reference = select(&unit, &policy).unwrap();
@@ -1011,11 +1027,7 @@ fn a_zero_budget_discards_exactly_the_zero_values_even_when_squares_underflow() 
     // contract). `1e-170^2` underflows to zero, so an unscaled budget of
     // zero would discard it; the error is zero, not `1e-170`.
     let entries = [(1.0, vec![1e-170, 0.0]), (2.0, vec![3e-200])];
-    let decision = select(
-        &spectra(&entries),
-        &Truncation::relative_error(0.0).unwrap(),
-    )
-    .unwrap();
+    let decision = select(&spectra(&entries), &Truncation::relative_error(0.0)).unwrap();
     assert_eq!(counts(&decision.kept), [1, 1]);
     assert_eq!(decision.error.to_bits(), 0.0f64.to_bits());
 }
@@ -1028,11 +1040,7 @@ fn a_budget_whose_square_underflows_is_compared_in_scaled_units() {
     // ≈ 1.2e-170`, over the bound, so it is kept. Unscaled, the budget
     // and both squares are zero and both would be discarded.
     let entries = [(1.0, vec![1.0, 9e-171, 8e-171])];
-    let decision = select(
-        &spectra(&entries),
-        &Truncation::relative_error(1e-170).unwrap(),
-    )
-    .unwrap();
+    let decision = select(&spectra(&entries), &Truncation::relative_error(1e-170)).unwrap();
     assert_eq!(counts(&decision.kept), [2]);
     // Relative, as `error / 1e-171`: the absolute tolerance would accept
     // zero here. One value reaches the error.
@@ -1057,18 +1065,14 @@ fn a_budget_whose_slack_overflows_is_compared_in_scaled_units() {
         let n = 2.0;
         assert!(bound * bound <= f64::MAX);
         assert!((bound * bound * (1.0 + (n + 5.0) * f64::EPSILON)).is_infinite());
-        let decision = select(&unit, &Truncation::relative_error(rtol).unwrap()).unwrap();
+        let decision = select(&unit, &Truncation::relative_error(rtol)).unwrap();
         assert_eq!(counts(&decision.kept), [1, 0], "weight {weight}");
         // Exact: one dyadic term, `sqrt(w)` rounded once.
         assert_eq!(decision.error, weight.sqrt() * 2f64.powi(500));
     }
     // The same window with both values in one sector.
     let entries = [(1.0, vec![2f64.powi(530), 2f64.powi(500)])];
-    let decision = select(
-        &spectra(&entries),
-        &Truncation::relative_error(rtol).unwrap(),
-    )
-    .unwrap();
+    let decision = select(&spectra(&entries), &Truncation::relative_error(rtol)).unwrap();
     assert_eq!(counts(&decision.kept), [1]);
     assert_eq!(decision.error, 2f64.powi(500));
 }
@@ -1082,11 +1086,7 @@ fn a_subnormal_bound_is_not_rounded_before_the_comparison() {
     // so it must be kept and the error is zero.
     let tiny = f64::from_bits(1);
     let entries = [(1.0, vec![1.9, 6.0 * tiny])];
-    let decision = select(
-        &spectra(&entries),
-        &Truncation::relative_error(3.0 * tiny).unwrap(),
-    )
-    .unwrap();
+    let decision = select(&spectra(&entries), &Truncation::relative_error(3.0 * tiny)).unwrap();
     assert_eq!(counts(&decision.kept), [2]);
     assert_eq!(decision.error.to_bits(), 0.0f64.to_bits());
 }
@@ -1105,11 +1105,7 @@ fn a_large_norm_with_a_subnormal_rtol_keeps_the_rescaling_exact() {
         ((5.3 / 3.0) * 1024.0, 5530.0 * tiny, 3.0 * tiny),
     ] {
         let entries = [(1.0, vec![first, tail])];
-        let decision = select(
-            &spectra(&entries),
-            &Truncation::relative_error(rtol).unwrap(),
-        )
-        .unwrap();
+        let decision = select(&spectra(&entries), &Truncation::relative_error(rtol)).unwrap();
         assert_eq!(counts(&decision.kept), [2], "tail {tail:e} rtol {rtol:e}");
         assert_eq!(decision.error.to_bits(), 0.0f64.to_bits());
     }
@@ -1309,7 +1305,7 @@ fn rank_max_weight_matches_brute_force() {
                 for rank in 0..=14 {
                     let (optimum, masks) = brute_force_max_weight(&weighted, rank);
                     for rtol in [0.0, 1e-3, 1e-1] {
-                        let policy = Truncation::rank_max_weight(rank, rtol).unwrap();
+                        let policy = Truncation::rank_max_weight(rank, rtol);
                         let decision = select(&weighted, &policy).unwrap();
                         if rtol == 0.0 && integer && flatness < 2 {
                             assert_eq!(decision.kept, masks, "{entries:?} rank {rank}");
@@ -1340,13 +1336,13 @@ fn rank_max_weight_matches_brute_force() {
     ];
     let weighted = spectra(&entries);
     let (optimum, _) = brute_force_max_weight(&weighted, 8);
-    let policy = Truncation::rank_max_weight(8, 0.3).unwrap();
+    let policy = Truncation::rank_max_weight(8, 0.3);
     let decision = select(&weighted, &policy).unwrap();
     assert!(retained(&weighted, &decision.kept) >= 0.7 * optimum);
     // An exact tie between two irrational-dimension sectors keeps the
     // earlier sector.
     let entries = [(PHI, vec![1.0]), (PHI, vec![1.0])];
-    let policy = Truncation::rank_max_weight(2, 0.0).unwrap();
+    let policy = Truncation::rank_max_weight(2, 0.0);
     let decision = select(&spectra(&entries), &policy).unwrap();
     assert_eq!(counts(&decision.kept), vec![1, 0]);
 }
@@ -1367,7 +1363,7 @@ fn rank_max_weight_with_one_dim_is_rank() {
     ];
     let weighted = spectra(&entries);
     assert_eq!(
-        select(&weighted, &Truncation::rank_max_weight(4, 0.0).unwrap())
+        select(&weighted, &Truncation::rank_max_weight(4, 0.0))
             .unwrap()
             .kept,
         select(&weighted, &Truncation::rank(4)).unwrap().kept
@@ -1384,7 +1380,7 @@ fn rank_max_weight_with_one_dim_is_rank() {
             let weighted = spectra(&entries);
             for rank in 0..=25 {
                 for rtol in [0.0, 1e-3, 0.5] {
-                    let policy = Truncation::rank_max_weight(rank, rtol).unwrap();
+                    let policy = Truncation::rank_max_weight(rank, rtol);
                     assert_eq!(
                         select(&weighted, &policy).unwrap().kept,
                         select(&weighted, &Truncation::rank(rank)).unwrap().kept,
@@ -1402,11 +1398,7 @@ fn rank_max_weight_keeps_the_heavy_multiplet() {
     // (σ = 0.5): the optimum is the spin-2 value alone (4.05), where `Rank`
     // keeps 1.0 and stops (1.0).
     let entries = [(1.0, vec![1.0]), (5.0, vec![0.9]), (2.0, vec![0.5])];
-    let decision = select(
-        &spectra(&entries),
-        &Truncation::rank_max_weight(5, 0.0).unwrap(),
-    )
-    .unwrap();
+    let decision = select(&spectra(&entries), &Truncation::rank_max_weight(5, 0.0)).unwrap();
     assert_eq!(counts(&decision.kept), vec![0, 1, 0]);
 }
 
@@ -1417,12 +1409,12 @@ fn rank_max_weight_edges() {
     for d in [3.0, PHI] {
         let entries = [(1.0, vec![2.0, 1.0]), (d, vec![]), (d, vec![1.5, 0.5])];
         let weighted = spectra(&entries);
-        let none = select(&weighted, &Truncation::rank_max_weight(0, 0.0).unwrap()).unwrap();
+        let none = select(&weighted, &Truncation::rank_max_weight(0, 0.0)).unwrap();
         assert_eq!(counts(&none.kept), vec![0, 0, 0]);
         let full = (2.0 + 2.0 * d).ceil() as usize;
-        let all = select(&weighted, &Truncation::rank_max_weight(full, 0.0).unwrap()).unwrap();
+        let all = select(&weighted, &Truncation::rank_max_weight(full, 0.0)).unwrap();
         assert_eq!(counts(&all.kept), vec![2, 0, 2]);
     }
-    let empty = select(&[], &Truncation::rank_max_weight(3, 0.0).unwrap()).unwrap();
+    let empty = select(&[], &Truncation::rank_max_weight(3, 0.0)).unwrap();
     assert!(empty.kept.is_empty());
 }

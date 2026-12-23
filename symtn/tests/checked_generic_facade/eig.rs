@@ -1002,7 +1002,7 @@ fn checked_generic_eigh_admits_at_the_given_hermitian_tolerance() {
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     for (tol, hermitian_tol) in [
         (f64::EPSILON.powf(0.75), HermitianTol::DEFAULT),
-        (1.0e-3, HermitianTol::relative(1.0e-3).unwrap()),
+        (1.0e-3, HermitianTol::relative(1.0e-3)),
     ] {
         for (factor, admitted) in [(0.97, true), (1.03, false)] {
             let delta = factor * tol * 10.0_f64.sqrt();
