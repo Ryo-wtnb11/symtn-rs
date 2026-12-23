@@ -346,7 +346,7 @@ pub use symtn_tensors::RecouplingCoefficientAction;
 use symtn_matrixalgebra::seam::{rescaled_power_norm, Float, Zero};
 use symtn_matrixalgebra::BoundDynFactor;
 
-use crate::runtime::{Ctx, Ctxs};
+use crate::engine_lease::{Ctx, Ctxs};
 pub use crate::tensor_product::CheckedGenericTensorProductError;
 use crate::tensor_product::{
     internal_layout_error, tensorproduct_owned_checked_generic,

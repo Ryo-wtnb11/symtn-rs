@@ -136,11 +136,11 @@ mod su3;
 struct ReadmeDoctests;
 #[cfg(test)]
 mod cache_concurrency_tests;
+mod engine_lease;
 mod error;
 pub mod expert;
 #[cfg(feature = "krylov")]
 pub mod krylov;
-mod runtime;
 pub mod scratch;
 pub mod sector;
 mod tensor_product;

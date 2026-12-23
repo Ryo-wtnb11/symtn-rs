@@ -248,7 +248,8 @@ where
         {
             // Preflight only: opens no device work; a non-CUDA engine is
             // refused here, before any output exists.
-            let cuda = crate::runtime::cuda_context(crate::typed::cuda_engine(engines, source))?;
+            let cuda =
+                crate::engine_lease::cuda_context(crate::typed::cuda_engine(engines, source))?;
             ensure_cuda_owns(&cuda, operation, &[&source.0])?;
             Self::validate_cuda_owned_len(required_len, source.len())?;
         }
@@ -292,7 +293,8 @@ where
         )?;
         let middle_len = middle_space.space().required_len();
         let (left_data, middle_data, right_data) = {
-            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
+            let mut lease =
+                crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
             let cuda = &mut *lease;
             require_finite_cuda_input::<D>(
                 cuda,
@@ -351,7 +353,8 @@ where
         // a late nonfinite or non-Hermitian sector cannot trigger partial
         // numerical work; finiteness first, as on the Host.
         {
-            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
+            let mut lease =
+                crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
             let cuda = &mut *lease;
             require_finite_cuda_input::<D>(
                 cuda,
@@ -366,7 +369,7 @@ where
             middle_space.space().structure(),
             middle_space.space().nout(),
         )?;
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
+        let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
         let (diagonal_data, vector_data) =
             cuda_eigh_full_regions::<D>(&mut lease, source, plan, &middle_regions, diagonal_len)?;
         drop(lease);
@@ -439,7 +442,8 @@ where
         right_space: BoundDynamicFusionMapSpace<R>,
     ) -> Result<Qr<Self>, Error> {
         let (left_data, right_data) = {
-            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
+            let mut lease =
+                crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
             let cuda = &mut *lease;
             require_finite_cuda_input::<D>(
                 cuda,
@@ -939,7 +943,8 @@ where
         let values = if len == 0 {
             Vec::new()
         } else {
-            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
+            let mut lease =
+                crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
             let cuda = &mut *lease;
             ensure_cuda_owns(cuda, OPERATION, &[&source.0])?;
             Self::validate_cuda_owned_len(

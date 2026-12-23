@@ -252,7 +252,7 @@ fn lazy_add_allocation_count_does_not_depend_on_the_block_count() {
         .0;
         counts.push((mixed, pair));
     }
-    // Two lazy operands give a lazy adjoint of the parents' sum (A10), so
+    // Two lazy operands give a lazy adjoint of the parents' sum, so
     // their count may differ from the mixed one, but neither depends on the
     // block count.
     assert!(
@@ -311,8 +311,7 @@ fn block_stride_buffers_spill_only_past_rank_sixteen() {
     };
     assert_eq!(one_block, inline, "rank 10, one block, against rank 2");
     assert_eq!(many_blocks, inline, "rank 10, three blocks, against rank 2");
-    // Two lazy operands combine their parents element-wise with no layout
-    // (A10).
+    // Two lazy operands combine their parents element-wise with no layout.
     assert_eq!(spilled[1], inline[1], "rank 18 lazy pair");
     for (route, index) in [("mixed add", 0), ("materialize", 2)] {
         assert!(

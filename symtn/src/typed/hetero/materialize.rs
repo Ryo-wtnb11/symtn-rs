@@ -64,7 +64,7 @@ where
                 match part {
                     MaterializePart::Host(data) => Ok(PartOut::Host(data.to_vec())),
                     MaterializePart::Cuda(storage, _) => {
-                        let mut lease = crate::runtime::cuda_call(engine).map_err(fault)?;
+                        let mut lease = crate::engine_lease::cuda_call(engine).map_err(fault)?;
                         cuda_materialize(&mut lease, storage, storage.len(), None)
                             .map(PartOut::Cuda)
                             .map_err(fault)
@@ -121,7 +121,7 @@ where
                     .map_err(|error| fault(error.into()))
                 }
                 MaterializePart::Cuda(storage, adjoint) => {
-                    let mut lease = crate::runtime::cuda_call(engine).map_err(fault)?;
+                    let mut lease = crate::engine_lease::cuda_call(engine).map_err(fault)?;
                     cuda_materialize(&mut lease, storage, to.part_len(label), adjoint)
                         .map(PartOut::Cuda)
                         .map_err(fault)

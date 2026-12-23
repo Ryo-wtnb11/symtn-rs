@@ -1055,7 +1055,7 @@ fn spectra<S: Clone, D: Clone>(entries: &[(S, &[D])]) -> Vec<(S, Vec<D>)> {
 }
 
 // ---------------------------------------------------------------------------
-// Compact diagonal parity, round 2.
+// Compact diagonal parity.
 //
 // The value oracles below are what pin the compact arms that follow. They are
 // written against the typed dense and pointwise routes those arms replace, so

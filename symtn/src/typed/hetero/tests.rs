@@ -1543,7 +1543,8 @@ fn device_hx() -> HeteroEngine {
 
 /// Device-state checkouts on `hx`'s device-0 engine while `run` runs.
 fn checkouts(hx: &mut HeteroEngine, run: impl FnOnce(&mut HeteroEngine)) -> usize {
-    let count = |hx: &mut HeteroEngine| crate::runtime::cuda_checkouts(hx.cuda_mut(0).unwrap());
+    let count =
+        |hx: &mut HeteroEngine| crate::engine_lease::cuda_checkouts(hx.cuda_mut(0).unwrap());
     let before = count(hx);
     run(hx);
     count(hx) - before
@@ -1566,7 +1567,10 @@ fn one_checkout_per_stage() {
     let split = |block: BlockShape| if block.index == 0 { G } else { Device::Host };
     let cpu = &mut CpuEngine::serial();
     let mut hx = device_hx();
-    assert_eq!(crate::runtime::cuda_checkouts(hx.cuda_mut(0).unwrap()), 0);
+    assert_eq!(
+        crate::engine_lease::cuda_checkouts(hx.cuda_mut(0).unwrap()),
+        0
+    );
     let x = fixture(cpu);
     let mx = x.place(&mut hx.by(split)).unwrap();
     let k = mx

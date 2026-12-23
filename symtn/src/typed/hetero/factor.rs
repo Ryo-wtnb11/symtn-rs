@@ -350,7 +350,8 @@ where
                     Ok([PartOut::Host(q), PartOut::Host(r)])
                 }
                 Part::Cuda(source) => {
-                    let mut lease = crate::runtime::cuda_call(engine).map_err(fault(FINITE))?;
+                    let mut lease =
+                        crate::engine_lease::cuda_call(engine).map_err(fault(FINITE))?;
                     require_finite_cuda_input::<D>(&mut lease, &source.0, FactorFamily::Qr)
                         .map_err(fault(FINITE))?;
                     let (q, r) =
@@ -424,7 +425,8 @@ where
                     Ok(([PartOut::Host(u), PartOut::Host(vh)], PartOut::Host(s)))
                 }
                 Part::Cuda(source) => {
-                    let mut lease = crate::runtime::cuda_call(engine).map_err(fault(FINITE))?;
+                    let mut lease =
+                        crate::engine_lease::cuda_call(engine).map_err(fault(FINITE))?;
                     require_finite_cuda_input::<D>(&mut lease, &source.0, FactorFamily::Svd)
                         .map_err(fault(FINITE))?;
                     let (u, s, vh) = cuda_svd_compact_regions(
@@ -487,7 +489,8 @@ where
                     Ok((PartOut::Host(d), PartOut::Host(v)))
                 }
                 Part::Cuda(source) => {
-                    let mut lease = crate::runtime::cuda_call(engine).map_err(fault(FINITE))?;
+                    let mut lease =
+                        crate::engine_lease::cuda_call(engine).map_err(fault(FINITE))?;
                     require_finite_cuda_input::<D>(&mut lease, &source.0, FactorFamily::Eigh)
                         .map_err(fault(FINITE))?;
                     cuda_require_hermitian::<D>(&mut lease, source, plan, hermitian_tol)

@@ -90,7 +90,7 @@ pub(super) fn admit_device_parts<'p, D: CudaPayload + 'p>(
     parts: impl IntoIterator<Item = &'p CudaStorage<D>>,
 ) -> Result<(), Error> {
     for storage in parts {
-        let cuda = crate::runtime::cuda_context(crate::typed::cuda_engine(engines, storage))?;
+        let cuda = crate::engine_lease::cuda_context(crate::typed::cuda_engine(engines, storage))?;
         ensure_cuda_owns(&cuda, operation, &[&storage.0])?;
     }
     Ok(())
@@ -344,7 +344,7 @@ fn combine_parts<D: CudaPayload>(
                     let PartOutput::CudaOwned(mut output) = output else {
                         return Err(fault(Error::Internal("unallocated part")));
                     };
-                    let mut lease = crate::runtime::cuda_call(engine).map_err(fault)?;
+                    let mut lease = crate::engine_lease::cuda_call(engine).map_err(fault)?;
                     let mut reads = vec![(CudaOrientedRead::packed(x).map_err(fault)?, alpha)];
                     if let (Some(y), Some(beta)) = (y, beta) {
                         let read = CudaOrientedRead::runs(y.pieces.clone(), &y.runs());
@@ -520,7 +520,7 @@ where
                     host_axpby_read_into(engine, &source, destination, alpha, beta).map_err(fault)
                 }
                 IntoPart::Cuda(source, destination) => {
-                    let mut lease = crate::runtime::cuda_call(engine).map_err(fault)?;
+                    let mut lease = crate::engine_lease::cuda_call(engine).map_err(fault)?;
                     let read = CudaOrientedRead::runs(source.pieces.clone(), &source.runs())
                         .map_err(fault)?;
                     cuda_axpby_read_into(&mut lease, &read, destination, alpha, beta).map_err(fault)
@@ -1079,7 +1079,7 @@ fn oriented_combine<R, D: CudaPayload>(
             .map(PartOut::Host)
             .map_err(|error| fault(error.into())),
             OrientedPart::Cuda(x_read, y_read, mut output) => {
-                let mut lease = crate::runtime::cuda_call(engine).map_err(fault)?;
+                let mut lease = crate::engine_lease::cuda_call(engine).map_err(fault)?;
                 cuda_combine_into(&mut lease, &[(x_read, alpha), (y_read, beta)], &mut output)
                     .map_err(fault)?;
                 Ok(PartOut::Cuda(output))
@@ -1166,7 +1166,7 @@ fn oriented_axpby_into<R, D: CudaPayload>(
                 }
             }
             OrientedInto::Cuda(read, destination) => {
-                let mut lease = crate::runtime::cuda_call(engine).map_err(fault)?;
+                let mut lease = crate::engine_lease::cuda_call(engine).map_err(fault)?;
                 cuda_axpby_read_into(&mut lease, &read, destination, alpha, beta).map_err(fault)
             }
         }
@@ -1218,7 +1218,7 @@ where
                             .collect(),
                     )),
                     Part::Cuda(storage) => {
-                        let mut cuda = crate::runtime::cuda_context(engine).map_err(fault)?;
+                        let mut cuda = crate::engine_lease::cuda_context(engine).map_err(fault)?;
                         let output = storage
                             .cast::<To>(&mut cuda)
                             .map_err(|err| fault(err.into()))?;

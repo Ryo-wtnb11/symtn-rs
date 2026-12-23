@@ -498,7 +498,7 @@ pub struct EnumeratedCodec<M, U = CanonicalUnitAdmission>(PhantomData<fn() -> (M
 
 #[allow(
     clippy::new_without_default,
-    reason = "the approved surface of EnumeratedCodec is `new` alone"
+    reason = "the public surface of EnumeratedCodec is `new` alone"
 )]
 impl<M, U> EnumeratedCodec<M, U> {
     pub const fn new() -> Self {

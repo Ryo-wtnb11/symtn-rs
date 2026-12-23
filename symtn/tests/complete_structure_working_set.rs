@@ -1,6 +1,6 @@
-//! The complete-structure cache holds the working set of an E1-style op
-//! ledger and of a sweep-like loop, so warm iterations never evict.
-//! Every test in this target takes the shared serial guard.
+//! The complete-structure cache holds the working set of an op ledger and of a
+//! sweep-like loop, so warm iterations never evict. Every test in this target
+//! takes the shared serial guard.
 
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 use symtn::sector::charge;
@@ -38,8 +38,9 @@ fn warm_working_sets_never_evict() {
     let _serial = crate::counting_alloc::serial();
     symtn::cache::clear();
 
-    // E1-style ledger: several ops back to back without a reset, as the E1
-    // rows run, so their structures share the cache.
+    // Op ledger: several ops back to back without a reset, as the rows of
+    // `benches/eager_overhead_ledger.rs` run, so their structures share the
+    // cache.
     let leg = GradedSpace::new(U1FusionRule, (-1..=1).map(|q| (charge(q), 2))).unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 1).unwrap();
     let square =

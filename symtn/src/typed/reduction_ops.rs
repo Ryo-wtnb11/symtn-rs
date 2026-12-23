@@ -261,14 +261,7 @@ where
         // Every entrywise norm is adjoint invariant: reduce the parent's
         // payload without materializing the logical adjoint.
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
-            return S::dense_norm(
-                engines,
-                EXEC,
-                &Self {
-                    repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
-                },
-                p,
-            );
+            return S::dense_norm(engines, EXEC, &view.parent_tensor(), p);
         }
         S::dense_norm(engines, EXEC, self, p)
     }
@@ -868,13 +861,6 @@ where
         }
         Ok(total)
     }
-
-    /// The parent of a lazy adjoint, as an owned tensor.
-    fn adjoint_parent(view: &Arc<TypedAdjointView<R, D>>) -> Self {
-        Self {
-            repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
-        }
-    }
 }
 
 impl<R, D, S> TensorMap<R, D, S>
@@ -955,7 +941,7 @@ where
                 return S::host_inner(EXEC, trace);
             }
             if let TypedTensorRepr::Adjoint(view) = &host.repr {
-                let parent = TensorMap::adjoint_parent(view).tr(&mut *engines)?;
+                let parent = view.parent_tensor().tr(&mut *engines)?;
                 return S::host_inner(EXEC, FactorScalar::adjoint(parent));
             }
         }

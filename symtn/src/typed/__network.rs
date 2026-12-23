@@ -97,7 +97,7 @@ fn cuda_engine_device_impl<R, D: CudaPayload>(
         })
         .collect();
     let ordinal = payloads.first().map(|payload| payload.device());
-    let lease = crate::runtime::cuda_call(engines.cuda(ordinal))?;
+    let lease = crate::engine_lease::cuda_call(engines.cuda(ordinal))?;
     ensure_cuda_owns(&lease, "network", &payloads)?;
     Ok(lease.device())
 }

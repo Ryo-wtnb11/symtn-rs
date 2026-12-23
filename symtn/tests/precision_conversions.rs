@@ -1133,7 +1133,7 @@ fn checked_generic_diagonal_adjoint_converts_to_an_owned_compact_diagonal() {
         assert_eq!(c32_bits(&entry.values), c32_bits(&expected));
     }
 
-    // The review repro: finite f64 values, `convert::<Complex64>` of the adjoint.
+    // Finite f64 values, `convert::<Complex64>` of the adjoint.
     let finite: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
         &leg,

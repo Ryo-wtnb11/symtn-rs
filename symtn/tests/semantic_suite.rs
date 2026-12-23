@@ -962,7 +962,7 @@ fn svd_qr_reconstruction_random_spaces() {
 }
 
 // ---------------------------------------------------------------------------
-// Part 3: weighted rank truncation vs TensorKit
+// Weighted rank truncation vs TensorKit
 // ---------------------------------------------------------------------------
 
 /// The shared deterministic per-block fill, the same function the TensorKit

@@ -931,7 +931,7 @@ fn assert_parent_native_elementwise<R, D>(
         .all(|(&actual, &expected)| {
             (actual.widen_complex() - expected.widen_complex()).norm() < 1e-12
         }));
-    // Two lazy adjoints stay lazy (A10): the parents are combined.
+    // Two lazy adjoints stay lazy: the parents are combined.
     let add_both = lazy.axpby(engine, alpha, &lazy, beta).unwrap();
     let TypedTensorRepr::Adjoint(_) = &add_both.repr else {
         panic!("adding two lazy adjoints must remain parent-backed");

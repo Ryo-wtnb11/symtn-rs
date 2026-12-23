@@ -51,13 +51,13 @@ fn checked_generic_shared_provider_builds_identical_plans_concurrently() {
 
 #[test]
 #[allow(clippy::arc_with_non_send_sync)]
-fn checked_generic_runtime_reuses_completed_structure_after_checked_admission() {
+fn repeated_checked_transform_reuses_the_completed_structure() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // Isolated: a sibling test may publish this shared canonical key between
     // the two calls, turning the cold build into a hit.
     if crate::test_support::run_isolated_or_return(
-        "SYMTN_TENSORS_CHECKED_RUNTIME_REUSE_ISOLATED",
-        "tests::tree_transform_plan::checked_generic::checked_generic_runtime_reuses_completed_structure_after_checked_admission",
+        "SYMTN_TENSORS_CHECKED_REPEAT_REUSE_ISOLATED",
+        "tests::tree_transform_plan::checked_generic::repeated_checked_transform_reuses_the_completed_structure",
     ) {
         return;
     }

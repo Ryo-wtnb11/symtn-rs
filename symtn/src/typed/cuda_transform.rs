@@ -74,7 +74,7 @@ where
             source: source_structure,
             ..
         } = replay;
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
+        let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
         let (cuda, executor) = lease.split();
         ensure_cuda_owns(cuda, "transform", &[&source.0])?;
         // Why not report an inexpressible destination layout before spending
@@ -103,8 +103,8 @@ where
         Ok(output)
     }
 
-    /// The executor decides Stage A, the prepared-structure layout
-    /// expressibility and Stage C before its first submission, so a rejected
+    /// The executor admits the task, the prepared-structure layout and the
+    /// prepared workspace before its first submission, so a rejected
     /// replay leaves the caller's destination byte-identical.
     fn replay_into<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
@@ -127,7 +127,7 @@ where
             source: source_structure,
             ..
         } = replay;
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
+        let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
         let (cuda, executor) = lease.split();
         ensure_cuda_owns(cuda, "transform_into", &[&source.0, &destination.0])?;
         executor
@@ -180,7 +180,7 @@ where
             operation,
         )?;
 
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, src))?;
+        let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, src))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, operation, &[&src.0])?;
         TensorMap::<R, D, Self>::validate_cuda_owned_len(required_len, src.len())?;

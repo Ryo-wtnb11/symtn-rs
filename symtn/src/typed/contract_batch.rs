@@ -89,7 +89,7 @@ pub struct ContractWorkspace<R, D, S = Vec<D>> {
     pub(in crate::typed) members: HostContractMembersWorkspace<D>,
     /// The Host replay's execution scratch (tree and contract lanes), kept
     /// for this workspace's replays instead of rebuilt per call.
-    pub(in crate::typed) host_context: crate::runtime::ContextLease,
+    pub(in crate::typed) host_context: crate::engine_lease::ContextLease,
     #[cfg(feature = "cuda")]
     pub(in crate::typed) members_cuda: symtn_tensors::CudaContractMembersWorkspace<S>,
     /// The engine ([`symtn_dense::CudaDenseContext::identity`]) the device
@@ -197,7 +197,7 @@ where
                     order,
                     spec.codomain.len(),
                 )?;
-                let mut lease = crate::runtime::ContextLease::new();
+                let mut lease = crate::engine_lease::ContextLease::new();
                 let lane = lease.context().multiplicity_free_lane::<D>()?;
                 let resolution = lane.plan_contract::<_>(
                     crate::typed::resolve_engine::<S>(engines),
@@ -351,7 +351,7 @@ where
             binding: Arc::clone(&self.resolution),
             output: OutputSlot::default(),
             members: HostContractMembersWorkspace::default(),
-            host_context: crate::runtime::ContextLease::new(),
+            host_context: crate::engine_lease::ContextLease::new(),
             #[cfg(feature = "cuda")]
             members_cuda: Default::default(),
             #[cfg(feature = "cuda")]

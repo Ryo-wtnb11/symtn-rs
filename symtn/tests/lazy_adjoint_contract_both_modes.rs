@@ -246,7 +246,7 @@ macro_rules! contract_rows {
             a,
             ContractSpec::new(&[0], &[0], &[0, 1], &[2, 3])
         ));
-        // M1 (keep `a`'s contracted order: `a` free, `t` permuted)
+        // m1 (keep `a`'s contracted order: `a` free, `t` permuted)
         // and m2 (keep `t`'s: `a` permuted) both cost |t| under TensorKit
         // `contract_memcost`, and the tie goes to m1; charging the identity
         // adjoint as a copy took m2 instead.

@@ -647,7 +647,7 @@ where
             ..
         } = plan;
         // Each member streams on the whole engine.
-        let mut dense = crate::runtime::lease_dense();
+        let mut dense = crate::engine_lease::lease_dense();
         // One linear-algebra scope for the batch: eager opens one per member.
         let faults = symtn_matrixalgebra::seam::in_linalg_scope(
             crate::typed::host_engine(engines),
@@ -954,14 +954,16 @@ where
         // Factors retained for another engine are dropped first, before the
         // source check and any solver work, so no error of this call keeps
         // them (a non-CUDA engine owns none of them either).
-        let mut lease =
-            match crate::runtime::cuda_call(crate::typed::cuda_engine(engines, &source.storage)) {
-                Ok(lease) => lease,
-                Err(error) => {
-                    *buffers = None;
-                    return Err(error.into());
-                }
-            };
+        let mut lease = match crate::engine_lease::cuda_call(crate::typed::cuda_engine(
+            engines,
+            &source.storage,
+        )) {
+            Ok(lease) => lease,
+            Err(error) => {
+                *buffers = None;
+                return Err(error.into());
+            }
+        };
         let cuda = &mut *lease;
         let routes = &device.routes;
         if buffers.as_ref().is_some_and(|(d, v)| {

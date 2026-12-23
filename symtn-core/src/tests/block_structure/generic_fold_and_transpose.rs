@@ -81,7 +81,7 @@ fn assert_vec(got: &[f64], want: &[f64], label: &str) {
     }
 }
 
-// Gate 4a (A4 oracle): multi_Fmove of every rank-3 A4 (3,3,3)->3 tree matches
+// A4 oracle: multi_Fmove of every rank-3 A4 (3,3,3)->3 tree matches
 // TensorKit.multi_Fmove exactly, INCLUDING the coefficient VECTORS. The
 // inner=3 rows exercise the non-trivial F(3,3,3,3,3,3) block, so the vector
 // machinery (F-slice selection, μ/ν/κ vertex indexing, λ free axis) is fully
@@ -444,7 +444,7 @@ fn foldright_map(
     map
 }
 
-// Gate 4b (A4 oracle): tree-level foldright U-matrix vs TensorKit.foldright.
+// A4 oracle: tree-level foldright U-matrix vs TensorKit.foldright.
 // rank-2 codomain: dst domain first leg dualized, U == I₂ (A4 Asymbol=I₂).
 #[test]
 fn a4_foldright_rank2_matches_tensorkit() {
@@ -485,9 +485,9 @@ fn a4_foldright_rank2_matches_tensorkit() {
     }
 }
 
-// Gate 4b (A4 oracle): rank-3 foldright — the 7×7 U-matrix that fully
-// exercises F(3,3,3,3,3,3) combined with the √dim coeff factors (the ±√3/2 =
-// ±0.8660 entries). This is the strongest fold discriminator available.
+// A4 oracle: rank-3 foldright — the 7×7 U-matrix that fully exercises
+// F(3,3,3,3,3,3) combined with the √dim coeff factors (the ±√3/2 = ±0.8660
+// entries). This is the strongest fold discriminator available.
 #[test]
 fn a4_foldright_rank3_matches_tensorkit() {
     let rule = A4FoldRule;
@@ -555,7 +555,7 @@ fn a4_foldright_rank3_matches_tensorkit() {
     }
 }
 
-// Gate 1: fold round-trip identity. foldright then foldleft returns the
+// Fold round-trip identity. foldright then foldleft returns the
 // original pair with coefficient 1 (A-unitarity: A A† = I on the bent
 // triple). Enumerated over all rank-3 A4 vertex assignments.
 #[test]
@@ -593,7 +593,7 @@ fn a4_fold_round_trip_identity() {
     }
 }
 
-// Gate 2: cycle round-trip. cycleclockwise then cycleanticlockwise == id.
+// Cycle round-trip. cycleclockwise then cycleanticlockwise == id.
 #[test]
 fn a4_cycle_round_trip_identity() {
     let rule = A4FoldRule;
@@ -969,7 +969,7 @@ type TransposeRoundTrip = (
     &'static str,
 );
 
-// Gate 5: transpose (planar cyclic permutation) round-trips to the
+// Transpose (planar cyclic permutation) round-trips to the
 // identity. `generic_transpose_tree_pair_checked` chains repartition + the
 // fold/bend A-move (`generic_cycle_*`); a cyclic permutation followed by its
 // inverse must return the original pair with coefficient 1. Run on
@@ -1037,7 +1037,7 @@ fn generic_transpose_round_trips_to_identity() {
     }
 }
 
-// Gate 7: `generic_permute_tree_pair` == `generic_braid_tree_pair` under
+// `generic_permute_tree_pair` == `generic_braid_tree_pair` under
 // the identity level order (the definitional relation the mult-free path
 // relies on), and the symmetric-braiding guard is honored. Uses the identity
 // permutation because a non-trivial multi-leg *braid* needs a fully-modeled

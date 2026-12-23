@@ -3,7 +3,7 @@
 // job's block on its shorter side and the right rotations in dynamic shared
 // memory.
 //
-// One-sided (Hestenes) Jacobi (reviews/small-batched-factor/design.md §10.3):
+// One-sided (Hestenes) Jacobi:
 // W = A (m >= n) or A^H (m < n), L x k with k = min(m, n), scaled by an exact
 // power of two so its largest entry lies in [1, 2). Pairs of columns follow
 // the parallel round-robin ordering; a pair rotates when both columns lie
@@ -67,7 +67,7 @@ __device__ void small_svd(const SmallArgs<T>& a) {
   }
   const bool wide = m < n;
   const int L = wide ? n : m;
-  // design.md §10.6: payload W (leading dimension L rounded up to odd, so the
+  // Scratch layout: payload W (leading dimension L rounded up to odd, so the
   // wide case's transposed load is conflict-free), V, P; real sigma; i32
   // rank, nulls. CudaSmallFactorOp::Svd.footprint is this layout.
   const int ld = L | 1;

@@ -1,5 +1,6 @@
-//! Execution state of one operation: the coefficient lanes, the leases that
-//! check scratch out of the caller's engine, and the device call.
+//! The execution state an operation takes from the caller's engine: the
+//! coefficient lanes, the leases that check scratch out of it, and the device
+//! call.
 
 use num_complex::{Complex32, Complex64};
 

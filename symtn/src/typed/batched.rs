@@ -750,7 +750,7 @@ impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
         _len: usize,
     ) -> Result<StackedTensorMap<R, D, Self>, Error> {
         let mut lease =
-            crate::runtime::cuda_call(crate::typed::cuda_engine(engines, &stack.storage))?;
+            crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, &stack.storage))?;
         let storage =
             stack
                 .storage

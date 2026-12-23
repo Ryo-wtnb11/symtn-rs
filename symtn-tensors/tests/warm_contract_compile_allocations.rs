@@ -73,7 +73,7 @@ fn space_of(
 
 /// Completed transformers and composed coefficients both come from the
 /// process-global caches, so every context is configured alike.
-fn runtime_like_context() -> TensorContractFusionExecutionContext<f64> {
+fn fresh_context() -> TensorContractFusionExecutionContext<f64> {
     TensorContractFusionExecutionContext::<f64>::default()
 }
 
@@ -152,7 +152,7 @@ fn warm_compile_allocations(engine: &mut dyn Engine, codomain: usize, domain: us
         OutputAxisOrder::from_axes(&swapped),
     )
     .unwrap();
-    let mut context = runtime_like_context();
+    let mut context = fresh_context();
     let dynamic_tree = warm_allocations(|| {
         let resolution = storage_ladder(
             engine,
@@ -210,7 +210,7 @@ fn crossing_compile_allocations(
         OutputAxisOrder::from_axes(&open),
     )
     .unwrap();
-    let mut context = runtime_like_context();
+    let mut context = fresh_context();
     warm_allocations(|| {
         storage_ladder(
             engine,
@@ -285,7 +285,7 @@ fn copy_c_plan_allocations(engine: &mut dyn Engine, rank: usize) -> [usize; 2] {
         rank,
     )
     .unwrap();
-    let mut context = runtime_like_context();
+    let mut context = fresh_context();
     let rejections = completed_transformers().rejections();
     let group_rejections = coefficient_groups().rejections();
     let copy_c = warm_allocations(|| {
@@ -419,7 +419,7 @@ fn rank_six_copy_c_and_dynamic_tree_transforms_stay_co_resident() {
         rank,
     )
     .unwrap();
-    let mut context = runtime_like_context();
+    let mut context = fresh_context();
     let mut run = |copy_c: bool| -> u64 {
         counting_alloc::start();
         let resolution = if copy_c {

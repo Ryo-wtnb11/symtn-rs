@@ -152,7 +152,7 @@ resource costs are in the [backend policy](backend_policy.md).
 | Concern | Source |
 | --- | --- |
 | Public operations and dispatch | [`symtn/src/typed.rs`](../symtn/src/typed.rs) and its `typed/` modules |
-| Execution lanes and engine scratch leases | [`symtn/src/runtime.rs`](../symtn/src/runtime.rs) |
+| Execution lanes and engine scratch leases | [`symtn/src/engine_lease.rs`](../symtn/src/engine_lease.rs) |
 | Network plan cache | [`symtn-network/src/plancache`](../symtn-network/src/plancache/) |
 | Providers | [`symtn-sectors`](../symtn-sectors/) |
 | Spaces, trees and block layouts | [`symtn-core`](../symtn-core/) |

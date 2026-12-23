@@ -81,7 +81,7 @@ pub(super) fn source_buffer<'a, D: CudaPayload>(
                 // Nothing contributes and nothing lives here: the replay
                 // reads no element.
                 None => {
-                    let mut cuda = crate::runtime::cuda_context(engines.cuda(Some(ordinal)))?;
+                    let mut cuda = crate::engine_lease::cuda_context(engines.cuda(Some(ordinal)))?;
                     SourceBuffer::Staged(CudaStorage::zeros(&mut cuda, 0)?)
                 }
             },
@@ -169,7 +169,7 @@ pub(super) enum PartOutput<'a, D: CudaPayload> {
 
 /// The Host part's lane replays, run with the staging's context.
 pub(super) struct HostReplay<'l, D, C> {
-    pub(super) lease: &'l mut crate::runtime::ContextLease,
+    pub(super) lease: &'l mut crate::engine_lease::ContextLease,
     pub(super) owned: super::super::transform_ops::OwnedReplay<D, C>,
     pub(super) into: super::super::transform_ops::IntoReplay<D, C>,
 }
@@ -304,7 +304,7 @@ where
                 }
             }
             PartOutput::CudaOwned(mut destination) => {
-                let mut call = crate::runtime::cuda_call(engine).map_err(fault)?;
+                let mut call = crate::engine_lease::cuda_call(engine).map_err(fault)?;
                 let (cuda, executor) = call.split();
                 executor
                     .replay(
@@ -321,7 +321,7 @@ where
                 Ok(Some(PartOut::Cuda(destination)))
             }
             PartOutput::Into(DestinationPart::Cuda(destination)) => {
-                let mut call = crate::runtime::cuda_call(engine).map_err(fault)?;
+                let mut call = crate::engine_lease::cuda_call(engine).map_err(fault)?;
                 let (cuda, executor) = call.split();
                 executor
                     .replay(
@@ -400,7 +400,7 @@ pub(super) fn allocate_parts<'a, D: CudaPayload>(
         .map(|(device, len)| match device {
             Device::Host => Ok((device, PartOutput::HostOwned)),
             Device::Cuda(ordinal) => {
-                let mut cuda = crate::runtime::cuda_context(engines.cuda(Some(ordinal)))?;
+                let mut cuda = crate::engine_lease::cuda_context(engines.cuda(Some(ordinal)))?;
                 // ponytail: zero-fills the whole output part, which the
                 // replay then overwrites: one device fill of the output bytes
                 // per owned op (likewise the element-wise outputs, staging

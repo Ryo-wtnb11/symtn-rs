@@ -55,7 +55,7 @@ struct CorePart<'a, D: CudaPayload, C> {
 
 /// The Host replays and the layouts every core part reads.
 struct CoreCall<'r, 'l, D, C> {
-    lease: &'r Mutex<&'l mut crate::runtime::ContextLease>,
+    lease: &'r Mutex<&'l mut crate::engine_lease::ContextLease>,
     execute: RouteReplay<D, C>,
     execute_owned: OwnedRouteReplay<D, C>,
     /// The structure the parts write: the core destination's, or on a
@@ -186,7 +186,7 @@ where
     D: CudaPayload + RecouplingCoefficientAction<C>,
     C: symtn_tensors::DenseBlockScalar,
 {
-    let mut lease = crate::runtime::cuda_call(engine)?;
+    let mut lease = crate::engine_lease::cuda_call(engine)?;
     let (cuda, transforms, scratch, core_gemms) = lease.split_contract();
     symtn_tensors::execute_storage_contract_resolution_on_cuda(
         cuda,

@@ -688,8 +688,8 @@ fn assert_identity_map(
     );
 }
 
-// Gate 1: bendright∘bendleft == identity (the B-matrix is a Hom-space
-// isomorphism), enumerated over all vertex assignments, rank 2 and 3.
+// bendright∘bendleft == identity (the B-matrix is a Hom-space isomorphism),
+// enumerated over all vertex assignments, rank 2 and 3.
 #[test]
 fn generic_bend_round_trip_identity() {
     let rule = A4BendRule;
@@ -729,7 +729,7 @@ fn generic_bend_round_trip_identity() {
     }
 }
 
-// Gate 2: repartition(N) then repartition back to the original N == identity.
+// repartition(N) then repartition back to the original N == identity.
 // via_n=1 exercises one bend each way; via_n=0 exercises two bends each way,
 // covering the rank-1-codomain (left_coupled=vacuum) branch of bendright.
 #[test]

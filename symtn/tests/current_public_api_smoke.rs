@@ -1,4 +1,4 @@
-//! Independent Phase A smoke program for the canonical typed public API.
+//! Independent smoke program for the canonical typed public API.
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::charge;

@@ -313,7 +313,7 @@ fn assert_sun_checked_generic_null_spaces<D>(
     assert!(right.dense_data().unwrap().is_empty());
     assert_eq!(left.domain()[0].degeneracy(&label).unwrap(), 2 * 2 * 2 - 2);
 
-    // `axpby` of two lazy adjoints stays lazy (A10); materialize instead.
+    // `axpby` of two lazy adjoints stays lazy; materialize instead.
     let left_adjoint = left.adjoint(engine).unwrap().materialize(engine).unwrap();
     for value in left_adjoint
         .compose(engine, &source)

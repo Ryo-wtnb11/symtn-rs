@@ -59,7 +59,7 @@ use crate::cuda_transform_plan::{
 };
 use crate::fusion_replay::{FusionScaleBlockLayout, FusionStridedBlockLayout};
 use crate::opaque_admission::{
-    validate_stage_a, validate_stage_c, AllocationIdentity, CoefficientReadiness, ContextIdentity,
+    admit_prepared, admit_task, AllocationIdentity, CoefficientReadiness, ContextIdentity,
     ExecutorSnapshot, StorageDomain, StorageRegion, StorageSnapshot, WorkspaceSnapshot,
 };
 use crate::task_view::TreeTransformTaskView;
@@ -735,11 +735,12 @@ struct PreparedStructure {
     /// this one, never a successor.
     coefficient_identity: Weak<()>,
     /// How many elements of the payload the recoupling matrices occupy, which
-    /// is what Stage C requires of the converted-coefficient slot.
+    /// is what [`admit_prepared`] requires of the converted-coefficient slot.
     recoupling_len: usize,
-    /// The coefficient-readiness fact, recorded when the upload happened rather
-    /// than rebuilt from the lookup key at replay time: Stage C then checks
-    /// something this executor observed, not something it restated.
+    /// The coefficient-readiness fact, recorded when the upload happened
+    /// rather than rebuilt from the lookup key at replay time:
+    /// [`admit_prepared`] then checks something this executor observed, not
+    /// something it restated.
     readiness: CoefficientReadiness,
 }
 
@@ -1511,7 +1512,7 @@ impl CudaTreeTransformExecutor {
         };
         let dst_snapshot = storage_snapshot::<D>(ctx, dst, executor);
         let src_snapshot = storage_snapshot::<D>(ctx, src, executor);
-        let admission = validate_stage_a::<D, C>(
+        let admission = admit_task::<D, C>(
             task,
             dst_structure,
             src_structure,
@@ -1569,7 +1570,7 @@ impl CudaTreeTransformExecutor {
         });
         let workspace =
             workspace_snapshot::<D>(prepared, scratch.map(|index| &workspaces[index]), executor);
-        validate_stage_c::<D, C>(
+        admit_prepared::<D, C>(
             task,
             dst_snapshot,
             src_snapshot,
@@ -1985,8 +1986,8 @@ fn submit_move<D: CudaScalar>(
 /// Admission facts of one device buffer.
 ///
 /// Placement is read from the buffer itself, so a buffer resident on another
-/// device is rejected by Stage A rather than by the first primitive call —
-/// after the coefficient upload.
+/// device is rejected by [`admit_task`] rather than by the first primitive
+/// call — after the coefficient upload.
 ///
 /// The allocation identity is the address of the storage handle. That is a
 /// sound identity for the duration of the call: `CudaDenseStorage` is neither
@@ -1997,10 +1998,10 @@ fn submit_move<D: CudaScalar>(
 /// Context is the executor's: a device buffer carries no context tag, and the
 /// device ordinal is what distinguishes the resources a wrong context would
 /// reach. Tenferro re-checks the operand's device at submission either way.
-/// The storage's context is the executor's only when the context's engine
-/// owns the buffer ([`CudaDenseContext::ensure_owns`], allocation domain, not
+/// The storage's context is the executor's only when the context's engine owns
+/// the buffer ([`CudaDenseContext::ensure_owns`], allocation domain, not
 /// ordinal); a buffer of another engine reports a context no engine has, so
-/// Stage A refuses it in its documented order, before any preparation,
+/// [`admit_task`] refuses it in its documented order, before any preparation,
 /// template upload or write.
 fn storage_snapshot<D: CudaScalar>(
     ctx: &CudaDenseContext,
@@ -2036,13 +2037,13 @@ fn storage_snapshot<D: CudaScalar>(
 }
 
 /// Describes the device workspace and the uploaded recoupling matrices for
-/// Stage C, exactly as they exist at that point.
+/// [`admit_prepared`], exactly as they exist at that point.
 ///
-/// The whole resident workspace buffer is the slot's capacity: Stage C compares
-/// it with what this structure requires, so reporting the high-water mark a
-/// wider structure grew it to is the honest number. The coefficient slot is the
-/// whole uploaded payload, of which the recoupling matrices are the part Stage C
-/// counts.
+/// The whole resident workspace buffer is the slot's capacity:
+/// [`admit_prepared`] compares it with what this structure requires, so
+/// reporting the high-water mark a wider structure grew it to is the honest
+/// number. The coefficient slot is the whole uploaded payload, of which the
+/// recoupling matrices are the part [`admit_prepared`] counts.
 fn workspace_snapshot<D: CudaScalar>(
     prepared: &PreparedStructure,
     scratch: Option<&DeviceWorkspace>,

@@ -2,7 +2,7 @@
 //! `permute`, `braid`, `transpose`
 //! and `repartition` on `TensorMap<R, D, CudaStorage<D>>`.
 //!
-//! Evidence chain, as the design review fixed it:
+//! Evidence chain:
 //!
 //! 1. the device executor below the completed `TreeTransformStructure` is
 //!    gated independently by the structure walker in

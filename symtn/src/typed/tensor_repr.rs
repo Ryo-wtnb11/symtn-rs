@@ -103,6 +103,13 @@ impl<R, D, S> TypedAdjointView<R, D, S> {
         Self { parent, adjoint }
     }
 
+    /// The parent payload as an owned tensor, sharing its storage.
+    pub(super) fn parent_tensor(&self) -> TensorMap<R, D, S> {
+        TensorMap {
+            repr: TypedTensorRepr::Owned(Arc::clone(&self.parent)),
+        }
+    }
+
     /// The adjoint space the view reads as.
     pub(super) fn logical_space(&self) -> &BoundDynamicFusionMapSpace<R> {
         self.adjoint.logical()

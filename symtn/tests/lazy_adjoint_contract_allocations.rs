@@ -32,8 +32,9 @@ const LAZY_ADJOINT_SLACK: u64 = 0;
 /// oriented plan per call would cost 474 or more on every row.
 const LAZY_ADJOINT_CEILING: u64 = 64;
 
-/// `A: V⊗V ← V⊗V` with three sectors of degeneracy four (the E1 `r4_s3_d4`
-/// row). The transform store must see no miss on a warm call.
+/// `A: V⊗V ← V⊗V` with three sectors of degeneracy four (the `r4_s3_d4` row of
+/// `benches/eager_overhead_ledger.rs`). The transform store must see no miss
+/// on a warm call.
 macro_rules! assert_warm_lazy_adjoint {
     ($engine:ident, $provider:expr, $sectors:expr $(,)?) => {{
         let leg = GradedSpace::new($provider, $sectors.into_iter().map(|s| (s, 4))).unwrap();

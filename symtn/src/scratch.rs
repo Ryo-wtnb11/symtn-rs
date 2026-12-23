@@ -112,7 +112,7 @@
 //! entries intact; `CpuEngine::clear_runtime_caches` releases the entire
 //! extension store, including scratch and calibration. Slot access moves the
 //! store out and restores it before entering numerical execution; taking a
-//! store already lent to another runtime violates the engine's borrow contract.
+//! store that is already lent out violates the engine's borrow contract.
 
 use crate::typed::Engine;
 

@@ -253,12 +253,12 @@ fn single_job_and_empty() {
     assert_eq!(calls.into_inner(), 0);
 }
 
-/// Review R1: the query takes mean multiply-adds and `width_for` takes
-/// nanoseconds. Two real 48x48 SVDs (w = 110592 each) at 15.6 per ns and a
-/// caller-set 1000 ns lane minimum give two lanes; converting the work to
-/// time a second time would give one.
+/// The query takes mean multiply-adds and `width_for` takes nanoseconds. Two
+/// real 48x48 SVDs (w = 110592 each) at 15.6 per ns and a caller-set 1000 ns
+/// lane minimum give two lanes; converting the work to time a second time
+/// would give one.
 #[test]
-fn r1_min_work_lane_gate_uses_work_not_time() {
+fn lane_minimum_takes_work_not_time() {
     let model = WorkModel::default()
         .with_muladds_per_ns(15.6)
         .with_item_overhead_ns(0.0)

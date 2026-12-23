@@ -928,7 +928,7 @@ where
 #[allow(private_bounds)]
 fn route_multiplicity_free<R, D>(
     engine: &mut dyn symtn_dense::Engine,
-    lease: &mut crate::runtime::ContextLease,
+    lease: &mut crate::engine_lease::ContextLease,
     staged: &mut symtn_tensors::StagedContract<
         '_,
         R,
@@ -939,7 +939,7 @@ fn route_multiplicity_free<R, D>(
 where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
-    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
+    D: TensorScalar + crate::engine_lease::MultiplicityFreeCoefficientLane<R::Scalar>,
 {
     let core = match miss {
         Some(miss) => staged.try_core_after(miss)?,
@@ -995,7 +995,7 @@ fn contract_resident_or_staged_multiplicity_free<'a, R, D, S, X, T>(
 where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
-    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
+    D: TensorScalar + crate::engine_lease::MultiplicityFreeCoefficientLane<R::Scalar>,
     S: ContractExec<R, D>,
 {
     let operands = (lhs.operand(), rhs.operand());
@@ -1090,7 +1090,7 @@ fn contract_owned_multiplicity_free<'a, R, D, S>(
 where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
-    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
+    D: TensorScalar + crate::engine_lease::MultiplicityFreeCoefficientLane<R::Scalar>,
     S: ContractExec<R, D>,
 {
     #[cfg(test)]
@@ -1116,7 +1116,7 @@ fn contract_multiplicity_free<R, D, S>(
 where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
-    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
+    D: TensorScalar + crate::engine_lease::MultiplicityFreeCoefficientLane<R::Scalar>,
     S: ContractExec<R, D>,
 {
     let output_axes = spec.output_axes();
@@ -1151,7 +1151,7 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
     R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
-    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
+    D: TensorScalar + crate::engine_lease::MultiplicityFreeCoefficientLane<R::Scalar>,
     S: ContractExec<R, D>,
 {
     let output_axes = spec.output_axes();
@@ -1180,7 +1180,7 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
     R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
-    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
+    D: TensorScalar + crate::engine_lease::MultiplicityFreeCoefficientLane<R::Scalar>,
 {
     fn contract<S: ContractExec<R, Self>>(
         engines: &mut Engines<'_>,

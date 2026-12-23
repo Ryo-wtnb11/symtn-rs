@@ -868,7 +868,7 @@ fn large_output_cases() -> Vec<Case<symtn::sector::U1FusionRule, f64>> {
     ]
 }
 
-/// Review inputs where the destination has coupled sectors no GEMM writes,
+/// Inputs where the destination has coupled sectors no GEMM writes,
 /// so `dim(C)` (946,176) is far above its GEMM-active part (200,704) and
 /// above `dim(A) + dim(B)`: with `v = u1{-3..3, each 8}` and `w = u1{0:20}`,
 ///

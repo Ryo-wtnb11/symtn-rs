@@ -62,7 +62,7 @@ where
     <R as MultiplicityFreeFusionSymbols>::Scalar:
         CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
     D: TensorScalar
-        + crate::runtime::MultiplicityFreeCoefficientLane<
+        + crate::engine_lease::MultiplicityFreeCoefficientLane<
             <R as MultiplicityFreeFusionSymbols>::Scalar,
         >,
     S: TransformExec<R, D>,
@@ -136,7 +136,7 @@ where
     <R as MultiplicityFreeFusionSymbols>::Scalar:
         CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
     D: TensorScalar
-        + crate::runtime::MultiplicityFreeCoefficientLane<
+        + crate::engine_lease::MultiplicityFreeCoefficientLane<
             <R as MultiplicityFreeFusionSymbols>::Scalar,
         >,
     S: TransformExec<R, D>,
@@ -206,7 +206,7 @@ where
     <R as MultiplicityFreeFusionSymbols>::Scalar:
         CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
     D: TensorScalar
-        + crate::runtime::MultiplicityFreeCoefficientLane<
+        + crate::engine_lease::MultiplicityFreeCoefficientLane<
             <R as MultiplicityFreeFusionSymbols>::Scalar,
         >,
     S: TransformExec<R, D>,
@@ -243,7 +243,7 @@ where
     <R as MultiplicityFreeFusionSymbols>::Scalar:
         CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
     D: TensorScalar
-        + crate::runtime::MultiplicityFreeCoefficientLane<
+        + crate::engine_lease::MultiplicityFreeCoefficientLane<
             <R as MultiplicityFreeFusionSymbols>::Scalar,
         >,
 {
@@ -315,12 +315,10 @@ where
     let parent_space = view.parent.space.space();
     let lowered =
         lower_adjoint_tree_transform_operation(parent_space.nout(), parent_space.nin(), operation)?;
-    TensorMap {
-        repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
-    }
-    .tree_transform(engines, lowered)?
-    .adjoint(&mut *engines)
-    .map(Some)
+    view.parent_tensor()
+        .tree_transform(engines, lowered)?
+        .adjoint(&mut *engines)
+        .map(Some)
 }
 
 impl<R, D> MultiplicityFreeTransformExecution<R> for D
@@ -332,7 +330,7 @@ where
     <R as MultiplicityFreeFusionSymbols>::Scalar:
         CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
     D: TensorScalar
-        + crate::runtime::MultiplicityFreeCoefficientLane<
+        + crate::engine_lease::MultiplicityFreeCoefficientLane<
             <R as MultiplicityFreeFusionSymbols>::Scalar,
         >,
 {

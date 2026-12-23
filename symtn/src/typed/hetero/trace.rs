@@ -102,7 +102,7 @@ fn trace_parts<D: CudaPayload>(
                 .map_err(|error| fault(error.into()))
             }
             PartOutput::CudaOwned(mut destination) => {
-                let mut call = crate::runtime::cuda_call(engine).map_err(fault)?;
+                let mut call = crate::engine_lease::cuda_call(engine).map_err(fault)?;
                 // The accumulating replay starts from the admitted zeros.
                 symtn_tensors::tensortrace_fusion_structure_into_on_cuda(
                     &mut call,
@@ -118,7 +118,7 @@ fn trace_parts<D: CudaPayload>(
                 Ok(Some(PartOut::Cuda(destination)))
             }
             PartOutput::Into(DestinationPart::Cuda(destination)) => {
-                let mut call = crate::runtime::cuda_call(engine).map_err(fault)?;
+                let mut call = crate::engine_lease::cuda_call(engine).map_err(fault)?;
                 symtn_tensors::tensortrace_fusion_structure_into_on_cuda(
                     &mut call,
                     trace,

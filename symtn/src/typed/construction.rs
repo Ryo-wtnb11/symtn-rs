@@ -466,7 +466,7 @@ where
 
     fn zeros_like_impl(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
-            let parent = self.parent_of(view).zeros_like(&mut *engines)?;
+            let parent = view.parent_tensor().zeros_like(&mut *engines)?;
             return parent.lazy_adjoint_on(&view.adjoint);
         }
         if let Some(spectrum) = self.spectrum() {

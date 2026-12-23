@@ -578,7 +578,7 @@ mod tests {
         assert_eq!(CudaSmallFactorOp::Svd.footprint(4, 3, 16, 8), Some(tall));
         assert_eq!(CudaSmallFactorOp::Svd.footprint(3, 4, 16, 8), Some(tall));
         // The A100's (166 912 B) square caps, and the longest side beside
-        // k = 64 (design.md §10.6).
+        // k = 64.
         let fits = |m: usize, n: usize, b: usize, r: usize| {
             CudaSmallFactorOp::Svd
                 .footprint(m, n, b, r)
