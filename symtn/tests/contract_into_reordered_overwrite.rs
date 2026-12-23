@@ -145,11 +145,11 @@ fn assert_reordered_overwrite<R, D>(
         let lhs_blocks = lhs.subblocks().unwrap().collect::<Vec<_>>();
         let rhs_blocks = rhs.subblocks().unwrap().collect::<Vec<_>>();
         for (trees, output) in actual.subblocks().unwrap() {
-            let output_id = actual.provider().try_encode_label(trees.coupled()).unwrap();
+            let output_id = actual.rule().try_encode_label(trees.coupled()).unwrap();
             let source_coupled = actual
-                .provider()
+                .rule()
                 .try_dual_id(output_id)
-                .and_then(|sector| actual.provider().try_decode_label(sector))
+                .and_then(|sector| actual.rule().try_decode_label(sector))
                 .unwrap();
             let left = lhs_blocks
                 .iter()

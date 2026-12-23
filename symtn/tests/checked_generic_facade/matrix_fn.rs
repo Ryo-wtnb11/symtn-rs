@@ -51,7 +51,7 @@ fn assert_sun_checked_generic_inverse_outer_multiplicity<D>(
         TensorMap::isomorphism(engine, &runtime, [&leg, &leg], [&leg, &leg]).unwrap();
     let terms = endomorphism_terms(source.dense_data().unwrap().len());
     let inverse = source.inv(engine, &[0, 1], &[2, 3]).unwrap();
-    assert!(std::ptr::eq(inverse.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(inverse.rule(), provider.as_ref()));
     assert!(symtn::typed::__network::runtime_identity(source.runtime()).matches(inverse.runtime()));
     assert_eq!(inverse.codomain(), source.domain());
     assert_eq!(inverse.domain(), source.codomain());
@@ -152,7 +152,7 @@ fn assert_sun_checked_generic_left_solve(engine: &mut dyn Engine, n: usize, labe
     let solution = divisor
         .solve(engine, &[0, 1], &[2, 3], &rhs, &[0, 1], &[2, 3])
         .unwrap();
-    assert!(std::ptr::eq(solution.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(solution.rule(), provider.as_ref()));
     let reconstructed = divisor.compose(engine, &solution).unwrap();
     for index in 0..rhs.subblock_count() {
         assert_eq!(
@@ -348,7 +348,7 @@ fn assert_sun_checked_generic_exp_outer_multiplicity(
         "[adj, adj] -> adj must retain its outer-multiplicity key"
     );
     let real_output = source.exp(engine, &[0, 1], &[2, 3]).unwrap();
-    assert!(std::ptr::eq(real_output.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(real_output.rule(), provider.as_ref()));
     assert!(
         symtn::typed::__network::runtime_identity(real_output.runtime()).matches(source.runtime())
     );
@@ -391,7 +391,7 @@ fn assert_sun_checked_generic_exp_outer_multiplicity(
         .scale(engine, Complex64::new(1.0, 0.2))
         .unwrap();
     let output = input.exp(engine, &[0, 1], &[2, 3]).unwrap();
-    assert!(std::ptr::eq(output.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(output.rule(), provider.as_ref()));
     assert!(symtn::typed::__network::runtime_identity(output.runtime()).matches(source.runtime()));
     assert_eq!(output.codomain(), input.codomain());
     assert_eq!(output.domain(), input.domain());
@@ -526,7 +526,7 @@ fn checked_generic_left_solve_accepts_distinct_provider_arcs_and_rectangular_rhs
     let solution = divisor
         .solve(engine, &[0], &[1, 2], &rhs, &[0], &[1])
         .unwrap();
-    assert!(std::ptr::eq(solution.provider(), lhs_provider.as_ref()));
+    assert!(std::ptr::eq(solution.rule(), lhs_provider.as_ref()));
     assert_eq!(solution.codomain(), divisor.domain());
     assert_eq!(solution.domain(), rhs.domain());
     assert!(divisor
@@ -547,10 +547,7 @@ fn checked_generic_left_solve_accepts_distinct_provider_arcs_and_rectangular_rhs
     let complex_solution = complex_divisor
         .solve(engine, &[0], &[1, 2], &complex_rhs, &[0], &[1])
         .unwrap();
-    assert!(std::ptr::eq(
-        complex_solution.provider(),
-        lhs_provider.as_ref()
-    ));
+    assert!(std::ptr::eq(complex_solution.rule(), lhs_provider.as_ref()));
     assert!(complex_divisor
         .compose(engine, &complex_solution)
         .unwrap()
@@ -694,7 +691,7 @@ fn checked_generic_left_solve_covers_all_lazy_input_pairs() {
         };
         reset_provider_queries(&provider);
         let solution = lhs.solve(engine, &[0], &[1], &right, &[0], &[1]).unwrap();
-        assert!(std::ptr::eq(solution.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(solution.rule(), provider.as_ref()));
         numerics::assert_slices_close(
             "solve",
             solution.dense_data().unwrap(),
@@ -735,7 +732,7 @@ fn sun_checked_generic_map_diagonal_keeps_svd_bond_and_principal_branch() {
         let Svd { s, .. } = source.svd_compact(engine, &[0, 1], &[2]).unwrap();
         assert!(s.dense_data().is_err());
         let root = s.map_diagonal(engine, f64::sqrt).unwrap();
-        assert!(std::ptr::eq(root.provider(), s.provider()));
+        assert!(std::ptr::eq(root.rule(), s.rule()));
         assert_eq!(root.codomain(), s.codomain());
         assert_eq!(root.domain(), s.domain());
         assert!(symtn::typed::__network::runtime_identity(root.runtime()).matches(s.runtime()));

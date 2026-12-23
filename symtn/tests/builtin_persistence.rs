@@ -155,8 +155,8 @@ fn su2_tensor_golden_bytes() {
     )
     .unwrap();
     assert_eq!(
-        restored.provider().typed_rule_identity(),
-        tensor.provider().typed_rule_identity()
+        restored.rule().typed_rule_identity(),
+        tensor.rule().typed_rule_identity()
     );
     assert_eq!(restored.to_bytes().unwrap(), golden);
 }
@@ -177,7 +177,7 @@ macro_rules! round_trip {
         let restored =
             GradedSpace::<$ty>::from_bytes(engine, &space_bytes, DecodeLimits::default()).unwrap();
         assert_eq!(
-            restored.provider().typed_rule_identity(),
+            restored.rule().typed_rule_identity(),
             rule.typed_rule_identity()
         );
         assert_eq!(restored.sectors().unwrap(), space.sectors().unwrap());

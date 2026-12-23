@@ -164,7 +164,7 @@ fn check<R, D>(
                 == NetworkReuseClass::OwnedDense
         );
         assert_eq!(owned.placement(), input.placement(), "{what} {case}");
-        assert!(std::ptr::eq(owned.provider(), input.provider()));
+        assert!(std::ptr::eq(owned.rule(), input.rule()));
         let back = owned.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         assert_eq!(
             back.codomain(),

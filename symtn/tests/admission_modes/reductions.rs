@@ -228,7 +228,7 @@ in_both_modes! {
             })
             .unwrap();
         let adjoint = tall.adjoint(engine).unwrap();
-        assert!(std::ptr::eq(adjoint.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(adjoint.rule(), provider.as_ref()));
         assert_eq!(adjoint.codomain(), tall.domain());
         assert_eq!(adjoint.domain(), tall.codomain());
         let back = adjoint.adjoint(engine).unwrap();

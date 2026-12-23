@@ -227,9 +227,9 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
     let Svd { u, s, vh } = input.svd_compact(engine, &[0], &[1]).unwrap();
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(svd_calls.of(POLAR_SVD), 0);
-    assert!(std::ptr::eq(u.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(s.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(vh.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(u.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(s.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(vh.rule(), provider.as_ref()));
     assert!(u.dense_data().is_ok());
     assert!(s.dense_data().is_err());
     assert!(vh.dense_data().is_ok());
@@ -239,9 +239,9 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
     let Svd { u, s, vh } = input.svd_full(engine, &[0], &[1]).unwrap();
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(svd_calls.of(POLAR_SVD), 0);
-    assert!(std::ptr::eq(u.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(s.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(vh.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(u.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(s.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(vh.rule(), provider.as_ref()));
     assert!(u.dense_data().is_ok());
     assert!(s.dense_data().is_err());
     assert!(vh.dense_data().is_ok());
@@ -449,8 +449,8 @@ fn checked_compact_diagonal_polar_returns_compact_hand_oracle_without_dense_work
         assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
         assert_eq!(svd_calls.of(POLAR_SVD), 0);
         assert_eq!(gemm_calls.of(Kernel::GEMM), 0);
-        assert!(std::ptr::eq(w.provider(), provider.as_ref()));
-        assert!(std::ptr::eq(p.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(w.rule(), provider.as_ref()));
+        assert!(std::ptr::eq(p.rule(), provider.as_ref()));
         assert_eq!(w.logical_space().space(), dense_w.logical_space().space());
         assert_eq!(p.logical_space().space(), dense_p.logical_space().space());
         assert!(w.dense_data().is_err());
@@ -548,8 +548,8 @@ fn checked_compact_diagonal_null_is_empty_by_shape_without_dense_work() {
             let right = input.right_null($engine, &[0], &[1]).unwrap();
             assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
             assert_eq!(calls.of(POLAR_SVD), 0);
-            assert!(std::ptr::eq(left.provider(), provider.as_ref()));
-            assert!(std::ptr::eq(right.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(left.rule(), provider.as_ref()));
+            assert!(std::ptr::eq(right.rule(), provider.as_ref()));
             let dense_left = dense_input.left_null($engine, &[0], &[1]).unwrap();
             let dense_right = dense_input.right_null($engine, &[0], &[1]).unwrap();
             for factor in [&left, &right, &dense_left, &dense_right] {

@@ -137,11 +137,8 @@ fn assert_absorb_case<D>(
 
     let direct = destination.absorb(engine, &source).unwrap();
     assert_eq!(direct.dense_data().unwrap(), expected);
-    assert!(std::ptr::eq(
-        direct.provider(),
-        destination_provider.as_ref()
-    ));
-    assert!(!std::ptr::eq(direct.provider(), source_provider.as_ref()));
+    assert!(std::ptr::eq(direct.rule(), destination_provider.as_ref()));
+    assert!(!std::ptr::eq(direct.rule(), source_provider.as_ref()));
     let source_adjoint = &source.adjoint(engine).unwrap();
 
     let lazy = destination

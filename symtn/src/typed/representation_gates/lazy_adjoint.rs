@@ -166,7 +166,7 @@ where
         view.parent.space.provider_arc(),
         view.logical_space().provider_arc()
     ));
-    assert!(std::ptr::eq(adjoint.provider(), source.provider()));
+    assert!(std::ptr::eq(adjoint.rule(), source.rule()));
 
     let clone = adjoint.clone();
     let TypedTensorRepr::Adjoint(clone_view) = &clone.repr else {
@@ -243,7 +243,7 @@ fn lazy_adjoint_metadata_is_logical_and_cold() {
         assert_eq!(actual.offset(), expected_block.offset());
         assert_eq!(
             adjoint.subblock_fusion_trees(index).unwrap(),
-            decode_block_fusion_trees(adjoint.provider(), expected_block.key()).unwrap()
+            decode_block_fusion_trees(adjoint.rule(), expected_block.key()).unwrap()
         );
     }
     assert_eq!(adjoint.logical_space().space(), expected.space());
@@ -350,7 +350,7 @@ fn checked_generic_null_lazy_redirects_are_owned_and_keep_receiver_cold() {
             .iter()
             .zip(expected.dense_data().unwrap())
             .all(|(&actual, &expected)| (actual - expected).abs() < 1e-10));
-        assert!(std::ptr::eq(actual.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(actual.rule(), provider.as_ref()));
     }
     assert!(Arc::ptr_eq(owned(&source), &body));
     assert!(Arc::ptr_eq(&owned(&source).data, &payload));
@@ -463,7 +463,7 @@ fn checked_generic_exp_lazy_is_owned_and_stays_cold() {
         actual.dense_data().unwrap(),
         expected.materialize(engine).unwrap().dense_data().unwrap()
     );
-    assert!(std::ptr::eq(actual.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(actual.rule(), provider.as_ref()));
     assert!(actual.runtime().same_runtime(source.runtime()));
     assert_eq!(actual.codomain(), lazy.codomain());
     assert_eq!(actual.domain(), lazy.domain());
@@ -501,7 +501,7 @@ fn checked_generic_lazy_flip_stays_cold_and_keeps_logical_duality() {
     );
     assert_eq!(flipped.codomain(), expected.codomain());
     assert_eq!(flipped.domain(), expected.domain());
-    assert!(std::ptr::eq(flipped.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(flipped.rule(), provider.as_ref()));
     assert!(flipped.runtime().same_runtime(expected.runtime()));
 }
 

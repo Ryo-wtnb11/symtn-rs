@@ -262,7 +262,7 @@ fn storage_parameter_clone_shares_non_clone_payload() {
     let twin = tensor.clone();
 
     assert!(Arc::ptr_eq(owned(&tensor), owned(&twin)));
-    assert!(std::ptr::eq(tensor.provider(), twin.provider()));
+    assert!(std::ptr::eq(tensor.rule(), twin.rule()));
     assert_eq!(tensor.dense_data().unwrap(), twin.dense_data().unwrap());
 }
 
@@ -305,7 +305,7 @@ fn typed_zeros_like_is_exact_and_representation_preserving() {
         .iter()
         .map(|value| value.to_bits())
         .collect();
-    let provider = dense.provider() as *const _;
+    let provider = dense.rule() as *const _;
     let zero = dense.zeros_like(engine).unwrap();
     assert!(zero
         .dense_data()
@@ -321,7 +321,7 @@ fn typed_zeros_like_is_exact_and_representation_preserving() {
             .collect::<Vec<_>>(),
         source_bits
     );
-    assert!(std::ptr::eq(zero.provider(), provider));
+    assert!(std::ptr::eq(zero.rule(), provider));
     assert!(zero.runtime().same_runtime(dense.runtime()));
     assert_eq!(zero.logical_space().space(), dense.logical_space().space());
 
@@ -377,7 +377,7 @@ fn typed_zeros_like_is_exact_and_representation_preserving() {
     let lazy = dense.adjoint(engine).unwrap();
     let lazy_zero = lazy.zeros_like(engine).unwrap();
     assert!(matches!(lazy_zero.repr, TypedTensorRepr::Adjoint(_)));
-    assert!(std::ptr::eq(lazy_zero.provider(), provider));
+    assert!(std::ptr::eq(lazy_zero.rule(), provider));
 
     let empty_leg = GradedSpace::new(U1FusionRule, [(charge(0), 0)]).unwrap();
     let empty = TensorMap::from_subblock_fn(

@@ -70,8 +70,8 @@ fn assert_sun_checked_generic_eigh<D>(
     let Eigh { d, v } = source
         .eigh_full(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap();
-    assert!(std::ptr::eq(d.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(v.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(d.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(v.rule(), provider.as_ref()));
     assert!(symtn::expert::diagonal_spectrum(engine, &d)
         .unwrap()
         .is_some());
@@ -249,8 +249,8 @@ where
     )
     .unwrap();
     let Eig { d, v } = source.eig_full(engine, &[0, 1], &[2, 3]).unwrap();
-    assert!(std::ptr::eq(d.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(v.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(d.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(v.rule(), provider.as_ref()));
     assert!(symtn::expert::diagonal_spectrum(engine, &d)
         .unwrap()
         .is_some());
@@ -460,7 +460,7 @@ fn checked_generic_eigh_qdim_and_decode_failures_publish_no_pair() {
     provider.fail_dim.store(false, Ordering::Relaxed);
 
     assert_eq!(source.dense_data().unwrap(), before);
-    assert!(std::ptr::eq(source.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(source.rule(), provider.as_ref()));
 }
 
 #[test]
@@ -500,7 +500,7 @@ fn checked_generic_eig_qdim_and_decode_failures_publish_no_pair() {
     provider.fail_dim.store(false, Ordering::Relaxed);
 
     assert_eq!(source.dense_data().unwrap(), before);
-    assert!(std::ptr::eq(source.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(source.rule(), provider.as_ref()));
 }
 
 #[test]

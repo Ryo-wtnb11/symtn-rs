@@ -46,15 +46,12 @@ fn zn3_index_flip_and_units_keep_the_original_provider() {
     );
 
     let flipped = source.flip(engine, &[0], Direction::Forward).unwrap();
-    assert!(std::ptr::eq(flipped.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(flipped.rule(), provider.as_ref()));
     assert!(std::ptr::eq(
-        flipped.codomain()[0].provider(),
+        flipped.codomain()[0].rule(),
         provider.as_ref()
     ));
-    assert!(std::ptr::eq(
-        flipped.domain()[0].provider(),
-        provider.as_ref()
-    ));
+    assert!(std::ptr::eq(flipped.domain()[0].rule(), provider.as_ref()));
     assert!(flipped.codomain()[0].is_dual());
     assert_eq!(flipped.dense_data().unwrap(), source.dense_data().unwrap());
     assert_eq!(
@@ -69,14 +66,11 @@ fn zn3_index_flip_and_units_keep_the_original_provider() {
     let inserted = source
         .insert_unit(engine, 1, Side::Domain, Duality::Dual)
         .unwrap();
-    assert!(std::ptr::eq(inserted.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(
-        inserted.domain()[0].provider(),
-        provider.as_ref()
-    ));
+    assert!(std::ptr::eq(inserted.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(inserted.domain()[0].rule(), provider.as_ref()));
     assert_eq!(inserted.domain()[0].sectors().unwrap(), vec![charge(0)]);
     let restored = inserted.remove_unit(engine, 1).unwrap();
-    assert!(std::ptr::eq(restored.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(restored.rule(), provider.as_ref()));
     assert_eq!(restored.dense_data().unwrap(), source.dense_data().unwrap());
 }
 
@@ -102,11 +96,8 @@ fn z2_cat_and_absorb_have_hand_computed_slabs() {
         })
         .unwrap();
     let joined = lhs.cat(engine, &rhs, Side::Domain).unwrap();
-    assert!(std::ptr::eq(joined.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(
-        joined.domain()[0].provider(),
-        provider.as_ref()
-    ));
+    assert!(std::ptr::eq(joined.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(joined.domain()[0].rule(), provider.as_ref()));
     assert_eq!(
         joined.dense_data().unwrap(),
         &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
@@ -130,7 +121,7 @@ fn z2_cat_and_absorb_have_hand_computed_slabs() {
     )
     .unwrap();
     let absorbed = destination.absorb(engine, &source).unwrap();
-    assert!(std::ptr::eq(absorbed.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(absorbed.rule(), provider.as_ref()));
     assert_eq!(
         absorbed.dense_data().unwrap(),
         &[-11.0, -21.0, -12.0, -22.0, 13.0, 23.0]
@@ -154,14 +145,14 @@ fn fermionic_product_contract_otimes_and_reductions_keep_provider_and_signs() {
     let contracted = lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
-    assert!(std::ptr::eq(contracted.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(contracted.rule(), provider.as_ref()));
     assert!(std::ptr::eq(
-        contracted.codomain()[0].provider(),
+        contracted.codomain()[0].rule(),
         provider.as_ref()
     ));
     assert_eq!(contracted.dense_data().unwrap(), &[6.0]);
     let product = lhs.otimes(engine, &rhs).unwrap();
-    assert!(std::ptr::eq(product.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(product.rule(), provider.as_ref()));
     assert_eq!(product.dense_data().unwrap(), &[6.0]);
     assert_eq!(lhs.inner(engine, &rhs).unwrap(), 6.0);
     assert_eq!(lhs.norm(engine, 2.0).unwrap(), 2.0);
@@ -190,15 +181,12 @@ fn nested_fermionic_su2_product_and_complex_adjoint_are_publicly_conformant() {
         })
         .unwrap();
     let adjoint = source.adjoint(engine).unwrap();
-    assert!(std::ptr::eq(adjoint.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(adjoint.rule(), provider.as_ref()));
     assert!(std::ptr::eq(
-        adjoint.codomain()[0].provider(),
+        adjoint.codomain()[0].rule(),
         provider.as_ref()
     ));
-    assert!(std::ptr::eq(
-        adjoint.domain()[0].provider(),
-        provider.as_ref()
-    ));
+    assert!(std::ptr::eq(adjoint.domain()[0].rule(), provider.as_ref()));
     assert_eq!(
         source
             .twist(engine, &[0, 1], Direction::Forward)
@@ -278,17 +266,14 @@ fn zn3_extended_structural_paths_execute_on_the_original_arc() {
             .twist(engine, &[0, 1, 2], Direction::Forward)
             .unwrap(),
     ] {
-        assert!(std::ptr::eq(output.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(output.rule(), provider.as_ref()));
     }
     let adjoint = source.adjoint(engine).unwrap();
     assert!(std::ptr::eq(
-        adjoint.codomain()[0].provider(),
+        adjoint.codomain()[0].rule(),
         provider.as_ref()
     ));
-    assert!(std::ptr::eq(
-        adjoint.domain()[0].provider(),
-        provider.as_ref()
-    ));
+    assert!(std::ptr::eq(adjoint.domain()[0].rule(), provider.as_ref()));
 }
 
 #[test]
@@ -311,11 +296,8 @@ fn cu1_charged_structural_paths_keep_the_original_arc() {
             .insert_unit(engine, 0, Side::Codomain, Duality::Plain)
             .unwrap(),
     ] {
-        assert!(std::ptr::eq(output.provider(), provider.as_ref()));
-        assert!(std::ptr::eq(
-            output.codomain()[0].provider(),
-            provider.as_ref()
-        ));
+        assert!(std::ptr::eq(output.rule(), provider.as_ref()));
+        assert!(std::ptr::eq(output.codomain()[0].rule(), provider.as_ref()));
     }
     assert_eq!(
         source
@@ -359,7 +341,7 @@ fn cu1_charged_structural_paths_keep_the_original_arc() {
     // raw source by the charged exchange coefficient R(q,q;pseudo) = -1.
     assert_eq!(permuted.dense_data().unwrap(), &[-1.0]);
     assert_eq!(braided.dense_data().unwrap(), &[-1.0]);
-    assert!(std::ptr::eq(braided.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(braided.rule(), provider.as_ref()));
     let inserted = source
         .insert_unit(engine, 0, Side::Codomain, Duality::Plain)
         .unwrap();
@@ -386,11 +368,8 @@ fn su2_and_exact_products_keep_their_provider_through_flip_and_units() {
                 .unwrap();
             let restored = inserted.remove_unit($engine, 1).unwrap();
             for output in [&flipped, &inserted, &restored] {
-                assert!(std::ptr::eq(output.provider(), provider.as_ref()));
-                assert!(std::ptr::eq(
-                    output.codomain()[0].provider(),
-                    provider.as_ref()
-                ));
+                assert!(std::ptr::eq(output.rule(), provider.as_ref()));
+                assert!(std::ptr::eq(output.codomain()[0].rule(), provider.as_ref()));
             }
             assert_eq!(restored.dense_data().unwrap(), source.dense_data().unwrap());
         }};
@@ -428,15 +407,12 @@ fn dual_nonabelian_flip_pins_the_pivotal_phase() {
                 TensorMap::from_subblock_fn($engine, &runtime, [&dual], [&plain], |_, _| 1.0)
                     .unwrap();
             let flipped = source.flip($engine, &[$axis], Direction::Forward).unwrap();
-            assert!(std::ptr::eq(flipped.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(flipped.rule(), provider.as_ref()));
             assert!(std::ptr::eq(
-                flipped.codomain()[0].provider(),
+                flipped.codomain()[0].rule(),
                 provider.as_ref()
             ));
-            assert!(std::ptr::eq(
-                flipped.domain()[0].provider(),
-                provider.as_ref()
-            ));
+            assert!(std::ptr::eq(flipped.domain()[0].rule(), provider.as_ref()));
             assert_eq!(flipped.codomain()[0].is_dual(), $codomain_dual);
             assert_eq!(flipped.domain()[0].is_dual(), $domain_dual);
             assert_eq!(flipped.dense_data().unwrap(), &[-1.0]);
@@ -487,7 +463,7 @@ fn covered_builtin_multiplicity_free_providers_have_cat_and_absorb_execution() {
                 .unwrap();
             let absorbed = a.absorb($engine, &b).unwrap();
             for output in [&domain, &codomain_join, &absorbed] {
-                assert!(std::ptr::eq(output.provider(), provider.as_ref()));
+                assert!(std::ptr::eq(output.rule(), provider.as_ref()));
             }
             // Single-sector column and row slabs, plus overwrite, are raw
             // payload oracles independent of a round trip.
@@ -552,7 +528,7 @@ fn zn3_and_cu1_arithmetic_contraction_and_reductions_have_scalar_oracles() {
             let sum = a.axpby($engine, 1.0, &b, -1.0).unwrap();
             let scaled = a.scale($engine, 4.0).unwrap();
             for output in [&ordered, &composed, &tensor_product, &sum, &scaled] {
-                assert!(std::ptr::eq(output.provider(), provider.as_ref()));
+                assert!(std::ptr::eq(output.rule(), provider.as_ref()));
             }
             for values in [
                 ordered.dense_data().unwrap(),

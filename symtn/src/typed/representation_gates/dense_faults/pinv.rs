@@ -24,7 +24,7 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
     let result = input.pinv(engine, &[0], &[1], 0.25).unwrap();
     assert_eq!(result.codomain(), input.domain());
     assert_eq!(result.domain(), input.codomain());
-    assert!(std::ptr::eq(result.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(result.rule(), provider.as_ref()));
     assert_eq!(
         result.diagview(engine).unwrap(),
         [
@@ -145,7 +145,7 @@ fn checked_generic_pinv_normalized_empty_skips_dense_execution() {
     assert!(pseudo.dense_data().unwrap().is_empty());
     assert_eq!(pseudo.codomain(), source.domain());
     assert_eq!(pseudo.domain(), source.codomain());
-    assert!(std::ptr::eq(pseudo.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(pseudo.rule(), provider.as_ref()));
     assert_eq!(svd_calls.of(PINV_SVD), 0);
     assert_eq!(gemm_calls.of(Kernel::GEMM), 0);
     assert_eq!(gemm_calls.total(), 0);

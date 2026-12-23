@@ -351,7 +351,7 @@ where
             .into_iter()
             .map(|(label, values)| {
                 Ok(SectorSpectrum {
-                    sector: sector_of(bond.provider(), label)?,
+                    sector: sector_of(bond.rule(), label)?,
                     values,
                 })
             })
@@ -369,7 +369,7 @@ where
         let mut encoded = Vec::with_capacity(spectra.len());
         for entry in &spectra {
             encoded.push(
-                TypedSectorAdmission::try_encode_label(bond.provider(), &entry.sector).map_err(
+                TypedSectorAdmission::try_encode_label(bond.rule(), &entry.sector).map_err(
                     |error| {
                         <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
                     },

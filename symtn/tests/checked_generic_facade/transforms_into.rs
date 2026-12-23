@@ -106,7 +106,7 @@ fn checked_transform_into_makes_the_eager_provider_queries() {
         {
             assert!(lazy_close_f64(*got, *want), "{name}: {got} vs {want}");
         }
-        assert!(std::ptr::eq(destination.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(destination.rule(), provider.as_ref()));
     }
 }
 

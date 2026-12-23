@@ -276,7 +276,7 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
     let v = GradedSpace::new(table_ising(), [(unit, 1), (psi, 1), (sigma, 2)]).unwrap();
     let t: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&v, &v], |trees, index| {
-            entry(v.provider(), "t", trees, index)
+            entry(v.rule(), "t", trees, index)
         })
         .unwrap();
 
@@ -311,7 +311,7 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
             }
             assert_eq!(
                 *block.get(&index).unwrap(),
-                entry(v.provider(), "t", &trees, &parent)
+                entry(v.rule(), "t", &trees, &parent)
             );
             seen += 1;
         }
@@ -323,7 +323,7 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
     assert!(symtn::expert::is_diagonal(engine, &identity, 0.0).unwrap());
     let full: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&v], [&v], |trees, index| {
-            entry(v.provider(), "d", trees, index)
+            entry(v.rule(), "d", trees, index)
         })
         .unwrap();
     assert!(!symtn::expert::is_diagonal(engine, &full, 0.0).unwrap());
@@ -357,7 +357,7 @@ fn ising_compact_diagonal_agrees_with_its_dense_twin() {
     let dense = compact.materialize(engine).unwrap();
     let x: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&v], [&v], |trees, index| {
-            entry(v.provider(), "x", trees, index)
+            entry(v.rule(), "x", trees, index)
         })
         .unwrap();
 

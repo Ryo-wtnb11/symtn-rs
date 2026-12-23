@@ -25,7 +25,7 @@ fn assert_direct_contract_and_compose<R>(
     let spec = ContractSpec::new(&lhs_axes, &rhs_axes, codomain, domain);
     let expected_contract = lhs.contract(engine, rhs, spec).unwrap();
     let expected_compose = lhs.compose(engine, rhs).unwrap();
-    let provider = lhs.provider() as *const R;
+    let provider = lhs.rule() as *const R;
     let runtime = symtn::typed::__network::runtime_identity(lhs.runtime());
     let lhs_device = lhs.place(cuda).unwrap();
     let rhs_device = rhs.place(cuda).unwrap();
@@ -45,7 +45,7 @@ fn assert_direct_contract_and_compose<R>(
         (&contract, &expected_contract),
         (&compose, &expected_compose),
     ] {
-        assert!(std::ptr::eq(actual.provider(), provider));
+        assert!(std::ptr::eq(actual.rule(), provider));
         assert!(runtime.matches(actual.runtime()));
         assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
         assert_eq!(structural_snapshot(actual), structural_snapshot(expected));
@@ -217,7 +217,7 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         .unwrap()
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
-    assert!(std::ptr::eq(lazy_compose.provider(), host.provider()));
+    assert!(std::ptr::eq(lazy_compose.rule(), host.rule()));
     assert!(symtn::typed::__network::runtime_identity(&runtime).matches(lazy_compose.runtime()));
     assert_eq!(
         lazy_compose.dense_data().unwrap(),

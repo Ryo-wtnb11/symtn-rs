@@ -178,7 +178,7 @@ fn sun_checked_generic_adjoint_and_reductions_preserve_provider_and_errors() {
             .unwrap();
 
         let dagger = source.adjoint(engine).unwrap();
-        assert!(std::ptr::eq(dagger.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(dagger.rule(), provider.as_ref()));
         assert!(
             (dagger.norm(engine, 2.0).unwrap() - source.norm(engine, 2.0).unwrap()).abs() < 1.0e-12
         );
@@ -190,7 +190,7 @@ fn sun_checked_generic_adjoint_and_reductions_preserve_provider_and_errors() {
 
         let complex = source.convert::<Complex64>(engine).unwrap();
         let complex_dagger = complex.adjoint(engine).unwrap();
-        assert!(std::ptr::eq(complex_dagger.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(complex_dagger.rule(), provider.as_ref()));
         assert!(
             (complex_dagger.tr(engine).unwrap() - complex.tr(engine).unwrap().conj()).norm()
                 < 1.0e-12

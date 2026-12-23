@@ -103,7 +103,7 @@ fn typed_fz2_two_block(
 macro_rules! assert_same_typed_block_structure {
     ($got:expr, $source:expr) => {{
         let (got, source) = ($got, $source);
-        assert!(std::ptr::eq(got.provider(), source.provider()));
+        assert!(std::ptr::eq(got.rule(), source.rule()));
         assert_eq!(got.subblock_count(), source.subblock_count());
         for index in 0..source.subblock_count() {
             let (after, before) = (
@@ -246,7 +246,7 @@ fn typed_inverse_index_ops_pin_values_and_preserve_structure() {
     let twisted = structured
         .twist(engine, &[0, 1, 2], Direction::Inverse)
         .unwrap();
-    assert!(std::ptr::eq(twisted.provider(), structured.provider()));
+    assert!(std::ptr::eq(twisted.rule(), structured.rule()));
     assert_same_legs(&twisted.codomain(), &structured.codomain());
     assert_same_legs(&twisted.domain(), &structured.domain());
     let codomain_flip = structured.flip(engine, &[0], Direction::Inverse).unwrap();

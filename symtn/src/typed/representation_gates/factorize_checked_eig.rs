@@ -717,8 +717,8 @@ fn checked_compact_diagonal_eigh_full_avoids_input_materialization_and_solver() 
                 .unwrap();
             assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
             assert_eq!(calls.total(), 0);
-            assert!(std::ptr::eq(d.provider(), provider.as_ref()));
-            assert!(std::ptr::eq(v.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(d.rule(), provider.as_ref()));
+            assert!(std::ptr::eq(v.rule(), provider.as_ref()));
             assert!(d.dense_data().is_err());
             assert_eq!(
                 d.diagview($engine).unwrap(),
@@ -999,8 +999,8 @@ fn checked_compact_diagonal_eig_full_avoids_input_materialization_and_solver() {
             assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
             assert_eq!(calls.of(EIG_FULL), 0);
             assert_eq!(svd_vals_calls.get(Kernel::SvdVals), 0);
-            assert!(std::ptr::eq(d.provider(), provider.as_ref()));
-            assert!(std::ptr::eq(v.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(d.rule(), provider.as_ref()));
+            assert!(std::ptr::eq(v.rule(), provider.as_ref()));
             assert!(d.dense_data().is_err());
             assert_eq!(
                 d.diagview($engine).unwrap(),

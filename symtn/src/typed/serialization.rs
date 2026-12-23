@@ -30,11 +30,11 @@ const REPR_DENSE: u8 = 1;
 const REPR_DIAGONAL: u8 = 2;
 const REPR_ADJOINT: u8 = 3;
 
-/// Supplies stable provider keys and semantic sector labels for typed snapshots.
+/// Supplies stable rule keys and semantic sector labels for typed snapshots.
 ///
 /// A snapshot is a versioned semantic description, not a dump of Rust memory.
-/// It contains a provider key but not the provider object. During decoding,
-/// [`Self::resolve_provider`] supplies the provider instance used to rebuild the
+/// It contains a rule key but not the rule object. During decoding,
+/// [`Self::resolve_rule`] supplies the rule instance used to rebuild the
 /// object; the decoder recomputes its key and requires an exact match before
 /// querying it. Sector encodings must be canonical: equal labels must produce
 /// equal bytes, and decoding followed by encoding must reproduce the original
@@ -72,14 +72,14 @@ pub trait TypedPersistenceCodec<R>
 where
     R: TypedSectorAdmission,
 {
-    /// Error produced by provider resolution or semantic-label conversion.
+    /// Error produced by rule resolution or semantic-label conversion.
     type Error: std::error::Error + Send + Sync + 'static;
 
-    /// Stable key identifying the provider's category, codec, and gauge.
-    fn provider_key(&self, provider: &R) -> Result<Vec<u8>, Self::Error>;
+    /// Stable key identifying the rule's category, codec, and gauge.
+    fn rule_key(&self, rule: &R) -> Result<Vec<u8>, Self::Error>;
 
-    /// Returns the provider instance to use when decoding a stable key.
-    fn resolve_provider(&self, key: &[u8]) -> Result<Arc<R>, Self::Error>;
+    /// Returns the rule instance to use when decoding a stable key.
+    fn resolve_rule(&self, key: &[u8]) -> Result<Arc<R>, Self::Error>;
 
     /// Canonically encodes one public semantic sector label.
     fn encode_sector(&self, provider: &R, sector: &R::Sector) -> Result<Vec<u8>, Self::Error>;
@@ -503,14 +503,14 @@ fn read_header<'a, C, F>(
     Ok((reader, provider_key))
 }
 
-fn resolve_provider<R, C, F>(codec: &C, key: &[u8]) -> Result<Arc<R>, DecodeError<C::Error, F>>
+fn resolve_rule<R, C, F>(codec: &C, key: &[u8]) -> Result<Arc<R>, DecodeError<C::Error, F>>
 where
     R: TypedSectorAdmission,
     C: TypedPersistenceCodec<R>,
 {
-    let provider = codec.resolve_provider(key).map_err(DecodeError::Codec)?;
+    let provider = codec.resolve_rule(key).map_err(DecodeError::Codec)?;
     let actual = codec
-        .provider_key(provider.as_ref())
+        .rule_key(provider.as_ref())
         .map_err(DecodeError::Codec)?;
     if actual.as_slice() != key {
         return Err(DecodeError::ProviderMismatch);
@@ -1022,9 +1022,7 @@ where
     D: WireScalar,
     C: TypedPersistenceCodec<R>,
 {
-    let provider_key = codec
-        .provider_key(tensor.provider())
-        .map_err(EncodeError::Codec)?;
+    let provider_key = codec.rule_key(tensor.rule()).map_err(EncodeError::Codec)?;
     let mut output = Vec::new();
     put_header(&mut output, KIND_TENSOR, D::TAG, &provider_key)?;
     match &tensor.repr {
@@ -1672,7 +1670,7 @@ where
 {
     preflight_tensor::<D, C::Error, FacadeError<R>>(bytes, limits)?;
     let (mut reader, key) = read_header(bytes, limits, KIND_TENSOR, D::TAG)?;
-    let provider = resolve_provider(codec, key)?;
+    let provider = resolve_rule(codec, key)?;
     let record = read_tensor_record(&mut reader, limits, codec, provider.as_ref())?;
     reader.finish().map_err(DecodeError::InvalidFormat)?;
     match record {
@@ -1708,13 +1706,13 @@ struct BuiltinCodec;
 impl<R: PersistedRule> TypedPersistenceCodec<R> for BuiltinCodec {
     type Error = PersistedRuleError;
 
-    fn provider_key(&self, provider: &R) -> Result<Vec<u8>, Self::Error> {
+    fn rule_key(&self, provider: &R) -> Result<Vec<u8>, Self::Error> {
         let mut key = BUILTIN_KEY_PREFIX.to_vec();
         provider.write_key(&mut key)?;
         Ok(key)
     }
 
-    fn resolve_provider(&self, key: &[u8]) -> Result<Arc<R>, Self::Error> {
+    fn resolve_rule(&self, key: &[u8]) -> Result<Arc<R>, Self::Error> {
         let mut rest = key
             .strip_prefix(BUILTIN_KEY_PREFIX)
             .ok_or(PersistedRuleError::NotBuiltin)?;
@@ -1764,11 +1762,11 @@ where
     /// impl TypedPersistenceCodec<U1FusionRule> for U1Codec {
     ///     type Error = io::Error;
     ///
-    ///     fn provider_key(&self, _: &U1FusionRule) -> Result<Vec<u8>, Self::Error> {
+    ///     fn rule_key(&self, _: &U1FusionRule) -> Result<Vec<u8>, Self::Error> {
     ///         Ok(b"u1".to_vec())
     ///     }
     ///
-    ///     fn resolve_provider(&self, key: &[u8]) -> Result<Arc<U1FusionRule>, Self::Error> {
+    ///     fn resolve_rule(&self, key: &[u8]) -> Result<Arc<U1FusionRule>, Self::Error> {
     ///         (key == b"u1")
     ///             .then(|| Arc::clone(&self.0))
     ///             .ok_or_else(invalid_data)
@@ -1810,7 +1808,7 @@ where
     ///     &codec,
     /// )?;
     /// assert_eq!(restored_space.sectors()?, space.sectors()?);
-    /// assert!(std::ptr::eq(restored_space.provider(), provider.as_ref()));
+    /// assert!(std::ptr::eq(restored_space.rule(), provider.as_ref()));
     ///
     /// let tensor = TensorMap::<U1FusionRule, f64>::from_subblock_fn(engine,
     ///     &runtime,
@@ -1826,7 +1824,7 @@ where
     ///     &codec,
     /// )?;
     /// assert_eq!(restored_tensor.to_bytes_with(&codec)?, tensor_bytes);
-    /// assert!(std::ptr::eq(restored_tensor.provider(), provider.as_ref()));
+    /// assert!(std::ptr::eq(restored_tensor.rule(), provider.as_ref()));
     /// # Ok(())
     /// # }
     /// ```
@@ -1834,12 +1832,10 @@ where
     where
         C: TypedPersistenceCodec<R>,
     {
-        let provider_key = codec
-            .provider_key(self.provider())
-            .map_err(EncodeError::Codec)?;
+        let provider_key = codec.rule_key(self.rule()).map_err(EncodeError::Codec)?;
         let mut output = Vec::new();
         put_header(&mut output, KIND_SPACE, SCALAR_NONE, &provider_key)?;
-        encode_leg(&mut output, codec, self.provider(), &self.leg)?;
+        encode_leg(&mut output, codec, self.rule(), &self.leg)?;
         Ok(output)
     }
 }
@@ -1881,7 +1877,7 @@ where
         let _ = engines;
         preflight_graded_space::<C::Error, FacadeError<R>>(bytes, limits)?;
         let (mut reader, key) = read_header(bytes, limits, KIND_SPACE, SCALAR_NONE)?;
-        let provider = resolve_provider(codec, key)?;
+        let provider = resolve_rule(codec, key)?;
         let record = read_leg(&mut reader, limits, codec, provider.as_ref())?;
         reader.finish().map_err(DecodeError::InvalidFormat)?;
         build_leg(provider, record).map_err(DecodeError::Facade)

@@ -678,15 +678,15 @@ fn mixed_slice_accumulator_uses_final_contraction_authority() {
     let expected = planned
         .execute(engine, &refs, &mut Default::default())
         .unwrap();
-    assert!(std::ptr::eq(expected.provider(), providers[1].as_ref()));
+    assert!(std::ptr::eq(expected.rule(), providers[1].as_ref()));
 
     let sliced = network
         .plan(&refs, &Sliced::labels(planned.plan(), ["c", "x"]))
         .unwrap();
     let (actual, _) = execute_sliced(engine, &sliced, &refs, usize::MAX).unwrap();
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
-    assert!(std::ptr::eq(actual.provider(), providers[1].as_ref()));
-    assert!(!std::ptr::eq(actual.provider(), providers[0].as_ref()));
+    assert!(std::ptr::eq(actual.rule(), providers[1].as_ref()));
+    assert!(!std::ptr::eq(actual.rule(), providers[0].as_ref()));
 }
 
 #[test]
@@ -1124,7 +1124,7 @@ fn host_diagonal_operands_classify_as_compact_for_device_admission() {
     let symtn::typed::Svd { s: compact, .. } = dense.svd_compact(engine, &[0], &[1]).unwrap();
     assert!(device_operand_admission(
         true,
-        symtn::sector::FusionRule::braiding_style(dense.provider()),
+        symtn::sector::FusionRule::braiding_style(dense.rule()),
         [
             __network::network_reuse_class(&dense, false),
             __network::network_reuse_class(&dense, true)
@@ -1134,7 +1134,7 @@ fn host_diagonal_operands_classify_as_compact_for_device_admission() {
     assert!(matches!(
         device_operand_admission(
             true,
-            symtn::sector::FusionRule::braiding_style(compact.provider()),
+            symtn::sector::FusionRule::braiding_style(compact.rule()),
             [__network::network_reuse_class(&compact, false)],
         ),
         Err(Error::UnsupportedOnDevice(_))
@@ -1614,7 +1614,7 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
         ),
         before
     );
-    assert!(std::ptr::eq(rhs_only.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(rhs_only.rule(), provider.as_ref()));
 
     let retained = rhs_only.clone();
     assert!(matches!(
@@ -1662,7 +1662,7 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
         replaced.dense_data().unwrap().as_ptr(),
         retained.dense_data().unwrap().as_ptr()
     );
-    assert!(std::ptr::eq(replaced.provider(), other_provider.as_ref()));
+    assert!(std::ptr::eq(replaced.rule(), other_provider.as_ref()));
 
     let replaced = replaced.clone();
     let wide_left = space(&other_provider, 12);

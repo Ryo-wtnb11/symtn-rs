@@ -91,7 +91,7 @@ fn assert_typed_cuda_qr_matches_host<R>(
         + CheckedFusionAlgebra
         + SectorCodec,
 {
-    let provider = source.provider() as *const R;
+    let provider = source.rule() as *const R;
     let runtime = symtn::typed::__network::runtime_identity(source.runtime());
     let source_bits: Vec<_> = source
         .dense_data()
@@ -118,7 +118,7 @@ fn assert_typed_cuda_qr_matches_host<R>(
         .unwrap();
 
     for factor in [&left_device, &right_device] {
-        assert!(std::ptr::eq(factor.provider(), provider));
+        assert!(std::ptr::eq(factor.rule(), provider));
         assert!(runtime.matches(factor.runtime()));
         assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
     }

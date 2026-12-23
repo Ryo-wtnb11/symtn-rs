@@ -94,7 +94,7 @@ fn assert_multiplicity<D: Payload>(g: &LieLeg, t: &Host<D>, what: &str) {
 
 /// The quantum dimension of `sector` in the group of `space`.
 fn dim(space: &GradedSpace<Lie>, sector: &LieIrrep) -> f64 {
-    space.provider().category().dim(sector)
+    space.rule().category().dim(sector)
 }
 
 fn download<D: Payload>(t: &Device<D>) -> Host<D> {

@@ -19,9 +19,9 @@ fn sun_checked_generic_compact_svd_preserves_provider_and_reconstructs() {
         .unwrap();
 
     let Svd { u, s, vh } = source.svd_compact(engine, &[0], &[1]).unwrap();
-    assert!(std::ptr::eq(u.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(s.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(vh.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(u.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(s.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(vh.rule(), provider.as_ref()));
     let rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
     assert!(rebuilt
         .dense_data()
@@ -36,9 +36,9 @@ fn sun_checked_generic_compact_svd_preserves_provider_and_reconstructs() {
         s: complex_s,
         vh: complex_vh,
     } = complex.svd_compact(engine, &[0], &[1]).unwrap();
-    assert!(std::ptr::eq(complex_u.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(complex_s.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(complex_vh.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(complex_u.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(complex_s.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(complex_vh.rule(), provider.as_ref()));
     let complex_rebuilt = complex_u
         .compose(engine, &complex_s)
         .unwrap()
@@ -82,7 +82,7 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
     .unwrap();
     let Svd { u, s, vh } = input.svd_compact(engine, &[0], &[1]).unwrap();
     for factor in [&u, &s, &vh] {
-        assert!(std::ptr::eq(factor.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(factor.rule(), provider.as_ref()));
     }
     assert_eq!(
         s.diagview(engine).unwrap()[0].values,
@@ -184,7 +184,7 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
 
     let Svd { u, s, vh } = input.svd_full(engine, &[0], &[1]).unwrap();
     for factor in [&u, &s, &vh] {
-        assert!(std::ptr::eq(factor.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(factor.rule(), provider.as_ref()));
     }
     assert!(s.dense_data().is_err());
     for (actual, expected) in [(&u, &expected_u), (&vh, &expected_vh)] {
@@ -239,7 +239,7 @@ fn checked_compact_diagonal_svd_preserves_dual_and_changed_roles() {
     let input: TensorMap<_, f64> =
         TensorMap::diagonal(engine, &runtime, &dual_bond, [(Label::X, vec![-2.0, 0.0])]).unwrap();
     let Svd { u, s, vh } = input.svd_compact(engine, &[0], &[1]).unwrap();
-    assert!(std::ptr::eq(u.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(u.rule(), provider.as_ref()));
     assert_eq!(s.diagview(engine).unwrap()[0].values, [2.0, 0.0]);
     let rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
     assert_eq!(
@@ -247,7 +247,7 @@ fn checked_compact_diagonal_svd_preserves_dual_and_changed_roles() {
         input.materialize(engine).unwrap().dense_data().unwrap()
     );
     let Svd { u, s, vh } = input.svd_full(engine, &[0], &[1]).unwrap();
-    assert!(std::ptr::eq(u.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(u.rule(), provider.as_ref()));
     assert_eq!(s.diagview(engine).unwrap()[0].values, [2.0, 0.0]);
     let rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();
     assert_eq!(
@@ -326,9 +326,9 @@ fn sun_checked_generic_full_svd_preserves_provider_reconstructs_and_accepts_lazy
         .unwrap();
 
     let Svd { u, s, vh } = source.svd_full(engine, &[0], &[1]).unwrap();
-    assert!(std::ptr::eq(u.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(s.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(vh.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(u.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(s.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(vh.rule(), provider.as_ref()));
     assert!(s.dense_data().is_err());
     assert_eq!(s.diagview(engine).unwrap().len(), 1);
     let rebuilt = u.compose(engine, &s).unwrap().compose(engine, &vh).unwrap();

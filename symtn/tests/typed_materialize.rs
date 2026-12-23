@@ -109,7 +109,7 @@ macro_rules! assert_independent_owned_copy {
         assert_eq!(result.codomain(), input.codomain(), "{what}: codomain");
         assert_eq!(result.domain(), input.domain(), "{what}: domain");
         assert!(
-            std::ptr::eq(result.provider(), input.provider()),
+            std::ptr::eq(result.rule(), input.rule()),
             "{what}: provider allocation"
         );
         assert!(

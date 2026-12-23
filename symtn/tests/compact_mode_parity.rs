@@ -354,7 +354,7 @@ macro_rules! twist_rows {
         let conv = $conv;
         let odd_twist: f64 = $odd_twist;
         let leg = z2_leg($rule);
-        let label = parity_label(leg.provider());
+        let label = parity_label(leg.rule());
         let spectrum = SECTORS
             .iter()
             .map(|&(p, k)| {
@@ -1219,7 +1219,7 @@ fn checked_compose_arms_query_no_provider() {
     // would fail.
     let rule = CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0);
     let fixture = bond_fixture(&z2_leg(rule), parity, |x: f64| x);
-    let provider = fixture.d.provider();
+    let provider = fixture.d.rule();
     provider.fail_queries.store(true, Ordering::Relaxed);
     for (what, compact, lhs, rhs, spec) in COMPOSE_CASES {
         let (lhs, rhs) = (pick(&fixture, lhs), pick(&fixture, rhs));
@@ -1270,11 +1270,7 @@ fn checked_reordered_contract_arm_failure_is_typed_and_nonpublishing() {
         })
     };
     let before = published();
-    fixture
-        .d
-        .provider()
-        .fail_queries
-        .store(true, Ordering::Relaxed);
+    fixture.d.rule().fail_queries.store(true, Ordering::Relaxed);
     let result = fixture.a.contract(
         engine,
         &fixture.d,
@@ -1282,7 +1278,7 @@ fn checked_reordered_contract_arm_failure_is_typed_and_nonpublishing() {
     );
     fixture
         .d
-        .provider()
+        .rule()
         .fail_queries
         .store(false, Ordering::Relaxed);
     assert!(
@@ -1774,7 +1770,7 @@ fn checked_compact_braid_decline_replays_in_one_staging() {
                 .with_salt(salt)
         };
         let ledger = |engine: &mut dyn Engine, tensor: &TensorMap<CheckedZ2, f32>| {
-            let provider = tensor.provider();
+            let provider = tensor.rule();
             let mut counts = Vec::new();
             let mut result = None;
             for _ in 0..2 {
@@ -1820,7 +1816,7 @@ fn checked_compact_swap_queries_the_provider_like_the_dense_route() {
     // own staging, so cold and warm provider queries are the dense route's.
     let rule = |salt| CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0).with_salt(salt);
     let ledger = |engine: &mut dyn Engine, tensor: &TensorMap<CheckedZ2, f64>| {
-        let provider = tensor.provider();
+        let provider = tensor.rule();
         (0..2)
             .map(|_| {
                 provider.queries.store(0, Ordering::Relaxed);
@@ -2065,7 +2061,7 @@ fn checked_compact_full_trace_queries_the_provider_like_the_dense_route() {
     // cold and warm provider queries are the dense route's.
     let rule = |salt| CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0).with_salt(salt);
     let ledger = |engine: &mut dyn Engine, tensor: &TensorMap<CheckedZ2, f64>| {
-        let provider = tensor.provider();
+        let provider = tensor.rule();
         (0..2)
             .map(|_| {
                 provider.queries.store(0, Ordering::Relaxed);
@@ -2113,7 +2109,7 @@ fn checked_compact_full_trace_failure_is_typed_and_nonpublishing() {
         })
     };
     let before = published();
-    let provider = compact.provider();
+    let provider = compact.rule();
     provider.fail_queries.store(true, Ordering::Relaxed);
     let result = compact.trace_pairs(engine, &[(0, 1)]);
     let dense_result = dense.trace_pairs(engine, &[(0, 1)]);
@@ -2560,7 +2556,7 @@ fn checked_compact_transform_into_queries_the_provider_like_eager() {
     // arm's own staging, so cold and warm provider queries are eager's.
     let mut ledger =
         |tensor: &TensorMap<CheckedZ2, f64>, leg: &GradedSpace<CheckedZ2>, op: &str, into: bool| {
-            let provider = tensor.provider();
+            let provider = tensor.rule();
             // Built on the swapped legs directly: deriving them through the eager
             // op would warm the very caches the cold count reads.
             let dual = leg.dual().unwrap();
@@ -2651,7 +2647,7 @@ fn checked_lazy_transform_into_queries_no_more_than_eager() {
     let mut ledger = |salt: u8, into: bool| {
         let lazy = lazy_z2(&runtime, salt);
         let mut destination = lazy_z2_destination(&runtime, salt);
-        let provider = lazy.provider();
+        let provider = lazy.rule();
         (0..2)
             .map(|_| {
                 provider.queries.store(0, Ordering::Relaxed);
@@ -2743,13 +2739,10 @@ fn checked_compact_and_lazy_transform_into_failure_is_typed_and_nonpublishing() 
             assert_ne!(published(), before, "{name}: the success published nothing");
         }};
     }
-    fails_then_publishes!(
-        "compact braid",
-        compact.provider(),
-        compact_destination,
-        |d| compact.braid_into(engine, &[1], &[0], &[0, 1], Dest::scaled(d, 1.0, 0.5))
-    );
-    fails_then_publishes!("lazy permute", lazy.provider(), lazy_destination, |d| lazy
+    fails_then_publishes!("compact braid", compact.rule(), compact_destination, |d| {
+        compact.braid_into(engine, &[1], &[0], &[0, 1], Dest::scaled(d, 1.0, 0.5))
+    });
+    fails_then_publishes!("lazy permute", lazy.rule(), lazy_destination, |d| lazy
         .permute_into(engine, &[1, 0], &[2], Dest::scaled(d, 1.0, 0.5)));
 }
 
@@ -2809,7 +2802,7 @@ fn checked_contract_into_queries_the_provider_like_eager() {
         let (what, _, lhs, rhs, spec) = DENSE_AND_ARM_CASES[case];
         let mut destination = contract_destination(&fixture, DENSE_AND_ARM_CASES[case]);
         let (lhs, rhs, spec) = (pick(&fixture, lhs), pick(&fixture, rhs), spec.unwrap());
-        let provider = fixture.d.provider();
+        let provider = fixture.d.rule();
         let counts = (0..2)
             .map(|_| {
                 provider.queries.store(0, Ordering::Relaxed);
@@ -2911,7 +2904,7 @@ fn checked_contract_into_failure_is_typed_and_nonpublishing() {
         let fixture = bond_fixture(&z2_leg(rule), parity, |x: f64| x);
         let mut destination = contract_destination(&fixture, case);
         let (lhs, rhs, spec) = (pick(&fixture, lhs), pick(&fixture, rhs), spec.unwrap());
-        let provider = fixture.d.provider();
+        let provider = fixture.d.rule();
         let (before, original) = (published(), bits(&destination));
 
         provider.fail_queries.store(true, Ordering::Relaxed);
@@ -3147,7 +3140,7 @@ fn checked_trace_pairs_into_queries_the_provider_like_eager() {
             let source = trace_into_source(&runtime, salt, kind);
             let mut destination = trace_into_destination(source.runtime(), salt, kind);
             let pairs = trace_into_pairs(kind);
-            let provider = source.provider();
+            let provider = source.rule();
             (0..2)
                 .map(|_| {
                     provider.queries.store(0, Ordering::Relaxed);
@@ -3221,7 +3214,7 @@ fn checked_trace_pairs_into_failure_is_typed_and_nonpublishing() {
                 (info.admissions(), info.entries(), info.charged_bytes())
             })
         };
-        let provider = source.provider();
+        let provider = source.rule();
         let (before, original) = (published(), bits(&destination));
 
         provider.fail_queries.store(true, Ordering::Relaxed);

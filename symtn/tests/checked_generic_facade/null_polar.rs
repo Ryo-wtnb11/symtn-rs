@@ -58,7 +58,7 @@ fn checked_generic_polar_lazy_redirects_to_the_opposite_parent_operation() {
         &parent_w.adjoint(engine).unwrap(),
         |a, b| (a - b).norm(),
     );
-    assert!(std::ptr::eq(actual_w.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(actual_w.rule(), provider.as_ref()));
     assert!(
         symtn::typed::__network::runtime_identity(actual_w.runtime()).matches(source.runtime())
     );
@@ -179,7 +179,7 @@ fn checked_generic_null_spaces_cover_shape_zero_disjoint_and_side_only_sectors()
             source.left_null(engine, &[0], &[1]).unwrap(),
             source.right_null(engine, &[0], &[1]).unwrap(),
         ] {
-            assert!(std::ptr::eq(null.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(null.rule(), provider.as_ref()));
             assert!(null.dense_data().unwrap().is_empty());
         }
     }
@@ -204,7 +204,7 @@ fn checked_generic_null_spaces_cover_shape_zero_disjoint_and_side_only_sectors()
         })
         .unwrap();
     let left = tall.left_null(engine, &[0], &[1]).unwrap();
-    assert!(std::ptr::eq(left.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(left.rule(), provider.as_ref()));
     assert_eq!(left.dense_data().unwrap().len(), 3);
     let left_adjoint = owned(engine, &left);
     assert!(
@@ -323,8 +323,8 @@ fn assert_sun_checked_generic_null_spaces<D>(
 
     let left = source.left_null(engine, &[0, 1], &[2]).unwrap();
     let right = source.right_null(engine, &[0, 1], &[2]).unwrap();
-    assert!(std::ptr::eq(left.provider(), provider.as_ref()));
-    assert!(std::ptr::eq(right.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(left.rule(), provider.as_ref()));
+    assert!(std::ptr::eq(right.rule(), provider.as_ref()));
     assert!(right.dense_data().unwrap().is_empty());
     assert_eq!(left.domain()[0].degeneracy(&label).unwrap(), 2 * 2 * 2 - 2);
 
@@ -361,7 +361,7 @@ fn assert_sun_checked_generic_null_spaces<D>(
     let below = symtn::typed::Truncation::below(0.0, f64::EPSILON.powf(2.0 / 3.0)).unwrap();
     let found = bond.find_truncated(&spectrum, &below).unwrap();
     let revealed = u.restrict_leg(engine, &[(2, &found.selection)]).unwrap();
-    assert!(std::ptr::eq(revealed.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(revealed.rule(), provider.as_ref()));
     assert_eq!(
         revealed.domain()[0].degeneracy(&label).unwrap(),
         2 * 2 * 2 - 1
@@ -406,7 +406,7 @@ fn assert_sun_checked_generic_null_spaces<D>(
 
     let lazy = source.adjoint(engine).unwrap();
     let lazy_right = lazy.right_null(engine, &[0], &[1, 2]).unwrap();
-    assert!(std::ptr::eq(lazy_right.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(lazy_right.rule(), provider.as_ref()));
     // Path agreement is the contract: the lazy route is defined as the
     // adjoint of the parent's left null space, gauge included.
     numerics::assert_slices_close(
@@ -505,8 +505,8 @@ fn assert_sun_checked_generic_polar_qh<D>(
             let RightPolar { p, wh } = source.right_polar(engine, &[0, 1], &[2, 3]).unwrap();
             (wh, p)
         };
-        assert!(std::ptr::eq(actual_q.provider(), provider.as_ref()));
-        assert!(std::ptr::eq(actual_h.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(actual_q.rule(), provider.as_ref()));
+        assert!(std::ptr::eq(actual_h.rule(), provider.as_ref()));
         assert_eq!(actual_q.codomain(), source.codomain());
         assert_eq!(actual_q.domain(), source.domain());
         assert_same_checked_generic_layout_and_close(&actual_q, &expected_q, close);

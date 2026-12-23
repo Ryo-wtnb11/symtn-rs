@@ -205,5 +205,5 @@ fn typed_u1_general_exp_matches_the_upper_triangular_oracle() {
             assert!((actual - expected).abs() <= 1.0e-12 * expected.abs().max(1.0));
         }
     }
-    assert!(std::ptr::eq(image.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(image.rule(), provider.as_ref()));
 }

@@ -331,9 +331,8 @@ where
         }
         // Why the provider rather than a stored flag: `braiding_style` is the
         // rule's own answer.
-        let fermionic =
-            <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.provider())
-                == symtn_core::BraidingStyleKind::Fermionic;
+        let fermionic = <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.rule())
+            == symtn_core::BraidingStyleKind::Fermionic;
         if fermionic
             && other
                 .logical_space()

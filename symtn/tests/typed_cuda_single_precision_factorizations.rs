@@ -288,9 +288,9 @@ fn assert_device_svd_matches_host<R, D>(
     } = device
         .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap();
-    let provider = source.provider() as *const R;
+    let provider = source.rule() as *const R;
     for factor in [&device_u, &device_s, &device_vh] {
-        assert!(std::ptr::eq(factor.provider(), provider));
+        assert!(std::ptr::eq(factor.rule(), provider));
         assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
     }
 

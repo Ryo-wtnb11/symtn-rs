@@ -33,7 +33,7 @@ fn assert_cuda_tensor_matches_host<R>(
         + CheckedFusionAlgebra
         + SectorCodec,
 {
-    assert!(std::ptr::eq(actual.provider(), provider));
+    assert!(std::ptr::eq(actual.rule(), provider));
     assert!(runtime.matches(actual.runtime()));
     assert_eq!(
         actual.logical_space().space(),
@@ -76,7 +76,7 @@ where
     let spec = ContractSpec::new(&lhs_axes, &rhs_axes, codomain, domain);
     let expected_contract = lhs.contract(cpu, rhs, spec).unwrap();
     let expected_compose = lhs.compose(cpu, rhs).unwrap();
-    let provider = lhs.provider() as *const R;
+    let provider = lhs.rule() as *const R;
     let runtime = lhs.runtime().identity();
 
     for (lhs_adjoint, rhs_adjoint) in [(false, false), (true, false), (false, true), (true, true)] {

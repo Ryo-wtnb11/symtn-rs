@@ -65,10 +65,7 @@ macro_rules! assert_decompositions {
             ("svd_full", a.svd_full($engine, &rows, &cols).unwrap()),
         ] {
             for factor in [&u, &s, &vh] {
-                assert!(
-                    std::ptr::eq(factor.provider(), $provider.as_ref()),
-                    "{name}"
-                );
+                assert!(std::ptr::eq(factor.rule(), $provider.as_ref()), "{name}");
             }
             if name == "svd_compact" {
                 assert!(s.dense_data().is_err(), "compact S is a compact diagonal");
@@ -102,7 +99,7 @@ macro_rules! assert_decompositions {
             a.qr_full($engine, &rows, &cols).unwrap(),
         ];
         for Qr { q, r } in &qr {
-            assert!(std::ptr::eq(q.provider(), $provider.as_ref()));
+            assert!(std::ptr::eq(q.rule(), $provider.as_ref()));
             assert_eq!(q.codomain(), a.codomain());
             assert_eq!(r.domain(), a.domain());
             assert_eq!(q.domain(), r.codomain());
@@ -119,7 +116,7 @@ macro_rules! assert_decompositions {
             a.lq_full($engine, &rows, &cols).unwrap(),
         ];
         for Lq { l, q } in &lq {
-            assert!(std::ptr::eq(q.provider(), $provider.as_ref()));
+            assert!(std::ptr::eq(q.rule(), $provider.as_ref()));
             assert_eq!(l.codomain(), a.codomain());
             assert_eq!(q.domain(), a.domain());
             assert_eq!(l.domain(), q.codomain());
@@ -227,7 +224,7 @@ in_both_modes! {
             .unwrap();
         let vh = vh.restrict_leg(engine, &[(0, &found.selection)]).unwrap();
         for factor in [&u, &s, &vh] {
-            assert!(std::ptr::eq(factor.provider(), provider.as_ref()));
+            assert!(std::ptr::eq(factor.rule(), provider.as_ref()));
         }
         let kept: Vec<f64> =
             s.diagview(engine).unwrap().into_iter().flat_map(|e| e.values).collect();
@@ -437,8 +434,8 @@ in_both_modes! {
         dense_close("complex", &got, &flat);
 
         let Eigh { d, v } = real.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-        assert!(std::ptr::eq(d.provider(), provider.as_ref()));
-        assert!(std::ptr::eq(v.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(d.rule(), provider.as_ref()));
+        assert!(std::ptr::eq(v.rule(), provider.as_ref()));
         assert!(d.dense_data().is_err(), "D is a compact diagonal");
         assert_eq!(v.codomain(), real.codomain());
         let v_adjoint = v.adjoint(engine).unwrap().materialize(engine).unwrap();
@@ -548,8 +545,8 @@ in_both_modes! {
         dense_close("charged", &sorted(spectrum[1].values.clone()), &[c(-3.0), c(1.0), c(2.0)]);
 
         let Eig { d, v } = real.eig_full(engine, &[0], &[1]).unwrap();
-        assert!(std::ptr::eq(d.provider(), provider.as_ref()));
-        assert!(std::ptr::eq(v.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(d.rule(), provider.as_ref()));
+        assert!(std::ptr::eq(v.rule(), provider.as_ref()));
         let av = real.convert::<Complex64>(engine).unwrap().compose(engine, &v).unwrap();
         let vd = v.compose(engine, &d).unwrap();
         dense_close("A V = V D", av.dense_data().unwrap(), vd.dense_data().unwrap());
@@ -622,7 +619,7 @@ in_both_modes! {
         let (q_tensor, h_tensor) = (build(engine, q), build(engine, h));
         let LeftPolar { w, p } =
             build(engine, product_2x2(q, h)).left_polar(engine, &[0], &[1]).unwrap();
-        assert!(std::ptr::eq(w.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(w.rule(), provider.as_ref()));
         dense_close("left W", w.dense_data().unwrap(), q_tensor.dense_data().unwrap());
         dense_close("left P", p.dense_data().unwrap(), h_tensor.dense_data().unwrap());
         let RightPolar { p, wh } =

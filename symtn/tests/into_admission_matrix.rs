@@ -297,7 +297,7 @@ macro_rules! beta_cells {
                 seeded_destination!($engine, $kind, $runtime, eager, seed);
             let before = dense(&destination);
             let payload = destination.dense_data().unwrap().as_ptr();
-            let provider = destination.provider() as *const _;
+            let provider = destination.rule() as *const _;
             {
                 let ($dst, $a, $b) = (&mut destination, <$d>::alpha(), <$d>::lift(beta));
                 $into.unwrap();
@@ -308,7 +308,7 @@ macro_rules! beta_cells {
                 payload,
                 "{what}"
             );
-            assert!(std::ptr::eq(destination.provider(), provider), "{what}");
+            assert!(std::ptr::eq(destination.rule(), provider), "{what}");
             let alpha: Complex64 = <$d>::alpha().into();
             let got = dense(&destination);
             assert_eq!(got.len(), expected_eager.len(), "{what}");
@@ -2666,7 +2666,7 @@ fn into_keeps_a_destination_on_its_own_equal_provider_instance() {
     let source = source!(engine, &runtime, v, w, key);
     let (v, w) = u1_legs();
     let twin = source!(engine, &runtime, v, w, key);
-    assert!(!std::ptr::eq(source.provider(), twin.provider()));
+    assert!(!std::ptr::eq(source.rule(), twin.rule()));
     let spec = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]);
     let check = |what: &str, destination: &TensorMap<U1FusionRule, f64>, eager: Vec<Complex64>| {
         let got = dense(destination);
@@ -2677,7 +2677,7 @@ fn into_keeps_a_destination_on_its_own_equal_provider_instance() {
     };
 
     let mut destination = twin.permute(engine, &[2, 0], &[1, 3]).unwrap();
-    let provider = destination.provider() as *const _;
+    let provider = destination.rule() as *const _;
     source
         .permute_into(
             engine,
@@ -2686,7 +2686,7 @@ fn into_keeps_a_destination_on_its_own_equal_provider_instance() {
             Dest::scaled(&mut destination, 1.5, 0.0),
         )
         .unwrap();
-    assert!(std::ptr::eq(destination.provider(), provider));
+    assert!(std::ptr::eq(destination.rule(), provider));
     check(
         "permute",
         &destination,
@@ -2694,7 +2694,7 @@ fn into_keeps_a_destination_on_its_own_equal_provider_instance() {
     );
 
     let mut destination = twin.contract(engine, &twin, spec).unwrap();
-    let provider = destination.provider() as *const _;
+    let provider = destination.rule() as *const _;
     source
         .contract_into(
             engine,
@@ -2703,7 +2703,7 @@ fn into_keeps_a_destination_on_its_own_equal_provider_instance() {
             Dest::scaled(&mut destination, 1.5, 0.0),
         )
         .unwrap();
-    assert!(std::ptr::eq(destination.provider(), provider));
+    assert!(std::ptr::eq(destination.rule(), provider));
     check(
         "contract",
         &destination,

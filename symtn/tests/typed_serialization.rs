@@ -62,11 +62,11 @@ impl Su2Codec {
 impl TypedPersistenceCodec<Su2Rule> for Su2Codec {
     type Error = CodecError;
 
-    fn provider_key(&self, _provider: &Su2Rule) -> Result<Vec<u8>, Self::Error> {
+    fn rule_key(&self, _provider: &Su2Rule) -> Result<Vec<u8>, Self::Error> {
         Ok(b"su2".to_vec())
     }
 
-    fn resolve_provider(&self, key: &[u8]) -> Result<Arc<Su2Rule>, Self::Error> {
+    fn resolve_rule(&self, key: &[u8]) -> Result<Arc<Su2Rule>, Self::Error> {
         self.resolve_calls.fetch_add(1, Ordering::Relaxed);
         if self.missing_provider || (key != b"su2" && !self.accept_foreign_key) {
             Err(CodecError::MissingProvider)
@@ -104,11 +104,11 @@ struct U1Codec {
 impl TypedPersistenceCodec<U1FusionRule> for U1Codec {
     type Error = CodecError;
 
-    fn provider_key(&self, _provider: &U1FusionRule) -> Result<Vec<u8>, Self::Error> {
+    fn rule_key(&self, _provider: &U1FusionRule) -> Result<Vec<u8>, Self::Error> {
         Ok(b"u1".to_vec())
     }
 
-    fn resolve_provider(&self, key: &[u8]) -> Result<Arc<U1FusionRule>, Self::Error> {
+    fn resolve_rule(&self, key: &[u8]) -> Result<Arc<U1FusionRule>, Self::Error> {
         if key == b"u1" {
             Ok(Arc::clone(&self.provider))
         } else {
@@ -145,11 +145,11 @@ struct GenericCodec {
 impl TypedPersistenceCodec<GenericToy> for GenericCodec {
     type Error = GenericError;
 
-    fn provider_key(&self, _provider: &GenericToy) -> Result<Vec<u8>, Self::Error> {
+    fn rule_key(&self, _provider: &GenericToy) -> Result<Vec<u8>, Self::Error> {
         Ok(b"generic-toy".to_vec())
     }
 
-    fn resolve_provider(&self, key: &[u8]) -> Result<Arc<GenericToy>, Self::Error> {
+    fn resolve_rule(&self, key: &[u8]) -> Result<Arc<GenericToy>, Self::Error> {
         if key == b"generic-toy" {
             Ok(Arc::clone(&self.provider))
         } else {
@@ -283,9 +283,9 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
     )
     .unwrap();
 
-    assert!(std::ptr::eq(restored.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(restored.rule(), provider.as_ref()));
     for space in restored.codomain().iter().chain(restored.domain().iter()) {
-        assert!(std::ptr::eq(space.provider(), provider.as_ref()));
+        assert!(std::ptr::eq(space.rule(), provider.as_ref()));
     }
     assert_eq!(
         restored.dense_data().unwrap().len(),
@@ -322,7 +322,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         &codec,
     )
     .unwrap();
-    assert!(std::ptr::eq(restored_complex.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(restored_complex.rule(), provider.as_ref()));
     assert!(matches!(
         symtn::typed::__network::network_reuse_class(&restored_complex, false),
         NetworkReuseClass::OwnedDense
@@ -347,7 +347,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
     )
     .unwrap();
     assert!(std::ptr::eq(
-        restored_complex_lazy.provider(),
+        restored_complex_lazy.rule(),
         provider.as_ref()
     ));
     assert!(matches!(
@@ -396,7 +396,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         &codec,
     )
     .unwrap();
-    assert!(std::ptr::eq(restored_adjoint.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(restored_adjoint.rule(), provider.as_ref()));
     assert!(
         symtn::typed::__network::network_reuse_class(&restored_adjoint, false)
             == symtn::typed::__network::network_reuse_class(&factor_adjoint, false)
@@ -447,7 +447,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
     )
     .unwrap();
     assert!(std::ptr::eq(
-        restored_complex_factor.provider(),
+        restored_complex_factor.rule(),
         provider.as_ref()
     ));
     assert!(matches!(
@@ -482,7 +482,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
     )
     .unwrap();
     assert!(std::ptr::eq(
-        restored_complex_factor_lazy.provider(),
+        restored_complex_factor_lazy.rule(),
         provider.as_ref()
     ));
     assert!(matches!(
@@ -566,7 +566,7 @@ fn graded_space_roundtrip_keeps_duality_exact_arc_and_deterministic_bytes() {
         GradedSpace::<Su2Rule>::from_bytes_with(engine, &bytes, DecodeLimits::default(), &codec)
             .unwrap();
 
-    assert!(std::ptr::eq(restored.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(restored.rule(), provider.as_ref()));
     assert!(restored.is_dual());
     assert_eq!(restored.sectors().unwrap(), source.sectors().unwrap());
     assert_eq!(restored.degeneracies(), source.degeneracies());
@@ -592,7 +592,7 @@ fn non_self_dual_u1_space_roundtrip_does_not_dualize_twice() {
     )
     .unwrap();
 
-    assert!(std::ptr::eq(restored.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(restored.rule(), provider.as_ref()));
     assert!(restored.is_dual());
     assert_eq!(restored.sectors().unwrap(), [U1Irrep::new(-3).unwrap()]);
     assert_eq!(restored.degeneracies(), [7]);
@@ -697,7 +697,7 @@ fn dense_su2_f64_and_c64_roundtrip_exact_bits_and_semantic_blocks() {
             .map(|x| (x.re.to_bits(), x.im.to_bits()))
             .collect::<Vec<_>>()
     );
-    assert!(std::ptr::eq(restored_real.provider(), provider.as_ref()));
+    assert!(std::ptr::eq(restored_real.rule(), provider.as_ref()));
     assert_eq!(restored_real.subblock_count(), real.subblock_count());
     for index in 0..real.subblock_count() {
         assert_eq!(
@@ -770,7 +770,7 @@ fn compact_and_lazy_representations_survive_roundtrip() {
     )
     .unwrap();
     assert!(std::ptr::eq(
-        restored_compact_complex.provider(),
+        restored_compact_complex.rule(),
         provider.as_ref()
     ));
     assert!(matches!(
@@ -811,7 +811,7 @@ fn compact_and_lazy_representations_survive_roundtrip() {
     )
     .unwrap();
     assert!(std::ptr::eq(
-        restored_compact_adjoint.provider(),
+        restored_compact_adjoint.rule(),
         provider.as_ref()
     ));
     assert!(matches!(
@@ -887,7 +887,7 @@ fn compact_and_lazy_representations_survive_roundtrip() {
     )
     .unwrap();
     assert!(std::ptr::eq(
-        restored_lazy_complex.provider(),
+        restored_lazy_complex.rule(),
         provider.as_ref()
     ));
     assert!(matches!(
@@ -1300,11 +1300,11 @@ struct FermionCodec {
 impl TypedPersistenceCodec<FermionParityFusionRule> for FermionCodec {
     type Error = CodecError;
 
-    fn provider_key(&self, _provider: &FermionParityFusionRule) -> Result<Vec<u8>, Self::Error> {
+    fn rule_key(&self, _provider: &FermionParityFusionRule) -> Result<Vec<u8>, Self::Error> {
         Ok(b"fermion-parity".to_vec())
     }
 
-    fn resolve_provider(&self, key: &[u8]) -> Result<Arc<FermionParityFusionRule>, Self::Error> {
+    fn resolve_rule(&self, key: &[u8]) -> Result<Arc<FermionParityFusionRule>, Self::Error> {
         if key == b"fermion-parity" {
             Ok(Arc::clone(&self.provider))
         } else {
@@ -1361,7 +1361,7 @@ macro_rules! single_precision_roundtrip {
                 let bytes = source.encode(codec);
                 assert_eq!(bytes[11], <$scalar as Tag>::TAG);
                 let restored = TensorMap::<R, $scalar>::decode(engine, runtime, &bytes, codec);
-                assert!(std::ptr::eq(restored.provider(), source.provider()));
+                assert!(std::ptr::eq(restored.rule(), source.rule()));
                 assert!(symtn::typed::__network::network_reuse_class(&restored, false) == class);
                 assert_eq!(
                     restored

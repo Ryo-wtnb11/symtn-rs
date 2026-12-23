@@ -43,16 +43,16 @@ fn assert_same<R>(
         + Send
         + std::fmt::Debug,
 {
-    assert!(std::ptr::eq(actual.provider(), provider));
-    assert!(std::ptr::eq(expected.provider(), provider));
+    assert!(std::ptr::eq(actual.rule(), provider));
+    assert!(std::ptr::eq(expected.rule(), provider));
     assert!(actual
         .codomain()
         .iter()
-        .all(|leg| std::ptr::eq(leg.provider(), provider)));
+        .all(|leg| std::ptr::eq(leg.rule(), provider)));
     assert!(actual
         .domain()
         .iter()
-        .all(|leg| std::ptr::eq(leg.provider(), provider)));
+        .all(|leg| std::ptr::eq(leg.rule(), provider)));
     assert_eq!(actual.codomain(), expected.codomain());
     assert_eq!(actual.domain(), expected.domain());
     numerics::assert_slices_close(
@@ -101,8 +101,8 @@ fn ordinary_network_and_workspace_reuse<R>(
     let mut workspace = NetworkExecutionWorkspace::default();
     let first = planned.execute(engine, &tensors, &mut workspace).unwrap();
     let second = planned.execute(engine, &tensors, &mut workspace).unwrap();
-    assert_same(&first, &expected, space.provider(), terms);
-    assert_same(&second, &expected, space.provider(), terms);
+    assert_same(&first, &expected, space.rule(), terms);
+    assert_same(&second, &expected, space.rule(), terms);
 
     // This is workspace reuse only.  The public contract intentionally makes
     // no promise that output payload allocations themselves are reused.
@@ -113,8 +113,8 @@ fn ordinary_network_and_workspace_reuse<R>(
     let cached_second = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["k"], &["i"])
         .contract(engine, &[&lhs, &rhs])
         .unwrap();
-    assert_same(&cached_first, &expected, space.provider(), terms);
-    assert_same(&cached_second, &expected, space.provider(), terms);
+    assert_same(&cached_first, &expected, space.rule(), terms);
+    assert_same(&cached_second, &expected, space.rule(), terms);
     assert!(plan_cache_stats(runtime).workspace_reuses > cold.workspace_reuses);
 }
 #[test]

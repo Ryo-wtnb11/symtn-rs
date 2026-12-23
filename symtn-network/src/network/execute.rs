@@ -580,7 +580,7 @@ where
     if tensors.is_empty() {
         return Err(invalid("network execution requires at least one operand").into());
     }
-    let braiding = <R::Mode as NetworkModeDispatch<R, D>>::braiding_style(tensors[0].provider());
+    let braiding = <R::Mode as NetworkModeDispatch<R, D>>::braiding_style(tensors[0].rule());
     Ok(device_operand_admission(
         contracts,
         braiding,
@@ -769,7 +769,7 @@ impl PlannedNetwork {
                 })?
                 .runtime();
             let runtime_identity = __network::runtime_identity(runtime);
-            let rule_identity = TypedSectorAdmission::typed_rule_identity(tensors[0].provider());
+            let rule_identity = TypedSectorAdmission::typed_rule_identity(tensors[0].rule());
             // `preflighted`: the network preflight checked these identities,
             // ranks and splits, and the cache lookup matched this plan's
             // ranks and splits to that network's labels.
@@ -892,11 +892,11 @@ impl PlannedNetwork {
             }
         }
         for (step, buffers) in self.schedule.steps.iter().zip(&mut workspace.intermediates) {
-            let provider = tensors[step.authority_input_slot].provider();
+            let provider = tensors[step.authority_input_slot].rule();
             if buffers
                 .output
                 .as_ref()
-                .is_some_and(|tensor| !std::ptr::eq(tensor.provider(), provider))
+                .is_some_and(|tensor| !std::ptr::eq(tensor.rule(), provider))
             {
                 buffers.output = None;
             }

@@ -748,7 +748,7 @@ fn compact_braid_off_diagonal_zeros_are_numerically_zero() {
             let diagonal = tensor.svd_compact($engine, &[0], &[1]).unwrap().s;
             let source = diagonal.logical_space().space().structure();
             let prepared = PreparedTreePairOperation::prepare_braid(
-                diagonal.provider(),
+                diagonal.rule(),
                 1,
                 1,
                 &[1],
@@ -768,7 +768,7 @@ fn compact_braid_off_diagonal_zeros_are_numerically_zero() {
                 let source_block = source.block(i).unwrap();
                 let pair = source_block.key().as_fusion_tree_pair().unwrap();
                 let rows = prepared
-                    .execute_multiplicity_free(diagonal.provider(), pair)
+                    .execute_multiplicity_free(diagonal.rule(), pair)
                     .unwrap();
                 counts.push(rows.len());
                 assert_eq!(rows.len(), 1);
