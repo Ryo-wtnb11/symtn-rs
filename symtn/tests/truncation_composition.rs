@@ -1016,7 +1016,7 @@ fn discarding_everything_yields_the_empty_bond_and_empty_factors() {
     // `embed_leg` with the empty selection: the adjoint of restricting to
     // nothing is the zero map back onto the parent leg.
     let embedded = got_u
-        .embed_leg(engine, got_u.codomain_rank(), selection)
+        .embed_leg(engine, &[(got_u.codomain_rank(), selection)])
         .unwrap();
     assert_eq!(embedded.domain()[0], s.domain()[0]);
     assert!(embedded

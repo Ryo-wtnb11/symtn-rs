@@ -285,8 +285,8 @@ let a_adjoint = &a.adjoint(engine).unwrap();
                 );
                 assert_payloads_agree(
                     "embed_leg",
-                    restricted.embed_leg(engine, 1, &selection).unwrap().dense_data().unwrap(),
-                    wide_restricted.embed_leg(engine, 1, &selection).unwrap().dense_data().unwrap(),
+                    restricted.embed_leg(engine, &[(1, &selection)]).unwrap().dense_data().unwrap(),
+                    wide_restricted.embed_leg(engine, &[(1, &selection)]).unwrap().dense_data().unwrap(),
                     1,
                 );
 

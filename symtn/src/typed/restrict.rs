@@ -4,42 +4,6 @@ impl<R, D> TensorMap<R, D>
 where
     D: TensorScalar,
 {
-    /// Checks that this tensor can have leg `axis` exchanged for `expected`.
-    fn require_selected_leg(
-        &self,
-        axis: usize,
-        expected: &GradedSpace<R>,
-        operation: &str,
-    ) -> Result<(), FacadeError<R>>
-    where
-        R: TypedSectorAdmission,
-        R::Mode: TypedTensorModeDispatch<R>,
-    {
-        if self.network_has_compact_payload() {
-            return Err(Error::InvalidArgument(format!(
-                "{operation} requires a dense Host payload"
-            ))
-            .into());
-        }
-        require_selected_leg_of(self.logical_space(), axis, expected, operation)
-    }
-
-    /// This tensor's hom-space with leg `axis` replaced, built into a root
-    /// layout of the same provider.
-    fn root_with_replaced_leg(
-        &self,
-        axis: usize,
-        replacement: &SectorLeg,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>>
-    where
-        R: TypedSectorAdmission,
-        R::Mode: TypedTensorRootDispatch<R>,
-    {
-        space_with_replaced_legs(self.logical_space(), |candidate| {
-            (candidate == axis).then_some(replacement)
-        })
-    }
-
     fn restrict_leg_impl(
         &self,
         engines: &mut Engines<'_>,
@@ -113,15 +77,20 @@ where
     fn embed_leg_impl(
         &self,
         engines: &mut Engines<'_>,
-        axis: usize,
-        selection: &LegSelection<R>,
+        legs: &[(usize, &LegSelection<R>)],
     ) -> Result<Self, FacadeError<R>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorRootDispatch<R>,
     {
-        self.require_selected_leg(axis, selection.subspace(), "embed_leg")?;
-        let destination = self.root_with_replaced_leg(axis, selection.parent().leg())?;
+        if self.network_has_compact_payload() {
+            return Err(Error::InvalidArgument(
+                "embed_leg requires a dense Host payload".to_string(),
+            )
+            .into());
+        }
+        require_embedding_set(self.logical_space(), legs)?;
+        let destination = embedded_space(self.logical_space(), legs)?;
         let (source, source_data) = self.fusion_operand_and_data();
         let data = embed_payload(
             engines,
@@ -129,7 +98,7 @@ where
             self.logical_space(),
             source,
             &source_data,
-            &restriction_runs(self.rank(), &[(axis, selection)]),
+            &restriction_runs(self.rank(), legs),
         )?;
         Ok(Self {
             runtime: self.runtime.clone(),
@@ -267,22 +236,26 @@ where
         S::restrict_leg(engines, EXEC, self, legs)
     }
 
-    /// Embeds leg `axis` back into the parent leg of `selection`, zero-padding
-    /// the degeneracy indices the selection does not name.
+    /// Embeds each listed leg back into the parent leg of its selection,
+    /// zero-padding the degeneracy indices the selection does not name.
     ///
-    /// This is the adjoint of [`Self::restrict_leg`]: composition with `ι_σ`
-    /// on a codomain leg and with `ι_σ^†` on a domain leg. The receiver's leg
-    /// `axis` must equal [`LegSelection::subspace`]; the result carries
-    /// [`LegSelection::parent`] on that axis. No target space is passed
-    /// separately — the selection already owns both legs, so they cannot
-    /// disagree.
+    /// `legs` is a set of `(axis, selection)` pairs on distinct axes, as
+    /// [`Self::restrict_leg`] takes; a single-leg embedding is
+    /// `&[(axis, &selection)]`. This is the adjoint of [`Self::restrict_leg`]:
+    /// composition with `ι_σ` on a codomain leg and with `ι_σ^†` on a domain
+    /// leg. Each listed leg must equal its [`LegSelection::subspace`]; the
+    /// result carries [`LegSelection::parent`] there. Embeddings on distinct
+    /// legs commute, so the result equals any order of one-pair embeddings,
+    /// bit for bit. No target space is passed separately — the selection
+    /// already owns both legs, so they cannot disagree.
     ///
     /// # Cost
     ///
     /// `O(source payload)` data movement into an allocator-zeroed output of
     /// `O(destination payload)`, no matrix multiplication and no recoupling:
-    /// one strided copy per source block and piece of the kept-position runs,
-    /// as [`Self::restrict_leg`] reads them. Values are stored, not added, so
+    /// one strided copy per source block and piece of the kept-position runs
+    /// of all `k` legs at once, as [`Self::restrict_leg`] reads them, so `k`
+    /// legs cost one zeroed output, not `k`. Values are stored, not added, so
     /// every bit pattern (signed zero, infinities, NaN) is kept.
     ///
     /// Defined for Host, `Tracked` and owned dense CUDA payloads, as
@@ -302,18 +275,18 @@ where
     /// # Errors
     ///
     /// [`Error::InvalidArgument`] when the payload is a compact diagonal one,
-    /// `axis` is out of range, or `axis` is not [`LegSelection::subspace`];
-    /// [`Error::RuleMismatch`] when the selection belongs to a different rule.
+    /// `legs` is empty, an axis is out of range or appears twice, or an axis
+    /// is not its selection's [`LegSelection::subspace`];
+    /// [`Error::RuleMismatch`] when a selection belongs to a different rule.
     /// Every block is preflighted before the first destination element is
     /// written.
     pub fn embed_leg(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        axis: usize,
-        selection: &LegSelection<R>,
+        legs: &[(usize, &LegSelection<R>)],
     ) -> Result<Self, FacadeError<R>> {
         let engines = &mut cx.engines();
-        S::embed_leg(engines, EXEC, self, axis, selection)
+        S::embed_leg(engines, EXEC, self, legs)
     }
 }
 
@@ -339,8 +312,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-        axis: usize,
-        selection: &LegSelection<R>,
+        legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D, Self>, FacadeError<R>>;
 }
 
@@ -363,9 +335,8 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D>,
-        axis: usize,
-        selection: &LegSelection<R>,
+        legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D>, FacadeError<R>> {
-        t.embed_leg_impl(engines, axis, selection)
+        t.embed_leg_impl(engines, legs)
     }
 }

@@ -527,7 +527,7 @@ fn alternate_runs_measurement(scale: usize) -> (Measurement, Measurement, usize,
     .unwrap();
 
     let warm = source.restrict_leg(engine, &[(0, &selection)]).unwrap();
-    let warm_embedded = warm.embed_leg(engine, 0, &selection).unwrap();
+    let warm_embedded = warm.embed_leg(engine, &[(0, &selection)]).unwrap();
     let payload_bytes = std::mem::size_of_val(warm.dense_data().unwrap());
     let mut output = None;
     let restrict = measure(payload_bytes, || {
@@ -542,7 +542,9 @@ fn alternate_runs_measurement(scale: usize) -> (Measurement, Measurement, usize,
     let embedded_bytes = std::mem::size_of_val(warm_embedded.dense_data().unwrap());
     let mut embedded = None;
     let embed = measure(embedded_bytes, || {
-        embedded = Some(black_box(warm.embed_leg(engine, 0, &selection).unwrap()));
+        embedded = Some(black_box(
+            warm.embed_leg(engine, &[(0, &selection)]).unwrap(),
+        ));
     });
     assert_eq!(
         embedded.unwrap().dense_data().unwrap(),
