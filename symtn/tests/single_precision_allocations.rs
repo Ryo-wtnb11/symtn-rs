@@ -22,7 +22,7 @@ use symtn::typed::Engine;
 
 use symtn::sector::U1FusionRule;
 use symtn::typed::FactorScalar;
-use symtn::typed::{Complex32, Complex64, GradedSpace, Runtime, TensorMap, Truncation};
+use symtn::typed::{Complex32, Complex64, GradedSpace, TensorMap, Truncation};
 use symtn::typed::{Qr, Svd};
 
 use crate::counting_alloc;
@@ -45,17 +45,12 @@ fn measured<T>(operation: impl FnOnce() -> T) -> (T, usize, usize) {
     (value, allocs.calls as usize, allocs.bytes as usize)
 }
 
-fn build_runtime() -> Runtime {
-    Runtime::new()
-}
-
 /// A permute at one payload dtype, which is the cheapest public operation
 /// that builds an execution lane for that dtype.
 macro_rules! permuted {
-    ($engine:ident, $runtime:expr, $dtype:ty, $space:expr, $seed:expr) => {{
+    ($engine:ident, $dtype:ty, $space:expr, $seed:expr) => {{
         let tensor: TensorMap<U1FusionRule, $dtype> =
-            TensorMap::rand_with_seed($engine, $runtime, [$space, $space], [$space], $seed)
-                .unwrap();
+            TensorMap::rand_with_seed($engine, [$space, $space], [$space], $seed).unwrap();
         black_box(tensor.permute($engine, &[1], &[2, 0]).unwrap());
     }};
 }
@@ -66,7 +61,7 @@ fn runtime_construction_does_not_build_unused_dtype_lanes() {
     let _serial = crate::counting_alloc::serial();
     // Warm anything the process initialises once (thread pools, env parsing)
     // so every build measured below is steady state.
-    black_box(build_runtime());
+    black_box();
     let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
 
     let (_, baseline, baseline_bytes) = measured(build_runtime);
@@ -75,8 +70,7 @@ fn runtime_construction_does_not_build_unused_dtype_lanes() {
     // Using single precision must not make the *next* runtime more expensive
     // to build: the lanes belong to the runtime that needed them, and nothing
     // about them is global or sticky.
-    let user = build_runtime();
-    permuted!(engine, &user, Complex32, &space, 1);
+    permuted!(engine, Complex32, &space, 1);
     let (_, after_use, _) = measured(build_runtime);
     assert_eq!(
         after_use, baseline,
@@ -90,12 +84,11 @@ fn runtime_construction_does_not_build_unused_dtype_lanes() {
     // single-precision operation costs what the second does. A Complex32
     // lane built into the runtime on first use would make the first dearer.
     for round in 0..2 {
-        let runtime = build_runtime();
-        permuted!(engine, &runtime, f64, &space, 10 + round);
-        permuted!(engine, &runtime, f64, &space, 20 + round);
+        permuted!(engine, f64, &space, 10 + round);
+        permuted!(engine, f64, &space, 20 + round);
 
-        let (_, cold, _) = measured(|| permuted!(engine, &runtime, Complex32, &space, 30 + round));
-        let (_, warm, _) = measured(|| permuted!(engine, &runtime, Complex32, &space, 40 + round));
+        let (_, cold, _) = measured(|| permuted!(engine, Complex32, &space, 30 + round));
+        let (_, warm, _) = measured(|| permuted!(engine, Complex32, &space, 40 + round));
         eprintln!("round {round}: first Complex32 permute {cold} calls, second {warm}");
         assert_eq!(
             cold, warm,
@@ -117,19 +110,18 @@ fn u1_space() -> GradedSpace<U1FusionRule> {
 /// A macro because the payload dtype is the only thing that varies and the
 /// two instantiations must run the identical sequence of public calls.
 macro_rules! measure_pipeline {
-    ($engine:ident, $runtime:expr, $dtype:ty, $space:expr) => {{
+    ($engine:ident, $dtype:ty, $space:expr) => {{
         let space = $space;
         // Warm the lane, the layout admission and the transform plan, so the
         // measured pass is steady state at both precisions.
         let warm: TensorMap<U1FusionRule, $dtype> =
-            TensorMap::rand_with_seed($engine, $runtime, [space, space], [space], 5_501).unwrap();
+            TensorMap::rand_with_seed($engine, [space, space], [space], 5_501).unwrap();
         black_box(warm.permute($engine, &[1], &[2, 0]).unwrap());
         black_box(warm.norm($engine).unwrap());
 
         measured(|| {
             let tensor: TensorMap<U1FusionRule, $dtype> =
-                TensorMap::rand_with_seed($engine, $runtime, [space, space], [space], 5_502)
-                    .unwrap();
+                TensorMap::rand_with_seed($engine, [space, space], [space], 5_502).unwrap();
             let permuted = tensor.permute($engine, &[1], &[2, 0]).unwrap();
             // `FactorScalar::from_real`, not `<$dtype>::from(1.0)`: an
             // unsuffixed float literal has no type to fall back to that every
@@ -150,13 +142,12 @@ macro_rules! measure_pipeline {
 fn single_precision_allocates_as_often_as_double_and_half_the_payload_bytes() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let space = u1_space();
 
-    let (_, f64_calls, f64_bytes) = measure_pipeline!(engine, &runtime, f64, &space);
-    let (single, f32_calls, f32_bytes) = measure_pipeline!(engine, &runtime, f32, &space);
-    let (_, c64_calls, c64_bytes) = measure_pipeline!(engine, &runtime, Complex64, &space);
-    let (_, c32_calls, c32_bytes) = measure_pipeline!(engine, &runtime, Complex32, &space);
+    let (_, f64_calls, f64_bytes) = measure_pipeline!(engine, f64, &space);
+    let (single, f32_calls, f32_bytes) = measure_pipeline!(engine, f32, &space);
+    let (_, c64_calls, c64_bytes) = measure_pipeline!(engine, Complex64, &space);
+    let (_, c32_calls, c32_bytes) = measure_pipeline!(engine, Complex32, &space);
     let payload = single.3;
 
     eprintln!(
@@ -204,12 +195,11 @@ fn single_precision_allocates_as_often_as_double_and_half_the_payload_bytes() {
 /// dtype order and of the runtime instance, which is what makes it a property
 /// of the algorithm rather than of the process.
 macro_rules! measure_factorization {
-    ($engine:ident, $runtime:expr, $dtype:ty, $space:expr, qr) => {{
+    ($engine:ident, $dtype:ty, $space:expr, qr) => {{
         let space = $space;
         let sequence = |$engine: &mut dyn Engine| {
             let tensor: TensorMap<U1FusionRule, $dtype> =
-                TensorMap::rand_with_seed($engine, $runtime, [space, space], [space], 7_502)
-                    .unwrap();
+                TensorMap::rand_with_seed($engine, [space, space], [space], 7_502).unwrap();
             let Qr { q, r } = tensor.qr_compact($engine, &[0, 1], &[2]).unwrap();
             (tensor, q, r)
         };
@@ -224,12 +214,11 @@ macro_rules! measure_factorization {
         let (_, calls, bytes) = measured(|| black_box(sequence($engine)));
         (produced, 0, calls, bytes)
     }};
-    ($engine:ident, $runtime:expr, $dtype:ty, $space:expr, svd) => {{
+    ($engine:ident, $dtype:ty, $space:expr, svd) => {{
         let space = $space;
         let sequence = |$engine: &mut dyn Engine| {
             let tensor: TensorMap<U1FusionRule, $dtype> =
-                TensorMap::rand_with_seed($engine, $runtime, [space, space], [space], 7_502)
-                    .unwrap();
+                TensorMap::rand_with_seed($engine, [space, space], [space], 7_502).unwrap();
             let Svd { u, s, vh } = tensor.svd_compact($engine, &[0, 1], &[2]).unwrap();
             // The truncated SVD is a composition.
             let found = s.domain()[0]
@@ -276,17 +265,16 @@ macro_rules! assert_factorization_allocates_like_double {
     ($op:tt) => {{
         let engine = &mut symtn::typed::CpuEngine::serial();
         let _serial = crate::counting_alloc::serial();
-        let runtime = Runtime::new();
         let space = u1_space();
 
         let (f64_payload, f64_sectors, f64_calls, f64_bytes) =
-            measure_factorization!(engine, &runtime, f64, &space, $op);
+            measure_factorization!(engine, f64, &space, $op);
         let (f32_payload, f32_sectors, f32_calls, f32_bytes) =
-            measure_factorization!(engine, &runtime, f32, &space, $op);
+            measure_factorization!(engine, f32, &space, $op);
         let (c64_payload, c64_sectors, c64_calls, c64_bytes) =
-            measure_factorization!(engine, &runtime, Complex64, &space, $op);
+            measure_factorization!(engine, Complex64, &space, $op);
         let (c32_payload, c32_sectors, c32_calls, c32_bytes) =
-            measure_factorization!(engine, &runtime, Complex32, &space, $op);
+            measure_factorization!(engine, Complex32, &space, $op);
 
         eprintln!(
             "{}: f64 {f64_calls} calls/{f64_bytes} B ({f64_payload} entries, \

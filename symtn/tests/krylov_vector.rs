@@ -30,7 +30,7 @@ use symtn::krylov::{self, Lanczos, Vector, Which, Workspace};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{
     BlockFusionTrees, ContractSpec, CpuEngine, Error, ExecContext, GradedSpace, OperationError,
-    Pool, Runtime, TensorMap, TensorScalar,
+    Pool, TensorMap, TensorScalar,
 };
 
 use crate::tables::*;
@@ -86,9 +86,9 @@ impl Sample for Complex64 {
 }
 
 macro_rules! filled {
-    ($engine:ident, $rt:expr, $codomain:expr, $domain:expr, $d:ty, $salt:expr) => {{
+    ($engine:ident, $codomain:expr, $domain:expr, $d:ty, $salt:expr) => {{
         let mut k = 0usize;
-        TensorMap::<_, $d>::from_subblock_fn($engine, $rt, $codomain, $domain, |_, _| {
+        TensorMap::<_, $d>::from_subblock_fn($engine, $codomain, $domain, |_, _| {
             k += 1;
             <$d as Sample>::sample(k, $salt)
         })
@@ -126,12 +126,12 @@ fn wide<D: Numeric>(v: &[D]) -> Vec<Complex64> {
 /// The five vector operations on `x`, `y` (one space `[v, w] <- [v]`)
 /// against their physical dense expansions.
 macro_rules! vector_contract {
-    ($engine:ident, $what:expr, $rt:expr, $legs:expr, $d:ty, $a:expr, $b:expr) => {{
+    ($engine:ident, $what:expr, $legs:expr, $d:ty, $a:expr, $b:expr) => {{
         let engine = &mut *$engine;
         let (v, w) = $legs;
         let what = $what;
-        let x = filled!(engine, $rt, [&v, &w], [&v], $d, 1);
-        let y = filled!(engine, $rt, [&v, &w], [&v], $d, 2);
+        let x = filled!(engine, [&v, &w], [&v], $d, 1);
+        let y = filled!(engine, [&v, &w], [&v], $d, 2);
         let xd = wide(&x.to_physical_dense(engine).unwrap().data);
         let yd = wide(&y.to_physical_dense(engine).unwrap().data);
         let n = xd.len();
@@ -161,7 +161,7 @@ macro_rules! vector_contract {
         );
 
         // `b = 0` overwrites a NaN-filled destination without reading it.
-        let mut nan = TensorMap::<_, $d>::from_subblock_fn(engine, $rt, [&v, &w], [&v], |_, _| {
+        let mut nan = TensorMap::<_, $d>::from_subblock_fn(engine, [&v, &w], [&v], |_, _| {
             <$d as Sample>::real(f64::NAN)
         })
         .unwrap();
@@ -188,7 +188,7 @@ macro_rules! vector_contract {
         slices_close::<$d>(&format!("{what} axpby"), &got, &want, 2);
 
         // A tensor on another space is refused before any write.
-        let other = filled!(engine, $rt, [&v], [&v], $d, 3);
+        let other = filled!(engine, [&v], [&v], $d, 3);
         let mut e = other.similar(engine).unwrap();
         let err = Vector::axpby(&mut e, engine, a, &x, b).unwrap_err();
         assert!(is_space_mismatch(&err), "{what}: {err:?}");
@@ -198,28 +198,26 @@ macro_rules! vector_contract {
 #[test]
 fn vector_operations_match_the_dense_expansion() {
     let _serial = crate::counting_alloc::serial();
-    let rt = Runtime::new();
     let engine = &mut CpuEngine::serial();
     let (a, b) = (0.75, -2.5);
     let (ca, cb) = (Complex64::new(0.5, -2.0), Complex64::new(-1.5, 0.25));
-    vector_contract!(engine, "u1 f64", &rt, u1_legs(), f64, a, b);
-    vector_contract!(engine, "u1 c64", &rt, u1_legs(), Complex64, ca, cb);
-    vector_contract!(engine, "su2 f64", &rt, su2_legs(), f64, a, b);
-    vector_contract!(engine, "su2 c64", &rt, su2_legs(), Complex64, ca, cb);
+    vector_contract!(engine, "u1 f64", u1_legs(), f64, a, b);
+    vector_contract!(engine, "u1 c64", u1_legs(), Complex64, ca, cb);
+    vector_contract!(engine, "su2 f64", su2_legs(), f64, a, b);
+    vector_contract!(engine, "su2 c64", su2_legs(), Complex64, ca, cb);
     let (a32, b32) = (0.75f32, -2.5f32);
     let (ca32, cb32) = (Complex32::new(0.5, -2.0), Complex32::new(-1.5, 0.25));
-    vector_contract!(engine, "u1 f32", &rt, u1_legs(), f32, a32, b32);
-    vector_contract!(engine, "su2 f32", &rt, su2_legs(), f32, a32, b32);
-    vector_contract!(engine, "su2 c32", &rt, su2_legs(), Complex32, ca32, cb32);
+    vector_contract!(engine, "u1 f32", u1_legs(), f32, a32, b32);
+    vector_contract!(engine, "su2 f32", su2_legs(), f32, a32, b32);
+    vector_contract!(engine, "su2 c32", su2_legs(), Complex32, ca32, cb32);
 }
 
 #[test]
 fn lazy_and_compact_receivers_are_refused_by_similar() {
     let _serial = crate::counting_alloc::serial();
-    let rt = Runtime::new();
     let engine = &mut CpuEngine::serial();
     let (v, _) = su2_legs();
-    let x = filled!(engine, &rt, [&v], [&v], Complex64, 4);
+    let x = filled!(engine, [&v], [&v], Complex64, 4);
     let lazy = x.adjoint(engine).unwrap();
     let names_materialize = |e: &Error| {
         *e == Error::Unsupported {
@@ -230,7 +228,6 @@ fn lazy_and_compact_receivers_are_refused_by_similar() {
     assert!(names_materialize(&lazy.similar(engine).unwrap_err()));
     let compact = TensorMap::<_, Complex64>::diagonal(
         engine,
-        &rt,
         &v,
         [(0, 2), (1, 2), (2, 1)].map(|(s, n)| {
             (
@@ -265,11 +262,10 @@ fn lazy_and_compact_receivers_are_refused_by_similar() {
 #[test]
 fn krylov_reports_operation_errors_as_vector_errors() {
     let _serial = crate::counting_alloc::serial();
-    let rt = Runtime::new();
     let engine = &mut CpuEngine::serial();
     let (v, w) = u1_legs();
-    let b = filled!(engine, &rt, [&v, &w], [&v], f64, 5);
-    let x0 = filled!(engine, &rt, [&v], [&v], f64, 6);
+    let b = filled!(engine, [&v, &w], [&v], f64, 5);
+    let x0 = filled!(engine, [&v], [&v], f64, 6);
     let mut ws = Workspace::with_capacity(&b, 5, engine).unwrap();
     let mut op = |engine: &mut (dyn ExecContext + 'static),
                   x: &TensorMap<U1FusionRule, f64>,
@@ -308,14 +304,12 @@ fn heisenberg_eigenvalues(twice: usize) -> Vec<f64> {
 /// `S·S` on `V ⊗ V <- V ⊗ V`, SU(2): `λ_c` on coupled spin `c`.
 fn su2_heisenberg<D: Sample>(
     engine: &mut dyn ExecContext,
-    rt: &Runtime,
     v: &GradedSpace<Su2Rule>,
     twice: usize,
 ) -> TensorMap<Su2Rule, D> {
     let lambda = heisenberg_eigenvalues(twice);
     TensorMap::from_subblock_fn(
         engine,
-        rt,
         [v, v],
         [v, v],
         |trees: &BlockFusionTrees<symtn_core::LieIrrep>, idx| {
@@ -333,7 +327,6 @@ fn su2_heisenberg<D: Sample>(
 /// `S·S` on `V ⊗ V <- V ⊗ V`, U(1) with charge `2m`: `Sz⊗Sz + (S+⊗S- + S-⊗S+)/2`.
 fn u1_heisenberg<D: Sample>(
     engine: &mut dyn ExecContext,
-    rt: &Runtime,
     v: &GradedSpace<U1FusionRule>,
     twice: usize,
 ) -> TensorMap<U1FusionRule, D> {
@@ -342,7 +335,6 @@ fn u1_heisenberg<D: Sample>(
     let lower = |m: f64| (s * (s + 1.0) - m * (m - 1.0)).sqrt();
     TensorMap::from_subblock_fn(
         engine,
-        rt,
         [v, v],
         [v, v],
         |trees: &BlockFusionTrees<U1Irrep>, idx| {
@@ -373,7 +365,7 @@ const APPLY: ContractSpec<'static> = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1]
 /// Distinct eigenvalues of the operator found by Lanczos on `x0`, plus the
 /// eigen-residuals and the eigenvector norms in the dense expansion.
 macro_rules! eigsolve_case {
-    ($engine:expr, $what:expr, $rt:expr, $h:expr, $x0:expr, $want:expr, $alg:expr, $tol:expr) => {{
+    ($engine:expr, $what:expr, $h:expr, $x0:expr, $want:expr, $alg:expr, $tol:expr) => {{
         let engine = &mut *$engine;
         let (h, x0, want): (_, _, Vec<f64>) = (&$h, &$x0, $want);
         let mut op = |engine: &mut (dyn ExecContext + 'static), x: &_, y: &mut _| {
@@ -422,7 +414,6 @@ fn eigsolve_in_single_precision() {
     let _serial = crate::counting_alloc::serial();
     // SU(2) spin 1: [-2, -1, 1], to single precision (Lanczos tolerance
     // above the f32 rounding of the residual).
-    let rt = Runtime::new();
     let engine = &mut CpuEngine::serial();
     let v = GradedSpace::new(su2_rule(), [(su2_irrep(2), 2)]).unwrap();
     let w = GradedSpace::new(
@@ -432,27 +423,17 @@ fn eigsolve_in_single_precision() {
     .unwrap();
     let want = heisenberg_eigenvalues(2);
     let alg = || Lanczos::new(10, 100, 1e-5);
-    let h = su2_heisenberg::<f32>(engine, &rt, &v, 2);
-    let x0 = filled!(engine, &rt, [&v, &v], [&w], f32, 7);
-    eigsolve_case!(
-        engine,
-        "su2 2s=2 f32",
-        &rt,
-        h,
-        x0,
-        want.clone(),
-        alg(),
-        1e-5
-    );
-    let h = su2_heisenberg::<Complex32>(engine, &rt, &v, 2);
-    let x0 = filled!(engine, &rt, [&v, &v], [&w], Complex32, 7);
-    eigsolve_case!(engine, "su2 2s=2 c32", &rt, h, x0, want, alg(), 1e-5);
+    let h = su2_heisenberg::<f32>(engine, &v, 2);
+    let x0 = filled!(engine, [&v, &v], [&w], f32, 7);
+    eigsolve_case!(engine, "su2 2s=2 f32", h, x0, want.clone(), alg(), 1e-5);
+    let h = su2_heisenberg::<Complex32>(engine, &v, 2);
+    let x0 = filled!(engine, [&v, &v], [&w], Complex32, 7);
+    eigsolve_case!(engine, "su2 2s=2 c32", h, x0, want, alg(), 1e-5);
 }
 
 #[test]
 fn eigsolve_finds_the_two_site_heisenberg_spectrum() {
     let _serial = crate::counting_alloc::serial();
-    let rt = Runtime::new();
     let engine = &mut CpuEngine::serial();
     for twice in [1usize, 2] {
         let want = heisenberg_eigenvalues(twice);
@@ -463,24 +444,22 @@ fn eigsolve_finds_the_two_site_heisenberg_spectrum() {
             (0..=twice).map(|big| (su2_irrep(2 * big), 1 + big % 2)),
         )
         .unwrap();
-        let h = su2_heisenberg::<f64>(engine, &rt, &v, twice);
-        let x0 = filled!(engine, &rt, [&v, &v], [&w], f64, 7);
+        let h = su2_heisenberg::<f64>(engine, &v, twice);
+        let x0 = filled!(engine, [&v, &v], [&w], f64, 7);
         eigsolve_case!(
             engine,
             format!("su2 2s={twice} f64"),
-            &rt,
             h,
             x0,
             want.clone(),
             f64_alg(),
             1e-10
         );
-        let h = su2_heisenberg::<Complex64>(engine, &rt, &v, twice);
-        let x0 = filled!(engine, &rt, [&v, &v], [&w], Complex64, 7);
+        let h = su2_heisenberg::<Complex64>(engine, &v, twice);
+        let x0 = filled!(engine, [&v, &v], [&w], Complex64, 7);
         eigsolve_case!(
             engine,
             format!("su2 2s={twice} c64"),
-            &rt,
             h,
             x0,
             want.clone(),
@@ -499,24 +478,22 @@ fn eigsolve_finds_the_two_site_heisenberg_spectrum() {
             (0..=2 * twice).map(|k| (charge(2 * k as i64 - 2 * twice as i64), 2)),
         )
         .unwrap();
-        let h = u1_heisenberg::<f64>(engine, &rt, &v, twice);
-        let x0 = filled!(engine, &rt, [&v, &v], [&w], f64, 8);
+        let h = u1_heisenberg::<f64>(engine, &v, twice);
+        let x0 = filled!(engine, [&v, &v], [&w], f64, 8);
         eigsolve_case!(
             engine,
             format!("u1 2s={twice} f64"),
-            &rt,
             h,
             x0,
             want.clone(),
             f64_alg(),
             1e-10
         );
-        let h = u1_heisenberg::<Complex64>(engine, &rt, &v, twice);
-        let x0 = filled!(engine, &rt, [&v, &v], [&w], Complex64, 8);
+        let h = u1_heisenberg::<Complex64>(engine, &v, twice);
+        let x0 = filled!(engine, [&v, &v], [&w], Complex64, 8);
         eigsolve_case!(
             engine,
             format!("u1 2s={twice} c64"),
-            &rt,
             h,
             x0,
             want,
@@ -598,15 +575,14 @@ fn symtn_get<R, D: Numeric + TensorScalar>(
 #[test]
 fn exponentiate_matches_the_block_exponential() {
     let _serial = crate::counting_alloc::serial();
-    let rt = Runtime::new();
     let engine = &mut CpuEngine::serial();
     for twice in [1usize, 2] {
         let lambda = heisenberg_eigenvalues(twice);
         let v = GradedSpace::new(su2_rule(), [(su2_irrep(twice), 2)]).unwrap();
         let w =
             GradedSpace::new(su2_rule(), (0..=twice).map(|big| (su2_irrep(2 * big), 2))).unwrap();
-        let h = su2_heisenberg::<f64>(engine, &rt, &v, twice);
-        let x = filled!(engine, &rt, [&v, &v], [&w], f64, 9);
+        let h = su2_heisenberg::<f64>(engine, &v, twice);
+        let x = filled!(engine, [&v, &v], [&w], f64, 9);
         exponentiate_case!(
             engine,
             format!("su2 2s={twice} f64"),
@@ -615,8 +591,8 @@ fn exponentiate_matches_the_block_exponential() {
             -0.7,
             lambda.clone()
         );
-        let h = su2_heisenberg::<Complex64>(engine, &rt, &v, twice);
-        let x = filled!(engine, &rt, [&v, &v], [&w], Complex64, 9);
+        let h = su2_heisenberg::<Complex64>(engine, &v, twice);
+        let x = filled!(engine, [&v, &v], [&w], Complex64, 9);
         exponentiate_case!(
             engine,
             format!("su2 2s={twice} c64"),
@@ -636,8 +612,8 @@ fn exponentiate_matches_the_block_exponential() {
             (0..=2 * twice).map(|k| (charge(2 * k as i64 - 2 * twice as i64), 1)),
         )
         .unwrap();
-        let h = u1_heisenberg::<f64>(engine, &rt, &v, twice);
-        let x = filled!(engine, &rt, [&v, &v], [&w], f64, 10);
+        let h = u1_heisenberg::<f64>(engine, &v, twice);
+        let x = filled!(engine, [&v, &v], [&w], f64, 10);
         exponentiate_case!(
             engine,
             format!("u1 2s={twice} f64"),
@@ -646,8 +622,8 @@ fn exponentiate_matches_the_block_exponential() {
             -0.7,
             lambda.clone()
         );
-        let h = u1_heisenberg::<Complex64>(engine, &rt, &v, twice);
-        let x = filled!(engine, &rt, [&v, &v], [&w], Complex64, 10);
+        let h = u1_heisenberg::<Complex64>(engine, &v, twice);
+        let x = filled!(engine, [&v, &v], [&w], Complex64, 10);
         exponentiate_case!(
             engine,
             format!("u1 2s={twice} c64"),
@@ -662,14 +638,13 @@ fn exponentiate_matches_the_block_exponential() {
 #[test]
 fn fibonacci_vectors_carry_the_golden_ratio_weight() {
     let _serial = crate::counting_alloc::serial();
-    let rt = Runtime::new();
     let engine = &mut CpuEngine::serial();
     let rule = Arc::new(table_fibonacci());
     let (one, tau) = (fib_object(1), fib_object(2));
     let t = GradedSpace::new(Arc::clone(&rule), [(tau, 1)]).unwrap();
     let w = GradedSpace::new(Arc::clone(&rule), [(one, 2), (tau, 3)]).unwrap();
-    let x = filled!(engine, &rt, [&t, &t], [&w], Complex64, 11);
-    let y = filled!(engine, &rt, [&t, &t], [&w], Complex64, 12);
+    let x = filled!(engine, [&t, &t], [&w], Complex64, 11);
+    let y = filled!(engine, [&t, &t], [&w], Complex64, 12);
     let phi = (1.0 + 5f64.sqrt()) / 2.0;
     let weighted = |a: &TensorMap<TableCategoryRule, Complex64>,
                     b: &TensorMap<TableCategoryRule, Complex64>| {
@@ -699,11 +674,10 @@ fn fibonacci_vectors_carry_the_golden_ratio_weight() {
     );
 
     // H = -P_𝟙 on τ ⊗ τ: eigenvalue -1 on channel 𝟙, 0 on channel τ.
-    let h =
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, &rt, [&t, &t], [&t, &t], |trees, _| {
-            Complex64::new(if *trees.coupled() == one { -1.0 } else { 0.0 }, 0.0)
-        })
-        .unwrap();
+    let h = TensorMap::<_, Complex64>::from_subblock_fn(engine, [&t, &t], [&t, &t], |trees, _| {
+        Complex64::new(if *trees.coupled() == one { -1.0 } else { 0.0 }, 0.0)
+    })
+    .unwrap();
     let mut op = |engine: &mut (dyn ExecContext + 'static),
                   x: &TensorMap<TableCategoryRule, Complex64>,
                   y: &mut TensorMap<TableCategoryRule, Complex64>| {
@@ -725,7 +699,6 @@ fn warm_eigsolve_allocates_only_its_results() {
     let _serial = crate::counting_alloc::serial();
     // A random Hermitian H with many distinct eigenvalues, so Lanczos
     // restarts; the map writes in place (`contract_into`).
-    let rt = Runtime::new();
     let engine = &mut CpuEngine::serial();
     let v = GradedSpace::new(
         U1FusionRule,
@@ -743,10 +716,10 @@ fn warm_eigsolve_allocates_only_its_results() {
         ],
     )
     .unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &v], [&v, &v], 3).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 3).unwrap();
     let adjoint = a.adjoint(engine).unwrap();
     let h = a.axpby(engine, 1.0, &adjoint, 1.0).unwrap();
-    let x0 = filled!(engine, &rt, [&v, &v], [&w], f64, 13);
+    let x0 = filled!(engine, [&v, &v], [&w], f64, 13);
     let payload = std::mem::size_of_val(x0.dense_data().unwrap());
     let howmany = 2;
     let alg = Lanczos::new(12, 20, 1e-12);
@@ -809,7 +782,6 @@ fn warm_eigsolve_allocates_only_its_results() {
 #[test]
 fn eigsolve_runs_on_the_callers_engine() {
     let _serial = crate::counting_alloc::serial();
-    let rt = Runtime::new();
     let twice = 2;
     let v = GradedSpace::new(
         U1FusionRule,
@@ -824,8 +796,8 @@ fn eigsolve_runs_on_the_callers_engine() {
     )
     .unwrap();
     let serial = &mut CpuEngine::serial();
-    let h = u1_heisenberg::<f64>(serial, &rt, &v, twice);
-    let x0 = filled!(serial, &rt, [&v, &v], [&w], f64, 14);
+    let h = u1_heisenberg::<f64>(serial, &v, twice);
+    let x0 = filled!(serial, [&v, &v], [&w], f64, 14);
     let want = heisenberg_eigenvalues(twice);
     let solve = |engine: &mut (dyn ExecContext + 'static)| {
         let mut op = |engine: &mut (dyn ExecContext + 'static),
@@ -879,16 +851,15 @@ fn eigsolve_runs_on_the_callers_engine() {
 #[cfg(feature = "cuda")]
 fn spin_one(
     engine: &mut dyn ExecContext,
-    rt: &Runtime,
 ) -> (TensorMap<U1FusionRule, f64>, TensorMap<U1FusionRule, f64>) {
     let u1 = |charges: std::ops::RangeInclusive<i32>| {
         GradedSpace::new(U1FusionRule, charges.map(|k| (charge(2 * i64::from(k)), 2))).unwrap()
     };
     let (v, w) = (u1(-1..=1), u1(-2..=2));
-    let h = u1_heisenberg::<f64>(engine, rt, &v, 2)
+    let h = u1_heisenberg::<f64>(engine, &v, 2)
         .scale(engine, -1.0)
         .unwrap();
-    let x0 = filled!(engine, rt, [&v, &v], [&w], f64, 15);
+    let x0 = filled!(engine, [&v, &v], [&w], f64, 15);
     (h, x0)
 }
 
@@ -940,9 +911,8 @@ fn mixed_davidson_finds_the_ground_state() {
     use symtn::expert::Device;
     use symtn::typed::HeteroEngine;
     let _serial = crate::counting_alloc::serial();
-    let rt = Runtime::new();
     let cpu = &mut CpuEngine::serial();
-    let (h, x0) = spin_one(cpu, &rt);
+    let (h, x0) = spin_one(cpu);
     let mut hx = HeteroEngine::new(CpuEngine::serial(), []).unwrap();
     let h = h.place(&mut hx.by(|_| Device::Host)).unwrap();
     let x0 = x0.place(&mut hx.by(|_| Device::Host)).unwrap();
@@ -970,9 +940,8 @@ fn device_davidson_equals_the_host_solve() {
     use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
     use symtn::typed::HeteroEngine;
     let _serial = crate::counting_alloc::serial();
-    let rt = Runtime::new();
     let cpu = &mut CpuEngine::serial();
-    let (h, x0) = spin_one(cpu, &rt);
+    let (h, x0) = spin_one(cpu);
     let (theta_host, x_host, _, _) = davidson!(cpu, h, x0);
     let agrees = |cpu: &mut CpuEngine, what: &str, theta: f64, x: TensorMap<U1FusionRule, f64>| {
         assert!(

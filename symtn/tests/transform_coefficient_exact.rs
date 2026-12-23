@@ -23,7 +23,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::typed::BlockFusionTrees;
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::legs::{su2_on, u1_on};
 use crate::numerics::nan_folded_bits;
@@ -74,12 +74,10 @@ macro_rules! assert_componentwise {
     };
     ($engine:ident, $complex:ty, $real:ty, [$($codomain:expr),* $(,)?], [$($domain:expr),* $(,)?],
      |$t:ident| $body:expr) => {{
-        let runtime = Runtime::new();
         let codomain = vec![$($codomain),*];
         let domain = vec![$($domain),*];
         let build = |$engine: &mut dyn Engine, f: &dyn Fn(&BlockFusionTrees<_>, &[usize]) -> $real| {
             TensorMap::<_, $real>::from_subblock_fn($engine,
-                &runtime,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 |trees, indices| f(trees, indices),
@@ -87,7 +85,6 @@ macro_rules! assert_componentwise {
             .unwrap()
         };
         let complex = TensorMap::<_, $complex>::from_subblock_fn($engine,
-            &runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             |trees, indices| {

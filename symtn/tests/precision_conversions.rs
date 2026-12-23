@@ -23,7 +23,7 @@ use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{Engine, GradedSpace, TensorMap};
 
-use single_precision_oracle::{fermion_su2_leg, runtime, u1_leg, u1_leg_with};
+use single_precision_oracle::{fermion_su2_leg, u1_leg, u1_leg_with};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -474,7 +474,7 @@ macro_rules! filled {
     ($engine:ident, [$($codomain:expr),*], [$($domain:expr),*]) => {{
         let mut next = 0usize;
         let tensor: TensorMap<_, f32> =
-            TensorMap::from_subblock_fn($engine, &runtime(), [$($codomain),*], [$($domain),*], |_, _| {
+            TensorMap::from_subblock_fn($engine, [$($codomain),*], [$($domain),*], |_, _| {
                 let value = F32_SPECIALS[next % F32_SPECIALS.len()];
                 next += 1;
                 value * (1.0 + next as f32 / 64.0)
@@ -612,7 +612,7 @@ fn compact_diagonal_stays_compact() {
         )
     });
     let source: TensorMap<U1FusionRule, f32> =
-        TensorMap::diagonal(engine, &runtime(), &leg, spectra.clone()).unwrap();
+        TensorMap::diagonal(engine, &leg, spectra.clone()).unwrap();
     let (_, wide) = assert_all_conversions!(engine, "compact diagonal", source.clone());
 
     let widened = symtn::expert::diagonal_spectrum(engine, &wide)
@@ -665,7 +665,6 @@ fn narrowing_rounds_like_as_f32_per_element() {
     let mut entries = cases.iter().map(|&(value, _)| value);
     let source: TensorMap<U1FusionRule, f64> = TensorMap::from_subblock_fn(
         engine,
-        &runtime(),
         [&leg],
         [&GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap()],
         |_, _| entries.next().unwrap(),
@@ -895,7 +894,7 @@ fn converted_lazy_adjoints_are_owned() {
     let _serial = crate::counting_alloc::serial();
     let leg = u1_leg();
     let bond: TensorMap<U1FusionRule, f64> =
-        TensorMap::rand_with_seed(engine, &runtime(), [&leg], [&leg], 11).unwrap();
+        TensorMap::rand_with_seed(engine, [&leg], [&leg], 11).unwrap();
     let lazy = bond.adjoint(engine).unwrap();
     assert!(
         lazy.diagview(engine).is_invalid_argument("lazy adjoint"),
@@ -1031,7 +1030,7 @@ fn checked_generic_diagonal_adjoint_converts_to_an_owned_compact_diagonal() {
             vec![f32::NEG_INFINITY, f32::from_bits(1)],
         ),
     ];
-    let source: TensorMap<_, f32> = TensorMap::diagonal(engine, &runtime(), &leg, spectra).unwrap();
+    let source: TensorMap<_, f32> = TensorMap::diagonal(engine, &leg, spectra).unwrap();
     assert!(source
         .materialize(engine)
         .unwrap()
@@ -1101,7 +1100,6 @@ fn checked_generic_diagonal_adjoint_converts_to_an_owned_compact_diagonal() {
     // The review repro: finite f64 values, `convert::<Complex64>` of the adjoint.
     let finite: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime(),
         &leg,
         [
             (su_irrep(&[2i64, 1]), vec![1.5, -2.0, 0.25]),

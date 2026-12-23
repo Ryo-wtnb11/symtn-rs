@@ -11,12 +11,11 @@ use std::sync::Arc;
 use crate::common::su_irrep;
 use report::cause;
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::{GradedSpace, OperationError, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, OperationError, TensorMap};
 
 #[test]
 fn checked_generic_trace_rejects_legs_that_are_not_mutually_dual() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let rt = Runtime::new();
     let rule = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -43,16 +42,16 @@ fn checked_generic_trace_rejects_legs_that_are_not_mutually_dual() {
     };
 
     // Different sector sets with the same first sector.
-    let mismatched = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v], [&w], 1).unwrap();
+    let mismatched = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&w], 1).unwrap();
     rejects(mismatched.trace_pairs(engine, &[(0, 1)]), "V <- W");
     // Two codomain copies of one leg: equal, not dual.
-    let doubled = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &v], [&v, &v], 2).unwrap();
+    let doubled = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 2).unwrap();
     rejects(
         doubled.trace_pairs(engine, &[(0, 1)]),
         "codomain V with codomain V",
     );
 
     // Control: the dual pair is traced.
-    let square = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v], [&v], 3).unwrap();
+    let square = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 3).unwrap();
     assert!(square.trace_pairs(engine, &[(0, 1)]).is_ok());
 }

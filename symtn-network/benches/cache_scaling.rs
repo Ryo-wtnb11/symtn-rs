@@ -54,7 +54,7 @@ use symtn_core as sector_types;
 
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{ContractSpec, CpuEngine, Engine, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, CpuEngine, Engine, GradedSpace, TensorMap};
 use symtn_core::{core_reset_epoch, StructureCache};
 use symtn_network::{plan_cache, Network};
 
@@ -242,10 +242,6 @@ fn warm_loop(stop: &AtomicBool, mut call: impl FnMut()) -> u64 {
     n
 }
 
-fn runtime() -> Runtime {
-    Runtime::new()
-}
-
 fn raw(config: &Config) {
     let cache: StructureCache<u64, u64> =
         StructureCache::new(StructureCacheKind::SectorStructure, 1 << 30);
@@ -366,19 +362,18 @@ macro_rules! ops_rows {
         let config: &Config = $config;
         // The operands of one space id: a rank-4 `a = (l0 l1 <- l2 l3)` and
         // the matrix `b = (l0 <- l0)`.
-        let operands = |rt: &Runtime, id: usize, sectors: usize| {
+        let operands = |id: usize, sectors: usize| {
             let legs: Vec<_> = degs(id, 4, sectors).iter().map(|d| $leg(d)).collect();
             let engine = &mut CpuEngine::serial();
             let a = TensorMap::<_, f64>::rand_with_seed(
                 engine,
-                rt,
                 [&legs[0], &legs[1]],
                 [&legs[2], &legs[3]],
                 1,
             )
             .expect("a");
-            let b = TensorMap::<_, f64>::rand_with_seed(engine, rt, [&legs[0]], [&legs[0]], 2)
-                .expect("b");
+            let b =
+                TensorMap::<_, f64>::rand_with_seed(engine, [&legs[0]], [&legs[0]], 2).expect("b");
             (a, b)
         };
         let spec = ContractSpec::new(&[0], &[1], &[0, 1, 2], &[3]);
@@ -399,7 +394,7 @@ macro_rules! ops_rows {
         ] {
             for sectors in [3usize, 6] {
                 let case = format!("s{sectors}");
-                let blocks = operands(&runtime(), 0, sectors).0.subblock_count();
+                let blocks = operands(0, sectors).0.subblock_count();
                 for shared_rt in [false, true] {
                     let rt_name = if shared_rt { "shared" } else { "own" };
                     for phase in ["warm", "cold_disjoint", "cold_shared"] {
@@ -409,7 +404,6 @@ macro_rules! ops_rows {
                         }
                         let warm = phase == "warm";
                         for &threads in &config.threads {
-                            let shared = runtime();
                             let ids = |t: usize| -> Vec<usize> {
                                 match phase {
                                     "warm" => vec![0],
@@ -418,12 +412,10 @@ macro_rules! ops_rows {
                                 }
                             };
                             let setup = |t: usize| {
-                                let own = (!shared_rt).then(runtime);
-                                let rt = own.as_ref().unwrap_or(&shared);
-                                let inputs: Vec<_> = ids(t)
-                                    .into_iter()
-                                    .map(|id| operands(rt, id, sectors))
-                                    .collect();
+                                let own = (!shared_rt).then();
+                                let rt = own.as_ref().unwrap_or();
+                                let inputs: Vec<_> =
+                                    ids(t).into_iter().map(|id| operands(id, sectors)).collect();
                                 let net = network();
                                 let mut engine = CpuEngine::serial();
                                 if warm {
@@ -497,7 +489,7 @@ fn main() {
         filters,
     };
     println!(
-        "scenario,symmetry,case,runtime,phase,blocks,threads,active_threads,os_threads,ops,wall_s,ops_per_s,cpu_s,cpu_util,min_thread_ops,max_thread_ops,sector_hits,sector_misses,deg_hits,deg_misses,ctt_hits,ctt_misses,coef_hits,coef_misses,admissions,evictions"
+        "scenario,symmetry,case,phase,blocks,threads,active_threads,os_threads,ops,wall_s,ops_per_s,cpu_s,cpu_util,min_thread_ops,max_thread_ops,sector_hits,sector_misses,deg_hits,deg_misses,ctt_hits,ctt_misses,coef_hits,coef_misses,admissions,evictions"
     );
     raw(&config);
     ops_rows!(&config, "U1", u1_leg);

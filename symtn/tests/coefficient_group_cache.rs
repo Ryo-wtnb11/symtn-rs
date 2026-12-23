@@ -15,7 +15,7 @@ use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 
 use crate::tables::*;
 use symtn::typed::Engine;
-use symtn::typed::{Complex64, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{Complex64, GradedSpace, TensorMap};
 
 use crate::common::bits;
 use crate::numerics;
@@ -42,34 +42,27 @@ fn groups() -> StructureCacheInfo {
 /// dual flags, and its trees depend on those sectors alone, so the groups a
 /// sector change adds are exactly the external-sector tuples it adds.
 macro_rules! source_groups {
-    ($engine:ident, $runtime:expr, $leg:expr) => {{
+    ($engine:ident, $leg:expr) => {{
         let leg = $leg;
         let dual = leg.dual().unwrap();
         let mut groups = HashSet::new();
-        TensorMap::<_, f64>::from_subblock_fn(
-            $engine,
-            $runtime,
-            [leg, &dual],
-            [leg, &dual],
-            |trees, _| {
-                groups.insert(format!(
-                    "{:?}",
-                    (trees.codomain_uncoupled(), trees.domain_uncoupled())
-                ));
-                0.0
-            },
-        )
+        TensorMap::<_, f64>::from_subblock_fn($engine, [leg, &dual], [leg, &dual], |trees, _| {
+            groups.insert(format!(
+                "{:?}",
+                (trees.codomain_uncoupled(), trees.domain_uncoupled())
+            ));
+            0.0
+        })
         .unwrap();
         groups
     }};
 }
 
 macro_rules! tensor {
-    ($engine:ident, $runtime:expr, $leg:expr) => {{
+    ($engine:ident, $leg:expr) => {{
         let leg = $leg;
         let dual = leg.dual().unwrap();
-        TensorMap::<_, f64>::rand_with_seed($engine, $runtime, [leg, &dual], [leg, &dual], 17)
-            .unwrap()
+        TensorMap::<_, f64>::rand_with_seed($engine, [leg, &dual], [leg, &dual], 17).unwrap()
     }};
 }
 
@@ -79,9 +72,8 @@ macro_rules! tensor {
 macro_rules! check_rule {
     ($engine:ident, $label:literal, $a:expr, $c:expr, exact: $exact:expr) => {{
         let (a, c) = ($a, $c);
-        let probe = Runtime::new();
-        let before = source_groups!($engine, &probe, &a);
-        let after = source_groups!($engine, &probe, &c);
+        let before = source_groups!($engine, &a);
+        let after = source_groups!($engine, &c);
         assert!(
             before.is_subset(&after),
             "{}: fixture must only add groups",
@@ -113,7 +105,6 @@ macro_rules! check_rule {
         for (name, operation) in operations {
             let what = format!("{} {name}", $label);
             symtn::cache::clear();
-            let warm = Runtime::new();
             let _ = {
                 let tensor = tensor!($engine, &warm, &a);
                 operation($engine, &tensor)
@@ -143,9 +134,8 @@ macro_rules! check_rule {
             assert_eq!(groups.evictions(), 0, "{what}: fixture exceeds the cache");
 
             symtn::cache::clear();
-            let cold = Runtime::new();
             let expected = {
-                let tensor = tensor!($engine, &cold, &c);
+                let tensor = tensor!($engine, &c);
                 operation($engine, &tensor)
             };
             assert_eq!(sector_change.codomain(), expected.codomain(), "{what}");
@@ -269,13 +259,12 @@ fn equal_lie_groups_share_structure_cache_entries() {
         ),
     );
     symtn::cache::clear();
-    let runtime = Runtime::new();
-    let _ = tensor!(engine, &runtime, &leg(&first))
+    let _ = tensor!(engine, &leg(&first))
         .permute(engine, &[2, 0], &[3, 1])
         .unwrap();
     let (hits, misses) = totals();
     assert!(misses > 0, "the first transform must build its structures");
-    let _ = tensor!(engine, &runtime, &leg(&second))
+    let _ = tensor!(engine, &leg(&second))
         .permute(engine, &[2, 0], &[3, 1])
         .unwrap();
     let (warm_hits, warm_misses) = totals();
@@ -288,7 +277,7 @@ fn equal_lie_groups_share_structure_cache_entries() {
     let third = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
-    let _ = tensor!(engine, &runtime, &leg(&third))
+    let _ = tensor!(engine, &leg(&third))
         .permute(engine, &[2, 0], &[3, 1])
         .unwrap();
     let (_, later_misses) = totals();
@@ -303,9 +292,8 @@ fn clear_resets_the_coefficient_cache() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
-    let runtime = Runtime::new();
     let leg = su2_leg(&[(0, 1), (1, 1)]);
-    let _ = tensor!(engine, &runtime, &leg)
+    let _ = tensor!(engine, &leg)
         .permute(engine, &[2, 0], &[3, 1])
         .unwrap();
     let before = groups();
@@ -331,9 +319,8 @@ fn shared_runtime_keeps_every_unchanged_group_across_operations() {
         su2_leg(&[(0, 2), (1, 2), (2, 1)]),
         su2_leg(&[(0, 2), (1, 2), (2, 1), (3, 1)]),
     );
-    let probe = Runtime::new();
-    let before = source_groups!(engine, &probe, &a).len();
-    let after = source_groups!(engine, &probe, &c).len();
+    let before = source_groups!(engine, &a).len();
+    let after = source_groups!(engine, &c).len();
     let operations: [&Su2Operation; 5] = [
         &|engine, t| t.permute(engine, &[2, 0], &[3, 1]).unwrap(),
         &|engine, t| t.permute(engine, &[1, 3], &[0, 2]).unwrap(),
@@ -350,17 +337,16 @@ fn shared_runtime_keeps_every_unchanged_group_across_operations() {
         },
     ];
     symtn::cache::clear();
-    let runtime = Runtime::new();
     for operation in operations {
         let _ = {
-            let tensor = tensor!(engine, &runtime, &a);
+            let tensor = tensor!(engine, &a);
             operation(engine, &tensor)
         };
     }
     let warm = groups();
     for operation in operations {
         let _ = {
-            let tensor = tensor!(engine, &runtime, &c);
+            let tensor = tensor!(engine, &c);
             operation(engine, &tensor)
         };
     }
@@ -412,16 +398,14 @@ fn shared_runtime_distinguishes_operations_on_the_same_groups() {
                 .unwrap()
         }),
     ];
-    let shared = Runtime::new();
     let warm_results = operations.map(|(_, operation)| {
-        let tensor = tensor!(engine, &shared, &leg);
+        let tensor = tensor!(engine, &leg);
         operation(engine, &tensor)
     });
     for ((name, operation), warm) in operations.into_iter().zip(warm_results) {
         symtn::cache::clear();
-        let cold_runtime = Runtime::new();
         let cold = {
-            let tensor = tensor!(engine, &cold_runtime, &leg);
+            let tensor = tensor!(engine, &leg);
             operation(engine, &tensor)
         };
         assert_eq!(warm.codomain(), cold.codomain(), "{name}");
@@ -435,10 +419,9 @@ fn shared_runtime_distinguishes_operations_on_the_same_groups() {
     // Levels only matter for non-symmetric braiding.
     let fib =
         GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 2)]).unwrap();
-    let fib_tensor = |engine: &mut dyn Engine, runtime: &Runtime| {
+    let fib_tensor = |engine: &mut dyn Engine| {
         let dual = fib.dual().unwrap();
-        TensorMap::<_, Complex64>::rand_with_seed(engine, runtime, [&fib, &dual], [&fib, &dual], 5)
-            .unwrap()
+        TensorMap::<_, Complex64>::rand_with_seed(engine, [&fib, &dual], [&fib, &dual], 5).unwrap()
     };
     let complex_bits = |engine: &mut dyn Engine, t: &TensorMap<TableCategoryRule, Complex64>| {
         t.materialize(engine)
@@ -450,11 +433,10 @@ fn shared_runtime_distinguishes_operations_on_the_same_groups() {
             .collect::<Vec<_>>()
     };
     symtn::cache::clear();
-    let shared = Runtime::new();
-    let under = fib_tensor(engine, &shared)
+    let under = fib_tensor(engine)
         .braid(engine, &[1, 3], &[0, 2], &[0, 1, 2, 3])
         .unwrap();
-    let over = fib_tensor(engine, &shared)
+    let over = fib_tensor(engine)
         .braid(engine, &[1, 3], &[0, 2], &[3, 2, 1, 0])
         .unwrap();
     assert_ne!(
@@ -463,8 +445,7 @@ fn shared_runtime_distinguishes_operations_on_the_same_groups() {
         "fixture: levels matter"
     );
     symtn::cache::clear();
-    let cold_runtime = Runtime::new();
-    let cold_over = fib_tensor(engine, &cold_runtime)
+    let cold_over = fib_tensor(engine)
         .braid(engine, &[1, 3], &[0, 2], &[3, 2, 1, 0])
         .unwrap();
     assert_eq!(

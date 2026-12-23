@@ -24,7 +24,6 @@ fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
 /// `count` tensors `codomain <- domain` with dyadic entries, distinct per
 /// member and per `salt`.
 fn members(
-    runtime: &Runtime,
     codomain: &[&GradedSpace<U1FusionRule>],
     domain: &[&GradedSpace<U1FusionRule>],
     count: usize,
@@ -36,7 +35,6 @@ fn members(
             let mut next = 1000 * member + 100 * salt;
             TensorMap::from_subblock_fn(
                 engine,
-                runtime,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 |_, _| {
@@ -52,13 +50,12 @@ fn members(
 /// `count` Hermitian tensors `X + X^H` over `codomain <- codomain`, with
 /// dyadic entries (so the sum is exactly symmetric), distinct per member.
 fn hermitian_members(
-    runtime: &Runtime,
     codomain: &[&GradedSpace<U1FusionRule>],
     count: usize,
     salt: usize,
 ) -> Vec<TensorMap<U1FusionRule, f64>> {
     let engine = &mut crate::typed::CpuEngine::serial();
-    members(runtime, codomain, codomain, count, salt)
+    members(codomain, codomain, count, salt)
         .into_iter()
         .map(|x| {
             let adjoint = x.adjoint(engine).unwrap();
@@ -69,11 +66,11 @@ fn hermitian_members(
 
 /// A Runtime whose dense work, while the returned guard lives, runs on a spy
 /// whose first call to any of `kernels` fails with a backend error.
-fn faulty_runtime(kernels: &'static [Kernel]) -> (Runtime, Arc<SpyCounts>, probe::DenseInjection) {
+fn faulty_runtime(kernels: &'static [Kernel]) -> (Arc<SpyCounts>, probe::DenseInjection) {
     let counts = Arc::new(SpyCounts::default());
     let spy = SpyExecutor::counting(&counts).failing(kernels, Some(1), "injected backend fault");
     let dense = probe::inject_dense(Box::new(spy));
-    (Runtime::new(), counts, dense)
+    (counts, dense)
 }
 
 fn assert_members(label: &str, stack: &StackedTensorMap<U1FusionRule, f64>, expected: &[Vec<f64>]) {
@@ -106,8 +103,7 @@ fn an_executor_numerical_failure_is_not_a_member_fault() {
         "injected numerical fault",
     );
     let _dense = probe::inject_dense(Box::new(spy));
-    let runtime = Runtime::new();
-    let stack = StackedTensorMap::pack(&hermitian_members(&runtime, &[&v], COUNT, 7)).unwrap();
+    let stack = StackedTensorMap::pack(&hermitian_members(&[&v], COUNT, 7)).unwrap();
     let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
     let mut workspace = plan.workspace().unwrap();
     assert!(matches!(
@@ -126,8 +122,7 @@ fn an_executor_numerical_failure_is_not_a_member_fault() {
 fn eigh_failures_leave_no_output_and_the_next_call_recovers() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let (v, _) = u1_legs();
-    let oracle_runtime = Runtime::new();
-    let expected: Vec<_> = hermitian_members(&oracle_runtime, &[&v], COUNT, 7)
+    let expected: Vec<_> = hermitian_members(&[&v], COUNT, 7)
         .iter()
         .map(|input| {
             let Eigh { d, v } = input
@@ -143,9 +138,9 @@ fn eigh_failures_leave_no_output_and_the_next_call_recovers() {
             )
         })
         .collect();
-    let (runtime, counts, _dense) = faulty_runtime(Kernel::EIGH);
-    let stack = StackedTensorMap::pack(&hermitian_members(&runtime, &[&v], COUNT, 7)).unwrap();
-    let other = StackedTensorMap::pack(&members(&runtime, &[&v], &[&u1_legs().1], 2, 9)).unwrap();
+    let (counts, _dense) = faulty_runtime(Kernel::EIGH);
+    let stack = StackedTensorMap::pack(&hermitian_members(&[&v], COUNT, 7)).unwrap();
+    let other = StackedTensorMap::pack(&members(&[&v], &[&u1_legs().1], 2, 9)).unwrap();
     let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let check = |label: &str,

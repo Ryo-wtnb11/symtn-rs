@@ -1,5 +1,5 @@
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, GradedSpace, TensorMap};
 use symtn_network::{
     ActivePair, ContractionPlan, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
     GreedyDenseOptimizer, LabelOrderDenseOptimizer, Network, NetworkIR, SliceLabels, Sliced,
@@ -55,11 +55,10 @@ fn slice_text(
     elements: usize,
 ) -> String {
     let engine = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     let tensors = sizes.map(|[codomain, domain]| {
         let codomain = GradedSpace::new(U1FusionRule, [(charge(0), codomain)]).unwrap();
         let domain = GradedSpace::new(U1FusionRule, [(charge(0), domain)]).unwrap();
-        TensorMap::<U1FusionRule, f64>::zeros(engine, &runtime, [&codomain], [&domain]).unwrap()
+        TensorMap::<U1FusionRule, f64>::zeros(engine, [&codomain], [&domain]).unwrap()
     });
     let network = Network::new(
         [["a", "b"], ["b", "c"], ["c", "d"]],

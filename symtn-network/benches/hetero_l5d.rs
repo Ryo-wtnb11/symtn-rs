@@ -59,8 +59,7 @@ use network_fixtures::{
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
 use symtn::sector::U1FusionRule;
 use symtn::typed::{
-    CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, GradedSpace, HeteroEngine, Pool, Runtime,
-    TensorMap,
+    CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, GradedSpace, HeteroEngine, Pool, TensorMap,
 };
 use symtn_network::plan_cache;
 
@@ -119,7 +118,6 @@ fn parse_config() -> Config {
 
 struct Ctx {
     hx: HeteroEngine,
-    runtime: Runtime,
     /// One one-element tensor per GPU, the completion barrier's operand.
     tiny: Vec<TensorMap<U1FusionRule, f64, CudaStorage<f64>>>,
 }
@@ -135,23 +133,16 @@ impl Ctx {
             .map(|ordinal| CudaEngine::open(CudaDeviceId::from_ordinal(ordinal as u32)).unwrap())
             .collect();
         let mut hx = HeteroEngine::new(cpu, cuda).unwrap();
-        let runtime = Runtime::new();
         let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
         let tiny = (0..config.gpus)
             .map(|ordinal| {
-                TensorMap::<U1FusionRule, f64>::rand_with_seed(
-                    hx.cpu_mut(),
-                    &runtime,
-                    [&leg],
-                    [&leg],
-                    1,
-                )
-                .unwrap()
-                .place(hx.cuda_mut(ordinal).unwrap())
-                .unwrap()
+                TensorMap::<U1FusionRule, f64>::rand_with_seed(hx.cpu_mut(), [&leg], [&leg], 1)
+                    .unwrap()
+                    .place(hx.cuda_mut(ordinal).unwrap())
+                    .unwrap()
             })
             .collect();
-        Self { hx, runtime, tiny }
+        Self { hx, tiny }
     }
 
     fn cuda(&mut self) -> &mut CudaEngine {
@@ -448,11 +439,8 @@ fn main() {
     }
 }
 fn heff_u1(ctx: &mut Ctx, config: &Config, d: usize) {
-    let (cpu, rt) = (ctx.hx.cpu_mut(), &ctx.runtime);
-    let (full, unit) = (
-        fx::heff_u1(cpu, rt, d, false),
-        fx::heff_u1(cpu, rt, d, true),
-    );
+    let cpu = ctx.hx.cpu_mut();
+    let (full, unit) = (fx::heff_u1(cpu, d, false), fx::heff_u1(cpu, d, true));
     workload!(
         ctx,
         config,
@@ -467,11 +455,8 @@ fn heff_u1(ctx: &mut Ctx, config: &Config, d: usize) {
 }
 
 fn heff_su2(ctx: &mut Ctx, config: &Config, d: usize) {
-    let (cpu, rt) = (ctx.hx.cpu_mut(), &ctx.runtime);
-    let (full, unit) = (
-        fx::heff_su2(cpu, rt, d, false),
-        fx::heff_su2(cpu, rt, d, true),
-    );
+    let cpu = ctx.hx.cpu_mut();
+    let (full, unit) = (fx::heff_su2(cpu, d, false), fx::heff_su2(cpu, d, true));
     workload!(
         ctx,
         config,
@@ -486,10 +471,10 @@ fn heff_su2(ctx: &mut Ctx, config: &Config, d: usize) {
 }
 
 fn peps_fz2u1(ctx: &mut Ctx, config: &Config, chi: usize) {
-    let (cpu, rt) = (ctx.hx.cpu_mut(), &ctx.runtime);
+    let cpu = ctx.hx.cpu_mut();
     let (full, unit) = (
-        fx::peps_fz2u1(cpu, rt, chi, false),
-        fx::peps_fz2u1(cpu, rt, chi, true),
+        fx::peps_fz2u1(cpu, chi, false),
+        fx::peps_fz2u1(cpu, chi, true),
     );
     workload!(
         ctx,

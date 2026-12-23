@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use symtn_core::{Placement, RuleIdentity, U1FusionRule};
 
-use super::super::Runtime;
 use super::super::{GradedSpace, TensorMap};
 use super::StructureSignature;
 #[cfg(feature = "cgc-gen")]
@@ -15,9 +14,8 @@ use crate::typed::representation_gates::su_irrep;
 #[test]
 fn spectra_publication_failure_does_not_publish_factors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let x = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg], [&leg], 1).unwrap();
+    let x = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1).unwrap();
     let x_adjoint = &x.adjoint(engine).unwrap();
     let input = x.axpby(engine, 1.0, x_adjoint, 1.0).unwrap();
     let stack = super::StackedTensorMap::pack(&[input]).unwrap();
@@ -42,10 +40,9 @@ fn compose_failure_after_the_output_is_taken_keeps_it_unobservable() {
     // consistently one entry short, which only a corrupted stack
     // carries), leaves no observable output; the buffer is kept and the
     // next call recovers.
-    let runtime = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v], 3).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 4).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v], 3).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 4).unwrap();
     let lhs = super::StackedTensorMap::pack(&[&a, &a]).unwrap();
     let rhs = super::StackedTensorMap::pack(&[&b, &b]).unwrap();
     let mut corrupt = super::StackedTensorMap::pack(&[&a, &a]).unwrap();
@@ -104,15 +101,13 @@ fn placement_alone_separates_signatures() {
     // What: the same space and Runtime on different placements (Host,
     // two device ordinals) gives unequal signatures; equal placement
     // gives equal signatures and equal hashes.
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
     )
     .unwrap();
-    let host = TensorMap::<_, f64>::zeros(engine, &runtime, [&leg, &leg], [&leg]).unwrap();
-    let placed =
-        |placement| StructureSignature::of_space(host.logical_space(), placement, &runtime);
+    let host = TensorMap::<_, f64>::zeros(engine, [&leg, &leg], [&leg]).unwrap();
+    let placed = |placement| StructureSignature::of_space(host.logical_space(), placement);
     let host_signature = host.structure_signature();
     let cuda0 = placed(Placement::Cuda(0));
     let cuda1 = placed(Placement::Cuda(1));
@@ -133,17 +128,15 @@ fn first_mismatch_names_each_field_alone() {
     // agrees with `first_mismatch`.
     use super::SignatureField;
 
-    let runtime = Runtime::new();
-    let other_runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let wide = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 1)]).unwrap();
-    let mut signature = |runtime: &Runtime, leg: &GradedSpace<U1FusionRule>| {
-        TensorMap::<_, f64>::zeros(engine, runtime, [leg, leg], [leg])
+    let mut signature = |leg: &GradedSpace<U1FusionRule>| {
+        TensorMap::<_, f64>::zeros(engine, [leg, leg], [leg])
             .unwrap()
             .structure_signature()
     };
-    let base = signature(&runtime, &leg);
-    let other = signature(&other_runtime, &wide);
+    let base = signature(&leg);
+    let other = signature(&wide);
     assert_eq!(base.first_mismatch(&base.clone()), None);
 
     let mut cases = Vec::new();
@@ -152,7 +145,7 @@ fn first_mismatch_names_each_field_alone() {
     cases.push((changed, SignatureField::Placement));
     let mut changed = base.clone();
     changed.runtime = other.runtime.clone();
-    cases.push((changed, SignatureField::Runtime));
+    cases.push((changed));
     let mut changed = base.clone();
     changed.rule = RuleIdentity::from_canonical_bytes::<u8>(1, Arc::from([]));
     cases.push((changed, SignatureField::Rule));
@@ -177,7 +170,6 @@ fn checked_generic_rule_instance_alone_separates_signatures() {
     use std::sync::Arc;
     use symtn_core::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let rule = |rank: usize| {
         Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(rank).unwrap()).unwrap(),
@@ -186,7 +178,7 @@ fn checked_generic_rule_instance_alone_separates_signatures() {
     let (first_su3, second_su3, su4_rule) = (rule(3), rule(3), rule(4));
     let mut signature = |rule: &Arc<LieGroupFusionRule>, trivial: symtn_core::LieIrrep| {
         let leg = GradedSpace::new(Arc::clone(rule), [(trivial, 2)]).unwrap();
-        TensorMap::<_, f64>::zeros(engine, &runtime, [&leg], [&leg])
+        TensorMap::<_, f64>::zeros(engine, [&leg], [&leg])
             .unwrap()
             .structure_signature()
     };

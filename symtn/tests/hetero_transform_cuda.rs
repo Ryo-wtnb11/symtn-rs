@@ -9,7 +9,7 @@
 #![cfg(feature = "cuda")]
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{BlockShape, CpuEngine, Dest, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{BlockShape, CpuEngine, Dest, GradedSpace, TensorMap};
 
 use crate::fixtures::{alternating, assert_tensors_close, block_bytes, hetero, moved, G, H};
 use crate::legs::u1_leg;
@@ -22,7 +22,7 @@ fn leg() -> GradedSpace<U1FusionRule> {
 /// 1): sectors 0, -1 and 1, of 9, 4 and 4 elements; [`alternating`] puts
 /// them on `[H, G, H]`.
 fn matrix(cpu: &mut CpuEngine) -> TensorMap<U1FusionRule, f64> {
-    TensorMap::rand_with_seed(cpu, &Runtime::new(), [&leg()], [&leg()], 5).unwrap()
+    TensorMap::rand_with_seed(cpu, [&leg()], [&leg()], 5).unwrap()
 }
 
 /// The transpose of `V ← V` maps the block of sector `c` to the block of
@@ -111,7 +111,7 @@ fn split_transforms() {
     let mut hx = hetero();
     let v = leg();
     let tensor: TensorMap<U1FusionRule, f64> =
-        TensorMap::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v, &v], 7).unwrap();
+        TensorMap::rand_with_seed(cpu, [&v, &v], [&v, &v], 7).unwrap();
     let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
     assert_tensors_close!(
         cpu,
@@ -164,7 +164,7 @@ fn trace_into_device() {
     let mut hx = hetero();
     let v = leg();
     let tensor: TensorMap<U1FusionRule, f64> =
-        TensorMap::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v, &v], 3).unwrap();
+        TensorMap::rand_with_seed(cpu, [&v, &v], [&v, &v], 3).unwrap();
     let start = tensor.trace_pairs(cpu, &[(0, 2)]).unwrap();
     let mut expected = start.scale(cpu, 1.0).unwrap();
     tensor
@@ -196,7 +196,7 @@ fn device_entry_survives_mixed_call() {
     let mut hx = hetero();
     let v = leg();
     let tensor: TensorMap<U1FusionRule, f64> =
-        TensorMap::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v, &v], 11).unwrap();
+        TensorMap::rand_with_seed(cpu, [&v, &v], [&v, &v], 11).unwrap();
     let device = tensor.place(hx.cuda_mut(0).unwrap()).unwrap();
     let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
     for _ in 0..2 {

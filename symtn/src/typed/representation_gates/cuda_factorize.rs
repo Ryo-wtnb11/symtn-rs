@@ -126,26 +126,20 @@ fn typed_cuda_factor_plan_publishes_the_host_factor_spaces_without_a_device() {
     // The device method itself, on a device-typed compact diagonal (a valid
     // device tensor that needs no allocation) over a multi-sector bond; its
     // dense Host twin has the same space.
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 3), (charge(2), 1)],
     )
     .unwrap();
-    let dense = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
-        cpu,
-        &runtime,
-        [&leg],
-        [&leg],
-        |_, index| {
+    let dense =
+        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
             if index[0] == index[1] {
                 2.0 + index[0] as f64
             } else {
                 0.25
             }
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let spectrum = dense
         .svd_compact(cpu, &codomain_axes(&dense), &domain_axes(&dense))
         .unwrap()
@@ -154,7 +148,6 @@ fn typed_cuda_factor_plan_publishes_the_host_factor_spaces_without_a_device() {
         unreachable!("SVD factor is compact")
     };
     let device: TensorMap<_, f64, CudaStorage> = TensorMap {
-        runtime: runtime.clone(),
         repr: owned_repr(TypedTensorBody::new(
             spectrum.logical_space().clone(),
             TypedData::<f64, CudaStorage>::Diagonal(values.clone()),
@@ -176,7 +169,6 @@ fn typed_cuda_factorizations_reject_compact_lazy_and_truncation_before_runtime_w
         unreachable!("SVD factor is compact")
     };
     let device_diagonal: TensorMap<_, f64, CudaStorage> = TensorMap {
-        runtime: diagonal.runtime.clone(),
         repr: owned_repr(TypedTensorBody::new(
             diagonal.logical_space().clone(),
             TypedData::<f64, CudaStorage>::Diagonal(spectrum.clone()),
@@ -226,7 +218,6 @@ fn typed_cuda_factorizations_reject_compact_lazy_and_truncation_before_runtime_w
         })
         .collect();
     let complex_diagonal: TensorMap<_, num_complex::Complex64, CudaStorage<_>> = TensorMap {
-        runtime: diagonal.runtime.clone(),
         repr: owned_repr(TypedTensorBody::diagonal(
             diagonal.logical_space().clone(),
             complex_spectrum.clone(),
@@ -249,10 +240,9 @@ fn typed_cuda_factorizations_reject_lazy_adjoint_before_runtime_work() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda =
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, indices| {
+        TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
             indices.iter().sum::<usize>() as f64 + 1.0
         })
         .unwrap();
@@ -278,10 +268,9 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda =
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(-1), 2), (charge(0), 3)]).unwrap();
-    let source = TensorMap::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, indices| {
+    let source = TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
         let (row, col) = (indices[0], indices[1]);
         if row == col {
             row as f64 + 1.0
@@ -342,15 +331,14 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
         [(su2_irrep(0), 2), (su2_irrep(1), 2)],
     )
     .unwrap();
-    let su2_source =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&su2_leg], [&su2_leg], |_, indices| {
-            if indices[0] == indices[1] {
-                indices[0] as f64 + 1.0
-            } else {
-                0.25
-            }
-        })
-        .unwrap();
+    let su2_source = TensorMap::from_subblock_fn(cpu, [&su2_leg], [&su2_leg], |_, indices| {
+        if indices[0] == indices[1] {
+            indices[0] as f64 + 1.0
+        } else {
+            0.25
+        }
+    })
+    .unwrap();
     assert!(su2_source.subblock_count() >= 2);
     let su2_device = su2_source.place(cuda).unwrap();
     let Eigh { d: su2_d, v: su2_v } = su2_device
@@ -408,7 +396,7 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
         );
     }
 
-    let nonhermitian = TensorMap::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, indices| {
+    let nonhermitian = TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
         match (indices[0], indices[1]) {
             (0, 1) => 1.0,
             _ => 0.0,
@@ -438,20 +426,14 @@ fn typed_cuda_eigh_ascending_order_assembles_by_one_copy_per_sector() {
     // copies its eigenvectors once, with no selector upload and no GEMM,
     // over multi-tree sectors, and every column pairs with its value
     // (`t v = v d`).
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 1), (charge(1), 2)],
     )
     .unwrap();
-    let source = TensorMap::<U1FusionRule, f64>::rand_with_seed(
-        cpu,
-        &runtime,
-        [&leg, &leg],
-        [&leg, &leg],
-        11,
-    )
-    .unwrap();
+    let source =
+        TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, [&leg, &leg], [&leg, &leg], 11)
+            .unwrap();
     let adjoint = source.adjoint(cpu).unwrap();
     let source = source.axpby(cpu, 1.0, &adjoint, 1.0).unwrap();
     let device = source.place(cuda).unwrap();
@@ -504,13 +486,11 @@ fn typed_cuda_eigh_selector_assembly_applies_a_non_identity_order() {
     // but `total_cmp` still orders `-0.0` before `+0.0`) publishes column
     // `c` of the sector's `v` as raw eigenvector `order[c]`. The selector is
     // packed and read at a nonzero offset as `eigh_full` packs one per route.
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
-    let device =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, _| 1.0)
-            .unwrap()
-            .place(cuda)
-            .unwrap();
+    let device = TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, _| 1.0)
+        .unwrap()
+        .place(cuda)
+        .unwrap();
     let plan = device.compact_factor_plan().unwrap();
     let (route, left, _) = executed_routes(&plan).next().unwrap();
     let target = &plan.left_regions()[left];
@@ -561,14 +541,13 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         cuda,
         Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK),
     );
-    let runtime = Runtime::new();
     let provider = Arc::new(su2_rule());
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su2_irrep(0), 2), (su2_irrep(1), 2)],
     )
     .unwrap();
-    let source = TensorMap::from_subblock_fn(cpu, &runtime, [&leg, &leg], [&leg], |_, indices| {
+    let source = TensorMap::from_subblock_fn(cpu, [&leg, &leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
@@ -614,7 +593,6 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         CudaStorage::<f64>::upload(&call, &[]).unwrap()
     };
     let malformed = TensorMap {
-        runtime: runtime.clone(),
         repr: owned_repr(TypedTensorBody::dense(
             source.logical_space().clone(),
             malformed_storage,
@@ -632,7 +610,6 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         CudaStorage::upload(&call, source.dense_data().unwrap()).unwrap()
     };
     let stranded = TensorMap {
-        runtime: Runtime::new(),
         repr: owned_repr(TypedTensorBody::dense(
             source.logical_space().clone(),
             stranded_storage,
@@ -657,7 +634,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
     )
     .unwrap();
     let empty: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&charge0], [&charge1], |_, _| 1.0).unwrap();
+        TensorMap::from_subblock_fn(cpu, [&charge0], [&charge1], |_, _| 1.0).unwrap();
     let recording = probe::record();
     empty
         .place(cuda)
@@ -677,7 +654,7 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
     // (unique for these full-rank blocks). The count contract: one launch,
     // one table upload, a solver call per block over the cap, and no
     // download beyond the finite-input scan.
-    fn check<D: NonfiniteFixture>(runtime: &Runtime) {
+    fn check<D: NonfiniteFixture>() {
         let cpu = &mut crate::typed::CpuEngine::serial();
         let cuda = &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0))
             .unwrap();
@@ -696,7 +673,6 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
         };
         let host = TensorMap::from_subblock_fn(
             cpu,
-            runtime,
             [&leg([3, 210, 7])],
             [&leg([5, 210, 2])],
             |_, index| {
@@ -768,11 +744,10 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
             }
         }
     }
-    let runtime = Runtime::new();
-    check::<f32>(&runtime);
-    check::<f64>(&runtime);
-    check::<num_complex::Complex32>(&runtime);
-    check::<Complex64>(&runtime);
+    check::<f32>();
+    check::<f64>();
+    check::<num_complex::Complex32>();
+    check::<Complex64>();
 }
 
 #[test]
@@ -798,10 +773,7 @@ fn a_device_eigh_returns_the_lowest_failing_sectors_status() {
 
 /// A Hermitian `n`-block per U(1) charge with entries of `D`: diagonally
 /// dominant, with an imaginary part on complex payloads.
-fn eigh_fixture<D: NonfiniteFixture>(
-    runtime: &Runtime,
-    dims: &[usize],
-) -> TensorMap<U1FusionRule, D> {
+fn eigh_fixture<D: NonfiniteFixture>(dims: &[usize]) -> TensorMap<U1FusionRule, D> {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let leg = GradedSpace::new(
         U1FusionRule,
@@ -810,7 +782,7 @@ fn eigh_fixture<D: NonfiniteFixture>(
             .map(|(q, &dim)| (charge(q as i64), dim)),
     )
     .unwrap();
-    TensorMap::from_subblock_fn(cpu, runtime, [&leg], [&leg], |_, index| {
+    TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
         let (i, j) = (index[0], index[1]);
         let re = if i == j {
             (2 + i) as f64
@@ -833,7 +805,7 @@ fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
     // the cap only; one more upload (the job table) and one more download
     // (the statuses), the spectra round trip staying for the per-block
     // blocks.
-    fn check<D: NonfiniteFixture>(runtime: &Runtime) {
+    fn check<D: NonfiniteFixture>() {
         let cpu = &mut crate::typed::CpuEngine::serial();
         let probe = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL);
         let limit = {
@@ -852,7 +824,7 @@ fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
             })
             .unwrap();
         // 3, 7 and 1 fit; `over` does not.
-        let host = eigh_fixture::<D>(runtime, &[3, over, 7, 1]);
+        let host = eigh_fixture::<D>(&[3, over, 7, 1]);
         let (rows, cols) = (codomain_axes(&host), domain_axes(&host));
         let expected = host
             .eigh_full(cpu, &rows, &cols, HermitianTol::DEFAULT)
@@ -917,21 +889,16 @@ fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
             "per-block {per_block:?}"
         );
     }
-    let runtime = Runtime::new();
-    check::<f32>(&runtime);
-    check::<f64>(&runtime);
-    check::<num_complex::Complex32>(&runtime);
-    check::<Complex64>(&runtime);
+    check::<f32>();
+    check::<f64>();
+    check::<num_complex::Complex32>();
+    check::<Complex64>();
 }
 
 /// A U(1) tensor of one `rows[c] × cols[c]` block per charge `c` with
 /// entries of `D`: diagonally dominant where square, with an imaginary part
 /// on complex payloads.
-fn svd_fixture<D: NonfiniteFixture>(
-    runtime: &Runtime,
-    rows: &[usize],
-    cols: &[usize],
-) -> TensorMap<U1FusionRule, D> {
+fn svd_fixture<D: NonfiniteFixture>(rows: &[usize], cols: &[usize]) -> TensorMap<U1FusionRule, D> {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let leg = |dims: &[usize]| {
         GradedSpace::new(
@@ -942,7 +909,7 @@ fn svd_fixture<D: NonfiniteFixture>(
         )
         .unwrap()
     };
-    TensorMap::from_subblock_fn(cpu, runtime, [&leg(rows)], [&leg(cols)], |_, index| {
+    TensorMap::from_subblock_fn(cpu, [&leg(rows)], [&leg(cols)], |_, index| {
         let (i, j) = (index[0], index[1]);
         let re = if i == j {
             30.0
@@ -984,11 +951,11 @@ fn typed_cuda_svd_solves_fitting_blocks_in_one_launch_beside_cusolver() {
     // on the same call: one launch; a solver call and a gauge launch per
     // block over the cap only; one more upload (the job table) and one more
     // download (the statuses).
-    fn check<D: NonfiniteFixture>(runtime: &Runtime) {
+    fn check<D: NonfiniteFixture>() {
         let cpu = &mut crate::typed::CpuEngine::serial();
         let over = svd_side_over_the_cap::<D>();
         // A wide 3×5, a tall 7×2 and a 1×1 fit; `over` does not.
-        let host = svd_fixture::<D>(runtime, &[3, over, 7, 1], &[5, over, 2, 1]);
+        let host = svd_fixture::<D>(&[3, over, 7, 1], &[5, over, 2, 1]);
         let (rows, cols) = (codomain_axes(&host), domain_axes(&host));
         let expected = host.svd_compact(cpu, &rows, &cols).unwrap();
         let mut deltas = Vec::new();
@@ -1048,11 +1015,10 @@ fn typed_cuda_svd_solves_fitting_blocks_in_one_launch_beside_cusolver() {
             "per-block {per_block:?}"
         );
     }
-    let runtime = Runtime::new();
-    check::<f32>(&runtime);
-    check::<f64>(&runtime);
-    check::<num_complex::Complex32>(&runtime);
-    check::<Complex64>(&runtime);
+    check::<f32>();
+    check::<f64>();
+    check::<num_complex::Complex32>();
+    check::<Complex64>();
 }
 
 #[test]
@@ -1062,9 +1028,8 @@ fn typed_cuda_svd_returns_a_per_block_failure_beside_kernel_blocks() {
     // kernel solved the others: the call returns that failure (no kernel
     // job below it reached its cap) and no factors. Which of a kernel and a
     // per-block failure wins is `first_status`'s rule, tested on its own.
-    let runtime = Runtime::new();
     let over = svd_side_over_the_cap::<f64>();
-    let host = svd_fixture::<f64>(&runtime, &[3, over, 7], &[5, over, 2]);
+    let host = svd_fixture::<f64>(&[3, over, 7], &[5, over, 2]);
     let cuda = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL);
     let device = host.place(cuda).unwrap();
     let before = symtn_dense::cuda_transfer_stats();
@@ -1118,7 +1083,6 @@ fn typed_cuda_eigh_reads_the_lower_triangle_on_both_routes() {
     // as the mirrored lower triangle on both device routes; the oracle is
     // the Host on the explicitly mirrored lower triangle.
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 6)]).unwrap();
     let entry = |i: usize, j: usize| {
         let (lo, hi) = (i.min(j), i.max(j));
@@ -1129,12 +1093,8 @@ fn typed_cuda_eigh_reads_the_lower_triangle_on_both_routes() {
         };
         Complex64::new(base, 0.1 * (i as f64 - j as f64))
     };
-    let perturbed = TensorMap::<U1FusionRule, Complex64>::from_subblock_fn(
-        cpu,
-        &runtime,
-        [&leg],
-        [&leg],
-        |_, index| {
+    let perturbed =
+        TensorMap::<U1FusionRule, Complex64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
             let (i, j) = (index[0], index[1]);
             entry(i, j)
                 + if i < j {
@@ -1142,17 +1102,13 @@ fn typed_cuda_eigh_reads_the_lower_triangle_on_both_routes() {
                 } else {
                     Complex64::new(0.0, 0.0)
                 }
-        },
-    )
-    .unwrap();
-    let mirrored = TensorMap::<U1FusionRule, Complex64>::from_subblock_fn(
-        cpu,
-        &runtime,
-        [&leg],
-        [&leg],
-        |_, index| entry(index[0], index[1]),
-    )
-    .unwrap();
+        })
+        .unwrap();
+    let mirrored =
+        TensorMap::<U1FusionRule, Complex64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
+            entry(index[0], index[1])
+        })
+        .unwrap();
     let tol = HermitianTol::relative(1e-6);
     let expected = mirrored.eigh_full(cpu, &[0], &[1], tol).unwrap();
     for route in [
@@ -1211,10 +1167,9 @@ fn typed_cuda_qr_loads_the_small_block_kernel_only_when_it_launches_it() {
                 .is_none_or(|bytes| bytes > limit)
         })
         .unwrap();
-    let runtime = Runtime::new();
     let mut tensor = |dim: usize| {
         let leg = GradedSpace::new(U1FusionRule, [(charge(0), dim)]).unwrap();
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, &runtime, [&leg], [&leg], 5)
+        TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, [&leg], [&leg], 5)
             .unwrap()
             .place(cuda)
             .unwrap()
@@ -1249,14 +1204,13 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     // The per-block route's mechanics.
     let cuda = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK);
-    let runtime = Runtime::new();
     let provider = Arc::new(su2_rule());
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su2_irrep(0), 2), (su2_irrep(1), 2)],
     )
     .unwrap();
-    let source = TensorMap::from_subblock_fn(cpu, &runtime, [&leg, &leg], [&leg], |_, indices| {
+    let source = TensorMap::from_subblock_fn(cpu, [&leg, &leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
@@ -1298,7 +1252,6 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
         CudaStorage::<f64>::upload(&call, &[]).unwrap()
     };
     let malformed = TensorMap {
-        runtime: runtime.clone(),
         repr: owned_repr(TypedTensorBody::dense(
             source.logical_space().clone(),
             malformed_storage,
@@ -1323,7 +1276,6 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
         CudaStorage::upload(&call, source.dense_data().unwrap()).unwrap()
     };
     let stranded = TensorMap {
-        runtime: Runtime::new(),
         repr: owned_repr(TypedTensorBody::dense(
             source.logical_space().clone(),
             stranded_storage,
@@ -1382,17 +1334,16 @@ where
         .svd_compact(cpu, &codomain_axes(host), &domain_axes(host))
         .unwrap();
     let bond = s.domain();
-    let spectrum =
-        TensorMap::<R, D>::from_subblock_fn(cpu, host.runtime(), &bond, &bond, |_, index| {
-            if index[0] != index[1] {
-                D::zero()
-            } else if index[0] < 2 {
-                D::from_real(2.0)
-            } else {
-                D::from_real(1.0 / (2 + index[0]) as f64)
-            }
-        })
-        .unwrap();
+    let spectrum = TensorMap::<R, D>::from_subblock_fn(cpu, &bond, &bond, |_, index| {
+        if index[0] != index[1] {
+            D::zero()
+        } else if index[0] < 2 {
+            D::from_real(2.0)
+        } else {
+            D::from_real(1.0 / (2 + index[0]) as f64)
+        }
+    })
+    .unwrap();
     u.compose(cpu, &spectrum)
         .unwrap()
         .compose(cpu, &vh)
@@ -1615,14 +1566,13 @@ fn typed_cuda_svd_follows_the_host_gauge_with_and_without_degenerate_spectra() {
     // What: the three-part consistency contract against the Host SVD
     // over U(1) and SU(2), f64 and c64, generic and exactly degenerate
     // spectra.
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
     )
     .unwrap();
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
-    fn cases<R>(runtime: &Runtime, leg: &GradedSpace<R>) -> usize
+    fn cases<R>(leg: &GradedSpace<R>) -> usize
     where
         R: symtn_core::TypedSectorAdmission<
                 Sector = <R as symtn_core::SectorCodec>::Sector,
@@ -1633,10 +1583,9 @@ fn typed_cuda_svd_follows_the_host_gauge_with_and_without_degenerate_spectra() {
             + SectorCodec,
     {
         let cpu = &mut crate::typed::CpuEngine::serial();
-        let real =
-            TensorMap::<R, f64>::rand_with_seed(cpu, runtime, [leg, leg], [leg], 21).unwrap();
+        let real = TensorMap::<R, f64>::rand_with_seed(cpu, [leg, leg], [leg], 21).unwrap();
         let complex =
-            TensorMap::<R, Complex64>::rand_with_seed(cpu, runtime, [leg, leg], [leg], 22).unwrap();
+            TensorMap::<R, Complex64>::rand_with_seed(cpu, [leg, leg], [leg], 22).unwrap();
         let entrywise = assert_device_svd_gauge_matches_host(&real)
             + assert_device_svd_gauge_matches_host(&complex);
         assert_device_svd_gauge_matches_host(&with_degenerate_spectrum(&real));
@@ -1644,8 +1593,8 @@ fn typed_cuda_svd_follows_the_host_gauge_with_and_without_degenerate_spectra() {
         entrywise
     }
     // The entrywise (sign/phase) statement must not be vacuous.
-    assert!(cases(&runtime, &u1) > 4);
-    assert!(cases(&runtime, &su2) > 4);
+    assert!(cases(&u1) > 4);
+    assert!(cases(&su2) > 4);
 }
 
 #[test]
@@ -1668,22 +1617,16 @@ fn typed_cuda_svd_of_a_near_tie_follows_the_first_largest_entry() {
         symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK,
     ] {
         let cuda = &mut cuda_engine_on(route);
-        let runtime = Runtime::new();
         let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-        let host = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
-            cpu,
-            &runtime,
-            [&leg],
-            [&leg],
-            |_, index| {
+        let host =
+            TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
                 if index[0] == index[1] {
                     1.0
                 } else {
                     -1.0
                 }
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         let Svd { u, s, vh } = host
             .place(cuda)
             .unwrap()
@@ -1732,23 +1675,17 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
     // What: the rustdoc's cost of the gauge. One launch per nonempty route
     // for `u` and `vh` together; nothing is uploaded (no per-route identity
     // selectors, no gauge operands) or downloaded.
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 1), (charge(1), 2)],
     )
     .unwrap();
-    fn check<D: CudaFactorizationPayload>(
-        runtime: &Runtime,
-        leg: &GradedSpace<U1FusionRule>,
-        seed: u64,
-    ) {
+    fn check<D: CudaFactorizationPayload>(leg: &GradedSpace<U1FusionRule>, seed: u64) {
         let cpu = &mut crate::typed::CpuEngine::serial();
         // The per-block route's gauge launches.
         let cuda = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK);
         let host =
-            TensorMap::<U1FusionRule, D>::rand_with_seed(cpu, runtime, [leg, leg], [leg], seed)
-                .unwrap();
+            TensorMap::<U1FusionRule, D>::rand_with_seed(cpu, [leg, leg], [leg], seed).unwrap();
         let device = host.place(cuda).unwrap();
         let plan = device.compact_factor_plan().unwrap();
         let expected_ops = executed_routes(&plan).count() as u64;
@@ -1767,12 +1704,12 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
         // operands by value.
         assert_eq!(after.h2d_calls - before.h2d_calls, 0);
     }
-    check::<f64>(&runtime, &leg, 31);
-    check::<Complex64>(&runtime, &leg, 32);
+    check::<f64>(&leg, 31);
+    check::<Complex64>(&leg, 32);
 }
 
 /// `H + Hᴴ` for a seeded random endomorphism `H` on `leg ⊗ leg`.
-fn hermitian_fixture<R, D>(runtime: &Runtime, leg: &GradedSpace<R>, seed: u64) -> TensorMap<R, D>
+fn hermitian_fixture<R, D>(leg: &GradedSpace<R>, seed: u64) -> TensorMap<R, D>
 where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
@@ -1784,7 +1721,7 @@ where
     D: CudaFactorizationPayload,
 {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let h = TensorMap::<R, D>::rand_with_seed(cpu, runtime, [leg, leg], [leg, leg], seed).unwrap();
+    let h = TensorMap::<R, D>::rand_with_seed(cpu, [leg, leg], [leg, leg], seed).unwrap();
     let adjoint = h.adjoint(cpu).unwrap().materialize(cpu).unwrap();
     h.axpby(cpu, D::from_real(1.0), &adjoint, D::from_real(1.0))
         .unwrap()
@@ -1814,17 +1751,16 @@ where
         )
         .unwrap();
     let bond = d.domain();
-    let spectrum =
-        TensorMap::<R, D>::from_subblock_fn(cpu, host.runtime(), &bond, &bond, |_, index| {
-            if index[0] != index[1] {
-                D::zero()
-            } else if index[0] < 2 {
-                D::from_real(2.0)
-            } else {
-                D::from_real(1.0 / (2 + index[0]) as f64)
-            }
-        })
-        .unwrap();
+    let spectrum = TensorMap::<R, D>::from_subblock_fn(cpu, &bond, &bond, |_, index| {
+        if index[0] != index[1] {
+            D::zero()
+        } else if index[0] < 2 {
+            D::from_real(2.0)
+        } else {
+            D::from_real(1.0 / (2 + index[0]) as f64)
+        }
+    })
+    .unwrap();
     let inverse = v.adjoint(cpu).unwrap();
     let rebuilt = v
         .compose(cpu, &spectrum)
@@ -2002,14 +1938,13 @@ fn typed_cuda_eigh_follows_the_host_gauge_with_and_without_degenerate_spectra() 
     // What: the three-part consistency contract against the Host EIGH over
     // U(1) and SU(2), every device payload, generic and exactly degenerate
     // spectra.
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
     )
     .unwrap();
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
-    fn cases<R, D>(runtime: &Runtime, leg: &GradedSpace<R>) -> usize
+    fn cases<R, D>(leg: &GradedSpace<R>) -> usize
     where
         R: symtn_core::TypedSectorAdmission<
                 Sector = <R as symtn_core::SectorCodec>::Sector,
@@ -2020,19 +1955,19 @@ fn typed_cuda_eigh_follows_the_host_gauge_with_and_without_degenerate_spectra() 
             + SectorCodec,
         D: CudaFactorizationPayload,
     {
-        let host = hermitian_fixture::<R, D>(runtime, leg, 41);
+        let host = hermitian_fixture::<R, D>(leg, 41);
         let entrywise = assert_device_eigh_gauge_matches_host(&host);
         assert_device_eigh_gauge_matches_host(&with_degenerate_eigenvalues(&host));
         entrywise
     }
     // The entrywise (sign/phase) statement must not be vacuous.
     for entrywise in [
-        cases::<_, f64>(&runtime, &u1),
-        cases::<_, Complex64>(&runtime, &u1),
-        cases::<_, f32>(&runtime, &u1),
-        cases::<_, Complex32>(&runtime, &u1),
-        cases::<_, f64>(&runtime, &su2),
-        cases::<_, Complex64>(&runtime, &su2),
+        cases::<_, f64>(&u1),
+        cases::<_, Complex64>(&u1),
+        cases::<_, f32>(&u1),
+        cases::<_, Complex32>(&u1),
+        cases::<_, f64>(&su2),
+        cases::<_, Complex64>(&su2),
     ] {
         assert!(entrywise > 4, "{entrywise}");
     }
@@ -2043,16 +1978,15 @@ fn typed_cuda_eigh_follows_the_host_gauge_with_and_without_degenerate_spectra() 
 fn typed_cuda_eigh_gauge_costs_the_documented_ops() {
     // What: the rustdoc's cost of the eigenvector gauge: one launch per
     // nonempty route.
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 1), (charge(1), 2)],
     )
     .unwrap();
-    fn check<D: CudaFactorizationPayload>(runtime: &Runtime, leg: &GradedSpace<U1FusionRule>) {
+    fn check<D: CudaFactorizationPayload>(leg: &GradedSpace<U1FusionRule>) {
         // The per-block route, whose gauge launches this pins.
         let cuda = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK);
-        let device = hermitian_fixture::<U1FusionRule, D>(runtime, leg, 43)
+        let device = hermitian_fixture::<U1FusionRule, D>(leg, 43)
             .place(cuda)
             .unwrap();
         let plan = device.compact_factor_plan().unwrap();
@@ -2069,8 +2003,8 @@ fn typed_cuda_eigh_gauge_costs_the_documented_ops() {
         let after = symtn_dense::cuda_transfer_stats();
         assert_eq!(after.gauge_ops - before.gauge_ops, expected_ops);
     }
-    check::<f64>(&runtime, &leg);
-    check::<Complex64>(&runtime, &leg);
+    check::<f64>(&leg);
+    check::<Complex64>(&leg);
 }
 
 /// An independent reference for `s`: each nonempty
@@ -2193,7 +2127,6 @@ where
 /// Every fixture below has a coupled sector on one side only: it has no
 /// block, no route and no diagonal region, and must not shift the others.
 fn assert_device_svd_diagonal_every_dtype<R>(
-    runtime: &Runtime,
     codomain: &[&GradedSpace<R>],
     domain: &[&GradedSpace<R>],
 ) where
@@ -2226,7 +2159,6 @@ fn assert_device_svd_diagonal_every_dtype<R>(
     let mut host = |seed| {
         TensorMap::<R, f64>::rand_with_seed(
             &mut *cpu,
-            runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             seed,
@@ -2237,7 +2169,6 @@ fn assert_device_svd_diagonal_every_dtype<R>(
     assert_device_svd_diagonal_matches_the_downloaded_one(
         &TensorMap::<R, Complex64>::rand_with_seed(
             cpu,
-            runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             5,
@@ -2247,7 +2178,6 @@ fn assert_device_svd_diagonal_every_dtype<R>(
     assert_device_svd_diagonal_matches_the_downloaded_one(
         &TensorMap::<R, f32>::rand_with_seed(
             cpu,
-            runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             7,
@@ -2257,7 +2187,6 @@ fn assert_device_svd_diagonal_every_dtype<R>(
     assert_device_svd_diagonal_matches_the_downloaded_one(
         &TensorMap::<R, num_complex::Complex32>::rand_with_seed(
             cpu,
-            runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             11,
@@ -2273,7 +2202,6 @@ fn typed_cuda_svd_diagonal_written_on_device_equals_the_downloaded_diagonal_bitw
     // spectrum; it must equal, bit for bit, the host-filled `s` built from
     // the same solver's downloaded spectra, across symmetries, dtypes,
     // multi-tree sectors and an empty coupled sector.
-    let runtime = Runtime::new();
 
     let u1 = Arc::new(U1FusionRule);
     let u1_leg = |charges: &[(i32, usize)]| {
@@ -2286,13 +2214,13 @@ fn typed_cuda_svd_diagonal_written_on_device_equals_the_downloaded_diagonal_bitw
     let small = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
     // Coupled sector 3 exists in the domain only: an empty route.
     let wide = u1_leg(&[(-1, 3), (0, 4), (1, 2), (3, 2)]);
-    assert_device_svd_diagonal_every_dtype(&runtime, &[&small, &small], &[&wide]);
+    assert_device_svd_diagonal_every_dtype(&[&small, &small], &[&wide]);
 
     let su2 = Arc::new(su2_rule());
     let su2_leg =
         GradedSpace::new(Arc::clone(&su2), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
     // Spin 3/2 occurs in the codomain only.
-    assert_device_svd_diagonal_every_dtype(&runtime, &[&su2_leg, &su2_leg, &su2_leg], &[&su2_leg]);
+    assert_device_svd_diagonal_every_dtype(&[&su2_leg, &su2_leg, &su2_leg], &[&su2_leg]);
 
     let fermion = Arc::new(ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap());
     let fermion_leg = GradedSpace::new(
@@ -2313,11 +2241,7 @@ fn typed_cuda_svd_diagonal_written_on_device_equals_the_downloaded_diagonal_bitw
         ],
     )
     .unwrap();
-    assert_device_svd_diagonal_every_dtype(
-        &runtime,
-        &[&fermion_leg, &fermion_leg],
-        &[&fermion_leg],
-    );
+    assert_device_svd_diagonal_every_dtype(&[&fermion_leg, &fermion_leg], &[&fermion_leg]);
 }
 
 /// A payload built from widened components; the imaginary part is dropped
@@ -2360,7 +2284,6 @@ impl NonfiniteFixture for Complex64 {
 /// diagonally dominant when square; `entry` replaces the last element of the
 /// last sector, so a check that stopped early would miss it.
 fn finite_input_fixture<D: NonfiniteFixture>(
-    runtime: &Runtime,
     rows: usize,
     cols: usize,
     entry: Option<(f64, f64)>,
@@ -2374,7 +2297,7 @@ fn finite_input_fixture<D: NonfiniteFixture>(
         .unwrap()
     };
     let last = U1Irrep::new(2).unwrap();
-    TensorMap::from_subblock_fn(cpu, runtime, [&leg(rows)], [&leg(cols)], |trees, index| {
+    TensorMap::from_subblock_fn(cpu, [&leg(rows)], [&leg(cols)], |trees, index| {
         let (i, j) = (index[0], index[1]);
         if let Some((re, im)) = entry {
             if *trees.coupled() == last && i == rows - 1 && j == cols - 1 {
@@ -2419,7 +2342,7 @@ where
     .map_err(|err| format!("{err:?}"))
 }
 
-fn assert_device_refuses_nonfinite_input_like_the_host<D: NonfiniteFixture>(runtime: &Runtime) {
+fn assert_device_refuses_nonfinite_input_like_the_host<D: NonfiniteFixture>() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda =
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
@@ -2443,7 +2366,7 @@ fn assert_device_refuses_nonfinite_input_like_the_host<D: NonfiniteFixture>(runt
     }
     for (op, rows, cols) in cases {
         for entry in &entries {
-            let host = finite_input_fixture::<D>(runtime, rows, cols, Some(*entry));
+            let host = finite_input_fixture::<D>(rows, cols, Some(*entry));
             let expected = run_finite_input_op(cpu, &host, op).unwrap_err();
             assert!(
                 expected.contains("input components must be finite"),
@@ -2474,7 +2397,7 @@ fn assert_device_refuses_nonfinite_input_like_the_host<D: NonfiniteFixture>(runt
             finite.push((D::MAX, D::MAX));
         }
         for entry in finite {
-            let device = finite_input_fixture::<D>(runtime, rows, cols, Some(entry))
+            let device = finite_input_fixture::<D>(rows, cols, Some(entry))
                 .place(cuda)
                 .unwrap();
             if let Err(err) = run_finite_input_op(cuda, &device, op) {
@@ -2486,7 +2409,7 @@ fn assert_device_refuses_nonfinite_input_like_the_host<D: NonfiniteFixture>(runt
         }
         // A subnormal entry is an ordinary finite input: the device result
         // is the Host's.
-        let host = finite_input_fixture::<D>(runtime, rows, cols, Some((D::SUBNORMAL, 0.0)));
+        let host = finite_input_fixture::<D>(rows, cols, Some((D::SUBNORMAL, 0.0)));
         let device = host.place(cuda).unwrap();
         let before = symtn_dense::cuda_transfer_stats();
         run_finite_input_op(cuda, &device, op).unwrap();
@@ -2505,9 +2428,8 @@ fn typed_cuda_factorizations_refuse_nonfinite_input_with_the_host_error() {
     // What: eager device QR, SVD and EIGH refuse a NaN or infinite real or
     // imaginary component with the Host's error, before any
     // solver call or output upload; EIGH reports it ahead of Hermiticity.
-    let runtime = Runtime::new();
-    assert_device_refuses_nonfinite_input_like_the_host::<f32>(&runtime);
-    assert_device_refuses_nonfinite_input_like_the_host::<f64>(&runtime);
-    assert_device_refuses_nonfinite_input_like_the_host::<num_complex::Complex32>(&runtime);
-    assert_device_refuses_nonfinite_input_like_the_host::<Complex64>(&runtime);
+    assert_device_refuses_nonfinite_input_like_the_host::<f32>();
+    assert_device_refuses_nonfinite_input_like_the_host::<f64>();
+    assert_device_refuses_nonfinite_input_like_the_host::<num_complex::Complex32>();
+    assert_device_refuses_nonfinite_input_like_the_host::<Complex64>();
 }

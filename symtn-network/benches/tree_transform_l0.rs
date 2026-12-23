@@ -49,7 +49,7 @@ use std::time::Duration;
 use bench_protocol::{diagnostics, run_row, timed, Call, Hooks, Limits, RuleOrder, ROUNDS};
 use su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::{ProductFusionRule, ProductSector, U1FusionRule, U1Irrep};
-use symtn::typed::{CpuEngine, Dest, GradedSpace, Pool, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, Dest, GradedSpace, Pool, TensorMap};
 
 type U1Su2 = ProductFusionRule<U1FusionRule, Su2Rule>;
 
@@ -152,10 +152,10 @@ fn u1su2_spaces(d: usize) -> [GradedSpace<U1Su2>; 3] {
 /// `C0` drawn as the permute of a random tensor shaped like the destination
 /// (see the module docs).
 macro_rules! fixture {
-    ($cpu:expr, $rt:expr, $c:expr, $to_c0:expr, $tc:expr) => {{
+    ($cpu:expr, $c:expr, $to_c0:expr, $tc:expr) => {{
         let [codomain, domain] = $c;
-        let c = TensorMap::<_, f64>::rand_with_seed($cpu, $rt, codomain.iter(), domain.iter(), 17)
-            .unwrap();
+        let c =
+            TensorMap::<_, f64>::rand_with_seed($cpu, codomain.iter(), domain.iter(), 17).unwrap();
         let (cod0, dom0): (&[usize], &[usize]) = $to_c0;
         let c0 = c.permute($cpu, cod0, dom0).unwrap();
         let tc: (Vec<usize>, Vec<usize>) = $tc;
@@ -325,7 +325,6 @@ fn main() {
     } else {
         CpuEngine::new(Pool::builder().threads(config.threads).build().unwrap())
     };
-    let rt = &Runtime::new();
     bench_protocol::prime(cpu);
     let movement = bench_protocol::movement(cpu);
     println!(
@@ -363,19 +362,19 @@ fn main() {
     }
     match config.row.0.as_str() {
         "heff-u1" => {
-            let (v, p, w) = spaces!(network_fixtures::heff_u1(cpu, rt, d, false));
+            let (v, p, w) = spaces!(network_fixtures::heff_u1(cpu, d, false));
             run!(
                 cpu,
                 config,
-                fixture!(cpu, rt, heff_c!(&v, &p, &w), heff(), heff_tc())
+                fixture!(cpu, heff_c!(&v, &p, &w), heff(), heff_tc())
             )
         }
         "heff-su2" => {
-            let (v, p, w) = spaces!(network_fixtures::heff_su2(cpu, rt, d, false));
+            let (v, p, w) = spaces!(network_fixtures::heff_su2(cpu, d, false));
             run!(
                 cpu,
                 config,
-                fixture!(cpu, rt, heff_c!(&v, &p, &w), heff(), heff_tc())
+                fixture!(cpu, heff_c!(&v, &p, &w), heff(), heff_tc())
             )
         }
         "heff-u1su2" => {
@@ -383,18 +382,18 @@ fn main() {
             run!(
                 cpu,
                 config,
-                fixture!(cpu, rt, heff_c!(&v, &p, &w), heff(), heff_tc())
+                fixture!(cpu, heff_c!(&v, &p, &w), heff(), heff_tc())
             )
         }
         "peps-fz2u1" => {
-            let t = network_fixtures::peps_fz2u1(cpu, rt, d, false);
+            let t = network_fixtures::peps_fz2u1(cpu, d, false);
             // M[cl, u; u2, cr] and A[d, r, p; l, u].
             let (x, a) = (t[0].codomain(), t[1].codomain());
             let (v, w, p) = (x[0].clone(), a[0].clone(), a[2].clone());
             run!(
                 cpu,
                 config,
-                fixture!(cpu, rt, heff_c!(&v, &p, &w), heff(), heff_tc())
+                fixture!(cpu, heff_c!(&v, &p, &w), heff(), heff_tc())
             )
         }
         #[cfg(feature = "cgc-gen")]
@@ -403,11 +402,11 @@ fn main() {
             run!(
                 cpu,
                 config,
-                fixture!(cpu, rt, heff_c!(&v, &p, &w), heff(), heff_tc())
+                fixture!(cpu, heff_c!(&v, &p, &w), heff(), heff_tc())
             )
         }
         "r3-su2" | "r4-su2" | "r5-su2" | "r6-su2" | "empty-su2" | "dim1-su2" => {
-            let (v, p, w) = spaces!(network_fixtures::heff_su2(cpu, rt, d, false));
+            let (v, p, w) = spaces!(network_fixtures::heff_su2(cpu, d, false));
             let (v, p) = (&v, &p);
             match config.row.0.as_str() {
                 "r3-su2" => {
@@ -416,7 +415,7 @@ fn main() {
                     run!(
                         cpu,
                         config,
-                        fixture!(cpu, rt, c, identity, (vec![0], vec![2, 1]))
+                        fixture!(cpu, c, identity, (vec![0], vec![2, 1]))
                     )
                 }
                 "r4-su2" | "empty-su2" => {
@@ -427,7 +426,7 @@ fn main() {
                     } else {
                         (vec![0, 2, 1, 3], vec![])
                     };
-                    run!(cpu, config, fixture!(cpu, rt, c, identity, tc))
+                    run!(cpu, config, fixture!(cpu, c, identity, tc))
                 }
                 "r5-su2" => {
                     let identity = (&[0usize, 1, 2][..], &[3usize, 4][..]);
@@ -436,7 +435,6 @@ fn main() {
                         config,
                         fixture!(
                             cpu,
-                            rt,
                             heff_c!(v, p, &w),
                             identity,
                             (vec![0, 4, 1], vec![2, 3])
@@ -452,7 +450,7 @@ fn main() {
                     run!(
                         cpu,
                         config,
-                        fixture!(cpu, rt, c, identity, (vec![0, 3, 1], vec![4, 2, 5]))
+                        fixture!(cpu, c, identity, (vec![0, 3, 1], vec![4, 2, 5]))
                     )
                 }
                 _ => {
@@ -460,7 +458,7 @@ fn main() {
                     run!(
                         cpu,
                         config,
-                        fixture!(cpu, rt, heff_c!(v, p, &unit), heff(), heff_tc())
+                        fixture!(cpu, heff_c!(v, p, &unit), heff(), heff_tc())
                     )
                 }
             }

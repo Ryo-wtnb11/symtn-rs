@@ -5,14 +5,13 @@
 //! Run with `cargo run -p symtn --example contract`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{ContractSpec, CpuEngine, Dest, Error, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, CpuEngine, Dest, Error, GradedSpace, TensorMap};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let rt = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v, &v], [&v], 1)?; // V V <- V
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v], [&v], 2)?; // V <- V
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v], 1)?; // V V <- V
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 2)?; // V <- V
 
     // Contract a's domain leg (axis 2) with b's codomain leg (axis 0). Open
     // legs are numbered a's first, then b's: the result is V V <- V.
@@ -33,7 +32,7 @@ fn main() -> Result<(), Error> {
     assert!((ab_norm - a.norm(engine)? * b.norm(engine)?).abs() < 1e-12);
 
     // Trace and inner product of the identity on V both give dim V = 3.
-    let id = TensorMap::<_, f64>::isomorphism(engine, &rt, [&v], [&v])?;
+    let id = TensorMap::<_, f64>::isomorphism(engine, [&v], [&v])?;
     let traced = id.trace_pairs(engine, &[(0, 1)])?.scalar(engine)?;
     assert!((traced - 3.0).abs() < 1e-12 && (id.tr(engine)? - 3.0).abs() < 1e-12);
     assert!((id.inner(engine, &id)? - 3.0).abs() < 1e-12);

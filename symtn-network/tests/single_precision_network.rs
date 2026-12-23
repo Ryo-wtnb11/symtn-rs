@@ -15,7 +15,7 @@ use symtn::sector::charge;
 
 use symtn::sector::U1FusionRule;
 use symtn::typed::{Complex32, Complex64};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::network_support;
 use network_support::{net, op};
@@ -99,19 +99,15 @@ fn assert_payloads_agree<D: Parts, W: Parts>(what: &str, narrow: &[D], wide: &[W
 }
 
 macro_rules! twin {
-    ($engine:ident, $rt:expr, $narrow:ty, $wide:ty, $codomain:expr, $domain:expr, $seed:expr) => {{
+    ($engine:ident, $narrow:ty, $wide:ty, $codomain:expr, $domain:expr, $seed:expr) => {{
         let mut state = $seed;
         let narrow: TensorMap<_, $narrow> =
-            TensorMap::from_subblock_fn($engine, $rt, $codomain, $domain, |_, _| {
-                draw_parts(&mut state)
-            })
-            .unwrap();
+            TensorMap::from_subblock_fn($engine, $codomain, $domain, |_, _| draw_parts(&mut state))
+                .unwrap();
         let mut state = $seed;
         let wide: TensorMap<_, $wide> =
-            TensorMap::from_subblock_fn($engine, $rt, $codomain, $domain, |_, _| {
-                draw_parts(&mut state)
-            })
-            .unwrap();
+            TensorMap::from_subblock_fn($engine, $codomain, $domain, |_, _| draw_parts(&mut state))
+                .unwrap();
         (narrow, wide)
     }};
 }
@@ -124,15 +120,14 @@ macro_rules! network_suite {
             #[test]
             fn u1_chain_matches_the_widened_oracle() {
                 let engine = &mut symtn::typed::CpuEngine::serial();
-                let runtime = Runtime::new();
                 let leg = GradedSpace::new(
                     U1FusionRule,
                     [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
                 )
                 .unwrap();
-                let (a, wa) = twin!(engine, &runtime, $narrow, $wide, [&leg], [&leg], 7_001);
-                let (b, wb) = twin!(engine, &runtime, $narrow, $wide, [&leg], [&leg], 7_002);
-                let (c, wc) = twin!(engine, &runtime, $narrow, $wide, [&leg], [&leg], 7_003);
+                let (a, wa) = twin!(engine, $narrow, $wide, [&leg], [&leg], 7_001);
+                let (b, wb) = twin!(engine, $narrow, $wide, [&leg], [&leg], 7_002);
+                let (c, wc) = twin!(engine, $narrow, $wide, [&leg], [&leg], 7_003);
                 let terms = wa.dense_data().unwrap().len();
 
                 let got = net(
@@ -194,27 +189,10 @@ macro_rules! network_suite {
             #[test]
             fn su2_two_tensor_network_matches_the_widened_oracle() {
                 let engine = &mut symtn::typed::CpuEngine::serial();
-                let runtime = Runtime::new();
                 let leg =
                     GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
-                let (a, wa) = twin!(
-                    engine,
-                    &runtime,
-                    $narrow,
-                    $wide,
-                    [&leg, &leg],
-                    [&leg],
-                    7_101
-                );
-                let (b, wb) = twin!(
-                    engine,
-                    &runtime,
-                    $narrow,
-                    $wide,
-                    [&leg],
-                    [&leg, &leg],
-                    7_102
-                );
+                let (a, wa) = twin!(engine, $narrow, $wide, [&leg, &leg], [&leg], 7_101);
+                let (b, wb) = twin!(engine, $narrow, $wide, [&leg], [&leg, &leg], 7_102);
                 let terms = wa.dense_data().unwrap().len();
 
                 let got = net(

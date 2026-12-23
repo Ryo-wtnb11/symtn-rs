@@ -26,7 +26,6 @@ use symtn::sector::charge;
 
 use std::f64::consts::{E, FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
-use crate::fixtures::host_runtime as runtime;
 use num_complex::{Complex32, Complex64};
 use symtn::sector::U1FusionRule;
 use symtn::typed::{GradedSpace, TensorMap};
@@ -71,7 +70,7 @@ where
     T: symtn::typed::TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::diagonal(engine, &runtime(), &leg(1), [(charge(0), vec![value])]).unwrap()
+    TensorMap::diagonal(engine, &leg(1), [(charge(0), vec![value])]).unwrap()
 }
 
 /// The single stored entry of `t.inv(&[0], &[1])` for a rank-`(1,1)`

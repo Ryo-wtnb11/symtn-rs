@@ -27,7 +27,7 @@ use symtn::sector::{
     U1FusionRule, U1Irrep,
 };
 use symtn::typed::{BlockFusionTrees, CoupledBlock, CoupledBlockPayload};
-use symtn::typed::{GradedSpace, MultiplicityIndex, Runtime, TensorMap, TensorScalar};
+use symtn::typed::{GradedSpace, MultiplicityIndex, TensorMap, TensorScalar};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -367,7 +367,6 @@ where
 
 fn label_case<R, D>(
     what: &str,
-    rt: &Runtime,
     codomain: &[&GradedSpace<R>],
     domain: &[&GradedSpace<R>],
 ) -> TensorMap<R, D>
@@ -380,7 +379,6 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     let t = TensorMap::<R, D>::from_subblock_fn(
         engine,
-        rt,
         codomain.iter().copied(),
         domain.iter().copied(),
         label_value::<R::Sector, D>,
@@ -528,19 +526,19 @@ fn fz2u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
 /// Label, adjoint and composition oracles over `[v, w] ← [v]` and
 /// `[v] ← [v, w]` (`w` dual), for both payload dtypes.
 macro_rules! multiplicity_free {
-    ($engine:ident, $rt:expr, $legs:expr, $name:expr, |$t:ident| $extra:expr) => {{
+    ($engine:ident, $legs:expr, $name:expr, |$t:ident| $extra:expr) => {{
         let (v, w) = $legs;
         {
-            let a = label_case::<_, f64>(concat!($name, " f64"), $rt, &[&v, &w], &[&v]);
-            let b = label_case::<_, f64>(concat!($name, " f64 B"), $rt, &[&v], &[&v, &w]);
+            let a = label_case::<_, f64>(concat!($name, " f64"), &[&v, &w], &[&v]);
+            let b = label_case::<_, f64>(concat!($name, " f64 B"), &[&v], &[&v, &w]);
             adjoint_case(concat!($name, " f64 adjoint"), &a);
             assert!(compose_case(concat!($name, " f64 compose"), &a, &b));
             let $t = &a;
             $extra;
         }
         {
-            let a = label_case::<_, Complex64>(concat!($name, " c64"), $rt, &[&v, &w], &[&v]);
-            let b = label_case::<_, Complex64>(concat!($name, " c64 B"), $rt, &[&v], &[&v, &w]);
+            let a = label_case::<_, Complex64>(concat!($name, " c64"), &[&v, &w], &[&v]);
+            let b = label_case::<_, Complex64>(concat!($name, " c64 B"), &[&v], &[&v, &w]);
             adjoint_case(concat!($name, " c64 adjoint"), &a);
             assert!(compose_case(concat!($name, " c64 compose"), &a, &b));
             let $t = &a;
@@ -552,8 +550,7 @@ macro_rules! multiplicity_free {
 #[test]
 fn u1_blocks_match_label_physical_adjoint_and_composition_oracles() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let rt = Runtime::new();
-    multiplicity_free!(engine, &rt, u1_legs(), "U(1)", |t| physical_case!(
+    multiplicity_free!(engine, u1_legs(), "U(1)", |t| physical_case!(
         engine,
         "U(1)",
         t,
@@ -564,8 +561,7 @@ fn u1_blocks_match_label_physical_adjoint_and_composition_oracles() {
 #[test]
 fn su2_blocks_match_label_physical_adjoint_and_composition_oracles() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let rt = Runtime::new();
-    multiplicity_free!(engine, &rt, su2_legs(), "SU(2)", |t| physical_case!(
+    multiplicity_free!(engine, su2_legs(), "SU(2)", |t| physical_case!(
         engine,
         "SU(2)",
         t,
@@ -575,8 +571,7 @@ fn su2_blocks_match_label_physical_adjoint_and_composition_oracles() {
 
 #[test]
 fn fz2u1_blocks_match_label_adjoint_and_composition_oracles() {
-    let rt = Runtime::new();
-    multiplicity_free!(engine, &rt, fz2u1_legs(), "fZ2xU(1)", |t| {
+    multiplicity_free!(engine, fz2u1_legs(), "fZ2xU(1)", |t| {
         let _ = t;
     });
 }
@@ -584,7 +579,6 @@ fn fz2u1_blocks_match_label_adjoint_and_composition_oracles() {
 #[test]
 fn compact_diagonal_block_is_its_stored_spectrum() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rt = Runtime::new();
     let (v, _) = u1_legs();
     let spectra = [
         (-1, vec![1.5, -2.0]),
@@ -593,7 +587,6 @@ fn compact_diagonal_block_is_its_stored_spectrum() {
     ];
     let d = TensorMap::<_, Complex64>::diagonal(
         engine,
-        &rt,
         &v,
         spectra.iter().map(|(q, values)| {
             (
@@ -630,10 +623,8 @@ fn compact_diagonal_block_is_its_stored_spectrum() {
 #[test]
 fn absent_coupled_sector_is_tensorkits_empty_view() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rt = Runtime::new();
     let (v, w) = u1_legs();
-    let t =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &rt, [&v, &w], [&v], label_value).unwrap();
+    let t = TensorMap::<_, f64>::from_subblock_fn(engine, [&v, &w], [&v], label_value).unwrap();
     let lazy = t.clone().adjoint(engine).unwrap();
     // `-2` fuses in the codomain `v ⊗ w'` (3·2 = 6 states) but not in the
     // domain `v`; `7` fuses nowhere.
@@ -661,7 +652,6 @@ fn absent_coupled_sector_is_tensorkits_empty_view() {
 
     let d = TensorMap::<_, f64>::diagonal(
         engine,
-        &rt,
         &v,
         [(-1, 2), (0, 1), (1, 3)].map(|(q, n)| (charge(q), vec![1.0; n])),
     )
@@ -697,9 +687,8 @@ mod su3 {
     }
 
     fn run<D: Val>(engine: &mut dyn Engine, what: &str) {
-        let rt = Runtime::new();
         let [octet, chiral, dual] = legs();
-        let a = label_case::<_, D>(what, &rt, &[&octet, &octet], &[&octet]);
+        let a = label_case::<_, D>(what, &[&octet, &octet], &[&octet]);
         assert!(
             (0..a.subblock_count()).any(|i| a
                 .subblock_fusion_trees(i)
@@ -709,9 +698,9 @@ mod su3 {
                 == 2),
             "{what}: fixture must carry outer multiplicity"
         );
-        let b = label_case::<_, D>(what, &rt, &[&octet], &[&chiral, &dual]);
+        let b = label_case::<_, D>(what, &[&octet], &[&chiral, &dual]);
         compose_case(what, &a, &b);
-        let wide = label_case::<_, D>(what, &rt, &[&octet], &[&octet, &octet]);
+        let wide = label_case::<_, D>(what, &[&octet], &[&octet, &octet]);
         assert!(compose_case(what, &a, &wide), "{what}: empty factor block");
         lazy_adjoint_case(what, &b, &b.adjoint(engine).unwrap());
         // Only a label the provider cannot encode is an error.
@@ -732,7 +721,6 @@ mod su3 {
         let values = |n: usize| (0..n).map(|i| D::make(i as u64 + 11)).collect::<Vec<_>>();
         let d = TensorMap::<_, D>::diagonal(
             engine,
-            &rt,
             &octet,
             [
                 (su_irrep(&[1i64, 1]), values(2)),
@@ -837,7 +825,6 @@ mod cuda {
         engine: &mut dyn symtn::typed::Engine,
         cuda: &mut symtn::typed::CudaEngine,
         what: &str,
-        rt: &Runtime,
         v: &GradedSpace<R>,
         w: &GradedSpace<R>,
     ) where
@@ -847,7 +834,7 @@ mod cuda {
             + symtn::typed::TypedAdjointSpace<R>,
         D: Val + symtn::typed::CudaPayload + symtn::typed::CudaScalar,
     {
-        let t = label_case::<R, D>(what, rt, &[v, w], &[v]);
+        let t = label_case::<R, D>(what, &[v, w], &[v]);
         device_case(cuda, what, &t);
         let adjoint = t.adjoint(engine).unwrap();
         device_case(cuda, &format!("{what} adjoint"), &adjoint);
@@ -858,16 +845,15 @@ mod cuda {
     fn device_block_views_address_the_host_block_entries() {
         let engine = &mut symtn::typed::CpuEngine::serial();
         let cuda = &mut crate::common::cuda_engine();
-        let rt = Runtime::new();
         let (v, w) = u1_legs();
-        run::<_, f64>(engine, cuda, "U(1) f64", &rt, &v, &w);
-        run::<_, Complex64>(engine, cuda, "U(1) c64", &rt, &v, &w);
+        run::<_, f64>(engine, cuda, "U(1) f64", &v, &w);
+        run::<_, Complex64>(engine, cuda, "U(1) c64", &v, &w);
         let (v, w) = su2_legs();
-        run::<_, f64>(engine, cuda, "SU(2) f64", &rt, &v, &w);
-        run::<_, Complex64>(engine, cuda, "SU(2) c64", &rt, &v, &w);
+        run::<_, f64>(engine, cuda, "SU(2) f64", &v, &w);
+        run::<_, Complex64>(engine, cuda, "SU(2) c64", &v, &w);
         let (v, w) = fz2u1_legs();
-        run::<_, f64>(engine, cuda, "fZ2xU(1) f64", &rt, &v, &w);
-        run::<_, Complex64>(engine, cuda, "fZ2xU(1) c64", &rt, &v, &w);
+        run::<_, f64>(engine, cuda, "fZ2xU(1) f64", &v, &w);
+        run::<_, Complex64>(engine, cuda, "fZ2xU(1) c64", &v, &w);
     }
 
     #[cfg(feature = "cgc-gen")]
@@ -876,12 +862,11 @@ mod cuda {
     fn checked_generic_su3_device_block_views_address_the_host_block_entries() {
         let engine = &mut symtn::typed::CpuEngine::serial();
         let cuda = &mut crate::common::cuda_engine();
-        let rt = Runtime::new();
         let [octet, _, _] = super::su3::legs();
-        let t = label_case::<_, f64>("SU(3) f64", &rt, &[&octet, &octet], &[&octet]);
+        let t = label_case::<_, f64>("SU(3) f64", &[&octet, &octet], &[&octet]);
         device_case(cuda, "SU(3) f64", &t);
         device_case(cuda, "SU(3) f64 adjoint", &t.adjoint(engine).unwrap());
-        let t = label_case::<_, Complex64>("SU(3) c64", &rt, &[&octet, &octet], &[&octet]);
+        let t = label_case::<_, Complex64>("SU(3) c64", &[&octet, &octet], &[&octet]);
         device_case(cuda, "SU(3) c64", &t);
         device_case(cuda, "SU(3) c64 adjoint", &t.adjoint(engine).unwrap());
     }

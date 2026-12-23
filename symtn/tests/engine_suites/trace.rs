@@ -12,7 +12,7 @@ use crate::trace_cases::{
 };
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1Irrep};
-use symtn::typed::{GradedSpace, Runtime};
+use symtn::typed::GradedSpace;
 
 /// `case` traced on `$backend`, downloaded; then its lazy adjoint traced on
 /// `$backend` over the same legs against the Host trace of the materialized
@@ -70,9 +70,9 @@ macro_rules! traced_and_lazy {
 }
 
 macro_rules! every_fixture {
-    ($backend:ty, $device:ident, $engine:ident, $runtime:expr, $d:ty) => {{
+    ($backend:ty, $device:ident, $engine:ident, $d:ty) => {{
         let mut oracles = 0;
-        for case in &u1_cases::<$d>($runtime) {
+        for case in &u1_cases::<$d>() {
             oracles += usize::from(case.dense) + usize::from(case.identity.is_some());
             let actual = traced_and_lazy!($backend, $device, $engine, case);
             if case.dense {
@@ -85,7 +85,7 @@ macro_rules! every_fixture {
                 );
             }
         }
-        for case in &su2_cases::<$d>($runtime) {
+        for case in &su2_cases::<$d>() {
             oracles += usize::from(case.dense) + usize::from(case.identity.is_some());
             let actual = traced_and_lazy!($backend, $device, $engine, case);
             if case.dense {
@@ -98,7 +98,7 @@ macro_rules! every_fixture {
                 );
             }
         }
-        for case in &u1_su2_cases::<$d>($runtime) {
+        for case in &u1_su2_cases::<$d>() {
             oracles += usize::from(case.identity.is_some());
             traced_and_lazy!($backend, $device, $engine, case);
         }
@@ -106,10 +106,10 @@ macro_rules! every_fixture {
             oracles, 12,
             "every bosonic fixture has an independent oracle"
         );
-        for case in &fermion_u1_cases::<$d>($runtime) {
+        for case in &fermion_u1_cases::<$d>() {
             traced_and_lazy!($backend, $device, $engine, case);
         }
-        for case in &fermion_su2_cases::<$d>($runtime) {
+        for case in &fermion_su2_cases::<$d>() {
             traced_and_lazy!($backend, $device, $engine, case);
         }
     }};
@@ -121,23 +121,22 @@ on_each_engine! {
     fn traces_match_the_independent_oracles_at_every_dtype<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
-        every_fixture!(B, device, engine, &runtime, f64);
-        every_fixture!(B, device, engine, &runtime, Complex64);
-        every_fixture!(B, device, engine, &runtime, f32);
-        every_fixture!(B, device, engine, &runtime, Complex32);
+        every_fixture!(B, device, engine, f64);
+        every_fixture!(B, device, engine, Complex64);
+        every_fixture!(B, device, engine, f32);
+        every_fixture!(B, device, engine, Complex32);
     }
 }
 
 macro_rules! supertrace {
-    ($backend:ty, $device:ident, $engine:ident, $runtime:expr, $d:ty) => {{
+    ($backend:ty, $device:ident, $engine:ident, $d:ty) => {{
         let space = GradedSpace::new(
             FermionParityFusionRule,
             [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
         )
         .unwrap();
         let tensor: TensorMap<_, $d> =
-            TensorMap::from_subblock_fn($engine, $runtime, [&space], [&space], |trees, index| {
+            TensorMap::from_subblock_fn($engine, [&space], [&space], |trees, index| {
                 let value = if index[0] != index[1] {
                     9.0
                 } else if *trees.coupled() == FermionParityIrrep::EVEN {
@@ -166,11 +165,10 @@ on_each_engine! {
     fn fz2_trace_is_the_hand_valued_supertrace<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
-        supertrace!(B, device, engine, &runtime, f64);
-        supertrace!(B, device, engine, &runtime, Complex64);
-        supertrace!(B, device, engine, &runtime, f32);
-        supertrace!(B, device, engine, &runtime, Complex32);
+        supertrace!(B, device, engine, f64);
+        supertrace!(B, device, engine, Complex64);
+        supertrace!(B, device, engine, f32);
+        supertrace!(B, device, engine, Complex32);
     }
 }
 
@@ -183,12 +181,11 @@ on_each_engine! {
     fn repeated_destinations_accumulate_every_producer<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         let v = u1(&[(-1, 2), (0, 1), (1, 2)]);
         let w = u1(&[(0, 1), (1, 2)]);
         let restricted = |engine: &mut dyn Engine, only: Option<i32>| -> TensorMap<_, f64> {
             let mut next = fill::<_, f64>(61);
-            TensorMap::from_subblock_fn(engine, &runtime, [&v, &w, &v], [&v, &w], move |trees, index| {
+            TensorMap::from_subblock_fn(engine, [&v, &w, &v], [&v, &w], move |trees, index| {
                 let value = next(trees, index);
                 match only {
                     Some(charge) if trees.codomain_uncoupled()[0] != U1Irrep::new(charge).unwrap() => 0.0,

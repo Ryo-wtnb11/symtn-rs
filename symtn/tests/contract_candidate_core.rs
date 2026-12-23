@@ -34,7 +34,7 @@ use contract_cases::{
 };
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::common::completed_transformers;
 use crate::counting_alloc;
@@ -42,7 +42,6 @@ use crate::counting_alloc;
 /// Values against `oracle`, then the warm route evidence on `f64`.
 fn check<R, D>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     v: &GradedSpace<R>,
     symmetry: &str,
     oracle: impl Fn(&mut dyn Engine, &Case<R, D>) -> TensorMap<R, D>,
@@ -56,7 +55,7 @@ fn check<R, D>(
         + SectorCodec,
     D: Payload,
 {
-    for (case, _) in probes::<R, D>(engine, runtime, v) {
+    for (case, _) in probes::<R, D>(engine, v) {
         let expected = oracle(engine, &case);
         numerics::assert_nonzero_slices_close(
             &format!("{symmetry} {}", case.name),
@@ -71,7 +70,7 @@ fn check<R, D>(
 /// admissions of the cold call after a cache clear, which pin the route:
 /// the route alone for a zero-copy Core, the route and the output
 /// transformer for CopyC, and source transformers as well for DynamicTree.
-fn warm<R>(_runtime: &Runtime, case: &Case<R, f64>) -> (u64, u64, u64)
+fn warm<R>(case: &Case<R, f64>) -> (u64, u64, u64)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -107,11 +106,10 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
 {
-    let runtime = Runtime::new();
-    let probes = probes::<R, f64>(engine, &runtime, v);
+    let probes = probes::<R, f64>(engine, v);
     let measured: Vec<_> = probes
         .iter()
-        .map(|(case, control)| (case.name, *control, warm(&runtime, case)))
+        .map(|(case, control)| (case.name, *control, warm(case)))
         .collect();
     let control = |name| {
         measured
@@ -146,15 +144,8 @@ fn zero_copy_candidates_run_no_transform_and_allocate_like_literal_core() {
 }
 
 fn bosonic_values<D: Payload>(engine: &mut dyn Engine) {
-    let runtime = Runtime::new();
-    check::<_, D>(
-        engine,
-        &runtime,
-        &u1_non_self_dual(),
-        "U(1)",
-        blas_contract_oracle,
-    );
-    check::<_, D>(engine, &runtime, &su2(), "SU(2)", blas_contract_oracle);
+    check::<_, D>(engine, &u1_non_self_dual(), "U(1)", blas_contract_oracle);
+    check::<_, D>(engine, &su2(), "SU(2)", blas_contract_oracle);
 }
 
 #[test]
@@ -170,7 +161,6 @@ fn zero_copy_candidates_match_the_tensorkit_blas_contract_sequence() {
 
 fn fermionic_values<D: Payload>() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let twist = |engine: &mut dyn Engine, t: &TensorMap<FermionU1, D>, legs: &[usize]| {
         t.twist(engine, legs, Direction::Forward).unwrap()
     };
@@ -178,13 +168,9 @@ fn fermionic_values<D: Payload>() {
     // `blas_contract!` twists there even though the selected swapped
     // candidate needs no twist; either twist role is the oracle.
     for role in [TwistRole::B, TwistRole::A] {
-        check::<_, D>(
-            engine,
-            &runtime,
-            &fermion_u1(),
-            "fZ2xU(1)",
-            |engine, case| fermionic_blas_contract_oracle(engine, case, role, twist),
-        );
+        check::<_, D>(engine, &fermion_u1(), "fZ2xU(1)", |engine, case| {
+            fermionic_blas_contract_oracle(engine, case, role, twist)
+        });
     }
 
     // Twisted control: `A: V⊗V ← V*⊗V*` with `B` (or `P'`) `V*⊗V* ← V⊗V`
@@ -193,30 +179,12 @@ fn fermionic_values<D: Payload>() {
     // must match TensorKit's B-role twist, not the untwisted sequence.
     let v = fermion_u1();
     let v_dual = v.dual().unwrap();
-    let a = TensorMap::<_, D>::from_subblock_fn(
-        engine,
-        &runtime,
-        [&v, &v],
-        [&v_dual, &v_dual],
-        fill(4),
-    )
-    .unwrap();
-    let b = TensorMap::<_, D>::from_subblock_fn(
-        engine,
-        &runtime,
-        [&v_dual, &v_dual],
-        [&v, &v],
-        fill(5),
-    )
-    .unwrap();
-    let p = TensorMap::<_, D>::from_subblock_fn(
-        engine,
-        &runtime,
-        [&v, &v],
-        [&v_dual, &v_dual],
-        fill(6),
-    )
-    .unwrap();
+    let a =
+        TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v_dual, &v_dual], fill(4)).unwrap();
+    let b =
+        TensorMap::<_, D>::from_subblock_fn(engine, [&v_dual, &v_dual], [&v, &v], fill(5)).unwrap();
+    let p =
+        TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v_dual, &v_dual], fill(6)).unwrap();
     for (name, rhs) in [
         ("twisted C1", b),
         ("twisted L7", p.adjoint(engine).unwrap()),
@@ -272,7 +240,7 @@ fn zero_copy_fermionic_candidates_match_tensorkit_with_and_without_twist() {
 ///
 /// `N1` and `D1` contract only A's domain against B's codomain, so the
 /// physical-basis expansion also applies to them.
-fn mixed_cases<R, D>(runtime: &Runtime, v: &GradedSpace<R>, w: &GradedSpace<R>) -> Vec<Case<R, D>>
+fn mixed_cases<R, D>(v: &GradedSpace<R>, w: &GradedSpace<R>) -> Vec<Case<R, D>>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -292,7 +260,6 @@ where
                   salt| {
         TensorMap::<R, D>::from_subblock_fn(
             engine,
-            runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             fill(salt),
@@ -363,8 +330,7 @@ where
     D: Payload,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    for case in mixed_cases::<R, D>(&runtime, v, w) {
+    for case in mixed_cases::<R, D>(v, w) {
         let what = format!("{symmetry} {} [{}]", case.name, D::NAME);
         let host = case.host(engine);
         numerics::assert_nonzero_slices_close(
@@ -392,9 +358,8 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
 {
-    let runtime = Runtime::new();
-    for case in mixed_cases::<R, f64>(&runtime, v, w) {
-        let (_, _, admissions) = warm(&runtime, &case);
+    for case in mixed_cases::<R, f64>(v, w) {
+        let (_, _, admissions) = warm(&case);
         // What: the selected candidate transforms neither source nor output:
         // its cold call admits its route and no transformer.
         assert_eq!(
@@ -529,9 +494,8 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
 {
-    let runtime = Runtime::new();
-    for (case, swapped) in copy_c_probes::<R, f64>(engine, &runtime, v) {
-        let (calls, bytes, admissions) = warm(&runtime, &case);
+    for (case, swapped) in copy_c_probes::<R, f64>(engine, v) {
+        let (calls, bytes, admissions) = warm(&case);
         contract_then_permute(&case, swapped);
         let (two_step, allocs) =
             counting_alloc::measure(|| contract_then_permute(black_box(&case), swapped));
@@ -569,7 +533,7 @@ fn zero_copy_candidates_with_an_output_permute_allocate_like_contract_then_permu
 /// output has a different codomain rank from the result's, and operands on
 /// distinct provider allocations: `P'[0]·B[3] → [2,0,1,3,4]` with
 /// `P: v⊗w* ← w` and `B: w⊗v⊗v ← w`.
-fn uneven_swap<R, D>(runtime: &Runtime, v: &GradedSpace<R>, w: &GradedSpace<R>) -> Case<R, D>
+fn uneven_swap<R, D>(v: &GradedSpace<R>, w: &GradedSpace<R>) -> Case<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -584,11 +548,11 @@ where
     let w_dual = w.dual().unwrap();
     Case {
         name: "S3",
-        lhs: TensorMap::from_subblock_fn(engine, runtime, [v, &w_dual], [w], fill(84))
+        lhs: TensorMap::from_subblock_fn(engine, [v, &w_dual], [w], fill(84))
             .unwrap()
             .adjoint(engine)
             .unwrap(),
-        rhs: TensorMap::from_subblock_fn(engine, runtime, [w, v, v], [w], fill(85)).unwrap(),
+        rhs: TensorMap::from_subblock_fn(engine, [w, v, v], [w], fill(85)).unwrap(),
         lhs_axes: vec![0],
         rhs_axes: vec![3],
         output_axes: vec![2, 0, 1, 3, 4],
@@ -609,11 +573,10 @@ where
     D: Payload,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let cases = copy_c_probes::<R, D>(engine, &runtime, v)
+    let cases = copy_c_probes::<R, D>(engine, v)
         .into_iter()
         .map(|(case, _)| case)
-        .chain([uneven_swap::<R, D>(&runtime, v, w)]);
+        .chain([uneven_swap::<R, D>(v, w)]);
     for case in cases {
         let what = format!("{symmetry} {} [{}]", case.name, D::NAME);
         let host = case.host(engine);
@@ -667,10 +630,9 @@ fn output_permute_bits<R, D>(
         + std::fmt::Debug,
     D: Payload + PartialEq,
 {
-    let runtime = Runtime::new();
-    let cases = copy_c_probes::<R, D>(engine, &runtime, v)
+    let cases = copy_c_probes::<R, D>(engine, v)
         .into_iter()
-        .chain([(uneven_swap::<R, D>(&runtime, v, w), true)]);
+        .chain([(uneven_swap::<R, D>(v, w), true)]);
     for (case, swapped) in cases {
         let what = format!("{symmetry} {} [{}]", case.name, D::NAME);
         let expected = contract_then_permute(&case, swapped);
@@ -704,10 +666,9 @@ where
     D: Payload + PartialEq,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let cases = copy_c_probes::<R, D>(engine, &runtime, v)
+    let cases = copy_c_probes::<R, D>(engine, v)
         .into_iter()
-        .chain([(uneven_swap::<R, D>(&runtime, v, w), true)]);
+        .chain([(uneven_swap::<R, D>(v, w), true)]);
     let alpha = D::entry(1.25, -0.5);
     for (case, swapped) in cases {
         let (temporary, codomain, domain) = copy_c_steps(&case, swapped);
@@ -794,9 +755,8 @@ fn zero_copy_candidates_with_an_output_permute_equal_contract_then_permute_bitwi
 #[test]
 fn uneven_swapped_candidate_with_an_output_permute_runs_one_transform() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let case = uneven_swap::<_, f64>(&runtime, &u1_non_self_dual(), &u1_second());
-    let (_, _, admissions) = warm(&runtime, &case);
+    let case = uneven_swap::<_, f64>(&u1_non_self_dual(), &u1_second());
+    let (_, _, admissions) = warm(&case);
     // What: only the output permute transforms: the cold call admits the
     // output transformer and the route.
     assert_eq!(admissions, 2, "S3: source transforms ran");
@@ -804,7 +764,6 @@ fn uneven_swapped_candidate_with_an_output_permute_runs_one_transform() {
 
 fn fermionic_output_permute_values<D: Payload>() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let twist = |engine: &mut dyn Engine, t: &TensorMap<FermionU1, D>, legs: &[usize]| {
         t.twist(engine, legs, Direction::Forward).unwrap()
     };
@@ -812,7 +771,7 @@ fn fermionic_output_permute_values<D: Payload>() {
     // probes twists dual `B` legs that the selected candidate does not, so
     // either twist role is the oracle.
     for role in [TwistRole::B, TwistRole::A] {
-        for (case, _) in copy_c_probes::<_, D>(engine, &runtime, &fermion_u1()) {
+        for (case, _) in copy_c_probes::<_, D>(engine, &fermion_u1()) {
             let expected = fermionic_blas_contract_oracle(engine, &case, role, twist);
             numerics::assert_nonzero_slices_close(
                 &format!("fZ2xU(1) {} [{}]", case.name, D::NAME),
@@ -828,22 +787,10 @@ fn fermionic_output_permute_values<D: Payload>() {
     // and the result must carry TensorKit's B-role twist.
     let v = fermion_u1();
     let v_dual = v.dual().unwrap();
-    let a = TensorMap::<_, D>::from_subblock_fn(
-        engine,
-        &runtime,
-        [&v, &v],
-        [&v_dual, &v_dual],
-        fill(86),
-    )
-    .unwrap();
-    let p = TensorMap::<_, D>::from_subblock_fn(
-        engine,
-        &runtime,
-        [&v, &v],
-        [&v_dual, &v_dual],
-        fill(87),
-    )
-    .unwrap();
+    let a = TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v_dual, &v_dual], fill(86))
+        .unwrap();
+    let p = TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v_dual, &v_dual], fill(87))
+        .unwrap();
     let case = Case {
         name: "twisted L7p",
         lhs: a,
@@ -883,7 +830,7 @@ fn zero_copy_fermionic_candidates_with_an_output_permute_match_tensorkit() {
 ///   `B: c⊗c ← v⊗v`;
 /// - `R3` the owned sort `A[3,2]·B[1,0] → [2,3,0,1]`;
 /// - `R4` the core form `A[2,3]·B[0,1] → [2,3,0,1]`.
-fn large_output_cases(runtime: &Runtime) -> Vec<Case<symtn::sector::U1FusionRule, f64>> {
+fn large_output_cases() -> Vec<Case<symtn::sector::U1FusionRule, f64>> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = u1(&[(-1, 16), (0, 16), (1, 16)]);
     let c = u1(&[(0, 1)]);
@@ -891,8 +838,7 @@ fn large_output_cases(runtime: &Runtime) -> Vec<Case<symtn::sector::U1FusionRule
                   codomain: [&GradedSpace<_>; 2],
                   domain: [&GradedSpace<_>; 2],
                   salt| {
-        TensorMap::<_, f64>::from_subblock_fn(engine, runtime, codomain, domain, fill(salt))
-            .unwrap()
+        TensorMap::<_, f64>::from_subblock_fn(engine, codomain, domain, fill(salt)).unwrap()
     };
     let a = tensor(engine, [&v, &v], [&c, &c], 91);
     let q = tensor(engine, [&v, &v], [&c, &c], 92)
@@ -931,7 +877,7 @@ fn large_output_cases(runtime: &Runtime) -> Vec<Case<symtn::sector::U1FusionRule
 /// - `X3` `P'[3,2]·B[1,0]`, `P: w⊗w ← v⊗v`;
 /// - `X4` the core form `A[2]·B[0] → [2,3,0,1]` with
 ///   `A: v⊗v ← u`, `B: u ← v⊗v`, `u = u1{0:500}`.
-fn inactive_output_cases(runtime: &Runtime) -> Vec<Case<symtn::sector::U1FusionRule, f64>> {
+fn inactive_output_cases() -> Vec<Case<symtn::sector::U1FusionRule, f64>> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = u1(&[(-3, 8), (-2, 8), (-1, 8), (0, 8), (1, 8), (2, 8), (3, 8)]);
     let w = u1(&[(0, 20)]);
@@ -942,7 +888,6 @@ fn inactive_output_cases(runtime: &Runtime) -> Vec<Case<symtn::sector::U1FusionR
                   salt| {
         TensorMap::<_, f64>::from_subblock_fn(
             engine,
-            runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             fill(salt),
@@ -985,10 +930,9 @@ fn inactive_output_cases(runtime: &Runtime) -> Vec<Case<symtn::sector::U1FusionR
 fn large_output_from_small_operands_copies_the_operands_not_c() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    for case in large_output_cases(&runtime)
+    for case in large_output_cases()
         .into_iter()
-        .chain(inactive_output_cases(&runtime))
+        .chain(inactive_output_cases())
     {
         let name = case.name;
         let host = case.host(engine);
@@ -999,7 +943,7 @@ fn large_output_from_small_operands_copies_the_operands_not_c() {
             blas_contract_oracle(engine, &case).dense_data().unwrap(),
             case.terms(),
         );
-        let (calls, bytes, admissions) = warm(&runtime, &case);
+        let (calls, bytes, admissions) = warm(&case);
         let (result, large) =
             counting_alloc::measure_matching(output_bytes as usize..=usize::MAX, || {
                 black_box(&case.lhs)
@@ -1022,15 +966,14 @@ fn large_output_from_small_operands_copies_the_operands_not_c() {
 /// The `X1` shape of [`inactive_output_cases`] with `v = u1{-reach..=reach,
 /// each 8}`: its destination has `4 reach + 1` coupled sectors and
 /// `(2 reach + 1)²` trees per side.
-fn inactive_sort_case(runtime: &Runtime, reach: i32) -> Case<symtn::sector::U1FusionRule, f64> {
+fn inactive_sort_case(reach: i32) -> Case<symtn::sector::U1FusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = u1(&(-reach..=reach)
         .map(|charge| (charge, 8))
         .collect::<Vec<_>>());
     let w = u1(&[(0, 20)]);
     let mut tensor = |codomain: [&GradedSpace<_>; 2], domain: [&GradedSpace<_>; 2], salt| {
-        TensorMap::<_, f64>::from_subblock_fn(engine, runtime, codomain, domain, fill(salt))
-            .unwrap()
+        TensorMap::<_, f64>::from_subblock_fn(engine, codomain, domain, fill(salt)).unwrap()
     };
     Case {
         name: "X1",
@@ -1050,8 +993,7 @@ fn inactive_sort_case(runtime: &Runtime, reach: i32) -> Case<symtn::sector::U1Fu
 #[test]
 fn dynamic_tree_with_a_fresh_destination_allocates_per_region_not_per_tree() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let [small, large] = [2, 4].map(|reach| warm(&runtime, &inactive_sort_case(&runtime, reach)).0);
+    let [small, large] = [2, 4].map(|reach| warm(&inactive_sort_case(reach)).0);
     counting_alloc::assert_same_calls("charge reach 2 -> 4", small, large);
 }
 
@@ -1076,12 +1018,10 @@ fn dynamic_tree_with_a_fresh_destination_allocates_per_region_not_per_tree() {
 fn small_output_copy_c_shapes_match_tensorkit_with_one_output_transform() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let v = u1(&[(-1, 8), (0, 8), (1, 8)]);
     let c = u1(&[(0, 2), (1, 1)]);
     let mut tensor = |codomain: [&GradedSpace<_>; 2], domain: [&GradedSpace<_>; 2], salt| {
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, codomain, domain, fill(salt))
-            .unwrap()
+        TensorMap::<_, f64>::from_subblock_fn(engine, codomain, domain, fill(salt)).unwrap()
     };
     let case = |name, lhs, rhs, l: [usize; 2], r: [usize; 2], out: [usize; 4]| Case {
         name,
@@ -1118,7 +1058,7 @@ fn small_output_copy_c_shapes_match_tensorkit_with_one_output_transform() {
             blas_contract_oracle(engine, case).dense_data().unwrap(),
             case.terms(),
         );
-        let (calls, bytes, admissions) = warm(&runtime, case);
+        let (calls, bytes, admissions) = warm(case);
         eprintln!("U(1) {name}: {calls} calls, {bytes} B, {admissions} cold admissions");
         // What: the output permute is the only tree transform: the cold call
         // admits the output transformer and the route.
@@ -1136,11 +1076,9 @@ fn swapped_tie_with_an_identity_output_matches_tensorkit() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // Serial: sibling tests read process-global transformer lookup counts.
-    let runtime = Runtime::new();
     let v = u1_non_self_dual();
-    let mut tensor = |salt| {
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&v, &v], [&v, &v], fill(salt))
-    };
+    let mut tensor =
+        |salt| TensorMap::<_, f64>::from_subblock_fn(engine, [&v, &v], [&v, &v], fill(salt));
     let case = Case {
         name: "T1",
         lhs: tensor(105).unwrap(),

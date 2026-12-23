@@ -23,7 +23,7 @@
 
 use crate::su2::Su2Rule;
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::common::column_major_strides;
 use crate::contract_cases::{fermion_su2, fermion_u1, fill, su2, u1, u1_su2, Payload};
@@ -70,7 +70,6 @@ where
 }
 
 fn tensor<R, D>(
-    runtime: &Runtime,
     codomain: &[&GradedSpace<R>],
     domain: &[&GradedSpace<R>],
     salt: usize,
@@ -88,7 +87,6 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     TensorMap::from_subblock_fn(
         engine,
-        runtime,
         codomain.iter().copied(),
         domain.iter().copied(),
         fill(salt),
@@ -99,7 +97,6 @@ where
 /// `T[.., a, .., b, ..]` contracted against `id_V` over `(a, b)` with
 /// `rhs_axes` naming which identity leg meets which traced leg.
 fn identity_oracle<R, D>(
-    runtime: &Runtime,
     tensor: &TensorMap<R, D>,
     space: &GradedSpace<R>,
     lhs_axes: [usize; 2],
@@ -116,8 +113,7 @@ where
     D: Payload,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let identity: TensorMap<R, D> =
-        TensorMap::isomorphism(engine, runtime, [space], [space]).unwrap();
+    let identity: TensorMap<R, D> = TensorMap::isomorphism(engine, [space], [space]).unwrap();
     let open = tensor.rank() - 2;
     let axes: Vec<usize> = (0..open).collect();
     // The default split puts every open leg of `T` in the codomain; the
@@ -142,7 +138,6 @@ where
 /// The unbent pair shapes over one bosonic leg `v` (and a spectator `w`):
 /// one pair, two pairs, and the full trace to a scalar.
 fn unbent<R, D>(
-    runtime: &Runtime,
     v: &GradedSpace<R>,
     w: &GradedSpace<R>,
     names: [&'static str; 3],
@@ -159,7 +154,7 @@ where
         + SectorCodec,
     D: Payload,
 {
-    let rank_five = tensor(runtime, &[v, w, v], &[v, w], salt);
+    let rank_five = tensor(&[v, w, v], &[v, w], salt);
     [
         TraceCase {
             name: names[0],
@@ -177,7 +172,7 @@ where
         },
         TraceCase {
             name: names[2],
-            tensor: tensor(runtime, &[v, w], &[v, w], salt + 1),
+            tensor: tensor(&[v, w], &[v, w], salt + 1),
             pairs: vec![(1, 3), (0, 2)],
             dense,
             identity: None,
@@ -188,7 +183,6 @@ where
 /// A dual leg traced against its codomain partner — the leg bends — and the
 /// same pair in the domain, each with its identity-contraction oracle.
 fn bent<R, D>(
-    runtime: &Runtime,
     v: &GradedSpace<R>,
     w: &GradedSpace<R>,
     names: [&'static str; 2],
@@ -205,19 +199,19 @@ where
     D: Payload,
 {
     let dual = v.dual().unwrap();
-    let codomain = tensor(runtime, &[w, v, &dual], &[w], salt);
-    let domain = tensor(runtime, &[w], &[&dual, w, v], salt + 1);
+    let codomain = tensor(&[w, v, &dual], &[w], salt);
+    let domain = tensor(&[w], &[&dual, w, v], salt + 1);
     [
         TraceCase {
             name: names[0],
-            identity: Some(identity_oracle(runtime, &codomain, v, [1, 2], [1, 0])),
+            identity: Some(identity_oracle(&codomain, v, [1, 2], [1, 0])),
             tensor: codomain,
             pairs: vec![(1, 2)],
             dense: false,
         },
         TraceCase {
             name: names[1],
-            identity: Some(identity_oracle(runtime, &domain, v, [1, 3], [1, 0])),
+            identity: Some(identity_oracle(&domain, v, [1, 3], [1, 0])),
             tensor: domain,
             pairs: vec![(1, 3)],
             dense: false,
@@ -225,11 +219,10 @@ where
     ]
 }
 
-pub fn u1_cases<D: Payload>(runtime: &Runtime) -> Vec<TraceCase<symtn::sector::U1FusionRule, D>> {
+pub fn u1_cases<D: Payload>() -> Vec<TraceCase<symtn::sector::U1FusionRule, D>> {
     let v = u1(&[(-1, 2), (0, 1), (1, 2)]);
     let w = u1(&[(0, 1), (1, 2)]);
     let mut cases: Vec<_> = unbent(
-        runtime,
         &v,
         &w,
         ["U(1) one pair", "U(1) two pairs", "U(1) full trace"],
@@ -238,7 +231,6 @@ pub fn u1_cases<D: Payload>(runtime: &Runtime) -> Vec<TraceCase<symtn::sector::U
     )
     .into();
     cases.extend(bent(
-        runtime,
         &v,
         &w,
         ["U(1) dual codomain pair", "U(1) dual domain pair"],
@@ -247,10 +239,9 @@ pub fn u1_cases<D: Payload>(runtime: &Runtime) -> Vec<TraceCase<symtn::sector::U
     cases
 }
 
-pub fn su2_cases<D: Payload>(runtime: &Runtime) -> Vec<TraceCase<Su2Rule, D>> {
+pub fn su2_cases<D: Payload>() -> Vec<TraceCase<Su2Rule, D>> {
     let s = su2();
     let mut cases: Vec<_> = unbent(
-        runtime,
         &s,
         &s,
         ["SU(2) one pair", "SU(2) two pairs", "SU(2) full trace"],
@@ -259,7 +250,6 @@ pub fn su2_cases<D: Payload>(runtime: &Runtime) -> Vec<TraceCase<Su2Rule, D>> {
     )
     .into();
     cases.extend(bent(
-        runtime,
         &s,
         &s,
         ["SU(2) dual codomain pair", "SU(2) dual domain pair"],
@@ -268,12 +258,9 @@ pub fn su2_cases<D: Payload>(runtime: &Runtime) -> Vec<TraceCase<Su2Rule, D>> {
     cases
 }
 
-pub fn u1_su2_cases<D: Payload>(
-    runtime: &Runtime,
-) -> Vec<TraceCase<crate::contract_cases::U1Su2, D>> {
+pub fn u1_su2_cases<D: Payload>() -> Vec<TraceCase<crate::contract_cases::U1Su2, D>> {
     let p = u1_su2();
     let mut cases: Vec<_> = unbent(
-        runtime,
         &p,
         &p,
         [
@@ -286,7 +273,6 @@ pub fn u1_su2_cases<D: Payload>(
     )
     .into();
     cases.extend(bent(
-        runtime,
         &p,
         &p,
         [
@@ -301,7 +287,7 @@ pub fn u1_su2_cases<D: Payload>(
 /// Fermionic traces over plain and dual legs, codomain against domain and
 /// codomain against codomain, several pairs at once: the supertrace twist of
 /// every non-dual traced leg after the first is part of the Host coefficient.
-fn fermionic<R, D>(runtime: &Runtime, f: &GradedSpace<R>, salt: usize) -> Vec<TraceCase<R, D>>
+fn fermionic<R, D>(f: &GradedSpace<R>, salt: usize) -> Vec<TraceCase<R, D>>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -313,8 +299,8 @@ where
     D: Payload,
 {
     let dual = f.dual().unwrap();
-    let t = tensor(runtime, &[f, &dual, f], &[f, &dual], salt);
-    let bent = tensor(runtime, &[&dual, f, f], &[f], salt + 1);
+    let t = tensor(&[f, &dual, f], &[f, &dual], salt);
+    let bent = tensor(&[&dual, f, f], &[f], salt + 1);
     [
         ("fermionic plain pair", t.clone(), vec![(0, 3)]),
         ("fermionic dual pair", t.clone(), vec![(1, 4)]),
@@ -322,7 +308,7 @@ where
         ("fermionic dual codomain pair", bent.clone(), vec![(0, 1)]),
         (
             "fermionic full trace",
-            tensor(runtime, &[f, &dual], &[f, &dual], salt + 2),
+            tensor(&[f, &dual], &[f, &dual], salt + 2),
             vec![(0, 2), (1, 3)],
         ),
         ("fermionic reversed codomain pair", bent, vec![(1, 0)]),
@@ -338,16 +324,12 @@ where
     .collect()
 }
 
-pub fn fermion_u1_cases<D: Payload>(
-    runtime: &Runtime,
-) -> Vec<TraceCase<crate::contract_cases::FermionU1, D>> {
-    fermionic(runtime, &fermion_u1(), 41)
+pub fn fermion_u1_cases<D: Payload>() -> Vec<TraceCase<crate::contract_cases::FermionU1, D>> {
+    fermionic(&fermion_u1(), 41)
 }
 
-pub fn fermion_su2_cases<D: Payload>(
-    runtime: &Runtime,
-) -> Vec<TraceCase<crate::contract_cases::FermionSu2, D>> {
-    fermionic(runtime, &fermion_su2(), 51)
+pub fn fermion_su2_cases<D: Payload>() -> Vec<TraceCase<crate::contract_cases::FermionSu2, D>> {
+    fermionic(&fermion_su2(), 51)
 }
 
 /// Lazy-adjoint operands of `cases`, each traced over the pairs that name the

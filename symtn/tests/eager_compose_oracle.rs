@@ -20,7 +20,7 @@ use std::sync::Arc;
 #[allow(unused_imports)]
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{CoreError, Error, GradedSpace, OperationError, Runtime, TensorMap};
+use symtn::typed::{CoreError, Error, GradedSpace, OperationError, TensorMap};
 
 use braiding_probe::{ProbeSector, RealBraidingProbe};
 use common::Payload;
@@ -72,12 +72,11 @@ where
     D: Payload,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let what = |case: &str| format!("{label} {} {case}", D::NAME);
     // A: V ⊗ V ← W, B: W ← V, C: V ← V.
-    let a = members::<R, D>(&runtime, &[&v, &v], &[&w], 1, 1).remove(0);
-    let b = members::<R, D>(&runtime, &[&w], &[&v], 1, 2).remove(0);
-    let c = members::<R, D>(&runtime, &[&v], &[&v], 1, 3).remove(0);
+    let a = members::<R, D>(&[&v, &v], &[&w], 1, 1).remove(0);
+    let b = members::<R, D>(&[&w], &[&v], 1, 2).remove(0);
+    let c = members::<R, D>(&[&v], &[&v], 1, 3).remove(0);
     let mut materialized =
         |t: &TensorMap<R, D>| t.adjoint(engine).unwrap().materialize(engine).unwrap();
     let (a_h, b_h, c_h) = (materialized(&a), materialized(&b), materialized(&c));
@@ -117,8 +116,7 @@ where
     // `A*B` was checked above, so it can stand in for its own oracle value.
     assert_oracle(&what("(A*B)*C"), &ab.compose(engine, &c).unwrap(), &ab, &c);
 
-    let other = Runtime::new();
-    let foreign = members::<R, D>(&other, &[&w], &[&v], 1, 2).remove(0);
+    let foreign = members::<R, D>(&[&w], &[&v], 1, 2).remove(0);
     assert!(
         matches!(a.compose(engine, &foreign), Err(Error::RuntimeMismatch)),
         "{}",

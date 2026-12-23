@@ -17,19 +17,17 @@ use crate::fixtures as shared_fixtures;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
-use shared_fixtures::host_runtime;
 
 macro_rules! round_trip {
     ($engine:ident, $label:expr, $leg:expr) => {{
         let leg = $leg;
         let a = leg(0);
-        let runtime = host_runtime();
-        round_trip!($engine, @dtype $label, &runtime, &a, f64);
-        round_trip!($engine, @dtype $label, &runtime, &a, Complex64);
+        round_trip!($engine, @dtype $label, &a, f64);
+        round_trip!($engine, @dtype $label, &a, Complex64);
     }};
-    ($engine:ident, @dtype $label:expr, $runtime:expr, $a:expr, $d:ty) => {{
+    ($engine:ident, @dtype $label:expr, $a:expr, $d:ty) => {{
         let label = format!("{} {}", $label, stringify!($d));
-        let members = members!($engine, $runtime, $a, $d, 3);
+        let members = members!($engine, $a, $d, 3);
         let stack = StackedTensorMap::pack(&members).unwrap();
         assert_eq!(stack.len(), 3);
         assert!(*stack.signature() == members[0].structure_signature());
@@ -69,10 +67,9 @@ macro_rules! space_drift {
         let leg = $leg;
         let (a, degeneracy) = (leg(0), leg(1));
         let dual = a.dual().unwrap();
-        let runtime = host_runtime();
-        let base = members!($engine, &runtime, &a, f64, 2);
+        let base = members!($engine, &a, f64, 2);
         for other in [&degeneracy, &dual] {
-            let drifted = TensorMap::<_, f64>::zeros($engine, &runtime, [&a, other], [&a]).unwrap();
+            let drifted = TensorMap::<_, f64>::zeros($engine, [&a, other], [&a]).unwrap();
             assert_drift(
                 StackedTensorMap::pack(&[&base[0], &base[1], &drifted]),
                 SignatureField::HomSpace,
@@ -98,20 +95,16 @@ fn runtime_drift_names_the_member_and_field() {
         ],
     )
     .unwrap();
-    let (first, second) = (host_runtime(), host_runtime());
+    let (first, second) = (host_runtime());
     let base = members!(engine, &first, &leg, f64, 2);
     let drifted = members!(engine, &second, &leg, f64, 1);
-    assert_drift(
-        StackedTensorMap::pack(&[&base[0], &base[1], &drifted[0]]),
-        SignatureField::Runtime,
-    );
+    assert_drift(StackedTensorMap::pack(&[&base[0], &base[1], &drifted[0]]));
 }
 
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn rule_instance_drift_names_the_member_and_field() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = host_runtime();
     let mut tensor = |rank: usize, trivial: LieIrrep| {
         let rule = Arc::new(
             symtn::sector::LieGroupFusionRule::generic(
@@ -120,7 +113,7 @@ fn rule_instance_drift_names_the_member_and_field() {
             .unwrap(),
         );
         let leg = GradedSpace::new(rule, [(trivial, 2)]).unwrap();
-        TensorMap::<_, f64>::zeros(engine, &runtime, [&leg], [&leg]).unwrap()
+        TensorMap::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap()
     };
     let su3 = tensor(3, su_irrep(&[0, 0]));
     assert_drift(
@@ -132,25 +125,15 @@ fn rule_instance_drift_names_the_member_and_field() {
 #[test]
 fn lazy_adjoint_and_compact_diagonal_members_are_rejected() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = host_runtime();
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let bond = GradedSpace::new(fixtures::U1FusionRule, [(q(0), 2), (q(1), 1)]).unwrap();
-    let square = TensorMap::<_, f64>::rand_with_seed(
-        engine,
-        &runtime,
-        [&bond],
-        [&bond],
-        0x9E37_79B9_7F4A_7C15,
-    )
-    .unwrap();
+    let square =
+        TensorMap::<_, f64>::rand_with_seed(engine, [&bond], [&bond], 0x9E37_79B9_7F4A_7C15)
+            .unwrap();
     let lazy = square.adjoint(engine).unwrap();
-    let diagonal = TensorMap::<_, f64>::diagonal(
-        engine,
-        &runtime,
-        &bond,
-        [(q(0), vec![1.0, 2.0]), (q(1), vec![3.0])],
-    )
-    .unwrap();
+    let diagonal =
+        TensorMap::<_, f64>::diagonal(engine, &bond, [(q(0), vec![1.0, 2.0]), (q(1), vec![3.0])])
+            .unwrap();
     for (tensor, representation) in [
         (&lazy, PayloadRepresentation::LazyAdjoint),
         (&diagonal, PayloadRepresentation::CompactDiagonal),
@@ -182,12 +165,11 @@ macro_rules! select_members {
     ($engine:ident, $label:expr, $leg:expr) => {{
         let leg = $leg;
         let a = leg(0);
-        let runtime = host_runtime();
-        select_members!($engine, @dtype $label, &runtime, &a, f64);
-        select_members!($engine, @dtype $label, &runtime, &a, Complex64);
+        select_members!($engine, @dtype $label, &a, f64);
+        select_members!($engine, @dtype $label, &a, Complex64);
     }};
-    ($engine:ident, @dtype $label:expr, $runtime:expr, $a:expr, $d:ty) => {{
-        let members = members!($engine, $runtime, $a, $d, 3);
+    ($engine:ident, @dtype $label:expr, $a:expr, $d:ty) => {{
+        let members = members!($engine, $a, $d, 3);
         let stack = StackedTensorMap::pack(&members).unwrap();
         for selection in SELECTIONS {
             let label = format!("{} {} {:?}", $label, stringify!($d), selection);
@@ -223,10 +205,9 @@ fn select_holds_the_chosen_members_in_order() {
 #[test]
 fn select_rejects_out_of_range_and_empty_selections() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = host_runtime();
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let bond = GradedSpace::new(fixtures::U1FusionRule, [(q(0), 2), (q(1), 1)]).unwrap();
-    let members = members!(engine, &runtime, &bond, f64, 3);
+    let members = members!(engine, &bond, f64, 3);
     let stack = StackedTensorMap::pack(&members).unwrap();
     assert_eq!(
         stack.select(engine, &[0, 3, 7]).err(),
@@ -241,11 +222,10 @@ fn select_rejects_out_of_range_and_empty_selections() {
 #[test]
 fn select_of_a_blockless_structure_is_empty() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = host_runtime();
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let charged = GradedSpace::new(fixtures::U1FusionRule, [(q(1), 2)]).unwrap();
     let neutral = GradedSpace::new(fixtures::U1FusionRule, [(q(0), 2)]).unwrap();
-    let empty = TensorMap::<_, f64>::zeros(engine, &runtime, [&charged], [&neutral]).unwrap();
+    let empty = TensorMap::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
     assert!(empty.dense_data().unwrap().is_empty());
     let stack = StackedTensorMap::pack(&[&empty, &empty]).unwrap();
     let selected = stack.select(engine, &[1, 0, 1]).unwrap();

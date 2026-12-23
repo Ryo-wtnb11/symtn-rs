@@ -8,7 +8,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 
@@ -42,12 +42,10 @@ fn fz2u1_leg(charges: i32) -> GradedSpace<Fz2U1> {
 /// `[V^half] ← [V^half]` traced over `pairs`, after three warm-ups.
 macro_rules! warm_trace_calls {
     ($engine:ident, $leg:expr, $half:expr, $pairs:expr) => {{
-        let runtime = Runtime::new();
         let leg = $leg;
         let legs = vec![&leg; $half];
         let source = TensorMap::<_, f64>::rand_with_seed(
             $engine,
-            &runtime,
             legs.iter().copied(),
             legs.iter().copied(),
             2192,

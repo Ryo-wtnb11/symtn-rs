@@ -15,7 +15,6 @@ use symtn::typed::Dest;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap, TensorScalar};
 
 use crate::counting_alloc;
@@ -51,16 +50,14 @@ fn su2_space(provider: &Arc<Su2Rule>, sectors: &[(usize, usize)]) -> GradedSpace
 /// has coupled charges -1 and 1 that no GEMM writes (inactive blocks).
 fn u1_contract_measurement<D: TensorScalar + std::fmt::Debug>(seed: u64) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     // Why degeneracy 3 at charge -1: the payload is matched by byte size, and
     // must not equal the size of a metadata allocation on this route.
     let open = u1_space(&provider, &[(-1, 3), (0, 3), (1, 2)]);
     let bond = u1_space(&provider, &[(0, 2)]);
-    let lhs: TensorMap<_, D> =
-        TensorMap::rand_with_seed(engine, &runtime, [&open], [&bond], seed).unwrap();
+    let lhs: TensorMap<_, D> = TensorMap::rand_with_seed(engine, [&open], [&bond], seed).unwrap();
     let rhs: TensorMap<_, D> =
-        TensorMap::rand_with_seed(engine, &runtime, [&bond], [&open], seed + 1).unwrap();
+        TensorMap::rand_with_seed(engine, [&bond], [&open], seed + 1).unwrap();
     let warm = lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
@@ -111,17 +108,14 @@ fn owned_c64_contraction_output_is_one_unzeroed_payload() {
 /// coefficient scratch is converted per structure identity.
 fn su2_compose_measurement<D: TensorScalar>(seed: u64) -> u64 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(su2_rule());
     // Destination `[a, c] <- [d, e]` couples to spins 1/2 and 3/2; the bond
     // `b` carries only spin 1/2, so the spin-3/2 block is inactive.
     let a = su2_space(&provider, &[(0, 2), (2, 3)]);
     let c = su2_space(&provider, &[(1, 2)]);
     let b = su2_space(&provider, &[(1, 3)]);
-    let lhs: TensorMap<_, D> =
-        TensorMap::rand_with_seed(engine, &runtime, [&a, &c], [&b], seed).unwrap();
-    let rhs: TensorMap<_, D> =
-        TensorMap::rand_with_seed(engine, &runtime, [&b], [&a, &c], seed + 1).unwrap();
+    let lhs: TensorMap<_, D> = TensorMap::rand_with_seed(engine, [&a, &c], [&b], seed).unwrap();
+    let rhs: TensorMap<_, D> = TensorMap::rand_with_seed(engine, [&b], [&a, &c], seed + 1).unwrap();
     let warm = lhs.compose(engine, &rhs).unwrap();
     let payload_bytes = std::mem::size_of_val(warm.dense_data().unwrap());
     let measurement = measure(payload_bytes, || {
@@ -165,16 +159,14 @@ fn owned_su2_single_precision_contraction_allocates_like_double() {
 /// allocates the temporary alone: what the owned output itself allocates.
 fn moved_output_allocations(r: &[(i32, usize)]) -> (usize, (u64, u64)) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let p = u1_space(&provider, &[(0, 2), (1, 3)]);
     let q = u1_space(&provider, &[(0, 2), (1, 4)]);
     let c = u1_space(&provider, &[(0, 3), (1, 3), (2, 3)]);
     let r = u1_space(&provider, r);
     let lhs: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&p, &q], [&c], 1_212_501).unwrap();
-    let rhs: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&c], [&r], 1_212_502).unwrap();
+        TensorMap::rand_with_seed(engine, [&p, &q], [&c], 1_212_501).unwrap();
+    let rhs: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&c], [&r], 1_212_502).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[0, 2], &[1]);
     let mut destination = lhs.contract(engine, &rhs, spec).unwrap();
     lhs.contract_into(engine, &rhs, spec, Dest::overwrite(&mut destination))

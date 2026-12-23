@@ -19,7 +19,7 @@ use symtn::sector::{
 };
 use symtn::typed::FusionAlgebraError;
 use symtn::typed::{Complex64, TensorScalar};
-use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, GradedSpace, TensorMap};
 use symtn_network::{
     LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork, TensorId,
 };
@@ -277,12 +277,7 @@ where
     planned
 }
 
-fn fixture<R, D>(
-    engine: &mut dyn Engine,
-    runtime: &Runtime,
-    space: &GradedSpace<R>,
-    seed: u64,
-) -> [TensorMap<R, D>; 3]
+fn fixture<R, D>(engine: &mut dyn Engine, space: &GradedSpace<R>, seed: u64) -> [TensorMap<R, D>; 3]
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -291,7 +286,7 @@ where
     D: BenchScalar,
 {
     let tensors = std::array::from_fn(|index| {
-        TensorMap::rand_with_seed(engine, runtime, [space], [space], seed + index as u64).unwrap()
+        TensorMap::rand_with_seed(engine, [space], [space], seed + index as u64).unwrap()
     });
     if D::COMPLEX {
         assert!(
@@ -461,7 +456,6 @@ fn run_case<R, D>(
     <R as TypedSectorAdmission>::Sector: Clone + Eq,
     D: BenchScalar,
 {
-    let runtime = Runtime::new();
     let cold_pattern = patterns[0].clone();
     let mut cold_workspace = NetworkExecutionWorkspace::default();
     let cold = measure(
@@ -472,7 +466,7 @@ fn run_case<R, D>(
         1,
         || {
             let space = GradedSpace::new(Arc::clone(&provider), cold_pattern).unwrap();
-            let tensors = fixture::<R, D>(engine, &runtime, &space, 11_000);
+            let tensors = fixture::<R, D>(engine, &space, 11_000);
             let planned = chain_plan(&tensors);
             if workspace_mode == "reuse" {
                 execute_once(engine, &planned, &tensors, Some(&mut cold_workspace))
@@ -487,7 +481,7 @@ fn run_case<R, D>(
 
     let space = GradedSpace::new(Arc::clone(&provider), patterns[0].clone()).unwrap();
     let steady = (0..4)
-        .map(|index| fixture::<R, D>(engine, &runtime, &space, 12_000 + 10 * index))
+        .map(|index| fixture::<R, D>(engine, &space, 12_000 + 10 * index))
         .collect::<Vec<_>>();
     let planned = chain_plan(&steady[0]);
     assert_fixtures(engine, &planned, &steady, workspace_mode);
@@ -530,8 +524,8 @@ fn run_case<R, D>(
             .flat_map(|(index, pattern)| {
                 let space = GradedSpace::new(Arc::clone(&provider), pattern).unwrap();
                 [
-                    fixture::<R, D>(engine, &runtime, &space, 13_000 + 20 * index as u64),
-                    fixture::<R, D>(engine, &runtime, &space, 13_010 + 20 * index as u64),
+                    fixture::<R, D>(engine, &space, 13_000 + 20 * index as u64),
+                    fixture::<R, D>(engine, &space, 13_010 + 20 * index as u64),
                 ]
             })
             .collect::<Vec<_>>();

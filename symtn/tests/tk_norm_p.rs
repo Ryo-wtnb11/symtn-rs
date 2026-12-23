@@ -56,8 +56,6 @@ const TERMS: usize = 21;
 
 use crate::fixtures;
 
-use fixtures::host_runtime;
-
 use crate::legs::{su2_norm_legs, u1_norm_legs};
 
 // TensorKit 0.17.0 oracle values, indexed as [p = 1, 2, 3, Inf].
@@ -82,27 +80,20 @@ const POWERS: [f64; 4] = [1.0, 2.0, 3.0, f64::INFINITY];
 #[test]
 fn typed_norm_p_matches_tensorkit() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rt = host_runtime();
     let (u1_v, u1_w) = u1_norm_legs();
     let (su2_v, su2_w) = su2_norm_legs();
 
     let u1_f64: TensorMap<U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&u1_v], [&u1_w], |_, indices| {
-            real_fill(indices)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&u1_v], [&u1_w], |_, indices| real_fill(indices))
+            .unwrap();
     let u1_c64: TensorMap<U1FusionRule, Complex64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&u1_v], [&u1_w], |_, indices| {
-            complex_fill(indices)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&u1_v], [&u1_w], |_, indices| complex_fill(indices))
+            .unwrap();
     let su2_f64: TensorMap<Su2Rule, f64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&su2_v], [&su2_w], |_, indices| {
-            real_fill(indices)
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&su2_v], [&su2_w], |_, indices| real_fill(indices))
+            .unwrap();
     let su2_c64: TensorMap<Su2Rule, Complex64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&su2_v], [&su2_w], |_, indices| {
+        TensorMap::from_subblock_fn(engine, [&su2_v], [&su2_w], |_, indices| {
             complex_fill(indices)
         })
         .unwrap();
@@ -144,11 +135,9 @@ fn typed_norm_p_matches_tensorkit() {
 #[test]
 fn typed_norm_p_rejects_non_positive_and_non_finite_p() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rt = host_runtime();
     let (v, w) = u1_norm_legs();
     let tensor: TensorMap<U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&v], [&w], |_, indices| real_fill(indices))
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&v], [&w], |_, indices| real_fill(indices)).unwrap();
     for p in [f64::NAN, f64::NEG_INFINITY, 0.0, -1.0, -0.5] {
         assert!(
             matches!(tensor.norm_with(engine, p), Err(Error::InvalidArgument(_))),
@@ -183,18 +172,16 @@ fn assert_normalized<R, D>(
 #[test]
 fn normalize_divides_by_tensorkit_norm() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rt = host_runtime();
     let (u1_v, u1_w) = u1_norm_legs();
     let (su2_v, su2_w) = su2_norm_legs();
     let u1_f64: TensorMap<U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&u1_v], [&u1_w], |_, i| real_fill(i)).unwrap();
+        TensorMap::from_subblock_fn(engine, [&u1_v], [&u1_w], |_, i| real_fill(i)).unwrap();
     let u1_c64: TensorMap<U1FusionRule, Complex64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&u1_v], [&u1_w], |_, i| complex_fill(i)).unwrap();
+        TensorMap::from_subblock_fn(engine, [&u1_v], [&u1_w], |_, i| complex_fill(i)).unwrap();
     let su2_f64: TensorMap<Su2Rule, f64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&su2_v], [&su2_w], |_, i| real_fill(i)).unwrap();
+        TensorMap::from_subblock_fn(engine, [&su2_v], [&su2_w], |_, i| real_fill(i)).unwrap();
     let su2_c64: TensorMap<Su2Rule, Complex64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&su2_v], [&su2_w], |_, i| complex_fill(i))
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&su2_v], [&su2_w], |_, i| complex_fill(i)).unwrap();
     assert_normalized(engine, "u1 f64", &u1_f64, &U1_F64);
     assert_normalized(engine, "u1 c64", &u1_c64, &U1_C64);
     assert_normalized(engine, "su2 f64", &su2_f64, &SU2_F64);
@@ -212,7 +199,7 @@ fn normalize_fibonacci_unit_norm() {
         symtn::typed::GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)])
             .unwrap();
     let t: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, &host_runtime(), [&leg, &leg], [&leg], 7).unwrap();
+        TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 7).unwrap();
     let unit = t.normalize(engine).unwrap();
     let golden = (1.0 + 5.0_f64.sqrt()) / 2.0;
     let mut squared = 0.0;
@@ -245,7 +232,7 @@ fn normalize_zero_rejected() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (v, w) = su2_norm_legs();
     let mut zero: TensorMap<Su2Rule, f64> =
-        TensorMap::from_subblock_fn(engine, &host_runtime(), [&v], [&w], |_, _| 0.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&v], [&w], |_, _| 0.0).unwrap();
     assert!(matches!(
         zero.normalize(engine),
         Err(Error::InvalidArgument(reason)) if reason.contains("norm is zero")

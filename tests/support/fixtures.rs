@@ -8,13 +8,7 @@
 #![allow(dead_code)]
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{Runtime, TensorMap};
-
-/// A host Runtime with one dense thread, so results and allocation counts do
-/// not depend on the machine's core count.
-pub fn host_runtime() -> Runtime {
-    Runtime::new()
-}
+use symtn::typed::TensorMap;
 
 /// The receiver's own split as leg roles: `rows = 0..nout`.
 pub fn codomain_axes<R, D, S>(t: &TensorMap<R, D, S>) -> Vec<usize> {

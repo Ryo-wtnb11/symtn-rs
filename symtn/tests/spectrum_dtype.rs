@@ -9,7 +9,7 @@
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{CpuEngine, HermitianTol, Runtime, Svd, TensorMap, Truncation};
+use symtn::typed::{CpuEngine, HermitianTol, Svd, TensorMap, Truncation};
 
 use crate::legs::u1_leg;
 use crate::numerics;
@@ -29,7 +29,7 @@ macro_rules! corners {
         let leg = u1_leg(&[(0, 2), (1, 2)]);
         let values: [($d, $d); 2] = $values;
         let t: TensorMap<U1FusionRule, $d> =
-            TensorMap::from_subblock_fn($cpu, &Runtime::new(), [&leg], [&leg], |trees, index| {
+            TensorMap::from_subblock_fn($cpu, [&leg], [&leg], |trees, index| {
                 let (upper, lower) =
                     values[usize::from(*trees.coupled() == U1Irrep::new(1).unwrap())];
                 match *index {

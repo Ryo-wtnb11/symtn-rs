@@ -8,7 +8,7 @@ use symtn::typed::Engine;
 
 use std::sync::Arc;
 
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::common::completed_transformers;
 use crate::legs::u1_leg_2_1_2;
@@ -36,11 +36,10 @@ fn the_semantic_clear_empties_the_host_transform_caches() {
     }
     // The semantic clear empties the Host-side caches, including when the
     // `cuda` feature is compiled in.
-    let runtime = Runtime::new();
 
     let v = u1_leg_2_1_2();
     let tensor: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&v, &v], real_fill).unwrap();
+        TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], real_fill).unwrap();
     let _ = tensor.permute(engine, &[1, 0], &[3, 2]).unwrap();
     let entries = completed_transformers().entries();
     assert!(entries > 0);
@@ -74,10 +73,9 @@ fn nan_positions(data: &[f64]) -> Vec<usize> {
 fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let v = u1_leg_2_1_2();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&v, &v], real_fill).unwrap();
+        TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], real_fill).unwrap();
     // Fresh, uniquely owned destinations: a `clone()` shares the payload `Arc`
     // and would trip the unique-ownership check instead.
     let destination = |engine: &mut dyn Engine| source.permute(engine, &[2, 0], &[1, 3]).unwrap();
@@ -92,7 +90,6 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
     };
 
     // Runtime mismatch precedes a rule mismatch.
-    let other = Runtime::new();
     let z2 = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
     let z3 = Arc::new(symtn::sector::ZNFusionRule::new(3).unwrap());
     let z2_leg = GradedSpace::new(
@@ -106,10 +103,9 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
     )
     .unwrap();
     let zn_fill = |_: &_, indices: &[usize]| indices.iter().map(|&i| i as f64 + 1.0).sum::<f64>();
-    let z2_source =
-        TensorMap::from_subblock_fn(engine, &runtime, [&z2_leg], [&z2_leg], zn_fill).unwrap();
+    let z2_source = TensorMap::from_subblock_fn(engine, [&z2_leg], [&z2_leg], zn_fill).unwrap();
     let mut foreign =
-        TensorMap::from_subblock_fn(engine, &other, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
+        TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
     assert_eq!(
         z2_source
             .permute_into(engine, &[0], &[1], Dest::overwrite(&mut foreign))
@@ -119,8 +115,7 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
 
     // Rule mismatch precedes a lazy-adjoint source.
     let mut z3_destination =
-        TensorMap::from_subblock_fn(engine, &runtime, [&z3_leg], [&z3_leg], |_, _| f64::NAN)
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
     assert_eq!(
         z2_source
             .adjoint(engine)
@@ -198,7 +193,7 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
 
     // `repartition_into` onto a destination of another rank.
     let mut rank_three =
-        TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&v], |_, _| f64::NAN).unwrap();
+        TensorMap::from_subblock_fn(engine, [&v, &v], [&v], |_, _| f64::NAN).unwrap();
     assert_eq!(
         message(
             source
@@ -217,10 +212,9 @@ fn host_into_clears_a_poisoned_destination_and_zero_scales_to_zeros() {
     // destination held, `alpha == 0` writes zeros whatever the source holds,
     // and an identity axis list is still written rather than short
     // circuited.
-    let runtime = Runtime::new();
     let v = u1_leg_2_1_2();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&v, &v], real_fill).unwrap();
+        TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], real_fill).unwrap();
 
     let mut poisoned = source
         .permute(engine, &[2, 0], &[1, 3])
@@ -281,7 +275,7 @@ fn host_into_clears_a_poisoned_destination_and_zero_scales_to_zeros() {
     // Zero())` does (observed: `0.0 + 0.0im` over a `NaN + 1.0im`
     // destination and an `Inf + 1.0im` source).
     let nan_source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&v, &v], |trees, idx| {
+        TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], |trees, idx| {
             if idx.iter().sum::<usize>() % 3 == 0 {
                 f64::NAN
             } else {

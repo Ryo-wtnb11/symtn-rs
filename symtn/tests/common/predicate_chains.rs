@@ -65,7 +65,7 @@ macro_rules! is_isometric {
     ($engine:ident, $tensor:expr, $tol:expr) => {{
         let t: &TensorMap<_, _> = &$tensor;
         let gram = t.adjoint($engine).unwrap().compose($engine, t).unwrap();
-        let identity = TensorMap::isomorphism($engine, t.runtime(), &t.domain(), &t.domain()).unwrap();
+        let identity = TensorMap::isomorphism($engine, &t.domain(), &t.domain()).unwrap();
         norm_f64(gram.axpby($engine,
             ChainCoefficient::real(1.0),
             &identity,

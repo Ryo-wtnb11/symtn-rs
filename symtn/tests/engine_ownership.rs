@@ -16,7 +16,7 @@ use symtn::typed::Dest;
 use symtn::sector::{ProductSector, U1FusionRule, U1Irrep};
 use symtn::typed::{
     ContractSpec, CpuEngine, Direction, Engine, ExecContext, GradedSpace, HermitianTol, LeftPolar,
-    Pool, Runtime, TensorMap,
+    Pool, TensorMap,
 };
 
 use crate::common::ErrorKind as _;
@@ -73,16 +73,15 @@ fn bits(values: &[f64]) -> Vec<u64> {
     values.iter().map(|x| x.to_bits()).collect()
 }
 
-fn fixture(runtime: &Runtime) -> TensorMap<U1Su2, f64> {
+fn fixture() -> TensorMap<U1Su2, f64> {
     let v = space();
-    TensorMap::rand_with_seed(&mut CpuEngine::serial(), runtime, [&v, &v], [&v], 1531).unwrap()
+    TensorMap::rand_with_seed(&mut CpuEngine::serial(), [&v, &v], [&v], 1531).unwrap()
 }
 
 #[test]
 fn one_configuration_repeats_its_bits_at_every_width() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let t = fixture(&runtime);
+    let t = fixture();
     let serial = workload(&mut CpuEngine::serial(), &t);
     for threads in [1, 4, 8] {
         let what = format!("width {threads}");
@@ -221,11 +220,9 @@ fn other_ops(engine: &mut dyn Engine, t: &TensorMap<U1Su2, f64>) -> [Vec<f64>; 1
 #[test]
 fn factorizations_and_trace_agree_across_widths() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     // Unequal blocks, small enough for the debug-build gram eigendecomposition.
     let v = space_with([5, 4, 4, 3]);
-    let t = TensorMap::rand_with_seed(&mut CpuEngine::serial(), &runtime, [&v, &v], [&v], 1532)
-        .unwrap();
+    let t = TensorMap::rand_with_seed(&mut CpuEngine::serial(), [&v, &v], [&v], 1532).unwrap();
     let serial = other_ops(&mut CpuEngine::serial(), &t);
     let wide = other_ops(&mut engine(4), &t);
     let names = [
@@ -254,8 +251,7 @@ fn factorizations_and_trace_agree_across_widths() {
 #[test]
 fn erased_engines_with_auto_trait_bounds_are_contexts() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let t = fixture(&runtime);
+    let t = fixture();
     let reference = &mut CpuEngine::serial();
     let want = (
         t.norm(reference).unwrap().to_bits(),
@@ -291,8 +287,7 @@ fn erased_engines_with_auto_trait_bounds_are_contexts() {
 #[test]
 fn two_engines_on_two_threads_share_one_runtime() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let t = fixture(&runtime);
+    let t = fixture();
     let alone = workload(&mut engine(4), &t);
     let start = Barrier::new(2);
     let results: Vec<Vec<f64>> = std::thread::scope(|scope| {
@@ -317,8 +312,7 @@ fn two_engines_on_two_threads_share_one_runtime() {
 #[test]
 fn a_broken_engine_is_refused_with_a_typed_error() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let t = fixture(&runtime);
+    let t = fixture();
     for threads in [1, 4] {
         let mut engine = engine(threads);
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -353,10 +347,8 @@ fn a_broken_engine_is_refused_with_a_typed_error() {
         };
         let (a, b) = (su2(&[(0, 2), (2, 3)]), su2(&[(1, 3)]));
         let good = &mut CpuEngine::serial();
-        let lhs: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(good, &runtime, [&a], [&b], 7).unwrap();
-        let rhs: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(good, &runtime, [&b], [&a], 8).unwrap();
+        let lhs: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&a], [&b], 7).unwrap();
+        let rhs: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&b], [&a], 8).unwrap();
         assert_eq!(lhs.subblock_count(), 0);
         assert!(
             lhs.compose(&mut engine, &rhs).is_backend_failure(),
@@ -459,15 +451,13 @@ fn a_broken_engine_is_refused_with_a_typed_error() {
 #[test]
 fn physical_conversions_refuse_a_broken_engine() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
     )
     .unwrap();
     let good = &mut CpuEngine::serial();
-    let t: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(good, &runtime, [&leg, &leg], [&leg], 5).unwrap();
+    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&leg, &leg], [&leg], 5).unwrap();
     let physical = t.to_physical_dense(good).unwrap();
     let mut engine = engine(4);
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -505,10 +495,9 @@ fn physical_conversions_refuse_a_broken_engine() {
 #[test]
 fn compact_arms_refuse_a_broken_engine_before_any_write() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let good = &mut CpuEngine::serial();
-    let a = TensorMap::<_, f64>::from_subblock_fn(good, &runtime, [&leg], [&leg], |_, i| {
+    let a = TensorMap::<_, f64>::from_subblock_fn(good, [&leg], [&leg], |_, i| {
         (i[0] + 2 * i[1] + 1) as f64
     })
     .unwrap();
@@ -576,18 +565,17 @@ fn compact_arms_refuse_a_broken_engine_before_any_write() {
 #[test]
 fn prepared_empty_product_accumulate_refuses_a_broken_engine() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let good = &mut CpuEngine::serial();
     let u1 = |q| GradedSpace::new(U1FusionRule, [(charge(q), 2)]).unwrap();
     let (q0, q1) = (u1(0), u1(1));
-    let a: TensorMap<_, f64> = TensorMap::rand_with_seed(good, &runtime, [&q0], [&q1], 7).unwrap();
-    let b: TensorMap<_, f64> = TensorMap::rand_with_seed(good, &runtime, [&q1], [&q0], 8).unwrap();
+    let a: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&q0], [&q1], 7).unwrap();
+    let b: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&q1], [&q0], 8).unwrap();
     assert_eq!((a.subblock_count(), b.subblock_count()), (0, 0));
     let lhs = symtn::typed::StackedTensorMap::pack(&[&a, &a]).unwrap();
     let rhs = symtn::typed::StackedTensorMap::pack(&[&b, &b]).unwrap();
     let plan = symtn::typed::ComposePlan::new(good, &lhs, &rhs).unwrap();
     let mut workspace = plan.workspace().unwrap();
-    let member = TensorMap::<_, f64>::rand_with_seed(good, &runtime, [&q0], [&q0], 9).unwrap();
+    let member = TensorMap::<_, f64>::rand_with_seed(good, [&q0], [&q0], 9).unwrap();
     let mut dst = symtn::typed::StackedTensorMap::pack(&[&member, &member]).unwrap();
     let before = member.dense_data().unwrap().to_vec();
     assert!(!before.is_empty());

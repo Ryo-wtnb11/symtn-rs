@@ -8,7 +8,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
 
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule};
-use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 use symtn_network::{plan_cache, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
 use crate::network_support;
@@ -54,11 +54,10 @@ macro_rules! paths {
         fn $name() {
             let _cache = crate::plan_cache_serial();
             let engine = &mut symtn::typed::CpuEngine::serial();
-            let runtime = Runtime::new();
             let v = $space;
-            let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 1).unwrap();
-            let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 2).unwrap();
-            let c = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 3).unwrap();
+            let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 1).unwrap();
+            let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 2).unwrap();
+            let c = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 3).unwrap();
 
             // The chain.
             let oracle = a
@@ -102,9 +101,8 @@ macro_rules! paths {
             // `psi.inner(h psi)`: for fermions the closed network is the
             // supertrace, which differs from the inner product by the odd
             // sectors' signs.
-            let psi =
-                TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v, &v], 4).unwrap();
-            let h = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 5).unwrap();
+            let psi = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v, &v], 4).unwrap();
+            let h = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 5).unwrap();
             let h_psi = h
                 .contract(engine, &psi, ContractSpec::new(&[1], &[0], &[0], &[1, 2]))
                 .unwrap();
@@ -191,11 +189,10 @@ fn u1_space(dim: usize) -> GradedSpace<U1FusionRule> {
 fn contract_shares_the_topology_cache_and_counts_hits() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let v = u1_space(2);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 10).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 11).unwrap();
-    let c = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 12).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 10).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 11).unwrap();
+    let c = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 12).unwrap();
     let network = chain();
 
     let first = network.contract(engine, &[&a, &b, &c]).unwrap();
@@ -246,14 +243,13 @@ fn contract_shares_the_topology_cache_and_counts_hits() {
 fn contract_rejects_before_the_lookup_and_leaves_the_cache_unchanged() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let v = u1_space(2);
     let w = u1_space(3);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 20).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 21).unwrap();
-    let c = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v], 22).unwrap();
-    let wide = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&w], 23).unwrap();
-    let rank3 = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v], [&v, &v], 24).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 20).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 21).unwrap();
+    let c = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 22).unwrap();
+    let wide = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&w], 23).unwrap();
+    let rank3 = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v, &v], 24).unwrap();
     let network = chain();
     network.contract(engine, &[&a, &b, &c]).unwrap();
     let before = plan_cache::stats();
@@ -276,8 +272,7 @@ fn contract_rejects_before_the_lookup_and_leaves_the_cache_unchanged() {
         assert_eq!(plan_cache::stats(), before, "{what}");
     }
 
-    let foreign = Runtime::new();
-    let elsewhere = TensorMap::<_, f64>::rand_with_seed(engine, &foreign, [&v], [&v], 25).unwrap();
+    let elsewhere = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 25).unwrap();
     assert!(network
         .contract(engine, &[&a, &b, &elsewhere])
         .is_runtime_mismatch());
@@ -288,12 +283,11 @@ fn contract_rejects_before_the_lookup_and_leaves_the_cache_unchanged() {
 fn contract_orders_round_trip_through_save_and_load() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let first = Runtime::new();
     assert_eq!(plan_cache::load(""), 0);
     let v = u1_space(2);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &first, [&v], [&v], 40).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &first, [&v], [&v], 41).unwrap();
-    let c = TensorMap::<_, f64>::rand_with_seed(engine, &first, [&v], [&v], 42).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 40).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 41).unwrap();
+    let c = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 42).unwrap();
     let expected = chain().contract(engine, &[&a, &b, &c]).unwrap();
     let saved = plan_cache::save();
     assert!(saved.contains("TOPO "));
@@ -301,11 +295,10 @@ fn contract_orders_round_trip_through_save_and_load() {
 
     // A later process: an empty cache loads the saved order.
     plan_cache::clear();
-    let second = Runtime::new();
     assert_eq!(plan_cache::load(&saved), 1);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &second, [&v], [&v], 40).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &second, [&v], [&v], 41).unwrap();
-    let c = TensorMap::<_, f64>::rand_with_seed(engine, &second, [&v], [&v], 42).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 40).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 41).unwrap();
+    let c = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 42).unwrap();
     let actual = chain().contract(engine, &[&a, &b, &c]).unwrap();
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
     // The cache keeps exactly the loaded order under the same

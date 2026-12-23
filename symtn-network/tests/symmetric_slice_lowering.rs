@@ -2,7 +2,7 @@ use std::sync::Arc;
 use symtn::sector::charge;
 
 use symtn::sector::{SectorId, U1FusionRule, U1Irrep};
-use symtn::typed::{CpuEngine, Error, Runtime};
+use symtn::typed::{CpuEngine, Error};
 use symtn::typed::{GradedSpace, TensorMap};
 use symtn_network::{
     ContractError, ContractionPlan, ContractionStep, DenseContractionOptimizer, DenseCostModel,
@@ -19,13 +19,11 @@ fn label(name: &str) -> TemporaryLabel {
 #[test]
 fn common_lowering_is_unchanged_by_a_dense_plan_text_roundtrip() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let two = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let vacuum = GradedSpace::new(provider, [(charge(0), 1)]).unwrap();
     let tensor = TensorMap::<U1FusionRule, f64>::rand_with_seed(
         engine,
-        &runtime,
         [&two, &two, &vacuum],
         std::iter::empty::<&GradedSpace<U1FusionRule>>(),
         1028,
@@ -70,13 +68,11 @@ fn common_lowering_is_unchanged_by_a_dense_plan_text_roundtrip() {
 #[test]
 fn reconstruction_preserves_two_step_order_and_output_metadata() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let tensors = (0..3)
         .map(|seed| {
             TensorMap::<U1FusionRule, f64>::rand_with_seed(
                 engine,
-                &runtime,
                 [&space],
                 [&space],
                 20_280 + seed,
@@ -131,13 +127,11 @@ fn reconstruction_preserves_two_step_order_and_output_metadata() {
 /// Operands `t_i: V(dims[i]) <- V(dims[i + 1])` of one U(1) sector, so each
 /// leg's dense dimension is its degeneracy.
 fn chain_operands(engine: &mut CpuEngine, dims: &[usize]) -> Vec<TensorMap<U1FusionRule, f64>> {
-    let runtime = Runtime::new();
     let space = |dim| GradedSpace::new(U1FusionRule, [(charge(0), dim)]).unwrap();
     dims.windows(2)
         .zip(1..)
         .map(|(pair, seed)| {
-            TensorMap::rand_with_seed(engine, &runtime, [&space(pair[0])], [&space(pair[1])], seed)
-                .unwrap()
+            TensorMap::rand_with_seed(engine, [&space(pair[0])], [&space(pair[1])], seed).unwrap()
         })
         .collect()
 }

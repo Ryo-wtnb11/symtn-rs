@@ -12,12 +12,11 @@ in_both_modes! {
     /// the values.
     fn structural_admission_precedes_the_finite_input_stage<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let row = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
         let col = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
         let wide: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&row], [&col], |_, _| f64::NAN)
+            TensorMap::from_subblock_fn(engine, [&row], [&col], |_, _| f64::NAN)
                 .unwrap();
         let space_mismatch = |message| OperationError::SpaceMismatch { message };
         let eigh = space_mismatch("eigh requires an endomorphism (codomain == domain)");

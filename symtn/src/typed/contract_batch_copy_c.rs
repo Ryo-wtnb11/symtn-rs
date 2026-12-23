@@ -59,15 +59,14 @@ mod tests {
         let cpu = &mut crate::typed::CpuEngine::serial();
         let cuda = &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0))
             .unwrap();
-        let runtime = Runtime::new();
         let v = GradedSpace::new(
             U1FusionRule,
             [(charge(0), 1), (charge(1), 2), (charge(2), 1)],
         )
         .unwrap();
         let w = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
-        let a = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&v, &v], [&w], 55).unwrap();
-        let b = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&w], [&v], 56).unwrap();
+        let a = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &v], [&w], 55).unwrap();
+        let b = TensorMap::<_, f64>::rand_with_seed(cpu, [&w], [&v], 56).unwrap();
         let spec = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
         let pack = |cuda: &mut crate::typed::CudaEngine, tensors: &[TensorMap<_, f64>]| {
             StackedTensorMap::pack(&tensors.iter().collect::<Vec<_>>())
@@ -148,14 +147,12 @@ mod tests {
     #[test]
     fn labeled_copy_c_routes_are_admitted_at_every_payload_precision() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         macro_rules! cases {
             ($v:expr, $c:expr, $dtype:ty) => {{
                 let v = $v;
                 let c = $c;
                 let mut tensor = |out: [&GradedSpace<_>; 2], input: [&GradedSpace<_>; 2], seed| {
-                    TensorMap::<_, $dtype>::rand_with_seed(engine, &runtime, out, input, seed)
-                        .unwrap()
+                    TensorMap::<_, $dtype>::rand_with_seed(engine, out, input, seed).unwrap()
                 };
                 let a = tensor([v, v], [v, v], 61);
                 let b = tensor([v, v], [v, v], 62);
@@ -218,16 +215,13 @@ mod tests {
     #[test]
     fn su2_copy_c_orientations_are_unconjugated_scaled_single_tasks() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let v = GradedSpace::new(
             su2_rule(),
             [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
         )
         .unwrap();
-        let a =
-            TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 61).unwrap();
-        let b =
-            TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 62).unwrap();
+        let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 61).unwrap();
+        let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 62).unwrap();
         for (lhs_axes, rhs_axes, codomain, domain) in [
             ([3, 2], [1, 0], [1, 0], [3, 2]),
             ([0, 1], [2, 3], [3, 2], [1, 0]),
@@ -267,16 +261,13 @@ mod tests {
     #[test]
     fn copy_c_core_and_transform_primitives_submit_member_expanded_batches() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let v = GradedSpace::new(
             su2_rule(),
             [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
         )
         .unwrap();
-        let a =
-            TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 61).unwrap();
-        let b =
-            TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 62).unwrap();
+        let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 61).unwrap();
+        let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 62).unwrap();
         let spec = ContractSpec::new(&[3, 2], &[1, 0], &[1, 0], &[3, 2]);
         let mut core_jobs_per_member = 0;
         let mut transform_jobs_per_member = 0;

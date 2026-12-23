@@ -44,7 +44,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{BlockFusionTrees, ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{BlockFusionTrees, ContractSpec, GradedSpace, TensorMap};
 
 use crate::common;
 
@@ -111,8 +111,6 @@ fn assert_bit_exact<D: DevicePayload>(actual: &[D], expected: &[D], what: &str) 
 // ---------------------------------------------------------------------------
 
 use crate::fixtures;
-
-use fixtures::host_runtime as cuda_runtime;
 
 use crate::legs::u1_leg_2_1_2;
 
@@ -206,7 +204,6 @@ fn assert_round_trip_is_bit_exact<R, D>(
 fn device_transfer_round_trips_bit_exactly_at_every_payload() {
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
     let su2 = su2_leg(&[(0, 2), (2, 1)]);
     let fz2su2 = fz2_su2_leg();
@@ -214,31 +211,25 @@ fn device_transfer_round_trips_bit_exactly_at_every_payload() {
     fn run<R: DeviceRule, D: DevicePayload>(
         cuda: &mut symtn::typed::CudaEngine,
         engine: &mut dyn symtn::typed::Engine,
-        runtime: &Runtime,
         leg: &GradedSpace<R>,
     ) {
-        let host = TensorMap::<R, D>::from_subblock_fn(
-            engine,
-            runtime,
-            [leg, leg],
-            [leg],
-            fill::<D, _>(1.5),
-        )
-        .unwrap();
+        let host =
+            TensorMap::<R, D>::from_subblock_fn(engine, [leg, leg], [leg], fill::<D, _>(1.5))
+                .unwrap();
         assert_round_trip_is_bit_exact(engine, cuda, &host);
     }
 
-    run::<_, f64>(cuda, engine, &runtime, &u1);
-    run::<_, Complex64>(cuda, engine, &runtime, &u1);
-    run::<_, f32>(cuda, engine, &runtime, &u1);
-    run::<_, Complex32>(cuda, engine, &runtime, &u1);
+    run::<_, f64>(cuda, engine, &u1);
+    run::<_, Complex64>(cuda, engine, &u1);
+    run::<_, f32>(cuda, engine, &u1);
+    run::<_, Complex32>(cuda, engine, &u1);
 
-    run::<_, f64>(cuda, engine, &runtime, &su2);
-    run::<_, f32>(cuda, engine, &runtime, &su2);
-    run::<_, Complex32>(cuda, engine, &runtime, &su2);
+    run::<_, f64>(cuda, engine, &su2);
+    run::<_, f32>(cuda, engine, &su2);
+    run::<_, Complex32>(cuda, engine, &su2);
 
-    run::<_, f32>(cuda, engine, &runtime, &fz2su2);
-    run::<_, Complex32>(cuda, engine, &runtime, &fz2su2);
+    run::<_, f32>(cuda, engine, &fz2su2);
+    run::<_, Complex32>(cuda, engine, &fz2su2);
 }
 
 // ---------------------------------------------------------------------------
@@ -248,16 +239,13 @@ fn device_transfer_round_trips_bit_exactly_at_every_payload() {
 fn assert_arithmetic_matches_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     leg: &GradedSpace<R>,
 ) where
     R: DeviceRule,
     D: DevicePayload,
 {
-    let a = TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg], [leg], fill::<D, _>(1.5))
-        .unwrap();
-    let b = TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg], [leg], fill::<D, _>(-2.25))
-        .unwrap();
+    let a = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5)).unwrap();
+    let b = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(-2.25)).unwrap();
     let alpha = D::entry(2.0, -3.0);
     let beta = D::entry(-0.5, 1.25);
     let terms = a.materialize(engine).unwrap().dense_data().unwrap().len();
@@ -400,16 +388,15 @@ fn assert_arithmetic_matches_host<R, D>(
 fn device_arithmetic_matches_the_host_at_every_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
     let su2 = su2_leg(&[(0, 2), (2, 1)]);
 
-    assert_arithmetic_matches_host::<_, f64>(engine, cuda, &runtime, &u1);
-    assert_arithmetic_matches_host::<_, Complex64>(engine, cuda, &runtime, &u1);
-    assert_arithmetic_matches_host::<_, f32>(engine, cuda, &runtime, &u1);
-    assert_arithmetic_matches_host::<_, Complex32>(engine, cuda, &runtime, &u1);
-    assert_arithmetic_matches_host::<_, f32>(engine, cuda, &runtime, &su2);
-    assert_arithmetic_matches_host::<_, Complex32>(engine, cuda, &runtime, &su2);
+    assert_arithmetic_matches_host::<_, f64>(engine, cuda, &u1);
+    assert_arithmetic_matches_host::<_, Complex64>(engine, cuda, &u1);
+    assert_arithmetic_matches_host::<_, f32>(engine, cuda, &u1);
+    assert_arithmetic_matches_host::<_, Complex32>(engine, cuda, &u1);
+    assert_arithmetic_matches_host::<_, f32>(engine, cuda, &su2);
+    assert_arithmetic_matches_host::<_, Complex32>(engine, cuda, &su2);
 }
 
 // ---------------------------------------------------------------------------
@@ -419,16 +406,13 @@ fn device_arithmetic_matches_the_host_at_every_payload() {
 fn assert_reductions_match_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     leg: &GradedSpace<R>,
 ) where
     R: DeviceRule,
     D: DevicePayload + numerics::Numeric,
 {
-    let a = TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg], [leg], fill::<D, _>(1.5))
-        .unwrap();
-    let b = TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg], [leg], fill::<D, _>(-2.25))
-        .unwrap();
+    let a = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5)).unwrap();
+    let b = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(-2.25)).unwrap();
     let terms = a.dense_data().unwrap().len();
     // An upper bound on `sum |conj(a_i) * b_i|`, which is what the device
     // reduction's error bound is relative to.
@@ -487,18 +471,17 @@ fn assert_reductions_match_host<R, D>(
 fn device_reductions_match_the_host() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
     let su2 = su2_leg(&[(0, 2), (2, 1)]);
 
-    assert_reductions_match_host::<_, f64>(engine, cuda, &runtime, &u1);
-    assert_reductions_match_host::<_, Complex64>(engine, cuda, &runtime, &u1);
-    assert_reductions_match_host::<_, f32>(engine, cuda, &runtime, &u1);
-    assert_reductions_match_host::<_, Complex32>(engine, cuda, &runtime, &u1);
+    assert_reductions_match_host::<_, f64>(engine, cuda, &u1);
+    assert_reductions_match_host::<_, Complex64>(engine, cuda, &u1);
+    assert_reductions_match_host::<_, f32>(engine, cuda, &u1);
+    assert_reductions_match_host::<_, Complex32>(engine, cuda, &u1);
     // SU(2): several coupled sectors carrying different quantum dimensions, so
     // the *cross-sector* half of the contract is exercised too.
-    assert_reductions_match_host::<_, f32>(engine, cuda, &runtime, &su2);
-    assert_reductions_match_host::<_, Complex32>(engine, cuda, &runtime, &su2);
+    assert_reductions_match_host::<_, f32>(engine, cuda, &su2);
+    assert_reductions_match_host::<_, Complex32>(engine, cuda, &su2);
 }
 
 /// `[leg] <- [leg]` with every entry of one magnitude, `|x| = magnitude(n)`
@@ -506,7 +489,6 @@ fn device_reductions_match_the_host() {
 /// payload conversion).
 fn constant_magnitude<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    runtime: &Runtime,
     leg: &GradedSpace<R>,
     magnitude: fn(usize) -> f64,
 ) -> (TensorMap<R, D>, f64)
@@ -515,18 +497,15 @@ where
     D: DevicePayload,
 {
     let unit = D::entry(1.0, 1.0).magnitude();
-    let n = TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg], [leg], |_, _| {
-        D::entry(1.0, 1.0)
-    })
-    .unwrap()
-    .dense_data()
-    .unwrap()
-    .len();
+    let n = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], |_, _| D::entry(1.0, 1.0))
+        .unwrap()
+        .dense_data()
+        .unwrap()
+        .len();
     let part = magnitude(n) / unit;
-    let tensor = TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg], [leg], |_, _| {
-        D::entry(part, part)
-    })
-    .unwrap();
+    let tensor =
+        TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], |_, _| D::entry(part, part))
+            .unwrap();
     let stored = tensor.dense_data().unwrap()[0].magnitude();
     (tensor, stored)
 }
@@ -555,7 +534,6 @@ where
 fn assert_norm_is_overflow_and_underflow_safe<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     leg: &GradedSpace<R>,
     hand_weight: f64,
 ) where
@@ -567,7 +545,7 @@ fn assert_norm_is_overflow_and_underflow_safe<R, D>(
     let tiny: fn(usize) -> f64 = |_| f64::from(f32::MIN_POSITIVE).sqrt() * f64::from(f32::EPSILON);
     let fixtures = [(big, "big", true), (tiny, "tiny", false)];
     for (fixture, what, overflows) in fixtures {
-        let (host, magnitude) = constant_magnitude::<R, D>(engine, runtime, leg, fixture);
+        let (host, magnitude) = constant_magnitude::<R, D>(engine, leg, fixture);
         let n = host.dense_data().unwrap().len();
         let device = host.place(cuda).unwrap();
         // Both norms are rescaled sums in the payload's real dtype.
@@ -640,7 +618,6 @@ fn fz2_u1_leg() -> GradedSpace<FermionU1> {
 fn device_norm_matches_the_host_where_a_payload_sum_would_overflow_or_underflow() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
     let su2 = su2_leg(&[(0, 2), (2, 1)]);
     let fz2_u1 = fz2_u1_leg();
@@ -650,31 +627,18 @@ fn device_norm_matches_the_host_where_a_payload_sum_would_overflow_or_underflow(
     // su2_leg: spin 0 (dim 1) x2 and spin 1 (dim 3) x1 -> 1 * 4 + 3 * 1;
     // fz2_u1_leg: degeneracies 2, 1, 2, all dim 1 -> 4 + 1 + 4.
     let (u1_weight, su2_weight, fz2_u1_weight) = (9.0, 7.0, 9.0);
-    assert_norm_is_overflow_and_underflow_safe::<_, f64>(engine, cuda, &runtime, &u1, u1_weight);
-    assert_norm_is_overflow_and_underflow_safe::<_, Complex64>(
-        engine, cuda, &runtime, &u1, u1_weight,
-    );
-    assert_norm_is_overflow_and_underflow_safe::<_, f32>(engine, cuda, &runtime, &u1, u1_weight);
-    assert_norm_is_overflow_and_underflow_safe::<_, Complex32>(
-        engine, cuda, &runtime, &u1, u1_weight,
-    );
+    assert_norm_is_overflow_and_underflow_safe::<_, f64>(engine, cuda, &u1, u1_weight);
+    assert_norm_is_overflow_and_underflow_safe::<_, Complex64>(engine, cuda, &u1, u1_weight);
+    assert_norm_is_overflow_and_underflow_safe::<_, f32>(engine, cuda, &u1, u1_weight);
+    assert_norm_is_overflow_and_underflow_safe::<_, Complex32>(engine, cuda, &u1, u1_weight);
     // SU(2): quantum-dimension weights in the cross-sector combine.
-    assert_norm_is_overflow_and_underflow_safe::<_, f64>(engine, cuda, &runtime, &su2, su2_weight);
-    assert_norm_is_overflow_and_underflow_safe::<_, f32>(engine, cuda, &runtime, &su2, su2_weight);
-    assert_norm_is_overflow_and_underflow_safe::<_, Complex32>(
-        engine, cuda, &runtime, &su2, su2_weight,
-    );
-    assert_norm_is_overflow_and_underflow_safe::<_, f32>(
-        engine,
-        cuda,
-        &runtime,
-        &fz2_u1,
-        fz2_u1_weight,
-    );
+    assert_norm_is_overflow_and_underflow_safe::<_, f64>(engine, cuda, &su2, su2_weight);
+    assert_norm_is_overflow_and_underflow_safe::<_, f32>(engine, cuda, &su2, su2_weight);
+    assert_norm_is_overflow_and_underflow_safe::<_, Complex32>(engine, cuda, &su2, su2_weight);
+    assert_norm_is_overflow_and_underflow_safe::<_, f32>(engine, cuda, &fz2_u1, fz2_u1_weight);
     assert_norm_is_overflow_and_underflow_safe::<_, Complex32>(
         engine,
         cuda,
-        &runtime,
         &fz2_u1,
         fz2_u1_weight,
     );
@@ -695,7 +659,6 @@ fn device_norm_matches_the_host_where_a_payload_sum_would_overflow_or_underflow(
 fn assert_overflowing_products<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     leg: &GradedSpace<R>,
     dim_sum: f64,
 ) where
@@ -704,9 +667,8 @@ fn assert_overflowing_products<R, D>(
 {
     let x = 2.0_f64.powi(64);
     let a =
-        TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg], [leg], |_, _| D::entry(x, x))
-            .unwrap();
-    let b = TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg], [leg], |_, indices| {
+        TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], |_, _| D::entry(x, x)).unwrap();
+    let b = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], |_, indices| {
         let sign = if (indices[0] + indices[1]) % 2 == 0 {
             1.0
         } else {
@@ -762,7 +724,6 @@ fn assert_overflowing_products<R, D>(
 fn device_inner_accumulates_in_payload_precision() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = cuda_runtime();
     let u1 = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 2), (charge(1), 2)],
@@ -770,13 +731,13 @@ fn device_inner_accumulates_in_payload_precision() {
     .unwrap();
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(2), 2)]).unwrap();
     // `sum_c dim(c)`: three U(1) charges; SU(2) spins 0 and 1, 1 + 3.
-    assert_overflowing_products::<_, f32>(engine, cuda, &runtime, &u1, 3.0);
-    assert_overflowing_products::<_, Complex32>(engine, cuda, &runtime, &u1, 3.0);
-    assert_overflowing_products::<_, f32>(engine, cuda, &runtime, &su2, 4.0);
-    assert_overflowing_products::<_, Complex32>(engine, cuda, &runtime, &su2, 4.0);
+    assert_overflowing_products::<_, f32>(engine, cuda, &u1, 3.0);
+    assert_overflowing_products::<_, Complex32>(engine, cuda, &u1, 3.0);
+    assert_overflowing_products::<_, f32>(engine, cuda, &su2, 4.0);
+    assert_overflowing_products::<_, Complex32>(engine, cuda, &su2, 4.0);
     // Control: the double-precision products do not overflow.
-    assert_overflowing_products::<_, f64>(engine, cuda, &runtime, &su2, 4.0);
-    assert_overflowing_products::<_, Complex64>(engine, cuda, &runtime, &su2, 4.0);
+    assert_overflowing_products::<_, f64>(engine, cuda, &su2, 4.0);
+    assert_overflowing_products::<_, Complex64>(engine, cuda, &su2, 4.0);
 }
 
 /// A warm single-precision reduction runs exactly the device schedule of its
@@ -791,22 +752,16 @@ fn single_precision_reduction_costs_as_double() {
     fn measure<D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
         cuda: &mut symtn::typed::CudaEngine,
-        runtime: &Runtime,
         leg: &GradedSpace<U1FusionRule>,
     ) -> [Stats; 3] {
-        let tensor =
-            |engine: &mut dyn symtn::typed::Engine, cuda: &mut symtn::typed::CudaEngine, seed| {
-                TensorMap::<U1FusionRule, D>::from_subblock_fn(
-                    engine,
-                    runtime,
-                    [leg],
-                    [leg],
-                    fill::<D, _>(seed),
-                )
+        let tensor = |engine: &mut dyn symtn::typed::Engine,
+                      cuda: &mut symtn::typed::CudaEngine,
+                      seed| {
+            TensorMap::<U1FusionRule, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(seed))
                 .unwrap()
                 .place(cuda)
                 .unwrap()
-            };
+        };
         let (a, b) = (tensor(engine, cuda, 1.5), tensor(engine, cuda, -2.25));
         let warm = |op: &mut dyn FnMut()| {
             op();
@@ -835,17 +790,16 @@ fn single_precision_reduction_costs_as_double() {
         ]
     }
 
-    let runtime = cuda_runtime();
     let leg = u1_leg_2_1_2();
     for (single, double, what) in [
         (
-            measure::<f32>(engine, cuda, &runtime, &leg),
-            measure::<f64>(engine, cuda, &runtime, &leg),
+            measure::<f32>(engine, cuda, &leg),
+            measure::<f64>(engine, cuda, &leg),
             "f32 against f64",
         ),
         (
-            measure::<Complex32>(engine, cuda, &runtime, &leg),
-            measure::<Complex64>(engine, cuda, &runtime, &leg),
+            measure::<Complex32>(engine, cuda, &leg),
+            measure::<Complex64>(engine, cuda, &leg),
             "c32 against c64",
         ),
     ] {
@@ -875,20 +829,14 @@ fn a_zero_scale_into_clears_a_nan_poisoned_destination() {
     fn assert_cleared<R, D>(
         engine: &mut dyn symtn::typed::Engine,
         cuda: &mut symtn::typed::CudaEngine,
-        runtime: &Runtime,
         leg: &GradedSpace<R>,
     ) where
         R: DeviceRule,
         D: DevicePayload,
     {
-        let host = TensorMap::<R, D>::from_subblock_fn(
-            engine,
-            runtime,
-            [leg, leg],
-            [leg],
-            fill::<D, _>(1.5),
-        )
-        .unwrap();
+        let host =
+            TensorMap::<R, D>::from_subblock_fn(engine, [leg, leg], [leg], fill::<D, _>(1.5))
+                .unwrap();
         let device = host.place(cuda).unwrap();
         let host_permuted = host.permute(engine, &[1, 2], &[0]).unwrap();
         let poisoned = host_permuted
@@ -934,12 +882,11 @@ fn a_zero_scale_into_clears_a_nan_poisoned_destination() {
         }
     }
 
-    let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
-    assert_cleared::<_, f64>(engine, cuda, &runtime, &u1);
-    assert_cleared::<_, Complex64>(engine, cuda, &runtime, &u1);
-    assert_cleared::<_, f32>(engine, cuda, &runtime, &u1);
-    assert_cleared::<_, Complex32>(engine, cuda, &runtime, &u1);
+    assert_cleared::<_, f64>(engine, cuda, &u1);
+    assert_cleared::<_, Complex64>(engine, cuda, &u1);
+    assert_cleared::<_, f32>(engine, cuda, &u1);
+    assert_cleared::<_, Complex32>(engine, cuda, &u1);
 }
 
 // ---------------------------------------------------------------------------
@@ -949,16 +896,13 @@ fn a_zero_scale_into_clears_a_nan_poisoned_destination() {
 fn assert_contract_and_compose_match_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     leg: &GradedSpace<R>,
 ) where
     R: DeviceRule,
     D: DevicePayload,
 {
-    let a = TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg], [leg], fill::<D, _>(1.5))
-        .unwrap();
-    let b = TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg], [leg], fill::<D, _>(-2.25))
-        .unwrap();
+    let a = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5)).unwrap();
+    let b = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(-2.25)).unwrap();
     let tolerance = combined(a.dense_data().unwrap().len(), 64.0);
 
     let device_a = a.place(cuda).unwrap();
@@ -1063,19 +1007,18 @@ fn assert_contract_and_compose_match_host<R, D>(
 fn device_contract_and_compose_match_the_host_at_every_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
     let su2 = su2_leg(&[(0, 2), (2, 1)]);
     let fz2su2 = fz2_su2_leg();
 
-    assert_contract_and_compose_match_host::<_, f64>(engine, cuda, &runtime, &u1);
-    assert_contract_and_compose_match_host::<_, Complex64>(engine, cuda, &runtime, &u1);
-    assert_contract_and_compose_match_host::<_, f32>(engine, cuda, &runtime, &u1);
-    assert_contract_and_compose_match_host::<_, Complex32>(engine, cuda, &runtime, &u1);
-    assert_contract_and_compose_match_host::<_, f32>(engine, cuda, &runtime, &su2);
-    assert_contract_and_compose_match_host::<_, Complex32>(engine, cuda, &runtime, &su2);
-    assert_contract_and_compose_match_host::<_, f32>(engine, cuda, &runtime, &fz2su2);
-    assert_contract_and_compose_match_host::<_, Complex32>(engine, cuda, &runtime, &fz2su2);
+    assert_contract_and_compose_match_host::<_, f64>(engine, cuda, &u1);
+    assert_contract_and_compose_match_host::<_, Complex64>(engine, cuda, &u1);
+    assert_contract_and_compose_match_host::<_, f32>(engine, cuda, &u1);
+    assert_contract_and_compose_match_host::<_, Complex32>(engine, cuda, &u1);
+    assert_contract_and_compose_match_host::<_, f32>(engine, cuda, &su2);
+    assert_contract_and_compose_match_host::<_, Complex32>(engine, cuda, &su2);
+    assert_contract_and_compose_match_host::<_, f32>(engine, cuda, &fz2su2);
+    assert_contract_and_compose_match_host::<_, Complex32>(engine, cuda, &fz2su2);
 }
 
 /// The hand-computed fermionic sign fixture of the `f64` suite, at every
@@ -1088,7 +1031,6 @@ fn device_contract_and_compose_match_the_host_at_every_payload() {
 fn device_fermionic_signs_are_exact_at_every_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = cuda_runtime();
     let provider = Arc::new(FermionParityFusionRule);
     let odd = || GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
     let odd_dual = || odd().dual().unwrap();
@@ -1096,28 +1038,21 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
     fn run<D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
         cuda: &mut symtn::typed::CudaEngine,
-        runtime: &Runtime,
         lhs_codomain: &GradedSpace<FermionParityFusionRule>,
         lhs_domain: &GradedSpace<FermionParityFusionRule>,
         rhs_codomain: &GradedSpace<FermionParityFusionRule>,
         rhs_domain: &GradedSpace<FermionParityFusionRule>,
     ) {
-        let lhs = TensorMap::<_, D>::from_subblock_fn(
-            engine,
-            runtime,
-            [lhs_codomain],
-            [lhs_domain],
-            |_, _| D::entry(2.0, 0.0),
-        )
-        .unwrap();
-        let rhs = TensorMap::<_, D>::from_subblock_fn(
-            engine,
-            runtime,
-            [rhs_codomain],
-            [rhs_domain],
-            |_, _| D::entry(3.0, 0.0),
-        )
-        .unwrap();
+        let lhs =
+            TensorMap::<_, D>::from_subblock_fn(engine, [lhs_codomain], [lhs_domain], |_, _| {
+                D::entry(2.0, 0.0)
+            })
+            .unwrap();
+        let rhs =
+            TensorMap::<_, D>::from_subblock_fn(engine, [rhs_codomain], [rhs_domain], |_, _| {
+                D::entry(3.0, 0.0)
+            })
+            .unwrap();
         let device_lhs = lhs.place(cuda).unwrap();
         let device_rhs = rhs.place(cuda).unwrap();
 
@@ -1154,42 +1089,10 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
         );
     }
 
-    run::<f64>(
-        engine,
-        cuda,
-        &runtime,
-        &odd(),
-        &odd_dual(),
-        &odd_dual(),
-        &odd(),
-    );
-    run::<Complex64>(
-        engine,
-        cuda,
-        &runtime,
-        &odd(),
-        &odd_dual(),
-        &odd_dual(),
-        &odd(),
-    );
-    run::<f32>(
-        engine,
-        cuda,
-        &runtime,
-        &odd(),
-        &odd_dual(),
-        &odd_dual(),
-        &odd(),
-    );
-    run::<Complex32>(
-        engine,
-        cuda,
-        &runtime,
-        &odd(),
-        &odd_dual(),
-        &odd_dual(),
-        &odd(),
-    );
+    run::<f64>(engine, cuda, &odd(), &odd_dual(), &odd_dual(), &odd());
+    run::<Complex64>(engine, cuda, &odd(), &odd_dual(), &odd_dual(), &odd());
+    run::<f32>(engine, cuda, &odd(), &odd_dual(), &odd_dual(), &odd());
+    run::<Complex32>(engine, cuda, &odd(), &odd_dual(), &odd_dual(), &odd());
 }
 
 // ---------------------------------------------------------------------------
@@ -1199,15 +1102,13 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
 fn assert_transforms_match_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     leg: &GradedSpace<R>,
 ) where
     R: DeviceRule,
     D: DevicePayload,
 {
     let host =
-        TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg, leg], [leg], fill::<D, _>(1.5))
-            .unwrap();
+        TensorMap::<R, D>::from_subblock_fn(engine, [leg, leg], [leg], fill::<D, _>(1.5)).unwrap();
     let device = host.place(cuda).unwrap();
     // A recoupling combines at most the tree cardinality of one block; three
     // legs over these fixtures keeps that small, so `16` is generous.
@@ -1393,21 +1294,20 @@ fn assert_transforms_match_host<R, D>(
 fn device_transforms_match_the_host_at_every_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = cuda_runtime();
     let u1 = u1_leg_2_1_2();
     let su2 = su2_leg(&[(0, 2), (2, 1)]);
     let fz2su2 = fz2_su2_leg();
 
-    assert_transforms_match_host::<_, f64>(engine, cuda, &runtime, &u1);
-    assert_transforms_match_host::<_, f32>(engine, cuda, &runtime, &u1);
-    assert_transforms_match_host::<_, Complex32>(engine, cuda, &runtime, &u1);
+    assert_transforms_match_host::<_, f64>(engine, cuda, &u1);
+    assert_transforms_match_host::<_, f32>(engine, cuda, &u1);
+    assert_transforms_match_host::<_, Complex32>(engine, cuda, &u1);
     // SU(2): real recoupling coefficients acting on a single-precision payload.
-    assert_transforms_match_host::<_, f64>(engine, cuda, &runtime, &su2);
-    assert_transforms_match_host::<_, f32>(engine, cuda, &runtime, &su2);
-    assert_transforms_match_host::<_, Complex32>(engine, cuda, &runtime, &su2);
+    assert_transforms_match_host::<_, f64>(engine, cuda, &su2);
+    assert_transforms_match_host::<_, f32>(engine, cuda, &su2);
+    assert_transforms_match_host::<_, Complex32>(engine, cuda, &su2);
     // fZ2 ⊠ SU(2): fermionic signs and recoupling together.
-    assert_transforms_match_host::<_, f32>(engine, cuda, &runtime, &fz2su2);
-    assert_transforms_match_host::<_, Complex32>(engine, cuda, &runtime, &fz2su2);
+    assert_transforms_match_host::<_, f32>(engine, cuda, &fz2su2);
+    assert_transforms_match_host::<_, Complex32>(engine, cuda, &fz2su2);
 }
 
 /// The `*_into` cost does not depend on the payload dtype: a replay
@@ -1422,18 +1322,15 @@ fn device_transforms_match_the_host_at_every_payload() {
 fn a_single_precision_into_is_transfer_free_when_repeated() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = cuda_runtime();
     let leg = u1_leg_2_1_2();
 
     fn run<D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
         cuda: &mut symtn::typed::CudaEngine,
-        runtime: &Runtime,
         leg: &GradedSpace<U1FusionRule>,
     ) {
         let host = TensorMap::<U1FusionRule, D>::from_subblock_fn(
             engine,
-            runtime,
             [leg, leg],
             [leg],
             fill::<D, _>(1.5),
@@ -1493,9 +1390,9 @@ fn a_single_precision_into_is_transfer_free_when_repeated() {
         }
     }
 
-    run::<f64>(engine, cuda, &runtime, &leg);
-    run::<f32>(engine, cuda, &runtime, &leg);
-    run::<Complex32>(engine, cuda, &runtime, &leg);
+    run::<f64>(engine, cuda, &leg);
+    run::<f32>(engine, cuda, &leg);
+    run::<Complex32>(engine, cuda, &leg);
 }
 
 // ---------------------------------------------------------------------------
@@ -1514,26 +1411,18 @@ fn a_single_precision_into_is_transfer_free_when_repeated() {
 fn single_precision_costs_the_same_device_calls_and_half_the_bytes() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = cuda_runtime();
     let leg = u1_leg_2_1_2();
 
     fn measure<D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
         cuda: &mut symtn::typed::CudaEngine,
-        runtime: &Runtime,
         leg: &GradedSpace<U1FusionRule>,
     ) -> (u64, u64, u64, u64, u64, u64) {
-        let a = TensorMap::<U1FusionRule, D>::from_subblock_fn(
-            engine,
-            runtime,
-            [leg],
-            [leg],
-            fill::<D, _>(1.5),
-        )
-        .unwrap();
+        let a =
+            TensorMap::<U1FusionRule, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5))
+                .unwrap();
         let b = TensorMap::<U1FusionRule, D>::from_subblock_fn(
             engine,
-            runtime,
             [leg],
             [leg],
             fill::<D, _>(-2.25),
@@ -1563,20 +1452,20 @@ fn single_precision_costs_the_same_device_calls_and_half_the_bytes() {
     // Warm both lanes first: the first call of a dtype builds its execution
     // lane and its device scalar operands, which are one-time costs and not
     // part of the contract under test.
-    let _ = measure::<f64>(engine, cuda, &runtime, &leg);
-    let _ = measure::<f32>(engine, cuda, &runtime, &leg);
-    let _ = measure::<Complex64>(engine, cuda, &runtime, &leg);
-    let _ = measure::<Complex32>(engine, cuda, &runtime, &leg);
+    let _ = measure::<f64>(engine, cuda, &leg);
+    let _ = measure::<f32>(engine, cuda, &leg);
+    let _ = measure::<Complex64>(engine, cuda, &leg);
+    let _ = measure::<Complex32>(engine, cuda, &leg);
 
     for (single, double, what) in [
         (
-            measure::<f32>(engine, cuda, &runtime, &leg),
-            measure::<f64>(engine, cuda, &runtime, &leg),
+            measure::<f32>(engine, cuda, &leg),
+            measure::<f64>(engine, cuda, &leg),
             "f32 against f64",
         ),
         (
-            measure::<Complex32>(engine, cuda, &runtime, &leg),
-            measure::<Complex64>(engine, cuda, &runtime, &leg),
+            measure::<Complex32>(engine, cuda, &leg),
+            measure::<Complex64>(engine, cuda, &leg),
             "c32 against c64",
         ),
     ] {

@@ -22,8 +22,8 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::typed::__network::NetworkReuseClass;
+use symtn::typed::TensorScalar;
 use symtn::typed::{GradedSpace, TensorMap};
-use symtn::typed::{Runtime, TensorScalar};
 
 /// Value classes compared exactly: each real or imaginary part is its bit
 /// pattern, except that every NaN is one class. Tenferro's `conj` negates
@@ -247,7 +247,6 @@ fn check<R, D>(
 fn fixtures<R, D>(
     cuda: &mut symtn::typed::CudaEngine,
     engine: &mut dyn symtn::typed::Engine,
-    runtime: &Runtime,
     leg: &GradedSpace<R>,
     what: &str,
 ) where
@@ -263,11 +262,11 @@ fn fixtures<R, D>(
 {
     let dual = leg.dual().unwrap();
     let square: TensorMap<R, D> =
-        TensorMap::rand_with_seed(engine, runtime, [leg, &dual], [&dual, leg], 1545).unwrap();
+        TensorMap::rand_with_seed(engine, [leg, &dual], [&dual, leg], 1545).unwrap();
     check(engine, cuda, &square, &format!("{what} 2<-2"));
     // nout != nin: the adjoint swaps unequal codomain and domain ranks.
     let uneven: TensorMap<R, D> =
-        TensorMap::rand_with_seed(engine, runtime, [leg], [&dual, leg], 1546).unwrap();
+        TensorMap::rand_with_seed(engine, [leg], [&dual, leg], 1546).unwrap();
     check(engine, cuda, &uneven, &format!("{what} 1<-2"));
 }
 
@@ -276,7 +275,6 @@ fn fixtures<R, D>(
 fn device_materialize_matches_host_with_one_fresh_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
@@ -305,15 +303,15 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
         ],
     )
     .unwrap();
-    fixtures::<_, f64>(cuda, engine, &runtime, &u1, "U1/f64");
-    fixtures::<_, Complex64>(cuda, engine, &runtime, &u1, "U1/c64");
-    fixtures::<_, f64>(cuda, engine, &runtime, &su2, "SU2/f64");
-    fixtures::<_, Complex64>(cuda, engine, &runtime, &su2, "SU2/c64");
-    fixtures::<_, f64>(cuda, engine, &runtime, &fz2_u1, "fZ2xU1/f64");
-    fixtures::<_, Complex64>(cuda, engine, &runtime, &fz2_u1, "fZ2xU1/c64");
-    fixtures::<_, f32>(cuda, engine, &runtime, &u1, "U1/f32");
-    fixtures::<_, Complex32>(cuda, engine, &runtime, &u1, "U1/c32");
-    fixtures::<_, Complex32>(cuda, engine, &runtime, &su2, "SU2/c32");
+    fixtures::<_, f64>(cuda, engine, &u1, "U1/f64");
+    fixtures::<_, Complex64>(cuda, engine, &u1, "U1/c64");
+    fixtures::<_, f64>(cuda, engine, &su2, "SU2/f64");
+    fixtures::<_, Complex64>(cuda, engine, &su2, "SU2/c64");
+    fixtures::<_, f64>(cuda, engine, &fz2_u1, "fZ2xU1/f64");
+    fixtures::<_, Complex64>(cuda, engine, &fz2_u1, "fZ2xU1/c64");
+    fixtures::<_, f32>(cuda, engine, &u1, "U1/f32");
+    fixtures::<_, Complex32>(cuda, engine, &u1, "U1/c32");
+    fixtures::<_, Complex32>(cuda, engine, &su2, "SU2/c32");
 
     // Values a unit-operand contraction would change: complex infinities,
     // and signed zeros in either part. The owned copy and the adjoint
@@ -330,7 +328,7 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
     let dual = u1.dual().unwrap();
     let mut next = 0;
     let special: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&u1, &dual], [&dual, &u1], |_, _| {
+        TensorMap::from_subblock_fn(engine, [&u1, &dual], [&dual, &u1], |_, _| {
             next += 1;
             specials[next % specials.len()]
         })
@@ -357,7 +355,7 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
     ];
     let mut next = 0;
     let nan: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&u1, &dual], [&dual, &u1], |_, _| {
+        TensorMap::from_subblock_fn(engine, [&u1, &dual], [&dual, &u1], |_, _| {
             next += 1;
             nans[next % nans.len()]
         })
@@ -417,7 +415,6 @@ where
 fn adjoint_upload_independent_of_size() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let leg = |dims: [usize; 3]| {
         GradedSpace::new(
             U1FusionRule,
@@ -431,24 +428,12 @@ fn adjoint_upload_independent_of_size() {
     };
     let (small, large) = (leg([32, 33, 34]), leg([64, 65, 70]));
     let real = |leg: &GradedSpace<U1FusionRule>, engine: &mut symtn::typed::CpuEngine| {
-        TensorMap::<_, f64>::rand_with_seed(
-            engine,
-            &runtime,
-            [leg],
-            [&leg.dual().unwrap(), leg],
-            1547,
-        )
-        .unwrap()
+        TensorMap::<_, f64>::rand_with_seed(engine, [leg], [&leg.dual().unwrap(), leg], 1547)
+            .unwrap()
     };
     let complex = |leg: &GradedSpace<U1FusionRule>, engine: &mut symtn::typed::CpuEngine| {
-        TensorMap::<_, Complex64>::rand_with_seed(
-            engine,
-            &runtime,
-            [leg],
-            [&leg.dual().unwrap(), leg],
-            1548,
-        )
-        .unwrap()
+        TensorMap::<_, Complex64>::rand_with_seed(engine, [leg], [&leg.dual().unwrap(), leg], 1548)
+            .unwrap()
     };
     let (a, b) = (real(&small, engine), real(&large, engine));
     assert_eq!(

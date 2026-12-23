@@ -47,7 +47,6 @@ impl Rank2Gemm<f64> for Count {
 #[test]
 fn fermionic_unit_routes_submit_one_member_expanded_core_batch() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(
         ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [
@@ -81,11 +80,11 @@ fn fermionic_unit_routes_submit_one_member_expanded_core_batch() {
         ],
     )
     .unwrap();
-    check_routes(engine, &runtime, &u1);
-    check_routes(engine, &runtime, &su2);
+    check_routes(engine, &u1);
+    check_routes(engine, &su2);
 }
 
-fn check_routes<R>(engine: &mut dyn Engine, runtime: &Runtime, v: &GradedSpace<R>)
+fn check_routes<R>(engine: &mut dyn Engine, v: &GradedSpace<R>)
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -95,8 +94,8 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
 {
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, runtime, [v, v], [v, v], 61).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, runtime, [v, v], [v, v], 62).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [v, v], [v, v], 61).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [v, v], [v, v], 62).unwrap();
     let cases = [
         ("C0", [2, 3], [0, 1], [0, 1, 2, 3], 2, false, false),
         ("C1", [3, 2], [1, 0], [0, 1, 2, 3], 2, false, false),
@@ -158,7 +157,6 @@ where
 #[test]
 fn signed_direct_submits_one_batch_per_present_sign_class() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(
         ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [
@@ -223,10 +221,10 @@ fn signed_direct_submits_one_batch_per_present_sign_class() {
     )
     .unwrap();
     for swapped in [false, true] {
-        check_signed_classes(engine, &runtime, &u1, 1, 2, swapped);
-        check_signed_classes(engine, &runtime, &u1_full, 1, 2, swapped);
-        check_signed_classes(engine, &runtime, &su2, 2, 1, swapped);
-        check_signed_classes(engine, &runtime, &odd_only, 0, 1, swapped);
+        check_signed_classes(engine, &u1, 1, 2, swapped);
+        check_signed_classes(engine, &u1_full, 1, 2, swapped);
+        check_signed_classes(engine, &su2, 2, 1, swapped);
+        check_signed_classes(engine, &odd_only, 0, 1, swapped);
     }
 }
 
@@ -234,7 +232,6 @@ fn signed_direct_submits_one_batch_per_present_sign_class() {
 #[test]
 fn signed_direct_can_leave_inactive_destination_blocks() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let rule = Arc::new(ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap());
     let v = GradedSpace::new(
         Arc::clone(&rule),
@@ -269,10 +266,8 @@ fn signed_direct_can_leave_inactive_destination_blocks() {
     )
     .unwrap();
     let wd = w.dual().unwrap();
-    let lhs =
-        TensorMap::<_, f64>::from_subblock_fn(cpu, &runtime, [&v], [&wd], |_, _| 1.0).unwrap();
-    let rhs =
-        TensorMap::<_, f64>::from_subblock_fn(cpu, &runtime, [&wd], [&v], |_, _| 1.0).unwrap();
+    let lhs = TensorMap::<_, f64>::from_subblock_fn(cpu, [&v], [&wd], |_, _| 1.0).unwrap();
+    let rhs = TensorMap::<_, f64>::from_subblock_fn(cpu, [&wd], [&v], |_, _| 1.0).unwrap();
     let left = StackedTensorMap::pack(&[&lhs]).unwrap();
     let right = StackedTensorMap::pack(&[&rhs]).unwrap();
     let spec = super::super::super::ContractSpec::new(&[1], &[0], &[0], &[1]);
@@ -292,7 +287,6 @@ fn signed_direct_can_leave_inactive_destination_blocks() {
 
 #[cfg(feature = "cuda")]
 fn cuda_dynamic_admission<R>(
-    runtime: &Runtime,
     codomains: [&[&GradedSpace<R>]; 2],
     domains: [&[&GradedSpace<R>]; 2],
     lhs_axes: &[usize],
@@ -312,7 +306,6 @@ where
     let [a, b] = [0, 1].map(|i| {
         TensorMap::<_, f64>::from_subblock_fn(
             &mut *cpu,
-            runtime,
             codomains[i].iter().copied(),
             domains[i].iter().copied(),
             |_, _| 1.0,
@@ -345,7 +338,6 @@ where
 #[cfg(feature = "cuda")]
 #[test]
 fn cuda_dynamic_tree_admission_is_single_only() {
-    let runtime = Runtime::new();
     let u1 = |charges: &[(i32, usize)]| {
         GradedSpace::new(
             U1FusionRule,
@@ -377,7 +369,7 @@ fn cuda_dynamic_tree_admission_is_single_only() {
         ),
     ] {
         let (dynamic, admitted) =
-            cuda_dynamic_admission(&runtime, codomains, domains, lhs_axes, rhs_axes, output);
+            cuda_dynamic_admission(codomains, domains, lhs_axes, rhs_axes, output);
         assert!(dynamic, "{name}");
         admitted.unwrap_or_else(|err| panic!("{name}: {err}"));
     }
@@ -406,7 +398,6 @@ fn cuda_dynamic_tree_admission_is_single_only() {
     let fd = f.dual().unwrap();
     // contract_cases::fermionic_twist_roles "A": the copied A carries the twist.
     let (dynamic, admitted) = cuda_dynamic_admission(
-        &runtime,
         [&[&f, &f], &[&fd]],
         [&[&f], &[&f, &f]],
         &[1],
@@ -421,7 +412,6 @@ fn cuda_dynamic_tree_admission_is_single_only() {
     )
     .unwrap();
     let (dynamic, admitted) = cuda_dynamic_admission(
-        &runtime,
         [&[&s, &s], &[&s]],
         [&[&s], &[&s, &s]],
         &[0],
@@ -437,7 +427,6 @@ fn cuda_dynamic_tree_admission_is_single_only() {
 
 fn check_signed_classes<R>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     v: &GradedSpace<R>,
     positive: usize,
     negative: usize,
@@ -452,10 +441,8 @@ fn check_signed_classes<R>(
         + SectorCodec,
 {
     let dual = v.dual().unwrap();
-    let a =
-        TensorMap::<_, f64>::from_subblock_fn(engine, runtime, [v], [&dual], |_, _| 1.0).unwrap();
-    let b =
-        TensorMap::<_, f64>::from_subblock_fn(engine, runtime, [&dual], [v], |_, _| 1.0).unwrap();
+    let a = TensorMap::<_, f64>::from_subblock_fn(engine, [v], [&dual], |_, _| 1.0).unwrap();
+    let b = TensorMap::<_, f64>::from_subblock_fn(engine, [&dual], [v], |_, _| 1.0).unwrap();
     let (lhs, rhs) = if swapped_expected { (b, a) } else { (a, b) };
     let left = StackedTensorMap::pack(&[&lhs]).unwrap();
     let right = StackedTensorMap::pack(&[&rhs]).unwrap();

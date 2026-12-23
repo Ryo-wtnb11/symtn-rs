@@ -19,7 +19,7 @@ use symtn::sector::{
     U1Irrep,
 };
 use symtn::typed::Engine;
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 fn cache(kind: StructureCacheKind) -> StructureCacheInfo {
     symtn::cache::stats()
@@ -48,11 +48,10 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
 /// Rank (2,2) tensor on `[leg, leg*] <- [leg, leg*]`, so every operation also
 /// moves a dual leg.
 macro_rules! tensor {
-    ($engine:ident, $runtime:expr, $leg:expr) => {{
+    ($engine:ident, $leg:expr) => {{
         let leg = $leg;
         let dual = leg.dual().unwrap();
-        TensorMap::<_, f64>::rand_with_seed($engine, $runtime, [leg, &dual], [leg, &dual], 17)
-            .unwrap()
+        TensorMap::<_, f64>::rand_with_seed($engine, [leg, &dual], [leg, &dual], 17).unwrap()
     }};
 }
 
@@ -88,9 +87,8 @@ macro_rules! check_rule {
         for (name, operation) in operations {
             let what = format!("{} {name}", $label);
             symtn::cache::clear();
-            let warm = Runtime::new();
             let _ = {
-                let tensor = tensor!($engine, &warm, &a);
+                let tensor = tensor!($engine, &a);
                 operation($engine, &tensor)
             };
             let groups_before = groups();
@@ -98,7 +96,7 @@ macro_rules! check_rule {
             assert_eq!(groups_before.misses() > 0, cached, "{what}: cold groups");
 
             let degeneracy_only = {
-                let tensor = tensor!($engine, &warm, &b);
+                let tensor = tensor!($engine, &b);
                 operation($engine, &tensor)
             };
             let after = groups();
@@ -116,9 +114,8 @@ macro_rules! check_rule {
 
             // Clear every cache so the cold Runtime composes from scratch.
             symtn::cache::clear();
-            let cold = Runtime::new();
             let expected = {
-                let tensor = tensor!($engine, &cold, &b);
+                let tensor = tensor!($engine, &b);
                 operation($engine, &tensor)
             };
             assert_eq!(groups().misses() > 0, cached, "{what}: cold rebuild");
@@ -138,7 +135,7 @@ macro_rules! check_rule {
 
             let before_sector_change = groups();
             let _ = {
-                let tensor = tensor!($engine, &warm, &c);
+                let tensor = tensor!($engine, &c);
                 operation($engine, &tensor)
             };
             assert_eq!(

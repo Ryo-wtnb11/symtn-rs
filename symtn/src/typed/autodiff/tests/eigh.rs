@@ -472,7 +472,6 @@ fn ising_cylinder_specific_heat() {
 
 fn ising_cylinder<const L: usize>(engine: &mut CpuEngine) {
     let j = 1.0_f64;
-    let runtime = Runtime::new();
     let even = crate::sector::ZNIrrep::new(0, 2).unwrap();
     let half = 1 << (L - 1);
     let leg = z2_leg(half, half);
@@ -504,7 +503,7 @@ fn ising_cylinder<const L: usize>(engine: &mut CpuEngine) {
     let indicators: Vec<_> = energies
         .iter()
         .map(|&e| {
-            TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, at| {
+            TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
                 let parity = if *trees.coupled() == even { 1.0 } else { -1.0 };
                 let hit = |flip| {
                     f64::from(u8::from(

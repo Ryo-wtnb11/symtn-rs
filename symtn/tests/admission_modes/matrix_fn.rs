@@ -56,13 +56,12 @@ in_both_modes! {
     /// (unit) and `[[2,1],[3,4]]` (charged), real and times `1 + i`.
     fn inv_and_integer_powers_match_hand_oracles<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
             GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
                 .unwrap();
         let real: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 if trees.coupled() == &M::unit() {
                     if ij[0] == ij[1] { 2.0 } else { 0.0 }
                 } else {
@@ -116,13 +115,12 @@ in_both_modes! {
     /// refused without touching the source.
     fn inv_accepts_isomorphic_unequal_spaces_and_rejects_nonisomorphic<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let x = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
         let unit = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1)]).unwrap();
         let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&x], [&x, &unit], |_, ij| {
+            TensorMap::from_subblock_fn(engine, [&x], [&x, &unit], |_, ij| {
                 if ij[0] == ij[1] { 2.0 } else { 0.0 }
             })
             .unwrap();
@@ -133,7 +131,7 @@ in_both_modes! {
         assert!(std::ptr::eq(inverse.rule(), provider.as_ref()));
         // Hand oracle: the inverse of `2·1` is `1/2·1` on the swapped spaces.
         let expected: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&x, &unit], [&x], |_, ij| {
+            TensorMap::from_subblock_fn(engine, [&x, &unit], [&x], |_, ij| {
                 if ij[0] == ij[2] { 0.5 } else { 0.0 }
             })
             .unwrap();
@@ -147,7 +145,7 @@ in_both_modes! {
             GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
                 .unwrap();
         let nonisomorphic: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&narrow], [&x], |_, _| 1.0).unwrap();
+            TensorMap::from_subblock_fn(engine, [&narrow], [&x], |_, _| 1.0).unwrap();
         let before = nonisomorphic.dense_data().unwrap().to_vec();
         let error = facade_err(nonisomorphic.inv(engine, &[0], &[1]));
         assert!(is_space_mismatch(&error, "inv requires isomorphic"), "{error:?}");
@@ -161,14 +159,13 @@ in_both_modes! {
     /// (zero-entry) arm, and the source is left untouched.
     fn inv_of_a_singular_sector_fails_on_both_storages_and_keeps_the_source<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
             GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
                 .unwrap();
         for target in [M::unit(), M::charged()] {
             let dense: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, _| {
+                TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, _| {
                     if trees.coupled() == &target { 0.0 } else { 1.0 }
                 })
                 .unwrap();
@@ -179,7 +176,6 @@ in_both_modes! {
 
             let compact: TensorMap<_, f64> = TensorMap::diagonal(
                 engine,
-                &runtime,
                 &bond,
                 [M::unit(), M::charged()].map(|sector| (sector, vec![if sector == target { 0.0 } else { 1.0 }])),
             )
@@ -200,20 +196,18 @@ in_both_modes! {
     /// compact receivers alike, and the receiver is untouched.
     fn pinv_rejects_a_bad_rcond_first_on_every_storage<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
             GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
                 .unwrap();
         let dense: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |_, ij| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |_, ij| {
                 (1 + ij[0] + 2 * ij[1]) as f64
             })
             .unwrap();
         let nan_payload = dense.scale(engine, f64::NAN).unwrap();
         let compact: TensorMap<_, f64> = TensorMap::diagonal(
             engine,
-            &runtime,
             &bond,
             [
                 (M::unit(), vec![2.0]),
@@ -256,13 +250,12 @@ in_both_modes! {
     /// a per-sector, first-sector-only or `>=` cutoff would keep it.
     fn pinv_cuts_strictly_at_one_global_sigma_max_on_both_storages<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
             GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
                 .unwrap();
         let dense: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 match (trees.coupled() == &M::unit(), ij[0] == ij[1], ij[0]) {
                     (true, _, _) => 1.0,
                     (false, true, 0) => 4.0,
@@ -280,7 +273,6 @@ in_both_modes! {
 
         let compact: TensorMap<_, f64> = TensorMap::diagonal(
             engine,
-            &runtime,
             &bond,
             [
                 (M::unit(), vec![1.0]),
@@ -306,7 +298,6 @@ in_both_modes! {
     /// `pinv` is the adjoint of the parent's.
     fn pinv_satisfies_the_moore_penrose_identities<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let narrow =
             GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
@@ -322,12 +313,12 @@ in_both_modes! {
             }
         };
         let wide: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&narrow], [&wide_leg], |trees, ij| {
+            TensorMap::from_subblock_fn(engine, [&narrow], [&wide_leg], |trees, ij| {
                 entry(trees.coupled() == &M::unit(), ij[0], ij[1])
             })
             .unwrap();
         let tall: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&wide_leg], [&narrow], |trees, ij| {
+            TensorMap::from_subblock_fn(engine, [&wide_leg], [&narrow], |trees, ij| {
                 entry(trees.coupled() == &M::unit(), ij[1], ij[0])
             })
             .unwrap();
@@ -381,7 +372,6 @@ in_both_modes! {
     /// orders the same formula differently).
     fn compact_inv_and_pinv_are_elementwise_reciprocals<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
             GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
@@ -397,7 +387,6 @@ in_both_modes! {
         };
         let real: TensorMap<_, f64> = TensorMap::diagonal(
             engine,
-            &runtime,
             &bond,
             [
                 (M::unit(), vec![4.0, -3.0]),
@@ -425,7 +414,6 @@ in_both_modes! {
         let source = [c(3.0, 4.0), c(0.5, -2.0), c(1e-3, 7.0), c(-6.0, 0.25)];
         let complex: TensorMap<_, Complex64> = TensorMap::diagonal(
             engine,
-            &runtime,
             &bond,
             [
                 (M::unit(), source[..2].to_vec()),
@@ -467,14 +455,13 @@ in_both_modes! {
     /// squaring.
     fn exp_matches_closed_forms_for_non_hermitian_blocks<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
             GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 2)])
                 .unwrap();
         let theta = 8.0;
         let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 match (trees.coupled() == &M::unit(), ij[0], ij[1]) {
                     (true, 0, 1) => 1.0,
                     (false, 0, 1) => -theta,
@@ -528,12 +515,11 @@ in_both_modes! {
     /// provider work, with the source untouched.
     fn exp_rejects_a_non_endomorphism_before_provider_work<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let wide = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
         let narrow = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
         let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&narrow], |_, _| 1.0).unwrap();
+            TensorMap::from_subblock_fn(engine, [&wide], [&narrow], |_, _| 1.0).unwrap();
         let before = source.dense_data().unwrap().to_vec();
         M::reset_queries(&provider);
         let error = facade_err(source.exp(engine, &[0], &[1]));
@@ -548,14 +534,13 @@ in_both_modes! {
     /// invalid argument and nothing is published into the source.
     fn exp_rejects_a_nonfinite_sector_without_publication<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let leg =
             GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
                 .unwrap();
         for target in [M::unit(), M::charged()] {
             let source: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, _| {
+                TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
                     if trees.coupled() == &target { f64::NAN } else { 0.0 }
                 })
                 .unwrap();
@@ -589,7 +574,6 @@ in_both_modes! {
     /// and agrees with it.
     fn compact_exp_is_elementwise_and_agrees_with_the_dense_arm<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
             GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 1)])
@@ -597,7 +581,6 @@ in_both_modes! {
         let real_values = [-1.0, 0.5, 2.0];
         let real: TensorMap<_, f64> = TensorMap::diagonal(
             engine,
-            &runtime,
             &bond,
             [
                 (M::unit(), real_values[..2].to_vec()),
@@ -615,7 +598,6 @@ in_both_modes! {
         let complex_values = [c(0.0, 1.0), c(0.5, -2.0), c(-1.0, 3.0)];
         let complex: TensorMap<_, Complex64> = TensorMap::diagonal(
             engine,
-            &runtime,
             &bond,
             [
                 (M::unit(), complex_values[..2].to_vec()),
@@ -653,14 +635,12 @@ in_both_modes! {
     /// even when its blocks happen to be diagonal, and the source is untouched.
     fn map_diagonal_maps_compact_values_and_refuses_dense_storage<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond =
             GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 1)])
                 .unwrap();
         let compact: TensorMap<_, f64> = TensorMap::diagonal(
             engine,
-            &runtime,
             &bond,
             [
                 (M::unit(), vec![4.0, 9.0]),
@@ -680,7 +660,6 @@ in_both_modes! {
         let c = Complex64::new;
         let complex: TensorMap<_, Complex64> = TensorMap::diagonal(
             engine,
-            &runtime,
             &bond,
             [
                 (M::unit(), vec![c(1.0, 2.0), c(0.0, -1.0)]),
@@ -699,12 +678,12 @@ in_both_modes! {
         assert_eq!(values, [c(-3.0, -4.0), c(-1.0, 0.0), c(9.0, 0.0)]);
 
         let dense_diagonal: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |_, ij| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |_, ij| {
                 f64::from(ij[0] == ij[1])
             })
             .unwrap();
         let non_bond: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond, &bond], [&bond], |_, _| 2.0)
+            TensorMap::from_subblock_fn(engine, [&bond, &bond], [&bond], |_, _| 2.0)
                 .unwrap();
         for (name, tensor) in [
             ("dense diagonal", dense_diagonal.clone()),

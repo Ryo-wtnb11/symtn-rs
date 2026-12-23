@@ -21,7 +21,6 @@ fn a_spectrum_decode_failure_comes_back_as_the_codec_error() {
     // unreachable from outside `symtn-matrixalgebra` — their variants are
     // `#[non_exhaustive]` and their constructors are fallible. So the provider
     // is the only input to these methods a caller can actually malform.
-    let runtime = runtime();
     let provider = Arc::new(external_z3_with(Quirk::NarrowDecode));
     let leg =
         GradedSpace::new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 2)]).unwrap();
@@ -29,8 +28,7 @@ fn a_spectrum_decode_failure_comes_back_as_the_codec_error() {
     // `zeros` never decodes, so the tensor builds and the failure lands in the
     // spectrum decode.
     let tensor =
-        TensorMap::<ExternalZ3Rule, f64>::zeros(engine, &runtime, [&leg, &leg], [&leg, &leg])
-            .unwrap();
+        TensorMap::<ExternalZ3Rule, f64>::zeros(engine, [&leg, &leg], [&leg, &leg]).unwrap();
 
     assert!(matches!(
         tensor.svd_vals(engine, &[0, 1], &[2, 3]).unwrap_err(),
@@ -56,9 +54,8 @@ fn svd_vals_sorts_by_label_where_that_differs_from_the_id_order() {
     // its ids. `Quirk::ReversedLabels` is exactly that — a valid codec, not a
     // broken one — so the seam hands the spectrum back in the reversed order
     // and only the facade's own sort puts it right.
-    let runtime = runtime();
     let provider = Arc::new(external_z3_with(Quirk::ReversedLabels));
-    let tensor = z3_rank_four(&runtime, &provider);
+    let tensor = z3_rank_four(&provider);
 
     let labels: Vec<u8> = tensor
         .svd_vals(engine, &[0, 1], &[2, 3])
@@ -79,8 +76,7 @@ fn decompositions_carry_a_fermionic_provider() {
     // storage of a block *is* its coupled-sector matricization, so the sum of
     // squared singular values is the sum of squared stored elements — a
     // hand-checkable identity that no gauge convention can move.
-    let runtime = runtime();
-    let tensor = fermionic_rank_three(&runtime);
+    let tensor = fermionic_rank_three();
 
     let spectrum = tensor.svd_vals(engine, &[0, 1], &[2]).unwrap();
     let from_spectrum: f64 = spectrum
@@ -108,9 +104,8 @@ fn decompositions_carry_an_external_provider_with_its_own_labels() {
     let _serial = crate::counting_alloc::serial();
     // A downstream provider drives the same surface, and its spectrum comes
     // back in its own labels rather than raw ids.
-    let runtime = runtime();
     let provider = Arc::new(external_z3());
-    let tensor = z3_rank_four(&runtime, &provider);
+    let tensor = z3_rank_four(&provider);
 
     let spectrum = tensor.svd_vals(engine, &[0, 1], &[2, 3]).unwrap();
     assert!(!spectrum.is_empty());
@@ -150,8 +145,7 @@ fn hermitian_projections_satisfy_their_identities_and_predicate_truth_table() {
     let _serial = crate::counting_alloc::serial();
     // What: the complementary projections reconstruct the source and their
     // adjoint symmetries agree with the typed predicate family.
-    let runtime = runtime();
-    let typed = z2_endomorphism(&runtime);
+    let typed = z2_endomorphism();
     let tol = 1e-10;
 
     let hermitian = project_hermitian!(engine, typed).unwrap();
@@ -229,8 +223,7 @@ fn isometry_and_posdef_see_their_positive_cases() {
     // What: the two members the fixture above only ever answers `false` for.
     // `u` from an SVD is isometric by construction, and `t† t` is positive
     // definite when `t` has full rank.
-    let runtime = runtime();
-    let typed = z2_tensor(&runtime);
+    let typed = z2_tensor();
     let tol = 1e-9;
 
     let tu = typed.svd_compact(engine, &[0, 1], &[2]).unwrap().u;
@@ -240,7 +233,7 @@ fn isometry_and_posdef_see_their_positive_cases() {
 
     // `2 * id` is Hermitian with every eigenvalue at 2: positive definite on
     // any provider, and the cheapest tensor that is.
-    let typed_positive = TensorMap::isomorphism(engine, &runtime, &typed.domain(), &typed.domain())
+    let typed_positive = TensorMap::isomorphism(engine, &typed.domain(), &typed.domain())
         .unwrap()
         .scale(engine, 2.0)
         .unwrap();
@@ -265,7 +258,6 @@ fn isometry_and_posdef_see_their_positive_cases() {
     .unwrap();
     let semidefinite = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&semidefinite_leg],
         [&semidefinite_leg],
         |_, indices: &[usize]| {
@@ -306,8 +298,7 @@ fn a_non_endomorphism_is_never_hermitian_and_never_errors() {
     let _serial = crate::counting_alloc::serial();
     // What: predicates are total and false; projections have no endomorphism to
     // return and therefore reject the input.
-    let runtime = runtime();
-    let typed = z2_tensor(&runtime);
+    let typed = z2_tensor();
 
     assert!(!is_hermitian!(engine, typed, 1e-9));
     assert!(!is_antihermitian!(engine, typed, 1e-9));
@@ -332,7 +323,6 @@ fn typed_polar_carries_an_external_provider() {
     // provider-generic law check —
     // reconstruction plus the isometry law — driving the same context lane an
     // external provider reaches through `multiplicity_free_lane`.
-    let runtime = runtime();
     let provider = Arc::new(external_z3());
     // Same legs on both sides (no duals): every coupled-sector matrix is
     // square, so both polars are defined. `z3_rank_four`'s dual domain is not
@@ -341,17 +331,12 @@ fn typed_polar_carries_an_external_provider() {
     let wide = z3_leg(&provider, false);
     let narrow = z3_other_leg(&provider, false);
     let mut counter = 0.0;
-    let tensor: TensorMap<ExternalZ3Rule, f64> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&wide, &narrow],
-        [&wide, &narrow],
-        |_, _| {
+    let tensor: TensorMap<ExternalZ3Rule, f64> =
+        TensorMap::from_subblock_fn(engine, [&wide, &narrow], [&wide, &narrow], |_, _| {
             counter += 1.0;
             counter
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
 
     let LeftPolar { w, p } = tensor.left_polar(engine, &[0, 1], &[2, 3]).unwrap();
     assert_data_close_f64(
@@ -360,7 +345,7 @@ fn typed_polar_carries_an_external_provider() {
     );
     let gram = w.adjoint(engine).unwrap().compose(engine, &w).unwrap();
     let id: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::isomorphism(engine, &runtime, [&wide, &narrow], [&wide, &narrow]).unwrap();
+        TensorMap::isomorphism(engine, [&wide, &narrow], [&wide, &narrow]).unwrap();
     assert_data_close_f64(gram.dense_data().unwrap(), id.dense_data().unwrap());
 }
 
@@ -372,8 +357,7 @@ fn typed_polar_carries_an_external_provider() {
 fn typed_rank_accessors_on_a_mixed_fixture() {
     let _serial = crate::counting_alloc::serial();
     // Gate 1: ranks on a mixed 2 <- 1 fixture.
-    let runtime = runtime();
-    let typed = z2_tensor(&runtime);
+    let typed = z2_tensor();
     assert_eq!(typed.codomain_rank(), 2);
     assert_eq!(typed.domain_rank(), 1);
     assert_eq!(typed.rank(), 3);

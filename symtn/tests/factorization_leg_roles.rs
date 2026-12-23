@@ -19,9 +19,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::typed::OperationError;
-use symtn::typed::{
-    Eig, Eigh, Error, GradedSpace, LeftPolar, Lq, Qr, RightPolar, Runtime, Svd, TensorMap,
-};
+use symtn::typed::{Eig, Eigh, Error, GradedSpace, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap};
 
 use crate::report;
 
@@ -40,10 +38,8 @@ fn measure<T>(f: impl FnOnce() -> T) -> (T, usize, usize) {
 
 use crate::fixtures;
 
-use fixtures::host_runtime;
-
 /// Tree transforms executed so far: every transform looks its layout up once.
-fn transforms(_: &Runtime) -> usize {
+fn transforms() -> usize {
     let info = completed_transformers();
     (info.hits() + info.misses()) as usize
 }
@@ -159,7 +155,7 @@ macro_rules! assert_close {
 /// Every operation with rectangular roles `rows <- cols` equals the
 /// composition, and its factors rebuild the permuted tensor.
 macro_rules! check_rectangular {
-    ($engine:ident, $runtime:expr, $t:expr, $rows:expr, $cols:expr, $label:expr, $shared:expr) => {{
+    ($engine:ident, $t:expr, $rows:expr, $cols:expr, $label:expr, $shared:expr) => {{
         let (t, rows, cols) = (&$t, &$rows[..], &$cols[..]);
         let p = t.permute($engine, rows, cols).unwrap();
         let nout = p.codomain_rank();
@@ -324,7 +320,7 @@ macro_rules! check_square {
             p.inv($engine, ir, ic).unwrap(),
             format!("{} inv", $label)
         );
-        let id = TensorMap::isomorphism($engine, p.runtime(), &p.codomain(), &p.domain()).unwrap();
+        let id = TensorMap::isomorphism($engine, &p.codomain(), &p.domain()).unwrap();
         assert_close!(
             $engine,
             p.compose($engine, &inv).unwrap(),
@@ -339,17 +335,17 @@ macro_rules! check_square {
 /// `engine_suites/leg_roles.rs` checks on every engine for the
 /// multiplicity-free fixtures; the checked Generic fixture has no engine twin.
 macro_rules! check_fixture {
-    ($engine:ident, $runtime:expr, $legs:expr, $d:ty, $seed:expr, $label:expr, $shared:expr) => {{
+    ($engine:ident, $legs:expr, $d:ty, $seed:expr, $label:expr, $shared:expr) => {{
         let (v, w) = $legs;
         // Rectangular roles cross the codomain/domain boundary and reorder.
         let t: TensorMap<_, $d> =
-            TensorMap::rand_with_seed($engine, &$runtime, [&v, &w], [&w, &v], $seed).unwrap();
-        check_rectangular!($engine, $runtime, t, [2, 0], [3, 1], $label, $shared);
-        check_rectangular!($engine, $runtime, t, [3], [1, 2, 0], $label, $shared);
-        check_rectangular!($engine, $runtime, t, [1, 3, 0], [2], $label, $shared);
+            TensorMap::rand_with_seed($engine, [&v, &w], [&w, &v], $seed).unwrap();
+        check_rectangular!($engine, t, [2, 0], [3, 1], $label, $shared);
+        check_rectangular!($engine, t, [3], [1, 2, 0], $label, $shared);
+        check_rectangular!($engine, t, [1, 3, 0], [2], $label, $shared);
         // Square roles: swap the two codomain legs and the two domain legs.
         let t: TensorMap<_, $d> =
-            TensorMap::rand_with_seed($engine, &$runtime, [&v, &w], [&v, &w], $seed + 1).unwrap();
+            TensorMap::rand_with_seed($engine, [&v, &w], [&v, &w], $seed + 1).unwrap();
         check_square!($engine, t, [1, 0], [3, 2], $label, $shared);
     }};
 }
@@ -358,37 +354,12 @@ macro_rules! check_fixture {
 fn leg_roles_equal_the_permute_composition() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = host_runtime();
-    check_fixture!(engine, runtime, u1_legs(), f64, 1553, "u1 f64", false);
-    check_fixture!(engine, runtime, u1_legs(), Complex64, 1553, "u1 c64", false);
-    check_fixture!(engine, runtime, su2_legs(), f64, 1553, "su2 f64", false);
-    check_fixture!(
-        engine,
-        runtime,
-        su2_legs(),
-        Complex64,
-        1553,
-        "su2 c64",
-        false
-    );
-    check_fixture!(
-        engine,
-        runtime,
-        fz2_u1_legs(),
-        f64,
-        1553,
-        "fz2u1 f64",
-        false
-    );
-    check_fixture!(
-        engine,
-        runtime,
-        fz2_u1_legs(),
-        Complex64,
-        1553,
-        "fz2u1 c64",
-        false
-    );
+    check_fixture!(engine, u1_legs(), f64, 1553, "u1 f64", false);
+    check_fixture!(engine, u1_legs(), Complex64, 1553, "u1 c64", false);
+    check_fixture!(engine, su2_legs(), f64, 1553, "su2 f64", false);
+    check_fixture!(engine, su2_legs(), Complex64, 1553, "su2 c64", false);
+    check_fixture!(engine, fz2_u1_legs(), f64, 1553, "fz2u1 f64", false);
+    check_fixture!(engine, fz2_u1_legs(), Complex64, 1553, "fz2u1 c64", false);
 }
 
 #[cfg(feature = "cgc-gen")]
@@ -397,7 +368,6 @@ fn checked_generic_leg_roles_equal_the_permute_composition() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
-    let runtime = host_runtime();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -410,26 +380,16 @@ fn checked_generic_leg_roles_equal_the_permute_composition() {
         .unwrap()
         .dual()
         .unwrap();
-    check_fixture!(
-        engine,
-        runtime,
-        (v.clone(), w.clone()),
-        f64,
-        1553,
-        "su3 f64",
-        true
-    );
-    check_fixture!(engine, runtime, (v, w), Complex64, 1553, "su3 c64", true);
+    check_fixture!(engine, (v.clone(), w.clone()), f64, 1553, "su3 f64", true);
+    check_fixture!(engine, (v, w), Complex64, 1553, "su3 c64", true);
 }
 
 #[test]
 fn lazy_adjoint_leg_roles_equal_the_permute_composition() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = host_runtime();
     let (v, w) = su2_legs();
-    let t: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&v, &w], [&w, &v], 7).unwrap();
+    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &w], [&w, &v], 7).unwrap();
     let adjoint = t.adjoint(engine).unwrap();
     let explicit = adjoint.permute(engine, &[2, 0], &[3, 1]).unwrap();
     let Svd { u, s, vh } = adjoint.svd_compact(engine, &[2, 0], &[3, 1]).unwrap();
@@ -455,10 +415,8 @@ fn lazy_adjoint_leg_roles_equal_the_permute_composition() {
 fn space_preserving_roles_cost_the_current_split_plus_one_permute() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = host_runtime();
     let (v, w) = su2_legs();
-    let t: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&v, &v], [&w, &w], 9).unwrap();
+    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &v], [&w, &w], 9).unwrap();
     let (rows, cols) = ([1, 0], [3, 2]);
     let current = ([0, 1], [2, 3]);
     let p = t.permute(engine, &rows, &cols).unwrap();
@@ -473,26 +431,22 @@ fn space_preserving_roles_cost_the_current_split_plus_one_permute() {
         (calls, bytes)
     };
 
-    let before = transforms(&runtime);
+    let before = transforms();
     let (current_allocations, current_bytes) =
         on_own_engine(&|engine| drop(t.svd_compact(engine, &current.0, &current.1).unwrap()));
     let (op_allocations, op_bytes) =
         on_own_engine(&|engine| drop(p.svd_compact(engine, &current.0, &current.1).unwrap()));
-    assert_eq!(
-        transforms(&runtime),
-        before,
-        "the current split ran a transform"
-    );
+    assert_eq!(transforms(), before, "the current split ran a transform");
     assert_eq!(
         (op_allocations, op_bytes),
         (current_allocations, current_bytes)
     );
     let (fused_allocations, fused_bytes) =
         on_own_engine(&|engine| drop(t.svd_compact(engine, &rows, &cols).unwrap()));
-    let after_fused = transforms(&runtime);
+    let after_fused = transforms();
     let (permute_allocations, permute_bytes) =
         on_own_engine(&|engine| drop(t.permute(engine, &rows, &cols).unwrap()));
-    assert_eq!(after_fused - before, transforms(&runtime) - after_fused);
+    assert_eq!(after_fused - before, transforms() - after_fused);
     assert_eq!(
         (fused_allocations, fused_bytes),
         (
@@ -509,10 +463,8 @@ fn space_preserving_roles_cost_the_current_split_plus_one_permute() {
 fn leg_roles_cost_exactly_the_explicit_composition() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = host_runtime();
     let (v, w) = su2_legs();
-    let t: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&v, &w], [&w, &v], 3).unwrap();
+    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &w], [&w, &v], 3).unwrap();
     let (rows, cols) = ([2, 0], [3, 1]);
     // Warm the transform and dense caches once so every measured call replays.
     let _ = t.svd_compact(engine, &rows, &cols).unwrap();
@@ -523,22 +475,22 @@ fn leg_roles_cost_exactly_the_explicit_composition() {
         .svd_compact(engine, &[0, 1], &[2, 3])
         .unwrap();
 
-    let before = transforms(&runtime);
+    let before = transforms();
     let _ = t.svd_compact(engine, &[0, 1], &[2, 3]).unwrap();
-    let after_identity = transforms(&runtime);
+    let after_identity = transforms();
     assert_eq!(after_identity, before, "the current split ran a transform");
 
     let (_, fused_allocations, fused_bytes) =
         measure(|| t.svd_compact(engine, &rows, &cols).unwrap());
-    let after_fused = transforms(&runtime);
+    let after_fused = transforms();
 
     let (p, permute_allocations, permute_bytes) =
         measure(|| t.permute(engine, &rows, &cols).unwrap());
-    let after_permute = transforms(&runtime);
+    let after_permute = transforms();
     let (_, op_allocations, op_bytes) =
         measure(|| p.svd_compact(engine, &[0, 1], &[2, 3]).unwrap());
     assert_eq!(
-        transforms(&runtime),
+        transforms(),
         after_permute,
         "the operation itself ran a transform"
     );
@@ -561,12 +513,9 @@ fn leg_roles_cost_exactly_the_explicit_composition() {
 fn solve_roles_cost_the_two_explicit_permutations() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = host_runtime();
     let (v, w) = su2_legs();
-    let a: TensorMap<_, f64> =
-        TensorMap::isomorphism(engine, &runtime, [&v, &w], [&v, &w]).unwrap();
-    let b: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&v, &w], [&v, &w], 77).unwrap();
+    let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v, &w], [&v, &w]).unwrap();
+    let b: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &w], [&v, &w], 77).unwrap();
     let rows = [1, 0];
     let cols = [3, 2];
     let identity_rows = [0, 1];
@@ -585,7 +534,7 @@ fn solve_roles_cost_the_two_explicit_permutations() {
         )
         .unwrap();
 
-    let before = transforms(&runtime);
+    let before = transforms();
     let _ = a
         .solve(
             engine,
@@ -596,18 +545,14 @@ fn solve_roles_cost_the_two_explicit_permutations() {
             &identity_cols,
         )
         .unwrap();
-    assert_eq!(
-        transforms(&runtime),
-        before,
-        "identity roles ran a transform"
-    );
+    assert_eq!(transforms(), before, "identity roles ran a transform");
 
     let (_, fused_calls, fused_bytes) =
         measure(|| a.solve(engine, &rows, &cols, &b, &rows, &cols).unwrap());
-    let after_fused = transforms(&runtime);
+    let after_fused = transforms();
     let (pa, lhs_calls, lhs_bytes) = measure(|| a.permute(engine, &rows, &cols).unwrap());
     let (pb, rhs_calls, rhs_bytes) = measure(|| b.permute(engine, &rows, &cols).unwrap());
-    let after_permutations = transforms(&runtime);
+    let after_permutations = transforms();
     let (_, solve_calls, solve_bytes) = measure(|| {
         pa.solve(
             engine,
@@ -619,7 +564,7 @@ fn solve_roles_cost_the_two_explicit_permutations() {
         )
         .unwrap()
     });
-    assert_eq!(transforms(&runtime), after_permutations);
+    assert_eq!(transforms(), after_permutations);
     assert_eq!(after_fused - before, after_permutations - after_fused);
     assert_eq!(
         (fused_calls, fused_bytes),
@@ -634,10 +579,8 @@ fn solve_roles_cost_the_two_explicit_permutations() {
 fn malformed_roles_are_rejected_before_the_operation() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = host_runtime();
     let (v, w) = u1_legs();
-    let t: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&v, &w], [&w, &v], 1).unwrap();
+    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &w], [&w, &v], 1).unwrap();
     let invalid = |error: Error| {
         assert!(
             matches!(
@@ -648,7 +591,7 @@ fn malformed_roles_are_rejected_before_the_operation() {
             "{error:?}"
         );
     };
-    let before = transforms(&runtime);
+    let before = transforms();
     for (rows, cols) in [
         (&[0, 0][..], &[2, 3][..]),
         (&[0, 1][..], &[2][..]),
@@ -658,11 +601,7 @@ fn malformed_roles_are_rejected_before_the_operation() {
         invalid(t.qr_compact(engine, rows, cols).err().unwrap());
         invalid(t.exp(engine, rows, cols).err().unwrap());
     }
-    assert_eq!(
-        transforms(&runtime),
-        before,
-        "a rejected role ran a transform"
-    );
+    assert_eq!(transforms(), before, "a rejected role ran a transform");
     // Zero-length sides are not malformed: all legs on one side is the
     // row (or column) vector view, TensorKit's `permute(t, ((), (1, 2, 3, 4)))`.
     for (rows, cols) in [(&[][..], &[0, 1, 2, 3][..]), (&[0, 1, 2, 3][..], &[][..])] {
@@ -688,10 +627,9 @@ fn malformed_roles_are_rejected_before_the_operation() {
 fn fermionic_boundary_crossing_square_roles_equal_the_permute_composition() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = host_runtime();
     let (v, w) = fz2_u1_legs();
     let t: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&v, &w], [&v, &w], 1555).unwrap();
+        TensorMap::rand_with_seed(engine, [&v, &w], [&v, &w], 1555).unwrap();
     let (rows, cols) = ([0, 3], [2, 1]);
     let p = t.permute(engine, &rows, &cols).unwrap();
     assert_eq!(p.codomain(), p.domain(), "the crossing split is square");
@@ -704,7 +642,7 @@ fn fermionic_boundary_crossing_square_roles_equal_the_permute_composition() {
     );
     let inv = t.inv(engine, &rows, &cols).unwrap();
     assert_same!(engine, inv, p.inv(engine, &ir, &ic).unwrap(), "fz2u1 inv");
-    let id = TensorMap::isomorphism(engine, p.runtime(), &p.codomain(), &p.domain()).unwrap();
+    let id = TensorMap::isomorphism(engine, &p.codomain(), &p.domain()).unwrap();
     assert_close!(
         engine,
         p.compose(engine, &inv).unwrap(),

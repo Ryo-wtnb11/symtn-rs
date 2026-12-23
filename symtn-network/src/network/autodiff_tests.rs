@@ -116,11 +116,9 @@ where
     R: TensorRule<D>,
     D: Num,
 {
-    let runtime = Runtime::new();
     let mut rand = |codomain: &[&GradedSpace<R>], domain: &[&GradedSpace<R>], seed| {
         TensorMap::<R, D>::rand_with_seed(
             engine,
-            &runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             seed,
@@ -372,7 +370,6 @@ where
             let untracked = of(engine, &self.x);
             let c = TensorMap::<R, D>::rand_with_seed(
                 engine,
-                self.x.runtime(),
                 &untracked.codomain(),
                 &untracked.domain(),
                 7,

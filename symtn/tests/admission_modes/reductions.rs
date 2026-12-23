@@ -22,12 +22,11 @@ in_both_modes! {
     /// TensorKit's domain is an invalid argument. Oracle: hand sums.
     fn inner_tr_and_norm_are_dimension_weighted<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
         let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 hand_value(&M::unit(), trees.coupled(), ij)
             })
             .unwrap();
@@ -83,12 +82,11 @@ in_both_modes! {
     /// propagate, also for `axpby_into` and `scale_in_place`.
     fn axpby_and_scale_are_entrywise_and_drop_zero_scaled_operands<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
         let x: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 if trees.coupled() == &M::unit() {
                     -0.5
                 } else {
@@ -97,7 +95,7 @@ in_both_modes! {
             })
             .unwrap();
         let y: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 if trees.coupled() == &M::unit() {
                     4.0
                 } else {
@@ -135,7 +133,7 @@ in_both_modes! {
         }
 
         let finite: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |_, ij| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |_, ij| {
                 Complex64::new(ij[0] as f64 + 1.0, 2.0 - ij[1] as f64)
             })
             .unwrap();
@@ -162,21 +160,19 @@ in_both_modes! {
     /// and leaves the receiver's payload and trees untouched.
     fn binary_reductions_reject_runtime_then_space_and_tr_needs_an_endomorphism<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
-        let foreign_runtime = Runtime::new();
         let provider = M::provider();
         let narrow = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
         let wide = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
         let mut left: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&narrow], [&narrow], |_, _| 1.0)
+            TensorMap::from_subblock_fn(engine, [&narrow], [&narrow], |_, _| 1.0)
                 .unwrap();
         let foreign: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &foreign_runtime, [&wide], [&wide], |_, _| 2.0)
+            TensorMap::from_subblock_fn(engine, [&wide], [&wide], |_, _| 2.0)
                 .unwrap();
         let mismatched: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&wide], |_, _| 2.0).unwrap();
+            TensorMap::from_subblock_fn(engine, [&wide], [&wide], |_, _| 2.0).unwrap();
         let non_endomorphism: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&narrow], |_, _| 2.0).unwrap();
+            TensorMap::from_subblock_fn(engine, [&wide], [&narrow], |_, _| 2.0).unwrap();
         let lazy_non_endomorphism = non_endomorphism.adjoint(engine).unwrap();
         let before = left.dense_data().unwrap().to_vec();
         let trees = |tensor: &TensorMap<_, f64>| {
@@ -216,13 +212,12 @@ in_both_modes! {
     /// conjugates the trace.
     fn adjoint_swaps_spaces_conjugates_and_keeps_reductions<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
         let mut next = 0.0;
         let tall: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
                 next += 1.0;
                 Complex64::new(next, 0.5 - next * next / 7.0)
             })
@@ -251,7 +246,7 @@ in_both_modes! {
 
         let bond = leg;
         let endomorphism: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&bond], [&bond], |trees, ij| {
+            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 Complex64::new(hand_value(&M::unit(), trees.coupled(), ij), ij[0] as f64 + 0.5)
             })
             .unwrap();

@@ -19,7 +19,7 @@
 
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{CpuEngine, CudaStorage, Error, HeteroEngine, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, CudaStorage, Error, HeteroEngine, TensorMap};
 
 use crate::common::cuda_engine;
 use crate::fixtures::{alternating, at, block_bytes, device_parts, hetero, G, H};
@@ -29,7 +29,7 @@ type Host = TensorMap<U1FusionRule, f64>;
 
 fn fixture(cpu: &mut CpuEngine) -> Host {
     let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
-    TensorMap::rand_with_seed(cpu, &Runtime::new(), [&leg], [&leg], 3).unwrap()
+    TensorMap::rand_with_seed(cpu, [&leg], [&leg], 3).unwrap()
 }
 
 /// Bytes of the fixture's blocks on device 0 and on the Host under

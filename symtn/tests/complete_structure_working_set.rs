@@ -7,7 +7,7 @@ use symtn::sector::charge;
 
 use crate::common::structure_cache_info;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 
 /// Activity between two snapshots: (hits, misses, admissions, evictions, bypasses).
 fn delta(before: StructureCacheInfo, after: StructureCacheInfo) -> (u64, u64, u64, u64, u64) {
@@ -37,17 +37,14 @@ fn warm_working_sets_never_evict() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     symtn::cache::clear();
-    let runtime = Runtime::new();
 
     // E1-style ledger: several ops back to back without a reset, as the E1
     // rows run, so their structures share the cache.
     let leg = GradedSpace::new(U1FusionRule, (-1..=1).map(|q| (charge(q), 2))).unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg, &leg], 1)
-        .unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 1).unwrap();
     let square =
-        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg, &leg], 2)
-            .unwrap();
-    let matrix = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg], [&leg], 3).unwrap();
+        TensorMap::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 2).unwrap();
+    let matrix = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 3).unwrap();
     assert_warm("permute", 1, || {
         a.permute(engine, &[1, 2], &[3, 0]).unwrap();
     });
@@ -88,7 +85,6 @@ fn warm_working_sets_never_evict() {
         .map(|i| {
             TensorMap::<_, f64>::rand_with_seed(
                 engine,
-                &runtime,
                 [&bonds[i], &physical],
                 [&bonds[i + 1]],
                 10 + i as u64,

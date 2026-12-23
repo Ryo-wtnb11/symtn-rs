@@ -43,8 +43,8 @@ use symtn::sector::{
 };
 use symtn::typed::{
     CheckedGenericPlanError, ContractSpec, CudaFactorizationPayload, CudaPayload, CudaStorage,
-    Dest, Direction, Eigh, Engine, FactorScalar, GradedSpace, HermitianTol, Qr, Runtime, Svd,
-    TensorMap, TensorScalar, Truncation, TypedTensorModeDispatch,
+    Dest, Direction, Eigh, Engine, FactorScalar, GradedSpace, HermitianTol, Qr, Svd, TensorMap,
+    TensorScalar, Truncation, TypedTensorModeDispatch,
 };
 
 type Lie = LieGroupFusionRule;
@@ -55,14 +55,9 @@ trait Payload: TensorScalar + CudaPayload + Numeric + crate::common::Payload {}
 impl<D: TensorScalar + CudaPayload + Numeric + crate::common::Payload> Payload for D {}
 
 /// `t : V ⊗ V ⊗ V' ← V`, `V' = V.dual()`.
-fn rank4<D: Payload>(
-    cpu: &mut dyn Engine,
-    runtime: &Runtime,
-    v: &GradedSpace<Lie>,
-    seed: u64,
-) -> Host<D> {
+fn rank4<D: Payload>(cpu: &mut dyn Engine, v: &GradedSpace<Lie>, seed: u64) -> Host<D> {
     let vd = v.dual().unwrap();
-    TensorMap::rand_with_seed(cpu, runtime, [v, v, &vd], [v], seed).unwrap()
+    TensorMap::rand_with_seed(cpu, [v, v, &vd], [v], seed).unwrap()
 }
 
 fn assert_has_second_vertex<R, D>(t: &TensorMap<R, D>, what: &str)
@@ -105,8 +100,7 @@ fn transforms<D: Payload>(
     g: &LieLeg,
     what: &str,
 ) {
-    let runtime = Runtime::new();
-    let t = rank4::<D>(cpu, &runtime, &g.leg, 3);
+    let t = rank4::<D>(cpu, &g.leg, 3);
     assert_multiplicity(g, &t, what);
     let terms = t.dense_data().unwrap().len();
     let device = t.place(cuda).unwrap();
@@ -264,7 +258,7 @@ fn square<D: Payload>(cpu: &mut dyn Engine, group: GroupId, dynkin: &[&[i64]]) -
         .map(|labels| (rule.category().irrep(labels).unwrap(), 1))
         .collect();
     let v = GradedSpace::new(rule, sectors).unwrap();
-    Host::<D>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v, &v], 5).unwrap()
+    Host::<D>::rand_with_seed(cpu, [&v, &v], [&v, &v], 5).unwrap()
 }
 
 fn su3_recoupling<D: Payload>(cpu: &mut dyn Engine, what: &str) {
@@ -330,7 +324,7 @@ fn wide_recoupling<D: Payload>(cpu: &mut dyn Engine, what: &str) {
     let four_bar = four.dual().unwrap();
     let codomain = [&four, &four_bar].into_iter().chain([&trivial; 9]);
     let domain = [&four, &four_bar].into_iter().chain([&trivial; 8]);
-    let t = Host::<D>::rand_with_seed(cpu, &Runtime::new(), codomain, domain, 5).unwrap();
+    let t = Host::<D>::rand_with_seed(cpu, codomain, domain, 5).unwrap();
     let codomain_axes: Vec<usize> = [0, 11].into_iter().chain((13..=20).rev()).collect();
     let domain_axes: Vec<usize> = [1, 12].into_iter().chain((2..=10).rev()).collect();
     let terms = t.dense_data().unwrap().len();
@@ -373,7 +367,7 @@ fn device_checked_block_wider_than_the_kernel_radix_is_buffered_on_every_route()
 fn device_checked_su3_operations_refuse_a_cpu_engine() {
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let t = rank4::<f64>(cpu, &Runtime::new(), &lie_groups::su3().leg, 3);
+    let t = rank4::<f64>(cpu, &lie_groups::su3().leg, 3);
     let device = t.place(cuda).unwrap();
     assert!(device.permute(cpu, &[3, 0], &[2, 1]).is_err());
     // The factorizations' own admission, on the current split (no transform
@@ -396,7 +390,7 @@ fn device_checked_su3_operations_refuse_a_cpu_engine() {
     refused(device.svd_compact(cpu, &[0, 1, 2], &[3]).map(drop));
     refused(device.qr_compact(cpu, &[0, 1, 2], &[3]).map(drop));
     let v = lie_groups::su3().leg;
-    let square = TensorMap::<Lie, f64>::rand_with_seed(cpu, &Runtime::new(), [&v], [&v], 5)
+    let square = TensorMap::<Lie, f64>::rand_with_seed(cpu, [&v], [&v], 5)
         .unwrap()
         .place(cuda)
         .unwrap();
@@ -442,10 +436,9 @@ fn fermion_twist_and_braid<D: Payload>(
     cuda: &mut symtn::typed::CudaEngine,
     what: &str,
 ) {
-    let runtime = Runtime::new();
     let v = fermion_leg();
     let vd = v.dual().unwrap();
-    let t = TensorMap::<FermionSu3, D>::rand_with_seed(cpu, &runtime, [&v, &v], [&vd], 5).unwrap();
+    let t = TensorMap::<FermionSu3, D>::rand_with_seed(cpu, [&v, &v], [&vd], 5).unwrap();
     assert_has_second_vertex(&t, what);
     let terms = t.dense_data().unwrap().len();
     let device = t.place(cuda).unwrap();
@@ -507,7 +500,7 @@ fn fermion_twist_and_braid<D: Payload>(
 
     // A fermionic contraction: its source moves carry the folded twist over
     // recoupling (Multi) blocks.
-    let y = TensorMap::<FermionSu3, D>::rand_with_seed(cpu, &runtime, [&v], [&v, &v], 6).unwrap();
+    let y = TensorMap::<FermionSu3, D>::rand_with_seed(cpu, [&v], [&v, &v], 6).unwrap();
     let spec = ContractSpec::new(&[0], &[1], &[0, 2], &[1, 3]);
     let host = t.contract(cpu, &y, spec).unwrap();
     let dy = y.place(cuda).unwrap();
@@ -555,11 +548,10 @@ fn contractions<D: Payload>(
     g: &LieLeg,
     what: &str,
 ) {
-    let runtime = Runtime::new();
     let v = &g.leg;
     let vd = v.dual().unwrap();
-    let a = Host::<D>::rand_with_seed(cpu, &runtime, [v, v], [v, v], 7).unwrap();
-    let b = Host::<D>::rand_with_seed(cpu, &runtime, [v, v], [v, &vd], 8).unwrap();
+    let a = Host::<D>::rand_with_seed(cpu, [v, v], [v, v], 7).unwrap();
+    let b = Host::<D>::rand_with_seed(cpu, [v, v], [v, &vd], 8).unwrap();
     assert_multiplicity(g, &a, what);
     let (da, db) = (a.place(cuda).unwrap(), b.place(cuda).unwrap());
     // The longest sum: the widest coupled block of `a` (its domain dimension).
@@ -607,7 +599,7 @@ fn contractions<D: Payload>(
     );
 
     // A contraction whose operands need source transforms with Multi blocks.
-    let t = rank4::<D>(cpu, &runtime, &g.leg, 9);
+    let t = rank4::<D>(cpu, &g.leg, 9);
     let dt = t.place(cuda).unwrap();
     let spec = ContractSpec::new(&[0, 3], &[2, 0], &[0, 2], &[1, 3]);
     let host = t.contract(cpu, &a, spec).unwrap();
@@ -676,9 +668,8 @@ fn traces<D: Payload>(
     g: &LieLeg,
     what: &str,
 ) {
-    let runtime = Runtime::new();
     let v = &g.leg;
-    let t = Host::<D>::rand_with_seed(cpu, &runtime, [v, v, v], [v, v], 11).unwrap();
+    let t = Host::<D>::rand_with_seed(cpu, [v, v, v], [v, v], 11).unwrap();
     assert_multiplicity(g, &t, what);
     let terms = t.dense_data().unwrap().len();
     let device = t.place(cuda).unwrap();
@@ -688,7 +679,7 @@ fn traces<D: Payload>(
     assert_same(&format!("{what}: trace"), &download(&got), &host, terms);
 
     // Tracing (0, 3) is contracting them with id(V ← V), on the device.
-    let id = TensorMap::<_, D>::isomorphism(cpu, &runtime, [v], [v])
+    let id = TensorMap::<_, D>::isomorphism(cpu, [v], [v])
         .unwrap()
         .place(cuda)
         .unwrap();
@@ -741,9 +732,8 @@ fn elementwise_and_reductions<D: Payload>(
     g: &LieLeg,
     what: &str,
 ) {
-    let runtime = Runtime::new();
-    let x = rank4::<D>(cpu, &runtime, &g.leg, 13);
-    let y = rank4::<D>(cpu, &runtime, &g.leg, 14);
+    let x = rank4::<D>(cpu, &g.leg, 13);
+    let y = rank4::<D>(cpu, &g.leg, 14);
     let terms = x.dense_data().unwrap().len();
     let (dx, dy) = (x.place(cuda).unwrap(), y.place(cuda).unwrap());
     let (a, b) = (D::from_real(0.7), D::from_real(-1.3));
@@ -860,8 +850,7 @@ fn materialize<D: Payload>(
     g: &LieLeg,
     what: &str,
 ) {
-    let runtime = Runtime::new();
-    let t = rank4::<D>(cpu, &runtime, &g.leg, 17);
+    let t = rank4::<D>(cpu, &g.leg, 17);
     let device = t.place(cuda).unwrap();
     let lazy = device.adjoint(cuda).unwrap();
     let got = on_device(what, || lazy.materialize(cuda).unwrap());
@@ -1069,8 +1058,7 @@ fn factorizations<D: FactorPayload>(
     g: &LieLeg,
     what: &str,
 ) {
-    let runtime = Runtime::new();
-    let t = rank4::<D>(cpu, &runtime, &g.leg, 23);
+    let t = rank4::<D>(cpu, &g.leg, 23);
     assert_multiplicity(g, &t, what);
     let device = t.place(cuda).unwrap();
     // The matrix view the factorizations decompose, as an independent Host
@@ -1288,7 +1276,7 @@ fn factorizations<D: FactorPayload>(
 
     // A non-Hermitian input fails as on the Host.
     let v = &g.leg;
-    let skew = TensorMap::<Lie, D>::rand_with_seed(cpu, &runtime, [v, v], [v, v], 29).unwrap();
+    let skew = TensorMap::<Lie, D>::rand_with_seed(cpu, [v, v], [v, v], 29).unwrap();
     let host_error = skew
         .eigh_full(cpu, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap_err();
@@ -1317,8 +1305,7 @@ fn truncation<D: FactorPayload>(
     g: &LieLeg,
     what: &str,
 ) {
-    let runtime = Runtime::new();
-    let t = rank4::<D>(cpu, &runtime, &g.leg, 31);
+    let t = rank4::<D>(cpu, &g.leg, 31);
     let a = t.permute(cpu, &[0, 1], &[2, 3]).unwrap();
     let terms = a.dense_data().unwrap().len();
     let Svd { u, s, vh } = t

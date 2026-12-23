@@ -7,10 +7,10 @@ use symtn::typed::Error;
 
 type ToyTensor = TensorMap<CheckedOnlyToy, f64>;
 
-fn toy_source(runtime: &Runtime, provider: &Arc<CheckedOnlyToy>) -> ToyTensor {
+fn toy_source(provider: &Arc<CheckedOnlyToy>) -> ToyTensor {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let x = GradedSpace::new(Arc::clone(provider), [(Label::X, 2)]).unwrap();
-    TensorMap::from_subblock_fn(engine, runtime, [&x, &x, &x], [], |trees, indices| {
+    TensorMap::from_subblock_fn(engine, [&x, &x, &x], [], |trees, indices| {
         trees.codomain_vertices()[0].get() as f64
             + indices
                 .iter()
@@ -59,12 +59,11 @@ fn checked_transform_into_makes_the_eager_provider_queries() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _cache = cache_exclusive();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(70));
     for (name, eager, into) in OPERATIONS {
         // Why a fresh source per cold call: a source admits its trees once,
         // so a reused one would make the second cold call cheaper.
-        let source = toy_source(&runtime, &provider);
+        let source = toy_source(&provider);
         forget_cached_structures();
         reset_provider_queries(&provider);
         let expected = eager(engine, &source).unwrap_or_else(|e| panic!("{name}: {e:?}"));
@@ -75,13 +74,12 @@ fn checked_transform_into_makes_the_eager_provider_queries() {
 
         let mut destination: ToyTensor = TensorMap::from_subblock_fn(
             engine,
-            &runtime,
             &expected.codomain(),
             &expected.domain(),
             |_, _| f64::NAN,
         )
         .unwrap();
-        let source = toy_source(&runtime, &provider);
+        let source = toy_source(&provider);
         forget_cached_structures();
         reset_provider_queries(&provider);
         into(engine, &source, &mut destination, 1.0, 0.0).unwrap();
@@ -119,9 +117,8 @@ fn checked_transform_into_publishes_nothing_before_the_write() {
     ) {
         return;
     }
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(71));
-    let source = toy_source(&runtime, &provider);
+    let source = toy_source(&provider);
     for (name, eager, into) in OPERATIONS {
         let mut destination = eager(engine, &source).unwrap();
         forget_cached_structures();

@@ -6,7 +6,6 @@ use symtn::sector::LieIrrep;
 use symtn::typed::Dest;
 
 use symtn::sector::{charge, ProductSector, U1FusionRule, U1Irrep};
-use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
@@ -27,7 +26,6 @@ fn cached_permute_overwrite_does_not_allocate_on_the_caller_thread() {
     let _serial = crate::counting_alloc::serial();
     // What: a warmed multiplicity-free non-Abelian permutation reuses its
     // compiled plan and replay workspace without allocating on the caller.
-    let runtime = Runtime::new();
     let provider =
         Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
     let space = GradedSpace::new(
@@ -53,7 +51,7 @@ fn cached_permute_overwrite_does_not_allocate_on_the_caller_thread() {
     )
     .unwrap();
     let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&space, &space], [&space], 197).unwrap();
+        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 197).unwrap();
     let mut destination = source.permute(engine, &[1], &[2, 0]).unwrap();
 
     source
@@ -79,7 +77,6 @@ fn cached_u1_permute_overwrite_does_not_allocate_on_the_caller_thread() {
     let _serial = crate::counting_alloc::serial();
     // What: a warmed UniqueFusion permutation reuses its completed transformer
     // and replay workspace without allocating on the caller.
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let space = GradedSpace::new(
         Arc::clone(&provider),
@@ -87,7 +84,7 @@ fn cached_u1_permute_overwrite_does_not_allocate_on_the_caller_thread() {
     )
     .unwrap();
     let source: TensorMap<U1FusionRule, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&space, &space], [&space], 418).unwrap();
+        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 418).unwrap();
     let mut destination = source.permute(engine, &[1], &[2, 0]).unwrap();
 
     source
@@ -125,7 +122,6 @@ fn warm_recoupling_permute_into_allocations_do_not_grow_with_block_count() {
     // caller-thread allocation calls are the same for B and > 3B blocks.
     // Degeneracies stay small so no GEMM reaches the dense provider's
     // own packing workspace.
-    let runtime = Runtime::new();
     let provider = Arc::new(su2_rule());
     let mut warm = |spins: usize| {
         let space = GradedSpace::new(
@@ -134,8 +130,7 @@ fn warm_recoupling_permute_into_allocations_do_not_grow_with_block_count() {
         )
         .unwrap();
         let source: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, &runtime, [&space, &space], [&space, &space], 2184)
-                .unwrap();
+            TensorMap::rand_with_seed(engine, [&space, &space], [&space, &space], 2184).unwrap();
         let mut destination = source.permute(engine, &[1, 3], &[0, 2]).unwrap();
         let calls = warm_calls(|| {
             source
@@ -162,7 +157,6 @@ fn warm_recoupling_permute_into_allocations_do_not_grow_with_block_count() {
 fn warm_checked_generic_permute_into_allocations_do_not_grow_with_block_count() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -173,8 +167,7 @@ fn warm_checked_generic_permute_into_allocations_do_not_grow_with_block_count() 
         )
         .unwrap();
         let source: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, &runtime, [&space, &space], [&space, &space], 2184)
-                .unwrap();
+            TensorMap::rand_with_seed(engine, [&space, &space], [&space, &space], 2184).unwrap();
         let mut destination = source.permute(engine, &[1, 3], &[0, 2]).unwrap();
         let calls = warm_calls(|| {
             source
@@ -201,7 +194,6 @@ fn warm_checked_generic_permute_into_allocations_do_not_grow_with_block_count() 
 fn warm_checked_generic_permute_of_an_evicted_source_does_not_readmit_its_trees() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -212,8 +204,7 @@ fn warm_checked_generic_permute_of_an_evicted_source_does_not_readmit_its_trees(
         )
         .unwrap();
         let source: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, &runtime, [&space, &space], [&space, &space], 2233)
-                .unwrap();
+            TensorMap::rand_with_seed(engine, [&space, &space], [&space, &space], 2233).unwrap();
         symtn::cache::clear();
         let calls =
             warm_calls(|| drop(black_box(source.permute(engine, &[1, 3], &[0, 2]).unwrap())));
@@ -232,7 +223,6 @@ fn cached_planar_overwrites_do_not_allocate_on_the_caller_thread() {
     let _serial = crate::counting_alloc::serial();
     // What: the shared typed destination seam also reuses admitted full,
     // explicit, and repartition transpose operations without caller allocation.
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let space = GradedSpace::new(
         Arc::clone(&provider),
@@ -240,7 +230,7 @@ fn cached_planar_overwrites_do_not_allocate_on_the_caller_thread() {
     )
     .unwrap();
     let source: TensorMap<U1FusionRule, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&space, &space], [&space], 779).unwrap();
+        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 779).unwrap();
 
     let mut full = source.transpose(engine, &[2], &[1, 0]).unwrap();
     source

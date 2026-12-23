@@ -7,7 +7,7 @@ use symtn::typed::Engine;
 
 use crate::common::su_irrep;
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::{Complex64, Error, Runtime};
+use symtn::typed::{Complex64, Error};
 use symtn::typed::{GradedSpace, TensorMap};
 
 // Why not fewer args: this is a recursive N-dimensional shape-copy helper;
@@ -56,7 +56,6 @@ fn assert_absorb_case<D>(
 ) where
     D: Copy + Debug + PartialEq + symtn::typed::TensorScalar,
 {
-    let runtime = Runtime::new();
     let destination_provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
@@ -75,7 +74,6 @@ fn assert_absorb_case<D>(
     });
     let destination: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [
             &destination_legs[0],
             &destination_legs[1],
@@ -89,7 +87,6 @@ fn assert_absorb_case<D>(
     .unwrap();
     let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&source_legs[0], &source_legs[1], &source_legs[2]],
         [],
         |trees, indices| {
@@ -180,8 +177,6 @@ fn checked_generic_absorb_validation_precedence_leaves_inputs_unchanged() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     // What: rank, identity, runtime, and duality reject in that order before
     // copying; the input payloads remain the caller-owned originals.
-    let runtime = Runtime::new();
-    let other_runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -200,29 +195,18 @@ fn checked_generic_absorb_validation_precedence_leaves_inputs_unchanged() {
     let wrong_leg =
         GradedSpace::new(Arc::clone(&wrong_identity), [(su_irrep(&[1, 0, 1]), 2)]).unwrap();
     let destination: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg, &leg], [], |_, indices| {
+        TensorMap::from_subblock_fn(engine, [&leg, &leg, &leg], [], |_, indices| {
             indices.iter().sum::<usize>() as f64
         })
         .unwrap();
     let before = destination.dense_data().unwrap().to_vec();
-    let bad_rank: TensorMap<_, f64> =
-        TensorMap::zeros(engine, &other_runtime, [&wrong_leg], []).unwrap();
-    let bad_identity: TensorMap<_, f64> = TensorMap::zeros(
-        engine,
-        &other_runtime,
-        [&wrong_leg, &wrong_leg, &wrong_leg],
-        [],
-    )
-    .unwrap();
-    let bad_runtime: TensorMap<_, f64> = TensorMap::zeros(
-        engine,
-        &other_runtime,
-        [&equal_leg, &equal_leg, &equal_leg],
-        [],
-    )
-    .unwrap();
+    let bad_rank: TensorMap<_, f64> = TensorMap::zeros(engine, [&wrong_leg], []).unwrap();
+    let bad_identity: TensorMap<_, f64> =
+        TensorMap::zeros(engine, [&wrong_leg, &wrong_leg, &wrong_leg], []).unwrap();
+    let bad_runtime: TensorMap<_, f64> =
+        TensorMap::zeros(engine, [&equal_leg, &equal_leg, &equal_leg], []).unwrap();
     let bad_duality: TensorMap<_, f64> =
-        TensorMap::zeros(engine, &runtime, [&dual_leg, &dual_leg, &dual_leg], []).unwrap();
+        TensorMap::zeros(engine, [&dual_leg, &dual_leg, &dual_leg], []).unwrap();
 
     assert!(
         matches!(destination.absorb(engine, &bad_rank), Err(Error::InvalidArgument(message)) if message.contains("equal codomain/domain ranks"))

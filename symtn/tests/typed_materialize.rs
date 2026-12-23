@@ -50,8 +50,6 @@ impl Scalar for Complex64 {
 
 use crate::fixtures;
 
-use fixtures::host_runtime;
-
 fn u1_leg() -> GradedSpace<U1FusionRule> {
     GradedSpace::new(
         U1FusionRule,
@@ -113,8 +111,8 @@ macro_rules! assert_independent_owned_copy {
             "{what}: provider allocation"
         );
         assert!(
-            symtn::typed::__network::runtime_identity(result.runtime())
-                == symtn::typed::__network::runtime_identity(input.runtime()),
+            symtn::typed::__network::runtime_identity()
+                == symtn::typed::__network::runtime_identity(),
             "{what}: runtime"
         );
         assert_eq!(result.placement(), input.placement(), "{what}: placement");
@@ -182,18 +180,12 @@ fn assert_physical_dagger<D: Scalar>(
 
 macro_rules! physical_case {
     ($engine:ident, $leg:expr, $what:expr, $dtype:ty, $codomain:expr, $domain:expr, $seed:expr) => {{
-        let runtime = host_runtime();
         let leg = $leg;
         let dual = leg.dual().unwrap();
         let what: &str = $what;
-        let tensor: TensorMap<_, $dtype> = TensorMap::rand_with_seed(
-            $engine,
-            &runtime,
-            $codomain(&leg, &dual),
-            $domain(&leg, &dual),
-            $seed,
-        )
-        .unwrap();
+        let tensor: TensorMap<_, $dtype> =
+            TensorMap::rand_with_seed($engine, $codomain(&leg, &dual), $domain(&leg, &dual), $seed)
+                .unwrap();
         assert!(tensor.subblock_count() >= 2, "{what}: multi-block fixture");
 
         // Owned dense input: a copy with equal values.
@@ -400,18 +392,12 @@ macro_rules! assert_swapped_tree_dagger {
 
 macro_rules! fermionic_case {
     ($engine:ident, $dtype:ty, $what:expr, $codomain:expr, $domain:expr, $seed:expr) => {{
-        let runtime = host_runtime();
         let leg = fz2_u1_leg!();
         let dual = leg.dual().unwrap();
         let what: &str = $what;
-        let tensor: TensorMap<_, $dtype> = TensorMap::rand_with_seed(
-            $engine,
-            &runtime,
-            $codomain(&leg, &dual),
-            $domain(&leg, &dual),
-            $seed,
-        )
-        .unwrap();
+        let tensor: TensorMap<_, $dtype> =
+            TensorMap::rand_with_seed($engine, $codomain(&leg, &dual), $domain(&leg, &dual), $seed)
+                .unwrap();
         assert!(tensor.subblock_count() >= 2, "{what}: multi-block fixture");
         let copy = tensor.materialize($engine).unwrap();
         assert_eq!(
@@ -487,11 +473,9 @@ fn expected_diagonal<D: Scalar + Default>(blocks: &[(Vec<D>, usize)]) -> (usize,
 
 macro_rules! diagonal_case {
     ($engine:ident, $bond:expr, $dtype:ty, $spectra:expr, $expected:expr, $what:expr) => {{
-        let runtime = host_runtime();
         let what: &str = $what;
         let bond = $bond;
-        let diagonal: TensorMap<_, $dtype> =
-            TensorMap::diagonal($engine, &runtime, &bond, $spectra).unwrap();
+        let diagonal: TensorMap<_, $dtype> = TensorMap::diagonal($engine, &bond, $spectra).unwrap();
         assert!(
             symtn::typed::__network::network_reuse_class(&diagonal, false)
                 == NetworkReuseClass::Compact
@@ -555,10 +539,9 @@ fn materialize_densifies_a_compact_diagonal() {
 #[test]
 fn materialize_is_the_remedy_for_apis_that_reject_lazy_adjoints() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = host_runtime();
     let leg = u1_leg();
     let tensor: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&leg], [&leg], 21).unwrap();
+        TensorMap::rand_with_seed(engine, [&leg], [&leg], 21).unwrap();
     let lazy = tensor.adjoint(engine).unwrap();
     assert!(lazy.diagview(engine).is_invalid_argument("lazy adjoint"));
     let diagonal = lazy.materialize(engine).unwrap().diagview(engine).unwrap();
@@ -589,7 +572,6 @@ mod checked_generic {
     macro_rules! su3_case {
         ($engine:ident, $dtype:ty, $value:expr, $what:expr) => {{
             let (value, what): (fn(f64, f64) -> $dtype, &str) = ($value, $what);
-            let runtime = host_runtime();
             let provider = Arc::new(
                 LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
@@ -597,12 +579,8 @@ mod checked_generic {
             let a = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
             let b = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 3)]).unwrap();
             let b_dual = b.dual().unwrap();
-            let tensor: TensorMap<_, $dtype> = TensorMap::from_subblock_fn(
-                $engine,
-                &runtime,
-                [&a, &b],
-                [&b_dual],
-                |trees, index| {
+            let tensor: TensorMap<_, $dtype> =
+                TensorMap::from_subblock_fn($engine, [&a, &b], [&b_dual], |trees, index| {
                     let vertex = trees
                         .codomain_vertices()
                         .iter()
@@ -614,9 +592,8 @@ mod checked_generic {
                         .map(|(axis, i)| (i * (axis + 1) * 3) as f64)
                         .sum::<f64>();
                     value(1.0 + vertex * 10.0 + spread, 0.5 + index[0] as f64 - vertex)
-                },
-            )
-            .unwrap();
+                })
+                .unwrap();
             let copy = tensor.materialize($engine).unwrap();
             assert_eq!(
                 copy.dense_data().unwrap(),

@@ -4,7 +4,7 @@ use symtn::typed::ContractSpec;
 use symtn::typed::Engine;
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 use symtn_network::{plan_cache, PlanCacheConfig, ReplanPolicy, WorkspaceStats};
 
 use crate::network_support;
@@ -19,13 +19,12 @@ fn space(provider: Arc<U1FusionRule>, dim: usize) -> GradedSpace<U1FusionRule> {
 
 fn pair(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     space: &GradedSpace<U1FusionRule>,
     seed: u64,
 ) -> (TensorMap<U1FusionRule, f64>, TensorMap<U1FusionRule, f64>) {
     (
-        TensorMap::rand_with_seed(engine, runtime, [space], [space], seed).unwrap(),
-        TensorMap::rand_with_seed(engine, runtime, [space], [space], seed + 1).unwrap(),
+        TensorMap::rand_with_seed(engine, [space], [space], seed).unwrap(),
+        TensorMap::rand_with_seed(engine, [space], [space], seed + 1).unwrap(),
     )
 }
 
@@ -33,10 +32,9 @@ fn pair(
 fn typed_static_cache_preserves_hit_clear_and_workspace_stats() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let space = space(provider, 3);
-    let (a, b) = pair(engine, &runtime, &space, 10);
+    let (a, b) = pair(engine, &space, 10);
 
     let first = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&a, &b])
@@ -75,11 +73,10 @@ fn typed_static_cache_preserves_hit_clear_and_workspace_stats() {
 fn parked_host_workspace_releases_provider_and_rebinds_exact_current_arc() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let first_provider = Arc::new(U1FusionRule);
     let first_weak = Arc::downgrade(&first_provider);
     let first_space = space(Arc::clone(&first_provider), 2);
-    let (a, b) = pair(engine, &runtime, &first_space, 20);
+    let (a, b) = pair(engine, &first_space, 20);
     drop(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
             .contract(engine, &[&a, &b])
@@ -90,7 +87,7 @@ fn parked_host_workspace_releases_provider_and_rebinds_exact_current_arc() {
 
     let current_provider = Arc::new(U1FusionRule);
     let current_space = space(Arc::clone(&current_provider), 2);
-    let (c, d) = pair(engine, &runtime, &current_space, 30);
+    let (c, d) = pair(engine, &current_space, 30);
     let output = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&c, &d])
         .unwrap();
@@ -102,7 +99,6 @@ fn parked_host_workspace_releases_provider_and_rebinds_exact_current_arc() {
 fn dimension_drift_replans_into_the_same_cache_entry() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     plan_cache::configure(PlanCacheConfig {
         replan: ReplanPolicy::DriftFactor(1.5),
         ..Default::default()
@@ -110,13 +106,13 @@ fn dimension_drift_replans_into_the_same_cache_entry() {
     let provider = Arc::new(U1FusionRule);
     let small = space(Arc::clone(&provider), 2);
     let large = space(provider, 5);
-    let (a, b) = pair(engine, &runtime, &small, 40);
+    let (a, b) = pair(engine, &small, 40);
     drop(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
             .contract(engine, &[&a, &b])
             .unwrap(),
     );
-    let (c, d) = pair(engine, &runtime, &large, 50);
+    let (c, d) = pair(engine, &large, 50);
     drop(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
             .contract(engine, &[&c, &d])
@@ -130,13 +126,12 @@ fn dimension_drift_replans_into_the_same_cache_entry() {
 fn disabled_cache_keeps_entries_and_counters_empty() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     plan_cache::configure(PlanCacheConfig {
         enabled: false,
         ..Default::default()
     });
     let space = space(Arc::new(U1FusionRule), 2);
-    let (a, b) = pair(engine, &runtime, &space, 60);
+    let (a, b) = pair(engine, &space, 60);
     let first = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&a, &b])
         .unwrap();
@@ -155,13 +150,12 @@ fn disabled_cache_keeps_entries_and_counters_empty() {
 fn lru_hit_touches_entry_before_capacity_eviction() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     plan_cache::configure(PlanCacheConfig {
         capacity: 2,
         ..Default::default()
     });
     let space = space(Arc::new(U1FusionRule), 2);
-    let (a, b) = pair(engine, &runtime, &space, 70);
+    let (a, b) = pair(engine, &space, 70);
     drop(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
             .contract(engine, &[&a, &b])
@@ -203,7 +197,6 @@ fn lru_hit_touches_entry_before_capacity_eviction() {
 fn clear_drops_persisted_orders_and_turns_persistence_off() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let first = Runtime::new();
     assert_eq!(plan_cache::load(""), 0);
     let first_space = space(Arc::new(U1FusionRule), 2);
     let (a, b) = pair(engine, &first, &first_space, 82);
@@ -214,7 +207,6 @@ fn clear_drops_persisted_orders_and_turns_persistence_off() {
     );
     let saved = plan_cache::save();
 
-    let runtime = Runtime::new();
     assert_eq!(plan_cache::load(&saved), 1);
     assert_eq!(plan_cache::stats().persisted_orders, 1);
     plan_cache::clear();
@@ -223,7 +215,7 @@ fn clear_drops_persisted_orders_and_turns_persistence_off() {
     // The miss searches afresh: nothing is replayed, and with persistence off
     // the fresh order is not recorded either.
     let space = space(Arc::new(U1FusionRule), 2);
-    let (c, d) = pair(engine, &runtime, &space, 84);
+    let (c, d) = pair(engine, &space, 84);
     drop(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
             .contract(engine, &[&c, &d])
@@ -238,14 +230,13 @@ fn clear_drops_persisted_orders_and_turns_persistence_off() {
 fn persisted_orders_are_bounded_by_the_plan_cache_capacity() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     plan_cache::configure(PlanCacheConfig {
         capacity: 2,
         ..Default::default()
     });
     assert_eq!(plan_cache::load(""), 0);
     let space = space(Arc::new(U1FusionRule), 2);
-    let (a, b) = pair(engine, &runtime, &space, 86);
+    let (a, b) = pair(engine, &space, 86);
     drop(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
             .contract(engine, &[&a, &b])
@@ -280,9 +271,8 @@ fn persisted_orders_are_bounded_by_the_plan_cache_capacity() {
 fn concurrent_cached_calls_share_one_plan_and_keep_one_workspace_per_engine() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let space = space(Arc::new(U1FusionRule), 8);
-    let (a, b) = pair(engine, &runtime, &space, 90);
+    let (a, b) = pair(engine, &space, 90);
     let expected = a
         .contract(engine, &b, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
@@ -330,9 +320,8 @@ fn two_engines_share_one_plan_but_not_workspaces() {
     let _cache = crate::plan_cache_serial();
     let first = &mut symtn::typed::CpuEngine::serial();
     let second = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let space = space(Arc::new(U1FusionRule), 3);
-    let (a, b) = pair(first, &runtime, &space, 95);
+    let (a, b) = pair(first, &space, 95);
     let network = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"]);
     let on_first = network.contract(first, &[&a, &b]).unwrap();
     let on_second = network.contract(second, &[&a, &b]).unwrap();
@@ -363,7 +352,6 @@ fn two_engines_share_one_plan_but_not_workspaces() {
 fn dropping_an_engine_releases_its_idle_workspaces() {
     let _cache = crate::plan_cache_serial();
     const DIM: usize = 16;
-    let runtime = Runtime::new();
     let space = space(Arc::new(U1FusionRule), DIM);
     let network = net(
         &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
@@ -372,8 +360,8 @@ fn dropping_an_engine_releases_its_idle_workspaces() {
     );
     let operands = {
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let (a, b) = pair(engine, &runtime, &space, 160);
-        let (c, _) = pair(engine, &runtime, &space, 162);
+        let (a, b) = pair(engine, &space, 160);
+        let (c, _) = pair(engine, &space, 162);
         [a, b, c]
     };
     let refs: Vec<_> = operands.iter().collect();
@@ -416,12 +404,10 @@ fn dropping_an_engine_releases_its_idle_workspaces() {
 fn a_metadata_rejection_leases_no_workspace_and_the_next_call_reuses_the_idle_one() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let other = Runtime::new();
     let local_space = space(Arc::new(U1FusionRule), 2);
     let other_space = space(Arc::new(U1FusionRule), 2);
-    let (a, b) = pair(engine, &runtime, &local_space, 100);
-    let (_, foreign) = pair(engine, &other, &other_space, 110);
+    let (a, b) = pair(engine, &local_space, 100);
+    let (_, foreign) = pair(engine, &other_space, 110);
     drop(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
             .contract(engine, &[&a, &b])
@@ -469,10 +455,9 @@ fn store_limit_sheds_least_recent_workspace() {
 
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let space = space(Arc::new(U1FusionRule), 64);
-    let (a, b) = pair(engine, &runtime, &space, 130);
-    let (c, _) = pair(engine, &runtime, &space, 132);
+    let (a, b) = pair(engine, &space, 130);
+    let (c, _) = pair(engine, &space, 132);
     let (first, second) = (chain(["i", "l"]), chain(["l", "i"]));
 
     let unbounded = &mut symtn::typed::CpuEngine::serial();
@@ -513,10 +498,9 @@ fn store_limit_sheds_least_recent_workspace() {
 fn cold_create_drops_dead_plan_workspace() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let space = space(Arc::new(U1FusionRule), 4);
-    let (a, b) = pair(engine, &runtime, &space, 134);
-    let (c, _) = pair(engine, &runtime, &space, 136);
+    let (a, b) = pair(engine, &space, 134);
+    let (c, _) = pair(engine, &space, 136);
     let network = chain(["i", "l"]);
     drop(network.contract(engine, &[&a, &b, &c]).unwrap());
     let before = plan_cache::workspace_stats(engine);
@@ -536,14 +520,13 @@ fn cold_create_drops_dead_plan_workspace() {
 fn a_smaller_capacity_bounds_each_engine_at_its_next_return() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     plan_cache::configure(PlanCacheConfig {
         capacity: 2,
         ..Default::default()
     });
     let space = space(Arc::new(U1FusionRule), 8);
-    let (a, b) = pair(engine, &runtime, &space, 140);
-    let (c, _) = pair(engine, &runtime, &space, 142);
+    let (a, b) = pair(engine, &space, 140);
+    let (c, _) = pair(engine, &space, 142);
     let call = |engine: &mut dyn Engine, output: [&str; 2]| {
         drop(chain(output).contract(engine, &[&a, &b, &c]).unwrap())
     };
@@ -583,9 +566,8 @@ fn a_smaller_capacity_bounds_each_engine_at_its_next_return() {
 fn enabled_reconfiguration_retains_plans_and_workspaces() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let space = space(Arc::new(U1FusionRule), 3);
-    let (a, b) = pair(engine, &runtime, &space, 150);
+    let (a, b) = pair(engine, &space, 150);
     let cold = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&a, &b])
         .unwrap();
@@ -634,7 +616,6 @@ fn output_order_and_split_key_separate_cached_step_specs() {
     // ContractSpec, so that spec is part of the cached plan. Networks that
     // differ only in output order or split must neither share an entry nor
     // replay each other's spec.
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let (p, q, c, r) = (
         space(Arc::clone(&provider), 2),
@@ -642,9 +623,8 @@ fn output_order_and_split_key_separate_cached_step_specs() {
         space(Arc::clone(&provider), 4),
         space(Arc::clone(&provider), 5),
     );
-    let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &runtime, [&p, &q], [&c], 71)
-        .unwrap();
-    let b = TensorMap::rand_with_seed(engine, &runtime, [&c], [&r], 72).unwrap();
+    let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&p, &q], [&c], 71).unwrap();
+    let b = TensorMap::rand_with_seed(engine, [&c], [&r], 72).unwrap();
     let chain = a
         .contract(engine, &b, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
         .unwrap();

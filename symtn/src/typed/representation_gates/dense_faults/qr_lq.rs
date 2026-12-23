@@ -165,7 +165,7 @@ fn assert_wide_close<D: numerics::Numeric>(what: &str, got: D, want: Complex64) 
 /// entry `phase(d) = d / |d|` (1 at zero) and `|d|`, computed here in
 /// Complex64 independently of symtn's descriptor.
 macro_rules! assert_dual_diagonal_qr_lq {
-    ($engine:expr, $runtime:expr, $input:expr, $calls:expr) => {{
+    ($engine:expr, $input:expr, $calls:expr) => {{
         use numerics::Numeric as _;
         let input = &$input;
         let engine: &mut dyn Engine = $engine;
@@ -173,7 +173,7 @@ macro_rules! assert_dual_diagonal_qr_lq {
         assert!(bond.is_dual());
         let source = input.diagview(engine).unwrap();
         let dense = input.materialize(engine).unwrap();
-        let identity = TensorMap::isomorphism(engine, &$runtime, [bond], [bond]).unwrap();
+        let identity = TensorMap::isomorphism(engine, [bond], [bond]).unwrap();
         let before = $calls.total();
         let results = [
             input
@@ -267,13 +267,11 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&calls)));
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0x80));
     let bond =
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &bond,
         [
             (
@@ -382,7 +380,6 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
     );
     let real: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &bond,
         [
             (Label::Vacuum, vec![-2.0, 0.0]),
@@ -445,7 +442,6 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
     let dual_bond = bond.dual().unwrap();
     let dual: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &dual_bond,
         [
             (Label::Vacuum, vec![-2.0, 0.0]),
@@ -503,16 +499,10 @@ fn checked_compact_diagonal_qr_skips_the_provider() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&calls)));
-    let runtime = Runtime::new();
     let failing_provider = Arc::new(CheckedOnlyToy::new_product_probe(0x82));
     let failing_bond = GradedSpace::new(Arc::clone(&failing_provider), [(Label::X, 2)]).unwrap();
-    let finite: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &failing_bond,
-        [(Label::X, vec![2.0, -1.0])],
-    )
-    .unwrap();
+    let finite: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &failing_bond, [(Label::X, vec![2.0, -1.0])]).unwrap();
     failing_provider.fail_algebra.store(true, Ordering::Relaxed);
     reset_provider_queries(&failing_provider);
     let Qr { q, r } = finite.qr_full(engine, &[0], &[1]).unwrap();
@@ -536,7 +526,6 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&calls)));
-    let runtime = Runtime::new();
     // Unequal degeneracies, zero and nonreal entries in every case.
     let complex_values: [&[(f64, f64)]; 2] = [
         &[(-2.0, 0.0), (0.0, 0.0)],
@@ -581,63 +570,39 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
 
     let z2_complex: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &z2_dual,
         complex_spectra(z2_sectors, complex_values),
     )
     .unwrap();
-    let z2_real: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &z2_dual,
-        real_spectra(z2_sectors, real_values),
-    )
-    .unwrap();
-    assert_dual_diagonal_qr_lq!(engine, runtime, z2_complex, calls);
+    let z2_real: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &z2_dual, real_spectra(z2_sectors, real_values)).unwrap();
+    assert_dual_diagonal_qr_lq!(engine, z2_complex, calls);
     assert_dual_diagonal_qr_lq!(
         engine,
-        runtime,
         z2_complex.convert::<Complex32>(engine).unwrap(),
         calls
     );
-    assert_dual_diagonal_qr_lq!(engine, runtime, z2_real, calls);
-    assert_dual_diagonal_qr_lq!(
-        engine,
-        runtime,
-        z2_real.convert::<f32>(engine).unwrap(),
-        calls
-    );
+    assert_dual_diagonal_qr_lq!(engine, z2_real, calls);
+    assert_dual_diagonal_qr_lq!(engine, z2_real.convert::<f32>(engine).unwrap(), calls);
 
     let u1_complex: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &u1_dual,
         complex_spectra(u1_sectors, complex_values),
     )
     .unwrap();
-    let u1_real: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &u1_dual,
-        real_spectra(u1_sectors, real_values),
-    )
-    .unwrap();
-    assert_dual_diagonal_qr_lq!(engine, runtime, u1_complex, calls);
+    let u1_real: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &u1_dual, real_spectra(u1_sectors, real_values)).unwrap();
+    assert_dual_diagonal_qr_lq!(engine, u1_complex, calls);
     assert_dual_diagonal_qr_lq!(
         engine,
-        runtime,
         u1_complex.convert::<Complex32>(engine).unwrap(),
         calls
     );
-    assert_dual_diagonal_qr_lq!(engine, runtime, u1_real, calls);
-    assert_dual_diagonal_qr_lq!(
-        engine,
-        runtime,
-        u1_real.convert::<f32>(engine).unwrap(),
-        calls
-    );
+    assert_dual_diagonal_qr_lq!(engine, u1_real, calls);
+    assert_dual_diagonal_qr_lq!(engine, u1_real.convert::<f32>(engine).unwrap(), calls);
     // The compact adjoint of an admitted diagonal is itself admitted.
-    assert_dual_diagonal_qr_lq!(engine, runtime, u1_complex.adjoint(engine).unwrap(), calls);
+    assert_dual_diagonal_qr_lq!(engine, u1_complex.adjoint(engine).unwrap(), calls);
     assert_eq!(calls.of(Kernel::QR), 0);
     assert_eq!(calls.total(), 0);
 
@@ -647,7 +612,6 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     // of the source runs that same route with no dense QR.
     let nondual: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &u1,
         complex_spectra(
             [U1Irrep::new(1).unwrap(), U1Irrep::new(2).unwrap()],
@@ -661,7 +625,7 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     );
     assert_eq!(swapped.codomain()[0], u1_dual);
     assert_eq!(swapped.domain()[0], u1_dual);
-    assert_dual_diagonal_qr_lq!(engine, runtime, swapped, calls);
+    assert_dual_diagonal_qr_lq!(engine, swapped, calls);
     let Qr { q, r } = nondual.qr_compact(engine, &[1], &[0]).unwrap();
     let Lq { l, q: lq_q } = nondual.lq_compact(engine, &[1], &[0]).unwrap();
     assert_eq!(calls.of(Kernel::QR), 0);
@@ -688,7 +652,6 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     // with no dense QR.
     let nonfinite: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &u1_dual,
         real_spectra(u1_sectors, [&[f64::NAN, 1.0], &[2.0, 3.0, 4.0]]),
     )
@@ -788,7 +751,6 @@ fn checked_dual_diagonal_qr_lq_publish_on_the_input_bond_without_provider_querie
     let engine = &mut crate::typed::CpuEngine::serial();
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&calls)));
-    let runtime = Runtime::new();
     for dual in [false, true] {
         let provider = Arc::new(CheckedOnlyToy::new_product_probe(0x83));
         let mut bond = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
@@ -796,7 +758,7 @@ fn checked_dual_diagonal_qr_lq_publish_on_the_input_bond_without_provider_querie
             bond = bond.dual().unwrap();
         }
         let finite: TensorMap<_, f64> =
-            TensorMap::diagonal(engine, &runtime, &bond, [(Label::X, vec![2.0, -1.0])]).unwrap();
+            TensorMap::diagonal(engine, &bond, [(Label::X, vec![2.0, -1.0])]).unwrap();
         provider.fail_algebra.store(true, Ordering::Relaxed);
         reset_provider_queries(&provider);
         let Qr { q, r } = finite.qr_compact(engine, &[0], &[1]).unwrap();

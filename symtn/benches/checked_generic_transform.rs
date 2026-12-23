@@ -15,7 +15,7 @@ mod counting_alloc;
 use std::sync::Arc;
 
 use symtn::sector::{LieGroupFusionRule, MultiplicityFreeAdmissionMode};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 #[global_allocator]
 static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAllocator;
@@ -89,7 +89,6 @@ macro_rules! su2_control {
         let label = $label;
         let (provider, provider_allocations, provider_bytes, provider_ns) =
             measure_value(|| Arc::new($make));
-        let runtime = Runtime::new();
         let space = |sectors: &[(usize, usize)]| {
             GradedSpace::<$rule>::new(
                 Arc::clone(&provider),
@@ -106,7 +105,6 @@ macro_rules! su2_control {
                         let coupled = space(&[(0, 1), (2, 1)]);
                         let source: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
                             engine,
-                            &runtime,
                             [&half, &half],
                             [&coupled],
                             783,
@@ -114,7 +112,6 @@ macro_rules! su2_control {
                         .unwrap();
                         let other: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
                             engine,
-                            &runtime,
                             [&coupled],
                             [&half, &half],
                             784,
@@ -126,7 +123,6 @@ macro_rules! su2_control {
                         let wide = space(&[(0, 2), (1, 2), (2, 2), (3, 2), (4, 2)]);
                         let source: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
                             engine,
-                            &runtime,
                             [&wide, &wide],
                             [&wide, &wide],
                             783,
@@ -134,7 +130,6 @@ macro_rules! su2_control {
                         .unwrap();
                         let other: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
                             engine,
-                            &runtime,
                             [&wide, &wide],
                             [&wide, &wide],
                             784,
@@ -149,7 +144,6 @@ macro_rules! su2_control {
                         let wide = space(&[(0, 2), (1, 2), (2, 2), (3, 2)]);
                         let source: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
                             engine,
-                            &runtime,
                             [&wide, &wide],
                             [&wide, &wide],
                             783,
@@ -157,7 +151,6 @@ macro_rules! su2_control {
                         .unwrap();
                         let other: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
                             engine,
-                            &runtime,
                             [&wide, &wide],
                             [&wide, &wide],
                             784,
@@ -322,13 +315,12 @@ fn main() {
         "su4_repartition" => (4, su_irrep(&[1, 0, 1]), "repartition"),
         _ => panic!("unknown measurement case: {case}"),
     };
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |trees, _| {
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, _| {
             trees.codomain_vertices()[0].get() as f64
         })
         .unwrap();

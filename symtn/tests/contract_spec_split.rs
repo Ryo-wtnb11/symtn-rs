@@ -23,7 +23,7 @@ use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCo
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use crate::tables::*;
-use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 
 fn permutations(n: usize) -> Vec<Vec<usize>> {
     if n == 0 {
@@ -156,17 +156,14 @@ where
     D: Payload,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let dual = v.dual().unwrap();
-    let a =
-        TensorMap::<R, D>::from_subblock_fn(engine, &runtime, [v, &dual], [v], fill(11)).unwrap();
-    let b =
-        TensorMap::<R, D>::from_subblock_fn(engine, &runtime, [v], [&dual, v], fill(12)).unwrap();
-    let lazy = TensorMap::<R, D>::from_subblock_fn(engine, &runtime, [v], [v, &dual], fill(13))
+    let a = TensorMap::<R, D>::from_subblock_fn(engine, [v, &dual], [v], fill(11)).unwrap();
+    let b = TensorMap::<R, D>::from_subblock_fn(engine, [v], [&dual, v], fill(12)).unwrap();
+    let lazy = TensorMap::<R, D>::from_subblock_fn(engine, [v], [v, &dual], fill(13))
         .unwrap()
         .adjoint(engine)
         .unwrap();
-    let lazy_rhs = TensorMap::<R, D>::from_subblock_fn(engine, &runtime, [&dual, v], [v], fill(14))
+    let lazy_rhs = TensorMap::<R, D>::from_subblock_fn(engine, [&dual, v], [v], fill(14))
         .unwrap()
         .adjoint(engine)
         .unwrap();
@@ -203,12 +200,11 @@ where
         + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let t = TensorMap::<R, f64>::from_subblock_fn(engine, &runtime, [v, v], [v], fill(21)).unwrap();
+    let t = TensorMap::<R, f64>::from_subblock_fn(engine, [v, v], [v], fill(21)).unwrap();
     let s = t.svd_compact(engine, &[0, 1], &[2]).unwrap().s;
     // A mixed compact + dense sum yields dense storage (as `forced_dense` in
     // `typed_facade.rs` pins); the dense route then runs no compact arm.
-    let zeros = TensorMap::<R, f64>::zeros(engine, &runtime, &s.codomain(), &s.domain()).unwrap();
+    let zeros = TensorMap::<R, f64>::zeros(engine, &s.codomain(), &s.domain()).unwrap();
     let dense_s = s.axpby(engine, 1.0, &zeros, 1.0).unwrap();
     assert!(symtn::expert::diagonal_spectrum(engine, &dense_s)
         .unwrap()
@@ -258,15 +254,13 @@ fn compact_diagonal_arms_match_contract_then_permute() {
 #[test]
 fn non_symmetric_braiding_is_unsupported_for_every_split() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg =
         GradedSpace::new(table_fibonacci(), [(fib_object(1), 1), (fib_object(2), 1)]).unwrap();
     // Fibonacci F-symbols are complex, so the payload is too.
-    let a =
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
-            Complex64::new(1.0, 0.5)
-        })
-        .unwrap();
+    let a = TensorMap::<_, Complex64>::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
+        Complex64::new(1.0, 0.5)
+    })
+    .unwrap();
     for (codomain, domain) in [
         (&[0][..], &[1][..]),
         (&[1][..], &[0][..]),
@@ -300,7 +294,6 @@ fn checked_generic_split_matches_contract_then_permute() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -311,11 +304,9 @@ fn checked_generic_split_matches_contract_then_permute() {
         next
     };
     let a =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], &mut value)
-            .unwrap();
+        TensorMap::<_, f64>::from_subblock_fn(engine, [&leg, &leg], [&leg], &mut value).unwrap();
     let b =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&leg], [&leg, &leg], &mut value)
-            .unwrap();
+        TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg, &leg], &mut value).unwrap();
     let identity = [0, 1, 2, 3];
     let default = ContractSpec::new(&[2], &[0], &identity[..2], &identity[2..]);
     let contracted = a.contract(engine, &b, default).unwrap();

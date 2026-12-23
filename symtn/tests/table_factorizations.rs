@@ -27,7 +27,7 @@ use symtn::typed::Engine;
 
 use num_complex::Complex64;
 use symtn::typed::{
-    ContractSpec, EighFullPlan, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Runtime,
+    ContractSpec, EighFullPlan, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar,
     SectorSpectrum, StackedTensorMap, Svd, TensorMap, Truncation,
 };
 
@@ -63,13 +63,13 @@ fn assert_near(what: &str, x: &Table, y: &Table) {
     );
 }
 
-fn identity(runtime: &Runtime, legs: &[GradedSpace<TableCategoryRule>]) -> Table {
+fn identity(legs: &[GradedSpace<TableCategoryRule>]) -> Table {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::isomorphism(engine, runtime, legs, legs).unwrap()
+    TensorMap::isomorphism(engine, legs, legs).unwrap()
 }
 
 /// `w^H w = id` on the domain of `w`.
-fn assert_isometry(what: &str, runtime: &Runtime, w: &Table) {
+fn assert_isometry(what: &str, w: &Table) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let gram = w
         .adjoint(engine)
@@ -78,7 +78,7 @@ fn assert_isometry(what: &str, runtime: &Runtime, w: &Table) {
         .unwrap()
         .compose(engine, w)
         .unwrap();
-    assert_near(what, &gram, &identity(runtime, &w.domain()));
+    assert_near(what, &gram, &identity(&w.domain()));
 }
 
 /// Nonzero degeneracies of a leg, by AnyonWiki label.
@@ -97,7 +97,6 @@ fn degeneracies(leg: &GradedSpace<TableCategoryRule>) -> Vec<(u16, usize)> {
 }
 
 struct Case {
-    runtime: Runtime,
     v: GradedSpace<TableCategoryRule>,
     /// `d_c` by AnyonWiki label.
     dim: fn(u16) -> f64,
@@ -120,7 +119,6 @@ impl Case {
         )
         .unwrap();
         Self {
-            runtime: Runtime::new(),
             v,
             dim,
             pair_blocks,
@@ -160,7 +158,6 @@ impl Case {
         let v = &self.v;
         TensorMap::from_subblock_fn(
             engine,
-            &self.runtime,
             vec![v; codomain],
             vec![v; domain],
             |trees, index| entry(v.rule(), tag, trees, index),
@@ -322,7 +319,6 @@ fn assert_rank_nullity(
 }
 fn decompositions_reconstruct(case: &Case) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = &case.runtime;
     let t = case.filled("t", 2, 2);
     let tall = case.filled("x", 2, 1);
     let wide = case.filled("y", 1, 2);
@@ -337,10 +333,9 @@ fn decompositions_reconstruct(case: &Case) {
             .unwrap(),
         &t,
     );
-    assert_isometry("svd u", runtime, &u);
+    assert_isometry("svd u", &u);
     assert_isometry(
         "svd vh^H",
-        runtime,
         &vh.adjoint(engine).unwrap().materialize(engine).unwrap(),
     );
     let Svd { u, s, vh } = t.svd_full(engine, &[0, 1], &[2, 3]).unwrap();
@@ -353,7 +348,7 @@ fn decompositions_reconstruct(case: &Case) {
             .unwrap(),
         &t,
     );
-    assert_isometry("full svd u", runtime, &u);
+    assert_isometry("full svd u", &u);
 
     for (what, Qr { q, r }) in [
         (
@@ -363,7 +358,7 @@ fn decompositions_reconstruct(case: &Case) {
         ("qr_full", tall.qr_full(engine, &[0, 1], &[2]).unwrap()),
     ] {
         assert_near(what, &q.compose(engine, &r).unwrap(), &tall);
-        assert_isometry(what, runtime, &q);
+        assert_isometry(what, &q);
     }
     for (what, Lq { l, q }) in [
         (
@@ -375,18 +370,16 @@ fn decompositions_reconstruct(case: &Case) {
         assert_near(what, &l.compose(engine, &q).unwrap(), &wide);
         assert_isometry(
             what,
-            runtime,
             &q.adjoint(engine).unwrap().materialize(engine).unwrap(),
         );
     }
     let LeftPolar { w, p } = tall.left_polar(engine, &[0, 1], &[2]).unwrap();
     assert_near("left polar", &w.compose(engine, &p).unwrap(), &tall);
-    assert_isometry("left polar w", runtime, &w);
+    assert_isometry("left polar w", &w);
     let RightPolar { p, wh } = wide.right_polar(engine, &[0], &[1, 2]).unwrap();
     assert_near("right polar", &p.compose(engine, &wh).unwrap(), &wide);
     assert_isometry(
         "right polar wh^H",
-        runtime,
         &wh.adjoint(engine).unwrap().materialize(engine).unwrap(),
     );
 
@@ -409,7 +402,7 @@ fn decompositions_reconstruct(case: &Case) {
             .unwrap(),
         &hermitian,
     );
-    assert_isometry("eigh v", runtime, &eigh.v);
+    assert_isometry("eigh v", &eigh.v);
     // The values-only spectra are the factor's diagonal, sector by sector.
     assert_same_spectra(
         "eigh_vals vs diag(eigh d)",
@@ -437,7 +430,7 @@ fn decompositions_reconstruct(case: &Case) {
             .unwrap()
             .compose(engine, &eig.v)
             .unwrap(),
-        &identity(runtime, &eig.v.domain()),
+        &identity(&eig.v.domain()),
     );
 
     // exp(h) = v exp(d) v^H; inv(t) t = id; t solve(t, y) = y.
@@ -459,7 +452,7 @@ fn decompositions_reconstruct(case: &Case) {
         &small.exp(engine, &[0, 1], &[2, 3]).unwrap(),
         &spectral_exp,
     );
-    let id = identity(runtime, &t.domain());
+    let id = identity(&t.domain());
     assert_near(
         "inv t",
         &t.inv(engine, &[0, 1], &[2, 3])
@@ -477,7 +470,7 @@ fn decompositions_reconstruct(case: &Case) {
     // Null spaces: orthonormal, annihilated by the input, of the size
     // rank–nullity gives.
     let n = tall.left_null(engine, &[0, 1], &[2]).unwrap();
-    assert_isometry("left null", runtime, &n);
+    assert_isometry("left null", &n);
     assert!(
         n.adjoint(engine)
             .unwrap()
@@ -498,7 +491,6 @@ fn decompositions_reconstruct(case: &Case) {
     let n = wide.right_null(engine, &[0], &[1, 2]).unwrap();
     assert_isometry(
         "right null",
-        runtime,
         &n.adjoint(engine).unwrap().materialize(engine).unwrap(),
     );
     let n_adjoint = n.adjoint(engine).unwrap();
@@ -747,7 +739,6 @@ fn exact_cutoff_is_inclusive(
     .unwrap();
     let t: Table = TensorMap::diagonal(
         engine,
-        &case.runtime,
         &bond,
         values
             .iter()
@@ -923,19 +914,18 @@ fn ising_planar_contraction_then_factorization() {
 
 /// `H = −Σ_i P^{(1)}_{i,i+1}` on `w^{⊗L}`, built as TensorKit builds it: the
 /// two-site vacuum-channel projector, `otimes` with identities, and sums.
-fn projector_chain(runtime: &Runtime, w: &GradedSpace<TableCategoryRule>, length: usize) -> Table {
+fn projector_chain(w: &GradedSpace<TableCategoryRule>, length: usize) -> Table {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // AnyonWiki label 1 is every table's unit.
-    let projector: Table =
-        TensorMap::from_subblock_fn(engine, runtime, [w, w], [w, w], |trees, _| {
-            Complex64::new(
-                (table_label(w.rule(), trees.coupled()) == 1) as u8 as f64,
-                0.0,
-            )
-        })
-        .unwrap();
+    let projector: Table = TensorMap::from_subblock_fn(engine, [w, w], [w, w], |trees, _| {
+        Complex64::new(
+            (table_label(w.rule(), trees.coupled()) == 1) as u8 as f64,
+            0.0,
+        )
+    })
+    .unwrap();
     let identity = |engine: &mut dyn Engine, n: usize| -> Table {
-        TensorMap::isomorphism(engine, runtime, vec![w; n], vec![w; n]).unwrap()
+        TensorMap::isomorphism(engine, vec![w; n], vec![w; n]).unwrap()
     };
     let mut hamiltonian: Option<Table> = None;
     for i in 1..length {
@@ -970,11 +960,7 @@ fn chain_spectra(h: &Table, length: usize) -> Vec<SectorSpectrum<TableObject>> {
 /// through `F^{x_{i−1} τ τ}_{x_{i+1}}[x_i, 𝟙]`, which is `1` for
 /// `x_{i−1} = x_{i+1} = 𝟙`, the first column `(φ^{−1}, φ^{−1/2})` of
 /// `F^{τττ}_τ` for `x_{i−1} = x_{i+1} = τ`, and zero otherwise.
-fn golden_chain_by_hand(
-    runtime: &Runtime,
-    w: &GradedSpace<TableCategoryRule>,
-    length: usize,
-) -> Table {
+fn golden_chain_by_hand(w: &GradedSpace<TableCategoryRule>, length: usize) -> Table {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let phi = (1.0 + 5.0_f64.sqrt()) / 2.0;
     let (unit, tau) = (fib_object(1), fib_object(2));
@@ -991,29 +977,23 @@ fn golden_chain_by_hand(
         path.push(coupled);
         path
     };
-    TensorMap::from_subblock_fn(
-        engine,
-        runtime,
-        vec![w; length],
-        vec![w; length],
-        |trees, _| {
-            let x = path(trees.codomain_innerlines(), *trees.coupled());
-            let y = path(trees.domain_innerlines(), *trees.coupled());
-            let mut value = 0.0;
-            for i in 1..length {
-                let others_agree = (0..=length).all(|k| k == i || x[k] == y[k]);
-                if !others_agree || x[i - 1] != x[i + 1] {
-                    continue;
-                }
-                value -= if x[i - 1] == unit {
-                    1.0
-                } else {
-                    f_column(x[i]) * f_column(y[i])
-                };
+    TensorMap::from_subblock_fn(engine, vec![w; length], vec![w; length], |trees, _| {
+        let x = path(trees.codomain_innerlines(), *trees.coupled());
+        let y = path(trees.domain_innerlines(), *trees.coupled());
+        let mut value = 0.0;
+        for i in 1..length {
+            let others_agree = (0..=length).all(|k| k == i || x[k] == y[k]);
+            if !others_agree || x[i - 1] != x[i + 1] {
+                continue;
             }
-            Complex64::new(value, 0.0)
-        },
-    )
+            value -= if x[i - 1] == unit {
+                1.0
+            } else {
+                f_column(x[i]) * f_column(y[i])
+            };
+        }
+        Complex64::new(value, 0.0)
+    })
     .unwrap()
 }
 
@@ -1060,11 +1040,10 @@ fn golden_chain_spectra_match_the_fusion_path_hamiltonian() {
             ],
         ),
     ];
-    let runtime = Runtime::new();
     let tau = GradedSpace::new(table_fibonacci(), [(fib_object(2), 1)]).unwrap();
     for length in 4..=8 {
-        let built = chain_spectra(&projector_chain(&runtime, &tau, length), length);
-        let by_hand = chain_spectra(&golden_chain_by_hand(&runtime, &tau, length), length);
+        let built = chain_spectra(&projector_chain(&tau, length), length);
+        let by_hand = chain_spectra(&golden_chain_by_hand(&tau, length), length);
         assert_eq!(built.len(), by_hand.len());
         for (b, h) in built.iter().zip(&by_hand) {
             assert_eq!(b.sector, h.sector);
@@ -1129,11 +1108,10 @@ fn free_fermion_spectrum(length: usize) -> Vec<(u16, Vec<f64>)> {
 
 #[test]
 fn ising_sigma_chain_matches_free_fermions() {
-    let runtime = Runtime::new();
     let sigma = GradedSpace::new(table_ising(), [(ising_object(3), 1)]).unwrap();
     for length in 4..=8 {
         let quantity = format!("chain{length}");
-        let built = chain_spectra(&projector_chain(&runtime, &sigma, length), length);
+        let built = chain_spectra(&projector_chain(&sigma, length), length);
         let closed_form = free_fermion_spectrum(length);
         let got: Vec<(u16, &[f64])> = built
             .iter()
@@ -1161,14 +1139,8 @@ fn a_real_complex_embedding_factorizes_exactly_as_the_real_symbol_rule() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // One path: the complex-symbol rule runs the real-symbol rule's
     // blockwise factorizations and dimension weights bit for bit.
-    let runtime = Runtime::new();
-    let (_, complex) = operands!(
-        engine,
-        &runtime,
-        Embedded::<_, false>(su2_rule()),
-        su2_sectors()
-    );
-    let (_, real) = operands!(engine, &runtime, su2_rule(), su2_sectors());
+    let (_, complex) = operands!(engine, Embedded::<_, false>(su2_rule()), su2_sectors());
+    let (_, real) = operands!(engine, su2_rule(), su2_sectors());
     let bits = |spectra: Vec<SectorSpectrum<symtn_core::LieIrrep>>| -> Vec<(symtn_core::LieIrrep, Vec<u64>)> {
         spectra
             .into_iter()
@@ -1235,13 +1207,7 @@ fn a_non_real_quantum_dimension_is_refused_by_truncation() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // SU(2) is `Simple`: a rank budget reads `dim(c)`. The SVD itself reads
     // no dimension and succeeds.
-    let runtime = Runtime::new();
-    let (_, t) = operands!(
-        engine,
-        &runtime,
-        Embedded::<_, true>(su2_rule()),
-        su2_sectors()
-    );
+    let (_, t) = operands!(engine, Embedded::<_, true>(su2_rule()), su2_sectors());
     let Svd { s, .. } = t.svd_compact(engine, &[0, 1], &[2, 3]).unwrap();
     let error = s.domain()[0]
         .find_truncated(&s.diagview(engine).unwrap(), &Truncation::rank(5))

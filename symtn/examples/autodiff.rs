@@ -6,7 +6,7 @@
 
 use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{AdRuntime, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol};
-use symtn::typed::{GradedSpace, Runtime, Svd, TensorMap, Truncation};
+use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
 
 type T = TensorMap<U1FusionRule, f64>;
 
@@ -16,13 +16,12 @@ fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let rt = Runtime::new();
     let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
-    let x = T::rand_with_seed(engine, &rt, [&v], [&v], 1)?;
-    let delta = T::rand_with_seed(engine, &rt, [&v], [&v], 2)?;
+    let x = T::rand_with_seed(engine, [&v], [&v], 1)?;
+    let delta = T::rand_with_seed(engine, [&v], [&v], 2)?;
     // The map with spectrum `d0` on charge 0 and `d1` on charge 1.
     let diag = |engine: &mut CpuEngine, d0: Vec<f64>, d1: Vec<f64>| {
-        T::diagonal(engine, &rt, &v, [(charge(0), d0), (charge(1), d1)])?.materialize(engine)
+        T::diagonal(engine, &v, [(charge(0), d0), (charge(1), d1)])?.materialize(engine)
     };
     let a = diag(engine, vec![3.0, 1.0], vec![0.5])?;
 

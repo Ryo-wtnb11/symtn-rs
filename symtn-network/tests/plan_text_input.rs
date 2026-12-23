@@ -9,7 +9,7 @@ use std::sync::Arc;
 use symtn::typed::Engine;
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{Error, GradedSpace, TensorMap};
 use symtn_network::{
     plan_cache, ContractError, ContractionPlan, Network, SliceKind, SlicePlan, SlicedPlan,
 };
@@ -36,14 +36,14 @@ fn chain() -> Network {
     )
 }
 
-fn chain_tensors(engine: &mut dyn Engine, runtime: &Runtime) -> [TensorMap<U1FusionRule, f64>; 3] {
+fn chain_tensors(engine: &mut dyn Engine) -> [TensorMap<U1FusionRule, f64>; 3] {
     let provider = Arc::new(U1FusionRule);
     let space = |dim| GradedSpace::new(Arc::clone(&provider), [(charge(0), dim)]).unwrap();
     let (two, eight) = (space(2), space(8));
     [
-        TensorMap::rand_with_seed(engine, runtime, [&two], [&two], 1).unwrap(),
-        TensorMap::rand_with_seed(engine, runtime, [&two], [&two], 2).unwrap(),
-        TensorMap::rand_with_seed(engine, runtime, [&two], [&eight], 3).unwrap(),
+        TensorMap::rand_with_seed(engine, [&two], [&two], 1).unwrap(),
+        TensorMap::rand_with_seed(engine, [&two], [&two], 2).unwrap(),
+        TensorMap::rand_with_seed(engine, [&two], [&eight], 3).unwrap(),
     ]
 }
 
@@ -175,9 +175,8 @@ fn load_plan_cache_drops_unparsable_entries_and_keeps_the_rest() {
     assert_ne!(stale_header, header);
     // A later process: an empty cache, persistence off.
     plan_cache::clear();
-    let runtime = Runtime::new();
     assert_eq!(plan_cache::load(&stale), 0);
-    let tensors = chain_tensors(engine, &runtime);
+    let tensors = chain_tensors(engine);
     chain().contract(engine, &tensors.each_ref()).unwrap();
     assert_eq!(plan_cache::stats().persisted_orders, 0);
 }
@@ -212,9 +211,8 @@ fn loaded_non_greedy_order_is_replayed_instead_of_searched() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     // Record the searched order to learn this network's persisted key.
-    let searched = Runtime::new();
     assert_eq!(plan_cache::load(""), 0);
-    let tensors = chain_tensors(engine, &searched);
+    let tensors = chain_tensors(engine);
     let expected = chain().contract(engine, &tensors.each_ref()).unwrap();
     let saved = plan_cache::save();
     let topology = saved.lines().nth(1).unwrap().strip_prefix("TOPO ").unwrap();
@@ -226,9 +224,8 @@ fn loaded_non_greedy_order_is_replayed_instead_of_searched() {
 
     // A later process: an empty cache.
     plan_cache::clear();
-    let replayed = Runtime::new();
     assert_eq!(plan_cache::load(&blob), 1);
-    let tensors = chain_tensors(engine, &replayed);
+    let tensors = chain_tensors(engine);
     let actual = chain().contract(engine, &tensors.each_ref()).unwrap();
     // A fresh search would have recorded its own order over the loaded one.
     assert_eq!(plan_cache::save(), blob);
@@ -246,9 +243,8 @@ fn loaded_non_greedy_order_is_replayed_instead_of_searched() {
 fn loaded_order_for_another_network_is_rejected_when_used() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let searched = Runtime::new();
     assert_eq!(plan_cache::load(""), 0);
-    let tensors = chain_tensors(engine, &searched);
+    let tensors = chain_tensors(engine);
     chain().contract(engine, &tensors.each_ref()).unwrap();
     let saved = plan_cache::save();
     let topology = saved.lines().nth(1).unwrap().strip_prefix("TOPO ").unwrap();
@@ -258,12 +254,11 @@ fn loaded_order_for_another_network_is_rejected_when_used() {
     let wrong_labels = B_C_FIRST.replacen("3 32 \"j\"", "3 32 \"k\"", 1);
     // A later process: an empty cache.
     plan_cache::clear();
-    let runtime = Runtime::new();
     assert_eq!(
         plan_cache::load(&cache_blob(&[(topology, &wrong_labels)])),
         1
     );
-    let tensors = chain_tensors(engine, &runtime);
+    let tensors = chain_tensors(engine);
     assert!(matches!(
         chain().contract(engine, &tensors.each_ref()),
         Err(Error::InvalidArgument(message)) if message.contains("result_labels")
@@ -344,9 +339,8 @@ fn plan_cache_persists_and_replays_an_order_for_labels_needing_escapes() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     // A searched entry saves and reloads byte-identically.
-    let searched = Runtime::new();
     assert_eq!(plan_cache::load(""), 0);
-    let tensors = chain_tensors(engine, &searched);
+    let tensors = chain_tensors(engine);
     let expected = odd_chain().contract(engine, &tensors.each_ref()).unwrap();
     let saved = plan_cache::save();
     assert_eq!(saved.lines().filter(|l| l.starts_with("TOPO ")).count(), 1);
@@ -361,9 +355,8 @@ fn plan_cache_persists_and_replays_an_order_for_labels_needing_escapes() {
     assert_ne!(saved, blob);
     // A later process: an empty cache.
     plan_cache::clear();
-    let replayed = Runtime::new();
     assert_eq!(plan_cache::load(&blob), 1);
-    let tensors = chain_tensors(engine, &replayed);
+    let tensors = chain_tensors(engine);
     let actual = odd_chain().contract(engine, &tensors.each_ref()).unwrap();
     assert_eq!(plan_cache::save(), blob);
     numerics::assert_slices_close(

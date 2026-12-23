@@ -31,7 +31,6 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, StructureSignature, TensorMap};
 
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
@@ -59,9 +58,8 @@ macro_rules! check_fixture {
     ($engine:ident, $label:expr, $leg:expr) => {{
         let label: &str = $label;
         let leg = $leg;
-        let runtime = Runtime::new();
         let mut build = |codomain: [_; 2], domain: [_; 1]| {
-            TensorMap::<_, f64>::zeros($engine, &runtime, codomain, domain).unwrap()
+            TensorMap::<_, f64>::zeros($engine, codomain, domain).unwrap()
         };
         let (a, b) = (leg(0), leg(0));
         let base = build([&a, &a], [&a]).structure_signature();
@@ -162,7 +160,6 @@ fn checked_generic_rule_instance_separates_signatures() {
     let _serial = crate::counting_alloc::serial();
     // What: SU(3) and SU(4) trivial legs share hom space and block structure
     // (the unit test checks the fields), so the rule alone separates them.
-    let runtime = Runtime::new();
     let rule = |rank: usize| {
         Arc::new(
             symtn::sector::LieGroupFusionRule::generic(
@@ -174,7 +171,7 @@ fn checked_generic_rule_instance_separates_signatures() {
     let (first_su3, second_su3, su4) = (rule(3), rule(3), rule(4));
     let mut signature = |rule: &Arc<symtn::sector::LieGroupFusionRule>, trivial: LieIrrep| {
         let leg = GradedSpace::new(Arc::clone(rule), [(trivial, 2)]).unwrap();
-        TensorMap::<_, f64>::zeros(engine, &runtime, [&leg], [&leg])
+        TensorMap::<_, f64>::zeros(engine, [&leg], [&leg])
             .unwrap()
             .structure_signature()
     };
@@ -195,9 +192,9 @@ fn u1_leg(charges: std::ops::RangeInclusive<i32>, degeneracy: usize) -> GradedSp
     .unwrap()
 }
 
-fn u1_signature(runtime: &Runtime, leg: &GradedSpace<U1FusionRule>) -> StructureSignature {
+fn u1_signature(leg: &GradedSpace<U1FusionRule>) -> StructureSignature {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::<_, f64>::zeros(engine, runtime, [leg, leg], [leg])
+    TensorMap::<_, f64>::zeros(engine, [leg, leg], [leg])
         .unwrap()
         .structure_signature()
 }
@@ -206,29 +203,20 @@ fn u1_signature(runtime: &Runtime, leg: &GradedSpace<U1FusionRule>) -> Structure
 fn runtime_identity_separates_signatures() {
     let _serial = crate::counting_alloc::serial();
     let leg = u1_leg(-1..=1, 2);
-    let first = Runtime::new();
-    let second = Runtime::new();
-    let signature = u1_signature(&first, &leg);
-    assert_same(
-        &signature,
-        &u1_signature(&first.clone(), &leg),
-        "shared runtime",
-    );
-    assert_differ(&signature, &u1_signature(&second, &leg), "second runtime");
+    let signature = u1_signature(&leg);
+    assert_same(&signature, &u1_signature(&leg), "shared runtime");
+    assert_differ(&signature, &u1_signature(&leg), "second runtime");
 
     // A dead Runtime's signature never matches a Runtime built afterwards.
-    drop(first);
-    let third = Runtime::new();
-    assert_differ(&signature, &u1_signature(&third, &leg), "after drop");
+    assert_differ(&signature, &u1_signature(&leg), "after drop");
 }
 
 #[test]
 fn equal_across_clear_structure_caches() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let before = u1_signature(&runtime, &u1_leg(-2..=2, 3));
+    let before = u1_signature(&u1_leg(-2..=2, 3));
     clear_structure_caches();
-    let after = u1_signature(&runtime, &u1_leg(-2..=2, 3));
+    let after = u1_signature(&u1_leg(-2..=2, 3));
     assert_ne!(
         format!("{before:?}"),
         format!("{after:?}"),
@@ -240,8 +228,7 @@ fn equal_across_clear_structure_caches() {
 #[test]
 fn equal_across_complete_owner_eviction() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let before = u1_signature(&runtime, &u1_leg(-3..=3, 5));
+    let before = u1_signature(&u1_leg(-3..=3, 5));
     let cache = StructureCacheKind::DegeneracyStructure;
     let before_info = structure_cache_info(cache);
     let budget = before_info.byte_budget();
@@ -251,7 +238,7 @@ fn equal_across_complete_owner_eviction() {
     assert_eq!(structure_cache_info(cache).entries(), 0);
     assert!(structure_cache_info(cache).evictions() > before_info.evictions());
     set_structure_cache_byte_budget(cache, budget);
-    let after = u1_signature(&runtime, &u1_leg(-3..=3, 5));
+    let after = u1_signature(&u1_leg(-3..=3, 5));
     assert_ne!(
         format!("{before:?}"),
         format!("{after:?}"),
@@ -264,7 +251,6 @@ fn equal_across_complete_owner_eviction() {
 fn equal_for_oversized_structures_above_the_complete_cache_budget() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     // An explicit small budget rejects this otherwise ordinary complete layout.
     // Rejected layouts receive distinct process ids but remain semantically
     // equal while each signature owns its independently constructed content.
@@ -273,7 +259,7 @@ fn equal_for_oversized_structures_above_the_complete_cache_budget() {
     let budget = structure_cache_info(cache).byte_budget();
     set_structure_cache_byte_budget(cache, 1);
     let mut signature = || {
-        TensorMap::<_, f64>::zeros(engine, &runtime, [&leg], [&leg])
+        TensorMap::<_, f64>::zeros(engine, [&leg], [&leg])
             .unwrap()
             .structure_signature()
     };
@@ -295,10 +281,9 @@ fn equal_for_oversized_structures_above_the_complete_cache_budget() {
 #[test]
 fn shared_structure_comparison_does_not_allocate() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let leg = u1_leg(-2..=2, 2);
-    let first = u1_signature(&runtime, &leg);
-    let second = u1_signature(&runtime, &leg);
+    let first = u1_signature(&leg);
+    let second = u1_signature(&leg);
     assert_eq!(
         format!("{first:?}"),
         format!("{second:?}"),
@@ -307,6 +292,6 @@ fn shared_structure_comparison_does_not_allocate() {
     let (equal, allocations) = measure_calls(|| first == second);
     assert!(equal);
     assert_eq!(allocations, 0, "pointer fast path");
-    let (_, allocations) = measure_calls(|| hash_of(&first));
+    let (_, allocations) = measure_calls(|| hash_of());
     assert_eq!(allocations, 0, "hash");
 }

@@ -18,8 +18,7 @@ use symtn_core as sector_types;
 
 use symtn::sector::U1FusionRule;
 use symtn::typed::{
-    Complex64, ContractSpec, CpuEngine, Eig, Error, GradedSpace, Pool, Runtime, TensorMap,
-    TensorScalar,
+    Complex64, ContractSpec, CpuEngine, Eig, Error, GradedSpace, Pool, TensorMap, TensorScalar,
 };
 
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
@@ -82,7 +81,7 @@ fn structure_cache_info(kind: StructureCacheKind) -> StructureCacheInfo {
         .expect("every structure cache kind reports")
 }
 
-fn counters(_: &Runtime) -> Counters {
+fn counters() -> Counters {
     Counters {
         completed: structure_cache_info(StructureCacheKind::CompletedTreeTransformer),
         fusion_layout: structure_cache_info(StructureCacheKind::SectorStructure),
@@ -163,7 +162,6 @@ fn print_sample(
     reason = "the example harness keeps local labels, phases, timing policy, and measured closure explicit"
 )]
 fn bench<T, E>(
-    runtime: &Runtime,
     symmetry: &str,
     operation: &str,
     form: &str,
@@ -172,12 +170,12 @@ fn bench<T, E>(
     min_time: Duration,
     mut operation_fn: impl FnMut() -> Result<T, E>,
 ) -> Result<T, E> {
-    let cold_before = counters(runtime);
+    let cold_before = counters();
     let cold_start = Instant::now();
     let (cold_output, cold_allocations) = measure_allocations(&mut operation_fn)?;
     black_box(&cold_output);
     let cold_elapsed = cold_start.elapsed();
-    let cold_after = counters(runtime);
+    let cold_after = counters();
     print_sample(
         symmetry,
         operation,
@@ -192,7 +190,7 @@ fn bench<T, E>(
 
     black_box(operation_fn()?);
     black_box(operation_fn()?);
-    let warm_before = counters(runtime);
+    let warm_before = counters();
     let warm_start = Instant::now();
     let mut iterations = 0;
     let (_, warm_allocations) = measure_allocations(|| {
@@ -203,7 +201,7 @@ fn bench<T, E>(
         Ok(())
     })?;
     let warm_elapsed = warm_start.elapsed();
-    let warm_after = counters(runtime);
+    let warm_after = counters();
     print_sample(
         symmetry,
         operation,
@@ -223,17 +221,6 @@ fn bench<T, E>(
         ));
     }
     Ok(cold_output)
-}
-
-fn benchmark_runtime() -> Result<Runtime, Error> {
-    if std::env::var("OP_MATRIX_CACHE").as_deref() == Ok("disabled") {
-        // Process-global: every build is offered and rejected.
-        symtn::cache::configure_budgets([
-            (StructureCacheKind::CompletedTreeTransformer, 0),
-            (StructureCacheKind::TreeTransformCoefficients, 0),
-        ]);
-    }
-    Ok(Runtime::new())
 }
 
 /// The engine every row runs on: `OP_MATRIX_THREADS` workers (default 1,
@@ -569,7 +556,6 @@ fn bench_adapter_shape<T: OrientedScalar>(
 }
 
 fn bench_public_shape<T: OrientedScalar>(
-    runtime: &Runtime,
     form: &str,
     min_time: Duration,
     expected: &[(T, usize)],
@@ -580,7 +566,7 @@ fn bench_public_shape<T: OrientedScalar>(
         assert_oriented_close(&[first], &[expected[case].0]);
         assert_eq!(len, expected[case].1);
     }
-    let before = counters(runtime);
+    let before = counters();
     let started = Instant::now();
     let mut iterations = 0;
     let (marker, allocations) = measure_allocations(|| {
@@ -595,7 +581,7 @@ fn bench_public_shape<T: OrientedScalar>(
     })?;
     let elapsed = started.elapsed();
     assert_eq!(iterations % expected.len() as u64, 0);
-    let after = counters(runtime);
+    let after = counters();
     print_sample(
         "U1Public",
         "oriented_uniform_run",
@@ -658,7 +644,6 @@ fn discard_public_oracles<T: OrientedScalar>(
 }
 
 fn public_fixture<T: OrientedScalar>(
-    runtime: &Runtime,
     sectors: usize,
     degeneracy: usize,
 ) -> Result<PublicFixture<T>, Error> {
@@ -674,26 +659,24 @@ fn public_fixture<T: OrientedScalar>(
     let rhs_value = |charge: i32, indices: &[usize]| {
         T::sample(charge as usize * 1013 + 2 * indices[0] + 5 * indices[1] + 401)
     };
-    let lhs = TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |trees, indices| {
+    let lhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
         lhs_value(trees.coupled().charge(), indices)
     })?;
     let lhs_adjoint = lhs.adjoint(engine)?;
-    let rhs = TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |trees, indices| {
+    let rhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
         rhs_value(trees.coupled().charge(), indices)
     })?;
-    let expected_direct =
-        TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |trees, indices| {
-            let charge = trees.coupled().charge();
-            let mut sum = T::zero();
-            for inner in 0..degeneracy {
-                sum = sum
-                    + lhs_value(charge, &[indices[0], inner])
-                        * rhs_value(charge, &[inner, indices[1]]);
-            }
-            sum
-        })?;
+    let expected_direct = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
+        let charge = trees.coupled().charge();
+        let mut sum = T::zero();
+        for inner in 0..degeneracy {
+            sum = sum
+                + lhs_value(charge, &[indices[0], inner]) * rhs_value(charge, &[inner, indices[1]]);
+        }
+        sum
+    })?;
     let expected_adjoint =
-        TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |trees, indices| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
             let charge = trees.coupled().charge();
             let mut sum = T::zero();
             for inner in 0..degeneracy {
@@ -1155,10 +1138,8 @@ fn run_checked_compact_input_fixture<D: HarnessScalar>(
     sector_count: usize,
     min_time: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let setup_runtime = benchmark_runtime()?;
     let setup_symmetry = format!("GenericCheckedInput-{workload}-{}", D::NAME);
     drop(bench(
-        &setup_runtime,
         &setup_symmetry,
         "checked_compact_input_fixture",
         "setup",
@@ -1209,10 +1190,8 @@ fn run_checked_compact_input_fixture<D: HarnessScalar>(
         assert_checked_source_unchanged(&changed_fixture.data, &changed_original);
 
         let symmetry = format!("GenericCheckedInput-{workload}-{layout}-{}", D::NAME);
-        let runtime = benchmark_runtime()?;
         let mut dense = DefaultDenseExecutor::new();
         let qr = bench(
-            &runtime,
             &symmetry,
             "checked_compact_input_qr",
             "owned",
@@ -1224,7 +1203,6 @@ fn run_checked_compact_input_fixture<D: HarnessScalar>(
         assert_checked_pair_reconstructs(&qr.q, &qr.r, sector_count);
         drop(qr);
         let svd = bench(
-            &runtime,
             &symmetry,
             "checked_compact_input_svd",
             "owned",
@@ -1237,7 +1215,6 @@ fn run_checked_compact_input_fixture<D: HarnessScalar>(
         assert_checked_svd_reconstructs(&u, &spectrum, &vh, sector_count);
         drop((u, vh, spectrum));
         let lq = bench(
-            &runtime,
             &symmetry,
             "checked_compact_input_lq",
             "owned",
@@ -1251,11 +1228,9 @@ fn run_checked_compact_input_fixture<D: HarnessScalar>(
         assert_checked_source_unchanged(&fixture.data, &original);
 
         for operation in ["qr", "svd", "lq"] {
-            let runtime = benchmark_runtime()?;
             let mut dense = DefaultDenseExecutor::new();
             let mut changed = false;
             bench(
-                &runtime,
                 &symmetry,
                 &format!("checked_compact_input_{operation}_shape_alternating"),
                 "owned",
@@ -1797,9 +1772,7 @@ fn run_checked_eig<D: HarnessScalar<Eig = Complex64>>(
     sector_count: usize,
     min_time: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let setup_runtime = benchmark_runtime()?;
     bench(
-        &setup_runtime,
         &format!("EigGeometry-{workload}-{}", D::NAME),
         "checked_eig_fixture",
         "setup",
@@ -1844,7 +1817,6 @@ fn run_checked_eig<D: HarnessScalar<Eig = Complex64>>(
         drop(preflight);
         let symmetry = format!("EigGeometry-{workload}-{layout}-{}", D::NAME);
         for (operation, is_eig) in [("checked_eig", true), ("compact_qr_control", false)] {
-            let runtime = benchmark_runtime()?;
             let mut dense = DefaultDenseExecutor::new();
             let fixed = if is_eig { &input } else { &control_input };
             let shape_changed = if is_eig {
@@ -1853,7 +1825,6 @@ fn run_checked_eig<D: HarnessScalar<Eig = Complex64>>(
                 &changed_control_input
             };
             bench(
-                &runtime,
                 &symmetry,
                 operation,
                 "owned",
@@ -1877,7 +1848,6 @@ fn run_checked_eig<D: HarnessScalar<Eig = Complex64>>(
             )?;
             let mut changed = false;
             bench(
-                &runtime,
                 &symmetry,
                 &format!("{operation}_shape_alternating"),
                 "owned",
@@ -1918,7 +1888,6 @@ fn run_mf_eig<D>(
 where
     D: HarnessScalar<Eig = Complex64> + symtn::typed::AdvancedLinalgScalar,
 {
-    let runtime = benchmark_runtime()?;
     let mut make = |d| -> Result<_, Box<dyn std::error::Error>> {
         let space = GradedSpace::new(
             U1FusionRule,
@@ -1926,14 +1895,12 @@ where
         )?;
         Ok(TensorMap::<U1FusionRule, D>::from_subblock_fn(
             engine,
-            &runtime,
             [&space],
             [&space],
             |trees, index| eig_value(trees.coupled().charge() as usize, index[0], index[1]),
         )?)
     };
     bench(
-        &runtime,
         &format!("EigGeometry-MF-{workload}-{}", D::NAME),
         "mf_eig_fixture",
         "setup",
@@ -1954,7 +1921,6 @@ where
     }
     let symmetry = format!("EigGeometry-MF-{workload}-{}", D::NAME);
     bench(
-        &runtime,
         &symmetry,
         "mf_eig",
         "owned",
@@ -1968,7 +1934,6 @@ where
     )?;
     let mut changed = false;
     bench(
-        &runtime,
         &symmetry,
         "mf_eig_shape_alternating",
         "owned",
@@ -2032,9 +1997,7 @@ fn run_checked_multitree_eig<D: HarnessScalar<Eig = Complex64>>(
     sector_count: usize,
     min_time: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let setup_runtime = benchmark_runtime()?;
     bench(
-        &setup_runtime,
         &format!("EigPlacement-{workload}-{}", D::NAME),
         "checked_multitree_fixture",
         "setup",
@@ -2078,10 +2041,8 @@ fn run_checked_multitree_eig<D: HarnessScalar<Eig = Complex64>>(
             ("checked_multitree_eig", true),
             ("compact_qr_multitree_control", false),
         ] {
-            let runtime = benchmark_runtime()?;
             let mut dense = DefaultDenseExecutor::new();
             bench(
-                &runtime,
                 &symmetry,
                 operation,
                 "owned",
@@ -2105,7 +2066,6 @@ fn run_checked_multitree_eig<D: HarnessScalar<Eig = Complex64>>(
             )?;
             let mut changed = false;
             bench(
-                &runtime,
                 &symmetry,
                 &format!("{operation}_shape_alternating"),
                 "owned",
@@ -2228,10 +2188,8 @@ fn run_full_qr_fixture<D: HarnessScalar>(
     aspect: CheckedMatrixAspect,
     min_time: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let setup_runtime = benchmark_runtime()?;
     let setup_symmetry = format!("FullQr-{workload}-{shape_name}-{}", D::NAME);
     drop(bench(
-        &setup_runtime,
         &setup_symmetry,
         "full_qr_fixture",
         "setup",
@@ -2264,10 +2222,8 @@ fn run_full_qr_fixture<D: HarnessScalar>(
         drop(preflight_dense);
         let symmetry = format!("FullQr-{workload}-{shape_name}-{layout}-{}", D::NAME);
         for operation in ["qr", "lq"] {
-            let runtime = benchmark_runtime()?;
             let mut dense = DefaultDenseExecutor::new();
             bench(
-                &runtime,
                 &symmetry,
                 &format!("checked_full_{operation}"),
                 "owned",
@@ -2278,7 +2234,6 @@ fn run_full_qr_fixture<D: HarnessScalar>(
             )?;
             let mut alternate = false;
             bench(
-                &runtime,
                 &symmetry,
                 &format!("checked_full_{operation}_shape_alternating"),
                 "owned",
@@ -2337,17 +2292,14 @@ macro_rules! run_provider {
                 if !form_enabled(form) {
                     continue;
                 }
-                let runtime = benchmark_runtime()?;
                 let source = TensorMap::<$rule, f64>::rand_with_seed(
                     $engine,
-                    &runtime,
                     [&space, &space],
                     [&space],
                     724,
                 )?;
                 if form == "owned" {
                     let cold = bench(
-                        &runtime,
                         $symmetry,
                         operation,
                         form,
@@ -2378,7 +2330,6 @@ macro_rules! run_provider {
                     };
                     let mut destination = expected.zeros_like($engine).unwrap();
                     bench(
-                        &runtime,
                         $symmetry,
                         operation,
                         form,
@@ -2413,10 +2364,8 @@ macro_rules! run_provider {
             if !operation_enabled(operation) || !form_enabled("owned") {
                 continue;
             }
-            let runtime = benchmark_runtime()?;
             let source = TensorMap::<$rule, f64>::rand_with_seed(
                 $engine,
-                &runtime,
                 [&space, &space],
                 [&space, &space],
                 727,
@@ -2427,7 +2376,6 @@ macro_rules! run_provider {
                 _ => unreachable!("fixed trace-operation table"),
             };
             let traced = bench(
-                &runtime,
                 $symmetry,
                 operation,
                 "owned",
@@ -2441,17 +2389,14 @@ macro_rules! run_provider {
             assert_same_tensor!($engine, traced, expected, logical_source);
         }
 
-        let runtime = benchmark_runtime()?;
         let lhs = TensorMap::<$rule, f64>::rand_with_seed(
             $engine,
-            &runtime,
             [&space, &space],
             [&space, &space],
             728,
         )?;
         let rhs = TensorMap::<$rule, f64>::rand_with_seed(
             $engine,
-            &runtime,
             [&space, &space],
             [&space, &space],
             729,
@@ -2462,7 +2407,6 @@ macro_rules! run_provider {
             let scale_name = format!("scale{suffix}");
             if operation_enabled(&scale_name) && form_enabled("owned") {
                 let scaled = bench(
-                    &runtime,
                     $symmetry,
                     &scale_name,
                     "owned",
@@ -2480,7 +2424,6 @@ macro_rules! run_provider {
                 let alpha = 0.75;
                 let beta = -0.25;
                 let added = bench(
-                    &runtime,
                     $symmetry,
                     &add_name,
                     "owned",
@@ -2499,7 +2442,6 @@ macro_rules! run_provider {
             let norm_name = format!("norm{suffix}");
             if operation_enabled(&norm_name) && form_enabled("owned") {
                 let value = bench(
-                    &runtime,
                     $symmetry,
                     &norm_name,
                     "owned",
@@ -2514,7 +2456,6 @@ macro_rules! run_provider {
             let inner_name = format!("inner{suffix}");
             if operation_enabled(&inner_name) && form_enabled("owned") {
                 let value = bench(
-                    &runtime,
                     $symmetry,
                     &inner_name,
                     "owned",
@@ -2528,23 +2469,19 @@ macro_rules! run_provider {
         }
 
         if operation_enabled("compose") && form_enabled("owned") {
-            let runtime = benchmark_runtime()?;
             let lhs = TensorMap::<$rule, f64>::rand_with_seed(
                 $engine,
-                &runtime,
                 [&space, &space],
                 [&space, &space],
                 725,
             )?;
             let rhs = TensorMap::<$rule, f64>::rand_with_seed(
                 $engine,
-                &runtime,
                 [&space, &space],
                 [&space, &space],
                 726,
             )?;
             let composed = bench(
-                &runtime,
                 $symmetry,
                 "compose",
                 "owned",
@@ -2591,24 +2528,20 @@ macro_rules! run_provider {
                 if !form_enabled(form) {
                     continue;
                 }
-                let runtime = benchmark_runtime()?;
                 let lhs = TensorMap::<$rule, f64>::rand_with_seed(
                     $engine,
-                    &runtime,
                     [&space, &space],
                     [&space, &space],
                     725,
                 )?;
                 let rhs = TensorMap::<$rule, f64>::rand_with_seed(
                     $engine,
-                    &runtime,
                     [&space, &space],
                     [&space, &space],
                     726,
                 )?;
                 if form == "owned" {
                     let cold = bench(
-                        &runtime,
                         $symmetry,
                         operation,
                         form,
@@ -2624,7 +2557,6 @@ macro_rules! run_provider {
                     let expected = lhs.contract($engine, &rhs, spec)?;
                     let mut destination = expected.zeros_like($engine).unwrap();
                     bench(
-                        &runtime,
                         $symmetry,
                         operation,
                         form,
@@ -2668,16 +2600,13 @@ fn run_checked_sun(
         if qr_only || !operation_enabled(operation) || !form_enabled("owned") {
             continue;
         }
-        let runtime = benchmark_runtime()?;
         let source = TensorMap::<LieGroupFusionRule, f64>::rand_with_seed(
             engine,
-            &runtime,
             [&space, &space],
             [&space],
             724,
         )?;
         let cold = bench(
-            &runtime,
             symmetry,
             operation,
             "owned",
@@ -2704,17 +2633,14 @@ fn run_checked_sun(
         println!("# {symmetry}: trace rows not measured: this matrix has no checked-Generic trace row; checked trace is exercised by the trace test suites");
     }
 
-    let runtime = benchmark_runtime()?;
     let lhs = TensorMap::<LieGroupFusionRule, f64>::rand_with_seed(
         engine,
-        &runtime,
         [&space, &space],
         [&space, &space],
         725,
     )?;
     let rhs = TensorMap::<LieGroupFusionRule, f64>::rand_with_seed(
         engine,
-        &runtime,
         [&space, &space],
         [&space, &space],
         726,
@@ -2772,7 +2698,6 @@ fn run_checked_sun(
         match action {
             0 => {
                 let scaled = bench(
-                    &runtime,
                     symmetry,
                     operation,
                     "owned",
@@ -2793,7 +2718,6 @@ fn run_checked_sun(
             }
             1 => {
                 let added = bench(
-                    &runtime,
                     symmetry,
                     operation,
                     "owned",
@@ -2815,7 +2739,6 @@ fn run_checked_sun(
             }
             2 => {
                 let norm = bench(
-                    &runtime,
                     symmetry,
                     operation,
                     "owned",
@@ -2832,7 +2755,6 @@ fn run_checked_sun(
             }
             3 => {
                 let inner = bench(
-                    &runtime,
                     symmetry,
                     operation,
                     "owned",
@@ -2846,7 +2768,6 @@ fn run_checked_sun(
             }
             4 => {
                 let composed = bench(
-                    &runtime,
                     symmetry,
                     operation,
                     "owned",
@@ -2868,7 +2789,6 @@ fn run_checked_sun(
             }
             8 => {
                 let Qr { q, r } = bench(
-                    &runtime,
                     symmetry,
                     operation,
                     "owned",
@@ -2889,7 +2809,6 @@ fn run_checked_sun(
                 let (codomain, domain) = output_axes.split_at(2);
                 let spec = ContractSpec::new(lhs_axes, &[0, 1], codomain, domain);
                 let output = bench(
-                    &runtime,
                     symmetry,
                     operation,
                     "owned",
@@ -3059,15 +2978,12 @@ macro_rules! preflight_public {
 macro_rules! run_public_dtype {
     ($engine:ident, $ty:ty, $class:expr, $sectors:expr, $degeneracy:expr, $min_time:expr) => {{
         for operation in ["direct_compose", "lazy_lhs_compose", "lazy_lhs_contract"] {
-            let preflight_runtime = benchmark_runtime()?;
-            let preflight = public_fixture::<$ty>(&preflight_runtime, $sectors, $degeneracy)?;
+            let preflight = public_fixture::<$ty>($sectors, $degeneracy)?;
             preflight_public!($engine, preflight);
             drop(preflight);
-            drop(preflight_runtime);
 
-            let runtime = benchmark_runtime()?;
             let (fixture, direct_marker, adjoint_marker) =
-                discard_public_oracles(public_fixture::<$ty>(&runtime, $sectors, $degeneracy)?);
+                discard_public_oracles(public_fixture::<$ty>($sectors, $degeneracy)?);
             let expected_marker = if operation == "direct_compose" {
                 direct_marker
             } else {
@@ -3076,7 +2992,6 @@ macro_rules! run_public_dtype {
             let form = format!("{}_{}_{}", $class, <$ty as HarnessScalar>::NAME, operation);
             let marker = match operation {
                 "direct_compose" => bench(
-                    &runtime,
                     "U1Public",
                     "oriented_uniform_run",
                     &form,
@@ -3086,7 +3001,6 @@ macro_rules! run_public_dtype {
                     || Ok::<_, Error>(observe_owned(fixture.lhs.compose($engine, &fixture.rhs)?)),
                 )?,
                 "lazy_lhs_compose" => bench(
-                    &runtime,
                     "U1Public",
                     "oriented_uniform_run",
                     &form,
@@ -3100,7 +3014,6 @@ macro_rules! run_public_dtype {
                     },
                 )?,
                 "lazy_lhs_contract" => bench(
-                    &runtime,
                     "U1Public",
                     "oriented_uniform_run",
                     &form,
@@ -3125,19 +3038,16 @@ macro_rules! run_public_dtype {
 
 macro_rules! run_public_shape_dtype {
     ($engine:ident, $ty:ty, $class:expr, $sectors:expr, $degeneracies:expr, $min_time:expr) => {{
-        let preflight_runtime = benchmark_runtime()?;
         for &degeneracy in $degeneracies {
-            let fixture = public_fixture::<$ty>(&preflight_runtime, $sectors, degeneracy)?;
+            let fixture = public_fixture::<$ty>($sectors, degeneracy)?;
             preflight_public!($engine, fixture);
         }
-        drop(preflight_runtime);
 
-        let runtime = benchmark_runtime()?;
         let mut fixtures = Vec::with_capacity($degeneracies.len());
         let mut expected = Vec::with_capacity($degeneracies.len());
         for &degeneracy in $degeneracies {
             let (fixture, _, adjoint_marker) =
-                discard_public_oracles(public_fixture::<$ty>(&runtime, $sectors, degeneracy)?);
+                discard_public_oracles(public_fixture::<$ty>($sectors, degeneracy)?);
             fixtures.push(fixture);
             expected.push(adjoint_marker);
         }
@@ -3147,7 +3057,7 @@ macro_rules! run_public_shape_dtype {
             <$ty as HarnessScalar>::NAME
         );
         let mut next = 0usize;
-        bench_public_shape(&runtime, &form, $min_time, &expected, || {
+        bench_public_shape(&form, $min_time, &expected, || {
             let case = next;
             next = (next + 1) % fixtures.len();
             let output = fixtures[case]

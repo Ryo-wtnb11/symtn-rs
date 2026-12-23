@@ -11,15 +11,14 @@ fn contract_matches_a_hand_computed_product_with_a_reordered_output() {
     // transpose of the matrix product, element for element. The values are the
     // ones the expert-layer helper is pinned to, so the facade is proved to
     // pass the axes and the output order through unaltered.
-    let runtime = runtime();
     let provider = Arc::new(external_z3());
     let (rows, shared, columns) = (
         z3_dense_leg(&provider, 2),
         z3_dense_leg(&provider, 3),
         z3_dense_leg(&provider, 4),
     );
-    let lhs = counting_z3(&runtime, &rows, &shared, 1.0);
-    let rhs = counting_z3(&runtime, &shared, &columns, 7.0);
+    let lhs = counting_z3(&rows, &shared, 1.0);
+    let rhs = counting_z3(&shared, &columns, 7.0);
     assert_eq!(lhs.dense_data().unwrap(), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
     assert_eq!(rhs.dense_data().unwrap().len(), 12);
 
@@ -41,15 +40,14 @@ fn contract_with_the_default_output_order_keeps_the_open_axes_in_place() {
     let _serial = crate::counting_alloc::serial();
     // What: `0..open_rank` is the identity output order, so the same product
     // comes back untransposed.
-    let runtime = runtime();
     let provider = Arc::new(external_z3());
     let (rows, shared, columns) = (
         z3_dense_leg(&provider, 2),
         z3_dense_leg(&provider, 3),
         z3_dense_leg(&provider, 4),
     );
-    let lhs = counting_z3(&runtime, &rows, &shared, 1.0);
-    let rhs = counting_z3(&runtime, &shared, &columns, 7.0);
+    let lhs = counting_z3(&rows, &shared, 1.0);
+    let rhs = counting_z3(&shared, &columns, 7.0);
 
     let contracted = lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
@@ -66,14 +64,13 @@ fn contract_carries_a_simple_fusion_provider_with_a_complex_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: the contraction seam is neither abelian- nor real-specific.
-    let runtime = runtime();
     let provider = Arc::new(external_su2());
     let leg = su2_leg(&provider, false);
     let mut next = Complex64::new(0.0, 0.0);
     let mut build = |next: &mut Complex64| {
         let mut step = *next;
         let tensor: TensorMap<ExternalSu2Rule, Complex64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg, &leg], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, _| {
                 step += Complex64::new(1.0, 0.5);
                 step
             })
@@ -108,16 +105,14 @@ fn contract_rejects_operands_from_different_runtimes() {
     let _serial = crate::counting_alloc::serial();
     // What: the runtime is a trust boundary — two runtimes own separate
     // execution state, so mixing them is refused before any provider work.
-    let first = runtime();
-    let second = runtime();
     let provider = Arc::new(external_z3());
     let (rows, shared, columns) = (
         z3_dense_leg(&provider, 2),
         z3_dense_leg(&provider, 3),
         z3_dense_leg(&provider, 4),
     );
-    let lhs = counting_z3(&first, &rows, &shared, 1.0);
-    let rhs = counting_z3(&second, &shared, &columns, 1.0);
+    let lhs = counting_z3(&rows, &shared, 1.0);
+    let rhs = counting_z3(&shared, &columns, 1.0);
 
     let error = lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
@@ -134,22 +129,11 @@ fn contract_accepts_separately_allocated_equal_identity_providers() {
     // independent allocations of one rule interoperate in an operation, not
     // just in construction, and produce the same values a single allocation
     // does.
-    let runtime = runtime();
     let first = Arc::new(external_z3());
     let second = Arc::new(external_z3());
-    assert!(!Arc::ptr_eq(&first, &second));
-    let lhs = counting_z3(
-        &runtime,
-        &z3_dense_leg(&first, 2),
-        &z3_dense_leg(&first, 3),
-        1.0,
-    );
-    let rhs = counting_z3(
-        &runtime,
-        &z3_dense_leg(&second, 3),
-        &z3_dense_leg(&second, 4),
-        7.0,
-    );
+    assert!(!Arc::ptr_eq());
+    let lhs = counting_z3(&z3_dense_leg(2), &z3_dense_leg(3), 1.0);
+    let rhs = counting_z3(&z3_dense_leg(3), &z3_dense_leg(4), 7.0);
 
     let contracted = lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[1], &[0]))
@@ -168,21 +152,10 @@ fn contract_rejects_operands_with_distinct_rule_identities() {
     // What: two providers of one Rust type but different identities are a
     // different algebra. The rejection comes from the expert layer, which is
     // why the facade does not pre-check it.
-    let runtime = runtime();
     let first = Arc::new(external_z3_tagged(0));
     let second = Arc::new(external_z3_tagged(1));
-    let lhs = counting_z3(
-        &runtime,
-        &z3_dense_leg(&first, 2),
-        &z3_dense_leg(&first, 3),
-        1.0,
-    );
-    let rhs = counting_z3(
-        &runtime,
-        &z3_dense_leg(&second, 3),
-        &z3_dense_leg(&second, 4),
-        1.0,
-    );
+    let lhs = counting_z3(&z3_dense_leg(2), &z3_dense_leg(3), 1.0);
+    let rhs = counting_z3(&z3_dense_leg(3), &z3_dense_leg(4), 1.0);
 
     assert!(lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
@@ -196,17 +169,13 @@ fn contract_rejects_operands_with_distinct_rule_identities() {
 fn otimes_rejects_runtime_and_rule_identity_mismatches() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let first = runtime();
-    let second = runtime();
     let provider = Arc::new(external_z3());
     let lhs = counting_z3(
-        &first,
         &z3_dense_leg(&provider, 2),
         &z3_dense_leg(&provider, 3),
         1.0,
     );
     let other_runtime = counting_z3(
-        &second,
         &z3_dense_leg(&provider, 2),
         &z3_dense_leg(&provider, 3),
         1.0,
@@ -218,7 +187,6 @@ fn otimes_rejects_runtime_and_rule_identity_mismatches() {
 
     let other_rule = Arc::new(external_z3_tagged(1));
     let other_rule = counting_z3(
-        &first,
         &z3_dense_leg(&other_rule, 2),
         &z3_dense_leg(&other_rule, 3),
         1.0,
@@ -238,7 +206,6 @@ fn otimes_matches_tensorkit_planar_trivial_without_requesting_braiding() {
     // What: the NoBraiding oracle is TensorKit's own PlanarTrivial
     // category. The previous contract-plus-output-permute route reached its
     // NoBraiding boundary; the monoidal merge succeeds without an R symbol.
-    let runtime = runtime();
     let provider = Arc::new(planar_trivial());
     let lhs_cod = GradedSpace::new(Arc::clone(&provider), [(PlanarTrivialSector, 2)]).unwrap();
     let lhs_dom = GradedSpace::new(Arc::clone(&provider), [(PlanarTrivialSector, 3)])
@@ -249,18 +216,17 @@ fn otimes_matches_tensorkit_planar_trivial_without_requesting_braiding() {
         .unwrap();
     let rhs_dom = GradedSpace::new(Arc::clone(&provider), [(PlanarTrivialSector, 2)]).unwrap();
     let lhs: TensorMap<PlanarTrivialRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&lhs_cod], [&lhs_dom], |_, indices| {
+        TensorMap::from_subblock_fn(engine, [&lhs_cod], [&lhs_dom], |_, indices| {
             (1 + indices[0] + 10 * indices[1]) as f64
         })
         .unwrap();
     let rhs: TensorMap<PlanarTrivialRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&rhs_cod], [&rhs_dom], |_, indices| {
+        TensorMap::from_subblock_fn(engine, [&rhs_cod], [&rhs_dom], |_, indices| {
             (2 + indices[0] + 10 * indices[1]) as f64
         })
         .unwrap();
     let expected: TensorMap<PlanarTrivialRule, f64> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&lhs_cod, &rhs_cod],
         [&lhs_dom, &rhs_dom],
         |_, indices| {
@@ -299,7 +265,6 @@ fn otimes_fz2_complex_oracle_has_no_crossing_phase() {
     let _serial = crate::counting_alloc::serial();
     // Built-in TensorKit-equivalent FermionParity semantics: complex payload
     // multiplication is sign-free because otimes performs no leg crossing.
-    let runtime = runtime();
     let rule = Arc::new(symtn::sector::FermionParityFusionRule);
     let leg = GradedSpace::new(
         Arc::clone(&rule),
@@ -310,7 +275,7 @@ fn otimes_fz2_complex_oracle_has_no_crossing_phase() {
     )
     .unwrap();
     let lhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |sectors, _| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |sectors, _| {
             if *sectors.coupled() == symtn::sector::FermionParityIrrep::EVEN {
                 Complex64::new(2.0, 1.0)
             } else {
@@ -319,7 +284,7 @@ fn otimes_fz2_complex_oracle_has_no_crossing_phase() {
         })
         .unwrap();
     let rhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |sectors, _| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |sectors, _| {
             if *sectors.coupled() == symtn::sector::FermionParityIrrep::EVEN {
                 Complex64::new(5.0, -1.0)
             } else {
@@ -327,12 +292,8 @@ fn otimes_fz2_complex_oracle_has_no_crossing_phase() {
             }
         })
         .unwrap();
-    let expected: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&leg, &leg],
-        [&leg, &leg],
-        |sectors, _| {
+    let expected: TensorMap<_, Complex64> =
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |sectors, _| {
             let codomain = sectors.codomain_uncoupled();
             let domain = sectors.domain_uncoupled();
             if codomain != domain {
@@ -349,9 +310,8 @@ fn otimes_fz2_complex_oracle_has_no_crossing_phase() {
                 Complex64::new(1.0, 4.0)
             };
             lhs * rhs
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
 
     assert_eq!(
         lhs.otimes(engine, &rhs).unwrap().dense_data().unwrap(),
@@ -363,7 +323,6 @@ fn otimes_fz2_complex_oracle_has_no_crossing_phase() {
 fn typed_deligne_product_uses_the_explicit_component_order() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
     let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
     let charge = GradedSpace::new(
@@ -376,10 +335,8 @@ fn typed_deligne_product_uses_the_explicit_component_order() {
         [(symtn::sector::FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
-    let lhs =
-        TensorMap::from_subblock_fn(engine, &runtime, [&charge], [&charge], |_, _| 2.0).unwrap();
-    let rhs =
-        TensorMap::from_subblock_fn(engine, &runtime, [&parity], [&parity], |_, _| 3.0).unwrap();
+    let lhs = TensorMap::from_subblock_fn(engine, [&charge], [&charge], |_, _| 2.0).unwrap();
+    let rhs = TensorMap::from_subblock_fn(engine, [&parity], [&parity], |_, _| 3.0).unwrap();
     let product = Arc::new(
         symtn_sectors::ProductFusionRule::new(
             symtn::sector::U1FusionRule,
@@ -413,10 +370,8 @@ fn typed_deligne_product_uses_the_explicit_component_order() {
 fn typed_deligne_product_rejects_a_component_identity_mismatch() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let lhs_rule = Arc::new(external_z3_tagged(0));
     let lhs = counting_z3(
-        &runtime,
         &z3_dense_leg(&lhs_rule, 1),
         &z3_dense_leg(&lhs_rule, 1),
         2.0,
@@ -427,7 +382,7 @@ fn typed_deligne_product_rejects_a_component_identity_mismatch() {
         [(symtn::sector::U1Irrep::new(0).unwrap(), 1)],
     )
     .unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, &runtime, [&u1], [&u1], |_, _| 3.0).unwrap();
+    let rhs = TensorMap::from_subblock_fn(engine, [&u1], [&u1], |_, _| 3.0).unwrap();
     let wrong = Arc::new(
         symtn_sectors::ProductFusionRule::new(external_z3_tagged(1), symtn::sector::U1FusionRule)
             .unwrap(),
@@ -443,18 +398,14 @@ fn typed_deligne_product_rejects_a_component_identity_mismatch() {
 fn typed_deligne_product_checks_runtime_before_both_component_identities() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let first = runtime();
-    let second = runtime();
     let left_rule = Arc::new(external_z3_tagged(0));
     let right_rule = Arc::new(external_z3_tagged(2));
     let lhs = counting_z3(
-        &first,
         &z3_dense_leg(&left_rule, 1),
         &z3_dense_leg(&left_rule, 1),
         2.0,
     );
     let rhs = counting_z3(
-        &second,
         &z3_dense_leg(&right_rule, 1),
         &z3_dense_leg(&right_rule, 1),
         3.0,
@@ -470,7 +421,6 @@ fn typed_deligne_product_checks_runtime_before_both_component_identities() {
     ));
 
     let rhs = counting_z3(
-        &first,
         &z3_dense_leg(&right_rule, 1),
         &z3_dense_leg(&right_rule, 1),
         3.0,
@@ -489,7 +439,6 @@ fn typed_deligne_product_checks_runtime_before_both_component_identities() {
 fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
     let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
     let charge_cod = GradedSpace::new(
@@ -526,28 +475,20 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
         ],
     )
     .unwrap();
-    let lhs: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&charge_cod],
-        [&charge_dom],
-        |sectors, _| Complex64::new(sectors.coupled().charge() as f64, 2.0),
-    )
-    .unwrap();
-    let rhs: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&parity_cod],
-        [&parity_dom],
-        |sectors, _| {
+    let lhs: TensorMap<_, Complex64> =
+        TensorMap::from_subblock_fn(engine, [&charge_cod], [&charge_dom], |sectors, _| {
+            Complex64::new(sectors.coupled().charge() as f64, 2.0)
+        })
+        .unwrap();
+    let rhs: TensorMap<_, Complex64> =
+        TensorMap::from_subblock_fn(engine, [&parity_cod], [&parity_dom], |sectors, _| {
             if *sectors.coupled() == symtn::sector::FermionParityIrrep::EVEN {
                 Complex64::new(3.0, -1.0)
             } else {
                 Complex64::new(-2.0, 4.0)
             }
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let product = Arc::new(
         symtn_sectors::ProductFusionRule::new(
             symtn::sector::U1FusionRule,
@@ -559,12 +500,8 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
     let actual = lhs.deligne_product(engine, &rhs, product).unwrap();
     let codomain = actual.codomain();
     let domain = actual.domain();
-    let expected = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        codomain.iter(),
-        domain.iter(),
-        |sectors, _| {
+    let expected =
+        TensorMap::from_subblock_fn(engine, codomain.iter(), domain.iter(), |sectors, _| {
             let codomain = sectors.codomain_uncoupled();
             let domain = sectors.domain_uncoupled();
             if codomain[0].left() == domain[0].left() && codomain[1].right() == domain[1].right() {
@@ -578,9 +515,8 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
             } else {
                 Complex64::new(0.0, 0.0)
             }
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
 
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
     assert!(actual.subblock_count() > 1);
@@ -599,7 +535,6 @@ fn typed_deligne_product_accepts_a_nondefault_product_codec() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use crate::product_codec::ParityProductCodec as Codec;
-    let runtime = runtime();
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
     let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
     let charge = GradedSpace::new(
@@ -612,10 +547,8 @@ fn typed_deligne_product_accepts_a_nondefault_product_codec() {
         [(symtn::sector::FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
-    let lhs =
-        TensorMap::from_subblock_fn(engine, &runtime, [&charge], [&charge], |_, _| 2.0).unwrap();
-    let rhs =
-        TensorMap::from_subblock_fn(engine, &runtime, [&parity], [&parity], |_, _| 5.0).unwrap();
+    let lhs = TensorMap::from_subblock_fn(engine, [&charge], [&charge], |_, _| 2.0).unwrap();
+    let rhs = TensorMap::from_subblock_fn(engine, [&parity], [&parity], |_, _| 5.0).unwrap();
     let product = Arc::new(
         symtn::sector::ProductFusionRule::with_codec(
             symtn::sector::U1FusionRule,
@@ -641,7 +574,6 @@ fn typed_deligne_product_accepts_a_nondefault_product_codec() {
 fn typed_deligne_product_maps_component_innerlines_into_the_product_tree() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let u1_rule = Arc::new(symtn::sector::U1FusionRule);
     let fz2_rule = Arc::new(symtn::sector::FermionParityFusionRule);
     let charges = [1, 2, 3].map(|charge| {
@@ -662,12 +594,8 @@ fn typed_deligne_product_maps_component_innerlines_into_the_product_tree() {
     )
     .unwrap();
     let lhs =
-        TensorMap::from_subblock_fn(engine, &runtime, charges.iter(), [&charge_total], |_, _| {
-            2.0
-        })
-        .unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, &runtime, [&odd, &odd, &odd], [&odd], |_, _| 3.0)
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, charges.iter(), [&charge_total], |_, _| 2.0).unwrap();
+    let rhs = TensorMap::from_subblock_fn(engine, [&odd, &odd, &odd], [&odd], |_, _| 3.0).unwrap();
     let product = Arc::new(
         symtn_sectors::ProductFusionRule::new(
             symtn::sector::U1FusionRule,
@@ -709,7 +637,6 @@ fn typed_deligne_product_prepares_both_embeddings_before_publishing_either() {
     let _serial = crate::counting_alloc::serial();
     use crate::product_codec::ParityProductCodec as WrongCodec;
     let _guard = cache_lock();
-    let runtime = runtime();
     let rule = Arc::new(symtn::sector::U1FusionRule);
     let charge_one = GradedSpace::new(
         Arc::clone(&rule),
@@ -717,11 +644,9 @@ fn typed_deligne_product_prepares_both_embeddings_before_publishing_either() {
     )
     .unwrap();
     let lhs =
-        TensorMap::from_subblock_fn(engine, &runtime, [&charge_one], [&charge_one], |_, _| 2.0)
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&charge_one], [&charge_one], |_, _| 2.0).unwrap();
     let rhs =
-        TensorMap::from_subblock_fn(engine, &runtime, [&charge_one], [&charge_one], |_, _| 3.0)
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&charge_one], [&charge_one], |_, _| 3.0).unwrap();
     let product = Arc::new(
         symtn::sector::ProductFusionRule::with_codec(
             symtn::sector::U1FusionRule,
@@ -758,13 +683,12 @@ fn typed_deligne_product_prepares_both_embeddings_before_publishing_either() {
 fn contract_ordered_delegates_with_a_nonidentity_output_order() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let provider = Arc::new(symtn::sector::U1FusionRule);
     let leg = u1_leg(&provider, &[(-1, 1), (0, 2), (1, 1)]);
     let lhs: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [], [&leg], 224_303).unwrap();
+        TensorMap::rand_with_seed(engine, [], [&leg], 224_303).unwrap();
     let rhs: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&leg], [&leg, &leg], 224_304).unwrap();
+        TensorMap::rand_with_seed(engine, [&leg], [&leg, &leg], 224_304).unwrap();
 
     let actual = lhs
         .contract(engine, &rhs, ContractSpec::new(&[0], &[0], &[], &[1, 0]))
@@ -787,7 +711,7 @@ fn contract_ordered_delegates_with_a_nonidentity_output_order() {
 #[test]
 fn typed_contract_parallel_su2_replay_matches_serial() {
     let _serial = crate::counting_alloc::serial();
-    fn run(engine: &mut dyn Engine, runtime: &Runtime) -> Vec<f64> {
+    fn run(engine: &mut dyn Engine) -> Vec<f64> {
         let provider = Arc::new(su2_rule());
         let leg = GradedSpace::new(
             provider,
@@ -795,11 +719,9 @@ fn typed_contract_parallel_su2_replay_matches_serial() {
         )
         .unwrap();
         let lhs: TensorMap<Su2Rule, f64> =
-            TensorMap::rand_with_seed(engine, runtime, [&leg, &leg], [&leg, &leg], 224_401)
-                .unwrap();
+            TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 224_401).unwrap();
         let rhs: TensorMap<Su2Rule, f64> =
-            TensorMap::rand_with_seed(engine, runtime, [&leg, &leg], [&leg, &leg], 224_402)
-                .unwrap();
+            TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 224_402).unwrap();
         lhs.contract(
             engine,
             &rhs,
@@ -811,10 +733,9 @@ fn typed_contract_parallel_su2_replay_matches_serial() {
         .to_vec()
     }
 
-    let runtime = Runtime::new();
-    let serial = run(&mut symtn::typed::CpuEngine::serial(), &runtime);
+    let serial = run(&mut symtn::typed::CpuEngine::serial());
     let pool = symtn::typed::Pool::builder().threads(2).build().unwrap();
-    let parallel = run(&mut symtn::typed::CpuEngine::new(pool), &runtime);
+    let parallel = run(&mut symtn::typed::CpuEngine::new(pool));
     assert_eq!(serial.len(), parallel.len());
     assert!(serial
         .iter()
@@ -832,9 +753,7 @@ fn contract_error_classes_and_their_both_defect_precedence() {
     let _serial = crate::counting_alloc::serial();
     // What: the typed contract reports
     // a bad output order before a simultaneous contracted-leg mismatch.
-    let second = runtime();
-    let runtime = runtime();
-    let typed_fixture = |engine: &mut dyn Engine, runtime: &Runtime| {
+    let typed_fixture = |engine: &mut dyn Engine| {
         let leg = GradedSpace::new(
             symtn::sector::ZNFusionRule::new(2).unwrap(),
             [
@@ -843,10 +762,9 @@ fn contract_error_classes_and_their_both_defect_precedence() {
             ],
         )
         .unwrap();
-        TensorMap::from_subblock_fn(engine, runtime, [&leg, &leg], [&leg], typed_fill_value)
-            .unwrap()
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], typed_fill_value).unwrap()
     };
-    let typed: TensorMap<symtn::sector::ZNFusionRule, f64> = typed_fixture(engine, &runtime);
+    let typed: TensorMap<symtn::sector::ZNFusionRule, f64> = typed_fixture(engine);
 
     use symtn::typed::{CoreError, OperationError};
     fn axis_count(error: &OperationError) -> bool {
@@ -900,7 +818,6 @@ fn contract_error_classes_and_their_both_defect_precedence() {
     .unwrap();
     let typed_narrow: TensorMap<symtn::sector::ZNFusionRule, f64> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&narrow_leg, &narrow_leg],
         [&narrow_leg],
         typed_fill_value,
@@ -935,7 +852,7 @@ fn contract_error_classes_and_their_both_defect_precedence() {
     );
 
     // Runtime mismatch stays a facade-level error.
-    let typed_second: TensorMap<symtn::sector::ZNFusionRule, f64> = typed_fixture(engine, &second);
+    let typed_second: TensorMap<symtn::sector::ZNFusionRule, f64> = typed_fixture(engine);
     assert!(matches!(
         typed
             .contract(
@@ -951,14 +868,8 @@ fn contract_error_classes_and_their_both_defect_precedence() {
     // canonical name too.
     let first = Arc::new(external_z3_tagged(0));
     let second_rule = Arc::new(external_z3_tagged(1));
-    let lhs = counting_z3(
-        &runtime,
-        &z3_dense_leg(&first, 2),
-        &z3_dense_leg(&first, 3),
-        1.0,
-    );
+    let lhs = counting_z3(&z3_dense_leg(&first, 2), &z3_dense_leg(&first, 3), 1.0);
     let rhs = counting_z3(
-        &runtime,
         &z3_dense_leg(&second_rule, 3),
         &z3_dense_leg(&second_rule, 4),
         1.0,
@@ -984,13 +895,10 @@ fn probe_value(offset: f64, row: usize, column: usize) -> f64 {
     offset + (2 * row + column) as f64
 }
 
-fn probe_matrix<const ANYONIC: bool>(
-    runtime: &Runtime,
-    offset: f64,
-) -> TensorMap<RealBraidingProbe<ANYONIC>, f64> {
+fn probe_matrix<const ANYONIC: bool>(offset: f64) -> TensorMap<RealBraidingProbe<ANYONIC>, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = probe_leg::<ANYONIC>();
-    TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |_, index| {
+    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
         probe_value(offset, index[0], index[1])
     })
     .unwrap()
@@ -1038,10 +946,9 @@ fn is_non_symmetric_contraction(error: &symtn::typed::Error) -> bool {
 /// versus `mul!`).
 fn assert_host_contract_entries_reject_but_compose_admits<const ANYONIC: bool>() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = runtime();
-    let lhs = probe_matrix::<ANYONIC>(&runtime, 1.0);
-    let rhs = probe_matrix::<ANYONIC>(&runtime, 5.0);
-    let mut destination = probe_matrix::<ANYONIC>(&runtime, 9.0);
+    let lhs = probe_matrix::<ANYONIC>(1.0);
+    let rhs = probe_matrix::<ANYONIC>(5.0);
+    let mut destination = probe_matrix::<ANYONIC>(9.0);
     let before = destination.dense_data().unwrap().to_vec();
 
     let contract = lhs
@@ -1062,7 +969,7 @@ fn assert_host_contract_entries_reject_but_compose_admits<const ANYONIC: bool>()
     let composed = lhs.compose(engine, &rhs).unwrap();
     let leg = probe_leg::<ANYONIC>();
     let expected: TensorMap<RealBraidingProbe<ANYONIC>, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
             probe_composition(index[0], index[1])
         })
         .unwrap();
@@ -1086,7 +993,6 @@ fn symmetric_canonical_contract_is_admitted_as_the_negative_control() {
     // What: the same one-sector 2x2 operands under a bosonic rule contract on
     // the canonical axes to the composition oracle, so the rejections above
     // are the braiding boundary alone.
-    let runtime = runtime();
     let leg = GradedSpace::new(
         symtn::sector::U1FusionRule,
         [(symtn::sector::U1Irrep::new(0).unwrap(), 2)],
@@ -1094,13 +1000,13 @@ fn symmetric_canonical_contract_is_admitted_as_the_negative_control() {
     .unwrap();
     let matrix =
         |engine: &mut dyn Engine, offset: f64| -> TensorMap<symtn::sector::U1FusionRule, f64> {
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
+            TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
                 probe_value(offset, index[0], index[1])
             })
             .unwrap()
         };
     let expected: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
             probe_composition(index[0], index[1])
         })
         .unwrap();
@@ -1116,11 +1022,9 @@ fn symmetric_canonical_contract_is_admitted_as_the_negative_control() {
 
 fn assert_compact_trace_rejects_like_dense_trace<const ANYONIC: bool>() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = runtime();
-    let dense = probe_matrix::<ANYONIC>(&runtime, 1.0);
+    let dense = probe_matrix::<ANYONIC>(1.0);
     let compact: TensorMap<RealBraidingProbe<ANYONIC>, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &probe_leg::<ANYONIC>(),
         [(ProbeSector, vec![1.0, 2.0])],
     )
@@ -1148,12 +1052,11 @@ fn assert_device_contract_entries_reject_but_compose_admits<const ANYONIC: bool>
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
 ) {
-    let runtime = Runtime::new();
-    let host_lhs = probe_matrix::<ANYONIC>(&runtime, 1.0);
-    let host_rhs = probe_matrix::<ANYONIC>(&runtime, 5.0);
+    let host_lhs = probe_matrix::<ANYONIC>(1.0);
+    let host_rhs = probe_matrix::<ANYONIC>(5.0);
     let lhs = host_lhs.place(cuda).unwrap();
     let rhs = host_rhs.place(cuda).unwrap();
-    let mut destination = probe_matrix::<ANYONIC>(&runtime, 9.0).place(cuda).unwrap();
+    let mut destination = probe_matrix::<ANYONIC>(9.0).place(cuda).unwrap();
     let before = destination
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()

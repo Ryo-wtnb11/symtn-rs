@@ -16,7 +16,7 @@ use std::fmt::Debug;
 
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::{ComposePlan, GradedSpace, Runtime, StackedTensorMap};
+use symtn::typed::{ComposePlan, GradedSpace, StackedTensorMap};
 
 use common::{DevicePayload, DeviceRule};
 use prepared::{compose_oracle, filled, fz2u1_legs, members, su2_legs, u1_legs};
@@ -36,12 +36,11 @@ fn device_gate<R, D>(
     D: DevicePayload,
 {
     let _ = (Complex32::new(0.0, 0.0), Complex64::new(0.0, 0.0));
-    let runtime = Runtime::new();
     let mut fills_per_b = BTreeSet::new();
     for count in [1, 2, 17] {
         let label = format!("{label} {} B={count}", D::NAME);
-        let a = members::<R, D>(&runtime, &[&v, &v], &[&w], count, 1);
-        let b = members::<R, D>(&runtime, &[&w], &[&v], count, 2);
+        let a = members::<R, D>(&[&v, &v], &[&w], count, 1);
+        let b = members::<R, D>(&[&w], &[&v], count, 2);
         let lhs = StackedTensorMap::pack(&a).unwrap().place(cuda).unwrap();
         let rhs = StackedTensorMap::pack(&b).unwrap().place(cuda).unwrap();
         let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
@@ -107,7 +106,7 @@ fn device_gate<R, D>(
             (D::entry(-3.0e17, 7.5), "garbage"),
         ] {
             let poisoned = |cuda: &mut symtn::typed::CudaEngine| {
-                StackedTensorMap::pack(&filled::<R, D>(&runtime, &[&v, &v], &[&v], count, fill))
+                StackedTensorMap::pack(&filled::<R, D>(&[&v, &v], &[&v], count, fill))
                     .unwrap()
                     .place(cuda)
                     .unwrap()
@@ -217,10 +216,9 @@ fn record_counters<R, D>(
     // Each fixture's rows start from an engine holding no device state, so
     // the table does not depend on which fixture ran first on this engine.
     symtn::scratch::trim(cuda);
-    let runtime = Runtime::new();
     let stacks = |cuda: &mut symtn::typed::CudaEngine, count, salt| {
-        let a = members::<R, D>(&runtime, &[&v, &v], &[&w], count, salt);
-        let b = members::<R, D>(&runtime, &[&w], &[&v], count, salt + 1);
+        let a = members::<R, D>(&[&v, &v], &[&w], count, salt);
+        let b = members::<R, D>(&[&w], &[&v], count, salt + 1);
         let lhs = StackedTensorMap::pack(&a).unwrap().place(cuda).unwrap();
         let rhs = StackedTensorMap::pack(&b).unwrap().place(cuda).unwrap();
         (a, b, lhs, rhs)
@@ -246,7 +244,6 @@ fn record_counters<R, D>(
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
         let mut dst = StackedTensorMap::pack(&filled::<R, D>(
-            &runtime,
             &[&v, &v],
             &[&v],
             count,

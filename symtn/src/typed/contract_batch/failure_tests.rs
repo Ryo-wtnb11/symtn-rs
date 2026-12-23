@@ -10,7 +10,6 @@ fn a_failure_after_the_output_is_taken_keeps_it_unobservable() {
     // whose layout and payload are consistently one entry short, which
     // only a corrupted stack carries), leaves no observable output; the
     // buffer is kept and the next call recovers.
-    let runtime = Runtime::new();
     let rule = Arc::new(U1FusionRule);
     let v = GradedSpace::new(
         Arc::clone(&rule),
@@ -18,8 +17,8 @@ fn a_failure_after_the_output_is_taken_keeps_it_unobservable() {
     )
     .unwrap();
     let w = GradedSpace::new(rule, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&w], 5).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&w], [&v], 6).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
     let lhs = StackedTensorMap::pack(&[&a, &a]).unwrap();
     let rhs = StackedTensorMap::pack(&[&b, &b]).unwrap();
     let mut corrupt = StackedTensorMap::pack(&[&a, &a]).unwrap();
@@ -83,7 +82,6 @@ fn cuda_copy_c_failure_keeps_the_temporary_and_the_output() {
     // submission, so a corrupted stack never reaches the device)
     // keeps the temporary and the output in the workspace, so the next
     // call uploads neither and recovers.
-    let runtime = Runtime::new();
     let rule = Arc::new(U1FusionRule);
     let v = GradedSpace::new(
         Arc::clone(&rule),
@@ -91,8 +89,8 @@ fn cuda_copy_c_failure_keeps_the_temporary_and_the_output() {
     )
     .unwrap();
     let w = GradedSpace::new(rule, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&v, &v], [&w], 5).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&w], [&v], 6).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &v], [&w], 5).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(cpu, [&w], [&v], 6).unwrap();
     let lhs = StackedTensorMap::pack(&[&a, &a])
         .unwrap()
         .place(cuda)

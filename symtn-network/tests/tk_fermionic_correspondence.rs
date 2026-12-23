@@ -13,7 +13,7 @@ use symtn::typed::Engine;
 
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep};
 use symtn::typed::Complex64;
-use symtn::typed::{Eig, GradedSpace, Runtime, Svd, TensorMap};
+use symtn::typed::{Eig, GradedSpace, Svd, TensorMap};
 
 use crate::network_support;
 use network_support::{net, op};
@@ -22,12 +22,11 @@ use network_support::{net, op};
 /// tensor `build(f)` produces in the Julia reference.
 fn fz2_map(
     engine: &mut dyn Engine,
-    rt: &Runtime,
     v: &GradedSpace<FermionParityFusionRule>,
     even: f64,
     odd: f64,
 ) -> TensorMap<FermionParityFusionRule, f64> {
-    TensorMap::from_subblock_fn(engine, rt, [v], [v], move |trees, _| {
+    TensorMap::from_subblock_fn(engine, [v], [v], move |trees, _| {
         if *trees.coupled() == FermionParityIrrep::EVEN {
             even
         } else {
@@ -44,16 +43,15 @@ fn scalar(engine: &mut dyn Engine, t: TensorMap<FermionParityFusionRule, f64>) -
 #[test]
 fn fz2_contractions_match_tensorkit() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let rt = Runtime::new();
     let v = GradedSpace::new(
         FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
-    let a = fz2_map(engine, &rt, &v, 1.0, 4.0);
-    let b = fz2_map(engine, &rt, &v, 2.0, 1.5);
-    let c = fz2_map(engine, &rt, &v, 0.5, 2.5);
-    let t = fz2_map(engine, &rt, &v, 3.0, 2.0);
+    let a = fz2_map(engine, &v, 1.0, 4.0);
+    let b = fz2_map(engine, &v, 2.0, 1.5);
+    let c = fz2_map(engine, &v, 0.5, 2.5);
+    let t = fz2_map(engine, &v, 3.0, 2.0);
 
     // S from an SVD is a compact diagonal factor; singular values = |T| per sector.
     let Svd { s, .. } = t.svd_compact(engine, &[0], &[1]).unwrap();
@@ -74,7 +72,7 @@ fn fz2_contractions_match_tensorkit() {
 
     // What: TensorKit `tr` is the positive ordinary trace, while an explicit
     // parity twist (or a closed `@tensor` loop) is the fermionic supertrace.
-    let d = fz2_map(engine, &rt, &v, 2.0, 3.0);
+    let d = fz2_map(engine, &v, 2.0, 3.0);
     let ordinary = d.tr(engine).unwrap();
     let twisted = d
         .twist(engine, &[0], Direction::Forward)
@@ -105,7 +103,7 @@ fn fz2_contractions_match_tensorkit() {
 
     // What: `eig_full().d` uses genuine complex diagonal storage. Its ordinary
     // trace sums both sectors without the odd parity twist.
-    let complex_source = TensorMap::from_subblock_fn(engine, &rt, [&v], [&v], |trees, _| {
+    let complex_source = TensorMap::from_subblock_fn(engine, [&v], [&v], |trees, _| {
         if *trees.coupled() == FermionParityIrrep::EVEN {
             Complex64::new(2.0, 1.0)
         } else {

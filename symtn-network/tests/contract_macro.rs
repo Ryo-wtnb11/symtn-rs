@@ -12,7 +12,7 @@ use symtn::sector::charge;
 use symtn::typed::Engine;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{Complex64, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{Complex64, GradedSpace, TensorMap};
 use symtn_network::{contract, plan_cache, Network};
 
 use crate::legs::su2_leg_2_2_1;
@@ -54,11 +54,9 @@ macro_rules! forms {
         fn $name() {
             let _cache = crate::plan_cache_serial();
             let engine = &mut symtn::typed::CpuEngine::serial();
-            let runtime = Runtime::new();
             let v = $space;
             let rand = |engine: &mut dyn Engine, codomain: &[&_], domain: &[&_], seed| {
                 TensorMap::<_, $d>::rand_with_seed(engine,
-                    &runtime,
                     codomain.iter().copied(),
                     domain.iter().copied(),
                     seed,

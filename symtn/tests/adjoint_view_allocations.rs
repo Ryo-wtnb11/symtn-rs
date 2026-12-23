@@ -6,7 +6,6 @@ use symtn::sector::LieIrrep;
 use symtn::typed::Engine;
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
@@ -24,7 +23,6 @@ fn measure_peak(f: impl FnOnce()) -> (u64, u64, u64) {
 }
 
 fn tensor(
-    runtime: &Runtime,
     sectors: impl IntoIterator<Item = (i32, usize)>,
     rank: usize,
 ) -> TensorMap<U1FusionRule, num_complex::Complex64> {
@@ -40,7 +38,6 @@ fn tensor(
     .unwrap();
     TensorMap::rand_with_seed(
         engine,
-        runtime,
         std::iter::repeat_n(&space, rank / 2),
         std::iter::repeat_n(&space, rank / 2),
         261 + rank as u64,
@@ -55,12 +52,10 @@ fn adjoint_creation_allocates_metadata_not_a_receiver_sized_payload() {
     // What: the fallible typed constructor transactionally admits the logical
     // adjoint layout, so metadata may scale with rank and tree count. It must
     // not scale with degeneracy: that would mean copying the parent payload.
-    let runtime = Runtime::new();
     for (rank, radius) in [(2, 0), (2, 2), (2, 6), (2, 12), (4, 4), (6, 1), (8, 0)] {
         let large_degeneracy = if rank == 2 { 16 } else { 2 };
-        let small = tensor(&runtime, (-radius..=radius).map(|charge| (charge, 1)), rank);
+        let small = tensor((-radius..=radius).map(|charge| (charge, 1)), rank);
         let large = tensor(
-            &runtime,
             (-radius..=radius).map(|charge| (charge, large_degeneracy)),
             rank,
         );
@@ -85,8 +80,7 @@ fn adjoint_involution_does_not_allocate() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: the second dagger restores the parent body without allocating.
-    let runtime = Runtime::new();
-    let source = tensor(&runtime, (-4..=4).map(|charge| (charge, 2)), 4);
+    let source = tensor((-4..=4).map(|charge| (charge, 2)), 4);
     let adjoint = source.adjoint(engine).unwrap();
 
     let cost = measure(|| {
@@ -100,8 +94,7 @@ fn adjoint_involution_does_not_allocate() {
 fn labelled_block_inspection_refuses_a_lazy_adjoint_without_copying() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let parent = tensor(&runtime, [(0, 64)], 2);
+    let parent = tensor([(0, 64)], 2);
     let parent_block = parent.subblock(0).unwrap();
     let adjoint = parent.adjoint(engine).unwrap();
     let payload_bytes = std::mem::size_of_val(parent.dense_data().unwrap()) as u64;
@@ -140,12 +133,11 @@ fn rectangular_multisector_adjoint_svd_keeps_total_and_peak_below_materializatio
     let _serial = crate::counting_alloc::serial();
     // What: compact and full SVD of a lazy adjoint factor the parent directly
     // and never hide a receiver-sized logical-adjoint allocation around it.
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let left = GradedSpace::new(Arc::clone(&provider), (-2..=2).map(|q| (charge(q), 24))).unwrap();
     let right = GradedSpace::new(provider, (-2..=2).map(|q| (charge(q), 16))).unwrap();
     let parent: TensorMap<_, num_complex::Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&left], [&right], 693_698).unwrap();
+        TensorMap::rand_with_seed(engine, [&left], [&right], 693_698).unwrap();
     black_box(parent.svd_compact(engine, &[0], &[1]).unwrap());
     black_box(parent.svd_full(engine, &[0], &[1]).unwrap());
 
@@ -187,15 +179,13 @@ fn rectangular_multisector_adjoint_svd_keeps_total_and_peak_below_materializatio
 fn lazy_scale_and_add_allocate_only_one_input_sized_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let space = GradedSpace::new(provider, (-4..=4).map(|q| (charge(q), 8))).unwrap();
     let parent: TensorMap<_, num_complex::Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&space, &space], [&space], 666_401).unwrap();
+        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 666_401).unwrap();
     let other_parent =
-        TensorMap::rand_with_seed(engine, &runtime, [&space, &space], [&space], 666_402).unwrap();
-    let owned =
-        TensorMap::rand_with_seed(engine, &runtime, [&space], [&space, &space], 666_403).unwrap();
+        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 666_402).unwrap();
+    let owned = TensorMap::rand_with_seed(engine, [&space], [&space, &space], 666_403).unwrap();
     let payload_bytes = std::mem::size_of_val(parent.dense_data().unwrap()) as u64;
     let alpha = num_complex::Complex64::new(0.5, 0.0);
     let beta = num_complex::Complex64::new(-0.25, 0.0);
@@ -240,14 +230,13 @@ fn lazy_add_allocation_count_does_not_depend_on_the_block_count() {
     // bounds-checked strided call and allocates only its output and
     // the tensor wrapping it, the same count as the per-element kernel it
     // replaced, for one block or many.
-    let runtime = Runtime::new();
     let alpha = num_complex::Complex64::new(0.5, 0.0);
     let beta = num_complex::Complex64::new(-0.25, 0.0);
     let mut counts = Vec::new();
     for (rank, radius, degeneracy) in [(2, 0, 8), (2, 6, 2), (4, 3, 2), (6, 1, 2)] {
         let sectors = || (-radius..=radius).map(|charge| (charge, degeneracy));
-        let parent = tensor(&runtime, sectors(), rank);
-        let other = tensor(&runtime, sectors(), rank);
+        let parent = tensor(sectors(), rank);
+        let other = tensor(sectors(), rank);
         let owned = other.clone();
         let lazy = parent.adjoint(engine).unwrap();
         let other_lazy = other.adjoint(engine).unwrap();
@@ -280,7 +269,6 @@ fn block_stride_buffers_spill_only_past_rank_sixteen() {
     // to 16 non-unit axes inline, so at rank 10 lazy `add` and lazy-adjoint
     // materialization allocate as at rank 2, for one block or many. Past 16
     // axes its four stride buffers spill at most once per op.
-    let runtime = Runtime::new();
     let alpha = num_complex::Complex64::new(0.5, 0.0);
     let beta = num_complex::Complex64::new(-0.25, 0.0);
     let mut counts = Vec::new();
@@ -290,8 +278,8 @@ fn block_stride_buffers_spill_only_past_rank_sixteen() {
         (vec![(0, 2), (1, 1), (-1, 1)], 10),
         (vec![(0, 2)], 18),
     ] {
-        let parent = tensor(&runtime, sectors.clone(), rank);
-        let owned = tensor(&runtime, sectors, rank);
+        let parent = tensor(sectors.clone(), rank);
+        let owned = tensor(sectors, rank);
         let other_lazy = owned.adjoint(engine).unwrap();
         let lazy = parent.adjoint(engine).unwrap();
         black_box(lazy.axpby(engine, alpha, &owned, beta).unwrap());
@@ -340,9 +328,8 @@ fn identity_adjoint_transform_cost_is_independent_of_rank_and_block_count() {
     let _serial = crate::counting_alloc::serial();
     // What: identity permute, braid, and repartition share the lazy view with
     // zero allocations across increasing rank and U1 sector counts.
-    let runtime = Runtime::new();
     for (rank, radius) in [(2, 0), (2, 6), (4, 4), (6, 1), (8, 0), (10, 0)] {
-        let source = tensor(&runtime, (-radius..=radius).map(|charge| (charge, 2)), rank);
+        let source = tensor((-radius..=radius).map(|charge| (charge, 2)), rank);
         let adjoint = source.adjoint(engine).unwrap();
         let split = adjoint.codomain_rank();
         let codomain_axes = (0..split).collect::<Vec<_>>();
@@ -377,8 +364,7 @@ fn identity_adjoint_transform_cost_is_independent_of_rank_and_block_count() {
 fn ordinary_tensor_clone_does_not_allocate() {
     let _serial = crate::counting_alloc::serial();
     // What: the representation split keeps an owned tensor's value-like Arc clone cost.
-    let runtime = Runtime::new();
-    let source = tensor(&runtime, (-4..=4).map(|charge| (charge, 2)), 4);
+    let source = tensor((-4..=4).map(|charge| (charge, 2)), 4);
 
     let cost = measure(|| {
         black_box(source.clone());
@@ -394,7 +380,6 @@ fn measure_eager_lazy_core_compose(
     seed: u64,
 ) -> u64 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let make_space = |sectors: &[(i32, usize)]| {
         GradedSpace::new(
@@ -409,9 +394,8 @@ fn measure_eager_lazy_core_compose(
     let contracted = make_space(contracted);
     let cols = make_space(cols);
     let parent: TensorMap<_, num_complex::Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&contracted], [&rows], seed).unwrap();
-    let rhs =
-        TensorMap::rand_with_seed(engine, &runtime, [&contracted], [&cols], seed + 1).unwrap();
+        TensorMap::rand_with_seed(engine, [&contracted], [&rows], seed).unwrap();
+    let rhs = TensorMap::rand_with_seed(engine, [&contracted], [&cols], seed + 1).unwrap();
     let lhs = parent.adjoint(engine).unwrap();
     black_box(lhs.compose(engine, &rhs).unwrap());
     measure(|| {
@@ -444,14 +428,9 @@ fn materialize_allocates_one_fresh_payload_per_call() {
     // costs one payload allocation plus fixed body wrappers, whatever the
     // block count, on every call: the result never shares a payload, so a
     // repeated call cannot be free.
-    let runtime = Runtime::new();
     let mut counts = Vec::new();
     for (rank, radius, degeneracy) in [(2, 0, 8), (2, 6, 2), (4, 3, 2), (6, 1, 2)] {
-        let source = tensor(
-            &runtime,
-            (-radius..=radius).map(|charge| (charge, degeneracy)),
-            rank,
-        );
+        let source = tensor((-radius..=radius).map(|charge| (charge, degeneracy)), rank);
         assert!(rank == 2 && radius == 0 || source.subblock_count() > 1);
         let payload_bytes = std::mem::size_of_val(source.dense_data().unwrap()) as u64;
         let lazy = source.adjoint(engine).unwrap();
@@ -484,7 +463,6 @@ fn warm_checked_generic_adjoint_does_not_scale_with_fusion_trees() {
     // trees the HomSpace enumerates. Re-enumerating the adjoint trees with
     // provider queries cost 810 and 1407 calls for the two spaces below.
     use symtn::sector::LieGroupFusionRule;
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -505,7 +483,7 @@ fn warm_checked_generic_adjoint_does_not_scale_with_fusion_trees() {
     let mut costs = Vec::new();
     for leg in [&small, &wide] {
         let tensor: TensorMap<LieGroupFusionRule, f64> =
-            TensorMap::rand_with_seed(engine, &runtime, [leg, leg], [leg, leg], 1942).unwrap();
+            TensorMap::rand_with_seed(engine, [leg, leg], [leg, leg], 1942).unwrap();
         black_box(tensor.adjoint(engine).unwrap());
         let (calls, _) = measure(|| {
             black_box(tensor.adjoint(engine).unwrap());

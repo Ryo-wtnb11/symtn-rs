@@ -6,7 +6,6 @@ use symtn::sector::LieIrrep;
 fn checked_generic_diagonal_is_compact_canonical_and_provider_owned() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let bond = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2), (Label::Vacuum, 1)])
         .unwrap()
@@ -14,7 +13,6 @@ fn checked_generic_diagonal_is_compact_canonical_and_provider_owned() {
         .unwrap();
     let real = TensorMap::<_, f64>::diagonal(
         engine,
-        &runtime,
         &bond,
         [(Label::X, vec![2.0, 3.0]), (Label::Vacuum, vec![1.0])],
     )
@@ -62,7 +60,6 @@ fn checked_generic_diagonal_is_compact_canonical_and_provider_owned() {
 
     let complex = TensorMap::<_, Complex64>::diagonal(
         engine,
-        &runtime,
         &bond,
         [
             (Label::Vacuum, vec![Complex64::new(1.0, 1.0)]),
@@ -90,14 +87,12 @@ fn checked_generic_diagonal_is_compact_canonical_and_provider_owned() {
 fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let bond =
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
 
     let compact = TensorMap::<_, f64>::diagonal(
         engine,
-        &runtime,
         &bond,
         [(Label::Vacuum, vec![1.0]), (Label::X, vec![2.0, 3.0])],
     )
@@ -114,7 +109,6 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
     reset_provider_queries(&provider);
     assert!(matches!(
         TensorMap::<_, f64>::diagonal(engine,
-            &runtime,
             &bond,
             [
                 (Label::Invalid, vec![1.0]),
@@ -129,7 +123,6 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
     assert!(matches!(
         TensorMap::<_, f64>::diagonal(
             engine,
-            &runtime,
             &bond,
             [(Label::X, vec![1.0, 2.0]), (Label::Invalid, vec![3.0]),],
         ),
@@ -139,7 +132,6 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
     ));
     assert!(matches!(
         TensorMap::<_, f64>::diagonal(engine,
-            &runtime,
             &bond,
             [
                 (Label::X, vec![1.0, 2.0]),
@@ -171,7 +163,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
         ),
     ] {
         assert!(matches!(
-            TensorMap::<_, f64>::diagonal(engine, &runtime, &bond, spectra),
+            TensorMap::<_, f64>::diagonal(engine, &bond, spectra),
             Err(symtn::typed::Error::InvalidArgument(message))
                 if message.contains(expected)
         ));
@@ -180,7 +172,6 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
     assert!(matches!(
         TensorMap::<_, f64>::diagonal(
             engine,
-            &runtime,
             &bond,
             [(Label::Vacuum, vec![1.0]), (Label::X, vec![2.0, 3.0]),],
         ),
@@ -200,7 +191,6 @@ fn sun_checked_generic_diagonal_constructs_standalone_compact_blocks() {
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     for (n, adjoint) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
@@ -216,8 +206,7 @@ fn sun_checked_generic_diagonal_constructs_standalone_compact_blocks() {
         );
         let bond = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
         let diagonal =
-            TensorMap::<_, f64>::diagonal(engine, &runtime, &bond, [(adjoint, vec![2.0, 3.0])])
-                .unwrap();
+            TensorMap::<_, f64>::diagonal(engine, &bond, [(adjoint, vec![2.0, 3.0])]).unwrap();
         assert!(std::ptr::eq(diagonal.rule(), provider.as_ref()));
         assert!(symtn::expert::diagonal_spectrum(engine, &diagonal)
             .unwrap()
@@ -289,14 +278,12 @@ fn checked_generic_space_algebra_keeps_multiplicity_dimensions_and_failures_type
 fn checked_only_provider_uses_ordinary_typed_ownership_and_vertices() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let first = Arc::new(CheckedOnlyToy::new(0));
     let second = Arc::new(CheckedOnlyToy::new(0));
     let left = GradedSpace::new(Arc::clone(&first), [(Label::X, 2)]).unwrap();
     let right = GradedSpace::new(Arc::clone(&second), [(Label::X, 2)]).unwrap();
 
-    let tensor: TensorMap<_, f64> =
-        TensorMap::zeros(engine, &runtime, [&left, &right], [&right]).unwrap();
+    let tensor: TensorMap<_, f64> = TensorMap::zeros(engine, [&left, &right], [&right]).unwrap();
     assert!(std::ptr::eq(tensor.rule(), first.as_ref()));
     assert_eq!(tensor.rank(), 3);
     assert_eq!(tensor.subblock_count(), 2);
@@ -326,11 +313,10 @@ fn checked_only_provider_uses_ordinary_typed_ownership_and_vertices() {
 fn checked_generic_subblocks_decode_transactionally_and_keep_outer_multiplicity() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let tensor: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg, &leg], |trees, _| {
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, _| {
             100.0 * trees.codomain_vertices()[0].get() as f64
                 + 10.0 * trees.domain_vertices()[0].get() as f64
         })
@@ -396,7 +382,6 @@ fn checked_only_provider_roundtrips_through_typed_cuda_without_algebra_dispatch(
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let codomain =
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
@@ -404,14 +389,13 @@ fn checked_only_provider_roundtrips_through_typed_cuda_without_algebra_dispatch(
         .and_then(|space| space.dual())
         .unwrap();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&codomain], [&domain], |_, indices| {
+        TensorMap::from_subblock_fn(engine, [&codomain], [&domain], |_, indices| {
             indices.iter().sum::<usize>() as f64 + 1.0
         })
         .unwrap();
     let vertex_leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let vertex_source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&vertex_leg, &vertex_leg],
         [&vertex_leg],
         |trees, indices| {
@@ -499,7 +483,6 @@ fn checked_only_provider_roundtrips_through_typed_cuda_without_algebra_dispatch(
 fn checked_errors_stay_typed_and_callback_waits_for_all_decodes() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let error = GradedSpace::new(Arc::clone(&provider), [(Label::Invalid, 1)]).unwrap_err();
     assert!(matches!(
@@ -512,12 +495,11 @@ fn checked_errors_stay_typed_and_callback_waits_for_all_decodes() {
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     provider.fail_decode.store(true, Ordering::Relaxed);
     let callbacks = AtomicUsize::new(0);
-    let error =
-        TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| {
-            callbacks.fetch_add(1, Ordering::Relaxed);
-            1.0
-        })
-        .unwrap_err();
+    let error = TensorMap::<_, f64>::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
+        callbacks.fetch_add(1, Ordering::Relaxed);
+        1.0
+    })
+    .unwrap_err();
     assert!(matches!(
         crate::common::structure_cause(&error),
         Some(CheckedGenericStructureError::Provider(ToyError::Decode))
@@ -529,12 +511,11 @@ fn checked_errors_stay_typed_and_callback_waits_for_all_decodes() {
 fn identity_mismatch_precedes_algebra_queries() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let first = Arc::new(CheckedOnlyToy::new(0));
     let other = Arc::new(CheckedOnlyToy::new(1));
     let left = GradedSpace::new(Arc::clone(&first), [(Label::X, 1)]).unwrap();
     let right = GradedSpace::new(Arc::clone(&other), [(Label::X, 1)]).unwrap();
-    let error = TensorMap::<_, f64>::zeros(engine, &runtime, [&left], [&right]).unwrap_err();
+    let error = TensorMap::<_, f64>::zeros(engine, [&left], [&right]).unwrap_err();
     assert!(matches!(error, symtn::typed::Error::RuleMismatch));
     assert_eq!(first.algebra_queries.load(Ordering::Relaxed), 0);
     assert_eq!(other.algebra_queries.load(Ordering::Relaxed), 0);
@@ -546,14 +527,13 @@ fn failed_checked_admission_leaves_the_provider_usable() {
     let _serial = crate::counting_alloc::serial();
     // A failed admission must not leave provider-side state behind: the same
     // provider then builds exactly what a provider that never failed builds.
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(7));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let fresh = GradedSpace::new(CheckedOnlyToy::new(7), [(Label::X, 1)]).unwrap();
 
     provider.fail_algebra.store(true, Ordering::Relaxed);
     assert!(matches!(
-        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg], 7),
+        TensorMap::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg], 7),
         Err(error) if matches!(crate::common::structure_cause(&error), Some(
             CheckedGenericStructureError::Provider(ToyError::Algebra)
         ))
@@ -561,10 +541,9 @@ fn failed_checked_admission_leaves_the_provider_usable() {
     provider.fail_algebra.store(false, Ordering::Relaxed);
 
     let after_failure =
-        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg], 7).unwrap();
+        TensorMap::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg], 7).unwrap();
     let control =
-        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&fresh, &fresh], [&fresh], 7)
-            .unwrap();
+        TensorMap::<_, f64>::rand_with_seed(engine, [&fresh, &fresh], [&fresh], 7).unwrap();
     assert_eq!(
         after_failure.dense_data().unwrap(),
         control.dense_data().unwrap()
@@ -577,7 +556,7 @@ fn failed_checked_admission_leaves_the_provider_usable() {
 /// `isomorphism`: `1` exactly where the codomain and domain fusion trees are
 /// equal (uncoupled sectors, inner lines and vertex labels) and the codomain
 /// and domain degeneracy indices agree.
-fn equal_tree_identity<R>(runtime: &Runtime, legs: &[&GradedSpace<R>]) -> TensorMap<R, f64>
+fn equal_tree_identity<R>(legs: &[&GradedSpace<R>]) -> TensorMap<R, f64>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorConstructionDispatch<R, f64>,
@@ -586,7 +565,6 @@ where
     let rank = legs.len();
     TensorMap::from_subblock_fn(
         engine,
-        runtime,
         legs.iter().copied(),
         legs.iter().copied(),
         |trees, ij| {
@@ -603,11 +581,8 @@ where
 /// `isomorphism(V, V)` is the identity on a checked-Generic provider
 /// with fusion multiplicity, and composing it on either side returns the
 /// operand; `isometry` satisfies `w† ∘ w = isomorphism(domain, domain)`.
-fn check_generic_structural_constructors<R>(
-    runtime: &Runtime,
-    leg: &GradedSpace<R>,
-    operand: impl Fn(&[usize]) -> f64,
-) where
+fn check_generic_structural_constructors<R>(leg: &GradedSpace<R>, operand: impl Fn(&[usize]) -> f64)
+where
     R: TypedSectorAdmission<
             Error = <R as CheckedGenericFusion>::Error,
             Mode = CheckedGenericAdmissionMode,
@@ -617,22 +592,19 @@ fn check_generic_structural_constructors<R>(
     let engine = &mut symtn_dense::CpuEngine::serial();
     // The fixture must carry a subblock whose trees differ only in their
     // vertex labels; otherwise a vertex-blind oracle would pass unnoticed.
-    let product: TensorMap<R, f64> =
-        TensorMap::zeros(engine, runtime, [leg, leg], [leg, leg]).unwrap();
+    let product: TensorMap<R, f64> = TensorMap::zeros(engine, [leg, leg], [leg, leg]).unwrap();
     assert!(product.subblocks().unwrap().any(|(trees, _)| {
         trees.codomain_uncoupled() == trees.domain_uncoupled()
             && trees.codomain_innerlines() == trees.domain_innerlines()
             && trees.codomain_vertices() != trees.domain_vertices()
     }));
     for legs in [vec![leg], vec![leg, leg], vec![leg, leg, leg]] {
-        let oracle = equal_tree_identity(runtime, &legs);
+        let oracle = equal_tree_identity(&legs);
         let real: TensorMap<R, f64> =
-            TensorMap::isomorphism(engine, runtime, legs.iter().copied(), legs.iter().copied())
-                .unwrap();
+            TensorMap::isomorphism(engine, legs.iter().copied(), legs.iter().copied()).unwrap();
         assert_eq!(real.dense_data().unwrap(), oracle.dense_data().unwrap());
         let complex: TensorMap<R, Complex64> =
-            TensorMap::isomorphism(engine, runtime, legs.iter().copied(), legs.iter().copied())
-                .unwrap();
+            TensorMap::isomorphism(engine, legs.iter().copied(), legs.iter().copied()).unwrap();
         assert_eq!(
             complex.dense_data().unwrap(),
             oracle
@@ -644,11 +616,9 @@ fn check_generic_structural_constructors<R>(
     }
 
     let t: TensorMap<R, f64> =
-        TensorMap::from_subblock_fn(engine, runtime, [leg, leg], [leg], |_, ij| operand(ij))
-            .unwrap();
-    let left: TensorMap<R, f64> =
-        TensorMap::isomorphism(engine, runtime, [leg, leg], [leg, leg]).unwrap();
-    let right: TensorMap<R, f64> = TensorMap::isomorphism(engine, runtime, [leg], [leg]).unwrap();
+        TensorMap::from_subblock_fn(engine, [leg, leg], [leg], |_, ij| operand(ij)).unwrap();
+    let left: TensorMap<R, f64> = TensorMap::isomorphism(engine, [leg, leg], [leg, leg]).unwrap();
+    let right: TensorMap<R, f64> = TensorMap::isomorphism(engine, [leg], [leg]).unwrap();
     assert_eq!(
         left.compose(engine, &t).unwrap().dense_data().unwrap(),
         t.dense_data().unwrap()
@@ -658,7 +628,7 @@ fn check_generic_structural_constructors<R>(
         t.dense_data().unwrap()
     );
 
-    let w: TensorMap<R, f64> = TensorMap::isometry(engine, runtime, [leg, leg], [leg]).unwrap();
+    let w: TensorMap<R, f64> = TensorMap::isometry(engine, [leg, leg], [leg]).unwrap();
     // Checked-Generic compose takes owned operands, so the lazy adjoint's
     // logical payload is copied into an owned tensor in stored order.
     let logical = w
@@ -671,13 +641,11 @@ fn check_generic_structural_constructors<R>(
         .to_vec();
     let mut next = logical.into_iter();
     let w_dagger: TensorMap<R, f64> =
-        TensorMap::from_subblock_fn(engine, runtime, [leg], [leg, leg], |_, _| {
-            next.next().unwrap()
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [leg], [leg, leg], |_, _| next.next().unwrap())
+            .unwrap();
     let gram = w_dagger.compose(engine, &w).unwrap();
     assert_eq!(gram.dense_data().unwrap(), right.dense_data().unwrap());
-    let error = TensorMap::<R, f64>::isomorphism(engine, runtime, [leg, leg], [leg]).unwrap_err();
+    let error = TensorMap::<R, f64>::isomorphism(engine, [leg, leg], [leg]).unwrap_err();
     assert!(
         matches!(
             &error,
@@ -686,7 +654,7 @@ fn check_generic_structural_constructors<R>(
         ),
         "{error}"
     );
-    let error = TensorMap::<R, f64>::isometry(engine, runtime, [leg], [leg, leg]).unwrap_err();
+    let error = TensorMap::<R, f64>::isometry(engine, [leg], [leg, leg]).unwrap_err();
     assert!(
         matches!(
             &error,
@@ -701,14 +669,13 @@ fn check_generic_structural_constructors<R>(
 #[test]
 fn su3_isomorphism_is_the_equal_tree_identity_with_multiplicity() {
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     // 8 ⊗ 8 contains 8 twice.
     let provider = Arc::new(
         symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
             .unwrap(),
     );
     let leg = GradedSpace::new(provider, [(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)]).unwrap();
-    check_generic_structural_constructors(&runtime, &leg, |ij| {
+    check_generic_structural_constructors(&leg, |ij| {
         0.5 - (ij[0] * 7 + ij[1] * 2 + ij[2]) as f64 * 0.125
     });
 }
@@ -731,15 +698,13 @@ fn sun_endomorphism_row_and_column_tree_stacking_is_identical() {
         Vec<usize>,
     );
 
-    let runtime = Runtime::new();
     for (n, label) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
         );
         let leg = GradedSpace::new(Arc::clone(&provider), [(label, 2)]).unwrap();
         let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg, &leg], |_, _| 0.0)
-                .unwrap();
+            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, _| 0.0).unwrap();
         let mut stacks = BTreeMap::<LieIrrep, (Vec<TreePlacement>, Vec<TreePlacement>)>::new();
         for index in 0..source.subblock_count() {
             let block = source.subblock(index).unwrap();
@@ -805,7 +770,6 @@ fn sun_endomorphism_row_and_column_tree_stacking_is_identical() {
 fn checked_generic_structural_overflow_is_a_structure_error() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(CheckedOnlyToy::new(0), [(Label::X, 1usize << 33)]).unwrap();
     let overflow = |result: Result<TensorMap<CheckedOnlyToy, f64>, symtn::typed::Error>| {
         matches!(
@@ -817,14 +781,8 @@ fn checked_generic_structural_overflow_is_a_structure_error() {
     };
     assert!(overflow(TensorMap::isomorphism(
         engine,
-        &runtime,
         [&leg, &leg],
         [&leg, &leg]
     )));
-    assert!(overflow(TensorMap::isometry(
-        engine,
-        &runtime,
-        [&leg, &leg],
-        [&leg]
-    )));
+    assert!(overflow(TensorMap::isometry(engine, [&leg, &leg], [&leg])));
 }

@@ -23,7 +23,7 @@ use symtn::typed::Dest;
 
 use symtn::cache::StructureCacheKind;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{ContractPlan, ContractSpec, GradedSpace, Runtime, StackedTensorMap, TensorMap};
+use symtn::typed::{ContractPlan, ContractSpec, GradedSpace, StackedTensorMap, TensorMap};
 
 use crate::counting_alloc;
 use crate::counting_alloc::calls;
@@ -59,7 +59,6 @@ struct Row {
 /// core's GEMM count grows with `reach`.
 fn row(codomain: &[usize], reach: i32) -> Row {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let rule = Arc::new(U1FusionRule);
     let v = GradedSpace::new(
         Arc::clone(&rule),
@@ -85,8 +84,8 @@ fn row(codomain: &[usize], reach: i32) -> Row {
         }),
     )
     .unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&v, &v], [&w], 5).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&w], [&v], 6).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
     let spec = ContractSpec::new(&[2], &[0], codomain, &[2]);
     let mut out = a.contract(engine, &b, spec).unwrap();
     a.contract_into(engine, &b, spec, Dest::overwrite(&mut out))
@@ -196,7 +195,6 @@ fn eager_complex_copy_c_scratch_is_allocator_zeroed() {
     use num_complex::Complex64;
     let _serial = crate::counting_alloc::serial();
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let rule = Arc::new(U1FusionRule);
     let v = GradedSpace::new(
         Arc::clone(&rule),
@@ -204,8 +202,8 @@ fn eager_complex_copy_c_scratch_is_allocator_zeroed() {
     )
     .unwrap();
     let w = GradedSpace::new(rule, [(charge(0), 4), (charge(1), 3)]).unwrap();
-    let a = TensorMap::<_, Complex64>::rand_with_seed(engine, &runtime, [&v, &v], [&w], 5).unwrap();
-    let b = TensorMap::<_, Complex64>::rand_with_seed(engine, &runtime, [&w], [&v], 6).unwrap();
+    let a = TensorMap::<_, Complex64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
+    let b = TensorMap::<_, Complex64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
     // The swapped codomain is a CopyC route: the core writes a default-layout
     // temporary of the output's size, then permutes it into `out`.
     let spec = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);

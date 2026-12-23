@@ -17,7 +17,7 @@ use symtn::typed::Engine;
 
 use num_complex::Complex64;
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap, TensorScalar};
+use symtn::typed::{ContractSpec, GradedSpace, TensorMap, TensorScalar};
 
 use crate::common::su_irrep;
 use crate::numerics;
@@ -29,7 +29,6 @@ type Sectors = Vec<(LieIrrep, usize)>;
 /// `id(space(x, lhs))`, keeping the remaining legs in their partitions.
 fn contract_pair<D>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     x: &TensorMap<LieGroupFusionRule, D>,
     lhs: usize,
     rhs: usize,
@@ -41,7 +40,7 @@ where
     let rank = nout + x.domain().len();
     assert!(lhs < nout, "the oracle pairs a codomain leg first");
     let space = x.codomain()[lhs].clone();
-    let id = TensorMap::<_, D>::isomorphism(engine, runtime, [&space], [&space]).unwrap();
+    let id = TensorMap::<_, D>::isomorphism(engine, [&space], [&space]).unwrap();
     let open: Vec<usize> = (0..rank)
         .filter(|&axis| axis != lhs && axis != rhs)
         .collect();
@@ -57,7 +56,6 @@ where
 
 fn assert_trace_matches<D>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     what: &str,
     source: &TensorMap<LieGroupFusionRule, D>,
     pairs: &[(usize, usize)],
@@ -70,11 +68,11 @@ fn assert_trace_matches<D>(
     // the two legs each contraction removes. A lazy adjoint is materialized
     // first, so the oracle contracts owned operands only.
     let owned = source.materialize(engine).unwrap();
-    let mut oracle = contract_pair(engine, runtime, &owned, pairs[0].0, pairs[0].1);
+    let mut oracle = contract_pair(engine, &owned, pairs[0].0, pairs[0].1);
     let mut removed = vec![pairs[0].0, pairs[0].1];
     for &(lhs, rhs) in &pairs[1..] {
         let shift = |axis: usize| axis - removed.iter().filter(|&&gone| gone < axis).count();
-        oracle = contract_pair(engine, runtime, &oracle, shift(lhs), shift(rhs));
+        oracle = contract_pair(engine, &oracle, shift(lhs), shift(rhs));
         removed.extend([lhs, rhs]);
     }
     assert_eq!(got.codomain(), oracle.codomain(), "{what}: codomain");
@@ -129,15 +127,12 @@ fn cases<D>(engine: &mut dyn Engine, n: usize)
 where
     D: TensorScalar + numerics::Numeric,
 {
-    let runtime = Runtime::new();
     let (v, w) = spaces(n);
     let vd = v.dual().unwrap();
-    let mixed =
-        TensorMap::<_, D>::rand_with_seed(engine, &runtime, [&v, &w, &v], [&v, &w], 11).unwrap();
+    let mixed = TensorMap::<_, D>::rand_with_seed(engine, [&v, &w, &v], [&v, &w], 11).unwrap();
     let mixed_len = mixed.dense_data().unwrap().len();
     assert_trace_matches(
         engine,
-        &runtime,
         &format!("SU({n}) codomain-domain"),
         &mixed,
         &[(0, 3)],
@@ -145,7 +140,6 @@ where
     );
     assert_trace_matches(
         engine,
-        &runtime,
         &format!("SU({n}) two pairs"),
         &mixed,
         &[(0, 3), (1, 4)],
@@ -154,19 +148,16 @@ where
     let adjoint = mixed.adjoint(engine).unwrap();
     assert_trace_matches(
         engine,
-        &runtime,
         &format!("SU({n}) lazy adjoint"),
         &adjoint,
         &[(0, 2)],
         mixed_len,
     );
 
-    let bent =
-        TensorMap::<_, D>::rand_with_seed(engine, &runtime, [&v, &w, &vd], [&w], 13).unwrap();
+    let bent = TensorMap::<_, D>::rand_with_seed(engine, [&v, &w, &vd], [&w], 13).unwrap();
     let bent_len = bent.dense_data().unwrap().len();
     assert_trace_matches(
         engine,
-        &runtime,
         &format!("SU({n}) codomain-codomain"),
         &bent,
         &[(0, 2)],

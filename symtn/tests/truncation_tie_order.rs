@@ -28,7 +28,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep, ZNFusionRule,
 };
 use symtn::typed::{Eigh, GradedSpace, SectorSpectrum, Svd};
-use symtn::typed::{Runtime, TensorMap, Truncation};
+use symtn::typed::{TensorMap, Truncation};
 use symtn_core::InfallibleGeneric;
 
 /// Kept count per entry, in entry order, from `GradedSpace::find_truncated`.
@@ -250,10 +250,9 @@ fn svd_and_eigh_truncation_keep_tensorkits_sector_at_a_tie() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // TensorKit: svd_trunc/eigh_trunc(id(Rep[U1](0 => 1, 1 => 1, -1 => 1)),
     // truncrank(2)) both return Rep[U1](0 => 1, 1 => 1).
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(u1(0), 1), (u1(1), 1), (u1(-1), 1)]).unwrap();
     let source: TensorMap<U1FusionRule, f64> =
-        TensorMap::isomorphism(engine, &runtime, [&leg], [&leg]).unwrap();
+        TensorMap::isomorphism(engine, [&leg], [&leg]).unwrap();
     let expected = GradedSpace::new(U1FusionRule, [(u1(0), 1), (u1(1), 1)]).unwrap();
     // The truncated factorizations are `*_full`/`svd_compact` -> `diagview` ->
     // `find_truncated` -> `restrict_*`; the kept bond is the restricted leg.

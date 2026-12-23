@@ -3,17 +3,17 @@ use symtn::typed::Dest;
 
 use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{Error, OperationError};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 use crate::report;
 use report::Report;
 
-fn tensor(runtime: &Runtime, n: usize, value: f64) -> TensorMap<U1FusionRule, f64> {
+fn tensor(n: usize, value: f64) -> TensorMap<U1FusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = Arc::new(U1FusionRule);
     let space = GradedSpace::new(rule, [(charge(0), n)]).unwrap();
-    TensorMap::from_subblock_fn(engine, runtime, [&space], [&space], move |_, ij| {
+    TensorMap::from_subblock_fn(engine, [&space], [&space], move |_, ij| {
         if ij[0] == ij[1] {
             value
         } else {
@@ -27,8 +27,7 @@ fn tensor(runtime: &Runtime, n: usize, value: f64) -> TensorMap<U1FusionRule, f6
 fn scale_in_place_mutates_unique_dense_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let mut value = tensor(&runtime, 3, 2.0);
+    let mut value = tensor(3, 2.0);
     value.scale_in_place(engine, 3.0).unwrap();
     assert_eq!(
         value.dense_data().unwrap(),
@@ -40,9 +39,8 @@ fn scale_in_place_mutates_unique_dense_payload() {
 fn axpby_into_updates_a_unique_destination_and_refuses_a_shared_one() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let x = tensor(&runtime, 2, 3.0);
-    let mut destination = tensor(&runtime, 2, 2.0);
+    let x = tensor(2, 3.0);
+    let mut destination = tensor(2, 2.0);
     x.axpby_into(engine, Dest::scaled(&mut destination, -1.0, 2.0))
         .unwrap();
     assert_eq!(destination.dense_data().unwrap(), &[1.0, 0.0, 0.0, 1.0]);
@@ -62,9 +60,8 @@ fn axpby_into_updates_a_unique_destination_and_refuses_a_shared_one() {
 fn axpby_into_rejects_a_layout_mismatch_without_mutating_the_destination() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let mut destination = tensor(&runtime, 2, 2.0);
-    let x = tensor(&runtime, 3, 3.0);
+    let mut destination = tensor(2, 2.0);
+    let x = tensor(3, 3.0);
     let error = x
         .axpby_into(engine, Dest::accumulate(&mut destination))
         .unwrap_err();
@@ -84,15 +81,14 @@ fn axpby_into_rejects_a_layout_mismatch_without_mutating_the_destination() {
 fn unique_dense_destinations_are_allocation_free() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let mut destination = tensor(&runtime, 64, 2.0);
-    let x = tensor(&runtime, 64, 3.0);
+    let mut destination = tensor(64, 2.0);
+    let x = tensor(64, 3.0);
     let ((), allocs) = counting_alloc::measure(|| {
         x.axpby_into(engine, Dest::scaled(&mut destination, -1.0, 2.0))
             .unwrap()
     });
     assert_eq!(allocs.calls, 0);
-    let mut scaled = tensor(&runtime, 64, 2.0);
+    let mut scaled = tensor(64, 2.0);
     let ((), allocs) = counting_alloc::measure(|| scaled.scale_in_place(engine, 3.0).unwrap());
     assert_eq!(allocs.calls, 0);
 }

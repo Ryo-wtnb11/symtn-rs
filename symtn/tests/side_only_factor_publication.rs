@@ -23,7 +23,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 use symtn::typed::{Lq, Qr, Svd};
 
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
@@ -48,7 +48,6 @@ macro_rules! assert_close {
 /// sectors lose rank and the null spaces change.
 macro_rules! side_only_case {
     ($engine:ident, $rule:expr, $left:expr, $phys:expr, $right:expr, $scalar:ty, $value:expr) => {{
-        let rt = Runtime::new();
         let provider = Arc::new($rule);
         let left = GradedSpace::new(Arc::clone(&provider), $left).unwrap();
         let phys = GradedSpace::new(Arc::clone(&provider), $phys).unwrap();
@@ -56,22 +55,21 @@ macro_rules! side_only_case {
         let mut counter = 0usize;
         let value = $value;
         let t: TensorMap<_, $scalar> =
-            TensorMap::from_subblock_fn($engine, &rt, [&left, &phys], [&right], |_, _| {
+            TensorMap::from_subblock_fn($engine, [&left, &phys], [&right], |_, _| {
                 counter += 1;
                 value(counter)
             })
             .unwrap();
         let codomain_id: TensorMap<_, $scalar> =
-            TensorMap::isomorphism($engine, &rt, [&left, &phys], [&left, &phys]).unwrap();
+            TensorMap::isomorphism($engine, [&left, &phys], [&left, &phys]).unwrap();
         let domain_id: TensorMap<_, $scalar> =
-            TensorMap::isomorphism($engine, &rt, [&right], [&right]).unwrap();
+            TensorMap::isomorphism($engine, [&right], [&right]).unwrap();
         let unitary = |$engine: &mut dyn Engine, u: &TensorMap<_, $scalar>| {
             let adjoint = u.adjoint($engine).unwrap();
             let inner =
-                TensorMap::isomorphism($engine, &rt, u.domain().iter(), u.domain().iter()).unwrap();
+                TensorMap::isomorphism($engine, u.domain().iter(), u.domain().iter()).unwrap();
             let outer =
-                TensorMap::isomorphism($engine, &rt, u.codomain().iter(), u.codomain().iter())
-                    .unwrap();
+                TensorMap::isomorphism($engine, u.codomain().iter(), u.codomain().iter()).unwrap();
             assert_close!($engine, &adjoint.compose($engine, u).unwrap(), &inner);
             assert_close!($engine, &u.compose($engine, &adjoint).unwrap(), &outer);
         };
@@ -109,8 +107,7 @@ macro_rules! side_only_case {
         assert_close!(
             $engine,
             &null_adjoint.compose($engine, &null).unwrap(),
-            &TensorMap::isomorphism($engine, &rt, null.domain().iter(), null.domain().iter())
-                .unwrap()
+            &TensorMap::isomorphism($engine, null.domain().iter(), null.domain().iter()).unwrap()
         );
         let t_compose = &t.compose($engine, &pseudo).unwrap();
         assert_close!(
@@ -134,7 +131,7 @@ macro_rules! side_only_case {
         assert_close!(
             $engine,
             &null.compose($engine, &null_adjoint).unwrap(),
-            &TensorMap::isomorphism($engine, &rt, null.codomain().iter(), null.codomain().iter())
+            &TensorMap::isomorphism($engine, null.codomain().iter(), null.codomain().iter())
                 .unwrap()
         );
         let pseudo_compose = &pseudo.compose($engine, &t).unwrap();
@@ -224,8 +221,7 @@ fn side_only_full_and_null_factors_are_complete_complex() {
 /// independently of the factorization.
 #[cfg(feature = "cgc-gen")]
 macro_rules! full_qr_lq_bond_case {
-    ($engine:ident, $rt:expr, $scalar:ty, $codomain:expr, $domain:expr, $qr_bond:expr, $lq_bond:expr, $seed:expr) => {{
-        let rt = $rt;
+    ($engine:ident, $scalar:ty, $codomain:expr, $domain:expr, $qr_bond:expr, $lq_bond:expr, $seed:expr) => {{
         let owned_adjoint = |$engine: &mut dyn Engine, u: &TensorMap<_, $scalar>| {
             let adjoint = u.adjoint($engine).unwrap();
             adjoint
@@ -263,7 +259,7 @@ macro_rules! full_qr_lq_bond_case {
                 identity($engine, u_compose, reduced(bond));
             };
         let t: TensorMap<_, $scalar> =
-            TensorMap::rand_with_seed($engine, rt, $codomain, $domain, $seed).unwrap();
+            TensorMap::rand_with_seed($engine, $codomain, $domain, $seed).unwrap();
         let Qr { q, r } = t
             .qr_full($engine, &codomain_axes(&t), &domain_axes(&t))
             .unwrap();
@@ -322,7 +318,6 @@ macro_rules! full_qr_lq_bond_case {
 #[cfg(feature = "cgc-gen")]
 macro_rules! multiplicity_free_full_qr_lq_bonds {
     ($engine:ident, $d:ty) => {{
-        let rt = Runtime::new();
         let provider = Arc::new(U1FusionRule);
         let q = |charge| U1Irrep::new(charge).unwrap();
         let space = |irreps: Vec<(U1Irrep, usize)>| {
@@ -332,26 +327,8 @@ macro_rules! multiplicity_free_full_qr_lq_bonds {
         let phys = space(vec![(q(0), 1), (q(1), 1)]);
         let right = space(vec![(q(0), 2), (q(1), 3), (q(3), 2)]);
         let fused = left.fuse(&phys).unwrap();
-        full_qr_lq_bond_case!(
-            $engine,
-            &rt,
-            $d,
-            [&left, &phys],
-            [&right],
-            &fused,
-            &right,
-            1524
-        );
-        full_qr_lq_bond_case!(
-            $engine,
-            &rt,
-            $d,
-            [&right],
-            [&left, &phys],
-            &right,
-            &fused,
-            1525
-        );
+        full_qr_lq_bond_case!($engine, $d, [&left, &phys], [&right], &fused, &right, 1524);
+        full_qr_lq_bond_case!($engine, $d, [&right], [&left, &phys], &right, &fused, 1525);
     }};
 }
 
@@ -365,7 +342,6 @@ mod checked_generic {
     /// domain-only 6. Both orientations put side-only sectors on each side.
     macro_rules! checked_full_qr_lq_bonds {
         ($engine:ident, $d:ty) => {{
-            let rt = Runtime::new();
             let provider = Arc::new(
                 LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
@@ -379,8 +355,8 @@ mod checked_generic {
                 (su_irrep(&[2, 0]), 2),
             ]);
             let fused = a.fuse(&a).unwrap();
-            full_qr_lq_bond_case!($engine, &rt, $d, [&a, &a], [&b], &fused, &b, 1526);
-            full_qr_lq_bond_case!($engine, &rt, $d, [&b], [&a, &a], &b, &fused, 1527);
+            full_qr_lq_bond_case!($engine, $d, [&a, &a], [&b], &fused, &b, 1526);
+            full_qr_lq_bond_case!($engine, $d, [&b], [&a, &a], &b, &fused, 1527);
         }};
     }
 
@@ -492,8 +468,7 @@ mod checked_generic {
     }
 
     macro_rules! literal_side_only_case {
-        ($engine:ident, $rt:expr, $scalar:ty, $codomain:expr, $domain:expr, $qr_bond:expr, $lq_bond:expr, $seed:expr) => {{
-            let rt = $rt;
+        ($engine:ident, $scalar:ty, $codomain:expr, $domain:expr, $qr_bond:expr, $lq_bond:expr, $seed:expr) => {{
             let owned_adjoint = |$engine: &mut dyn Engine, u: &TensorMap<_, $scalar>| {
                 let adjoint = u.adjoint($engine).unwrap();
                 adjoint
@@ -502,7 +477,7 @@ mod checked_generic {
             };
             let reduced = |space: &GradedSpace<_>| space.degeneracies().iter().sum::<usize>();
             let t: TensorMap<_, $scalar> =
-                TensorMap::rand_with_seed($engine, rt, $codomain, $domain, $seed).unwrap();
+                TensorMap::rand_with_seed($engine, $codomain, $domain, $seed).unwrap();
             let Qr { q, r } = t
                 .qr_full($engine, &codomain_axes(&t), &domain_axes(&t))
                 .unwrap();
@@ -540,7 +515,6 @@ mod checked_generic {
     /// `b = 1² ⊕ 8³ ⊕ 15²` keeps 8 populated.
     macro_rules! checked_literal_side_only {
         ($engine:ident, $d:ty) => {{
-            let rt = Runtime::new();
             let provider = Arc::new(
                 LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
@@ -561,10 +535,10 @@ mod checked_generic {
             ]);
             for (seed, b) in [(1528, &pure), (1530, &mixed)] {
                 let (qr_trees, _) =
-                    literal_side_only_case!($engine, &rt, $d, [&a, &a], [b], &fused, b, seed);
+                    literal_side_only_case!($engine, $d, [&a, &a], [b], &fused, b, seed);
                 assert!(qr_trees >= 4, "{qr_trees}");
                 let (_, lq_trees) =
-                    literal_side_only_case!($engine, &rt, $d, [b], [&a, &a], b, &fused, seed + 1);
+                    literal_side_only_case!($engine, $d, [b], [&a, &a], b, &fused, seed + 1);
                 assert!(lq_trees >= 4, "{lq_trees}");
             }
         }};

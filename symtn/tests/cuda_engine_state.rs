@@ -17,7 +17,7 @@
 use std::num::NonZeroUsize;
 
 use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
-use symtn::typed::{ContractSpec, CpuEngine, CudaEngine, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, CpuEngine, CudaEngine, TensorMap};
 use tenferro_runtime::{ExecutionEngine, ExtensionCacheSelector};
 
 use crate::legs::su2_leg_2_2_1;
@@ -61,9 +61,9 @@ fn fill(_: &symtn::typed::BlockFusionTrees<impl std::fmt::Debug>, idx: &[usize])
     })
 }
 
-fn su2_tensor(engine: &mut CpuEngine, runtime: &Runtime, salt: f64) -> TensorMap<Su2, f64> {
+fn su2_tensor(engine: &mut CpuEngine, salt: f64) -> TensorMap<Su2, f64> {
     let v = su2_leg_2_2_1();
-    TensorMap::from_subblock_fn(engine, runtime, [&v, &v], [&v, &v], |trees, idx| {
+    TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], |trees, idx| {
         fill(trees, idx) + salt
     })
     .unwrap()
@@ -152,9 +152,9 @@ fn engine() -> CudaEngine {
 #[ignore = "requires a real CUDA device"]
 fn a_warm_eager_transform_allocates_only_its_output() {
     let _serial = crate::counting_alloc::serial();
-    let (host, runtime) = (&mut CpuEngine::serial(), Runtime::new());
+    let host = &mut CpuEngine::serial();
     let cuda = &mut engine();
-    let source = su2_tensor(host, &runtime, 0.0).place(cuda).unwrap();
+    let source = su2_tensor(host, 0.0).place(cuda).unwrap();
 
     let (cold, cold_cost) = uploads(|| permute(cuda, &source));
     assert!(
@@ -175,10 +175,10 @@ fn a_warm_eager_transform_allocates_only_its_output() {
 #[ignore = "requires a real CUDA device"]
 fn a_warm_eager_contraction_allocates_only_its_output() {
     let _serial = crate::counting_alloc::serial();
-    let (host, runtime) = (&mut CpuEngine::serial(), Runtime::new());
+    let host = &mut CpuEngine::serial();
     let cuda = &mut engine();
-    let lhs = su2_tensor(host, &runtime, 0.0).place(cuda).unwrap();
-    let rhs = su2_tensor(host, &runtime, 0.5).place(cuda).unwrap();
+    let lhs = su2_tensor(host, 0.0).place(cuda).unwrap();
+    let rhs = su2_tensor(host, 0.5).place(cuda).unwrap();
 
     let (cold, cold_cost) = uploads(|| contract(cuda, &lhs, &rhs));
     assert!(
@@ -201,9 +201,9 @@ fn a_warm_eager_contraction_allocates_only_its_output() {
 #[ignore = "requires a real CUDA device"]
 fn state_over_the_store_limit_is_dropped_and_stays_correct() {
     let _serial = crate::counting_alloc::serial();
-    let (host, runtime) = (&mut CpuEngine::serial(), Runtime::new());
+    let host = &mut CpuEngine::serial();
     let unbounded = &mut engine();
-    let tensor = su2_tensor(host, &runtime, 0.0);
+    let tensor = su2_tensor(host, 0.0);
     let source = tensor.place(unbounded).unwrap();
     let reference = bits(&permute(unbounded, &source));
     assert!(
@@ -287,9 +287,9 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
 #[ignore = "requires a real CUDA device"]
 fn trim_makes_the_next_call_cold() {
     let _serial = crate::counting_alloc::serial();
-    let (host, runtime) = (&mut CpuEngine::serial(), Runtime::new());
+    let host = &mut CpuEngine::serial();
     let cuda = &mut engine();
-    let source = su2_tensor(host, &runtime, 0.0).place(cuda).unwrap();
+    let source = su2_tensor(host, 0.0).place(cuda).unwrap();
     let warm = permute(cuda, &source);
     assert!(symtn::scratch::engine_stats(cuda).retained_bytes > 0);
 
@@ -309,8 +309,8 @@ fn trim_makes_the_next_call_cold() {
 #[ignore = "requires a real CUDA device"]
 fn two_engines_on_one_device_keep_separate_state() {
     let _serial = crate::counting_alloc::serial();
-    let (host, runtime) = (&mut CpuEngine::serial(), Runtime::new());
-    let tensor = su2_tensor(host, &runtime, 0.0);
+    let host = &mut CpuEngine::serial();
+    let tensor = su2_tensor(host, 0.0);
     let (a, b) = (&mut engine(), &mut engine());
     let (source_a, source_b) = (tensor.place(a).unwrap(), tensor.place(b).unwrap());
 

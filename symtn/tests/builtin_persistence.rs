@@ -11,8 +11,6 @@ use symtn::sector::{
 };
 use symtn::typed::{DecodeError, DecodeLimits, GradedSpace, PersistedRuleError, TensorMap};
 
-use crate::fixtures::host_runtime;
-
 /// Offset of the rule-key bytes: magic, version, kind, scalar, key length.
 const KEY: usize = 8 + 2 + 1 + 1 + 8;
 
@@ -25,7 +23,6 @@ macro_rules! su2_tensor {
         let space = GradedSpace::new(Arc::clone(&rule), [(irrep(0), 1), (irrep(1), 2)]).unwrap();
         TensorMap::<_, f64>::from_subblock_fn(
             &mut symtn::typed::CpuEngine::serial(),
-            &host_runtime(),
             [&space],
             [&space],
             |trees, indices| {
@@ -143,17 +140,12 @@ fn su2_tensor_golden_bytes() {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFC, 0x3F, // t[1, 1] = 1.75
     ];
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = host_runtime();
     let tensor = su2_tensor!(LieGroupFusionRule::generic(GroupId::su(2).unwrap()).unwrap());
 
     assert_eq!(tensor.to_bytes().unwrap(), golden);
-    let restored = TensorMap::<LieGroupFusionRule, f64>::from_bytes(
-        engine,
-        &runtime,
-        &golden,
-        DecodeLimits::default(),
-    )
-    .unwrap();
+    let restored =
+        TensorMap::<LieGroupFusionRule, f64>::from_bytes(engine, &golden, DecodeLimits::default())
+            .unwrap();
     assert_eq!(
         restored.rule().typed_rule_identity(),
         tensor.rule().typed_rule_identity()
@@ -166,7 +158,6 @@ fn su2_tensor_golden_bytes() {
 macro_rules! round_trip {
     ($ty:ty, $rule:expr, |$r:ident| [$($label:expr),+ $(,)?]) => {{
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = host_runtime();
         let rule: Arc<$ty> = Arc::new($rule);
         let labels = {
             let $r = rule.as_ref();
@@ -186,7 +177,6 @@ macro_rules! round_trip {
         let dual = space.dual().unwrap();
         let tensor = TensorMap::<$ty, f64>::from_subblock_fn(
             engine,
-            &runtime,
             [&space, &dual],
             [&space],
             |_, indices| 1.0 + indices.iter().sum::<usize>() as f64,
@@ -195,7 +185,7 @@ macro_rules! round_trip {
         assert!(tensor.subblock_count() > 0);
         let bytes = tensor.to_bytes().unwrap();
         let restored =
-            TensorMap::<$ty, f64>::from_bytes(engine, &runtime, &bytes, DecodeLimits::default())
+            TensorMap::<$ty, f64>::from_bytes(engine, &bytes, DecodeLimits::default())
                 .unwrap();
         assert_eq!(restored.to_bytes().unwrap(), bytes);
         space_bytes
@@ -324,7 +314,6 @@ macro_rules! su2_three_legs {
         let space = GradedSpace::new(Arc::clone(&rule), [(irrep(0), 1), (irrep(1), 2)]).unwrap();
         TensorMap::<_, f64>::from_subblock_fn(
             &mut symtn::typed::CpuEngine::serial(),
-            &host_runtime(),
             [&space, &space, &space],
             [&space],
             |trees, indices| {
@@ -339,19 +328,14 @@ macro_rules! su2_three_legs {
 #[test]
 fn admission_mode_is_not_in_the_file() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = host_runtime();
     let su2 = || GroupId::su(2).unwrap();
     let mf = su2_three_legs!(LieGroupFusionRule::multiplicity_free(su2()).unwrap()).to_bytes();
     let generic = su2_three_legs!(LieGroupFusionRule::generic(su2()).unwrap()).to_bytes();
     let (mf, generic) = (mf.unwrap(), generic.unwrap());
     assert_eq!(mf, generic);
-    let read = TensorMap::<LieGroupFusionRule, f64>::from_bytes(
-        engine,
-        &runtime,
-        &mf,
-        DecodeLimits::default(),
-    )
-    .unwrap();
+    let read =
+        TensorMap::<LieGroupFusionRule, f64>::from_bytes(engine, &mf, DecodeLimits::default())
+            .unwrap();
     assert_eq!(read.to_bytes().unwrap(), mf);
 }
 

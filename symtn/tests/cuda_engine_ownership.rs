@@ -24,7 +24,7 @@ use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1FusionRule;
 use symtn::typed::{
     ComposePlan, ContractPlan, ContractSpec, CpuEngine, CudaStorage, Direction, EighFullPlan,
-    Engine, GradedSpace, HermitianTol, Runtime, StackedTensorMap, TensorMap,
+    Engine, GradedSpace, HermitianTol, StackedTensorMap, TensorMap,
 };
 
 use crate::prepared::eigh::hermitian_members;
@@ -35,9 +35,9 @@ type Device = TensorMap<U1FusionRule, f64, CudaStorage<f64>>;
 
 const SPEC: ContractSpec<'static> = ContractSpec::new(&[1], &[0], &[0], &[1]);
 
-fn fixture(engine: &mut dyn Engine, runtime: &Runtime, salt: f64) -> Host {
+fn fixture(engine: &mut dyn Engine, salt: f64) -> Host {
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
-    TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |_, index| {
+    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
         salt + (index[0] + 2 * index[1]) as f64
     })
     .unwrap()
@@ -69,10 +69,9 @@ fn assert_shortcuts_refused(engine: &mut dyn Engine, tensor: &Device) {
 fn a_cpu_engine_is_refused_on_device_tensors_before_any_transfer() {
     let engine = &mut CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
-    let lhs = fixture(engine, &runtime, 1.0).place(cuda).unwrap();
-    let rhs = fixture(engine, &runtime, 2.0).place(cuda).unwrap();
-    let mut destination = fixture(engine, &runtime, 3.0).place(cuda).unwrap();
+    let lhs = fixture(engine, 1.0).place(cuda).unwrap();
+    let rhs = fixture(engine, 2.0).place(cuda).unwrap();
+    let mut destination = fixture(engine, 3.0).place(cuda).unwrap();
     let before = bits(&destination);
 
     let stats = cuda_transfer_stats();
@@ -92,10 +91,9 @@ fn a_tensor_of_another_engine_on_the_same_device_is_refused_before_any_transfer(
     let engine = &mut CpuEngine::serial();
     let first = &mut crate::common::cuda_engine();
     let second = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
-    let lhs = fixture(engine, &runtime, 1.0).place(first).unwrap();
-    let rhs = fixture(engine, &runtime, 2.0).place(first).unwrap();
-    let mut destination = fixture(engine, &runtime, 3.0).place(first).unwrap();
+    let lhs = fixture(engine, 1.0).place(first).unwrap();
+    let rhs = fixture(engine, 2.0).place(first).unwrap();
+    let mut destination = fixture(engine, 3.0).place(first).unwrap();
     let before = bits(&destination);
 
     let stats = cuda_transfer_stats();
@@ -132,10 +130,9 @@ fn a_tensor_of_another_engine_on_the_same_device_is_refused_before_any_transfer(
 fn a_cuda_engine_is_refused_on_host_contractions() {
     let engine = &mut CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
-    let lhs = fixture(engine, &runtime, 1.0);
-    let rhs = fixture(engine, &runtime, 2.0);
-    let mut destination = fixture(engine, &runtime, 3.0);
+    let lhs = fixture(engine, 1.0);
+    let rhs = fixture(engine, 2.0);
+    let mut destination = fixture(engine, 3.0);
     let before = destination.dense_data().unwrap().to_vec();
     assert!(lhs.contract(cuda, &rhs, SPEC).is_err());
     assert!(lhs
@@ -149,9 +146,8 @@ fn a_cuda_engine_is_refused_on_host_contractions() {
 fn a_cuda_engine_is_refused_on_host_permutations_and_value_operations() {
     let engine = &mut CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
-    let host = fixture(engine, &runtime, 1.0);
-    let mut destination = fixture(engine, &runtime, 3.0);
+    let host = fixture(engine, 1.0);
+    let mut destination = fixture(engine, 3.0);
     let before = destination.dense_data().unwrap().to_vec();
     // A nonidentity U(1) permutation is a pure Host payload replay.
     assert!(host.permute(cuda, &[1], &[0]).is_err());
@@ -201,12 +197,9 @@ fn a_prepared_contraction_follows_the_engine_of_each_call() {
     let engine = &mut CpuEngine::serial();
     let first = &mut crate::common::cuda_engine();
     let second = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let (v, w) = u1_legs();
-    let lhs =
-        StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], MEMBERS, 1)).unwrap();
-    let rhs =
-        StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], MEMBERS, 2)).unwrap();
+    let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], MEMBERS, 1)).unwrap();
+    let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], MEMBERS, 2)).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
     let expected = {
         let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
@@ -276,9 +269,8 @@ fn a_prepared_eigh_follows_the_engine_of_each_call() {
     let engine = &mut CpuEngine::serial();
     let first = &mut crate::common::cuda_engine();
     let second = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let (v, _) = u1_legs();
-    let source = StackedTensorMap::pack(&hermitian_members(&runtime, &[&v], MEMBERS, 7)).unwrap();
+    let source = StackedTensorMap::pack(&hermitian_members(&[&v], MEMBERS, 7)).unwrap();
     let (source_a, source_b) = (source.place(first).unwrap(), source.place(second).unwrap());
     let plan = EighFullPlan::new(engine, &source_a, &[0], &[1], HermitianTol::DEFAULT).unwrap();
     let mut workspace = plan.workspace().unwrap();
@@ -319,12 +311,9 @@ fn a_failed_call_on_another_engine_keeps_no_device_state() {
     let engine = &mut CpuEngine::serial();
     let first = &mut crate::common::cuda_engine();
     let second = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let (v, w) = u1_legs();
-    let lhs =
-        StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], MEMBERS, 1)).unwrap();
-    let rhs =
-        StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], MEMBERS, 2)).unwrap();
+    let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], MEMBERS, 1)).unwrap();
+    let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], MEMBERS, 2)).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
     let (lhs_a, rhs_a) = (lhs.place(first).unwrap(), rhs.place(first).unwrap());
     let (lhs_b, rhs_b) = (lhs.place(second).unwrap(), rhs.place(second).unwrap());
@@ -355,8 +344,8 @@ fn a_failed_call_on_another_engine_keeps_no_device_state() {
     plan.execute(second, &lhs_b, &rhs_b, &mut workspace)
         .unwrap();
 
-    let source = StackedTensorMap::pack(&hermitian_members(&runtime, &[&v], MEMBERS, 7)).unwrap();
-    let other = StackedTensorMap::pack(&hermitian_members(&runtime, &[&w], MEMBERS, 9)).unwrap();
+    let source = StackedTensorMap::pack(&hermitian_members(&[&v], MEMBERS, 7)).unwrap();
+    let other = StackedTensorMap::pack(&hermitian_members(&[&w], MEMBERS, 9)).unwrap();
     let (source_a, other_b) = (source.place(first).unwrap(), other.place(second).unwrap());
     let eigh = EighFullPlan::new(engine, &source_a, &[0], &[1], HermitianTol::DEFAULT).unwrap();
     let mut workspace = eigh.workspace().unwrap();
@@ -388,8 +377,7 @@ fn a_failed_call_on_another_engine_keeps_no_device_state() {
 fn placing_a_device_tensor_on_its_owning_engine_moves_and_allocates_nothing() {
     let engine = &mut CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
-    let host = fixture(engine, &runtime, 1.0);
+    let host = fixture(engine, 1.0);
     let device = host.place(cuda).unwrap();
     let lazy = device.adjoint(cuda).unwrap();
     let before = cuda_transfer_stats();
@@ -407,10 +395,8 @@ fn a_device_stack_stays_by_one_device_copy_and_another_engine_is_refused_first()
     let engine = &mut CpuEngine::serial();
     let first = &mut crate::common::cuda_engine();
     let second = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let (v, w) = u1_legs();
-    let host =
-        StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], MEMBERS, 3)).unwrap();
+    let host = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], MEMBERS, 3)).unwrap();
     let device = host.place(first).unwrap();
 
     let before = cuda_transfer_stats();
@@ -434,13 +420,11 @@ fn a_device_stack_stays_by_one_device_copy_and_another_engine_is_refused_first()
 #[ignore = "requires a real CUDA device"]
 fn a_device_tensor_downloads_after_its_engine_is_dropped() {
     let engine = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
-    let host = fixture(engine, &runtime, 1.0);
+    let host = fixture(engine, 1.0);
     let (device, stack) = {
         let mut cuda = crate::common::cuda_engine();
         let (v, w) = u1_legs();
-        let stack =
-            StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v], &[&w], MEMBERS, 4)).unwrap();
+        let stack = StackedTensorMap::pack(&members::<_, f64>(&[&v], &[&w], MEMBERS, 4)).unwrap();
         (
             host.place(&mut cuda).unwrap(),
             (stack.place(&mut cuda).unwrap(), stack),

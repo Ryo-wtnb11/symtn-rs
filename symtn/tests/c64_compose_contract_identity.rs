@@ -11,8 +11,8 @@ use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
     TypedSectorAdmission,
 };
+use symtn::typed::Complex64;
 use symtn::typed::FusionAlgebraError;
-use symtn::typed::{Complex64, Runtime};
 use symtn::typed::{GradedSpace, TensorMap};
 
 fn i() -> Complex64 {
@@ -47,7 +47,7 @@ fn assert_close(actual: &[Complex64], expected: &[Complex64], tolerance: f64) {
     }
 }
 
-fn assert_complex_contract_identity<R>(runtime: &Runtime, space: &GradedSpace<R>)
+fn assert_complex_contract_identity<R>(space: &GradedSpace<R>)
 where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -59,17 +59,13 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let a =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space, space], [space, space], 11)
-            .unwrap();
+        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 11).unwrap();
     let b =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space, space], [space, space], 12)
-            .unwrap();
+        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 12).unwrap();
     let c =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space, space], [space, space], 13)
-            .unwrap();
+        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 13).unwrap();
     let d =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space, space], [space, space], 14)
-            .unwrap();
+        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 14).unwrap();
 
     let x = complexify(&a, &b);
     let y = complexify(&c, &d);
@@ -110,14 +106,13 @@ where
 /// composition and arbitrary-axis contraction.
 #[test]
 fn c64_contract_matches_real_imag_decomposition() {
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
     )
     .unwrap();
-    assert_complex_contract_identity(&runtime, &u1);
+    assert_complex_contract_identity(&u1);
 
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
-    assert_complex_contract_identity(&runtime, &su2);
+    assert_complex_contract_identity(&su2);
 }

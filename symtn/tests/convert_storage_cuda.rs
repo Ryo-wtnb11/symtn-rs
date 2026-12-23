@@ -11,7 +11,7 @@
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{CpuEngine, CudaStorage, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, CudaStorage, TensorMap};
 
 use crate::fixtures::{alternating, hetero};
 use crate::legs::u1_leg;
@@ -24,7 +24,7 @@ macro_rules! check_pair {
         let mut hx = hetero();
         let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
         let x: TensorMap<U1FusionRule, $from> =
-            TensorMap::rand_with_seed(cpu, &Runtime::new(), [&leg, &leg], [&leg], $seed).unwrap();
+            TensorMap::rand_with_seed(cpu, [&leg, &leg], [&leg], $seed).unwrap();
         let want = x.convert::<$to>(cpu).unwrap();
         let want = want.dense_data().unwrap();
 

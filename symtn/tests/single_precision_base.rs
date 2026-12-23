@@ -21,7 +21,7 @@ use symtn::typed::{LegSelection, TensorMap};
 use crate::common::su_irrep;
 use single_precision_oracle::{
     assert_payloads_agree, assert_scalars_agree, draw_parts, fermion_su2_leg, one as wide_of_one,
-    runtime, u1_leg, Parts,
+    u1_leg, Parts,
 };
 
 /// Everything below is generated once per admitted single-precision dtype.
@@ -33,10 +33,9 @@ macro_rules! base_suite {
             #[test]
             fn arithmetic_and_reductions_match_the_widened_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-                let runtime = runtime();
                 let leg = u1_leg();
-                let (a, wa) = twin!(engine, &runtime, $narrow, $wide, [&leg, &leg], [&leg], 9_001);
-                let (b, wb) = twin!(engine, &runtime, $narrow, $wide, [&leg, &leg], [&leg], 9_002);
+                let (a, wa) = twin!(engine, $narrow, $wide, [&leg, &leg], [&leg], 9_001);
+                let (b, wb) = twin!(engine, $narrow, $wide, [&leg, &leg], [&leg], 9_002);
                 let terms = wa.dense_data().unwrap().len();
 
                 assert_payloads_agree("input", a.dense_data().unwrap(), wa.dense_data().unwrap(), 1);
@@ -104,9 +103,8 @@ let a_adjoint = &a.adjoint(engine).unwrap();
             #[test]
             fn structural_transforms_match_the_widened_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-                let runtime = runtime();
                 let leg = fermion_su2_leg();
-                let (a, wa) = twin!(engine, &runtime, $narrow, $wide, [&leg, &leg], [&leg, &leg], 9_101);
+                let (a, wa) = twin!(engine, $narrow, $wide, [&leg, &leg], [&leg, &leg], 9_101);
                 let terms = wa.dense_data().unwrap().len();
 
                 for (what, got, expected) in [
@@ -199,10 +197,9 @@ let a_adjoint = &a.adjoint(engine).unwrap();
             #[test]
             fn products_and_contractions_match_the_widened_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-                let runtime = runtime();
                 let leg = fermion_su2_leg();
-                let (a, wa) = twin!(engine, &runtime, $narrow, $wide, [&leg], [&leg], 9_201);
-                let (b, wb) = twin!(engine, &runtime, $narrow, $wide, [&leg], [&leg], 9_202);
+                let (a, wa) = twin!(engine, $narrow, $wide, [&leg], [&leg], 9_201);
+                let (b, wb) = twin!(engine, $narrow, $wide, [&leg], [&leg], 9_202);
                 let terms = wa.dense_data().unwrap().len();
 
                 for (what, got, expected) in [
@@ -231,10 +228,8 @@ let a_adjoint = &a.adjoint(engine).unwrap();
             #[test]
             fn rank_five_multi_block_contraction_matches_the_widened_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-                let runtime = runtime();
                 let leg = u1_leg();
                 let (a, wa) = twin!(engine,
-                    &runtime,
                     $narrow,
                     $wide,
                     [&leg, &leg, &leg],
@@ -243,7 +238,7 @@ let a_adjoint = &a.adjoint(engine).unwrap();
                 );
                 assert_eq!(a.rank(), 5);
                 assert!(a.subblock_count() > 1, "the fixture must be multi-block");
-                let (b, wb) = twin!(engine, &runtime, $narrow, $wide, [&leg, &leg], [&leg], 9_302);
+                let (b, wb) = twin!(engine, $narrow, $wide, [&leg, &leg], [&leg], 9_302);
                 let terms = wa.dense_data().unwrap().len().max(wb.dense_data().unwrap().len());
 
                 assert_payloads_agree(
@@ -267,9 +262,8 @@ let a_adjoint = &a.adjoint(engine).unwrap();
             #[test]
             fn leg_restriction_and_diagonal_views_match_the_widened_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-                let runtime = runtime();
                 let leg = u1_leg();
-                let (a, wa) = twin!(engine, &runtime, $narrow, $wide, [&leg], [&leg], 9_401);
+                let (a, wa) = twin!(engine, $narrow, $wide, [&leg], [&leg], 9_401);
                 let terms = wa.dense_data().unwrap().len();
 
                 let selection =
@@ -295,9 +289,9 @@ let a_adjoint = &a.adjoint(engine).unwrap();
                 // Compact diagonal storage: an operand that never
                 // materializes its off-diagonal zeros.
                 let compact: TensorMap<U1FusionRule, $narrow> =
-                    TensorMap::diagonal(engine, &runtime, &leg, diagonal_spectra(9_402)).unwrap();
+                    TensorMap::diagonal(engine, &leg, diagonal_spectra(9_402)).unwrap();
                 let wide_compact: TensorMap<U1FusionRule, $wide> =
-                    TensorMap::diagonal(engine, &runtime, &leg, diagonal_spectra(9_402)).unwrap();
+                    TensorMap::diagonal(engine, &leg, diagonal_spectra(9_402)).unwrap();
 
                 for (got, expected) in compact
                     .diagview(engine)
@@ -342,9 +336,8 @@ let a_adjoint = &a.adjoint(engine).unwrap();
             #[test]
             fn single_and_double_lanes_do_not_share_coefficient_scratch() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-                let runtime = runtime();
                 let leg = fermion_su2_leg();
-                let (a, wa) = twin!(engine, &runtime, $narrow, $wide, [&leg, &leg], [&leg, &leg], 9_501);
+                let (a, wa) = twin!(engine, $narrow, $wide, [&leg, &leg], [&leg, &leg], 9_501);
                 let terms = wa.dense_data().unwrap().len();
                 for _ in 0..3 {
                     let narrow = a.permute(engine, &[2, 0], &[1, 3]).unwrap();
@@ -401,7 +394,6 @@ mod checked_generic {
                 #[test]
                 fn su3_base_operations_match_the_widened_oracle() {
                     let engine = &mut symtn::typed::CpuEngine::serial();
-                    let runtime = runtime();
                     let provider = Arc::new(
                         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
                             .unwrap(),
@@ -409,15 +401,7 @@ mod checked_generic {
                     let adjoint = su_irrep(&[2i64, 2]);
                     let leg =
                         GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
-                    let (a, wa) = twin!(
-                        engine,
-                        &runtime,
-                        $narrow,
-                        $wide,
-                        [&leg, &leg],
-                        [&leg, &leg],
-                        9_601
-                    );
+                    let (a, wa) = twin!(engine, $narrow, $wide, [&leg, &leg], [&leg, &leg], 9_601);
                     assert!(
                         (0..a.subblock_count()).any(|index| a
                             .subblock_fusion_trees(index)

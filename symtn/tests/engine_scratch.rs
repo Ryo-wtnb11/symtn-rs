@@ -15,9 +15,7 @@ use symtn::typed::Dest;
 use crate::tables::*;
 use num_complex::Complex64;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{
-    ContractSpec, CpuEngine, GradedSpace, Runtime, TensorMap, TensorRule, TensorScalar,
-};
+use symtn::typed::{ContractSpec, CpuEngine, GradedSpace, TensorMap, TensorRule, TensorScalar};
 use tenferro_runtime::ExecutionEngine;
 
 #[cfg(feature = "cgc-gen")]
@@ -75,18 +73,18 @@ fn su2(base: usize) -> GradedSpace<Su2Rule> {
 ///   output `(p, s | q, r)` mixing the operands' legs: the core writes a
 ///   destination that one output transform moves into the result.
 macro_rules! cases {
-    ($engine:expr, $runtime:expr, $leg:ident, $d:ty) => {{
+    ($engine:expr, $leg:ident, $d:ty) => {{
         let (c, p, q, r, s) = ($leg(2), $leg(3), $leg(4), $leg(5), $leg(6));
         let three = (
             "3x3",
-            TensorMap::<_, $d>::rand_with_seed($engine, $runtime, [&c, &q], [&p], 1).unwrap(),
-            TensorMap::<_, $d>::rand_with_seed($engine, $runtime, [&r], [&c, &s], 2).unwrap(),
+            TensorMap::<_, $d>::rand_with_seed($engine, [&c, &q], [&p], 1).unwrap(),
+            TensorMap::<_, $d>::rand_with_seed($engine, [&r], [&c, &s], 2).unwrap(),
             ContractSpec::new(&[0], &[1], &[0, 1], &[2, 3]),
         );
         let four = (
             "4x2",
-            TensorMap::<_, $d>::rand_with_seed($engine, $runtime, [&p, &q], [&c, &r], 3).unwrap(),
-            TensorMap::<_, $d>::rand_with_seed($engine, $runtime, [&c], [&s], 4).unwrap(),
+            TensorMap::<_, $d>::rand_with_seed($engine, [&p, &q], [&c, &r], 3).unwrap(),
+            TensorMap::<_, $d>::rand_with_seed($engine, [&c], [&s], 4).unwrap(),
             ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]),
         );
         [three, four]
@@ -98,14 +96,13 @@ macro_rules! cases {
 macro_rules! for_each_case {
     (|$name:ident, $a:ident, $b:ident, $spec:ident, $op:ident, $out:ident, $one:ident, $zero:ident| $body:block) => {{
         let setup = &mut CpuEngine::serial();
-        let runtime = Runtime::new();
-        for_each_case!(@rule setup, &runtime, u1, f64, $name, $a, $b, $spec, $op, $out, $one, $zero, $body);
-        for_each_case!(@rule setup, &runtime, u1, Complex64, $name, $a, $b, $spec, $op, $out, $one, $zero, $body);
-        for_each_case!(@rule setup, &runtime, su2, f64, $name, $a, $b, $spec, $op, $out, $one, $zero, $body);
-        for_each_case!(@rule setup, &runtime, su2, Complex64, $name, $a, $b, $spec, $op, $out, $one, $zero, $body);
+        for_each_case!(@rule setup, u1, f64, $name, $a, $b, $spec, $op, $out, $one, $zero, $body);
+        for_each_case!(@rule setup, u1, Complex64, $name, $a, $b, $spec, $op, $out, $one, $zero, $body);
+        for_each_case!(@rule setup, su2, f64, $name, $a, $b, $spec, $op, $out, $one, $zero, $body);
+        for_each_case!(@rule setup, su2, Complex64, $name, $a, $b, $spec, $op, $out, $one, $zero, $body);
     }};
-    (@rule $setup:expr, $runtime:expr, $leg:ident, $d:ty, $name:ident, $a:ident, $b:ident, $spec:ident, $op:ident, $out:ident, $one:ident, $zero:ident, $body:block) => {
-        for (shape, $a, $b, $spec) in cases!($setup, $runtime, $leg, $d) {
+    (@rule $setup:expr, $leg:ident, $d:ty, $name:ident, $a:ident, $b:ident, $spec:ident, $op:ident, $out:ident, $one:ident, $zero:ident, $body:block) => {
+        for (shape, $a, $b, $spec) in cases!($setup, $leg, $d) {
             let $name = format!("{} {} {shape}", stringify!($leg), stringify!($d));
             let reference = $a.contract($setup, &$b, $spec).unwrap();
             let $op = [payload_bytes(&$a), payload_bytes(&$b)];
@@ -169,16 +166,13 @@ fn warm_plain_contract_allocates_no_operand_or_core_scratch() {
 #[test]
 fn warm_planar_contract_allocates_no_route_scratch() {
     let _serial = counting_alloc::serial();
-    let runtime = Runtime::new();
     let setup = &mut CpuEngine::serial();
     let spec = ContractSpec::new(&[0, 2], &[2, 0], &[0, 1], &[3, 2]);
     macro_rules! check {
         ($name:expr, $v:expr, $w:expr, $d:ty) => {{
             let (v, w) = ($v, $w);
-            let a =
-                TensorMap::<_, $d>::rand_with_seed(setup, &runtime, [&v, &w], [&v, &w], 1).unwrap();
-            let b =
-                TensorMap::<_, $d>::rand_with_seed(setup, &runtime, [&v, &w], [&v, &w], 2).unwrap();
+            let a = TensorMap::<_, $d>::rand_with_seed(setup, [&v, &w], [&v, &w], 1).unwrap();
+            let b = TensorMap::<_, $d>::rand_with_seed(setup, [&v, &w], [&v, &w], 2).unwrap();
             let sizes = [payload_bytes(&a)];
             let out = a.planar_contract(setup, &b, spec).unwrap();
             assert_ne!(payload_bytes(&out), sizes[0], "{}: sizes coincide", $name);
@@ -211,7 +205,6 @@ fn warm_planar_contract_allocates_no_route_scratch() {
 #[test]
 fn warm_checked_generic_contract_allocates_no_route_scratch() {
     let _serial = counting_alloc::serial();
-    let runtime = Runtime::new();
     let setup = &mut CpuEngine::serial();
     let leg = |n| {
         GradedSpace::new(
@@ -224,8 +217,8 @@ fn warm_checked_generic_contract_allocates_no_route_scratch() {
         .unwrap()
     };
     let (c, p, q, r, s) = (leg(3), leg(5), leg(7), leg(4), leg(6));
-    let a = TensorMap::<_, f64>::rand_with_seed(setup, &runtime, [&c, &q], [&p], 1).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(setup, &runtime, [&r], [&c, &s], 2).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(setup, [&c, &q], [&p], 1).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(setup, [&r], [&c, &s], 2).unwrap();
     let spec = ContractSpec::new(&[0], &[1], &[0, 1], &[2, 3]);
     let out = a.contract(setup, &b, spec).unwrap();
     let sizes = [payload_bytes(&a), payload_bytes(&b)];
@@ -266,7 +259,6 @@ fn refused_contract_into_keeps_the_engine_scratch() {
     // The checked Generic route, over SU(3) with fusion multiplicity.
     #[cfg(feature = "cgc-gen")]
     {
-        let runtime = Runtime::new();
         let engine = &mut CpuEngine::serial();
         let leg = |n| {
             GradedSpace::new(
@@ -279,8 +271,8 @@ fn refused_contract_into_keeps_the_engine_scratch() {
             .unwrap()
         };
         let (c, p, q, r, s) = (leg(3), leg(5), leg(7), leg(4), leg(6));
-        let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&c, &q], [&p], 1).unwrap();
-        let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&r], [&c, &s], 2).unwrap();
+        let a = TensorMap::<_, f64>::rand_with_seed(engine, [&c, &q], [&p], 1).unwrap();
+        let b = TensorMap::<_, f64>::rand_with_seed(engine, [&r], [&c, &s], 2).unwrap();
         let spec = ContractSpec::new(&[0], &[1], &[0, 1], &[2, 3]);
         let mut dst = a.contract(engine, &b, spec).unwrap();
         a.contract_into(engine, &b, spec, Dest::overwrite(&mut dst))
@@ -332,7 +324,6 @@ fn warm_tree_transform_allocates_no_scratch() {
     // - a repeated owned transform allocates its one payload plus the same
     //   bytes for both fixtures.
     let setup = &mut CpuEngine::serial();
-    let runtime = Runtime::new();
     macro_rules! row {
         ($leg:ident, $d:ty, $width:expr) => {{
             let name = format!("{} {} width {}", stringify!($leg), stringify!($d), $width);
@@ -343,7 +334,7 @@ fn warm_tree_transform_allocates_no_scratch() {
             let engine = &mut engine;
             let tensor = |setup: &mut CpuEngine, base: usize| {
                 let (v, p) = ($leg(base), $leg(1));
-                TensorMap::<_, $d>::rand_with_seed(setup, &runtime, [&v, &p], [&p, &v], 7).unwrap()
+                TensorMap::<_, $d>::rand_with_seed(setup, [&v, &p], [&p, &v], 7).unwrap()
             };
             let (small, large) = (tensor(setup, 2), tensor(setup, 5));
             if $width > 1 {
@@ -391,7 +382,6 @@ fn warm_tree_transform_allocates_no_scratch() {
         let values = sectors.iter().map(|&(_, n)| n).sum::<usize>() * std::mem::size_of::<f64>();
         let diagonal = TensorMap::<Su2Rule, f64>::diagonal(
             engine,
-            &runtime,
             &su2(base),
             sectors.map(|(twice, n)| (su2_irrep(twice), vec![1.0; n])),
         )
@@ -419,8 +409,7 @@ fn warm_tree_transform_allocates_no_scratch() {
         };
         let checked = [2usize, 5].map(|base| {
             let (v, p) = (leg(base), leg(1));
-            let x = TensorMap::<_, f64>::rand_with_seed(setup, &runtime, [&v, &p], [&p, &v], 7)
-                .unwrap();
+            let x = TensorMap::<_, f64>::rand_with_seed(setup, [&v, &p], [&p, &v], 7).unwrap();
             let mut dst = x.permute(engine, &[0, 3], &[2, 1]).unwrap();
             warm_bytes(engine, |e| {
                 x.permute_into(e, &[0, 3], &[2, 1], Dest::overwrite(&mut dst))
@@ -434,7 +423,6 @@ fn warm_tree_transform_allocates_no_scratch() {
 #[test]
 fn engine_scratch_is_bounded_across_route_switching_and_trim_releases_it() {
     let _serial = counting_alloc::serial();
-    let runtime = Runtime::new();
     let engine = &mut CpuEngine::serial();
     // An output transform (the core writes a destination) and a copyC route
     // (a default-order temporary, then one permute), on one f64 U(1) lane.
@@ -446,11 +434,10 @@ fn engine_scratch_is_bounded_across_route_switching_and_trim_releases_it() {
             u1(scale + 3),
             u1(scale + 4),
         );
-        let a =
-            TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&p, &q], [&c, &r], 3).unwrap();
-        let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&c], [&s], 4).unwrap();
-        let x = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&p, &q], [&c], 5).unwrap();
-        let y = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&c], [&s], 6).unwrap();
+        let a = TensorMap::<_, f64>::rand_with_seed(engine, [&p, &q], [&c, &r], 3).unwrap();
+        let b = TensorMap::<_, f64>::rand_with_seed(engine, [&c], [&s], 4).unwrap();
+        let x = TensorMap::<_, f64>::rand_with_seed(engine, [&p, &q], [&c], 5).unwrap();
+        let y = TensorMap::<_, f64>::rand_with_seed(engine, [&c], [&s], 6).unwrap();
         (a, b, x, y)
     };
     let dynamic_tree = ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]);
@@ -511,15 +498,15 @@ const REFUSING_LIMIT: usize = 4096;
 
 /// One owned U(1) contraction with an output transform, on `engine`, and
 /// the payload bytes of its two operands and its output.
-fn u1_contraction<D>(runtime: &Runtime) -> (impl Fn(&mut CpuEngine) + '_, [usize; 3])
+fn u1_contraction<D>() -> (impl Fn(&mut CpuEngine), [usize; 3])
 where
     D: TensorScalar,
     U1FusionRule: TensorRule<D>,
 {
     let setup = &mut CpuEngine::serial();
     let (c, p, q, r, s) = (u1(2), u1(3), u1(4), u1(5), u1(6));
-    let a = TensorMap::<_, D>::rand_with_seed(setup, runtime, [&p, &q], [&c, &r], 1).unwrap();
-    let b = TensorMap::<_, D>::rand_with_seed(setup, runtime, [&c], [&s], 2).unwrap();
+    let a = TensorMap::<_, D>::rand_with_seed(setup, [&p, &q], [&c, &r], 1).unwrap();
+    let b = TensorMap::<_, D>::rand_with_seed(setup, [&c], [&s], 2).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]);
     let out = payload_bytes(&a.contract(setup, &b, spec).unwrap());
     let payload = [payload_bytes(&a), payload_bytes(&b), out];
@@ -548,8 +535,7 @@ fn counts_after(engine: &mut CpuEngine, call: &dyn Fn(&mut CpuEngine), calls: us
 #[test]
 fn refused_checkin_counted() {
     let _serial = counting_alloc::serial();
-    let runtime = Runtime::new();
-    let (call, _) = u1_contraction::<f64>(&runtime);
+    let (call, _) = u1_contraction::<f64>();
     let engine = &mut CpuEngine::serial();
     set_byte_limit(engine, REFUSING_LIMIT);
     assert_eq!(counts_after(engine, &call, 1), [0, 0, 1], "first");
@@ -562,8 +548,7 @@ fn refused_checkin_counted() {
 #[test]
 fn cold_checkouts_counted() {
     let _serial = counting_alloc::serial();
-    let runtime = Runtime::new();
-    let (call, _) = u1_contraction::<f64>(&runtime);
+    let (call, _) = u1_contraction::<f64>();
     let engine = &mut CpuEngine::serial();
     assert_eq!(counts_after(engine, &call, 3), [0, 0, 0], "warm");
     set_byte_limit(engine, REFUSING_LIMIT);
@@ -577,8 +562,7 @@ fn cold_checkouts_counted() {
 #[test]
 fn trim_resets_stats() {
     let _serial = counting_alloc::serial();
-    let runtime = Runtime::new();
-    let (call, _) = u1_contraction::<f64>(&runtime);
+    let (call, _) = u1_contraction::<f64>();
     let engine = &mut CpuEngine::serial();
     set_byte_limit(engine, REFUSING_LIMIT);
     assert_ne!(counts_after(engine, &call, 2), [0; 3]);
@@ -598,9 +582,8 @@ fn trim_resets_stats() {
 #[test]
 fn over_limit_lease_rebuilds_only_shed_buffers() {
     let _serial = counting_alloc::serial();
-    let runtime = Runtime::new();
-    let (real, _) = u1_contraction::<f64>(&runtime);
-    let (complex, payload) = u1_contraction::<Complex64>(&runtime);
+    let (real, _) = u1_contraction::<f64>();
+    let (complex, payload) = u1_contraction::<Complex64>();
     let payload = payload.map(|bytes| bytes as u64);
     let engine = &mut CpuEngine::serial();
     // Two lanes, so the shed walks both: the c64 lane's buffers are the
@@ -711,7 +694,6 @@ fn dense_contract(
 #[test]
 fn stale_engine_scratch_never_reaches_the_output() {
     let _serial = counting_alloc::serial();
-    let runtime = Runtime::new();
     let engine = &mut CpuEngine::serial();
     let leg = |pairs: &[(i32, usize)]| {
         GradedSpace::new(
@@ -734,7 +716,6 @@ fn stale_engine_scratch_never_reaches_the_output() {
         let mut n = 0;
         U1Map::from_subblock_fn(
             &mut CpuEngine::serial(),
-            &runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             |_, _| {

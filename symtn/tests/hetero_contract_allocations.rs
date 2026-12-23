@@ -10,7 +10,7 @@
 
 use symtn::expert::Device;
 use symtn::typed::{
-    ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, HeteroEngine, Runtime, TensorMap,
+    ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, HeteroEngine, TensorMap,
 };
 
 use crate::counting_alloc;
@@ -24,8 +24,7 @@ fn warm_bytes(d: usize) -> u64 {
     let cpu = &mut CpuEngine::serial();
     let mut hx = HeteroEngine::new(CpuEngine::serial(), []).unwrap();
     let v = u1_leg(&[(-1, d), (0, d), (1, d)]);
-    let x =
-        TensorMap::<_, f64>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v, &v], 3).unwrap();
+    let x = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &v], [&v, &v], 3).unwrap();
     let spec = ContractSpec::new(&[3, 2], &[1, 0], &[1, 0], &[3, 2]);
     let host = |_| Device::Host;
     let mx = x.place(&mut hx.by(host)).unwrap();
@@ -71,10 +70,9 @@ fn warm_device_allocs(mut run: impl FnMut()) -> u64 {
 fn folded_no_device_temporary() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hetero();
-    let runtime = Runtime::new();
     let [v, w, u, _] = zigzag_u1_legs();
-    let m: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, &runtime, [&v], [&w], 5).unwrap();
-    let n: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, &runtime, [&w], [&u], 6).unwrap();
+    let m: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, [&v], [&w], 5).unwrap();
+    let n: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, [&w], [&u], 6).unwrap();
     let spec = ContractSpec::new(&[1], &[0], &[1], &[0]);
     let start = m.contract(cpu, &n, spec).unwrap();
 

@@ -32,8 +32,8 @@ use symtn::sector::{
 };
 use symtn::typed::Error;
 use symtn::typed::{
-    ComposePlan, ContractPlan, ContractSpec, GradedSpace, Runtime, SignatureField,
-    StackedTensorMap, TensorMap,
+    ComposePlan, ContractPlan, ContractSpec, GradedSpace, SignatureField, StackedTensorMap,
+    TensorMap,
 };
 
 use common::Payload;
@@ -46,14 +46,11 @@ const MEMBER_COUNTS: [usize; 3] = [1, 2, 17];
 #[test]
 fn one_plan_has_isolated_workspaces_across_member_counts() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let (v, w) = u1_legs();
     let stacks = |count, seed| {
         (
-            StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], count, seed))
-                .unwrap(),
-            StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], count, seed + 1))
-                .unwrap(),
+            StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], count, seed)).unwrap(),
+            StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], count, seed + 1)).unwrap(),
         )
     };
     let (lhs2, rhs2) = stacks(2, 10);
@@ -93,11 +90,9 @@ fn one_plan_has_isolated_workspaces_across_member_counts() {
 #[test]
 fn one_plan_supports_concurrent_independent_workspaces() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let (v, w) = u1_legs();
-    let lhs =
-        StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], 2, 30)).unwrap();
-    let rhs = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], 2, 31)).unwrap();
+    let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], 2, 30)).unwrap();
+    let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 2, 31)).unwrap();
     let plan = std::sync::Arc::new(ComposePlan::new(engine, &lhs, &rhs).unwrap());
     std::thread::scope(|scope| {
         let mut threads = Vec::new();
@@ -126,13 +121,10 @@ fn one_plan_supports_concurrent_independent_workspaces() {
 #[test]
 fn foreign_workspace_is_rejected_before_destination_write() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let (v, w) = u1_legs();
-    let lhs =
-        StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], 2, 50)).unwrap();
-    let rhs = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], 2, 51)).unwrap();
-    let mut dst =
-        StackedTensorMap::pack(&filled::<_, f64>(&runtime, &[&v, &v], &[&v], 2, f64::NAN)).unwrap();
+    let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], 2, 50)).unwrap();
+    let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 2, 51)).unwrap();
+    let mut dst = StackedTensorMap::pack(&filled::<_, f64>(&[&v, &v], &[&v], 2, f64::NAN)).unwrap();
     let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
     let foreign = ComposePlan::new(engine, &lhs, &rhs).unwrap();
     let mut workspace = foreign.workspace().unwrap();
@@ -168,11 +160,10 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _ = (Complex32::new(0.0, 0.0), Complex64::new(0.0, 0.0));
-    let runtime = Runtime::new();
     for count in MEMBER_COUNTS {
         let label = format!("{label} {} B={count}", D::NAME);
-        let a = members::<R, D>(&runtime, &[&v, &v], &[&w], count, 1);
-        let b = members::<R, D>(&runtime, &[&w], &[&v], count, 2);
+        let a = members::<R, D>(&[&v, &v], &[&w], count, 1);
+        let b = members::<R, D>(&[&w], &[&v], count, 2);
         let lhs = StackedTensorMap::pack(&a).unwrap();
         let rhs = StackedTensorMap::pack(&b).unwrap();
         let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
@@ -216,8 +207,7 @@ where
             (D::entry(-3.0e17, 7.5), "garbage"),
         ] {
             let mut dst =
-                StackedTensorMap::pack(&filled::<R, D>(&runtime, &[&v, &v], &[&v], count, fill))
-                    .unwrap();
+                StackedTensorMap::pack(&filled::<R, D>(&[&v, &v], &[&v], count, fill)).unwrap();
             assert!(*dst.signature() == *plan.output_signature());
             plan.execute_into(engine, &lhs, &rhs, &mut ws, Dest::overwrite(&mut dst))
                 .unwrap();
@@ -247,13 +237,11 @@ fn prepared_compose_equals_eager_and_the_tree_oracle_per_member() {
 #[test]
 fn warm_replay_retains_the_same_bytes_and_a_new_member_count_resizes() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let (v, w) = u1_legs();
     let stacks = |count| {
         (
-            StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], count, 1))
-                .unwrap(),
-            StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], count, 2)).unwrap(),
+            StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], count, 1)).unwrap(),
+            StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], count, 2)).unwrap(),
         )
     };
     let (lhs, rhs) = stacks(4);
@@ -278,20 +266,14 @@ fn warm_replay_retains_the_same_bytes_and_a_new_member_count_resizes() {
     // `execute_into` across a change of B on the same workspace: the job list
     // is rebuilt for each B and the result stays the oracle's.
     for count in [4, 9, 4] {
-        let a = members::<_, f64>(&runtime, &[&v, &v], &[&w], count, 1);
-        let b = members::<_, f64>(&runtime, &[&w], &[&v], count, 2);
+        let a = members::<_, f64>(&[&v, &v], &[&w], count, 1);
+        let b = members::<_, f64>(&[&w], &[&v], count, 2);
         let (lhs, rhs) = (
             StackedTensorMap::pack(&a).unwrap(),
             StackedTensorMap::pack(&b).unwrap(),
         );
-        let mut dst = StackedTensorMap::pack(&filled::<_, f64>(
-            &runtime,
-            &[&v, &v],
-            &[&v],
-            count,
-            f64::NAN,
-        ))
-        .unwrap();
+        let mut dst =
+            StackedTensorMap::pack(&filled::<_, f64>(&[&v, &v], &[&v], count, f64::NAN)).unwrap();
         plan.execute_into(engine, &lhs, &rhs, &mut ws, Dest::overwrite(&mut dst))
             .unwrap();
         for (index, (x, y)) in a.iter().zip(&b).enumerate() {
@@ -317,14 +299,11 @@ fn warm_replay_retains_the_same_bytes_and_a_new_member_count_resizes() {
 #[test]
 fn mismatched_stacks_are_typed_errors_before_any_work() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let other_runtime = Runtime::new();
     let (v, w) = u1_legs();
-    let lhs = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], 3, 1)).unwrap();
-    let rhs = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], 3, 2)).unwrap();
-    let short = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], 2, 2)).unwrap();
-    let foreign =
-        StackedTensorMap::pack(&members::<_, f64>(&other_runtime, &[&w], &[&v], 3, 2)).unwrap();
+    let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], 3, 1)).unwrap();
+    let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 3, 2)).unwrap();
+    let short = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 2, 2)).unwrap();
+    let foreign = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], 3, 2)).unwrap();
     let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
     let mut ws = plan.workspace().unwrap();
 
@@ -341,23 +320,19 @@ fn mismatched_stacks_are_typed_errors_before_any_work() {
     );
     assert_eq!(
         plan.execute(engine, &lhs, &foreign, &mut ws).err(),
-        Some(Error::BatchSignatureMismatch {
-            member: None,
-            field: SignatureField::Runtime
-        })
+        Some(Error::BatchSignatureMismatch { member: None })
     );
     assert!(matches!(plan
         .execute(engine, &lhs, &short, &mut ws), Err(Error::InvalidArgument(m)) if m.contains("operand stacks have different member counts")));
     assert_eq!(ws.retained_bytes(), 0, "a rejected call allocates nothing");
 
-    let mut wrong_dst =
-        StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v], &[&v], 3, 3)).unwrap();
+    let mut wrong_dst = StackedTensorMap::pack(&members::<_, f64>(&[&v], &[&v], 3, 3)).unwrap();
     assert!(matches!(
         plan.execute_into(engine, &lhs, &rhs, &mut ws, Dest::overwrite(&mut wrong_dst)),
         Err(Error::BatchSignatureMismatch { member: None, .. })
     ));
     let mut short_dst =
-        StackedTensorMap::pack(&filled::<_, f64>(&runtime, &[&v, &v], &[&v], 2, 1.0)).unwrap();
+        StackedTensorMap::pack(&filled::<_, f64>(&[&v, &v], &[&v], 2, 1.0)).unwrap();
     assert!(matches!(plan
         .execute_into(engine, &lhs, &rhs, &mut ws, Dest::overwrite(&mut short_dst)), Err(Error::InvalidArgument(m)) if m.contains("destination member count differs")));
     assert_eq!(
@@ -421,7 +396,6 @@ fn fermionic_composition_is_not_the_contraction_over_the_same_legs() {
     // `mul!` (no twist); `ContractPlan` over the same legs and output is
     // eager `contract`, which carries the supertrace sign: every block is
     // the composition's up to a sign, and the odd blocks flip.
-    let runtime = Runtime::new();
     let rule = Arc::new(
         Fz2U1Rule::new(
             symtn::sector::FermionParityFusionRule,
@@ -439,8 +413,8 @@ fn fermionic_composition_is_not_the_contraction_over_the_same_legs() {
     let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
     for count in MEMBER_COUNTS {
         let label = format!("fZ2xU1 dual leg B={count}");
-        let a = members::<_, f64>(&runtime, &[&v], &[&wd], count, 7);
-        let b = members::<_, f64>(&runtime, &[&wd], &[&v], count, 8);
+        let a = members::<_, f64>(&[&v], &[&wd], count, 7);
+        let b = members::<_, f64>(&[&wd], &[&v], count, 8);
         let (lhs, rhs) = (
             StackedTensorMap::pack(&a).unwrap(),
             StackedTensorMap::pack(&b).unwrap(),
@@ -489,14 +463,13 @@ fn fermionic_composition_is_not_the_contraction_over_the_same_legs() {
 
 fn non_symmetric_composition<const ANYONIC: bool>() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let rule = Arc::new(RealBraidingProbe::<ANYONIC>);
     let v = GradedSpace::new(Arc::clone(&rule), [(ProbeSector, 2)]).unwrap();
     let w = GradedSpace::new(rule, [(ProbeSector, 3)]).unwrap();
     for count in [1, 2] {
         let label = format!("anyonic={ANYONIC} B={count}");
-        let a = members::<_, f64>(&runtime, &[&v, &v], &[&w], count, 3);
-        let b = members::<_, f64>(&runtime, &[&w], &[&v], count, 4);
+        let a = members::<_, f64>(&[&v, &v], &[&w], count, 3);
+        let b = members::<_, f64>(&[&w], &[&v], count, 4);
         let (lhs, rhs) = (
             StackedTensorMap::pack(&a).unwrap(),
             StackedTensorMap::pack(&b).unwrap(),
@@ -505,14 +478,8 @@ fn non_symmetric_composition<const ANYONIC: bool>() {
         let mut workspace = plan.workspace().unwrap();
         let output = plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
         assert_members_compose(&label, output, &a, &b);
-        let mut dst = StackedTensorMap::pack(&filled::<_, f64>(
-            &runtime,
-            &[&v, &v],
-            &[&v],
-            count,
-            f64::NAN,
-        ))
-        .unwrap();
+        let mut dst =
+            StackedTensorMap::pack(&filled::<_, f64>(&[&v, &v], &[&v], count, f64::NAN)).unwrap();
         plan.execute_into(
             engine,
             &lhs,

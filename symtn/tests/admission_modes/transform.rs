@@ -22,13 +22,12 @@ in_both_modes! {
     /// full level list is the permute of the same axes for a bosonic rule.
     fn permute_round_trips_and_a_bosonic_braid_is_the_permute<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
         let mut next = 0.0;
         let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg, &leg], [], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&leg, &leg, &leg], [], |_, _| {
                 next += 1.0;
                 next
             })
@@ -70,12 +69,11 @@ in_both_modes! {
     /// work, and no refusal touches the source.
     fn transforms_reject_malformed_arguments_before_provider_work<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
         let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg, &leg], [], |_, ij| {
+            TensorMap::from_subblock_fn(engine, [&leg, &leg, &leg], [], |_, ij| {
                 (1 + ij[0] + 2 * ij[1] + 4 * ij[2]) as f64
             })
             .unwrap();
@@ -118,7 +116,6 @@ in_both_modes! {
     /// both operands untouched.
     fn cat_and_absorb_validate_their_arguments_before_provider_work<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let leg = |unit: usize, charged: usize| {
             GradedSpace::new(Arc::clone(&provider), [(M::unit(), unit), (M::charged(), charged)])
@@ -127,18 +124,17 @@ in_both_modes! {
         let (a, b) = (leg(1, 2), leg(2, 1).dual().unwrap());
         let fill = |_: &_, ij: &[usize]| ij.iter().sum::<usize>() as f64 + 1.0;
         let lhs: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&a, &b], [&leg(1, 1)], fill).unwrap();
+            TensorMap::from_subblock_fn(engine, [&a, &b], [&leg(1, 1)], fill).unwrap();
         let lhs_before = lhs.dense_data().unwrap().to_vec();
 
         let two_domain_legs: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&a, &b], [&leg(1, 1), &leg(1, 1)], fill)
+            TensorMap::from_subblock_fn(engine, [&a, &b], [&leg(1, 1), &leg(1, 1)], fill)
                 .unwrap();
         let other_codomain: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg(3, 2), &b], [&leg(1, 1)], fill)
+            TensorMap::from_subblock_fn(engine, [&leg(3, 2), &b], [&leg(1, 1)], fill)
                 .unwrap();
         let dual_domain: TensorMap<_, f64> = TensorMap::from_subblock_fn(
             engine,
-            &runtime,
             [&a, &b],
             [&leg(1, 1).dual().unwrap()],
             fill,
@@ -147,7 +143,6 @@ in_both_modes! {
         let mut stack = |domain: GradedSpace<_>| {
             TensorMap::<_, f64>::from_subblock_fn(
                 engine,
-                &runtime,
                 [&leg(2, 1)],
                 [&a, &domain],
                 fill,
@@ -155,9 +150,8 @@ in_both_modes! {
             .unwrap()
         };
         let (stack_lhs, stack_rhs) = (stack(leg(1, 1)), stack(leg(2, 1)));
-        let other_runtime = Runtime::new();
         let foreign_runtime: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &other_runtime, [&a, &b], [&leg(1, 1)], fill)
+            TensorMap::from_subblock_fn(engine, [&a, &b], [&leg(1, 1)], fill)
                 .unwrap();
         let operands_before: Vec<Vec<f64>> =
             [&two_domain_legs, &other_codomain, &dual_domain, &stack_rhs]

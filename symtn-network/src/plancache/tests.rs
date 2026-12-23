@@ -150,7 +150,6 @@ type ProbeMap<const ANYONIC: bool> =
 
 fn rejections(
     engine: &mut dyn symtn::typed::Engine,
-    runtime: &symtn::typed::Runtime,
 ) -> Rejections<TensorMap<U1FusionRule, f64>, ProbeMap<true>> {
     use crate::braiding_probe::{ProbeSector, RealBraidingProbe};
     use symtn::sector::charge;
@@ -179,7 +178,6 @@ fn rejections(
               seed| {
         TensorMap::<U1FusionRule, f64>::rand_with_seed(
             engine,
-            runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             seed,
@@ -187,7 +185,7 @@ fn rejections(
         .unwrap()
     };
     let probe = |engine: &mut dyn symtn::typed::Engine, rank: usize, seed| {
-        TensorMap::rand_with_seed(engine, runtime, vec![&p; rank], vec![&p; rank], seed).unwrap()
+        TensorMap::rand_with_seed(engine, vec![&p; rank], vec![&p; rank], seed).unwrap()
     };
     Rejections {
         a: u1(engine, &[&v], &[&v], 1_371_000),
@@ -211,8 +209,7 @@ fn rejections(
 #[test]
 fn a_failed_execution_quarantines_its_lease() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = symtn::typed::Runtime::new();
-    let o = rejections(engine, &runtime);
+    let o = rejections(engine);
     let tensors = [&o.a, &o.b];
     let cached = super::get_or_plan_network(&pair_network(1), &tensors).unwrap();
     let engines = &mut symtn::typed::ExecContext::engines(engine);
@@ -243,8 +240,7 @@ fn a_failed_execution_quarantines_its_lease() {
 #[test]
 fn a_panicking_execution_drops_the_engines_workspaces() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = symtn::typed::Runtime::new();
-    let o = rejections(engine, &runtime);
+    let o = rejections(engine);
     let tensors = [&o.a, &o.b];
     let cached = super::get_or_plan_network(&pair_network(1), &tensors).unwrap();
     let engines = &mut symtn::typed::ExecContext::engines(engine);
@@ -288,8 +284,7 @@ fn a_mismatched_written_split_leaves_the_plan_cache_untouched_on_every_path() {
         return;
     }
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = symtn::typed::Runtime::new();
-    let o = rejections(engine, &runtime);
+    let o = rejections(engine);
     let none = || ();
     for (what, accept, reject, split, rank) in [
         (
@@ -331,8 +326,7 @@ fn host_metadata_rejections_leave_the_plan_cache_untouched_on_every_path() {
         return;
     }
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = symtn::typed::Runtime::new();
-    let o = rejections(engine, &runtime);
+    let o = rejections(engine);
     let none = || ();
     let accept_pair = |engine: &mut dyn symtn::typed::Engine| pair(engine, &o.a, &o.b);
     let accept_codomain =
@@ -408,8 +402,7 @@ fn device_metadata_rejections_leave_state_untouched() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda =
         &mut symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0)).unwrap();
-    let runtime = symtn::typed::Runtime::new();
-    let h = rejections(engine, &runtime);
+    let h = rejections(engine);
     let (probe_a, probe_b) = (
         h.probe_a.place(&mut *cuda).unwrap(),
         h.probe_b.place(&mut *cuda).unwrap(),
@@ -512,8 +505,7 @@ fn replan_policy_matches_dimension_drift_semantics() {
 /// `N` live plans, no two the same allocation.
 fn plans<const N: usize>() -> [Arc<PlannedNetwork>; N] {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = symtn::typed::Runtime::new();
-    let o = rejections(engine, &runtime);
+    let o = rejections(engine);
     std::array::from_fn(|_| {
         Arc::new(
             pair_network(1)

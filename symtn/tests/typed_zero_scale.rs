@@ -19,7 +19,7 @@ use num_complex::Complex64;
 use symtn::sector::charge;
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
 use symtn::typed::Dest;
-use symtn::typed::{GradedSpace, Runtime, TensorMap, TensorScalar};
+use symtn::typed::{GradedSpace, TensorMap, TensorScalar};
 
 const X: [(f64, f64); 5] = [
     (f64::INFINITY, 1.0),
@@ -79,9 +79,9 @@ fn assert_same<D: Payload>(what: &str, got: &[D], want: &[D]) {
 
 /// A tensor on `leg ⊗ leg ← leg` whose entries cycle through `values`.
 macro_rules! tensor {
-    ($engine:ident, $runtime:expr, $leg:expr, $values:expr, $d:ty) => {{
+    ($engine:ident, $leg:expr, $values:expr, $d:ty) => {{
         let next = std::cell::Cell::new(0usize);
-        TensorMap::<_, $d>::from_subblock_fn($engine, $runtime, [$leg, $leg], [$leg], |_, _| {
+        TensorMap::<_, $d>::from_subblock_fn($engine, [$leg, $leg], [$leg], |_, _| {
             let index = next.get();
             next.set(index + 1);
             let (re, im) = $values[index % $values.len()];
@@ -93,10 +93,9 @@ macro_rules! tensor {
 
 macro_rules! check_dense {
     ($engine:ident, $label:expr, $leg:expr, $d:ty) => {{
-        let runtime = Runtime::new();
         let leg = $leg;
-        let x = tensor!($engine, &runtime, &leg, X, $d);
-        let y = tensor!($engine, &runtime, &leg, Y, $d);
+        let x = tensor!($engine, &leg, X, $d);
+        let y = tensor!($engine, &leg, Y, $d);
         let combine = |alpha: f64, beta: f64| -> Vec<$d> {
             x.dense_data()
                 .unwrap()
@@ -226,24 +225,17 @@ fn unit_destination_factor_keeps_the_sign_of_its_zero_imaginary_part() {
     macro_rules! check {
         ($c:ty, $r:ty) => {{
             let engine = &mut symtn::typed::CpuEngine::serial();
-            let runtime = Runtime::new();
             let leg = u1();
-            let source = TensorMap::<_, $c>::from_subblock_fn(
-                engine,
-                &runtime,
-                [&leg, &leg],
-                [&leg],
-                |_, _| <$c>::new(-0.0, -0.0),
-            )
-            .unwrap();
-            let mut destination = TensorMap::<_, $c>::from_subblock_fn(
-                engine,
-                &runtime,
-                [&leg, &leg],
-                [&leg],
-                |_, _| <$c>::new(0.0, -0.0),
-            )
-            .unwrap();
+            let source =
+                TensorMap::<_, $c>::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
+                    <$c>::new(-0.0, -0.0)
+                })
+                .unwrap();
+            let mut destination =
+                TensorMap::<_, $c>::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
+                    <$c>::new(0.0, -0.0)
+                })
+                .unwrap();
             source
                 .axpby_into(
                     engine,
@@ -265,9 +257,8 @@ fn unit_destination_factor_keeps_the_sign_of_its_zero_imaginary_part() {
 #[test]
 fn zero_scale_overwrites_nonfinite_entries_with_signed_zero() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = u1();
-    let x = tensor!(engine, &runtime, &leg, X, f64);
+    let x = tensor!(engine, &leg, X, f64);
     for factor in [0.0, -0.0] {
         let expected = (0.0_f64 * factor).to_bits();
         let scaled = x.scale(engine, factor).unwrap();
@@ -289,7 +280,6 @@ fn zero_scale_overwrites_nonfinite_entries_with_signed_zero() {
 #[test]
 fn compact_diagonal_add_and_scale_drop_zero_scaled_operands_as_tensorkit() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 2)]).unwrap();
     let spectra = |values: [[f64; 2]; 2]| {
         vec![
@@ -298,22 +288,10 @@ fn compact_diagonal_add_and_scale_drop_zero_scaled_operands_as_tensorkit() {
         ]
     };
     let inf = f64::INFINITY;
-    let x = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        spectra([[inf, 1.0], [f64::NAN, -2.0]]),
-    )
-    .unwrap();
-    let y = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        spectra([[3.0, f64::NAN], [0.5, 4.0]]),
-    )
-    .unwrap();
+    let x = TensorMap::diagonal(engine, &leg, spectra([[inf, 1.0], [f64::NAN, -2.0]])).unwrap();
+    let y = TensorMap::diagonal(engine, &leg, spectra([[3.0, f64::NAN], [0.5, 4.0]])).unwrap();
     let dense_y: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, ij| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
             if ij[0] == ij[1] {
                 f64::NAN
             } else {

@@ -12,9 +12,7 @@ use symtn::typed::Engine;
 
 use crate::tables::*;
 use num_complex::Complex64;
-use symtn::typed::{
-    ContractSpec, CoreError, Error, GradedSpace, OperationError, Runtime, TensorMap,
-};
+use symtn::typed::{ContractSpec, CoreError, Error, GradedSpace, OperationError, TensorMap};
 use symtn_sectors::{BraidingStyleKind, FusionRule, SectorCodec, SectorId, ZNFusionRule};
 
 /// Rep(S₃), `anyonwiki_code [3,1,0,2,2,0,1]`: objects `1` (trivial), `2`
@@ -62,7 +60,6 @@ fn assert_close(
 }
 
 fn seeded(
-    runtime: &Runtime,
     codomain: &[&GradedSpace<TableCategoryRule>],
     domain: &[&GradedSpace<TableCategoryRule>],
     seed: u64,
@@ -70,7 +67,6 @@ fn seeded(
     let engine = &mut symtn_dense::CpuEngine::serial();
     TensorMap::rand_with_seed(
         engine,
-        runtime,
         codomain.iter().copied(),
         domain.iter().copied(),
         seed,
@@ -91,21 +87,20 @@ fn rep_s3_reports_no_braiding_and_products_inherit_it() {
 #[test]
 fn crossing_free_operations_work_without_braiding() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let rule = rep_s3();
     let x = leg(&rule, &[(3, 1)]);
     let mixed = leg(&rule, &[(1, 2), (3, 1)]);
     let dual_x = x.dual().unwrap();
 
     // transpose and repartition round trips.
-    let t = seeded(&runtime, &[&x, &x, &x], &[&x], 7);
+    let t = seeded(&[&x, &x, &x], &[&x], 7);
     let back = t
         .transpose(engine, &[3], &[2, 1, 0])
         .unwrap()
         .transpose(engine, &[3, 2, 1], &[0])
         .unwrap();
     assert_close(&back, &t);
-    let m = seeded(&runtime, &[&mixed, &x], &[&mixed], 8);
+    let m = seeded(&[&mixed, &x], &[&mixed], 8);
     assert_close(
         &m.repartition(engine, 1)
             .unwrap()
@@ -127,13 +122,9 @@ fn crossing_free_operations_work_without_braiding() {
                  channel: SectorId|
      -> TensorMap<TableCategoryRule, Complex64> {
         let label = rule.decode_sector(channel).unwrap();
-        TensorMap::from_subblock_fn(
-            engine,
-            &runtime,
-            [space, space, space],
-            [space],
-            |trees, _| Complex64::new((trees.codomain_innerlines() == [label]) as u8 as f64, 0.0),
-        )
+        TensorMap::from_subblock_fn(engine, [space, space, space], [space], |trees, _| {
+            Complex64::new((trees.codomain_innerlines() == [label]) as u8 as f64, 0.0)
+        })
         .unwrap()
     };
     let mut f = [[Complex64::new(0.0, 0.0); 3]; 3];
@@ -180,8 +171,8 @@ fn crossing_free_operations_work_without_braiding() {
     }
 
     // compose and otimes.
-    let a = seeded(&runtime, &[&mixed], &[&mixed], 9);
-    let b = seeded(&runtime, &[&mixed], &[&mixed], 10);
+    let a = seeded(&[&mixed], &[&mixed], 9);
+    let b = seeded(&[&mixed], &[&mixed], 10);
     assert!(a.compose(engine, &b).is_ok());
     assert_eq!(a.otimes(engine, &b).unwrap().rank(), 4);
 
@@ -189,7 +180,7 @@ fn crossing_free_operations_work_without_braiding() {
     // (TensorKit `artin_braid` returns coefficient one); the leg reorder
     // leaves the one stored coefficient unchanged up to rounding.
     let unit = leg(&rule, &[(1, 1)]);
-    let u = seeded(&runtime, &[&unit, &x], &[&x], 11);
+    let u = seeded(&[&unit, &x], &[&x], 11);
     let swapped = u.braid(engine, &[1, 0], &[2], &[0, 1, 2]).unwrap();
     let (a, e) = (swapped.dense_data().unwrap(), u.dense_data().unwrap());
     assert_eq!(a.len(), e.len());
@@ -213,17 +204,16 @@ fn is_no_braiding_sector_braid(error: &Error) -> bool {
 #[test]
 fn braiding_operations_are_rejected_without_touching_the_destination() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let rule = rep_s3();
     // Mixed blocks: the unit-unit and unit-x crossings are structural, the
     // x-x crossing needs R. The whole operation fails.
     let mixed = leg(&rule, &[(1, 1), (3, 1)]);
-    let source = seeded(&runtime, &[&mixed, &mixed], &[&mixed], 12);
+    let source = seeded(&[&mixed, &mixed], &[&mixed], 12);
 
     let error = source.braid(engine, &[1, 0], &[2], &[0, 1, 2]).unwrap_err();
     assert!(is_no_braiding_sector_braid(&error), "{error:?}");
 
-    let mut destination = seeded(&runtime, &[&mixed, &mixed], &[&mixed], 13);
+    let mut destination = seeded(&[&mixed, &mixed], &[&mixed], 13);
     let before = destination.dense_data().unwrap().to_vec();
     let error = source
         .braid_into(
@@ -252,7 +242,7 @@ fn braiding_operations_are_rejected_without_touching_the_destination() {
         "{error:?}"
     );
 
-    let other = seeded(&runtime, &[&mixed], &[&mixed], 14);
+    let other = seeded(&[&mixed], &[&mixed], 14);
     let error = source
         .contract(engine, &other, ContractSpec::new(&[0], &[0], &[0, 1], &[2]))
         .unwrap_err();
@@ -270,7 +260,6 @@ fn braiding_operations_are_rejected_without_touching_the_destination() {
 fn product_with_a_fusion_only_factor_rejects_braid_into_untouched() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     use symtn_sectors::{ProductSector, ZNIrrep};
-    let runtime = Runtime::new();
     let product = Arc::new(
         symtn_sectors::ProductFusionRule::new(table_by_uuid(REP_S3), ZNFusionRule::new(2).unwrap())
             .unwrap(),
@@ -297,9 +286,9 @@ fn product_with_a_fusion_only_factor_rejects_braid_into_untouched() {
     )
     .unwrap();
     let source: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg], 15).unwrap();
+        TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 15).unwrap();
     let mut destination: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg], 16).unwrap();
+        TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 16).unwrap();
     let before = destination.dense_data().unwrap().to_vec();
     let error = source
         .braid_into(

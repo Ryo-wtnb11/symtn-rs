@@ -336,14 +336,7 @@ where
 {
     let v = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     let w = u1_leg(&[(0, 1), (1, 2), (2, 1)]).dual().unwrap();
-    let tensor = TensorMap::rand_with_seed(
-        &mut CpuEngine::serial(),
-        &Runtime::new(),
-        [&v, &w],
-        [&v],
-        31,
-    )
-    .unwrap();
+    let tensor = TensorMap::rand_with_seed(&mut CpuEngine::serial(), [&v, &w], [&v], 31).unwrap();
     (tensor, TreeTransformOperation::permute([2, 0], [1]))
 }
 
@@ -362,14 +355,8 @@ where
     <Su2Rule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<Su2Rule, D>,
 {
     let v = su2_leg();
-    let tensor = TensorMap::rand_with_seed(
-        &mut CpuEngine::serial(),
-        &Runtime::new(),
-        [&v, &v],
-        [&v, &v],
-        37,
-    )
-    .unwrap();
+    let tensor =
+        TensorMap::rand_with_seed(&mut CpuEngine::serial(), [&v, &v], [&v, &v], 37).unwrap();
     (tensor, TreeTransformOperation::permute([2, 0], [3, 1]))
 }
 
@@ -394,14 +381,7 @@ where
         [(even(0), 1), (odd(1), 3), (even(1), 2), (odd(-2), 1)],
     )
     .unwrap();
-    let tensor = TensorMap::rand_with_seed(
-        &mut CpuEngine::serial(),
-        &Runtime::new(),
-        [&v, &w],
-        [&v],
-        41,
-    )
-    .unwrap();
+    let tensor = TensorMap::rand_with_seed(&mut CpuEngine::serial(), [&v, &w], [&v], 41).unwrap();
     (tensor, TreeTransformOperation::permute([0], [2, 1]))
 }
 
@@ -997,8 +977,7 @@ fn spin_leg() -> GradedSpace<Su2Rule> {
 fn transform_follows_data() {
     let v = spin_leg();
     let tensor: TensorMap<Su2Rule, f64> =
-        TensorMap::rand_with_seed(&mut CpuEngine::serial(), &Runtime::new(), [&v, &v], [&v], 3)
-            .unwrap();
+        TensorMap::rand_with_seed(&mut CpuEngine::serial(), [&v, &v], [&v], 3).unwrap();
     let case = stage(&tensor, 2, &TreeTransformOperation::permute([0], [2, 1]));
     let dst = regions(case.transform.dst_structure(), case.dst_nout);
     let src = regions(case.transform.src_structure(), case.src_nout);
@@ -1020,14 +999,8 @@ fn transform_follows_data() {
 #[test]
 fn trace_follows_data() {
     let v = spin_leg();
-    let tensor: TensorMap<Su2Rule, f64> = TensorMap::rand_with_seed(
-        &mut CpuEngine::serial(),
-        &Runtime::new(),
-        [&v, &v],
-        [&v, &v],
-        3,
-    )
-    .unwrap();
+    let tensor: TensorMap<Su2Rule, f64> =
+        TensorMap::rand_with_seed(&mut CpuEngine::serial(), [&v, &v], [&v, &v], 3).unwrap();
     let case = compile_trace(&tensor, &[1, 3], &[0], &[2], 1);
     let dst = regions(case.trace.dst_structure(), case.dst_nout);
     let table = trace_contributions(&case.trace, case.dst_nout, case.src_nout).unwrap();
@@ -1053,7 +1026,6 @@ fn trace_counts_each_block_once() {
     let v = spin_leg();
     let tensor: TensorMap<Su2Rule, f64> = TensorMap::rand_with_seed(
         &mut CpuEngine::serial(),
-        &Runtime::new(),
         [&v, &v, &v, &v],
         [&v, &v, &v, &v],
         5,

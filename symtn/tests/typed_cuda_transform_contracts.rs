@@ -26,18 +26,15 @@ use symtn::typed::Direction;
 use symtn::expert::CudaTransferStats;
 use symtn::sector::U1FusionRule;
 use symtn::typed::{Error, PayloadRepresentation};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::fixtures::cache_exclusive;
 use crate::legs::u1_leg_2_1_2;
 use symtn::sector::ZNIrrep;
 
-fn fixture(
-    engine: &mut dyn symtn::typed::Engine,
-    runtime: &Runtime,
-) -> TensorMap<U1FusionRule, f64> {
+fn fixture(engine: &mut dyn symtn::typed::Engine) -> TensorMap<U1FusionRule, f64> {
     let v = u1_leg_2_1_2();
-    TensorMap::from_subblock_fn(engine, runtime, [&v, &v], [&v, &v], |_, indices| {
+    TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], |_, indices| {
         indices.iter().map(|&i| i as f64 + 1.0).sum::<f64>()
     })
     .unwrap()
@@ -53,9 +50,8 @@ fn device_transform_short_circuits_do_no_device_work() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let device = fixture(engine, &runtime).place(cuda).unwrap();
-    let expected = fixture(engine, &runtime).dense_data().unwrap().to_vec();
+    let device = fixture(engine).place(cuda).unwrap();
+    let expected = fixture(engine).dense_data().unwrap().to_vec();
 
     let (results, counters) = counted_with(|| {
         [
@@ -87,10 +83,8 @@ fn device_transform_short_circuits_do_no_device_work() {
     // trace (this file does not test device `trace`) and is then uploaded.
     let v = u1_leg_2_1_2();
     let endomorphism: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&v], [&v], |_, indices| {
-            indices[0] as f64 + 1.0
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&v], [&v], |_, indices| indices[0] as f64 + 1.0)
+            .unwrap();
     let rank_zero = endomorphism.trace_pairs(engine, &[(0, 1)]).unwrap();
     assert_eq!(rank_zero.rank(), 0);
     let device_zero = rank_zero.place(cuda).unwrap();
@@ -112,13 +106,12 @@ fn device_transform_rejections_happen_before_any_device_work() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let device = fixture(engine, &runtime).place(cuda).unwrap();
+    let device = fixture(engine).place(cuda).unwrap();
     // Warm the structures first, so a rejection cannot be confused with the
     // cold-path uploads of a neighbouring call.
     let _ = device.permute(cuda, &[2, 0], &[1, 3]).unwrap();
 
-    let host = fixture(engine, &runtime);
+    let host = fixture(engine);
     // Each rejection is written once and expanded against both receivers, so
     // the device error *mapping* is gated, not merely "an error came back".
     macro_rules! rejects_like_host {
@@ -204,8 +197,7 @@ fn device_into_admits_the_exact_layout_on_the_shared_runtime_store() {
     // pair after a successful replay, so a second call resolves the operation
     // out of the store instead of deriving it. The store is the Runtime's own
     // Host store — the device path must feed and reuse exactly that one.
-    let runtime = Runtime::new();
-    let host = fixture(engine, &runtime);
+    let host = fixture(engine);
     let expected = host.permute(engine, &[2, 0], &[1, 3]).unwrap();
     let source = host.place(cuda).unwrap();
 
@@ -262,8 +254,7 @@ fn device_into_rejections_happen_before_any_device_work() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let host = fixture(engine, &runtime);
+    let host = fixture(engine);
     let expected = host.permute(engine, &[2, 0], &[1, 3]).unwrap();
     let source = host.place(cuda).unwrap();
     // Fresh, uniquely owned destinations on demand: a `clone()` would share
@@ -324,15 +315,13 @@ fn device_into_rejections_happen_before_any_device_work() {
     )
     .unwrap();
     let zn_fill = |_: &_, indices: &[usize]| indices.iter().map(|&i| i as f64 + 1.0).sum::<f64>();
-    let z2_host =
-        TensorMap::from_subblock_fn(engine, &runtime, [&z2_leg], [&z2_leg], zn_fill).unwrap();
+    let z2_host = TensorMap::from_subblock_fn(engine, [&z2_leg], [&z2_leg], zn_fill).unwrap();
     let z2_source = z2_host.place(cuda).unwrap();
 
     // 1. Runtime mismatch wins over a rule mismatch: a Z3 destination on
     //    another Runtime.
-    let other = Runtime::new();
     let mut host_foreign =
-        TensorMap::from_subblock_fn(engine, &other, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
+        TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
     let mut foreign = host_foreign.place(cuda).unwrap();
     {
         let witness = foreign.clone();
@@ -347,8 +336,7 @@ fn device_into_rejections_happen_before_any_device_work() {
 
     // 2. Rule mismatch wins over a lazy-adjoint source.
     let mut host_z3 =
-        TensorMap::from_subblock_fn(engine, &runtime, [&z3_leg], [&z3_leg], |_, _| f64::NAN)
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
     let mut z3_destination = host_z3.place(cuda).unwrap();
     let lazy_source = source.adjoint(cuda).unwrap();
     let host_lazy_source = host.adjoint(engine).unwrap();
@@ -521,7 +509,7 @@ fn device_into_rejections_happen_before_any_device_work() {
 
     let v = u1_leg_2_1_2();
     let mut host_rank_three =
-        TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&v], |_, _| f64::NAN).unwrap();
+        TensorMap::from_subblock_fn(engine, [&v, &v], [&v], |_, _| f64::NAN).unwrap();
     let mut rank_three = host_rank_three.place(cuda).unwrap();
     {
         let witness = rank_three.clone();
@@ -545,7 +533,6 @@ fn device_into_rejections_happen_before_any_device_work() {
 /// fZ2 with both parities on every leg, so a twist really scales blocks.
 fn fermionic_fixture(
     engine: &mut dyn symtn::typed::Engine,
-    runtime: &Runtime,
 ) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let leg = GradedSpace::new(
         symtn::sector::FermionParityFusionRule,
@@ -555,7 +542,7 @@ fn fermionic_fixture(
         ],
     )
     .unwrap();
-    TensorMap::from_subblock_fn(engine, runtime, [&leg, &leg], [&leg, &leg], |_, indices| {
+    TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, indices| {
         indices.iter().map(|&i| i as f64 + 1.0).sum::<f64>()
     })
     .unwrap()
@@ -569,11 +556,10 @@ fn device_twist_short_circuits_do_no_device_work() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let bosonic = fixture(engine, &runtime).place(cuda).unwrap();
-    let fermionic_host = fermionic_fixture(engine, &runtime);
+    let bosonic = fixture(engine).place(cuda).unwrap();
+    let fermionic_host = fermionic_fixture(engine);
     let fermionic = fermionic_host.place(cuda).unwrap();
-    let expected = fixture(engine, &runtime).dense_data().unwrap().to_vec();
+    let expected = fixture(engine).dense_data().unwrap().to_vec();
 
     let (results, counters) = counted_with(|| {
         [
@@ -632,8 +618,7 @@ fn device_twist_rejections_happen_before_any_device_work() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let host = fermionic_fixture(engine, &runtime);
+    let host = fermionic_fixture(engine);
     let device = host.place(cuda).unwrap();
     // Warm the shared coefficient operand first, so a rejection cannot be
     // confused with a cold-path upload.

@@ -32,7 +32,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{BlockFusionTrees, ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{BlockFusionTrees, ContractSpec, GradedSpace, TensorMap};
 
 use crate::common::column_major_strides;
 pub use crate::common::Payload;
@@ -186,7 +186,6 @@ where
 
 fn tensor<R, D>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     codomain: &[&GradedSpace<R>],
     domain: &[&GradedSpace<R>],
     salt: usize,
@@ -203,7 +202,6 @@ where
 {
     TensorMap::from_subblock_fn(
         engine,
-        runtime,
         codomain.iter().copied(),
         domain.iter().copied(),
         fill(salt),
@@ -214,15 +212,12 @@ where
 /// Rank 5 against rank 4: a codomain leg against a domain leg and a domain
 /// leg against a codomain leg, contracted out of order, output permuted
 /// across both sources.
-pub fn u1_rank_five<D: Payload>(
-    engine: &mut dyn Engine,
-    runtime: &Runtime,
-) -> Case<U1FusionRule, D> {
+pub fn u1_rank_five<D: Payload>(engine: &mut dyn Engine) -> Case<U1FusionRule, D> {
     let v = u1(&[(-1, 2), (0, 1), (1, 2)]);
     Case {
         name: "U(1) rank 5 x 4, mixed sides",
-        lhs: tensor(engine, runtime, &[&v, &v, &v], &[&v, &v], 1),
-        rhs: tensor(engine, runtime, &[&v, &v], &[&v, &v], 2),
+        lhs: tensor(engine, &[&v, &v, &v], &[&v, &v], 1),
+        rhs: tensor(engine, &[&v, &v], &[&v, &v], 2),
         lhs_axes: vec![3, 1],
         rhs_axes: vec![0, 3],
         output_axes: vec![2, 0, 4, 1, 3],
@@ -233,16 +228,13 @@ pub fn u1_rank_five<D: Payload>(
 /// Whole domain against whole codomain in reversed order, codomain output
 /// permuted; `v` carries charge 2 that `w` lacks, so a coupled sector of the
 /// result has no contributing GEMM.
-pub fn u1_reordered<D: Payload>(
-    engine: &mut dyn Engine,
-    runtime: &Runtime,
-) -> Case<U1FusionRule, D> {
+pub fn u1_reordered<D: Payload>(engine: &mut dyn Engine) -> Case<U1FusionRule, D> {
     let v = u1(&[(0, 1), (1, 2), (2, 1)]);
     let w = u1(&[(-1, 1), (0, 2), (1, 2)]);
     Case {
         name: "U(1) reordered whole-side",
-        lhs: tensor(engine, runtime, &[&v, &v], &[&w, &w], 3),
-        rhs: tensor(engine, runtime, &[&w, &w], &[&v], 4),
+        lhs: tensor(engine, &[&v, &v], &[&w, &w], 3),
+        rhs: tensor(engine, &[&w, &w], &[&v], 4),
         lhs_axes: vec![3, 2],
         rhs_axes: vec![0, 1],
         output_axes: vec![1, 0, 2],
@@ -251,12 +243,12 @@ pub fn u1_reordered<D: Payload>(
 }
 
 /// SU(2) recoupling of the reordered whole-side contraction.
-pub fn su2_reordered<D: Payload>(engine: &mut dyn Engine, runtime: &Runtime) -> Case<Su2Rule, D> {
+pub fn su2_reordered<D: Payload>(engine: &mut dyn Engine) -> Case<Su2Rule, D> {
     let s = su2();
     Case {
         name: "SU(2) reordered whole-side",
-        lhs: tensor(engine, runtime, &[&s, &s], &[&s, &s], 5),
-        rhs: tensor(engine, runtime, &[&s, &s], &[&s], 6),
+        lhs: tensor(engine, &[&s, &s], &[&s, &s], 5),
+        rhs: tensor(engine, &[&s, &s], &[&s], 6),
         lhs_axes: vec![3, 2],
         rhs_axes: vec![0, 1],
         output_axes: vec![1, 0, 2],
@@ -265,12 +257,12 @@ pub fn su2_reordered<D: Payload>(engine: &mut dyn Engine, runtime: &Runtime) -> 
 }
 
 /// SU(2): a codomain leg of A against a domain leg of B.
-pub fn su2_bent<D: Payload>(engine: &mut dyn Engine, runtime: &Runtime) -> Case<Su2Rule, D> {
+pub fn su2_bent<D: Payload>(engine: &mut dyn Engine) -> Case<Su2Rule, D> {
     let s = su2();
     Case {
         name: "SU(2) codomain against domain",
-        lhs: tensor(engine, runtime, &[&s, &s], &[&s], 7),
-        rhs: tensor(engine, runtime, &[&s], &[&s, &s], 8),
+        lhs: tensor(engine, &[&s, &s], &[&s], 7),
+        rhs: tensor(engine, &[&s], &[&s, &s], 8),
         lhs_axes: vec![0],
         rhs_axes: vec![2],
         output_axes: vec![3, 0, 2, 1],
@@ -279,12 +271,12 @@ pub fn su2_bent<D: Payload>(engine: &mut dyn Engine, runtime: &Runtime) -> Case<
 }
 
 /// Bosonic product provider, two pairs across sides.
-pub fn product_general<D: Payload>(engine: &mut dyn Engine, runtime: &Runtime) -> Case<U1Su2, D> {
+pub fn product_general<D: Payload>(engine: &mut dyn Engine) -> Case<U1Su2, D> {
     let p = u1_su2();
     Case {
         name: "U(1) x SU(2) mixed sides",
-        lhs: tensor(engine, runtime, &[&p, &p], &[&p], 9),
-        rhs: tensor(engine, runtime, &[&p, &p], &[&p], 10),
+        lhs: tensor(engine, &[&p, &p], &[&p], 9),
+        rhs: tensor(engine, &[&p, &p], &[&p], 10),
         lhs_axes: vec![2, 1],
         rhs_axes: vec![0, 2],
         output_axes: vec![1, 0],
@@ -294,16 +286,13 @@ pub fn product_general<D: Payload>(engine: &mut dyn Engine, runtime: &Runtime) -
 
 /// A already `(open; contracted)`: its source transform is the identity and
 /// it can be read in place; B needs one.
-pub fn u1_lhs_identity<D: Payload>(
-    engine: &mut dyn Engine,
-    runtime: &Runtime,
-) -> Case<U1FusionRule, D> {
+pub fn u1_lhs_identity<D: Payload>(engine: &mut dyn Engine) -> Case<U1FusionRule, D> {
     let v = u1(&[(-1, 2), (0, 1), (1, 2)]);
     let w = u1(&[(0, 2), (1, 1)]);
     Case {
         name: "U(1) identity lhs transform",
-        lhs: tensor(engine, runtime, &[&v, &v], &[&w], 11),
-        rhs: tensor(engine, runtime, &[&v, &w], &[&v], 12),
+        lhs: tensor(engine, &[&v, &v], &[&w], 11),
+        rhs: tensor(engine, &[&v, &w], &[&v], 12),
         lhs_axes: vec![2],
         rhs_axes: vec![1],
         output_axes: vec![0, 1, 2, 3],
@@ -312,17 +301,14 @@ pub fn u1_lhs_identity<D: Payload>(
 }
 
 /// B already `(contracted; open)`: its source transform is the identity.
-pub fn u1_rhs_identity<D: Payload>(
-    engine: &mut dyn Engine,
-    runtime: &Runtime,
-) -> Case<U1FusionRule, D> {
+pub fn u1_rhs_identity<D: Payload>(engine: &mut dyn Engine) -> Case<U1FusionRule, D> {
     let v = u1(&[(-1, 2), (0, 1), (1, 2)]);
     let w = u1(&[(0, 2), (1, 1)]);
     let w_dual = w.dual().unwrap();
     Case {
         name: "U(1) identity rhs transform",
-        lhs: tensor(engine, runtime, &[&v, &w], &[&v], 13),
-        rhs: tensor(engine, runtime, &[&w_dual], &[&v, &v], 14),
+        lhs: tensor(engine, &[&v, &w], &[&v], 13),
+        rhs: tensor(engine, &[&w_dual], &[&v, &v], 14),
         lhs_axes: vec![1],
         rhs_axes: vec![0],
         output_axes: vec![0, 1, 2, 3],
@@ -346,7 +332,6 @@ pub fn u1_non_self_dual() -> GradedSpace<U1FusionRule> {
 ///   L5 `A[0,1]·P'[2,3] → [2,3,0,1]`, L7 `A[3,2]·P'[1,0]`.
 pub fn candidate_core_probes<R, D>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     v: &GradedSpace<R>,
 ) -> Vec<(Case<R, D>, &'static str)>
 where
@@ -359,9 +344,9 @@ where
         + SectorCodec,
     D: Payload,
 {
-    let a: TensorMap<R, D> = tensor(engine, runtime, &[v, v], &[v, v], 61);
-    let b: TensorMap<R, D> = tensor(engine, runtime, &[v, v], &[v, v], 62);
-    let lazy = tensor::<R, D>(engine, runtime, &[v, v], &[v, v], 63)
+    let a: TensorMap<R, D> = tensor(engine, &[v, v], &[v, v], 61);
+    let b: TensorMap<R, D> = tensor(engine, &[v, v], &[v, v], 62);
+    let lazy = tensor::<R, D>(engine, &[v, v], &[v, v], 63)
         .adjoint(engine)
         .unwrap();
     let case = |name,
@@ -404,11 +389,7 @@ where
 /// - `L7p` `A[3,2]·P'[1,0] → [0,1,3,2]` (sort, lazy rhs);
 /// - `C1p` `A[3,2]·B[1,0] → [1,0,3,2]`, `C2p` `A[0,1]·B[2,3] → [3,2,1,0]`
 ///   (owned sort and swap).
-pub fn copy_c_probes<R, D>(
-    engine: &mut dyn Engine,
-    runtime: &Runtime,
-    v: &GradedSpace<R>,
-) -> Vec<(Case<R, D>, bool)>
+pub fn copy_c_probes<R, D>(engine: &mut dyn Engine, v: &GradedSpace<R>) -> Vec<(Case<R, D>, bool)>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -419,7 +400,7 @@ where
         + SectorCodec,
     D: Payload,
 {
-    let mut tensor = |salt| tensor::<R, D>(engine, runtime, &[v, v], &[v, v], salt);
+    let mut tensor = |salt| tensor::<R, D>(engine, &[v, v], &[v, v], salt);
     let (a, b, lazy) = (tensor(81), tensor(82), tensor(83).adjoint(engine).unwrap());
     let case = |name,
                 lhs: &TensorMap<R, D>,
@@ -468,17 +449,14 @@ where
 /// output transform over the same inactive core block. The resolution of
 /// each geometry is pinned in
 /// `symtn-tensors/src/contract/storage_contract_tests.rs::overwrite_cases`.
-pub fn u1_inactive_cases<D: Payload>(
-    engine: &mut dyn Engine,
-    runtime: &Runtime,
-) -> [Case<U1FusionRule, D>; 3] {
+pub fn u1_inactive_cases<D: Payload>(engine: &mut dyn Engine) -> [Case<U1FusionRule, D>; 3] {
     let v = u1(&[(0, 1), (1, 2), (2, 1)]);
     let w = u1(&[(0, 2), (1, 1)]);
     [
         Case {
             name: "U(1) core route, inactive block",
-            lhs: tensor(engine, runtime, &[&v, &v], &[&w], 51),
-            rhs: tensor(engine, runtime, &[&w], &[&v], 52),
+            lhs: tensor(engine, &[&v, &v], &[&w], 51),
+            rhs: tensor(engine, &[&w], &[&v], 52),
             lhs_axes: vec![2],
             rhs_axes: vec![0],
             output_axes: vec![0, 1, 2],
@@ -486,8 +464,8 @@ pub fn u1_inactive_cases<D: Payload>(
         },
         Case {
             name: "U(1) transformed lhs, identity output, inactive block",
-            lhs: tensor(engine, runtime, &[&v], &[&w, &v], 53),
-            rhs: tensor(engine, runtime, &[&w], &[&v], 54),
+            lhs: tensor(engine, &[&v], &[&w, &v], 53),
+            rhs: tensor(engine, &[&w], &[&v], 54),
             lhs_axes: vec![1],
             rhs_axes: vec![0],
             output_axes: vec![0, 1, 2],
@@ -495,8 +473,8 @@ pub fn u1_inactive_cases<D: Payload>(
         },
         Case {
             name: "U(1) output transform over an inactive core block",
-            lhs: tensor(engine, runtime, &[&v, &v], &[&w], 55),
-            rhs: tensor(engine, runtime, &[&w], &[&v], 56),
+            lhs: tensor(engine, &[&v, &v], &[&w], 55),
+            rhs: tensor(engine, &[&w], &[&v], 56),
             lhs_axes: vec![2],
             rhs_axes: vec![0],
             output_axes: vec![1, 0, 2],
@@ -564,7 +542,6 @@ where
 /// reverse order. Returns each case with whether its lazy operand is the lhs.
 pub fn identity_adjoint_cases<R, D>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     v: &GradedSpace<R>,
 ) -> [(Case<R, D>, bool); 3]
 where
@@ -577,18 +554,18 @@ where
         + SectorCodec,
     D: Payload,
 {
-    let t: TensorMap<R, D> = tensor(engine, runtime, &[v, v], &[v], 61);
+    let t: TensorMap<R, D> = tensor(engine, &[v, v], &[v], 61);
     let a = t.adjoint(engine).unwrap();
-    let u = tensor::<R, D>(engine, runtime, &[v, v], &[v], 62)
+    let u = tensor::<R, D>(engine, &[v, v], &[v], 62)
         .permute(engine, &[0], &[1, 2])
         .unwrap();
-    let w = tensor::<R, D>(engine, runtime, &[v, v], &[v], 63)
+    let w = tensor::<R, D>(engine, &[v, v], &[v], 63)
         .permute(engine, &[2, 0], &[1])
         .unwrap();
     // `a`'s domain against `r`'s codomain in reverse order. Keeping
     // `a`'s order permutes only `r` (|r| < |t|), keeping `r`'s permutes `a`:
     // TensorKit `contract_memcost` takes the former.
-    let r = tensor::<R, D>(engine, runtime, &[v, v], &[], 64);
+    let r = tensor::<R, D>(engine, &[v, v], &[], 64);
     [
         (
             Case {
@@ -637,18 +614,15 @@ where
 /// Without the `copyC` predicate the context's prelowered entry resolves this
 /// geometry to its dense `Structure` route (pinned in
 /// `symtn-tensors/src/contract/storage_contract_tests.rs`).
-pub fn su2_core_form_lazy_cases<D: Payload>(
-    engine: &mut dyn Engine,
-    runtime: &Runtime,
-) -> [Case<Su2Rule, D>; 2] {
+pub fn su2_core_form_lazy_cases<D: Payload>(engine: &mut dyn Engine) -> [Case<Su2Rule, D>; 2] {
     let s = su2();
-    let x: TensorMap<_, D> = tensor(engine, runtime, &[&s, &s], &[&s, &s], 15);
-    let y: TensorMap<_, D> = tensor(engine, runtime, &[&s], &[&s, &s], 17);
+    let x: TensorMap<_, D> = tensor(engine, &[&s, &s], &[&s, &s], 15);
+    let y: TensorMap<_, D> = tensor(engine, &[&s], &[&s, &s], 17);
     [
         Case {
             name: "SU(2) core-form lazy lhs (copyC)",
             lhs: x.adjoint(engine).unwrap(),
-            rhs: tensor(engine, runtime, &[&s, &s], &[&s], 16),
+            rhs: tensor(engine, &[&s, &s], &[&s], 16),
             lhs_axes: vec![2, 3],
             rhs_axes: vec![0, 1],
             output_axes: vec![2, 0, 1],
@@ -656,7 +630,7 @@ pub fn su2_core_form_lazy_cases<D: Payload>(
         },
         Case {
             name: "SU(2) core-form lazy rhs (copyC)",
-            lhs: tensor(engine, runtime, &[&s], &[&s, &s], 18),
+            lhs: tensor(engine, &[&s], &[&s, &s], 18),
             rhs: y.adjoint(engine).unwrap(),
             lhs_axes: vec![1, 2],
             rhs_axes: vec![0, 1],
@@ -675,7 +649,6 @@ pub fn su2_core_form_lazy_cases<D: Payload>(
 /// the row trees of one coupled sector carry both signs.
 pub fn fermionic_general<R, D>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     v: &GradedSpace<R>,
     u_dual: bool,
     name: &'static str,
@@ -695,8 +668,8 @@ where
     let u = if u_dual { v_dual.clone() } else { v.clone() };
     Case {
         name,
-        lhs: tensor(engine, runtime, &[v, &u], &[v, v], salt),
-        rhs: tensor(engine, runtime, &[v, &v_dual], &[v, &u], salt + 1),
+        lhs: tensor(engine, &[v, &u], &[v, v], salt),
+        rhs: tensor(engine, &[v, &v_dual], &[v, &u], salt + 1),
         lhs_axes: vec![1, 0],
         rhs_axes: vec![3, 1],
         output_axes: vec![2, 0, 3, 1],
@@ -710,7 +683,6 @@ where
 /// per-job GEMM alpha expresses it.
 pub fn fermionic_canonical_nonuniform<R, D>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     v: &GradedSpace<R>,
     name: &'static str,
     salt: usize,
@@ -728,8 +700,8 @@ where
     let v_dual = v.dual().unwrap();
     Case {
         name,
-        lhs: tensor(engine, runtime, &[v, v], &[v, &v_dual], salt),
-        rhs: tensor(engine, runtime, &[v, &v_dual], &[v], salt + 1),
+        lhs: tensor(engine, &[v, v], &[v, &v_dual], salt),
+        rhs: tensor(engine, &[v, &v_dual], &[v], salt + 1),
         lhs_axes: vec![2, 3],
         rhs_axes: vec![0, 1],
         output_axes: vec![0, 1, 2],
@@ -744,7 +716,6 @@ where
 /// `blas_contract!` copies an operand to twist it.
 pub fn fermionic_canonical_uniform<R, D>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     v: &GradedSpace<R>,
     name: &'static str,
     salt: usize,
@@ -762,8 +733,8 @@ where
     let v_dual = v.dual().unwrap();
     Case {
         name,
-        lhs: tensor(engine, runtime, &[v, v], &[&v_dual, &v_dual], salt),
-        rhs: tensor(engine, runtime, &[&v_dual, &v_dual], &[v], salt + 1),
+        lhs: tensor(engine, &[v, v], &[&v_dual, &v_dual], salt),
+        rhs: tensor(engine, &[&v_dual, &v_dual], &[v], salt + 1),
         lhs_axes: vec![2, 3],
         rhs_axes: vec![0, 1],
         output_axes: vec![0, 1, 2],
@@ -785,7 +756,6 @@ where
 /// Returned in that order under `names`.
 pub fn fermionic_twist_roles<R, D>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     v: &GradedSpace<R>,
     names: [&'static str; 4],
     salt: usize,
@@ -804,8 +774,8 @@ where
     [
         Case {
             name: names[0],
-            lhs: tensor(engine, runtime, &[v, v], &[v], salt),
-            rhs: tensor(engine, runtime, &[&v_dual], &[v, v], salt + 1),
+            lhs: tensor(engine, &[v, v], &[v], salt),
+            rhs: tensor(engine, &[&v_dual], &[v, v], salt + 1),
             lhs_axes: vec![1],
             rhs_axes: vec![0],
             output_axes: vec![0, 1, 2, 3],
@@ -813,8 +783,8 @@ where
         },
         Case {
             name: names[1],
-            lhs: tensor(engine, runtime, &[v], &[v, &v_dual], salt + 2),
-            rhs: tensor(engine, runtime, &[v, &v_dual], &[v, v], salt + 3),
+            lhs: tensor(engine, &[v], &[v, &v_dual], salt + 2),
+            rhs: tensor(engine, &[v, &v_dual], &[v, v], salt + 3),
             lhs_axes: vec![1, 2],
             rhs_axes: vec![0, 1],
             output_axes: vec![0, 1, 2],
@@ -822,8 +792,8 @@ where
         },
         Case {
             name: names[2],
-            lhs: tensor(engine, runtime, &[v, v], &[&v_dual], salt + 4),
-            rhs: tensor(engine, runtime, &[v], &[v, v], salt + 5),
+            lhs: tensor(engine, &[v, v], &[&v_dual], salt + 4),
+            rhs: tensor(engine, &[v], &[v, v], salt + 5),
             lhs_axes: vec![2],
             rhs_axes: vec![1],
             output_axes: vec![0, 1, 2, 3],
@@ -831,8 +801,8 @@ where
         },
         Case {
             name: names[3],
-            lhs: tensor(engine, runtime, &[v, v], &[v], salt + 6),
-            rhs: tensor(engine, runtime, &[v, &v_dual], &[v, v], salt + 7),
+            lhs: tensor(engine, &[v, v], &[v], salt + 6),
+            rhs: tensor(engine, &[v, &v_dual], &[v, v], salt + 7),
             lhs_axes: vec![1, 0],
             rhs_axes: vec![3, 1],
             output_axes: vec![0, 1, 2],
@@ -1049,7 +1019,6 @@ where
 /// TensorKit 0.17.1 in `symtn-network/tests/tk_fermionic_correspondence.rs`).
 pub fn fz2_map(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     even: f64,
     odd: f64,
 ) -> TensorMap<FermionParityFusionRule, f64> {
@@ -1058,7 +1027,7 @@ pub fn fz2_map(
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
-    TensorMap::from_subblock_fn(engine, runtime, [&v], [&v], move |trees, _| {
+    TensorMap::from_subblock_fn(engine, [&v], [&v], move |trees, _| {
         if *trees.coupled() == FermionParityIrrep::EVEN {
             even
         } else {
@@ -1077,15 +1046,14 @@ pub fn fz2_map(
 /// TensorKit value)`.
 pub fn fz2_tensorkit_loops<T>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     lift: impl Fn(TensorMap<FermionParityFusionRule, f64>) -> T,
     contract: impl Fn(&mut dyn Engine, &T, &T, ContractSpec<'_>) -> T,
     scalar: impl Fn(&mut dyn Engine, T) -> f64,
 ) -> Vec<(&'static str, f64, f64)> {
-    let a = lift(fz2_map(engine, runtime, 1.0, 4.0));
-    let b = lift(fz2_map(engine, runtime, 2.0, 1.5));
-    let c = lift(fz2_map(engine, runtime, 0.5, 2.5));
-    let s = lift(fz2_map(engine, runtime, 3.0, 2.0));
+    let a = lift(fz2_map(engine, 1.0, 4.0));
+    let b = lift(fz2_map(engine, 2.0, 1.5));
+    let c = lift(fz2_map(engine, 0.5, 2.5));
+    let s = lift(fz2_map(engine, 3.0, 2.0));
     // `x[i; j] y[j; i]`: x's domain against y's codomain, x's codomain
     // against y's domain.
     let close = |engine: &mut dyn Engine, x: &T, y: &T| {
@@ -1115,8 +1083,7 @@ pub fn fz2_tensorkit_loops<T>(
 /// provider's twist has its own dispatch bound and the body is instantiated
 /// per engine.
 macro_rules! for_each_fermionic_fixture {
-    ($engine:ident, $runtime:expr, $payload:ty, |$case:ident, $twist:ident| $body:block) => {{
-        let runtime = $runtime;
+    ($engine:ident, $payload:ty, |$case:ident, $twist:ident| $body:block) => {{
         let fu1 = $crate::contract_cases::fermion_u1();
         let fsu2 = $crate::contract_cases::fermion_su2();
         let twist_u1 =
@@ -1136,7 +1103,6 @@ macro_rules! for_each_fermionic_fixture {
         {
             let case = $crate::contract_cases::fermionic_general(
                 $engine,
-                runtime,
                 &fu1,
                 false,
                 "fZ2xU1 both sides",
@@ -1151,7 +1117,6 @@ macro_rules! for_each_fermionic_fixture {
         {
             let case = $crate::contract_cases::fermionic_general(
                 $engine,
-                runtime,
                 &fu1,
                 true,
                 "fZ2xU1 mixed θ",
@@ -1166,7 +1131,6 @@ macro_rules! for_each_fermionic_fixture {
         {
             let case = $crate::contract_cases::fermionic_general(
                 $engine,
-                runtime,
                 &fsu2,
                 false,
                 "fZ2xSU2 both sides",
@@ -1181,7 +1145,6 @@ macro_rules! for_each_fermionic_fixture {
         {
             let case = $crate::contract_cases::fermionic_general(
                 $engine,
-                runtime,
                 &fsu2,
                 true,
                 "fZ2xSU2 mixed θ",
@@ -1196,7 +1159,6 @@ macro_rules! for_each_fermionic_fixture {
         {
             let case = $crate::contract_cases::fermionic_canonical_nonuniform(
                 $engine,
-                runtime,
                 &fu1,
                 "fZ2xU1 canonical nonuniform",
                 39,
@@ -1210,7 +1172,6 @@ macro_rules! for_each_fermionic_fixture {
         {
             let case = $crate::contract_cases::fermionic_canonical_nonuniform(
                 $engine,
-                runtime,
                 &fsu2,
                 "fZ2xSU2 canonical nonuniform",
                 41,
@@ -1224,7 +1185,6 @@ macro_rules! for_each_fermionic_fixture {
         {
             let case = $crate::contract_cases::fermionic_canonical_uniform(
                 $engine,
-                runtime,
                 &fu1,
                 "fZ2xU1 canonical uniform",
                 43,
@@ -1238,7 +1198,6 @@ macro_rules! for_each_fermionic_fixture {
         {
             let case = $crate::contract_cases::fermionic_canonical_uniform(
                 $engine,
-                runtime,
                 &fsu2,
                 "fZ2xSU2 canonical uniform",
                 45,
@@ -1251,7 +1210,6 @@ macro_rules! for_each_fermionic_fixture {
         }
         for case in $crate::contract_cases::fermionic_twist_roles(
             $engine,
-            runtime,
             &fu1,
             [
                 "fZ2xU1 A copied",
@@ -1269,7 +1227,6 @@ macro_rules! for_each_fermionic_fixture {
         }
         for case in $crate::contract_cases::fermionic_twist_roles(
             $engine,
-            runtime,
             &fsu2,
             [
                 "fZ2xSU2 A copied",
@@ -1288,7 +1245,7 @@ macro_rules! for_each_fermionic_fixture {
         // `u` not dual: both lazy orderings then contract a leg that reaches
         // B's codomain dual, so each one is twisted.
         let lazy_u1: symtn::typed::TensorMap<$crate::contract_cases::FermionU1, $payload> =
-            $crate::contract_cases::fermionic_general($engine, runtime, &fu1, false, "", 43).lhs;
+            $crate::contract_cases::fermionic_general($engine, &fu1, false, "", 43).lhs;
         for case in $crate::contract_cases::lazy_cases($engine, &lazy_u1, "fZ2xU1 lazy") {
             {
                 let $case = case;
@@ -1297,7 +1254,7 @@ macro_rules! for_each_fermionic_fixture {
             }
         }
         let lazy_su2: symtn::typed::TensorMap<$crate::contract_cases::FermionSu2, $payload> =
-            $crate::contract_cases::fermionic_general($engine, runtime, &fsu2, false, "", 45).lhs;
+            $crate::contract_cases::fermionic_general($engine, &fsu2, false, "", 45).lhs;
         for case in $crate::contract_cases::lazy_cases($engine, &lazy_su2, "fZ2xSU2 lazy") {
             {
                 let $case = case;

@@ -4,7 +4,6 @@ use std::hint::black_box;
 
 use num_complex::Complex64;
 use symtn::sector::U1FusionRule;
-use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
@@ -14,14 +13,14 @@ fn measure(f: impl FnOnce()) -> (u64, u64) {
     (allocs.calls, allocs.bytes)
 }
 
-fn tensor(runtime: &Runtime, degeneracy: usize, seed: u64) -> TensorMap<U1FusionRule, Complex64> {
+fn tensor(degeneracy: usize, seed: u64) -> TensorMap<U1FusionRule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = GradedSpace::new(
         U1FusionRule,
         (-2..=2).map(|charge| (symtn::sector::charge(charge), degeneracy)),
     )
     .unwrap();
-    TensorMap::rand_with_seed(engine, runtime, [&space, &space], [&space], seed).unwrap()
+    TensorMap::rand_with_seed(engine, [&space, &space], [&space], seed).unwrap()
 }
 
 /// What: building the lazy adjoint `&t.adjoint()?` and passing it to `inner`
@@ -31,11 +30,10 @@ fn tensor(runtime: &Runtime, degeneracy: usize, seed: u64) -> TensorMap<U1Fusion
 fn lazy_adjoint_operand_cost_does_not_grow_with_the_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let mut costs = Vec::new();
     for degeneracy in [1, 8] {
-        let b = tensor(&runtime, degeneracy, 1);
-        let a = tensor(&runtime, degeneracy, 2)
+        let b = tensor(degeneracy, 1);
+        let a = tensor(degeneracy, 2)
             .adjoint(engine)
             .unwrap()
             .materialize(engine)

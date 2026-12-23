@@ -25,7 +25,7 @@ use crate::legs::{su2_leg_2_2_1, u1_leg};
 use crate::numerics;
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::{CpuEngine, Dest, Engine, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{CpuEngine, Dest, Engine, GradedSpace, TensorMap};
 
 struct Case<'a, R> {
     what: &'a str,
@@ -42,10 +42,8 @@ fn check<R: DeviceRule, D: DevicePayload>(
 ) {
     let what = format!("{} {}", case.what, D::NAME);
     let (codomain_axes, domain_axes) = case.axes;
-    let runtime = Runtime::new();
     let host: TensorMap<R, D> = TensorMap::rand_with_seed(
         cpu,
-        &runtime,
         case.codomain.iter().copied(),
         case.domain.iter().copied(),
         17,
@@ -202,10 +200,9 @@ fn in_kernel_recoupling_is_deterministic_and_keeps_the_hosts_non_finite_elements
     let cpu = &mut CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let su2 = su2_leg_2_2_1();
-    let runtime = Runtime::new();
     let mut element = 0usize;
     let host: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(cpu, &runtime, [&su2, &su2], [&su2, &su2], |_, _| {
+        TensorMap::from_subblock_fn(cpu, [&su2, &su2], [&su2, &su2], |_, _| {
             element += 1;
             match element {
                 7 => Complex64::new(f64::NAN, 0.0),
@@ -249,15 +246,9 @@ fn warm_launches<R: DeviceRule>(
     domain: &[&GradedSpace<R>],
     axes: (&[usize], &[usize]),
 ) -> u64 {
-    let runtime = Runtime::new();
-    let host: TensorMap<R, f64> = TensorMap::rand_with_seed(
-        cpu,
-        &runtime,
-        codomain.iter().copied(),
-        domain.iter().copied(),
-        5,
-    )
-    .unwrap();
+    let host: TensorMap<R, f64> =
+        TensorMap::rand_with_seed(cpu, codomain.iter().copied(), domain.iter().copied(), 5)
+            .unwrap();
     let device = host.place(cuda).unwrap();
     drop(device.permute(cuda, axes.0, axes.1).unwrap());
     let before = cuda_transfer_stats();

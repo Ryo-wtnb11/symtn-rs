@@ -14,7 +14,7 @@ use symtn::sector::{
 };
 use symtn::typed::FusionAlgebraError;
 use symtn::typed::{Complex32, Complex64};
-use symtn::typed::{ContractSpec, CudaStorage, Engine, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, CudaStorage, Engine, GradedSpace, TensorMap};
 use symtn_network::{
     plan_cache, ContractionPlan, ContractionStep, GreedyDenseOptimizer, Network,
     NetworkExecutionWorkspace, NetworkIR, NetworkOperand, TemporaryLabel, TensorId,
@@ -33,7 +33,6 @@ fn cuda_engine() -> symtn::typed::CudaEngine {
 fn cuda_pair<R>(
     engine: &mut dyn Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     space: &GradedSpace<R>,
     seed: u64,
 ) where
@@ -48,9 +47,8 @@ fn cuda_pair<R>(
         + Sync
         + std::fmt::Debug,
 {
-    let lhs = TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space], [space], seed).unwrap();
-    let rhs =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space], [space], seed + 1).unwrap();
+    let lhs = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], seed).unwrap();
+    let rhs = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], seed + 1).unwrap();
     let host_plan = pair_network()
         .plan(&[&lhs, &rhs], &GreedyDenseOptimizer)
         .unwrap();
@@ -167,12 +165,9 @@ fn a_noncanonical_cuda_network_runs_and_shares_the_host_plan() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
     let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let a =
-        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 748_091).unwrap();
-    let b =
-        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 748_092).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&space], [&space], 748_091).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&space], [&space], 748_092).unwrap();
     let a_cuda = a.place(cuda).unwrap();
     let b_cuda = b.place(cuda).unwrap();
 
@@ -212,13 +207,12 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    cuda_pair(engine, cuda, &runtime, &u1, 748_100);
+    cuda_pair(engine, cuda, &u1, 748_100);
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2)]).unwrap();
-    cuda_pair(engine, cuda, &runtime, &su2, 748_110);
+    cuda_pair(engine, cuda, &su2, 748_110);
     let fz2 = GradedSpace::new(FermionParityFusionRule, [(FermionParityIrrep::ODD, 2)]).unwrap();
-    cuda_pair(engine, cuda, &runtime, &fz2, 748_120);
+    cuda_pair(engine, cuda, &fz2, 748_120);
     let product = GradedSpace::new(
         symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [(
@@ -227,20 +221,14 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
         )],
     )
     .unwrap();
-    cuda_pair(engine, cuda, &runtime, &product, 748_130);
+    cuda_pair(engine, cuda, &product, 748_130);
 
     let tensors = (0..3)
         .map(|index| {
-            TensorMap::<U1FusionRule, f64>::rand_with_seed(
-                engine,
-                &runtime,
-                [&u1],
-                [&u1],
-                748_140 + index,
-            )
-            .unwrap()
-            .place(cuda)
-            .unwrap()
+            TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&u1], [&u1], 748_140 + index)
+                .unwrap()
+                .place(cuda)
+                .unwrap()
         })
         .collect::<Vec<_>>();
     let chain = Network::new(
@@ -446,7 +434,6 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
 
     let ket = TensorMap::<U1FusionRule, f64>::rand_with_seed(
         engine,
-        &runtime,
         std::iter::empty::<&GradedSpace<U1FusionRule>>(),
         [&u1],
         748_150,
@@ -456,7 +443,6 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     .unwrap();
     let bra = TensorMap::<U1FusionRule, f64>::rand_with_seed(
         engine,
-        &runtime,
         [&u1],
         std::iter::empty::<&GradedSpace<U1FusionRule>>(),
         748_151,
@@ -525,7 +511,6 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let complex_entry = |indices: &[usize], seed: f64| {
         let ramp = indices.iter().map(|&index| index as f64).sum::<f64>();
@@ -533,7 +518,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     };
     let host: Vec<TensorMap<U1FusionRule, Complex64>> = (0..3)
         .map(|index| {
-            TensorMap::from_subblock_fn(engine, &runtime, [&u1], [&u1], |_, indices| {
+            TensorMap::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
                 complex_entry(indices, 1.0 + index as f64)
             })
             .unwrap()
@@ -655,7 +640,6 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
 fn u1_pair(
     engine: &mut dyn Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     space: &GradedSpace<U1FusionRule>,
     seed: u64,
 ) -> (
@@ -663,8 +647,7 @@ fn u1_pair(
     TensorMap<U1FusionRule, f64, CudaStorage>,
 ) {
     let host =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, runtime, [space], [space], seed)
-            .unwrap();
+        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [space], [space], seed).unwrap();
     let device = host.place(cuda).unwrap();
     (host, device)
 }
@@ -679,10 +662,9 @@ fn host_and_cuda_contractions_of_one_topology_use_separate_workspace_pools() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let (a, a_cuda) = u1_pair(engine, cuda, &runtime, &u1, 748_400);
-    let (b, b_cuda) = u1_pair(engine, cuda, &runtime, &u1, 748_401);
+    let (a, a_cuda) = u1_pair(engine, cuda, &u1, 748_400);
+    let (b, b_cuda) = u1_pair(engine, cuda, &u1, 748_401);
 
     let host = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&a, &b])
@@ -725,12 +707,11 @@ fn a_rejected_cuda_call_leases_no_workspace_and_the_next_call_reuses_the_idle_on
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let wrong = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
-    let (_, a_cuda) = u1_pair(engine, cuda, &runtime, &u1, 748_410);
-    let (_, b_cuda) = u1_pair(engine, cuda, &runtime, &u1, 748_411);
-    let (_, mismatched) = u1_pair(engine, cuda, &runtime, &wrong, 748_412);
+    let (_, a_cuda) = u1_pair(engine, cuda, &u1, 748_410);
+    let (_, b_cuda) = u1_pair(engine, cuda, &u1, 748_411);
+    let (_, mismatched) = u1_pair(engine, cuda, &wrong, 748_412);
 
     let warm = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(cuda, &[&a_cuda, &b_cuda])
@@ -785,15 +766,14 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
     // Both spaces carry one sector of degeneracy 2, so `[v; v]` has a single
     // 2x2 coupled block and exactly the same `required_len` either way.
     let charge_zero = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let charge_three = GradedSpace::new(U1FusionRule, [(charge(3), 2)]).unwrap();
-    let (a0, a0_cuda) = u1_pair(engine, cuda, &runtime, &charge_zero, 748_420);
-    let (b0, b0_cuda) = u1_pair(engine, cuda, &runtime, &charge_zero, 748_421);
-    let (a3, a3_cuda) = u1_pair(engine, cuda, &runtime, &charge_three, 748_422);
-    let (b3, b3_cuda) = u1_pair(engine, cuda, &runtime, &charge_three, 748_423);
+    let (a0, a0_cuda) = u1_pair(engine, cuda, &charge_zero, 748_420);
+    let (b0, b0_cuda) = u1_pair(engine, cuda, &charge_zero, 748_421);
+    let (a3, a3_cuda) = u1_pair(engine, cuda, &charge_three, 748_422);
+    let (b3, b3_cuda) = u1_pair(engine, cuda, &charge_three, 748_423);
     assert_eq!(
         a0.dense_data().unwrap().len(),
         a3.dense_data().unwrap().len()
@@ -871,7 +851,6 @@ type ChainPair<R> = (Vec<TensorMap<R, f64>>, Vec<TensorMap<R, f64, CudaStorage>>
 fn cuda_chain_tensors<R>(
     engine: &mut dyn Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     space: &GradedSpace<R>,
     seed: u64,
 ) -> ChainPair<R>
@@ -885,8 +864,7 @@ where
 {
     let host: Vec<_> = (0..3)
         .map(|index| {
-            TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space], [space], seed + index)
-                .unwrap()
+            TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], seed + index).unwrap()
         })
         .collect();
     let device = host.iter().map(|t| t.place(cuda).unwrap()).collect();
@@ -896,7 +874,6 @@ where
 fn cuda_chain_reuse_matches_returning<R>(
     engine: &mut dyn Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     space: &GradedSpace<R>,
     seed: u64,
 ) where
@@ -910,7 +887,7 @@ fn cuda_chain_reuse_matches_returning<R>(
         + Send
         + Sync,
 {
-    let (host, device) = cuda_chain_tensors(engine, cuda, runtime, space, seed);
+    let (host, device) = cuda_chain_tensors(engine, cuda, space, seed);
     let returning = device[0]
         .contract(cuda, &device[1], ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
@@ -971,13 +948,12 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
-    cuda_chain_reuse_matches_returning(engine, cuda, &runtime, &u1, 761_100);
+    cuda_chain_reuse_matches_returning(engine, cuda, &u1, 761_100);
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2)]).unwrap();
-    cuda_chain_reuse_matches_returning(engine, cuda, &runtime, &su2, 761_110);
+    cuda_chain_reuse_matches_returning(engine, cuda, &su2, 761_110);
     let fz2 = GradedSpace::new(FermionParityFusionRule, [(FermionParityIrrep::ODD, 2)]).unwrap();
-    cuda_chain_reuse_matches_returning(engine, cuda, &runtime, &fz2, 761_120);
+    cuda_chain_reuse_matches_returning(engine, cuda, &fz2, 761_120);
     let product = GradedSpace::new(
         symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [(
@@ -986,7 +962,7 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
         )],
     )
     .unwrap();
-    cuda_chain_reuse_matches_returning(engine, cuda, &runtime, &product, 761_130);
+    cuda_chain_reuse_matches_returning(engine, cuda, &product, 761_130);
 
     // Complex payloads take the same route; the device kernels differ, so this
     // is a tolerance comparison against the Host oracle.
@@ -994,7 +970,6 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
         .map(|index| {
             TensorMap::<U1FusionRule, Complex64>::rand_with_seed(
                 engine,
-                &runtime,
                 [&u1],
                 [&u1],
                 761_140 + index,
@@ -1057,10 +1032,9 @@ fn warm_cuda_chain_uploads_nothing_for_its_reused_destinations() {
 
     let cuda = &mut cuda_engine();
 
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 4), (charge(1), 2)]).unwrap();
-    let (_, device) = cuda_chain_tensors(engine, cuda, &runtime, &u1, 761_200);
-    let (_, extra) = cuda_chain_tensors(engine, cuda, &runtime, &u1, 761_300);
+    let (_, device) = cuda_chain_tensors(engine, cuda, &u1, 761_200);
+    let (_, extra) = cuda_chain_tensors(engine, cuda, &u1, 761_300);
 
     // Four tensors: three steps, two of them over retained destinations.
     let mut run = || {
@@ -1131,9 +1105,8 @@ fn store_limit_sheds_device_workspace() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 64)]).unwrap();
-    let (_, device) = cuda_chain_tensors(engine, cuda, &runtime, &u1, 761_400);
+    let (_, device) = cuda_chain_tensors(engine, cuda, &u1, 761_400);
     let network = net(
         &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
         &["a"],
@@ -1175,7 +1148,6 @@ type TypedChainPair<R, D> = (Vec<TensorMap<R, D>>, Vec<TensorMap<R, D, CudaStora
 fn cuda_chain_tensors_at<R, D>(
     engine: &mut dyn Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     space: &GradedSpace<R>,
     seed: u64,
 ) -> TypedChainPair<R, D>
@@ -1190,8 +1162,7 @@ where
 {
     let host: Vec<_> = (0..3)
         .map(|index| {
-            TensorMap::<R, D>::rand_with_seed(engine, runtime, [space], [space], seed + index)
-                .unwrap()
+            TensorMap::<R, D>::rand_with_seed(engine, [space], [space], seed + index).unwrap()
         })
         .collect();
     let device = host.iter().map(|t| t.place(cuda).unwrap()).collect();
@@ -1208,7 +1179,6 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 4), (charge(1), 2)]).unwrap();
     // SU(2): several coupled sectors carrying different quantum dimensions, so
     // the chain's recoupling — not only its GEMMs — runs at single precision.
@@ -1223,7 +1193,6 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
     fn assert_chain<R, D>(
         engine: &mut dyn Engine,
         cuda: &mut symtn::typed::CudaEngine,
-        runtime: &Runtime,
         space: &GradedSpace<R>,
         seed: u64,
         tolerance: f64,
@@ -1239,7 +1208,7 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
             + Sync,
         D: symtn::typed::CudaPayload + Copy + std::fmt::Debug,
     {
-        let (host, device) = cuda_chain_tensors_at::<R, D>(engine, cuda, runtime, space, seed);
+        let (host, device) = cuda_chain_tensors_at::<R, D>(engine, cuda, space, seed);
         let oracle = host[0]
             .contract(engine, &host[1], ContractSpec::new(&[1], &[0], &[0], &[1]))
             .unwrap()
@@ -1286,15 +1255,15 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
     let double = chain_tolerance(f64::EPSILON);
     let single = chain_tolerance(f64::from(f32::EPSILON));
 
-    assert_chain::<_, f64>(engine, cuda, &runtime, &u1, 762_100, double);
-    assert_chain::<_, f32>(engine, cuda, &runtime, &u1, 762_200, single);
-    assert_chain::<_, Complex64>(engine, cuda, &runtime, &u1, 762_300, double);
-    assert_chain::<_, Complex32>(engine, cuda, &runtime, &u1, 762_400, single);
+    assert_chain::<_, f64>(engine, cuda, &u1, 762_100, double);
+    assert_chain::<_, f32>(engine, cuda, &u1, 762_200, single);
+    assert_chain::<_, Complex64>(engine, cuda, &u1, 762_300, double);
+    assert_chain::<_, Complex32>(engine, cuda, &u1, 762_400, single);
 
-    assert_chain::<_, f64>(engine, cuda, &runtime, &su2, 762_500, double);
-    assert_chain::<_, f32>(engine, cuda, &runtime, &su2, 762_600, single);
-    assert_chain::<_, Complex64>(engine, cuda, &runtime, &su2, 762_700, double);
-    assert_chain::<_, Complex32>(engine, cuda, &runtime, &su2, 762_800, single);
+    assert_chain::<_, f64>(engine, cuda, &su2, 762_500, double);
+    assert_chain::<_, f32>(engine, cuda, &su2, 762_600, single);
+    assert_chain::<_, Complex64>(engine, cuda, &su2, 762_700, double);
+    assert_chain::<_, Complex32>(engine, cuda, &su2, 762_800, single);
 }
 
 /// The warm single-precision chain costs the same device
@@ -1312,20 +1281,18 @@ fn a_warm_single_precision_chain_costs_the_same_calls_and_uploads_nothing() {
 
     let cuda = &mut cuda_engine();
 
-    let runtime = Runtime::new();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 4), (charge(1), 2)]).unwrap();
 
     fn warm_cost<D>(
         engine: &mut dyn Engine,
         cuda: &mut symtn::typed::CudaEngine,
-        runtime: &Runtime,
         u1: &GradedSpace<U1FusionRule>,
         seed: u64,
     ) -> (u64, u64, u64, u64, u64, u64)
     where
         D: symtn::typed::CudaPayload,
     {
-        let (_, device) = cuda_chain_tensors_at::<U1FusionRule, D>(engine, cuda, runtime, u1, seed);
+        let (_, device) = cuda_chain_tensors_at::<U1FusionRule, D>(engine, cuda, u1, seed);
         let mut run = || {
             net(
                 &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
@@ -1358,13 +1325,13 @@ fn a_warm_single_precision_chain_costs_the_same_calls_and_uploads_nothing() {
     for (name, single, double) in [
         (
             "f32/f64",
-            warm_cost::<f32>(engine, cuda, &runtime, &u1, 763_200),
-            warm_cost::<f64>(engine, cuda, &runtime, &u1, 763_100),
+            warm_cost::<f32>(engine, cuda, &u1, 763_200),
+            warm_cost::<f64>(engine, cuda, &u1, 763_100),
         ),
         (
             "c32/c64",
-            warm_cost::<Complex32>(engine, cuda, &runtime, &u1, 763_400),
-            warm_cost::<Complex64>(engine, cuda, &runtime, &u1, 763_300),
+            warm_cost::<Complex32>(engine, cuda, &u1, 763_400),
+            warm_cost::<Complex64>(engine, cuda, &u1, 763_300),
         ),
     ] {
         eprintln!("warm chain {name}: narrow {single:?} wide {double:?}");
@@ -1470,7 +1437,6 @@ impl<T> Operands<T> {
 
 fn general_operands<R, D>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     [v, w, p]: [&GradedSpace<R>; 3],
     seed: u64,
 ) -> Operands<TensorMap<R, D>>
@@ -1484,7 +1450,6 @@ where
     let mut rand = |codomain: &[&GradedSpace<R>], domain: &[&GradedSpace<R>], salt: u64| {
         TensorMap::<R, D>::rand_with_seed(
             engine,
-            runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             seed + salt,
@@ -1653,7 +1618,6 @@ where
 fn assert_general_networks_match_host<R, D>(
     engine: &mut dyn Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     spaces: [&GradedSpace<R>; 3],
     seed: u64,
     epsilon: f64,
@@ -1671,7 +1635,7 @@ fn assert_general_networks_match_host<R, D>(
         + std::fmt::Debug,
     D: symtn::typed::CudaPayload + Send + Sync + 'static + std::fmt::Debug,
 {
-    let operands = general_operands::<R, D>(engine, runtime, spaces, seed);
+    let operands = general_operands::<R, D>(engine, spaces, seed);
     let device = operands.map(|tensor| tensor.place(cuda).unwrap());
     for (name, host, cold, warm) in general_networks(engine, cuda, &operands, &device) {
         let what = format!("{provider} {name}");
@@ -1768,7 +1732,6 @@ fn widened(dense: symtn::typed::PhysicalDense<f64>) -> symtn::typed::PhysicalDen
 fn assert_dense_oracle<R>(
     engine: &mut dyn Engine,
     cuda: &mut symtn::typed::CudaEngine,
-    runtime: &Runtime,
     spaces: [&GradedSpace<R>; 3],
     seed: u64,
     provider: &str,
@@ -1784,7 +1747,7 @@ fn assert_dense_oracle<R>(
         + Send
         + Sync,
 {
-    let o = general_operands::<R, f64>(engine, runtime, spaces, seed);
+    let o = general_operands::<R, f64>(engine, spaces, seed);
     let device = o.map(|tensor| tensor.place(cuda).unwrap());
     // Host, device cold and device warm results of one expression, each to be
     // checked against the einsum independently.
@@ -1950,7 +1913,6 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
 
     let (v, w, p) = (
         u1_leg(&[(-1, 2), (0, 1), (1, 2)]),
@@ -1960,7 +1922,6 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_general_networks_match_host::<_, f64>(
         engine,
         cuda,
-        &runtime,
         [&v, &w, &p],
         790_000,
         f64::EPSILON,
@@ -1969,7 +1930,6 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_general_networks_match_host::<_, Complex64>(
         engine,
         cuda,
-        &runtime,
         [&v, &w, &p],
         790_100,
         f64::EPSILON,
@@ -1978,7 +1938,6 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_general_networks_match_host::<_, f32>(
         engine,
         cuda,
-        &runtime,
         [&v, &w, &p],
         790_200,
         f64::from(f32::EPSILON),
@@ -1987,13 +1946,12 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_general_networks_match_host::<_, Complex32>(
         engine,
         cuda,
-        &runtime,
         [&v, &w, &p],
         790_300,
         f64::from(f32::EPSILON),
         "U(1)",
     );
-    assert_dense_oracle(engine, cuda, &runtime, [&v, &w, &p], 790_400, "U(1)");
+    assert_dense_oracle(engine, cuda, [&v, &w, &p], 790_400, "U(1)");
 
     let (v, w, p) = (
         su2_leg(&[(0, 2), (1, 1)]),
@@ -2003,7 +1961,6 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_general_networks_match_host::<_, f64>(
         engine,
         cuda,
-        &runtime,
         [&v, &w, &p],
         791_000,
         f64::EPSILON,
@@ -2012,13 +1969,12 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_general_networks_match_host::<_, Complex64>(
         engine,
         cuda,
-        &runtime,
         [&v, &w, &p],
         791_100,
         f64::EPSILON,
         "SU(2)",
     );
-    assert_dense_oracle(engine, cuda, &runtime, [&v, &w, &p], 791_200, "SU(2)");
+    assert_dense_oracle(engine, cuda, [&v, &w, &p], 791_200, "SU(2)");
 
     let u1_su2 = Arc::new(symtn_core::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
     let product = |sectors: &[(i32, usize, usize)]| {
@@ -2044,7 +2000,6 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_general_networks_match_host::<_, f64>(
         engine,
         cuda,
-        &runtime,
         [&v, &w, &p],
         792_000,
         f64::EPSILON,
@@ -2053,7 +2008,6 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_general_networks_match_host::<_, Complex64>(
         engine,
         cuda,
-        &runtime,
         [&v, &w, &p],
         792_100,
         f64::EPSILON,
@@ -2090,7 +2044,6 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_general_networks_match_host::<_, f64>(
         engine,
         cuda,
-        &runtime,
         [&v, &w, &p],
         793_000,
         f64::EPSILON,
@@ -2099,7 +2052,6 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_general_networks_match_host::<_, Complex64>(
         engine,
         cuda,
-        &runtime,
         [&v, &w, &p],
         793_100,
         f64::EPSILON,
@@ -2135,7 +2087,6 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_general_networks_match_host::<_, f64>(
         engine,
         cuda,
-        &runtime,
         [&v, &w, &p],
         794_000,
         f64::EPSILON,
@@ -2144,7 +2095,6 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
     assert_general_networks_match_host::<_, Complex64>(
         engine,
         cuda,
-        &runtime,
         [&v, &w, &p],
         794_100,
         f64::EPSILON,
@@ -2191,7 +2141,6 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
     fn warm<R, D>(
         engine: &mut dyn Engine,
         cuda: &mut symtn::typed::CudaEngine,
-        runtime: &Runtime,
         spaces: [&GradedSpace<R>; 3],
         seed: u64,
         what: &str,
@@ -2207,7 +2156,7 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
             + Sync,
         D: symtn::typed::CudaPayload + Send + Sync + 'static,
     {
-        let o = general_operands::<R, D>(engine, runtime, spaces, seed)
+        let o = general_operands::<R, D>(engine, spaces, seed)
             .map(|tensor| tensor.place(cuda).unwrap());
         let chain = |cuda: &mut dyn Engine| {
             net(
@@ -2281,14 +2230,13 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
 
     let cuda = &mut cuda_engine();
 
-    let runtime = Runtime::new();
     let (v, w, p) = (
         u1_leg(&[(-1, 2), (0, 1), (1, 2)]),
         u1_leg(&[(0, 2), (1, 1)]),
         u1_leg(&[(-1, 1), (0, 2), (1, 1)]),
     );
-    warm::<_, f64>(engine, cuda, &runtime, [&v, &w, &p], 795_000, "U(1) f64");
-    warm::<_, Complex64>(engine, cuda, &runtime, [&v, &w, &p], 795_100, "U(1) c64");
+    warm::<_, f64>(engine, cuda, [&v, &w, &p], 795_000, "U(1) f64");
+    warm::<_, Complex64>(engine, cuda, [&v, &w, &p], 795_100, "U(1) c64");
     let fz2_u1 = Arc::new(
         symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
     );
@@ -2316,14 +2264,7 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
         space(&[(false, 0, 1), (true, 1, 2)]),
         space(&[(true, 0, 1), (false, 1, 2), (true, 1, 1)]),
     );
-    warm::<_, f64>(
-        engine,
-        cuda,
-        &runtime,
-        [&v, &w, &p],
-        795_200,
-        "fZ2xU(1) f64",
-    );
+    warm::<_, f64>(engine, cuda, [&v, &w, &p], 795_200, "fZ2xU(1) f64");
 }
 
 /// A contracted-leg mismatch on a fresh topology (the
@@ -2339,18 +2280,16 @@ fn rejected_cuda_networks_leave_every_device_state_unchanged() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
     let space = u1_leg(&[(0, 2), (1, 1)]);
     let wrong = u1_leg(&[(0, 3)]);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 796_000)
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&space], [&space], 796_000)
         .unwrap()
         .place(cuda)
         .unwrap();
-    let mismatched =
-        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&wrong], [&space], 796_001)
-            .unwrap()
-            .place(cuda)
-            .unwrap();
+    let mismatched = TensorMap::<_, f64>::rand_with_seed(engine, [&wrong], [&space], 796_001)
+        .unwrap()
+        .place(cuda)
+        .unwrap();
     // Warm the device context so lazily created state is not attributed to
     // the rejected calls.
     drop(
@@ -2379,12 +2318,9 @@ use braiding_probe::{ProbeSector, RealBraidingProbe};
 fn assert_cuda_network_contraction_rejects_non_symmetric<const ANYONIC: bool>() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(RealBraidingProbe::<ANYONIC>, [(ProbeSector, 2)]).unwrap();
-    let host_lhs =
-        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg], [&leg], 1_372_100).unwrap();
-    let host_rhs =
-        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg], [&leg], 1_372_101).unwrap();
+    let host_lhs = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_100).unwrap();
+    let host_rhs = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_101).unwrap();
     let (lhs, rhs) = (host_lhs.place(cuda).unwrap(), host_rhs.place(cuda).unwrap());
     let host_error = net(&[op(&["a"], &["k"]), op(&["k"], &["b"])], &["a"], &["b"])
         .contract(engine, &[&host_lhs, &host_rhs])
@@ -2429,7 +2365,6 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
     // cache like Host ones, leasing its pooled workspace on a hit.
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
-    let runtime = Runtime::new();
     let space = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
@@ -2437,8 +2372,7 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
     .unwrap();
     let host = (0..3)
         .map(|seed| {
-            TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 60 + seed)
-                .unwrap()
+            TensorMap::<_, f64>::rand_with_seed(engine, [&space], [&space], 60 + seed).unwrap()
         })
         .collect::<Vec<_>>();
     let host_refs = host.iter().collect::<Vec<_>>();
@@ -2513,7 +2447,7 @@ mod checked_generic {
     use symtn::expert::cuda_transfer_stats;
     use symtn::sector::LieGroupFusionRule;
     use symtn::typed::{
-        Complex64, ContractSpec, CudaPayload, CudaStorage, Engine, Runtime, TensorMap, TensorScalar,
+        Complex64, ContractSpec, CudaPayload, CudaStorage, Engine, TensorMap, TensorScalar,
     };
     use symtn_network::{GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
@@ -2554,12 +2488,11 @@ mod checked_generic {
         g: &LieLeg,
         what: &str,
     ) {
-        let runtime = Runtime::new();
         let v = &g.leg;
         let vd = v.dual().unwrap();
-        let a = Host::<D>::rand_with_seed(cpu, &runtime, [v, v], [v], 11).unwrap();
-        let b = Host::<D>::rand_with_seed(cpu, &runtime, [v], [v, &vd], 12).unwrap();
-        let c = Host::<D>::rand_with_seed(cpu, &runtime, [v], [v], 13).unwrap();
+        let a = Host::<D>::rand_with_seed(cpu, [v, v], [v], 11).unwrap();
+        let b = Host::<D>::rand_with_seed(cpu, [v], [v, &vd], 12).unwrap();
+        let c = Host::<D>::rand_with_seed(cpu, [v], [v], 13).unwrap();
         assert!(
             !g.multiplicity
                 || (0..a.subblock_count()).any(|index| {
@@ -2665,17 +2598,13 @@ fn hetero_chain() -> Network {
     )
 }
 
-fn hetero_operands(
-    engine: &mut dyn Engine,
-    runtime: &Runtime,
-) -> [TensorMap<U1FusionRule, f64>; 3] {
+fn hetero_operands(engine: &mut dyn Engine) -> [TensorMap<U1FusionRule, f64>; 3] {
     let leg = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 2), (charge(0), 3), (charge(1), 1)],
     )
     .unwrap();
-    [11, 12, 13]
-        .map(|seed| TensorMap::rand_with_seed(engine, runtime, [&leg], [&leg], seed).unwrap())
+    [11, 12, 13].map(|seed| TensorMap::rand_with_seed(engine, [&leg], [&leg], seed).unwrap())
 }
 
 fn hetero_engine(cuda: Vec<symtn::typed::CudaEngine>) -> symtn::typed::HeteroEngine {
@@ -2686,8 +2615,7 @@ fn hetero_engine(cuda: Vec<symtn::typed::CudaEngine>) -> symtn::typed::HeteroEng
 fn hetero_engine_contracts_a_host_network_as_its_cpu_engine_does() {
     let _cache = crate::plan_cache_serial();
     let cpu = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let [x, y, z] = hetero_operands(cpu, &runtime);
+    let [x, y, z] = hetero_operands(cpu);
     let expected = hetero_chain().contract(cpu, &[&x, &y, &z]).unwrap();
     let mut hx = hetero_engine(Vec::new());
     let actual = hetero_chain().contract(&mut hx, &[&x, &y, &z]).unwrap();
@@ -2708,8 +2636,7 @@ fn hetero_engine_contracts_a_host_network_as_its_cpu_engine_does() {
 fn hetero_engine_contracts_a_device_network_as_its_cuda_engine_does() {
     let _cache = crate::plan_cache_serial();
     let cpu = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let host = hetero_operands(cpu, &runtime);
+    let host = hetero_operands(cpu);
     let mut cuda = cuda_engine();
     let on_cuda = host.each_ref().map(|t| t.place(&mut cuda).unwrap());
     let expected = hetero_chain()

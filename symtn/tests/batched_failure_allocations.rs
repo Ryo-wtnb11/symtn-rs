@@ -11,7 +11,7 @@ use symtn::typed::Engine;
 #[allow(unused_imports)]
 use num_complex::{Complex32, Complex64};
 use symtn::typed::{
-    ComposePlan, ContractPlan, ContractSpec, EighFullPlan, HermitianTol, Runtime, StackedTensorMap,
+    ComposePlan, ContractPlan, ContractSpec, EighFullPlan, HermitianTol, StackedTensorMap,
 };
 
 use prepared::eigh::hermitian_members;
@@ -52,11 +52,9 @@ fn check(label: &str, [cold, warm, recovered]: [(u64, u64); 3]) {
 fn the_first_call_after_a_failure_allocates_no_more_than_a_warm_call() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let (v, w) = u1_legs();
-    let lhs =
-        StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], COUNT, 1)).unwrap();
-    let rhs = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&w], &[&v], COUNT, 2)).unwrap();
+    let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], COUNT, 1)).unwrap();
+    let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], COUNT, 2)).unwrap();
 
     let compose = ComposePlan::new(engine, &lhs, &rhs).unwrap();
     let mut workspace = compose.workspace().unwrap();
@@ -99,8 +97,8 @@ fn the_first_call_after_a_failure_allocates_no_more_than_a_warm_call() {
         ),
     );
 
-    let source = StackedTensorMap::pack(&hermitian_members(&runtime, &[&v], COUNT, 7)).unwrap();
-    let other = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v], &[&w], 2, 9)).unwrap();
+    let source = StackedTensorMap::pack(&hermitian_members(&[&v], COUNT, 7)).unwrap();
+    let other = StackedTensorMap::pack(&members::<_, f64>(&[&v], &[&w], 2, 9)).unwrap();
     let eigh = EighFullPlan::new(engine, &source, &[0], &[1], HermitianTol::DEFAULT).unwrap();
     let mut workspace = eigh.workspace().unwrap();
     let workspace = std::cell::RefCell::new(&mut workspace);

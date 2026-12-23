@@ -12,7 +12,7 @@ use symtn::typed::Engine;
 use fusion_symbols::lie::{GroupId, LieError, LieGroup};
 use num_complex::Complex64;
 use symtn::sector::{LieGroupFusionRule, LieGroupFusionRuleError};
-use symtn::typed::{CheckedGenericStructureError, GradedSpace, Runtime, TensorMap, TensorScalar};
+use symtn::typed::{CheckedGenericStructureError, GradedSpace, TensorMap, TensorScalar};
 
 use crate::numerics;
 
@@ -131,7 +131,6 @@ fn host_round_trips<D>(
 ) where
     D: TensorScalar + numerics::Numeric,
 {
-    let runtime = Runtime::new();
     let provider = Arc::new(LieGroupFusionRule::generic(group).unwrap());
     let left = GradedSpace::new(
         Arc::clone(&provider),
@@ -145,21 +144,16 @@ fn host_round_trips<D>(
     .unwrap();
     let coupled = provider.category().irrep(coupled).unwrap();
     let output = GradedSpace::new(provider, [(coupled, 2)]).unwrap();
-    let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&left, &right],
-        [&output],
-        |trees, indices| {
+    let source: TensorMap<_, D> =
+        TensorMap::from_subblock_fn(engine, [&left, &right], [&output], |trees, indices| {
             value(
                 1 + 100 * trees.codomain_vertices()[0].get()
                     + indices[0]
                     + 3 * indices[1]
                     + 11 * indices[2],
             )
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     assert_eq!(source.subblock_count(), multiplicity);
     assert_eq!(source.dense_data().unwrap().len(), 12 * multiplicity);
     let swapped = source.permute(engine, &[1, 0], &[2]).unwrap();

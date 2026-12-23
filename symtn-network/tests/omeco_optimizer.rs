@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 use symtn_network::{
     ContractionPlan, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
     GreedyDenseOptimizer, NetworkExecutionWorkspace, NetworkIR, OmecoOptimizer, Sliced,
@@ -225,7 +225,6 @@ fn tree_sa_returns_a_valid_plan() {
 #[test]
 fn omeco_plans_execute_to_the_greedy_values() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let space = |dim| GradedSpace::new(Arc::clone(&provider), [(charge(0), dim)]).unwrap();
     let dims = [2, 16, 3, 16, 2];
@@ -233,7 +232,6 @@ fn omeco_plans_execute_to_the_greedy_values() {
         .map(|i| {
             TensorMap::<_, f64>::rand_with_seed(
                 engine,
-                &runtime,
                 [&space(dims[i])],
                 [&space(dims[i + 1])],
                 i as u64 + 1,
@@ -280,7 +278,6 @@ fn omeco_plans_execute_to_the_greedy_values() {
 #[test]
 fn sliced_omeco_executes() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let space = |dim| GradedSpace::new(Arc::clone(&provider), [(charge(0), dim)]).unwrap();
     let dims = [2, 16, 3, 2];
@@ -288,7 +285,6 @@ fn sliced_omeco_executes() {
         .map(|i| {
             TensorMap::<_, f64>::rand_with_seed(
                 engine,
-                &runtime,
                 [&space(dims[i])],
                 [&space(dims[i + 1])],
                 i as u64 + 1,

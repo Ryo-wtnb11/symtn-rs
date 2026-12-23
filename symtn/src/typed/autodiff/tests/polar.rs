@@ -976,16 +976,9 @@ where
     R: TensorRule<D>,
     D: FactorizationScalar + SpectrumMagnitude,
 {
-    let runtime = Runtime::new();
     let rand = |engine: &mut CpuEngine, seed, codomain: usize| {
-        TensorMap::<R, D>::rand_with_seed(
-            engine,
-            &runtime,
-            vec![leg; codomain],
-            vec![leg; legs],
-            seed,
-        )
-        .unwrap()
+        TensorMap::<R, D>::rand_with_seed(engine, vec![leg; codomain], vec![leg; legs], seed)
+            .unwrap()
     };
     let a = rand(engine, 1, legs);
     let a = PolarOp::<false>::with_spectrum(engine, &a, values);

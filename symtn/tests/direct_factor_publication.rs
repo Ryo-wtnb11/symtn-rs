@@ -11,7 +11,7 @@ use std::hint::black_box;
 #[cfg(feature = "cgc-gen")]
 use symtn::typed::HermitianTol;
 
-use symtn::typed::{Complex64, Runtime};
+use symtn::typed::Complex64;
 use symtn::typed::{Lq, TensorMap, TensorScalar};
 
 use crate::fixtures;
@@ -124,14 +124,14 @@ macro_rules! assert_lq {
 }
 
 macro_rules! lq_cases {
-    ($engine:ident, $d:ty, $runtime:expr) => {{
+    ($engine:ident, $d:ty) => {{
         let u1 = u1_leg_2_3_2();
         let a: TensorMap<_, $d> =
-            TensorMap::rand_with_seed($engine, $runtime, [&u1], [&u1, &u1], 1478).unwrap();
+            TensorMap::rand_with_seed($engine, [&u1], [&u1, &u1], 1478).unwrap();
         assert_lq!($engine, $d, a);
         let su2 = su2_leg_2_2_1();
         let a: TensorMap<_, $d> =
-            TensorMap::rand_with_seed($engine, $runtime, [&su2], [&su2, &su2], 1479).unwrap();
+            TensorMap::rand_with_seed($engine, [&su2], [&su2, &su2], 1479).unwrap();
         assert_lq!($engine, $d, a);
     }};
 }
@@ -140,9 +140,8 @@ macro_rules! lq_cases {
 fn multiplicity_free_compact_lq_matches_reconstruction_oracle() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    lq_cases!(engine, f64, &runtime);
-    lq_cases!(engine, Complex64, &runtime);
+    lq_cases!(engine, f64);
+    lq_cases!(engine, Complex64);
 }
 
 #[cfg(feature = "cgc-gen")]
@@ -251,29 +250,27 @@ mod checked_generic {
     }
 
     macro_rules! cases {
-        ($engine:ident, $d:ty, $runtime:expr) => {{
+        ($engine:ident, $d:ty) => {{
             let provider = Arc::new(
                 LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             );
             let (rows, cols) = tall_legs(&provider, 1);
             let tall: TensorMap<_, $d> =
-                TensorMap::rand_with_seed($engine, $runtime, [&rows], [&cols], 1481).unwrap();
+                TensorMap::rand_with_seed($engine, [&rows], [&cols], 1481).unwrap();
             assert_polar!($engine, $d, &tall, true);
             let wide: TensorMap<_, $d> =
-                TensorMap::rand_with_seed($engine, $runtime, [&cols], [&rows], 1482).unwrap();
+                TensorMap::rand_with_seed($engine, [&cols], [&rows], 1482).unwrap();
             assert_polar!($engine, $d, &wide, false);
             assert_lq!($engine, $d, wide);
             // Vertex multiplicity: 8 ⊗ 8 contains 8 twice.
             let adjoint = su3_leg(&provider, &[(su_irrep(&[1, 1]), 2)]);
             let single = su3_leg(&provider, &[(su_irrep(&[1, 1]), 1)]);
             let tall: TensorMap<_, $d> =
-                TensorMap::rand_with_seed($engine, $runtime, [&adjoint, &adjoint], [&single], 1483)
-                    .unwrap();
+                TensorMap::rand_with_seed($engine, [&adjoint, &adjoint], [&single], 1483).unwrap();
             assert_eq!(tall.subblock_count(), 2);
             assert_polar!($engine, $d, &tall, true);
             let wide: TensorMap<_, $d> =
-                TensorMap::rand_with_seed($engine, $runtime, [&single], [&adjoint, &adjoint], 1484)
-                    .unwrap();
+                TensorMap::rand_with_seed($engine, [&single], [&adjoint, &adjoint], 1484).unwrap();
             assert_polar!($engine, $d, &wide, false);
             assert_lq!($engine, $d, wide);
         }};
@@ -283,9 +280,8 @@ mod checked_generic {
     fn checked_generic_polar_and_lq_match_reconstruction_oracles() {
         let engine = &mut symtn::typed::CpuEngine::serial();
         let _serial = crate::counting_alloc::serial();
-        let runtime = Runtime::new();
-        cases!(engine, f64, &runtime);
-        cases!(engine, Complex64, &runtime);
+        cases!(engine, f64);
+        cases!(engine, Complex64);
     }
 
     // The polar publication contract (no per-sector W, P or scaled
@@ -309,7 +305,6 @@ mod checked_generic {
         let engine = &mut symtn::typed::CpuEngine::serial();
         let _serial = crate::counting_alloc::serial();
         type Tensor = TensorMap<LieGroupFusionRule, f64>;
-        let runtime = Runtime::new();
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
@@ -321,15 +316,13 @@ mod checked_generic {
             let fused = leg.fuse(&leg).unwrap();
             let (facade, control): (Tensor, Tensor) = if rank4 {
                 (
-                    TensorMap::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg, &leg], 1495)
-                        .unwrap(),
-                    TensorMap::rand_with_seed(engine, &runtime, [&fused], [&fused], 1495).unwrap(),
+                    TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 1495).unwrap(),
+                    TensorMap::rand_with_seed(engine, [&fused], [&fused], 1495).unwrap(),
                 )
             } else {
                 (
-                    TensorMap::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg], 1494)
-                        .unwrap(),
-                    TensorMap::rand_with_seed(engine, &runtime, [&fused], [&leg], 1494).unwrap(),
+                    TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 1494).unwrap(),
+                    TensorMap::rand_with_seed(engine, [&fused], [&leg], 1494).unwrap(),
                 )
             };
             assert_eq!(payload_bytes(&facade), payload_bytes(&control));

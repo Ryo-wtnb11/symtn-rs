@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 
 use super::{block_matrix, members};
 
@@ -136,7 +136,6 @@ pub fn jacobi_eigenvalues(matrix: &SectorMatrix) -> Vec<f64> {
 /// `count` Hermitian tensors `X + X†` over `codomain ← codomain`, with
 /// dyadic entries (so the sum is exactly symmetric), distinct per member.
 pub fn hermitian_members<R>(
-    runtime: &Runtime,
     codomain: &[&GradedSpace<R>],
     count: usize,
     salt: usize,
@@ -151,7 +150,7 @@ where
         + SectorCodec,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    members::<R, f64>(runtime, codomain, codomain, count, salt)
+    members::<R, f64>(codomain, codomain, count, salt)
         .into_iter()
         .map(|x| {
             let adjoint = x.adjoint(engine).unwrap();
@@ -163,7 +162,6 @@ where
 /// A single-leg endomorphism `leg ← leg` per member whose every coupled
 /// sector matrix is `entry(member, i, j)` (symmetric by the caller).
 pub fn single_leg<R>(
-    runtime: &Runtime,
     leg: &GradedSpace<R>,
     count: usize,
     entry: impl Fn(usize, usize, usize) -> f64,
@@ -180,7 +178,7 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     (0..count)
         .map(|member| {
-            TensorMap::from_subblock_fn(engine, runtime, [leg], [leg], |_, index| {
+            TensorMap::from_subblock_fn(engine, [leg], [leg], |_, index| {
                 entry(member, index[0], index[1])
             })
             .unwrap()

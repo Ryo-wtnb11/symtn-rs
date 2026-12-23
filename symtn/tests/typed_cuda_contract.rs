@@ -33,7 +33,7 @@ use contract_cases::{
 use num_complex::{Complex32, Complex64};
 use symtn::expert::CudaTransferStats;
 use symtn::typed::Direction;
-use symtn::typed::{ContractSpec, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, TensorMap};
 
 // Host allocations are counted on the measuring thread only; device runtime
 // threads never allocate for the warm host-allocation contract.
@@ -89,30 +89,28 @@ fn zero_copy_candidates_match_the_host_at_every_dtype() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     fn at<D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
         cuda: &mut symtn::typed::CudaEngine,
-        runtime: &Runtime,
     ) {
-        for (case, _) in candidate_core_probes::<_, D>(engine, runtime, &u1_non_self_dual()) {
+        for (case, _) in candidate_core_probes::<_, D>(engine, &u1_non_self_dual()) {
             check(engine, cuda, case);
         }
-        for (case, _) in candidate_core_probes::<_, D>(engine, runtime, &su2()) {
+        for (case, _) in candidate_core_probes::<_, D>(engine, &su2()) {
             check(engine, cuda, case);
         }
         let twist =
             |engine: &mut dyn symtn::typed::Engine, t: &TensorMap<FermionU1, D>, legs: &[usize]| {
                 t.twist(engine, legs, Direction::Forward).unwrap()
             };
-        for (case, _) in candidate_core_probes::<_, D>(engine, runtime, &fermion_u1()) {
+        for (case, _) in candidate_core_probes::<_, D>(engine, &fermion_u1()) {
             check_fermionic(engine, cuda, case, twist);
         }
     }
-    at::<f64>(engine, cuda, &runtime);
-    at::<Complex64>(engine, cuda, &runtime);
-    at::<f32>(engine, cuda, &runtime);
-    at::<Complex32>(engine, cuda, &runtime);
+    at::<f64>(engine, cuda);
+    at::<Complex64>(engine, cuda);
+    at::<f32>(engine, cuda);
+    at::<Complex32>(engine, cuda);
 }
 
 /// A lazy adjoint whose tree transform is the identity, against a
@@ -135,8 +133,7 @@ fn identity_adjoint_operands_are_borrowed_by_the_device_dynamic_tree() {
         symmetry: &str,
     ) {
         for index in 0..3 {
-            let runtime = Runtime::new();
-            let (case, _) = identity_adjoint_cases::<R, D>(engine, &runtime, v)
+            let (case, _) = identity_adjoint_cases::<R, D>(engine, v)
                 .into_iter()
                 .nth(index)
                 .unwrap();
@@ -192,11 +189,10 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
         symmetry: &str,
         oracle: impl Fn(&mut dyn symtn::typed::Engine, &Case<R, D>) -> TensorMap<R, D>,
     ) {
-        for index in 0..copy_c_probes::<R, D>(engine, &Runtime::new(), v).len() {
+        for index in 0..copy_c_probes::<R, D>(engine, v).len() {
             // A fresh Runtime per probe: its scratch high-water mark is this
             // probe's alone.
-            let runtime = Runtime::new();
-            let (case, _) = copy_c_probes::<R, D>(engine, &runtime, v).swap_remove(index);
+            let (case, _) = copy_c_probes::<R, D>(engine, v).swap_remove(index);
             let name = format!("{symmetry} {} {}", case.name, D::NAME);
             let host = case.host(engine);
             let lhs = case.lhs.place(cuda).unwrap();
@@ -325,14 +321,12 @@ fn rejections_happen_before_any_device_work_and_match_the_host() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let other = Runtime::new();
-    let case = u1_rank_five::<f64>(engine, &runtime);
+    let case = u1_rank_five::<f64>(engine);
     let host_lhs = &case.lhs;
     let host_rhs = &case.rhs;
     let lhs = host_lhs.place(cuda).unwrap();
     let rhs = host_rhs.place(cuda).unwrap();
-    let stranger = u1_rank_five::<f64>(engine, &other).rhs.place(cuda).unwrap();
+    let stranger = u1_rank_five::<f64>(engine).rhs.place(cuda).unwrap();
     let _ = lhs.contract(cuda, &rhs, case.spec()).unwrap();
     // Malformed: an axis out of range, a repeated axis, an output order that
     // is not a permutation, and a pairing of two equal (not dual) legs.
@@ -426,15 +420,13 @@ fn every_split_matches_the_host_at_every_dtype() {
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let fixture = u1_rank_five::<f64>(engine, &runtime);
+    let fixture = u1_rank_five::<f64>(engine);
     check_splits(engine, cuda, fixture);
-    let fixture = su2_bent::<Complex64>(engine, &runtime);
+    let fixture = su2_bent::<Complex64>(engine);
     check_splits(engine, cuda, fixture);
-    let fixture = product_general::<f32>(engine, &runtime);
+    let fixture = product_general::<f32>(engine);
     check_splits(engine, cuda, fixture);
-    let fixture =
-        fermionic_general::<_, Complex32>(engine, &runtime, &fermion_su2(), true, "fZ2xSU2", 52);
+    let fixture = fermionic_general::<_, Complex32>(engine, &fermion_su2(), true, "fZ2xSU2", 52);
     check_splits(engine, cuda, fixture);
 }
 
@@ -514,23 +506,22 @@ fn scaled_contract_into_matches_the_host_on_core_and_adjoint_operands_at_every_d
         engine: &mut dyn symtn::typed::Engine,
         cuda: &mut symtn::typed::CudaEngine,
     ) {
-        let runtime = Runtime::new();
-        for (case, _) in candidate_core_probes::<_, D>(engine, &runtime, &u1_non_self_dual()) {
+        for (case, _) in candidate_core_probes::<_, D>(engine, &u1_non_self_dual()) {
             check_scaled_into(engine, cuda, case, "U(1)");
         }
-        for (case, _) in candidate_core_probes::<_, D>(engine, &runtime, &fermion_u1()) {
+        for (case, _) in candidate_core_probes::<_, D>(engine, &fermion_u1()) {
             check_scaled_into(engine, cuda, case, "fZ2xU(1)");
         }
-        for (case, _) in identity_adjoint_cases::<_, D>(engine, &runtime, &fermion_u1()) {
+        for (case, _) in identity_adjoint_cases::<_, D>(engine, &fermion_u1()) {
             check_scaled_into(engine, cuda, case, "fZ2xU(1)");
         }
-        for (case, _) in identity_adjoint_cases::<_, D>(engine, &runtime, &u1_non_self_dual()) {
+        for (case, _) in identity_adjoint_cases::<_, D>(engine, &u1_non_self_dual()) {
             check_scaled_into(engine, cuda, case, "U(1)");
         }
-        for (case, _) in identity_adjoint_cases::<_, D>(engine, &runtime, &su2()) {
+        for (case, _) in identity_adjoint_cases::<_, D>(engine, &su2()) {
             check_scaled_into(engine, cuda, case, "SU(2)");
         }
-        let bent = su2_bent::<D>(engine, &runtime);
+        let bent = su2_bent::<D>(engine);
         check_scaled_into(engine, cuda, bent, "SU(2)");
     }
     at::<f32>(engine, cuda);
@@ -561,9 +552,7 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let other = Runtime::new();
-    let case = u1_rank_five::<f64>(engine, &runtime);
+    let case = u1_rank_five::<f64>(engine);
     let (host_lhs, host_rhs) = (&case.lhs, &case.rhs);
     let lhs = host_lhs.place(cuda).unwrap();
     let rhs = host_rhs.place(cuda).unwrap();
@@ -576,7 +565,7 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
     // Host-shared rejections, each against a fresh poisoned destination:
     // malformed axes, an output order that is not a permutation, a pairing
     // of two equal (not dual) legs, and a destination of another space.
-    let foreign = u1_reordered::<f64>(engine, &runtime)
+    let foreign = u1_reordered::<f64>(engine)
         .host(engine)
         .scale(engine, 7.5)
         .unwrap();
@@ -618,7 +607,7 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
     // Runtime, shared ownership and alias. Every alpha and beta is supported,
     // so there is no device scale boundary left to reject.
     let mut destination = poison(engine).place(cuda).unwrap();
-    let stranger = u1_rank_five::<f64>(engine, &other).rhs.place(cuda).unwrap();
+    let stranger = u1_rank_five::<f64>(engine).rhs.place(cuda).unwrap();
     let shared = destination.clone();
     let (errors, counters) = counted_with(|| {
         let spec = case.spec();

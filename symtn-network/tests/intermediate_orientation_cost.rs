@@ -14,7 +14,7 @@ use symtn::sector::charge;
 use symtn::typed::Engine;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 use symtn_network::plan_cache;
 
 use crate::network_support;
@@ -28,7 +28,7 @@ type Map = TensorMap<U1FusionRule, f64>;
 
 /// Lookups of the process-global completed-transformer cache; this
 /// target serializes all tests, so only this test moves them.
-fn transform_lookups(_: &Runtime) -> usize {
+fn transform_lookups() -> usize {
     let info = completed_transformers();
     (info.hits() + info.misses()) as usize
 }
@@ -42,7 +42,6 @@ fn split_moving_intermediate_retains_one_buffer_and_one_transform() {
     // is (x, u | y, z) as lhs or (y, z | x, u) as rhs: two codomain legs where
     // the default split has one, a split move either way. Distinct prime
     // degeneracies keep the intermediate payload size unique in the run.
-    let runtime = Runtime::new();
     let space = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
     let (x, c, y, z, u, w) = (
         space(11),
@@ -52,9 +51,9 @@ fn split_moving_intermediate_retains_one_buffer_and_one_transform() {
         space(23),
         space(29),
     );
-    let a = Map::rand_with_seed(engine, &runtime, [&x], [&c], 1).unwrap();
-    let b = Map::rand_with_seed(engine, &runtime, [&c], [&y, &z, &u], 2).unwrap();
-    let t = Map::rand_with_seed(engine, &runtime, [&y, &z], [&w], 3).unwrap();
+    let a = Map::rand_with_seed(engine, [&x], [&c], 1).unwrap();
+    let b = Map::rand_with_seed(engine, [&c], [&y, &z, &u], 2).unwrap();
+    let t = Map::rand_with_seed(engine, [&y, &z], [&w], 3).unwrap();
     let intermediate_bytes = 11 * 17 * 19 * 23 * size_of::<f64>();
 
     let run = |engine: &mut dyn Engine| {
@@ -99,13 +98,13 @@ fn split_moving_intermediate_retains_one_buffer_and_one_transform() {
         });
     assert_eq!(cold.matched_calls, 2, "cold intermediate-sized allocations");
 
-    let lookups_before = transform_lookups(&runtime);
+    let lookups_before = transform_lookups();
     let ((), allocs) =
         counting_alloc::measure_matching(intermediate_bytes..=intermediate_bytes, || {
             drop(run(engine))
         });
     let warm_allocs = allocs.matched_calls;
-    let warm_lookups = transform_lookups(&runtime) - lookups_before;
+    let warm_lookups = transform_lookups() - lookups_before;
     let retained = plan_cache::workspace_stats(engine).retained_workspace_bytes;
 
     // What: the intermediate's buffer is reused, not reallocated, and the

@@ -11,26 +11,24 @@ in_both_modes! {
     /// the facade or a checked plan stage refuses it.
     fn misuse_has_one_variant_per_kind<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = Runtime::new();
         let provider = M::provider();
         let wide = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
         let narrow = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
         let rectangular: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&narrow], |_, _| 1.0).unwrap();
+            TensorMap::from_subblock_fn(engine, [&wide], [&narrow], |_, _| 1.0).unwrap();
         let skew: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&wide], |_, ij| {
+            TensorMap::from_subblock_fn(engine, [&wide], [&wide], |_, ij| {
                 (2 * ij[0] + ij[1]) as f64
             })
             .unwrap();
         let singular: TensorMap<_, f64> = TensorMap::diagonal(
             engine,
-            &runtime,
             &wide,
             [(M::charged(), vec![0.0, 1.0])],
         )
         .unwrap();
         let narrow_square: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&narrow], [&narrow], |_, _| 1.0)
+            TensorMap::from_subblock_fn(engine, [&narrow], [&narrow], |_, _| 1.0)
                 .unwrap();
         let space_mismatch = |error: OperationError| {
             assert!(matches!(error, OperationError::SpaceMismatch { .. }), "{error:?}")
@@ -64,13 +62,11 @@ in_both_modes! {
         )));
         space_mismatch(operation_err(TensorMap::<_, f64>::isomorphism(
             engine,
-            &runtime,
             [&wide],
             [&narrow],
         )));
         space_mismatch(operation_err(TensorMap::<_, f64>::isometry(
             engine,
-            &runtime,
             [&narrow],
             [&wide],
         )));

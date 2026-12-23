@@ -22,7 +22,7 @@
 use symtn::expert::Device;
 use symtn::sector::U1FusionRule;
 use symtn::typed::{
-    ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, HeteroEngine, Runtime, TensorMap,
+    ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, HeteroEngine, TensorMap,
 };
 
 use crate::common::cuda_engine;
@@ -32,18 +32,17 @@ use crate::legs::{fz2_u1_legs, u1_leg, zigzag_u1_legs};
 
 /// `(M, N)` of the module doc, on one runtime.
 fn pair(cpu: &mut CpuEngine) -> [TensorMap<U1FusionRule, f64>; 2] {
-    let runtime = Runtime::new();
     let [v, w, u, _] = zigzag_u1_legs();
     [
-        TensorMap::rand_with_seed(cpu, &runtime, [&v], [&w], 5).unwrap(),
-        TensorMap::rand_with_seed(cpu, &runtime, [&w], [&u], 6).unwrap(),
+        TensorMap::rand_with_seed(cpu, [&v], [&w], 5).unwrap(),
+        TensorMap::rand_with_seed(cpu, [&w], [&u], 6).unwrap(),
     ]
 }
 
 /// U(1) `[V, V*] ← [V]`, `V = {-1: 2, 0: 3, 1: 2}`.
-fn rank3(cpu: &mut CpuEngine, runtime: &Runtime) -> TensorMap<U1FusionRule, f64> {
+fn rank3(cpu: &mut CpuEngine) -> TensorMap<U1FusionRule, f64> {
     let v = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
-    TensorMap::rand_with_seed(cpu, runtime, [&v, &v.dual().unwrap()], [&v], 7).unwrap()
+    TensorMap::rand_with_seed(cpu, [&v, &v.dual().unwrap()], [&v], 7).unwrap()
 }
 
 /// `f[1]` (a codomain leg) with `f†[2]` (the same leg in the domain): a
@@ -236,16 +235,14 @@ fn copied_transforms_resident() {
             }
         }};
     }
-    let runtime = Runtime::new();
-    let x = rank3(cpu, &runtime);
+    let x = rank3(cpu);
     let xa = x.adjoint(cpu).unwrap();
     let [m, n] = pair(cpu);
     let nt = n.transpose(cpu, &[1], &[0]).unwrap();
     warm_moves_nothing!(m, nt, ContractSpec::new(&[1], &[1], &[0], &[1]));
     warm_moves_nothing!(x, xa, ContractSpec::new(&[0, 1], &[1, 2], &[0], &[1]));
     let (fv, fw) = fz2_u1_legs();
-    let f: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(cpu, &runtime, [&fv, &fw], [&fv], 9).unwrap();
+    let f: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, [&fv, &fw], [&fv], 9).unwrap();
     let fa = f.adjoint(cpu).unwrap();
     warm_moves_nothing!(f, fa, TWISTED);
 }
@@ -296,8 +293,7 @@ fn split_matches_host() {
         }};
     }
 
-    let runtime = Runtime::new();
-    let x = rank3(cpu, &runtime);
+    let x = rank3(cpu);
     let xa = x.adjoint(cpu).unwrap();
     check!(x, xa, ContractSpec::new(&[2], &[0], &[3, 0], &[1, 2]), f64);
     let mx = x.place(&mut hx.by(alternating)).unwrap();
@@ -309,28 +305,24 @@ fn split_matches_host() {
     );
 
     let s = crate::legs::su2_leg(&[(0, 1), (1, 2), (2, 1)]);
-    let s: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(cpu, &runtime, [&s, &s], [&s], 11).unwrap();
+    let s: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, [&s, &s], [&s], 11).unwrap();
     let sa = s.adjoint(cpu).unwrap();
     check!(s, sa, ContractSpec::new(&[1], &[2], &[0, 3], &[2, 1]), f64);
 
     let (fv, fw) = fz2_u1_legs();
-    let f: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(cpu, &runtime, [&fv, &fw], [&fv], 9).unwrap();
+    let f: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, [&fv, &fw], [&fv], 9).unwrap();
     let fa = f.adjoint(cpu).unwrap();
     check!(f, fa, TWISTED, f64);
     let c: TensorMap<_, num_complex::Complex64> =
-        TensorMap::rand_with_seed(cpu, &runtime, [&fv, &fw], [&fv], 9).unwrap();
+        TensorMap::rand_with_seed(cpu, [&fv, &fw], [&fv], 9).unwrap();
     let ca = c.adjoint(cpu).unwrap();
     check!(c, ca, TWISTED, num_complex::Complex64);
 
     #[cfg(feature = "cgc-gen")]
     {
         let l = crate::su3::su3_leg(1);
-        let a: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(cpu, &runtime, [&l, &l], [&l], 5).unwrap();
-        let b: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(cpu, &runtime, [&l], [&l, &l], 6).unwrap();
+        let a: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, [&l, &l], [&l], 5).unwrap();
+        let b: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, [&l], [&l, &l], 6).unwrap();
         check!(a, b, COMPOSE_2, f64);
     }
 }

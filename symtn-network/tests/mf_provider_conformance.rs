@@ -18,7 +18,7 @@ use symtn::sector::{
     TypedSectorAdmission,
 };
 use symtn::typed::FusionAlgebraError;
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 use symtn_network::{plan_cache, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
 use crate::network_support;
@@ -65,7 +65,6 @@ fn assert_same<R>(
 
 fn ordinary_network_and_workspace_reuse<R>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     space: &GradedSpace<R>,
     seed: u64,
 ) where
@@ -79,9 +78,8 @@ fn ordinary_network_and_workspace_reuse<R>(
         + Send
         + std::fmt::Debug,
 {
-    let lhs = TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space], [space], seed).unwrap();
-    let rhs =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space], [space], seed + 1).unwrap();
+    let lhs = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], seed).unwrap();
+    let rhs = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], seed + 1).unwrap();
     let terms = space.dim().unwrap().ceil() as usize;
     let expected = lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
@@ -121,7 +119,6 @@ fn ordinary_network_and_workspace_reuse<R>(
 fn multiplicity_free_public_network_path_matches_typed_oracles() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
 
     let z2 = GradedSpace::new(
         ZNFusionRule::new(2).unwrap(),
@@ -131,7 +128,7 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
         ],
     )
     .unwrap();
-    ordinary_network_and_workspace_reuse(engine, &runtime, &z2, 1002);
+    ordinary_network_and_workspace_reuse(engine, &z2, 1002);
 
     let z3_provider = Arc::new(ZNFusionRule::new(3).unwrap());
     let z3 = GradedSpace::new(
@@ -152,7 +149,7 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
         ],
     )
     .unwrap();
-    ordinary_network_and_workspace_reuse(engine, &runtime, &z3, 1010);
+    ordinary_network_and_workspace_reuse(engine, &z3, 1010);
 
     // A charged CU(1) leg exercises the nontrivial pseudo-scalar provider,
     // rather than a vacuum-only dense block.
@@ -165,7 +162,7 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
         ],
     )
     .unwrap();
-    ordinary_network_and_workspace_reuse(engine, &runtime, &cu1, 1004);
+    ordinary_network_and_workspace_reuse(engine, &cu1, 1004);
 
     let product_rule = Arc::new(
         symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
@@ -184,12 +181,12 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
         ],
     )
     .unwrap();
-    ordinary_network_and_workspace_reuse(engine, &runtime, &product, 1006);
+    ordinary_network_and_workspace_reuse(engine, &product, 1006);
     // The odd fZ2 sector contributes with the supertrace sign even after the
     // U(1) factor is attached: (2 + 3) - 7 = -2.  This is intentionally a
     // hand oracle, not another call to `trace_pairs`.
     let product_diagonal =
-        TensorMap::from_subblock_fn(engine, &runtime, [&product], [&product], |trees, i| {
+        TensorMap::from_subblock_fn(engine, [&product], [&product], |trees, i| {
             if i[0] != i[1] {
                 0.0
             } else if *trees.coupled()
@@ -237,5 +234,5 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
         ],
     )
     .unwrap();
-    ordinary_network_and_workspace_reuse(engine, &runtime, &nested, 1008);
+    ordinary_network_and_workspace_reuse(engine, &nested, 1008);
 }

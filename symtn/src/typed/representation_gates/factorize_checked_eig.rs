@@ -8,7 +8,6 @@ fn checked_compact_diagonal_eigh_vals_reads_stored_real_spectrum() {
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eigh_vals_spy(&calls)));
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -19,7 +18,6 @@ fn checked_compact_diagonal_eigh_vals_reads_stored_real_spectrum() {
     .unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (
@@ -84,7 +82,6 @@ fn checked_compact_diagonal_eigh_vals_reads_stored_real_spectrum() {
 
     let real: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (su_irrep(&[1, 0]), vec![2.0, -2.0, 1.0]),
@@ -105,7 +102,6 @@ fn checked_compact_diagonal_eigh_vals_reads_stored_real_spectrum() {
 
     let narrow: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (
@@ -144,13 +140,8 @@ fn checked_compact_diagonal_eigh_vals_reads_stored_real_spectrum() {
         .dual()
         .unwrap();
     let dual_sector = dual_leg.sectors().unwrap().remove(0);
-    let dual: TensorMap<_, f32> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &dual_leg,
-        [(dual_sector.clone(), vec![-2.0, 2.0])],
-    )
-    .unwrap();
+    let dual: TensorMap<_, f32> =
+        TensorMap::diagonal(engine, &dual_leg, [(dual_sector.clone(), vec![-2.0, 2.0])]).unwrap();
     let densified = probe::record();
     assert_eq!(
         dual.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)
@@ -170,14 +161,12 @@ fn checked_compact_diagonal_eigh_vals_rejects_inconsistent_spectrum_admission() 
     let engine = &mut crate::typed::CpuEngine::serial();
     use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
     let input: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (su_irrep(&[0, 0]), vec![1.0, -1.0]),
@@ -227,14 +216,12 @@ fn checked_compact_diagonal_eigh_vals_applies_the_dense_hermiticity_check_direct
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eigh_vals_spy(&calls)));
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 1)]).unwrap();
     let near: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [(su_irrep(&[0, 0]), vec![Complex64::new(1.0, 1e-15)])],
     )
@@ -287,7 +274,6 @@ fn checked_compact_diagonal_eig_vals_reads_stored_complex_spectrum() {
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_vals_spy(&calls)));
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -298,7 +284,6 @@ fn checked_compact_diagonal_eig_vals_reads_stored_complex_spectrum() {
     .unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (
@@ -381,7 +366,6 @@ fn checked_compact_diagonal_eig_vals_widens_after_payload_rounding() {
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_vals_spy(&calls)));
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -395,7 +379,6 @@ fn checked_compact_diagonal_eig_vals_widens_after_payload_rounding() {
 
     let real: TensorMap<_, f32> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (su_irrep(&[0, 0]), vec![0.1, -0.7]),
@@ -429,7 +412,6 @@ fn checked_compact_diagonal_eig_vals_widens_after_payload_rounding() {
 
     let real64: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (su_irrep(&[0, 0]), vec![0.1, -0.7]),
@@ -451,7 +433,6 @@ fn checked_compact_diagonal_eig_vals_widens_after_payload_rounding() {
 
     let narrow: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (
@@ -504,7 +485,6 @@ fn checked_compact_diagonal_eig_vals_keeps_ties_and_dual_bond() {
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_vals_spy(&calls)));
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -512,7 +492,6 @@ fn checked_compact_diagonal_eig_vals_keeps_ties_and_dual_bond() {
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 4)]).unwrap();
     let ties: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [(
             su_irrep(&[1, 1]),
@@ -548,13 +527,8 @@ fn checked_compact_diagonal_eig_vals_keeps_ties_and_dual_bond() {
         .dual()
         .unwrap();
     let dual_sector = dual_leg.sectors().unwrap().remove(0);
-    let dual: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &dual_leg,
-        [(dual_sector.clone(), vec![-2.0, 5.0])],
-    )
-    .unwrap();
+    let dual: TensorMap<_, f64> =
+        TensorMap::diagonal(engine, &dual_leg, [(dual_sector.clone(), vec![-2.0, 5.0])]).unwrap();
     let densified = probe::record();
     let got = dual.eig_vals(engine, &[0], &[1]).unwrap();
     assert_eq!(
@@ -583,14 +557,12 @@ fn checked_compact_diagonal_eig_vals_rejects_inconsistent_spectrum_admission() {
     let engine = &mut crate::typed::CpuEngine::serial();
     use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (
@@ -641,7 +613,6 @@ fn checked_compact_diagonal_eig_vals_refuses_overflowing_values() {
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_vals_spy(&calls)));
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -649,7 +620,6 @@ fn checked_compact_diagonal_eig_vals_refuses_overflowing_values() {
     let bad = Complex64::new(f64::MAX, f64::MAX);
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (su_irrep(&[0, 0]), vec![Complex64::new(1.0, 0.0)]),
@@ -692,7 +662,6 @@ fn checked_compact_diagonal_eigh_full_avoids_input_materialization_and_solver() 
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eigh_full_spy(&calls)));
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -706,7 +675,6 @@ fn checked_compact_diagonal_eigh_full_avoids_input_materialization_and_solver() 
             let from: fn(f64) -> $dtype = $from;
             let input: TensorMap<_, $dtype> = TensorMap::diagonal(
                 $engine,
-                &runtime,
                 &leg,
                 [
                     (su_irrep(&[1, 0]), vec![from(2.0), from(-2.0), from(1.0)]),
@@ -743,7 +711,6 @@ fn checked_compact_diagonal_eigh_full_avoids_input_materialization_and_solver() 
             // index that sorts into position j.
             let expected: TensorMap<_, $dtype> = TensorMap::from_subblock_fn(
                 $engine,
-                &runtime,
                 v.codomain().iter(),
                 v.domain().iter(),
                 |trees, ij| {
@@ -769,7 +736,6 @@ fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
     let engine = &mut crate::typed::CpuEngine::serial();
     use symtn_core::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -801,7 +767,6 @@ fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
                 let [s0, s1] = sectors;
                 TensorMap::<_, $dtype>::diagonal(
                     $engine,
-                    &runtime,
                     space,
                     [
                         (s0, first.into_iter().map(from).collect()),
@@ -948,7 +913,6 @@ fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
                 .unwrap();
             let identity: TensorMap<_, $dtype> = TensorMap::from_subblock_fn(
                 $engine,
-                &runtime,
                 gram.codomain().iter(),
                 gram.domain().iter(),
                 |_, ij| from(f64::from(ij[0] == ij[1])),
@@ -977,7 +941,6 @@ fn checked_compact_diagonal_eig_full_avoids_input_materialization_and_solver() {
     let calls = Arc::new(SpyCounts::default());
     let svd_vals_calls = Arc::clone(&calls);
     let _dense = probe::inject_dense(Box::new(eig_full_spy(&calls)));
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -991,7 +954,6 @@ fn checked_compact_diagonal_eig_full_avoids_input_materialization_and_solver() {
         ($engine:ident, $dtype:ty, $from:expr, [$($a:expr),*], [$($b:expr),*], [$($da:expr),*], [$($db:expr),*], $order:expr) => {{
             let from: fn(Complex64) -> $dtype = $from;
             let input: TensorMap<_, $dtype> = TensorMap::diagonal($engine,
-                &runtime,
                 &leg,
                 [
                     (su_irrep(&[1, 0]), vec![$(from($b)),*]),
@@ -1027,7 +989,6 @@ fn checked_compact_diagonal_eig_full_avoids_input_materialization_and_solver() {
             // Column j of each sector block is the unit vector of the stored
             // index that sorts into position j.
             let expected: TensorMap<_, Complex64> = TensorMap::from_subblock_fn($engine,
-                &runtime,
                 v.codomain().iter(),
                 v.domain().iter(),
                 |trees, ij| {
@@ -1082,7 +1043,6 @@ fn checked_compact_diagonal_eig_full_matches_independent_dense_oracle() {
     let engine = &mut crate::typed::CpuEngine::serial();
     use symtn_core::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -1120,7 +1080,6 @@ fn checked_compact_diagonal_eig_full_matches_independent_dense_oracle() {
                 let [s0, s1] = sectors;
                 TensorMap::<_, $dtype>::diagonal(
                     $engine,
-                    &runtime,
                     space,
                     [
                         (
@@ -1304,7 +1263,6 @@ fn checked_compact_diagonal_eig_full_matches_independent_dense_oracle() {
                 .unwrap();
             let widened_input = TensorMap::<_, $eig>::diagonal(
                 $engine,
-                &runtime,
                 &leg,
                 stored.iter().map(|entry| {
                     (
@@ -1347,7 +1305,6 @@ fn checked_compact_diagonal_eig_full_refuses_overflowing_values_like_dense() {
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_full_spy(&calls)));
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -1355,7 +1312,6 @@ fn checked_compact_diagonal_eig_full_refuses_overflowing_values_like_dense() {
     let bad = Complex64::new(f64::MAX, f64::MAX);
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (su_irrep(&[0, 0]), vec![Complex64::new(1.0, 0.0)]),
@@ -1385,14 +1341,12 @@ fn checked_compact_diagonal_eig_full_rejects_inconsistent_spectrum_admission() {
     let engine = &mut crate::typed::CpuEngine::serial();
     use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (
@@ -1449,7 +1403,6 @@ fn checked_compact_diagonal_eigh_full_applies_the_dense_hermiticity_check_direct
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eigh_full_spy(&calls)));
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -1457,7 +1410,6 @@ fn checked_compact_diagonal_eigh_full_applies_the_dense_hermiticity_check_direct
     let complex = |engine: &mut dyn Engine, values: [Complex64; 2]| {
         TensorMap::<_, Complex64>::diagonal(
             engine,
-            &runtime,
             &leg,
             [
                 (su_irrep(&[0, 0]), vec![values[0]]),
@@ -1503,14 +1455,12 @@ fn checked_compact_diagonal_eigh_full_rejects_inconsistent_spectrum_admission() 
     let engine = &mut crate::typed::CpuEngine::serial();
     use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
     let input: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (su_irrep(&[0, 0]), vec![1.0, -1.0]),

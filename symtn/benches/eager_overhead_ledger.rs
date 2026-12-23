@@ -40,7 +40,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{Complex64, ContractSpec, GradedSpace, LegSelection, Runtime, TensorMap};
+use symtn::typed::{Complex64, ContractSpec, GradedSpace, LegSelection, TensorMap};
 
 #[path = "../../tests/support/counting_alloc.rs"]
 mod counting_alloc;
@@ -203,7 +203,7 @@ fn run_op<T>(config: &Config, prefix: &str, op: &str, call: impl FnMut() -> T) {
 /// a generic function: the public methods' dispatch bounds differ per method
 /// and naming them all would only restate the facade.
 macro_rules! ledger {
-    ($engine:ident, $config:expr, $runtime:expr, $symmetry:literal, $provider:expr, $dtype:ty, $dname:literal,
+    ($engine:ident, $config:expr, $symmetry:literal, $provider:expr, $dtype:ty, $dname:literal,
      $labels:expr, $one:expr) => {{
         for case in CASES {
             let sectors: Vec<_> = ($labels)(case.sectors);
@@ -212,30 +212,25 @@ macro_rules! ledger {
             let domain = vec![&leg; case.nd];
             let a = TensorMap::<_, $dtype>::rand_with_seed(
                 $engine,
-                $runtime,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 1,
             )?;
             let a2 = TensorMap::<_, $dtype>::rand_with_seed(
                 $engine,
-                $runtime,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 2,
             )?;
             let square = TensorMap::<_, $dtype>::rand_with_seed(
                 $engine,
-                $runtime,
                 domain.iter().copied(),
                 domain.iter().copied(),
                 3,
             )?;
-            let matrix =
-                TensorMap::<_, $dtype>::rand_with_seed($engine, $runtime, [&leg], [&leg], 4)?;
+            let matrix = TensorMap::<_, $dtype>::rand_with_seed($engine, [&leg], [&leg], 4)?;
             let on_adjoint = TensorMap::<_, $dtype>::rand_with_seed(
                 $engine,
-                $runtime,
                 domain.iter().copied(),
                 codomain.iter().copied(),
                 5,
@@ -370,7 +365,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "one" | "default" => {}
         other => return Err(format!("unknown LEDGER_THREADS={other}").into()),
     }
-    let runtime = Runtime::new();
     let filters: Vec<String> = std::env::args()
         .skip(1)
         .filter(|arg| arg != "--bench")
@@ -414,21 +408,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let su2 = |n: usize| (0..n).map(su2_irrep).collect::<Vec<_>>();
     let fz2u1_rule = || Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap();
 
+    ledger!(engine, &config, "U1", U1FusionRule, f64, "f64", u1, 1.0);
     ledger!(
         engine,
         &config,
-        &runtime,
-        "U1",
-        U1FusionRule,
-        f64,
-        "f64",
-        u1,
-        1.0
-    );
-    ledger!(
-        engine,
-        &config,
-        &runtime,
         "U1",
         U1FusionRule,
         Complex64,
@@ -439,7 +422,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ledger!(
         engine,
         &config,
-        &runtime,
         "fZ2xU1",
         fz2u1_rule(),
         f64,
@@ -450,7 +432,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ledger!(
         engine,
         &config,
-        &runtime,
         "fZ2xU1",
         fz2u1_rule(),
         Complex64,
@@ -458,21 +439,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fz2u1,
         Complex64::new(1.0, 0.0)
     );
+    ledger!(engine, &config, "SU2", su2_rule(), f64, "f64", su2, 1.0);
     ledger!(
         engine,
         &config,
-        &runtime,
-        "SU2",
-        su2_rule(),
-        f64,
-        "f64",
-        su2,
-        1.0
-    );
-    ledger!(
-        engine,
-        &config,
-        &runtime,
         "SU2",
         su2_rule(),
         Complex64,

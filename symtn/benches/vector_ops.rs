@@ -13,7 +13,7 @@ use su2::{su2_irrep, su2_rule};
 use symtn::typed::Dest;
 use symtn::{
     sector::{U1FusionRule, U1Irrep},
-    typed::{Complex64, GradedSpace, Runtime, TensorMap},
+    typed::{Complex64, GradedSpace, TensorMap},
 };
 use symtn_core as sector_types;
 #[path = "../../tests/support/tables.rs"]
@@ -82,7 +82,7 @@ fn run<T>(filter: &str, prefix: &str, op: &str, elements: usize, mut call: impl 
 
 // Like eager_overhead_ledger: facade dispatch bounds differ between operations.
 macro_rules! bench {
-    ($engine:ident, $runtime:expr, $filter:expr, $case:literal, $rule:expr, $labels:expr, $weights:expr,
+    ($engine:ident, $filter:expr, $case:literal, $rule:expr, $labels:expr, $weights:expr,
      $dtype:ty, $name:literal, $widen:expr, $conj:expr, $narrow:expr, $abs:expr, $one:expr) => {{
         let engine = &mut *$engine;
         for target in [1_000usize, 10_000, 100_000, 1_000_000] {
@@ -90,8 +90,8 @@ macro_rules! bench {
             let weights: &[f64] = &$weights;
             let deg = ((target as f64 / labels.len() as f64).sqrt().round() as usize).max(1);
             let leg = GradedSpace::new($rule, labels.into_iter().map(|s| (s, deg)))?;
-            let a = TensorMap::<_, $dtype>::rand_with_seed(engine, $runtime, [&leg], [&leg], 1)?;
-            let b = TensorMap::<_, $dtype>::rand_with_seed(engine, $runtime, [&leg], [&leg], 2)?;
+            let a = TensorMap::<_, $dtype>::rand_with_seed(engine, [&leg], [&leg], 1)?;
+            let b = TensorMap::<_, $dtype>::rand_with_seed(engine, [&leg], [&leg], 2)?;
             let x = a.dense_data()?;
             let y = b.dense_data()?;
             assert_eq!(x.len(), weights.len() * deg * deg);
@@ -211,13 +211,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .skip(1)
         .find(|a| a != "--bench")
         .unwrap_or_default();
-    let runtime = Runtime::new();
     println!("case,dtype,target,elements,op,ns/call,ns/element,allocations/call,bytes/call");
     macro_rules! cases {
         ($engine:ident, $d:ty, $name:literal, $w:expr, $c:expr, $n:expr, $abs:expr, $one:expr) => {
             bench!(
                 $engine,
-                &runtime,
                 &filter,
                 "U1",
                 U1FusionRule,
@@ -237,7 +235,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             bench!(
                 $engine,
-                &runtime,
                 &filter,
                 "SU2",
                 su2_rule(),
@@ -285,7 +282,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     bench!(
         engine,
-        &runtime,
         &filter,
         "Fibonacci",
         table_fibonacci(),

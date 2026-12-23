@@ -28,7 +28,6 @@ use num_complex::{Complex32, Complex64};
 use symtn::sector::charge;
 use symtn::typed::{Error, OperationError, SectorSpectrum, TensorMap, Truncation};
 
-use crate::fixtures::host_runtime;
 use crate::nonfinite_factor_input;
 use nonfinite_factor_input::assert_finite_input_refusals;
 
@@ -48,7 +47,6 @@ fn finite(i: usize, j: usize) -> Complex64 {
 /// transposed) and the compact diagonal holding the same diagonal.
 macro_rules! storages {
     ($engine:ident, $leg:expr, $D:ty, $conv:expr, $first:expr, $second:expr) => {{
-        let runtime = host_runtime();
         let leg = $leg;
         let conv = $conv;
         let (first, second): (Complex64, Complex64) = ($first, $second);
@@ -60,15 +58,13 @@ macro_rules! storages {
                 _ => conv(finite(i, j)),
             }
         };
-        let dense =
-            TensorMap::<_, $D>::from_subblock_fn($engine, &runtime, [&leg], [&leg], |trees, ix| {
-                value(*trees.coupled() == last, ix[0], ix[1])
-            })
-            .unwrap();
+        let dense = TensorMap::<_, $D>::from_subblock_fn($engine, [&leg], [&leg], |trees, ix| {
+            value(*trees.coupled() == last, ix[0], ix[1])
+        })
+        .unwrap();
         let lazy = dense.adjoint($engine).unwrap();
         let compact = TensorMap::<_, $D>::diagonal(
             $engine,
-            &runtime,
             &leg,
             leg.sectors().unwrap().into_iter().map(|sector| {
                 let is_last = sector == last;
@@ -326,7 +322,6 @@ fn compact_pinv_of_a_finite_diagonal_inverts_above_the_cutoff() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let diagonal: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &host_runtime(),
         &u1_leg_2_2(),
         [(charge(0), vec![4.0, 1.0]), (charge(1), vec![2.0, 0.5])],
     )

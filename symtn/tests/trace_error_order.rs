@@ -21,7 +21,7 @@ use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use report::cause;
-use symtn::typed::{Complex64, GradedSpace, OperationError, Runtime, TensorMap};
+use symtn::typed::{Complex64, GradedSpace, OperationError, TensorMap};
 
 /// The misuse class an error reports, read from its typed operation cause
 /// (both fusion modes' facade errors carry the same one).
@@ -50,28 +50,26 @@ fn su2_legs() -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
 /// Every multiplicity-free misuse, eager and into a destination. `$lift`
 /// puts a Host tensor at the placement under test.
 macro_rules! multiplicity_free_matrix {
-    ($engine:ident, $ops:ident, $rt:expr, $d:ty, $lift:expr) => {{
-        let rt = $rt;
+    ($engine:ident, $ops:ident, $d:ty, $lift:expr) => {{
         let lift = $lift;
         let (v, w) = su2_legs();
         let vd = v.dual().unwrap();
-        let t =
-            TensorMap::<_, $d>::rand_with_seed($engine, rt, [&v, &vd, &v], [&v, &vd], 5).unwrap();
+        let t = TensorMap::<_, $d>::rand_with_seed($engine, [&v, &vd, &v], [&v, &vd], 5).unwrap();
         let t = lift($ops, &t);
-        let mismatched = TensorMap::<_, $d>::rand_with_seed($engine, rt, [&v], [&w], 7).unwrap();
+        let mismatched = TensorMap::<_, $d>::rand_with_seed($engine, [&v], [&w], 7).unwrap();
         let mismatched = lift($ops, &mismatched);
         // The result space of tracing (0, 2) on `t`: codomain [vd], domain [v, vd].
         let non_dual_target = |host: &mut dyn Engine, ops: &mut _| {
             lift(
                 ops,
-                &TensorMap::<_, $d>::zeros(host, rt, [&vd], [&v, &vd]).unwrap(),
+                &TensorMap::<_, $d>::zeros(host, [&vd], [&v, &vd]).unwrap(),
             )
         };
         // Every leg dualized: never the result space.
         let wrong_target = |host: &mut dyn Engine, ops: &mut _| {
             lift(
                 ops,
-                &TensorMap::<_, $d>::zeros(host, rt, [&v], [&vd, &v]).unwrap(),
+                &TensorMap::<_, $d>::zeros(host, [&v], [&vd, &v]).unwrap(),
             )
         };
         let one = <$d>::from(1.0);
@@ -127,7 +125,7 @@ macro_rules! multiplicity_free_matrix {
         // A scalar destination, shared on purpose (`lift` clones on Host): the
         // duality error must come before the destination's storage checks
         // (`DestinationShared`), which TensorKit does not have.
-        let scalar = TensorMap::<_, $d>::rand_with_seed($engine, rt, [&v], [&v], 9)
+        let scalar = TensorMap::<_, $d>::rand_with_seed($engine, [&v], [&v], 9)
             .unwrap()
             .trace_pairs($engine, &[(0, 1)])
             .unwrap();
@@ -148,18 +146,15 @@ fn multiplicity_free_host_trace_reports_one_error_per_misuse() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     // The operations' engine, apart from the fixtures' one.
     let ops = &mut symtn::typed::CpuEngine::serial();
-    let rt = Runtime::new();
     multiplicity_free_matrix!(
         engine,
         ops,
-        &rt,
         f64,
         |_: &mut symtn::typed::CpuEngine, x: &TensorMap<_, f64>| x.clone()
     );
     multiplicity_free_matrix!(
         engine,
         ops,
-        &rt,
         Complex64,
         |_: &mut symtn::typed::CpuEngine, x: &TensorMap<_, Complex64>| x.clone()
     );
@@ -171,18 +166,15 @@ fn multiplicity_free_host_trace_reports_one_error_per_misuse() {
 fn multiplicity_free_device_trace_reports_the_host_error_per_misuse() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let rt = Runtime::new();
     multiplicity_free_matrix!(
         engine,
         cuda,
-        &rt,
         f64,
         |e: &mut symtn::typed::CudaEngine, x: &TensorMap<_, f64>| x.place(e).unwrap()
     );
     multiplicity_free_matrix!(
         engine,
         cuda,
-        &rt,
         Complex64,
         |e: &mut symtn::typed::CudaEngine, x: &TensorMap<_, Complex64>| x.place(e).unwrap()
     );
@@ -194,7 +186,6 @@ fn checked_generic_trace_reports_the_multiplicity_free_error_per_misuse() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
 
-    let rt = Runtime::new();
     let rule = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -215,10 +206,9 @@ fn checked_generic_trace_reports_the_multiplicity_free_error_per_misuse() {
     let vd = v.dual().unwrap();
     macro_rules! generic {
         ($d:ty) => {{
-            let t = TensorMap::<_, $d>::rand_with_seed(engine, &rt, [&v, &vd, &v], [&v, &vd], 5)
-                .unwrap();
-            let mismatched =
-                TensorMap::<_, $d>::rand_with_seed(engine, &rt, [&v], [&w], 7).unwrap();
+            let t =
+                TensorMap::<_, $d>::rand_with_seed(engine, [&v, &vd, &v], [&v, &vd], 5).unwrap();
+            let mismatched = TensorMap::<_, $d>::rand_with_seed(engine, [&v], [&w], 7).unwrap();
             for (pairs, expected) in [
                 (vec![(0, 9)], "pair list"),
                 (vec![(0, 0)], "pair list"),

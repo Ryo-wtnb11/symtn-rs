@@ -8,8 +8,7 @@ fn compact_reductions_carry_the_su2_dimension_weight() {
     let _serial = crate::counting_alloc::serial();
     // What: the compact reductions apply `dim(c)` exactly where the dense ones
     // do. Z2 alone cannot see this — every `dim(c)` is one there.
-    let runtime = runtime();
-    let typed = su2_tensor(&runtime);
+    let typed = su2_tensor();
     let typed = typed.svd_compact(engine, &[0], &[1]).unwrap().s;
     let dense = forced_dense(&typed);
 
@@ -61,8 +60,7 @@ fn compact_add_matches_pointwise_values_on_both_arms() {
     let _serial = crate::counting_alloc::serial();
     // What: diagonal + diagonal stays diagonal, and diagonal + dense goes dense
     // — and both arms obey the pointwise linear-combination law.
-    let runtime = runtime();
-    let typed = z2_bond(&runtime);
+    let typed = z2_bond();
 
     let diagonal_sum = typed.axpby(engine, 0.75, &typed, -0.5).unwrap();
     for (&actual, &source) in diagonal_sum
@@ -79,7 +77,7 @@ fn compact_add_matches_pointwise_values_on_both_arms() {
 
     // A dense operand on the same bond space: `id` is the cheapest one, and it
     // is not diagonal *storage* even though its values are diagonal.
-    let typed_dense = TensorMap::isomorphism(engine, &runtime, &typed.domain(), &typed.domain())
+    let typed_dense = TensorMap::isomorphism(engine, &typed.domain(), &typed.domain())
         .unwrap()
         .scale(engine, 3.0)
         .unwrap();
@@ -110,8 +108,7 @@ fn compose_takes_the_compact_paths_and_reconstructs_the_source() {
     // What: `u * s * vh` runs through the bond-scaling arms rather than a
     // dense GEMM, and still reproduces the source — plus `s * s`, the
     // diagonal-times-diagonal arm.
-    let runtime = runtime();
-    let typed = z2_tensor(&runtime);
+    let typed = z2_tensor();
     let Svd {
         u: tu,
         s: ts,
@@ -150,8 +147,7 @@ fn compose_declines_a_compact_arm_it_cannot_prove() {
     // alone. Two spectra on different bond spaces are not composable at all,
     // and the guard is what leaves that verdict to the expert layer instead of
     // multiplying two unrelated spectra elementwise.
-    let runtime = runtime();
-    let wide = z2_tensor_split(&runtime, 2);
+    let wide = z2_tensor_split(2);
     // A second endomorphism on a leg with different degeneracies, so its bond
     // space genuinely differs from `wide`'s rather than merely being a second
     // allocation of the same one.
@@ -164,12 +160,11 @@ fn compose_declines_a_compact_arm_it_cannot_prove() {
     )
     .unwrap();
     let mut next = 0.0;
-    let narrow =
-        TensorMap::from_subblock_fn(engine, &runtime, [&narrow_leg], [&narrow_leg], |_, _| {
-            next += 1.0;
-            next
-        })
-        .unwrap();
+    let narrow = TensorMap::from_subblock_fn(engine, [&narrow_leg], [&narrow_leg], |_, _| {
+        next += 1.0;
+        next
+    })
+    .unwrap();
     let wide_s = wide.svd_compact(engine, &[0, 1], &[2]).unwrap().s;
     let narrow_s = narrow.svd_compact(engine, &[0], &[1]).unwrap().s;
 
@@ -286,12 +281,11 @@ fn compact_contract_identity_output_does_not_publish_a_transform_cache_entry() {
         return;
     }
     let _guard = cache_lock();
-    let runtime = runtime();
     let provider = Arc::new(symtn::sector::U1FusionRule);
     let leg = u1_leg(&provider, &[(-1, 1), (0, 2), (1, 1)]);
     let tensor: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg], 592_302).unwrap();
-    let spectrum = TensorMap::<_, f64>::isomorphism(engine, &runtime, [&leg], [&leg])
+        TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 592_302).unwrap();
+    let spectrum = TensorMap::<_, f64>::isomorphism(engine, [&leg], [&leg])
         .unwrap()
         .svd_compact(engine, &[0], &[1])
         .unwrap()
@@ -318,22 +312,19 @@ fn compact_contract_identity_output_does_not_publish_a_transform_cache_entry() {
 fn diagonal_contract_preserves_left_provider_authority_on_every_compact_arm() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
 
     macro_rules! exercise {
         ($engine:ident, $name:literal, $rule:expr, $sectors:expr) => {{
             let left_leg = GradedSpace::new($rule, $sectors).unwrap();
             let right_leg = GradedSpace::new($rule, $sectors).unwrap();
-            let left =
-                TensorMap::<_, f64>::isomorphism($engine, &runtime, [&left_leg], [&left_leg])
-                    .unwrap()
-                    .scale($engine, 2.0)
-                    .unwrap();
-            let right =
-                TensorMap::<_, f64>::isomorphism($engine, &runtime, [&right_leg], [&right_leg])
-                    .unwrap()
-                    .scale($engine, 3.0)
-                    .unwrap();
+            let left = TensorMap::<_, f64>::isomorphism($engine, [&left_leg], [&left_leg])
+                .unwrap()
+                .scale($engine, 2.0)
+                .unwrap();
+            let right = TensorMap::<_, f64>::isomorphism($engine, [&right_leg], [&right_leg])
+                .unwrap()
+                .scale($engine, 3.0)
+                .unwrap();
             let left_d = left.svd_compact($engine, &[0], &[1]).unwrap().s;
             let right_d = right.svd_compact($engine, &[0], &[1]).unwrap().s;
             assert!(!std::ptr::eq(left.rule(), right.rule()));
@@ -424,8 +415,7 @@ fn complex_diagonal_contract_matches_the_typed_dense_route() {
     let _serial = crate::counting_alloc::serial();
     // What: every complex compact arm agrees with the ordinary typed engine
     // route on the same spaces, including a compact `D · D` result.
-    let runtime = runtime();
-    let typed = z2_complex_tensor(&runtime);
+    let typed = z2_complex_tensor();
     let typed_s = typed.svd_compact(engine, &[0, 1], &[2]).unwrap().s;
     let typed_s = typed_s.convert::<Complex64>(engine).unwrap();
     let dense_s = forced_dense(&typed_s);
@@ -476,8 +466,7 @@ fn the_diagonal_contract_arm_keeps_fermionic_signs() {
     // flag. `TensorMap::try_contract_diagonal` declines rather than assumes it,
     // and that guard is what would have to be tested if a dual bond leg ever
     // became constructible here.
-    let runtime = runtime();
-    let typed = fermionic_endo(&runtime);
+    let typed = fermionic_endo();
     let typed_s = typed.svd_compact(engine, &[0], &[1]).unwrap().s;
     let dense_s = forced_dense(&typed_s);
 
@@ -540,7 +529,6 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
     // contracted leg whose duality flag does not match the spectrum's bond leg
     // is inadmissible, and the error is the expert layer's, not a scaled tensor
     // on a made-up space.
-    let runtime = runtime();
     let leg = GradedSpace::new(
         symtn::sector::ZNFusionRule::new(2).unwrap(),
         [
@@ -550,9 +538,8 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
     )
     .unwrap();
     let dual = leg.dual().unwrap();
-    let typed =
-        TensorMap::from_subblock_fn(engine, &runtime, [&dual], [&leg], typed_fill_value).unwrap();
-    let s = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], typed_fill_value)
+    let typed = TensorMap::from_subblock_fn(engine, [&dual], [&leg], typed_fill_value).unwrap();
+    let s = TensorMap::from_subblock_fn(engine, [&leg], [&leg], typed_fill_value)
         .unwrap()
         .svd_compact(engine, &[0], &[1])
         .unwrap()
@@ -570,7 +557,7 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
     // domain axis against `s`, whose bond leg is non-dual by construction, so
     // the two raw flags differ and the engine refuses the pair.
     let dual_domain =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&dual], typed_fill_value).unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg], [&dual], typed_fill_value).unwrap();
     assert!(dual_domain
         .contract(engine, &s, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .err()
@@ -588,14 +575,12 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
         ],
     )
     .unwrap();
-    let narrow_bond =
-        TensorMap::from_subblock_fn(engine, &runtime, [&narrow], [&narrow], typed_fill_value)
-            .unwrap()
-            .svd_compact(engine, &[0], &[1])
-            .unwrap()
-            .s;
-    let wide =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], typed_fill_value).unwrap();
+    let narrow_bond = TensorMap::from_subblock_fn(engine, [&narrow], [&narrow], typed_fill_value)
+        .unwrap()
+        .svd_compact(engine, &[0], &[1])
+        .unwrap()
+        .s;
+    let wide = TensorMap::from_subblock_fn(engine, [&leg], [&leg], typed_fill_value).unwrap();
     assert!(wide
         .contract(
             engine,
@@ -699,9 +684,8 @@ fn the_diagonal_contract_arm_is_its_own_dense_route_on_every_axis_pattern() {
     // reach: it has one domain
     // leg) as well as at the trailing one, and an inadmissible pattern must be
     // refused by both routes rather than answered by one.
-    let runtime = runtime();
     for split in [1, 2] {
-        let t = z2_tensor_split(&runtime, split);
+        let t = z2_tensor_split(split);
         let s = t
             .svd_compact(engine, &codomain_axes(&t), &domain_axes(&t))
             .unwrap()
@@ -890,8 +874,7 @@ fn compact_rank_one_swaps_match_the_forced_dense_route() {
     // coefficient is exactly 1 — dropping the coefficient entirely still passes
     // here. The coefficient is carried by the Z3 and fZ2 sweep below, which is
     // where a mutation to it dies.
-    let runtime = runtime();
-    let typed = z2_bond(&runtime);
+    let typed = z2_bond();
     let dense = forced_dense(&typed);
 
     for ((name, compact), (_, oracle)) in rank_one_reorderings(&typed)
@@ -921,13 +904,12 @@ fn compact_rank_one_swaps_match_the_dense_route_for_dual_and_fermionic_legs() {
     // provider adds a braiding phase the bosonic cases cannot show. A dual leg
     // is swept on both, since bending is what fixes which sector labels the
     // destination structure carries.
-    let runtime = runtime();
 
     for is_dual in [false, true] {
         let provider = Arc::new(external_z3());
         let leg = z3_leg(&provider, is_dual);
         let mut next = 0.0;
-        let source = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
+        let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
             next += 1.0;
             next
         })
@@ -960,7 +942,7 @@ fn compact_rank_one_swaps_match_the_dense_route_for_dual_and_fermionic_legs() {
         .and_then(|space| if is_dual { space.dual() } else { Ok(space) })
         .unwrap();
         let mut next = 0.0;
-        let source = TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
+        let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
             next += 1.0;
             next
         })
@@ -988,10 +970,7 @@ fn compact_rank_one_swaps_match_the_dense_route_for_dual_and_fermionic_legs() {
 /// A compact bond factor whose spectrum is exactly `values` per sector, built
 /// by rescaling a singular-value factor: `scale` stays compact, so the fixture
 /// never leaves compact storage on its way to the assertion.
-fn z2_spectrum_fixture(
-    runtime: &Runtime,
-    rank_deficient: bool,
-) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
+fn z2_spectrum_fixture(rank_deficient: bool) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(
         symtn::sector::ZNFusionRule::new(2).unwrap(),
@@ -1003,15 +982,14 @@ fn z2_spectrum_fixture(
     .unwrap();
     // A constant block is rank one, so all but one singular value per sector is
     // zero — the positive *semi*definite fixture `isposdef` must still reject.
-    let source =
-        TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |sectors, indices| {
-            if rank_deficient {
-                1.0
-            } else {
-                typed_fill_value(sectors, indices)
-            }
-        })
-        .unwrap();
+    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |sectors, indices| {
+        if rank_deficient {
+            1.0
+        } else {
+            typed_fill_value(sectors, indices)
+        }
+    })
+    .unwrap();
     let s = source.svd_compact(engine, &[0], &[1]).unwrap().s;
     if rank_deficient {
         // The trailing singular values of a rank-one block are zero only up to
@@ -1033,10 +1011,9 @@ fn compact_is_posdef_matches_the_forced_dense_route() {
     // the materialization answers, on every sign pattern and at every
     // tolerance — including the strictness at zero, which is the one place a
     // `>=` would pass a positive-semidefinite spectrum the dense route rejects.
-    let runtime = runtime();
 
-    let positive = z2_spectrum_fixture(&runtime, false);
-    let semidefinite = z2_spectrum_fixture(&runtime, true);
+    let positive = z2_spectrum_fixture(false);
+    let semidefinite = z2_spectrum_fixture(true);
     let negative = positive.scale(engine, -1.0).unwrap();
     let indefinite = positive.axpby(engine, 1.0, &semidefinite, -3.0).unwrap();
 
@@ -1073,8 +1050,7 @@ fn compact_is_posdef_matches_the_forced_dense_route_for_a_hermitian_c64_spectrum
     // route Hermitian-eigendecomposes and so reads only the real part, and the
     // compact branch must make the same choice rather than, say, comparing a
     // modulus. The `d` of `eigh_full` is exactly that payload.
-    let runtime = runtime();
-    let real = z2_complex_tensor(&runtime);
+    let real = z2_complex_tensor();
     let real_adjoint = real.adjoint(engine).unwrap();
     let square = real
         .contract(
@@ -1149,7 +1125,6 @@ fn compact_is_posdef_matches_the_forced_dense_route_for_a_hermitian_c64_spectrum
 /// A compact bond factor from a counter-filled `[v] <- [v]` endomorphism, at
 /// the payload dtype.
 fn compact_bond_trace<R, D>(
-    runtime: &Runtime,
     typed_leg: &GradedSpace<R>,
     fill: impl Fn(f64) -> D + Copy,
 ) -> TensorMap<R, D>
@@ -1166,7 +1141,7 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut next: f64 = 0.0;
     let typed: TensorMap<R, D> =
-        TensorMap::from_subblock_fn(engine, runtime, [typed_leg], [typed_leg], |_, _| {
+        TensorMap::from_subblock_fn(engine, [typed_leg], [typed_leg], |_, _| {
             next += 1.0;
             fill(next)
         })
@@ -1253,7 +1228,6 @@ fn compact_full_trace_matches_the_forced_dense_route() {
     // supertrace) and the default Cantor U(1) x fZ2 product route, on plain and dual
     // bond legs, f64 and c64, both pair orders, and on legs the compact swaps
     // bent themselves.
-    let runtime = runtime();
     let real = |value: f64| value;
     let complex = |value: f64| Complex64::new(value, 0.25 + value % 3.0);
     let widen_real = |value: f64| Complex64::new(value, 0.0);
@@ -1273,9 +1247,9 @@ fn compact_full_trace_matches_the_forced_dense_route() {
         if is_dual {
             typed_leg = typed_leg.dual().unwrap();
         }
-        let typed_s = compact_bond_trace(&runtime, &typed_leg, real);
+        let typed_s = compact_bond_trace(&typed_leg, real);
         sweep_compact_trace_variants(&format!("u1 dual={is_dual} f64"), &typed_s, widen_real);
-        let typed_s = compact_bond_trace(&runtime, &typed_leg, complex);
+        let typed_s = compact_bond_trace(&typed_leg, complex);
         sweep_compact_trace_variants(&format!("u1 dual={is_dual} c64"), &typed_s, widen_complex);
 
         // SU(2): dim(c) takes the values 1 and 2, so a coefficient-free
@@ -1285,9 +1259,9 @@ fn compact_full_trace_matches_the_forced_dense_route() {
         if is_dual {
             typed_leg = typed_leg.dual().unwrap();
         }
-        let typed_s = compact_bond_trace(&runtime, &typed_leg, real);
+        let typed_s = compact_bond_trace(&typed_leg, real);
         sweep_compact_trace_variants(&format!("su2 dual={is_dual} f64"), &typed_s, widen_real);
-        let typed_s = compact_bond_trace(&runtime, &typed_leg, complex);
+        let typed_s = compact_bond_trace(&typed_leg, complex);
         sweep_compact_trace_variants(&format!("su2 dual={is_dual} c64"), &typed_s, widen_complex);
 
         // fZ2: the twist is -1 on the odd sector, so this is where the
@@ -1303,9 +1277,9 @@ fn compact_full_trace_matches_the_forced_dense_route() {
         if is_dual {
             typed_leg = typed_leg.dual().unwrap();
         }
-        let typed_s = compact_bond_trace(&runtime, &typed_leg, real);
+        let typed_s = compact_bond_trace(&typed_leg, real);
         sweep_compact_trace_variants(&format!("fz2 dual={is_dual} f64"), &typed_s, widen_real);
-        let typed_s = compact_bond_trace(&runtime, &typed_leg, complex);
+        let typed_s = compact_bond_trace(&typed_leg, complex);
         sweep_compact_trace_variants(&format!("fz2 dual={is_dual} c64"), &typed_s, widen_complex);
 
         // U(1) x fZ2, using the default Cantor codec from the rule aliases of this
@@ -1329,9 +1303,9 @@ fn compact_full_trace_matches_the_forced_dense_route() {
         if is_dual {
             typed_leg = typed_leg.dual().unwrap();
         }
-        let typed_s = compact_bond_trace(&runtime, &typed_leg, real);
+        let typed_s = compact_bond_trace(&typed_leg, real);
         sweep_compact_trace_variants(&format!("u1xfz2 dual={is_dual} f64"), &typed_s, widen_real);
-        let typed_s = compact_bond_trace(&runtime, &typed_leg, complex);
+        let typed_s = compact_bond_trace(&typed_leg, complex);
         sweep_compact_trace_variants(
             &format!("u1xfz2 dual={is_dual} c64"),
             &typed_s,
@@ -1351,7 +1325,7 @@ fn compact_full_trace_matches_the_forced_dense_route() {
         ],
     )
     .unwrap();
-    let typed_s = compact_bond_trace(&runtime, &typed_leg, complex);
+    let typed_s = compact_bond_trace(&typed_leg, complex);
     let rotated: TensorMap<symtn::sector::FermionParityFusionRule, Complex64> =
         typed_s.scale(engine, Complex64::new(0.8, -0.6)).unwrap();
     assert_compact_trace_matches_forced_dense("fz2 rotated c64", &rotated, widen_complex);
@@ -1374,7 +1348,6 @@ fn compact_full_trace_is_the_supertrace_and_the_transpose_flips_it() {
     // tensor traces without the fermionic sign once transposed — which kills a
     // coefficient that reads the sector alone, or swaps the dual and non-dual
     // arms.
-    let runtime = runtime();
 
     let assert_supertrace =
         |engine: &mut dyn Engine,
@@ -1407,7 +1380,7 @@ fn compact_full_trace_is_the_supertrace_and_the_transpose_flips_it() {
             GradedSpace::new(symtn::sector::FermionParityFusionRule, [(parity, 3)]).unwrap();
         let mut next: f64 = 0.0;
         let source: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
+            TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
                 next += 1.0;
                 next
             })
@@ -1426,7 +1399,7 @@ fn compact_full_trace_is_the_supertrace_and_the_transpose_flips_it() {
     .unwrap();
     let mut next: f64 = 0.0;
     let source: TensorMap<symtn::sector::ZNFusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
             next += 1.0;
             next
         })
@@ -1452,8 +1425,7 @@ fn compact_trace_of_no_pairs_returns_the_source_and_malformed_pairs_fail_first()
     // dense storage. The dense geometries
     // outside the guard (rank > 2, partial pairs) are pinned by the
     // `trace_pairs` tests above.
-    let runtime = runtime();
-    let s = z2_bond(&runtime);
+    let s = z2_bond();
 
     let untouched: TensorMap<symtn::sector::ZNFusionRule, f64> =
         s.trace_pairs(engine, &[]).unwrap();

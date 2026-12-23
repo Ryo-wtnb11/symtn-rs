@@ -5,7 +5,7 @@
 
 use crate::tables::*;
 use num_complex::Complex64;
-use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 use symtn_sectors::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
 
 /// One fixed bound for the planar workflow. At most three unit-norm 2x2
@@ -123,14 +123,12 @@ where
     <R as SectorCodec>::Sector: Copy,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let tau = GradedSpace::new(provider, [(leg, 1)]).unwrap();
     let dual_tau = tau.dual().unwrap();
 
     for (rank, expected) in [2, 3, 4].into_iter().zip(counts) {
         let legs = vec![&tau; rank];
-        let space: TensorMap<_, Complex64> =
-            TensorMap::zeros(engine, &runtime, legs, [&tau]).unwrap();
+        let space: TensorMap<_, Complex64> = TensorMap::zeros(engine, legs, [&tau]).unwrap();
         assert_eq!(
             space.dense_data().unwrap().len(),
             expected,
@@ -139,7 +137,7 @@ where
     }
 
     let basis: [TensorMap<_, Complex64>; 2] = channels.map(|channel| {
-        TensorMap::from_subblock_fn(engine, &runtime, [&tau, &tau, &tau], [&tau], |trees, _| {
+        TensorMap::from_subblock_fn(engine, [&tau, &tau, &tau], [&tau], |trees, _| {
             Complex64::new((trees.codomain_innerlines() == [channel]) as u8 as f64, 0.0)
         })
         .unwrap()
@@ -159,7 +157,6 @@ where
     let dual_basis: [TensorMap<_, Complex64>; 2] = channels.map(|channel| {
         TensorMap::from_subblock_fn(
             engine,
-            &runtime,
             [&dual_tau, &dual_tau, &dual_tau],
             [&dual_tau],
             |trees, _| Complex64::new((trees.codomain_innerlines() == [channel]) as u8 as f64, 0.0),
@@ -420,13 +417,12 @@ fn semion_unique_fusion_uses_its_associator() {
     use symtn_sectors::{FusionRule, FusionStyleKind};
     let rule = table_by_uuid("37fa4d16-97c6-11f1-9c13-c70bad3f9e94");
     assert_eq!(rule.fusion_style(), FusionStyleKind::Unique);
-    let runtime = Runtime::new();
     let s_label = table_object(&rule, 2);
     let s = GradedSpace::new(rule, [(s_label, 1)]).unwrap();
     let dual_s = s.dual().unwrap();
     let mut ones =
         |leg: &GradedSpace<TableCategoryRule>| -> TensorMap<TableCategoryRule, Complex64> {
-            TensorMap::from_subblock_fn(engine, &runtime, [leg, leg, leg], [leg], |_, _| {
+            TensorMap::from_subblock_fn(engine, [leg, leg, leg], [leg], |_, _| {
                 Complex64::new(1.0, 0.0)
             })
             .unwrap()

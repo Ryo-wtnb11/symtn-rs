@@ -24,7 +24,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{ContractSpec, Error, GradedSpace, Runtime, TensorMap, TensorScalar};
+use symtn::typed::{ContractSpec, Error, GradedSpace, TensorMap, TensorScalar};
 
 use crate::numerics;
 
@@ -109,8 +109,7 @@ macro_rules! check_into {
 
 /// One symmetry at one dtype: every `*_into` against its eager oracle.
 macro_rules! suite {
-    ($engine:ident, $rt:expr, $v:expr, $bond:expr, $d:ty, $label:expr) => {{
-        let rt = $rt;
+    ($engine:ident, $v:expr, $bond:expr, $d:ty, $label:expr) => {{
         let v = $v;
         let w = v.dual().unwrap();
         let bond = $bond;
@@ -121,7 +120,6 @@ macro_rules! suite {
                     seed: u64| {
             TensorMap::<_, D>::rand_with_seed(
                 $engine,
-                rt,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 seed,
@@ -594,11 +592,10 @@ fn fz2u1() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
 }
 
 macro_rules! all_dtypes {
-    ($engine:ident, $rt:expr, $legs:expr, $label:expr) => {{
+    ($engine:ident, $legs:expr, $label:expr) => {{
         let (v, bond) = $legs;
         suite!(
             $engine,
-            $rt,
             v.clone(),
             bond.clone(),
             f64,
@@ -606,7 +603,6 @@ macro_rules! all_dtypes {
         );
         suite!(
             $engine,
-            $rt,
             v.clone(),
             bond.clone(),
             Complex64,
@@ -614,40 +610,38 @@ macro_rules! all_dtypes {
         );
         suite!(
             $engine,
-            $rt,
             v.clone(),
             bond.clone(),
             f32,
             concat!($label, " f32")
         );
-        suite!($engine, $rt, v, bond, Complex32, concat!($label, " c32"));
+        suite!($engine, v, bond, Complex32, concat!($label, " c32"));
     }};
 }
 
 #[test]
 fn every_linear_into_matches_its_eager_oracle_u1() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    all_dtypes!(engine, &Runtime::new(), u1(), "U1");
+    all_dtypes!(engine, u1(), "U1");
 }
 
 #[test]
 fn every_linear_into_matches_its_eager_oracle_su2() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    all_dtypes!(engine, &Runtime::new(), su2(), "SU2");
+    all_dtypes!(engine, su2(), "SU2");
 }
 
 #[test]
 fn every_linear_into_matches_its_eager_oracle_fz2u1() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    all_dtypes!(engine, &Runtime::new(), fz2u1(), "fZ2xU1");
+    all_dtypes!(engine, fz2u1(), "fZ2xU1");
 }
 
 /// Device `*_into` against the Host `*_into` (already pinned to the eager
 /// oracle above) on the same inputs and destination values.
 #[cfg(feature = "cuda")]
 macro_rules! device_suite {
-    ($rt:expr, $v:expr, $bond:expr, $d:ty, $label:expr) => {{
-        let rt = $rt;
+    ($v:expr, $bond:expr, $d:ty, $label:expr) => {{
         let v = $v;
         let w = v.dual().unwrap();
         let bond = $bond;
@@ -660,7 +654,6 @@ macro_rules! device_suite {
                     seed: u64| {
             TensorMap::<_, D>::rand_with_seed(
                 engine,
-                rt,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 seed,
@@ -1091,37 +1084,22 @@ macro_rules! device_suite {
 }
 
 #[cfg(feature = "cuda")]
-fn device_all(rt: &Runtime) {
+fn device_all() {
     // Why one closure per suite: expanded inline, the twelve suites share
     // one debug-build stack frame, which alone nears the 2 MiB test-thread
     // stack; each closure frame is popped before the next suite runs.
     macro_rules! dtypes {
         ($legs:expr, $label:expr) => {{
             let (v, bond) = $legs;
-            let real = || device_suite!(rt, v.clone(), bond.clone(), f64, concat!($label, " f64"));
+            let real = || device_suite!(v.clone(), bond.clone(), f64, concat!($label, " f64"));
             real();
-            let complex = || {
-                device_suite!(
-                    rt,
-                    v.clone(),
-                    bond.clone(),
-                    Complex64,
-                    concat!($label, " c64")
-                )
-            };
+            let complex =
+                || device_suite!(v.clone(), bond.clone(), Complex64, concat!($label, " c64"));
             complex();
-            let single =
-                || device_suite!(rt, v.clone(), bond.clone(), f32, concat!($label, " f32"));
+            let single = || device_suite!(v.clone(), bond.clone(), f32, concat!($label, " f32"));
             single();
-            let single_complex = || {
-                device_suite!(
-                    rt,
-                    v.clone(),
-                    bond.clone(),
-                    Complex32,
-                    concat!($label, " c32")
-                )
-            };
+            let single_complex =
+                || device_suite!(v.clone(), bond.clone(), Complex32, concat!($label, " c32"));
             single_complex();
         }};
     }
@@ -1134,5 +1112,5 @@ fn device_all(rt: &Runtime) {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn every_linear_into_matches_the_host_on_the_device() {
-    device_all(&Runtime::new());
+    device_all();
 }

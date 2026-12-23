@@ -13,7 +13,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::numerics;
 
@@ -31,7 +31,7 @@ fn allocations<T>(payload: usize, f: impl FnOnce() -> T) -> ((u64, u64, u64), T)
 /// Warm cost and value of `contract` onto `codomain ← domain` against the
 /// default order and split followed by `permute(codomain, domain)`.
 macro_rules! assert_no_costlier_than_permute {
-    ($engine:ident, $runtime:expr, $a:expr, $b:expr, $lhs_axes:expr, $rhs_axes:expr,
+    ($engine:ident, $a:expr, $b:expr, $lhs_axes:expr, $rhs_axes:expr,
      $codomain:expr, $domain:expr $(,)?) => {{
         let (lhs_axes, rhs_axes): (&[usize], &[usize]) = ($lhs_axes, $rhs_axes);
         let (codomain, domain): (&[usize], &[usize]) = ($codomain, $domain);
@@ -90,16 +90,12 @@ macro_rules! assert_no_costlier_than_permute {
 /// change the split's size.
 macro_rules! assert_output_axes_cost {
     ($engine:ident, $provider:expr, $sectors:expr $(,)?) => {{
-        let runtime = Runtime::new();
         let v = GradedSpace::new($provider, $sectors.into_iter().map(|s| (s, 3))).unwrap();
         for w in [v.clone(), v.dual().unwrap()] {
-            let a = TensorMap::<_, f64>::rand_with_seed($engine, &runtime, [&v, &v], [&w, &w], 1)
-                .unwrap();
-            let b =
-                TensorMap::<_, f64>::rand_with_seed($engine, &runtime, [&w, &w], [&v], 2).unwrap();
-            let m = TensorMap::<_, f64>::rand_with_seed($engine, &runtime, [&w], [&w], 3).unwrap();
-            let x = TensorMap::<_, f64>::rand_with_seed($engine, &runtime, [&w, &w], [&v, &v], 4)
-                .unwrap();
+            let a = TensorMap::<_, f64>::rand_with_seed($engine, [&v, &v], [&w, &w], 1).unwrap();
+            let b = TensorMap::<_, f64>::rand_with_seed($engine, [&w, &w], [&v], 2).unwrap();
+            let m = TensorMap::<_, f64>::rand_with_seed($engine, [&w], [&w], 3).unwrap();
+            let x = TensorMap::<_, f64>::rand_with_seed($engine, [&w, &w], [&v, &v], 4).unwrap();
             // What: the value matches an independent route. Pre-permuting the
             // left operand to `[0, 2] <- [1, 3]` puts its contracted legs at
             // `[1, 3]`, off the core form, so the one-call source-transform
@@ -141,7 +137,6 @@ macro_rules! assert_output_axes_cost {
             ] {
                 assert_no_costlier_than_permute!(
                     $engine,
-                    runtime,
                     &a,
                     &b,
                     &[2, 3],
@@ -156,16 +151,7 @@ macro_rules! assert_output_axes_cost {
                 (&[0, 3][..], &[1, 2][..]),
                 (&[1, 2, 3, 0][..], &[][..]),
             ] {
-                assert_no_costlier_than_permute!(
-                    $engine,
-                    runtime,
-                    &a,
-                    &m,
-                    &[3],
-                    &[0],
-                    codomain,
-                    domain,
-                );
+                assert_no_costlier_than_permute!($engine, &a, &m, &[3], &[0], codomain, domain,);
             }
         }
     }};

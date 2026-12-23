@@ -28,7 +28,7 @@ fn fz2_typed_fill(
 /// One typed fZ2 operand: rank `2 <- 1` with a dual codomain leg. The codomain carries a non-dual
 /// and a dual leg and the domain a non-dual one, so twist/flip gates can pick
 /// each (side, duality) combination off one fixture.
-fn fz2_index(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
+fn fz2_index() -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(symtn::sector::FermionParityFusionRule);
     let leg = |pairs: &[(u8, usize)]| {
@@ -50,11 +50,11 @@ fn fz2_index(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParityFusionR
     let l1 = leg(&[(0, 1), (1, 2)]);
     let l2 = leg(&[(0, 2), (1, 1)]).dual().unwrap();
     let lv = leg(&[(0, 1), (1, 1)]);
-    TensorMap::from_subblock_fn(engine, runtime, [&l1, &l2], [&lv], fz2_typed_fill).unwrap()
+    TensorMap::from_subblock_fn(engine, [&l1, &l2], [&lv], fz2_typed_fill).unwrap()
 }
 
 /// The typed flip-doctest fixture: fZ2 `V <- V`, even block 2.0, odd block 3.0.
-fn typed_fz2_doctest(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
+fn typed_fz2_doctest() -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(symtn::sector::FermionParityFusionRule);
     let leg = GradedSpace::new(
@@ -65,7 +65,7 @@ fn typed_fz2_doctest(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParit
         ],
     )
     .unwrap();
-    TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |sectors, _| {
+    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |sectors, _| {
         if sectors.coupled() == &symtn::sector::FermionParityIrrep::EVEN {
             2.0
         } else {
@@ -75,10 +75,7 @@ fn typed_fz2_doctest(runtime: &Runtime) -> TensorMap<symtn::sector::FermionParit
     .unwrap()
 }
 
-fn typed_fz2_two_block(
-    runtime: &Runtime,
-    dual: bool,
-) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
+fn typed_fz2_two_block(dual: bool) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(symtn::sector::FermionParityFusionRule);
     let leg = GradedSpace::new(
@@ -90,7 +87,7 @@ fn typed_fz2_two_block(
     )
     .unwrap();
     let leg = if dual { leg.dual().unwrap() } else { leg };
-    TensorMap::from_subblock_fn(engine, runtime, [&leg], [&leg], |sectors, _| {
+    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |sectors, _| {
         if sectors.coupled() == &symtn::sector::FermionParityIrrep::EVEN {
             2.0
         } else {
@@ -133,9 +130,8 @@ macro_rules! assert_same_typed_block_structure {
 fn typed_inverse_index_ops_pin_values_and_preserve_structure() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
-    let simple = typed_fz2_two_block(&runtime, false);
-    let dual = typed_fz2_two_block(&runtime, true);
+    let simple = typed_fz2_two_block(false);
+    let dual = typed_fz2_two_block(true);
     assert_eq!(
         simple
             .flip(engine, &[0], Direction::Inverse)
@@ -223,10 +219,7 @@ fn typed_inverse_index_ops_pin_values_and_preserve_structure() {
     let spin_half = GradedSpace::new(su2_provider, [(su2_irrep(1), 1)]).unwrap();
     let spin_half_dual = spin_half.dual().unwrap();
     let su2: TensorMap<Su2Rule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&spin_half_dual], [&spin_half], |_, _| {
-            5.0
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&spin_half_dual], [&spin_half], |_, _| 5.0).unwrap();
     assert_eq!(
         su2.flip(engine, &[0], Direction::Inverse)
             .unwrap()
@@ -242,7 +235,7 @@ fn typed_inverse_index_ops_pin_values_and_preserve_structure() {
         &[-5.0]
     );
 
-    let structured = fz2_index(&runtime);
+    let structured = fz2_index();
     let twisted = structured
         .twist(engine, &[0, 1, 2], Direction::Inverse)
         .unwrap();
@@ -279,7 +272,7 @@ fn typed_inverse_index_ops_pin_values_and_preserve_structure() {
     )
     .unwrap();
     let u1: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&u1_leg], [&u1_leg], |_, _| 7.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |_, _| 7.0).unwrap();
     let u1_twist = u1.twist(engine, &[0, 1], Direction::Inverse).unwrap();
     assert_eq!(
         u1_twist.dense_data().unwrap().as_ptr(),
@@ -296,8 +289,7 @@ fn typed_inverse_index_ops_pin_values_and_preserve_structure() {
 fn inverse_index_ops_cover_the_fermionic_simple_product() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
-    let typed = fz2_u1_su2_oracle(&runtime, 1.0);
+    let typed = fz2_u1_su2_oracle(1.0);
     for legs in [&[0usize][..], &[1][..], &[0, 1][..]] {
         assert_eq!(
             typed
@@ -332,8 +324,7 @@ fn typed_multi_leg_dense_twist_is_the_per_leg_product_by_value() {
     // ordinary cross-operation parity gates, which share the same helper.
     // Fixture: fZ2 `V <- V`, even block 2.0, odd block 3.0, θ(odd) = −1;
     // both legs carry the block's coupled sector.
-    let runtime = runtime();
-    let typed = typed_fz2_doctest(&runtime);
+    let typed = typed_fz2_doctest();
     // One leg: θ bites, the odd block negates (sanity that the factor is
     // live at all on this fixture).
     let one: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
@@ -360,8 +351,7 @@ fn typed_flip_is_a_fourth_root_of_identity_and_flip_squared_scales_odd_blocks() 
     // What (gate 2): the TensorKit non-involution law on the typed facade —
     // flip² returns to the original spaces but scales the odd block by
     // θ = −1; only flip⁴ = id.
-    let runtime = runtime();
-    let typed = typed_fz2_doctest(&runtime);
+    let typed = typed_fz2_doctest();
     let f1: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
         typed.flip(engine, &[1], Direction::Forward).unwrap();
     assert_eq!(f1.dense_data().unwrap(), &[2.0, -3.0]);
@@ -383,18 +373,15 @@ fn typed_flip_is_a_fourth_root_of_identity_and_flip_squared_scales_odd_blocks() 
 fn typed_flip_rejects_a_repeated_leg() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let u1_leg = GradedSpace::new(
         symtn::sector::U1FusionRule,
         [(symtn::sector::U1Irrep::new(1).unwrap(), 1)],
     )
     .unwrap();
-    let u1 =
-        TensorMap::from_subblock_fn(engine, &runtime, [&u1_leg], [&u1_leg], |_, _| 7.0).unwrap();
+    let u1 = TensorMap::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |_, _| 7.0).unwrap();
     let spin = GradedSpace::new(su2_rule(), [(su2_irrep(1), 1)]).unwrap();
     let su2 =
-        TensorMap::from_subblock_fn(engine, &runtime, [&spin, &spin], [&spin, &spin], |_, _| 5.0)
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&spin, &spin], [&spin, &spin], |_, _| 5.0).unwrap();
     macro_rules! rejects {
         ($engine:ident, $source:expr) => {{
             let source = $source;
@@ -416,7 +403,7 @@ fn typed_flip_rejects_a_repeated_leg() {
             }
         }};
     }
-    let fz2 = fz2_index(&runtime);
+    let fz2 = fz2_index();
     rejects!(engine, &fz2);
     rejects!(engine, &u1);
     rejects!(engine, &su2);
@@ -448,8 +435,7 @@ fn typed_insert_unit_round_trips_at_every_position_and_shares_the_payload() {
     // same buffer address, the O(1) reuse the contract promises for a
     // dense payload. (The `Arc`-level gate lives with the body layout tests
     // in `typed.rs`, which can see the private fields.)
-    let runtime = runtime();
-    let typed = fz2_index(&runtime);
+    let typed = fz2_index();
     for position in 0..=typed.rank() {
         for left in [true, false] {
             for dual in [false, true] {
@@ -503,8 +489,7 @@ fn typed_index_op_error_classes_and_empty_shortcuts_are_stable() {
     let _serial = crate::counting_alloc::serial();
     // What: each rejected input returns the typed error class and operation-
     // specific message, while an empty leg list is a buffer-sharing clone.
-    let runtime = runtime();
-    let typed = fz2_index(&runtime);
+    let typed = fz2_index();
 
     // Twist / flip: out-of-range leg.
     for (error, message) in [
@@ -588,12 +573,11 @@ fn external_z3_twist_flip_and_units_hold_by_value() {
     // only the identity short-circuit and `flip` only the structural toggle
     // with factor 1 — the θ/χ-bearing arms are covered by the built-in fZ2
     // parity gates above; the harness has no fermionic external provider.
-    let runtime = runtime();
     let provider = Arc::new(external_z3());
     let w = z3_leg(&provider, false);
     let v = z3_leg(&provider, true);
     let t: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&w], [&v], |sectors, indices| {
+        TensorMap::from_subblock_fn(engine, [&w], [&v], |sectors, indices| {
             f64::from(sectors.coupled().0) * 10.0 + (indices[0] * 3 + indices[1]) as f64
         })
         .unwrap();
@@ -647,7 +631,6 @@ fn external_nobraiding_twist_and_flip_reject_nontrivial_sectors() {
     // (`tensors/indexmanipulations.jl:34-41`) throws `SectorMismatch` there
     // — instead of silently applying θ ≡ 1. The compact spectrum arm must
     // hit the same preflight before its own dispatch.
-    let runtime = runtime();
     let provider = Arc::new(planar_z2());
     let mixed = GradedSpace::new(
         Arc::clone(&provider),
@@ -655,7 +638,7 @@ fn external_nobraiding_twist_and_flip_reject_nontrivial_sectors() {
     )
     .unwrap();
     let t: TensorMap<PlanarZ2Rule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&mixed], [&mixed], |sectors, indices| {
+        TensorMap::from_subblock_fn(engine, [&mixed], [&mixed], |sectors, indices| {
             f64::from(sectors.coupled().0) * 10.0 + (indices[0] * 3 + indices[1]) as f64
         })
         .unwrap();
@@ -699,17 +682,13 @@ fn external_nobraiding_vacuum_only_legs_twist_passes_flip_rejects() {
     // NoBraiding sector defines, so flip fails in TK even on the vacuum and
     // must fail here. The boundary stays: `flip(&[])` is the empty-list
     // identical clone and never reaches the guard.
-    let runtime = runtime();
     let provider = Arc::new(planar_z2());
     let unit_only = GradedSpace::new(Arc::clone(&provider), [(PlanarParity(0), 2)]).unwrap();
-    let t: TensorMap<PlanarZ2Rule, f64> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&unit_only],
-        [&unit_only],
-        |_, indices| (indices[0] * 2 + indices[1]) as f64,
-    )
-    .unwrap();
+    let t: TensorMap<PlanarZ2Rule, f64> =
+        TensorMap::from_subblock_fn(engine, [&unit_only], [&unit_only], |_, indices| {
+            (indices[0] * 2 + indices[1]) as f64
+        })
+        .unwrap();
 
     let twisted: TensorMap<PlanarZ2Rule, f64> =
         t.twist(engine, &[0, 1], Direction::Forward).unwrap();
@@ -755,14 +734,12 @@ fn cu1_typed_rank_three_permutation_pins_the_gauge_contract_and_recoupling_value
     let _serial = crate::counting_alloc::serial();
     // What: CU(1) does not certify a trivial associator gauge, and this
     // rank-three charged fixture independently pins its recoupled payload.
-    let runtime = runtime();
     let rule = Arc::new(CU1FusionRule);
     assert!(!rule.has_trivial_associator_gauge());
     let q = CU1Irrep::new(spin(1) / 2, 2).unwrap();
     let leg = GradedSpace::new(Arc::clone(&rule), [(q, 1)]).unwrap();
     let tensor: TensorMap<CU1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg, &leg], [&leg], |_, _| 1.0)
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg, &leg, &leg], [&leg], |_, _| 1.0).unwrap();
     assert_eq!(tensor.codomain().len(), 3);
     assert_eq!(tensor.domain().len(), 1);
     assert!(tensor

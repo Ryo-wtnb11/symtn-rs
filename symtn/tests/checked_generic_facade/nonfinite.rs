@@ -7,14 +7,13 @@ use nonfinite_factor_input::assert_finite_input_refusals;
 /// (`X`) carries `bad`; the dense one off the diagonal, so a finite first
 /// block does not hide it.
 fn cases<D: symtn::typed::TensorScalar>(
-    runtime: &Runtime,
     leg: &GradedSpace<CheckedOnlyToy>,
     bad: D,
     one: D,
     zero: D,
 ) -> [TensorMap<CheckedOnlyToy, D>; 2] {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let dense = TensorMap::from_subblock_fn(engine, runtime, [leg], [leg], |trees, index| {
+    let dense = TensorMap::from_subblock_fn(engine, [leg], [leg], |trees, index| {
         match (
             *trees.coupled() == Label::X && index == [1, 0],
             index[0] == index[1],
@@ -27,7 +26,6 @@ fn cases<D: symtn::typed::TensorScalar>(
     .unwrap();
     let diagonal = TensorMap::diagonal(
         engine,
-        runtime,
         leg,
         [(Label::Vacuum, vec![one, one]), (Label::X, vec![one, bad])],
     )
@@ -77,7 +75,6 @@ fn assert_pinv_refusals<D: symtn::typed::AdvancedLinalgScalar>(
 fn checked_generic_factorizations_refuse_nonfinite_input() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 2)]).unwrap();
     macro_rules! cells {
@@ -85,7 +82,7 @@ fn checked_generic_factorizations_refuse_nonfinite_input() {
             for bad in $bads {
                 for (storage, t) in ["dense", "diagonal"]
                     .into_iter()
-                    .zip(cases(&runtime, &leg, bad, $one, $zero))
+                    .zip(cases(&leg, bad, $one, $zero))
                 {
                     let case = format!("{storage} {bad}");
                     assert_finite_input_refusals(nonfinite_factor_errors!(engine, &t), &case);
@@ -95,7 +92,7 @@ fn checked_generic_factorizations_refuse_nonfinite_input() {
         };
     }
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let [dense, _] = cases(&runtime, &leg, bad, 1.0, 0.0);
+        let [dense, _] = cases(&leg, bad, 1.0, 0.0);
         // The lazy adjoints checked mode accepts: polar reads the parent,
         // null runs the opposite null space of the parent.
         let adjoint = dense.adjoint(engine).unwrap();

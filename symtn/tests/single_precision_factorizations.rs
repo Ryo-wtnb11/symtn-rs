@@ -41,7 +41,7 @@ use symtn::typed::{TensorMap, Truncation};
 
 use single_precision_oracle::{
     assert_payloads_agree_scaled, assert_scalars_agree, fermion_su2_leg_with, minus_one, one,
-    runtime, tolerance, u1_leg_with,
+    tolerance, u1_leg_with,
 };
 
 /// The truncated factorizations are compositions:
@@ -178,15 +178,11 @@ macro_rules! assert_reconstruction {
 
 /// `q† ∘ q == id` on the domain.
 macro_rules! assert_isometry {
-    ($engine:ident, $what:expr, $rt:expr, $q:expr, $terms:expr, $narrow:ty) => {{
+    ($engine:ident, $what:expr, $q:expr, $terms:expr, $narrow:ty) => {{
         let q = $q;
-        let identity = TensorMap::<_, $narrow>::isomorphism(
-            $engine,
-            $rt,
-            q.domain().iter(),
-            q.domain().iter(),
-        )
-        .unwrap();
+        let identity =
+            TensorMap::<_, $narrow>::isomorphism($engine, q.domain().iter(), q.domain().iter())
+                .unwrap();
         assert_reconstruction!(
             $engine,
             $what,
@@ -200,15 +196,11 @@ macro_rules! assert_isometry {
 
 /// `q ∘ q† == id` on the codomain.
 macro_rules! assert_coisometry {
-    ($engine:ident, $what:expr, $rt:expr, $q:expr, $terms:expr, $narrow:ty) => {{
+    ($engine:ident, $what:expr, $q:expr, $terms:expr, $narrow:ty) => {{
         let q = $q;
-        let identity = TensorMap::<_, $narrow>::isomorphism(
-            $engine,
-            $rt,
-            q.codomain().iter(),
-            q.codomain().iter(),
-        )
-        .unwrap();
+        let identity =
+            TensorMap::<_, $narrow>::isomorphism($engine, q.codomain().iter(), q.codomain().iter())
+                .unwrap();
         let q_adjoint = q.adjoint($engine).unwrap();
         let q_compose = q.compose($engine, &q_adjoint).unwrap();
         assert_reconstruction!($engine, $what, &q_compose, &identity, $terms, $narrow);
@@ -216,9 +208,9 @@ macro_rules! assert_coisometry {
 }
 
 macro_rules! assert_unitary {
-    ($engine:ident, $what:expr, $rt:expr, $q:expr, $terms:expr, $narrow:ty) => {{
-        assert_isometry!($engine, $what, $rt, $q, $terms, $narrow);
-        assert_coisometry!($engine, $what, $rt, $q, $terms, $narrow);
+    ($engine:ident, $what:expr, $q:expr, $terms:expr, $narrow:ty) => {{
+        assert_isometry!($engine, $what, $q, $terms, $narrow);
+        assert_coisometry!($engine, $what, $q, $terms, $narrow);
     }};
 }
 
@@ -295,7 +287,6 @@ macro_rules! factor_checks {
         $tall_cod:expr, $tall_dom:expr, $short_cod:expr, $short_dom:expr,
         $min_blocks:expr
     ) => {{
-        let rt = runtime();
         let name: &str = $name;
         let tall_cod = $tall_cod;
         let tall_dom = $tall_dom;
@@ -303,7 +294,6 @@ macro_rules! factor_checks {
         let short_dom = $short_dom;
         let (tall, wide_tall) = twin_with!(
             $engine,
-            &rt,
             $narrow,
             $wide,
             tall_cod.iter().copied(),
@@ -312,7 +302,6 @@ macro_rules! factor_checks {
         );
         let (short, wide_short) = twin_with!(
             $engine,
-            &rt,
             $narrow,
             $wide,
             short_cod.iter().copied(),
@@ -346,14 +335,7 @@ macro_rules! factor_checks {
             terms,
             $narrow
         );
-        assert_isometry!(
-            $engine,
-            format!("{name}: qr_compact Q"),
-            &rt,
-            &q,
-            terms,
-            $narrow
-        );
+        assert_isometry!($engine, format!("{name}: qr_compact Q"), &q, terms, $narrow);
         assert_positive_real_diagonal!($engine, format!("{name}: qr_compact R"), r);
         assert_payloads_agree_scaled(
             &format!("{name}: qr_compact Q against the widened oracle (kappa {kappa:e})"),
@@ -380,14 +362,7 @@ macro_rules! factor_checks {
             terms,
             $narrow
         );
-        assert_isometry!(
-            $engine,
-            format!("{name}: qr_full Q"),
-            &rt,
-            &q,
-            terms,
-            $narrow
-        );
+        assert_isometry!($engine, format!("{name}: qr_full Q"), &q, terms, $narrow);
 
         // ---- LQ. ---------------------------------------------------
         let Lq { l, q } = short.lq_compact($engine, &[0], &[1]).unwrap();
@@ -400,14 +375,7 @@ macro_rules! factor_checks {
             terms,
             $narrow
         );
-        assert_coisometry!(
-            $engine,
-            format!("{name}: lq_compact Q"),
-            &rt,
-            &q,
-            terms,
-            $narrow
-        );
+        assert_coisometry!($engine, format!("{name}: lq_compact Q"), &q, terms, $narrow);
         assert_positive_real_diagonal!($engine, format!("{name}: lq_compact L"), l);
         assert_payloads_agree_scaled(
             &format!("{name}: lq_compact L against the widened oracle (kappa {short_kappa:e})"),
@@ -433,14 +401,7 @@ macro_rules! factor_checks {
             terms,
             $narrow
         );
-        assert_coisometry!(
-            $engine,
-            format!("{name}: lq_full Q"),
-            &rt,
-            &q,
-            terms,
-            $narrow
-        );
+        assert_coisometry!($engine, format!("{name}: lq_full Q"), &q, terms, $narrow);
 
         // ---- SVD: spectra are ordered, so they are the pointwise oracle. ---
         let Svd { u, s, vh } = tall.svd_compact($engine, &[0], &[1]).unwrap();
@@ -459,7 +420,6 @@ macro_rules! factor_checks {
         assert_isometry!(
             $engine,
             format!("{name}: svd_compact U"),
-            &rt,
             &u,
             terms,
             $narrow
@@ -467,7 +427,6 @@ macro_rules! factor_checks {
         assert_coisometry!(
             $engine,
             format!("{name}: svd_compact Vh"),
-            &rt,
             &vh,
             terms,
             $narrow
@@ -486,14 +445,7 @@ macro_rules! factor_checks {
             terms,
             $narrow
         );
-        assert_isometry!(
-            $engine,
-            format!("{name}: svd_full U"),
-            &rt,
-            &u,
-            terms,
-            $narrow
-        );
+        assert_isometry!($engine, format!("{name}: svd_full U"), &u, terms, $narrow);
 
         let values = tall.svd_vals($engine, &[0], &[1]).unwrap();
         let wide_values = wide_tall.svd_vals($engine, &[0], &[1]).unwrap();
@@ -565,7 +517,6 @@ macro_rules! factor_checks {
         // ---- Hermitian eigendecomposition. --------------------------------
         let (h, wide_h) = twin_with!(
             $engine,
-            &rt,
             $narrow,
             $wide,
             short_cod.iter().copied(),
@@ -593,7 +544,6 @@ macro_rules! factor_checks {
         assert_unitary!(
             $engine,
             format!("{name}: eigh_full V"),
-            &rt,
             &v,
             h_terms,
             $narrow
@@ -679,14 +629,7 @@ macro_rules! factor_checks {
             "{name}: left_null does not annihilate the fixture, \
              residual {annihilated:e} > {bound:e} (kappa {kappa:e})"
         );
-        assert_isometry!(
-            $engine,
-            format!("{name}: left_null"),
-            &rt,
-            &left,
-            terms,
-            $narrow
-        );
+        assert_isometry!($engine, format!("{name}: left_null"), &left, terms, $narrow);
 
         let right = short.right_null($engine, &[0], &[1]).unwrap();
         assert!(
@@ -710,7 +653,6 @@ macro_rules! factor_checks {
         assert_coisometry!(
             $engine,
             format!("{name}: right_null"),
-            &rt,
             &right,
             terms,
             $narrow
@@ -727,14 +669,7 @@ macro_rules! factor_checks {
             terms,
             $narrow
         );
-        assert_isometry!(
-            $engine,
-            format!("{name}: left_polar W"),
-            &rt,
-            &w,
-            terms,
-            $narrow
-        );
+        assert_isometry!($engine, format!("{name}: left_polar W"), &w, terms, $narrow);
         assert!(
             p.eigh_vals($engine, &[0], &[1], HermitianTol::DEFAULT)
                 .unwrap()
@@ -771,7 +706,6 @@ macro_rules! factor_checks {
         assert_coisometry!(
             $engine,
             format!("{name}: right_polar W"),
-            &rt,
             &w,
             terms,
             $narrow
@@ -819,14 +753,12 @@ macro_rules! factor_checks {
 /// reaches the same verdict, at a `tol` scaled to its own epsilon.
 macro_rules! hermitian_predicate_checks {
     ($engine:ident, $name:expr, $narrow:ty, $wide:ty, $leg:expr) => {{
-        let rt = runtime();
         let name: &str = $name;
         let leg = $leg;
         let tall_leg = $leg;
 
         let (tall, wide_tall) = twin_with!(
             $engine,
-            &rt,
             $narrow,
             $wide,
             [&tall_leg],
@@ -859,7 +791,6 @@ macro_rules! hermitian_predicate_checks {
 
         let (indefinite, wide_indefinite) = twin_with!(
             $engine,
-            &rt,
             $narrow,
             $wide,
             [&leg],
@@ -984,14 +915,12 @@ mod checked_generic {
                 #[test]
                 fn su3_factorizations_match_the_widened_oracle() {
                     let engine = &mut symtn::typed::CpuEngine::serial();
-                    let rt = runtime();
                     let name = concat!("SU(3) ", stringify!($narrow));
                     let tall_leg = su3_leg(3);
                     let short_leg = su3_leg(2);
 
                     let (tall, wide_tall) = twin_with!(
                         engine,
-                        &rt,
                         $narrow,
                         $wide,
                         [&tall_leg],
@@ -1000,7 +929,6 @@ mod checked_generic {
                     );
                     let (short, wide_short) = twin_with!(
                         engine,
-                        &rt,
                         $narrow,
                         $wide,
                         [&short_leg],
@@ -1109,7 +1037,6 @@ mod checked_generic {
                     // which `fixture_entry` makes Hermitian by construction.
                     let (h, wide_h) = twin_with!(
                         engine,
-                        &rt,
                         $narrow,
                         $wide,
                         [&short_leg],
@@ -1294,12 +1221,11 @@ mod compact_diagonal {
                 #[test]
                 fn compact_receivers_match_the_widened_oracle() {
                     let engine = &mut symtn_dense::CpuEngine::serial();
-                    let rt = runtime();
                     let leg = u1_leg_with([2, 3, 2]);
                     let narrow: TensorMap<U1FusionRule, $narrow> =
-                        TensorMap::diagonal(engine, &rt, &leg, spectra()).unwrap();
+                        TensorMap::diagonal(engine, &leg, spectra()).unwrap();
                     let wide: TensorMap<U1FusionRule, $wide> =
-                        TensorMap::diagonal(engine, &rt, &leg, spectra()).unwrap();
+                        TensorMap::diagonal(engine, &leg, spectra()).unwrap();
                     let terms = 7;
 
                     assert_spectra_agree!(
@@ -1381,23 +1307,16 @@ mod compact_diagonal {
 fn find_truncated_is_dtype_independent_on_an_exactly_representable_spectrum() {
     let engine = &mut symtn_dense::CpuEngine::serial();
 
-    let rt = runtime();
     let leg = u1_leg_with([2, 3, 2]);
     let values: [(U1Irrep, &[f32]); 3] = [
         (U1Irrep::new(-1).unwrap(), &[8.0, 2.0]),
         (U1Irrep::new(0).unwrap(), &[4.0, 1.0, 0.5]),
         (U1Irrep::new(1).unwrap(), &[3.0, 0.25]),
     ];
-    let narrow: TensorMap<U1FusionRule, f32> = TensorMap::diagonal(
-        engine,
-        &rt,
-        &leg,
-        values.map(|(sector, v)| (sector, v.to_vec())),
-    )
-    .unwrap();
+    let narrow: TensorMap<U1FusionRule, f32> =
+        TensorMap::diagonal(engine, &leg, values.map(|(sector, v)| (sector, v.to_vec()))).unwrap();
     let wide: TensorMap<U1FusionRule, f64> = TensorMap::diagonal(
         engine,
-        &rt,
         &leg,
         values.map(|(sector, v)| (sector, v.iter().copied().map(f64::from).collect())),
     )
@@ -1448,7 +1367,6 @@ fn find_truncated_is_dtype_independent_on_an_exactly_representable_spectrum() {
 #[test]
 fn a_rank_tie_the_single_precision_payload_cannot_resolve_keeps_the_other_sector() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rt = runtime();
     let leg = u1_leg_with([2, 2, 1]);
     let tie = 4.0f64;
     let nudged = tie * (1.0 + f64::powi(2.0, -27));
@@ -1472,12 +1390,12 @@ fn a_rank_tie_the_single_precision_payload_cannot_resolve_keeps_the_other_sector
         }
     };
     let wide: TensorMap<U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &rt, [&leg], [&leg], |trees, index| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
             entry(trees.coupled().charge(), index)
         })
         .unwrap();
     let narrow: TensorMap<U1FusionRule, f32> =
-        TensorMap::from_subblock_fn(engine, &rt, [&leg], [&leg], |trees, index| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
             entry(trees.coupled().charge(), index) as f32
         })
         .unwrap();
@@ -1537,7 +1455,6 @@ fn a_rank_tie_the_single_precision_payload_cannot_resolve_keeps_the_other_sector
 fn double_precision_truncation_decisions_and_errors_match_hand_values() {
     let engine = &mut symtn_dense::CpuEngine::serial();
 
-    let rt = runtime();
     let leg = u1_leg_with([3, 3, 3]);
     // Non-dyadic, descending, and with a tail whose weights land close to the
     // relative-error budgets below.
@@ -1550,7 +1467,7 @@ fn double_precision_truncation_decisions_and_errors_match_hand_values() {
         .map(|(sector, values)| (sector, values.to_vec()))
     };
     let tensor: TensorMap<U1FusionRule, f64> =
-        TensorMap::diagonal(engine, &rt, &leg, spectra()).unwrap();
+        TensorMap::diagonal(engine, &leg, spectra()).unwrap();
     let view = tensor.diagview(engine).unwrap();
 
     // Hand errors: the discarded tail of the 9-value spectrum

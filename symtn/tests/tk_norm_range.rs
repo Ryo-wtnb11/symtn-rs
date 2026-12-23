@@ -48,7 +48,6 @@ use crate::fixtures;
 
 use crate::common::complex_fill;
 use crate::common::real_fill;
-use fixtures::host_runtime;
 
 fn u1_space(entries: [(i32, usize); 3]) -> GradedSpace<U1FusionRule> {
     GradedSpace::new(
@@ -116,7 +115,7 @@ macro_rules! tensor {
     ($engine:ident, $spaces:expr, $d:ty, $fill:expr) => {{
         let (v, w) = $spaces;
         let tensor: TensorMap<_, $d> =
-            TensorMap::from_subblock_fn($engine, &host_runtime(), [&v], [&w], $fill).unwrap();
+            TensorMap::from_subblock_fn($engine, [&v], [&w], $fill).unwrap();
         tensor
     }};
 }
@@ -420,7 +419,7 @@ fn zero_and_empty_payloads_have_zero_norm() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let zeros: TensorMap<Su2Rule, Complex64> = {
         let (v, w) = su2();
-        TensorMap::zeros(engine, &host_runtime(), [&v], [&w]).unwrap()
+        TensorMap::zeros(engine, [&v], [&w]).unwrap()
     };
     assert_rows::<f64>("zeros", norms!(engine, zeros), [0.0; 4], 21);
 
@@ -430,7 +429,7 @@ fn zero_and_empty_payloads_have_zero_norm() {
     let only_zero = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)]).unwrap();
     let only_one = GradedSpace::new(rule, [(charge(1), 3)]).unwrap();
     let empty: TensorMap<U1FusionRule, f64> =
-        TensorMap::zeros(engine, &host_runtime(), [&only_zero], [&only_one]).unwrap();
+        TensorMap::zeros(engine, [&only_zero], [&only_one]).unwrap();
     assert_rows::<f64>("empty", norms!(engine, empty), [0.0; 4], 1);
 }
 
@@ -446,7 +445,6 @@ fn compact_diagonal_norms_rescale_with_quantum_dimensions() {
     for s in [1e200, 1e-200] {
         let compact = TensorMap::<_, f64>::diagonal(
             engine,
-            &host_runtime(),
             &bond,
             [
                 (0, vec![2.0, 3.0]),

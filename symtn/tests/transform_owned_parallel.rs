@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use num_complex::Complex64;
 use symtn::sector::{charge, ProductSector, U1FusionRule, U1Irrep};
-use symtn::typed::{CpuEngine, Runtime};
+use symtn::typed::CpuEngine;
 use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
@@ -118,8 +118,7 @@ macro_rules! assert_bit_identical {
 fn u1_su2_owned_transforms_are_bit_identical_across_thread_counts() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let (serial, parallel) = (&runtime, &runtime);
+    let (serial, parallel) = (&runtime);
     let parallel_engine = &mut parallel_engine();
     let provider =
         Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
@@ -149,8 +148,7 @@ fn u1_su2_owned_transforms_are_bit_identical_across_thread_counts() {
 fn u1_owned_transforms_are_bit_identical_across_thread_counts() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let (serial, parallel) = (&runtime, &runtime);
+    let (serial, parallel) = (&runtime);
     let parallel_engine = &mut parallel_engine();
     let provider = Arc::new(U1FusionRule);
     let space = u1_space(&provider);
@@ -196,8 +194,7 @@ fn parallel_owned_permute_writes_its_output_without_a_zeroed_payload() {
     // destination-reading replay. (An eager call's per-call workspace also
     // allocates the lane runner's tables and lane scratch, which the serial
     // path does not have.)
-    let runtime = Runtime::new();
-    let (serial, parallel) = (&runtime, &runtime);
+    let (serial, parallel) = (&runtime);
     let parallel_engine = &mut parallel_engine();
     let provider =
         Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());

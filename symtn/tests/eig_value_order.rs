@@ -16,8 +16,6 @@ use symtn::typed::{Eig, Eigh, GradedSpace, HermitianTol, TensorMap};
 
 use crate::fixtures::{self};
 
-use fixtures::host_runtime;
-
 trait Payload: Copy {
     type Eig: Copy;
     const COMPLEX: bool;
@@ -205,7 +203,6 @@ fn assert_relation(left: &[Complex64], right: &[Complex64], tol: f64, what: &str
 macro_rules! check_dtype {
     ($engine:ident, $dtype:ty) => {{
         type D = $dtype;
-        let runtime = host_runtime();
         let complex = <D as Payload>::COMPLEX;
         let tol = <D as Payload>::TOL;
         let widen = |data: &[D]| data.iter().map(|&x| x.widen()).collect::<Vec<_>>();
@@ -218,7 +215,7 @@ macro_rules! check_dtype {
         // Hermitian, dense route.
         let space = leg([3, 2]);
         let h: TensorMap<_, D> =
-            TensorMap::from_subblock_fn($engine, &runtime, [&space], [&space], |trees, index| {
+            TensorMap::from_subblock_fn($engine, [&space], [&space], |trees, index| {
                 D::lift(hermitian_entry(
                     charge(trees.coupled()),
                     index[0],
@@ -261,7 +258,7 @@ macro_rules! check_dtype {
         // General, dense route.
         let space = leg([eig_values(0, complex).len(), 2]);
         let g: TensorMap<_, D> =
-            TensorMap::from_subblock_fn($engine, &runtime, [&space], [&space], |trees, index| {
+            TensorMap::from_subblock_fn($engine, [&space], [&space], |trees, index| {
                 D::lift(general_entry(
                     charge(trees.coupled()),
                     index[0],
@@ -296,7 +293,6 @@ macro_rules! check_dtype {
         let space = leg([3, 2]);
         let compact: TensorMap<_, D> = TensorMap::diagonal(
             $engine,
-            &runtime,
             &space,
             [0, 1].map(|charge| {
                 (
@@ -349,7 +345,6 @@ macro_rules! check_dtype {
         let space = leg([stored(0).len(), 2]);
         let compact: TensorMap<_, D> = TensorMap::diagonal(
             $engine,
-            &runtime,
             &space,
             [0, 1].map(|charge| {
                 (

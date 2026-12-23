@@ -14,7 +14,6 @@ use crate::contract_cases::{
 use crate::numerics;
 use num_complex::{Complex32, Complex64};
 use symtn::typed::Dest;
-use symtn::typed::Runtime;
 
 /// `$case` contracted on `$backend`, downloaded.
 macro_rules! contracted {
@@ -57,49 +56,48 @@ macro_rules! overwritten {
 /// reordered and bent legs, identity operands on either side, lazy adjoints
 /// on either side, and the core-form lazy class.
 macro_rules! each_bosonic_case {
-    ($engine:ident, $runtime:expr, $d:ty, |$case:ident| $body:block) => {{
-        let runtime = $runtime;
+    ($engine:ident, $d:ty, |$case:ident| $body:block) => {{
         {
-            let $case = u1_rank_five::<$d>($engine, runtime);
+            let $case = u1_rank_five::<$d>($engine);
             $body
         }
         {
-            let $case = u1_reordered::<$d>($engine, runtime);
+            let $case = u1_reordered::<$d>($engine);
             $body
         }
         {
-            let $case = su2_reordered::<$d>($engine, runtime);
+            let $case = su2_reordered::<$d>($engine);
             $body
         }
         {
-            let $case = su2_bent::<$d>($engine, runtime);
+            let $case = su2_bent::<$d>($engine);
             $body
         }
         {
-            let $case = product_general::<$d>($engine, runtime);
+            let $case = product_general::<$d>($engine);
             $body
         }
         {
-            let $case = u1_lhs_identity::<$d>($engine, runtime);
+            let $case = u1_lhs_identity::<$d>($engine);
             $body
         }
         {
-            let $case = u1_rhs_identity::<$d>($engine, runtime);
+            let $case = u1_rhs_identity::<$d>($engine);
             $body
         }
-        let operand = u1_rank_five::<$d>($engine, runtime).lhs;
+        let operand = u1_rank_five::<$d>($engine).lhs;
         for $case in lazy_cases($engine, &operand, "U(1) lazy") {
             $body
         }
-        let operand = su2_reordered::<$d>($engine, runtime).lhs;
+        let operand = su2_reordered::<$d>($engine).lhs;
         for $case in lazy_cases($engine, &operand, "SU(2) lazy") {
             $body
         }
-        let operand = product_general::<$d>($engine, runtime).lhs;
+        let operand = product_general::<$d>($engine).lhs;
         for $case in lazy_cases($engine, &operand, "U(1) x SU(2) lazy") {
             $body
         }
-        for $case in su2_core_form_lazy_cases::<$d>($engine, runtime) {
+        for $case in su2_core_form_lazy_cases::<$d>($engine) {
             $body
         }
     }};
@@ -141,8 +139,8 @@ macro_rules! against_twist_roles {
 }
 
 macro_rules! blas_at {
-    ($backend:ty, $device:ident, $engine:ident, $runtime:expr, $d:ty) => {{
-        each_bosonic_case!($engine, $runtime, $d, |case| {
+    ($backend:ty, $device:ident, $engine:ident, $d:ty) => {{
+        each_bosonic_case!($engine, $d, |case| {
             let actual = contracted!($backend, $device, case);
             against_blas!($engine, actual, case);
         });
@@ -155,11 +153,10 @@ on_each_engine! {
     fn contract_matches_the_blas_contract_sequence_at_every_dtype<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
-        blas_at!(B, device, engine, &runtime, f64);
-        blas_at!(B, device, engine, &runtime, Complex64);
-        blas_at!(B, device, engine, &runtime, f32);
-        blas_at!(B, device, engine, &runtime, Complex32);
+        blas_at!(B, device, engine, f64);
+        blas_at!(B, device, engine, Complex64);
+        blas_at!(B, device, engine, f32);
+        blas_at!(B, device, engine, Complex32);
     }
 }
 
@@ -169,7 +166,6 @@ on_each_engine! {
     fn contract_matches_the_physical_basis_contraction<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         macro_rules! dense {
             ($case:expr) => {{
                 let case = $case;
@@ -180,16 +176,16 @@ on_each_engine! {
                 numerics::assert_nonzero_slices_close(case.name, &actual.data, &expected, case.terms());
             }};
         }
-        dense!(u1_reordered::<f64>(engine, &runtime));
-        dense!(u1_reordered::<Complex64>(engine, &runtime));
-        dense!(su2_reordered::<f64>(engine, &runtime));
-        dense!(su2_reordered::<Complex64>(engine, &runtime));
+        dense!(u1_reordered::<f64>(engine));
+        dense!(u1_reordered::<Complex64>(engine));
+        dense!(su2_reordered::<f64>(engine));
+        dense!(su2_reordered::<Complex64>(engine));
     }
 }
 
 macro_rules! fermionic_at {
-    ($backend:ty, $device:ident, $engine:ident, $runtime:expr, $d:ty) => {{
-        for_each_fermionic_fixture!($engine, $runtime, $d, |case, twist| {
+    ($backend:ty, $device:ident, $engine:ident, $d:ty) => {{
+        for_each_fermionic_fixture!($engine, $d, |case, twist| {
             let actual = contracted!($backend, $device, case);
             against_twist_roles!($engine, actual, case, twist);
             let untwisted = fermionic_blas_contract_oracle($engine, &case, TwistRole::None, twist);
@@ -222,11 +218,10 @@ on_each_engine! {
     fn fermionic_contract_matches_both_tensorkit_twist_roles_at_every_dtype<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
-        fermionic_at!(B, device, engine, &runtime, f64);
-        fermionic_at!(B, device, engine, &runtime, Complex64);
-        fermionic_at!(B, device, engine, &runtime, f32);
-        fermionic_at!(B, device, engine, &runtime, Complex32);
+        fermionic_at!(B, device, engine, f64);
+        fermionic_at!(B, device, engine, Complex64);
+        fermionic_at!(B, device, engine, f32);
+        fermionic_at!(B, device, engine, Complex32);
     }
 }
 
@@ -236,10 +231,8 @@ on_each_engine! {
         // The helper's closures are `Fn`; each borrows the one engine in turn.
         let device = std::cell::RefCell::new(B::engine());
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
         let loops = fz2_tensorkit_loops(
             engine,
-            &runtime,
             |tensor| B::upload(&mut device.borrow_mut(), &tensor),
             |_, x, y, spec| x.contract(&mut *device.borrow_mut(), y, spec).unwrap(),
             |engine, tensor| {
@@ -254,16 +247,16 @@ on_each_engine! {
 }
 
 macro_rules! overwrite_at {
-    ($backend:ty, $device:ident, $engine:ident, $runtime:expr, $d:ty) => {{
-        each_bosonic_case!($engine, $runtime, $d, |case| {
+    ($backend:ty, $device:ident, $engine:ident, $d:ty) => {{
+        each_bosonic_case!($engine, $d, |case| {
             let written = overwritten!($backend, $device, $engine, case, $d);
             against_blas!($engine, written, case);
         });
-        for case in u1_inactive_cases::<$d>($engine, $runtime) {
+        for case in u1_inactive_cases::<$d>($engine) {
             let written = overwritten!($backend, $device, $engine, case, $d);
             against_blas!($engine, written, case);
         }
-        for_each_fermionic_fixture!($engine, $runtime, $d, |case, twist| {
+        for_each_fermionic_fixture!($engine, $d, |case, twist| {
             let written = overwritten!($backend, $device, $engine, case, $d);
             against_twist_roles!($engine, written, case, twist);
         });
@@ -278,10 +271,9 @@ on_each_engine! {
     fn contract_into_a_poisoned_destination_matches_the_oracles_at_every_dtype<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::typed::CpuEngine::serial();
-        let runtime = Runtime::new();
-        overwrite_at!(B, device, engine, &runtime, f64);
-        overwrite_at!(B, device, engine, &runtime, Complex64);
-        overwrite_at!(B, device, engine, &runtime, f32);
-        overwrite_at!(B, device, engine, &runtime, Complex32);
+        overwrite_at!(B, device, engine, f64);
+        overwrite_at!(B, device, engine, Complex64);
+        overwrite_at!(B, device, engine, f32);
+        overwrite_at!(B, device, engine, Complex32);
     }
 }

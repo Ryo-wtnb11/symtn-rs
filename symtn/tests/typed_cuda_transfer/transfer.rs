@@ -13,7 +13,7 @@ where
         + SectorCodec,
 {
     let provider = source.rule() as *const R;
-    let runtime = symtn::typed::__network::runtime_identity(source.runtime());
+    let runtime = symtn::typed::__network::runtime_identity();
     let structure = structural_snapshot(&source);
     let expected = source.dense_data().unwrap().to_vec();
 
@@ -25,7 +25,7 @@ where
         .unwrap();
 
     assert!(std::ptr::eq(restored.rule(), provider));
-    assert!(runtime.matches(restored.runtime()));
+    assert!(runtime.matches());
     assert_eq!(restored.dense_data().unwrap(), expected);
     assert_eq!(structural_snapshot(&restored), structure);
 }
@@ -35,16 +35,13 @@ where
 fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
 
     let u1_rule = Arc::new(U1FusionRule);
     let u1 = GradedSpace::new(Arc::clone(&u1_rule), [(charge(-1), 1), (charge(0), 2)]).unwrap();
     assert_roundtrip(
         cuda,
-        TensorMap::from_subblock_fn(engine, &runtime, [&u1], [&u1], |_, indices| {
-            indices[0] as f64 + 1.0
-        })
-        .unwrap(),
+        TensorMap::from_subblock_fn(engine, [&u1], [&u1], |_, indices| indices[0] as f64 + 1.0)
+            .unwrap(),
     );
 
     let fz2_rule = Arc::new(FermionParityFusionRule);
@@ -55,10 +52,8 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     .unwrap();
     assert_roundtrip(
         cuda,
-        TensorMap::from_subblock_fn(engine, &runtime, [&fz2], [&fz2], |_, indices| {
-            indices[0] as f64 + 2.0
-        })
-        .unwrap(),
+        TensorMap::from_subblock_fn(engine, [&fz2], [&fz2], |_, indices| indices[0] as f64 + 2.0)
+            .unwrap(),
     );
 
     let su2_rule = Arc::new(su2_rule());
@@ -69,10 +64,8 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     .unwrap();
     assert_roundtrip(
         cuda,
-        TensorMap::from_subblock_fn(engine, &runtime, [&su2], [&su2], |_, indices| {
-            indices[0] as f64 + 3.0
-        })
-        .unwrap(),
+        TensorMap::from_subblock_fn(engine, [&su2], [&su2], |_, indices| indices[0] as f64 + 3.0)
+            .unwrap(),
     );
 
     let product_rule = Arc::new(
@@ -94,7 +87,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     .unwrap();
     assert_roundtrip(
         cuda,
-        TensorMap::from_subblock_fn(engine, &runtime, [&product], [&product], |_, indices| {
+        TensorMap::from_subblock_fn(engine, [&product], [&product], |_, indices| {
             indices[0] as f64 + 4.0
         })
         .unwrap(),
@@ -112,7 +105,7 @@ where
         + SectorCodec,
 {
     let provider = source.rule() as *const R;
-    let runtime = symtn::typed::__network::runtime_identity(source.runtime());
+    let runtime = symtn::typed::__network::runtime_identity();
     let structure = structural_snapshot(&source);
     let expected = source.dense_data().unwrap().to_vec();
     assert!(
@@ -128,7 +121,7 @@ where
         .unwrap();
 
     assert!(std::ptr::eq(restored.rule(), provider));
-    assert!(runtime.matches(restored.runtime()));
+    assert!(runtime.matches());
     assert_eq!(restored.dense_data().unwrap(), expected);
     assert_eq!(structural_snapshot(&restored), structure);
 }
@@ -138,18 +131,13 @@ where
 fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
 
     let u1 = GradedSpace::new(U1FusionRule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
     assert_c64_roundtrip(
         cuda,
-        TensorMap::<_, Complex64>::from_subblock_fn(
-            engine,
-            &runtime,
-            [&u1],
-            [&u1],
-            |_, indices| complex_entry(indices, 1.0),
-        )
+        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
+            complex_entry(indices, 1.0)
+        })
         .unwrap(),
     );
 
@@ -160,13 +148,9 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
     .unwrap();
     assert_c64_roundtrip(
         cuda,
-        TensorMap::<_, Complex64>::from_subblock_fn(
-            engine,
-            &runtime,
-            [&fz2],
-            [&fz2],
-            |_, indices| complex_entry(indices, 2.0),
-        )
+        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&fz2], [&fz2], |_, indices| {
+            complex_entry(indices, 2.0)
+        })
         .unwrap(),
     );
 
@@ -175,7 +159,6 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
         cuda,
         TensorMap::<_, Complex64>::from_subblock_fn(
             engine,
-            &runtime,
             [&su2, &su2, &su2],
             [&su2, &su2],
             |_, indices| complex_entry(indices, 3.0),
@@ -201,7 +184,6 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
         cuda,
         TensorMap::<_, Complex64>::from_subblock_fn(
             engine,
-            &runtime,
             [&product],
             [&product],
             |_, indices| complex_entry(indices, 4.0),
@@ -222,12 +204,11 @@ fn oversized_place_refused() {
 
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let dim = 200_000;
     let charge = U1Irrep::new(0).unwrap();
     let leg = GradedSpace::new(U1FusionRule, [(charge, dim)]).unwrap();
     let spectrum = (charge, vec![1.0_f64; dim]);
-    let huge = TensorMap::diagonal(cpu, &runtime, &leg, [spectrum]).unwrap();
+    let huge = TensorMap::diagonal(cpu, &leg, [spectrum]).unwrap();
 
     reset_cuda_transfer_stats();
     let Err(Error::DeviceMemory {

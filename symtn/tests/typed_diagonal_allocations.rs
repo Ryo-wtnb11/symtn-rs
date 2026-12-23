@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 use symtn::typed::ContractSpec;
 
 use symtn::sector::{ZNFusionRule, ZNIrrep};
-use symtn::typed::{Complex64, Runtime};
+use symtn::typed::Complex64;
 use symtn::typed::{GradedSpace, Svd, TensorMap};
 
 use crate::counting_alloc;
@@ -40,10 +40,6 @@ fn dense_payload_bytes() -> u64 {
 }
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
-
-fn runtime() -> &'static Runtime {
-    RUNTIME.get_or_init(Runtime::new)
-}
 
 fn leg() -> GradedSpace<ZNFusionRule> {
     GradedSpace::new(
@@ -65,7 +61,7 @@ fn source(seed: u64) -> TensorMap<ZNFusionRule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = leg();
     let mut state = seed;
-    TensorMap::from_subblock_fn(engine, runtime(), [&leg], [&leg], move |_, _| {
+    TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
         pseudo_random(&mut state)
     })
     .unwrap()
@@ -75,7 +71,7 @@ fn complex_source(seed: u64) -> TensorMap<ZNFusionRule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = leg();
     let mut state = seed;
-    TensorMap::from_subblock_fn(engine, runtime(), [&leg], [&leg], move |_, _| {
+    TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
         Complex64::new(pseudo_random(&mut state), pseudo_random(&mut state))
     })
     .unwrap()
@@ -92,7 +88,6 @@ fn constructed_diagonal(degeneracy: usize) -> TensorMap<ZNFusionRule, f64> {
     let bond = leg_with(degeneracy);
     TensorMap::diagonal(
         engine,
-        runtime(),
         &bond,
         [(ZNIrrep::new(0, 2).unwrap(), vec![1.0; degeneracy])],
     )
@@ -317,7 +312,7 @@ fn a_mixed_add_allocates_only_its_own_dense_result() {
     // straight into the owned result. Materializing the spectrum first would
     // double this, which is what the ceiling rejects.
     let d = spectrum(0x5eed_0012);
-    let dense = TensorMap::isomorphism(engine, runtime(), &d.domain(), &d.domain()).unwrap();
+    let dense = TensorMap::isomorphism(engine, &d.domain(), &d.domain()).unwrap();
     // Reading `dense` must not be what pays for the diagonal: warm nothing on
     // `d` beyond what the operation itself needs.
     let bytes = warmed_bytes(|| d.axpby(engine, 0.75, &dense, -0.5).unwrap());

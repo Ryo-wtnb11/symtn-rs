@@ -9,9 +9,8 @@ fn permute_moves_legs_of_a_multi_block_external_provider_tensor() {
     // provider tensor produces the reordered spaces, keeps the element count,
     // and moves the payload (this rule's F/R symbols are all 1, so the permuted
     // buffer is a rearrangement of the source, never a rescaling).
-    let runtime = runtime();
     let provider = Arc::new(external_z3());
-    let tensor = z3_rank_four(&runtime, &provider);
+    let tensor = z3_rank_four(&provider);
 
     // The source is `[wide, narrow] <- [wide', narrow']`; this order sends one
     // leg of each shape across the codomain/domain split, so the degeneracies
@@ -51,22 +50,16 @@ fn permute_carries_a_simple_fusion_provider_with_a_complex_payload() {
     let _serial = crate::counting_alloc::serial();
     // What: nothing in the typed transform is abelian- or real-specific; the
     // SU(2) recoupling coefficients reach a `Complex64` payload.
-    let runtime = runtime();
     let provider = Arc::new(external_su2());
     let leg = su2_leg(&provider, false);
-    let tensor: TensorMap<ExternalSu2Rule, Complex64> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&leg, &leg],
-        [&leg, &leg],
-        |sectors, indices| {
+    let tensor: TensorMap<ExternalSu2Rule, Complex64> =
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |sectors, indices| {
             Complex64::new(
                 usize::try_from(sectors.coupled().dynkin().next().unwrap()).unwrap() as f64 + 1.0,
                 indices.iter().sum::<usize>() as f64 + 1.0,
             )
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
 
     let permuted = tensor.permute(engine, &[0, 2], &[1, 3]).unwrap();
 
@@ -87,9 +80,8 @@ fn transpose_twice_returns_the_source_layout() {
     // What: the planar transpose is an involution — it rotates every leg once
     // round the boundary, so applying it twice restores the source spaces,
     // block order and bytes exactly.
-    let runtime = runtime();
     let provider = Arc::new(external_z3());
-    let tensor = z3_rank_four(&runtime, &provider);
+    let tensor = z3_rank_four(&provider);
 
     let once = full_transpose!(engine, tensor).unwrap();
     let twice = full_transpose!(engine, once).unwrap();
@@ -118,9 +110,8 @@ fn repartition_moves_the_boundary_and_round_trips_at_every_split() {
     // requested codomain/domain sizes, and comes back to the source layout —
     // spaces, block identities and bytes — when repartitioned to the original
     // split.
-    let runtime = runtime();
     let provider = Arc::new(external_z3());
-    let tensor = z3_rank_four(&runtime, &provider);
+    let tensor = z3_rank_four(&provider);
 
     for num_codomain in 0..=4 {
         let moved = tensor.repartition(engine, num_codomain).unwrap();
@@ -153,7 +144,6 @@ fn typed_cat_preserves_a_dual_changed_leg_and_its_slabs() {
     let _serial = crate::counting_alloc::serial();
     // What: the typed direct sum preserves the changed leg's duality, sector
     // union, degeneracies, and lhs-then-rhs slab order directly.
-    let runtime = runtime();
     let provider = Arc::new(symtn::sector::FermionParityFusionRule);
     let lw = GradedSpace::new(
         Arc::clone(&provider),
@@ -180,7 +170,7 @@ fn typed_cat_preserves_a_dual_changed_leg_and_its_slabs() {
         .unwrap()
         .dual()
         .unwrap();
-        TensorMap::from_subblock_fn(engine, &runtime, [&lw], [&leg], |sectors, indices| {
+        TensorMap::from_subblock_fn(engine, [&lw], [&leg], |sectors, indices| {
             10.0 * f64::from(sectors.coupled().is_odd() as u8) + indices[1] as f64
         })
         .unwrap()
@@ -213,20 +203,16 @@ fn typed_cat_pins_the_slab_order_by_value() {
     // catdomain and adjacent
     // row slabs for catcodomain — so the slab order is pinned by value, not
     // only by structural parity.
-    let runtime = runtime();
     let provider = Arc::new(symtn::sector::U1FusionRule);
     let w = u1_leg(&provider, &[(0, 2)]);
     let v1 = u1_leg(&provider, &[(0, 1)]);
     let v2 = u1_leg(&provider, &[(0, 2)]);
 
     let a: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&w], [&v1], |_, i| (i[0] + 1) as f64)
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&w], [&v1], |_, i| (i[0] + 1) as f64).unwrap();
     let b: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&w], [&v2], |_, i| {
-            (i[0] + 2 * i[1] + 3) as f64
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&w], [&v2], |_, i| (i[0] + 2 * i[1] + 3) as f64)
+            .unwrap();
     let joined: TensorMap<symtn::sector::U1FusionRule, f64> =
         a.cat(engine, &b, Side::Domain).unwrap();
     // Column-major: lhs column [1, 2], then rhs columns [3, 4] and [5, 6].
@@ -236,13 +222,10 @@ fn typed_cat_pins_the_slab_order_by_value() {
     );
 
     let at: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&v1], [&w], |_, i| (i[1] + 1) as f64)
-            .unwrap();
+        TensorMap::from_subblock_fn(engine, [&v1], [&w], |_, i| (i[1] + 1) as f64).unwrap();
     let bt: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&v2], [&w], |_, i| {
-            (i[0] + 2 * i[1] + 3) as f64
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&v2], [&w], |_, i| (i[0] + 2 * i[1] + 3) as f64)
+            .unwrap();
     let stacked: TensorMap<symtn::sector::U1FusionRule, f64> =
         at.cat(engine, &bt, Side::Codomain).unwrap();
     // Row slabs: lhs row first within each column.
@@ -259,11 +242,9 @@ fn typed_absorb_pins_the_common_prefix_by_value() {
     // What (gate 3): absorb's common-prefix semantics against a hand-computed
     // payload. Destination block is 2x3, source block is 3x2; the shared
     // prefix is 2x2, so exactly those four column-major entries change.
-    let runtime = runtime();
     let provider = Arc::new(symtn::sector::U1FusionRule);
     let destination: TensorMap<symtn::sector::U1FusionRule, f64> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&u1_leg(&provider, &[(0, 2)])],
         [&u1_leg(&provider, &[(0, 3)])],
         |_, i| (10 * (i[0] + 1) + i[1] + 1) as f64,
@@ -271,7 +252,6 @@ fn typed_absorb_pins_the_common_prefix_by_value() {
     .unwrap();
     let source: TensorMap<symtn::sector::U1FusionRule, f64> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         [&u1_leg(&provider, &[(0, 3)])],
         [&u1_leg(&provider, &[(0, 2)])],
         |_, i| -((10 * (i[0] + 1) + i[1] + 1) as f64),
@@ -291,17 +271,14 @@ fn typed_absorb_pins_the_common_prefix_by_value() {
 fn typed_absorb_is_total_for_disjoint_zero_extent_and_rank_zero() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = runtime();
     let provider = Arc::new(symtn::sector::U1FusionRule);
     let zero = u1_leg(&provider, &[(0, 2)]);
     let one = u1_leg(&provider, &[(1, 3)]);
     let destination: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&zero], [&zero], |_, i| {
-            (i[0] + 10 * i[1]) as f64
-        })
-        .unwrap();
+        TensorMap::from_subblock_fn(engine, [&zero], [&zero], |_, i| (i[0] + 10 * i[1]) as f64)
+            .unwrap();
     let disjoint: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&one], [&one], |_, _| 7.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&one], [&one], |_, _| 7.0).unwrap();
     assert_eq!(
         destination
             .absorb(engine, &disjoint)
@@ -313,7 +290,7 @@ fn typed_absorb_is_total_for_disjoint_zero_extent_and_rank_zero() {
 
     let zero_extent = u1_leg(&provider, &[(0, 0)]);
     let empty: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::zeros(engine, &runtime, [&zero_extent], [&zero_extent]).unwrap();
+        TensorMap::zeros(engine, [&zero_extent], [&zero_extent]).unwrap();
     assert!(empty
         .absorb(engine, &destination)
         .unwrap()
@@ -322,13 +299,13 @@ fn typed_absorb_is_total_for_disjoint_zero_extent_and_rank_zero() {
         .is_empty());
 
     let vector: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&zero], [], |_, _| 2.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&zero], [], |_, _| 2.0).unwrap();
     let covector: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [], [&zero], |_, _| 3.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [], [&zero], |_, _| 3.0).unwrap();
     let source_vector: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&zero], [], |_, _| 5.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&zero], [], |_, _| 5.0).unwrap();
     let source_covector: TensorMap<symtn::sector::U1FusionRule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [], [&zero], |_, _| 7.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [], [&zero], |_, _| 7.0).unwrap();
     let scalar_destination = covector.compose(engine, &vector).unwrap();
     let scalar_source = source_covector.compose(engine, &source_vector).unwrap();
     assert_eq!(
@@ -348,12 +325,11 @@ fn typed_cat_and_absorb_reject_a_foreign_rule_identity_first() {
     // What (gate 4): the rule-identity check fires before any space validation:
     // two providers of the same Rust type but different identities cannot be
     // concatenated or absorbed and report `RuleMismatch`.
-    let runtime = runtime();
     let mut build = |provider: &Arc<ExternalZ3Rule>| {
         let leg =
             GradedSpace::new(Arc::clone(provider), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
         let tensor: TensorMap<ExternalZ3Rule, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 1.0).unwrap();
+            TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0).unwrap();
         tensor
     };
     let ours = build(&Arc::new(external_z3()));
@@ -366,18 +342,11 @@ fn typed_cat_and_absorb_reject_a_foreign_rule_identity_first() {
         assert!(matches!(error, symtn::typed::Error::RuleMismatch));
     }
 
-    let other_runtime = Runtime::new();
     let foreign = Arc::new(external_z3_tagged(7));
     let foreign_leg =
         GradedSpace::new(Arc::clone(&foreign), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
-    let foreign_runtime: TensorMap<ExternalZ3Rule, f64> = TensorMap::from_subblock_fn(
-        engine,
-        &other_runtime,
-        [&foreign_leg],
-        [&foreign_leg],
-        |_, _| 1.0,
-    )
-    .unwrap();
+    let foreign_runtime: TensorMap<ExternalZ3Rule, f64> =
+        TensorMap::from_subblock_fn(engine, [&foreign_leg], [&foreign_leg], |_, _| 1.0).unwrap();
     assert!(matches!(
         ours.absorb(engine, &foreign_runtime).unwrap_err(),
         symtn::typed::Error::RuleMismatch
@@ -385,7 +354,6 @@ fn typed_cat_and_absorb_reject_a_foreign_rule_identity_first() {
 
     let foreign_bad_rank: TensorMap<ExternalZ3Rule, f64> = TensorMap::from_subblock_fn(
         engine,
-        &other_runtime,
         [&foreign_leg, &foreign_leg],
         [&foreign_leg],
         |_, _| 1.0,
@@ -404,18 +372,17 @@ fn external_z3_cat_and_absorb_hold_by_value() {
     // What (gate 6): typed-only law/value checks on the external Z3 provider.
     // The expected payloads are computed by hand rather than through another
     // facade.
-    let runtime = runtime();
     let provider = Arc::new(external_z3());
     let w = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
     let v1 = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
     let v2 = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(1), 1), (Z3Charge(2), 1)]).unwrap();
     let a: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&w], [&v1], |sectors, _| {
+        TensorMap::from_subblock_fn(engine, [&w], [&v1], |sectors, _| {
             1.0 + f64::from(sectors.coupled().0)
         })
         .unwrap();
     let b: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&w], [&v2], |sectors, _| {
+        TensorMap::from_subblock_fn(engine, [&w], [&v2], |sectors, _| {
             10.0 + f64::from(sectors.coupled().0)
         })
         .unwrap();
@@ -436,7 +403,7 @@ fn external_z3_cat_and_absorb_hold_by_value() {
     // exists. Then a non-shared key: absorb from a tensor whose only block is
     // charge 1.
     let c: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&w], [&v2], |sectors, _| {
+        TensorMap::from_subblock_fn(engine, [&w], [&v2], |sectors, _| {
             100.0 + f64::from(sectors.coupled().0)
         })
         .unwrap();
@@ -451,10 +418,9 @@ fn compact_braid_matches_dense_replay_when_r_overflows_or_underflows_f32() {
     let _serial = crate::counting_alloc::serial();
     fn compare<const R_SCALE: u8>(values: [f32; 2]) {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let runtime = runtime();
         let leg = GradedSpace::new(RealBraidingProbe::<true, R_SCALE>, [(ProbeSector, 2)]).unwrap();
         let compact: TensorMap<RealBraidingProbe<true, R_SCALE>, f32> =
-            TensorMap::diagonal(engine, &runtime, &leg, [(ProbeSector, values.to_vec())]).unwrap();
+            TensorMap::diagonal(engine, &leg, [(ProbeSector, values.to_vec())]).unwrap();
         let actual = compact.braid(engine, &[1], &[0], &[0, 1]).unwrap();
         let expected = compact
             .materialize(engine)
@@ -505,10 +471,9 @@ fn catcodomain_oracle<D: Copy>(lhs: &[D], lhs_rows: usize, rhs: &[D], rhs_rows: 
 fn compact_cat_ignores_zero_degeneracy_bond_sectors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let leg = u1_leg(&Arc::new(U1FusionRule), &[(0, 0), (1, 2)]);
     let diagonal: TensorMap<U1FusionRule, f64> =
-        TensorMap::diagonal(engine, &runtime, &leg, [(charge(1), vec![2.0, 3.0])]).unwrap();
+        TensorMap::diagonal(engine, &leg, [(charge(1), vec![2.0, 3.0])]).unwrap();
     let actual = diagonal.cat(engine, &diagonal, Side::Domain).unwrap();
     let dense = diagonal.materialize(engine).unwrap();
     let expected = dense.cat(engine, &dense, Side::Domain).unwrap();
@@ -519,20 +484,19 @@ fn compact_cat_ignores_zero_degeneracy_bond_sectors() {
 fn typed_lazy_adjoint_cat_matches_column_major_oracles_in_every_orientation() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let common = u1_leg(&provider, &[(0, 3)]);
     let left = u1_leg(&provider, &[(0, 2)]);
     let right = u1_leg(&provider, &[(0, 4)]);
 
     let lhs_parent: TensorMap<U1FusionRule, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&left], [&common], 773_001).unwrap();
+        TensorMap::rand_with_seed(engine, [&left], [&common], 773_001).unwrap();
     let rhs_parent: TensorMap<U1FusionRule, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&right], [&common], 773_002).unwrap();
+        TensorMap::rand_with_seed(engine, [&right], [&common], 773_002).unwrap();
     let lhs_owned: TensorMap<U1FusionRule, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&common], [&left], 773_003).unwrap();
+        TensorMap::rand_with_seed(engine, [&common], [&left], 773_003).unwrap();
     let rhs_owned: TensorMap<U1FusionRule, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&common], [&right], 773_004).unwrap();
+        TensorMap::rand_with_seed(engine, [&common], [&right], 773_004).unwrap();
 
     let lhs_adjoint = lhs_parent.adjoint(engine).unwrap();
     let rhs_adjoint = rhs_parent.adjoint(engine).unwrap();
@@ -605,13 +569,13 @@ fn typed_lazy_adjoint_cat_matches_column_major_oracles_in_every_orientation() {
     }
 
     let upper_parent: TensorMap<U1FusionRule, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&common], [&left], 773_005).unwrap();
+        TensorMap::rand_with_seed(engine, [&common], [&left], 773_005).unwrap();
     let lower_parent: TensorMap<U1FusionRule, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&common], [&right], 773_006).unwrap();
+        TensorMap::rand_with_seed(engine, [&common], [&right], 773_006).unwrap();
     let upper_owned: TensorMap<U1FusionRule, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&left], [&common], 773_007).unwrap();
+        TensorMap::rand_with_seed(engine, [&left], [&common], 773_007).unwrap();
     let lower_owned: TensorMap<U1FusionRule, Complex64> =
-        TensorMap::rand_with_seed(engine, &runtime, [&right], [&common], 773_008).unwrap();
+        TensorMap::rand_with_seed(engine, [&right], [&common], 773_008).unwrap();
     let upper_adjoint = upper_parent.adjoint(engine).unwrap();
     let lower_adjoint = lower_parent.adjoint(engine).unwrap();
     for (upper, lower, expected) in [

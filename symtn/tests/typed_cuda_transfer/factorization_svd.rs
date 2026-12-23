@@ -57,7 +57,7 @@ fn assert_typed_cuda_svd_trunc_matches_host<R>(
         + std::fmt::Debug,
 {
     let provider = source.rule() as *const R;
-    let runtime = symtn::typed::__network::runtime_identity(source.runtime());
+    let runtime = symtn::typed::__network::runtime_identity();
     let source_bits: Vec<_> = source
         .dense_data()
         .unwrap()
@@ -84,7 +84,7 @@ fn assert_typed_cuda_svd_trunc_matches_host<R>(
         .unwrap();
     for factor in [&u_device, &s_device, &vh_device] {
         assert!(std::ptr::eq(factor.rule(), provider));
-        assert!(runtime.matches(factor.runtime()));
+        assert!(runtime.matches());
         assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
     }
     let u = u_device
@@ -154,39 +154,33 @@ fn assert_typed_cuda_svd_trunc_matches_host<R>(
 fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let u1 = Arc::new(U1FusionRule);
     let tall = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3), (charge(1), 1)]).unwrap();
     let wide = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
-    let rectangular =
-        TensorMap::from_subblock_fn(engine, &runtime, [&tall], [&wide], |_, indices| {
-            if indices[0] == indices[1] {
-                6.0 + indices[0] as f64
-            } else {
-                (1 + indices[0] + 2 * indices[1]) as f64
-            }
-        })
-        .unwrap();
+    let rectangular = TensorMap::from_subblock_fn(engine, [&tall], [&wide], |_, indices| {
+        if indices[0] == indices[1] {
+            6.0 + indices[0] as f64
+        } else {
+            (1 + indices[0] + 2 * indices[1]) as f64
+        }
+    })
+    .unwrap();
     assert_typed_cuda_svd_matches_host(engine, cuda, &rectangular);
 
-    let rank_deficient =
-        TensorMap::from_subblock_fn(engine, &runtime, [&tall], [&tall], |_, indices| {
-            (indices[0] + 1) as f64 * (indices[1] + 1) as f64
-        })
-        .unwrap();
+    let rank_deficient = TensorMap::from_subblock_fn(engine, [&tall], [&tall], |_, indices| {
+        (indices[0] + 1) as f64 * (indices[1] + 1) as f64
+    })
+    .unwrap();
     assert_typed_cuda_svd_matches_host(engine, cuda, &rank_deficient);
 
     let su2 = Arc::new(su2_rule());
     let su2_leg =
         GradedSpace::new(Arc::clone(&su2), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
-    let multi_tree = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&su2_leg, &su2_leg],
-        [&su2_leg],
-        |_, indices| indices.iter().sum::<usize>() as f64 + 1.0,
-    )
-    .unwrap();
+    let multi_tree =
+        TensorMap::from_subblock_fn(engine, [&su2_leg, &su2_leg], [&su2_leg], |_, indices| {
+            indices.iter().sum::<usize>() as f64 + 1.0
+        })
+        .unwrap();
     let multi_tree_snapshot = structural_snapshot(&multi_tree);
     assert!(multi_tree_snapshot
         .blocks
@@ -200,7 +194,7 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
         }));
     assert_typed_cuda_svd_matches_host(engine, cuda, &multi_tree);
 
-    let all_zero: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&wide], [&wide]).unwrap();
+    let all_zero: TensorMap<_, f64> = TensorMap::zeros(engine, [&wide], [&wide]).unwrap();
     assert!(all_zero
         .dense_data()
         .unwrap()
@@ -214,14 +208,11 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
-    let fermion_tensor = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&fermion_leg],
-        [&fermion_leg],
-        |_, indices| (1 + indices[0] + 3 * indices[1]) as f64,
-    )
-    .unwrap();
+    let fermion_tensor =
+        TensorMap::from_subblock_fn(engine, [&fermion_leg], [&fermion_leg], |_, indices| {
+            (1 + indices[0] + 3 * indices[1]) as f64
+        })
+        .unwrap();
     assert_typed_cuda_svd_matches_host(engine, cuda, &fermion_tensor);
 
     let product = Arc::new(
@@ -241,14 +232,11 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
         ],
     )
     .unwrap();
-    let product_tensor = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&product_leg],
-        [&product_leg],
-        |_, indices| (2 + indices[0] + indices[1]) as f64,
-    )
-    .unwrap();
+    let product_tensor =
+        TensorMap::from_subblock_fn(engine, [&product_leg], [&product_leg], |_, indices| {
+            (2 + indices[0] + indices[1]) as f64
+        })
+        .unwrap();
     assert_typed_cuda_svd_matches_host(engine, cuda, &product_tensor);
 
     let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());
@@ -263,7 +251,7 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
     )
     .unwrap();
     let empty: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&charge0], [&charge1], |_, _| 1.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&charge0], [&charge1], |_, _| 1.0).unwrap();
     assert_typed_cuda_svd_matches_host(engine, cuda, &empty);
 
     let device = rectangular.place(cuda).unwrap();
@@ -311,11 +299,10 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
 fn typed_cuda_svd_compact_handles_large_wide_sector() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let rows = GradedSpace::new(Arc::clone(&provider), [(charge(0), 8)]).unwrap();
     let cols = GradedSpace::new(Arc::clone(&provider), [(charge(0), 1025)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, &runtime, [&rows], [&cols], |_, indices| {
+    let source = TensorMap::from_subblock_fn(engine, [&rows], [&cols], |_, indices| {
         let row = indices[0];
         let col = indices[1];
         ((row * 17 + col * 13 + 3) % 31) as f64 / 31.0 - 0.5 + if row == col { 2.0 } else { 0.0 }
@@ -331,11 +318,10 @@ fn typed_cuda_svd_trunc_handles_large_wide_sector() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     // What: the 8 x 1025 cuSOLVER path with a kept prefix.
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let rows = GradedSpace::new(Arc::clone(&provider), [(charge(0), 8)]).unwrap();
     let cols = GradedSpace::new(Arc::clone(&provider), [(charge(0), 1025)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, &runtime, [&rows], [&cols], |_, indices| {
+    let source = TensorMap::from_subblock_fn(engine, [&rows], [&cols], |_, indices| {
         let row = indices[0];
         let col = indices[1];
         ((row * 17 + col * 13 + 3) % 31) as f64 / 31.0 - 0.5 + if row == col { 2.0 } else { 0.0 }
@@ -352,11 +338,10 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
     let cuda = &mut crate::common::cuda_engine();
     // What: all truncation policies and supported provider families match the
     // Host semantic oracle without comparing backend-dependent U/Vh gauges.
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let rows = GradedSpace::new(Arc::clone(&provider), [(charge(0), 3), (charge(1), 2)]).unwrap();
     let cols = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(2), 1)]).unwrap();
-    let mixed = TensorMap::from_subblock_fn(engine, &runtime, [&rows], [&cols], |_, indices| {
+    let mixed = TensorMap::from_subblock_fn(engine, [&rows], [&cols], |_, indices| {
         if indices[0] == indices[1] {
             5.0 + indices[0] as f64
         } else {
@@ -386,27 +371,23 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
         calls: Arc::clone(&dimension_calls),
     });
     let reentrant_leg = GradedSpace::new(Arc::clone(&reentrant), [(ProbeSector, 2)]).unwrap();
-    let reentrant_source = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&reentrant_leg],
-        [&reentrant_leg],
-        |_, indices| (1 + indices[0] + indices[1]) as f64,
-    )
-    .unwrap();
+    let reentrant_source =
+        TensorMap::from_subblock_fn(engine, [&reentrant_leg], [&reentrant_leg], |_, indices| {
+            (1 + indices[0] + indices[1]) as f64
+        })
+        .unwrap();
     assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &reentrant_source, &Truncation::rank(1));
     assert!(dimension_calls.load(Ordering::SeqCst) > 0);
 
     // `[3, 2] <- [3, 2]` factors put a 2x2 block at element offset 9, an
     // unaligned destination for the device factor copy; these two fixtures
     // cover that layout through the truncation.
-    let rank_deficient =
-        TensorMap::from_subblock_fn(engine, &runtime, [&rows], [&rows], |_, indices| {
-            (indices[0] + 1) as f64 * (indices[1] + 1) as f64
-        })
-        .unwrap();
+    let rank_deficient = TensorMap::from_subblock_fn(engine, [&rows], [&rows], |_, indices| {
+        (indices[0] + 1) as f64 * (indices[1] + 1) as f64
+    })
+    .unwrap();
     assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &rank_deficient, &Truncation::rank(1));
-    let all_zero: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&rows], [&rows]).unwrap();
+    let all_zero: TensorMap<_, f64> = TensorMap::zeros(engine, [&rows], [&rows]).unwrap();
     assert_typed_cuda_svd_trunc_matches_host(
         engine,
         cuda,
@@ -415,28 +396,19 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
     );
 
     let no_intersection_rows = GradedSpace::new(Arc::clone(&provider), [(charge(4), 2)]).unwrap();
-    let no_intersection: TensorMap<_, f64> = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&no_intersection_rows],
-        [&cols],
-        |_, _| 1.0,
-    )
-    .unwrap();
+    let no_intersection: TensorMap<_, f64> =
+        TensorMap::from_subblock_fn(engine, [&no_intersection_rows], [&cols], |_, _| 1.0).unwrap();
     assert!(no_intersection.dense_data().unwrap().is_empty());
     assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &no_intersection, &Truncation::full());
 
     let su2 = Arc::new(su2_rule());
     let su2_leg =
         GradedSpace::new(Arc::clone(&su2), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
-    let multi_tree = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&su2_leg, &su2_leg],
-        [&su2_leg],
-        |_, indices| indices.iter().sum::<usize>() as f64 + 1.0,
-    )
-    .unwrap();
+    let multi_tree =
+        TensorMap::from_subblock_fn(engine, [&su2_leg, &su2_leg], [&su2_leg], |_, indices| {
+            indices.iter().sum::<usize>() as f64 + 1.0
+        })
+        .unwrap();
     assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &multi_tree, &Truncation::rank(3));
 
     let fermion = Arc::new(FermionParityFusionRule);
@@ -445,14 +417,11 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
-    let fermion_tensor = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&fermion_leg],
-        [&fermion_leg],
-        |_, indices| (1 + indices[0] + 3 * indices[1]) as f64,
-    )
-    .unwrap();
+    let fermion_tensor =
+        TensorMap::from_subblock_fn(engine, [&fermion_leg], [&fermion_leg], |_, indices| {
+            (1 + indices[0] + 3 * indices[1]) as f64
+        })
+        .unwrap();
     assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &fermion_tensor, &Truncation::rank(2));
 
     let product = Arc::new(
@@ -472,14 +441,11 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
         ],
     )
     .unwrap();
-    let product_tensor = TensorMap::from_subblock_fn(
-        engine,
-        &runtime,
-        [&product_leg],
-        [&product_leg],
-        |_, indices| (2 + indices[0] + indices[1]) as f64,
-    )
-    .unwrap();
+    let product_tensor =
+        TensorMap::from_subblock_fn(engine, [&product_leg], [&product_leg], |_, indices| {
+            (2 + indices[0] + indices[1]) as f64
+        })
+        .unwrap();
     assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &product_tensor, &Truncation::rank(2));
 
     // Repetition bears on the device SVD, which is `svd_compact`.
@@ -602,24 +568,17 @@ fn assert_c64_svd_trunc_matches_host<R>(
 fn typed_cuda_c64_svd_matches_host_spectra_and_truncation_policies() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let u1 = Arc::new(U1FusionRule);
     let rows = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3), (charge(1), 2)]).unwrap();
     let cols = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
-    let rectangular = TensorMap::<_, Complex64>::from_subblock_fn(
-        engine,
-        &runtime,
-        [&rows],
-        [&cols],
-        distinct_c64_fill(),
-    )
-    .unwrap();
+    let rectangular =
+        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&rows], [&cols], distinct_c64_fill())
+            .unwrap();
     assert_c64_svd_matches_host(engine, cuda, &rectangular);
 
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
     let su2_tensor = TensorMap::<_, Complex64>::from_subblock_fn(
         engine,
-        &runtime,
         [&su2, &su2, &su2],
         [&su2, &su2],
         distinct_c64_fill(),
@@ -654,7 +613,6 @@ fn typed_cuda_su2_svd_trunc_matches_host_at_every_weighted_rank_budget() {
     // What: SU(2) spectra with nontrivial degeneracies and quantum dimensions
     // 1, 2 and 3 take the Host decision at every integer rank budget, most of
     // which land exactly on a cumulative `dim(c)` sum, in f64 and c64.
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(
         su2_rule(),
         [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
@@ -663,14 +621,13 @@ fn typed_cuda_su2_svd_trunc_matches_host_at_every_weighted_rank_budget() {
     // Hashed fills keep singular values apart, so device rounding cannot
     // reorder a near-tie that the budget then splits.
     let mut ordinal = 0usize;
-    let real = TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| {
+    let real = TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
         ordinal += 1;
         pseudo_random_c64(ordinal).re
     })
     .unwrap();
     let complex = TensorMap::<_, Complex64>::from_subblock_fn(
         engine,
-        &runtime,
         [&leg, &leg],
         [&leg],
         distinct_c64_fill(),
@@ -729,26 +686,16 @@ fn assert_svd_trunc_downloads_only_the_spectrum<D>(
 fn typed_cuda_svd_trunc_downloads_only_the_spectrum() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let runtime = Runtime::new();
     let u1 = Arc::new(U1FusionRule);
     let rows = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3), (charge(1), 2)]).unwrap();
     let cols = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
-    let complex = TensorMap::<_, Complex64>::from_subblock_fn(
-        engine,
-        &runtime,
-        [&rows],
-        [&cols],
-        distinct_c64_fill(),
-    )
-    .unwrap();
+    let complex =
+        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&rows], [&cols], distinct_c64_fill())
+            .unwrap();
     let mut real_fill = distinct_c64_fill();
-    let real = TensorMap::<_, f64>::from_subblock_fn(
-        engine,
-        &runtime,
-        [&rows],
-        [&cols],
-        |trees, index| real_fill(trees, index).re,
-    )
+    let real = TensorMap::<_, f64>::from_subblock_fn(engine, [&rows], [&cols], |trees, index| {
+        real_fill(trees, index).re
+    })
     .unwrap();
     assert_svd_trunc_downloads_only_the_spectrum(engine, cuda, &real);
     assert_svd_trunc_downloads_only_the_spectrum(engine, cuda, &complex);

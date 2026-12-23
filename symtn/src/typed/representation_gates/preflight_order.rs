@@ -69,26 +69,18 @@ macro_rules! misuse {
     ($engine:ident, $v:expr, $w:expr, $dtype:ty, $value:expr) => {{
         let (v, w) = (&$v, &$w);
         let value: fn(f64) -> $dtype = $value;
-        let runtime = Runtime::new();
-        let other = Runtime::new();
-        let mut rand = |rt: &Runtime, cod: &GradedSpace<_>, dom: &GradedSpace<_>, seed| {
-            TensorMap::<_, $dtype>::rand_with_seed($engine, rt, [cod], [dom], seed).unwrap()
+        let mut rand = |cod: &GradedSpace<_>, dom: &GradedSpace<_>, seed| {
+            TensorMap::<_, $dtype>::rand_with_seed($engine, [cod], [dom], seed).unwrap()
         };
-        let vv = rand(&runtime, v, v, 1);
-        let vw = rand(&runtime, v, w, 2);
-        let wv = rand(&runtime, w, v, 3);
-        let wv_other = rand(&other, w, v, 4);
-        let y = rand(&runtime, v, v, 6);
-        let d: TensorMap<_, $dtype> = TensorMap::diagonal(
-            $engine,
-            &runtime,
-            v,
-            spectrum(v, |k| value(1.0 + 0.5 * k as f64)),
-        )
-        .unwrap();
+        let vv = rand(v, v, 1);
+        let vw = rand(v, w, 2);
+        let wv = rand(w, v, 3);
+        let wv_other = rand(w, v, 4);
+        let y = rand(v, v, 6);
+        let d: TensorMap<_, $dtype> =
+            TensorMap::diagonal($engine, v, spectrum(v, |k| value(1.0 + 0.5 * k as f64))).unwrap();
         let singular: TensorMap<_, $dtype> = TensorMap::diagonal(
             $engine,
-            &runtime,
             v,
             spectrum(v, |k| {
                 <$dtype>::from_real(if k == 2 { 0.0 } else { k as f64 })
@@ -316,13 +308,9 @@ fn misuse_reports_one_first_error_in_both_modes() {
 macro_rules! rule_rows {
     ($engine:ident, $divisor_leg:expr, $rhs_leg:expr, $dtype:ty) => {{
         let (a, b) = (&$divisor_leg, &$rhs_leg);
-        let runtime = Runtime::new();
-        let other = Runtime::new();
-        let divisor =
-            TensorMap::<_, $dtype>::rand_with_seed($engine, &runtime, [a], [a], 1).unwrap();
-        let rhs = TensorMap::<_, $dtype>::rand_with_seed($engine, &runtime, [b], [b], 2).unwrap();
-        let rhs_other =
-            TensorMap::<_, $dtype>::rand_with_seed($engine, &other, [b], [b], 3).unwrap();
+        let divisor = TensorMap::<_, $dtype>::rand_with_seed($engine, [a], [a], 1).unwrap();
+        let rhs = TensorMap::<_, $dtype>::rand_with_seed($engine, [b], [b], 2).unwrap();
+        let rhs_other = TensorMap::<_, $dtype>::rand_with_seed($engine, [b], [b], 3).unwrap();
         let rhs_lazy = rhs.adjoint($engine).unwrap();
         vec![
             text(&divisor.solve($engine, &[0], &[1], &rhs, &[0], &[1])),
@@ -390,7 +378,6 @@ fn rule_mismatch_is_the_first_error_in_both_modes() {
 #[test]
 fn compact_divisor_solve_lands_on_the_documented_spaces() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let u1 = Arc::new(U1FusionRule);
     let v = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
     // Row `a` of every sector divides by `1 + a`.
@@ -408,8 +395,8 @@ fn compact_divisor_solve_lands_on_the_documented_spaces() {
             })
             .collect::<Vec<_>>()
     };
-    let d: TensorMap<_, f64> = TensorMap::diagonal(engine, &runtime, &v, by_row(&v, 1.0)).unwrap();
-    let canonical = owned(&TensorMap::<_, f64>::zeros(engine, &runtime, [&v], [&v]).unwrap())
+    let d: TensorMap<_, f64> = TensorMap::diagonal(engine, &v, by_row(&v, 1.0)).unwrap();
+    let canonical = owned(&TensorMap::<_, f64>::zeros(engine, [&v], [&v]).unwrap())
         .space
         .clone();
 
@@ -426,7 +413,6 @@ fn compact_divisor_solve_lands_on_the_documented_spaces() {
         }
     }
     let rhs = TensorMap {
-        runtime: runtime.clone(),
         repr: owned_repr(TypedTensorBody::dense(canonical.clone(), data)),
     };
     let solved = d.solve(engine, &[0], &[1], &rhs, &[0], &[1]).unwrap();
@@ -457,10 +443,9 @@ fn compact_divisor_solve_lands_on_the_documented_spaces() {
 
     // `D \ D'` with `D` on the bond layout.
     let d_scaled = TensorMap {
-        runtime: runtime.clone(),
         repr: owned_repr(TypedTensorBody::diagonal(
             canonical.clone(),
-            TensorMap::<_, f64>::diagonal(engine, &runtime, &v, by_row(&v, 2.0))
+            TensorMap::<_, f64>::diagonal(engine, &v, by_row(&v, 2.0))
                 .unwrap()
                 .spectrum()
                 .unwrap()
@@ -487,7 +472,6 @@ fn compact_divisor_solve_lands_on_the_documented_spaces() {
 #[test]
 fn isomorphism_is_checked_per_coupled_sector() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let runtime = Runtime::new();
     let u1 = Arc::new(U1FusionRule);
     let leg = |pairs: &[(i32, usize)]| {
         GradedSpace::new(
@@ -500,11 +484,8 @@ fn isomorphism_is_checked_per_coupled_sector() {
         (leg(&[(0, 1), (1, 1)]), leg(&[(0, 1)])),
         (leg(&[(0, 1), (1, 1)]), leg(&[(0, 1), (2, 1)])),
     ] {
-        let t = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&codomain], [&domain], 1)
-            .unwrap();
-        let rhs =
-            TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&codomain], [&codomain], 2)
-                .unwrap();
+        let t = TensorMap::<_, f64>::rand_with_seed(engine, [&codomain], [&domain], 1).unwrap();
+        let rhs = TensorMap::<_, f64>::rand_with_seed(engine, [&codomain], [&codomain], 2).unwrap();
         assert_eq!(text(&t.inv(engine, &[0], &[1])), NOT_ISO_INV);
         assert_eq!(
             text(&t.solve(engine, &[0], &[1], &rhs, &[0], &[1])),

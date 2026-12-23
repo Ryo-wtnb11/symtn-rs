@@ -7,13 +7,12 @@ fn sun_checked_generic_compact_svd_preserves_provider_and_reconstructs() {
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, _| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
             trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
         })
         .unwrap();
@@ -57,13 +56,11 @@ fn sun_checked_generic_compact_svd_preserves_provider_and_reconstructs() {
 fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let bond =
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &bond,
         [
             (
@@ -90,7 +87,6 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
 
     let expected_u: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         u.codomain().iter(),
         u.domain().iter(),
         |trees, ij| {
@@ -105,7 +101,6 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
     .unwrap();
     let expected_vh: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
         engine,
-        &runtime,
         vh.codomain().iter(),
         vh.domain().iter(),
         |trees, ij| {
@@ -152,7 +147,6 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
     ] {
         let identity: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
             engine,
-            &runtime,
             gram.codomain().iter(),
             gram.domain().iter(),
             |_, ij| Complex64::new(f64::from(ij[0] == ij[1]), 0.0),
@@ -238,14 +232,13 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
 fn checked_compact_diagonal_svd_preserves_dual_and_changed_roles() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let dual_bond = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)])
         .unwrap()
         .dual()
         .unwrap();
     let input: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &runtime, &dual_bond, [(Label::X, vec![-2.0, 0.0])]).unwrap();
+        TensorMap::diagonal(engine, &dual_bond, [(Label::X, vec![-2.0, 0.0])]).unwrap();
     let Svd { u, s, vh } = input.svd_compact(engine, &[0], &[1]).unwrap();
     assert!(std::ptr::eq(u.rule(), provider.as_ref()));
     assert_eq!(s.diagview(engine).unwrap()[0].values, [2.0, 0.0]);
@@ -286,14 +279,13 @@ fn checked_compact_diagonal_svd_preserves_dual_and_changed_roles() {
 fn checked_generic_full_svd_keeps_dense_s_for_equal_total_but_unequal_sector_bonds() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let rows =
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
     let cols =
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 3), (Label::X, 2)]).unwrap();
     let input: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&rows], [&cols], |_, ij| {
+        TensorMap::from_subblock_fn(engine, [&rows], [&cols], |_, ij| {
             if ij[0] == ij[1] {
                 2.0
             } else {
@@ -322,13 +314,12 @@ fn sun_checked_generic_full_svd_preserves_provider_reconstructs_and_accepts_lazy
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, _| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
             trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
         })
         .unwrap();
@@ -410,13 +401,12 @@ fn sun_checked_generic_svd_vals_matches_compact_spectrum() {
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |trees, _| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
             trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
         })
         .unwrap();
@@ -438,12 +428,10 @@ fn checked_compact_svd_vals_refuses_bent_leg_roles_and_surfaces_a_decode_failure
     let _serial = crate::counting_alloc::serial();
     use symtn::typed::{CheckedGenericPlanError, OperationError};
 
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
     let compact: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
-        &runtime,
         &leg,
         [
             (Label::X, vec![-3.0, 0.0, 2.0]),
@@ -474,11 +462,10 @@ fn checked_generic_compact_svd_failure_is_typed_and_nonpublishing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _cache = cache_exclusive();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(122));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
     let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
+        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
     // The construction published the layouts this operation walks; a
     // provider whose answers change is not one identity, so the cached
@@ -499,18 +486,16 @@ fn checked_generic_compact_svd_failure_is_typed_and_nonpublishing() {
 fn checked_generic_full_svd_failure_is_typed_and_nonpublishing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, ij| {
-            if ij[0] == ij[1] {
-                2.0
-            } else {
-                0.25
-            }
-        })
-        .unwrap();
+    let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
+        if ij[0] == ij[1] {
+            2.0
+        } else {
+            0.25
+        }
+    })
+    .unwrap();
     let before = source.dense_data().unwrap().to_vec();
     provider.fail_algebra.store(true, Ordering::Relaxed);
     let error = source.svd_full(engine, &[0], &[1]).unwrap_err();
@@ -530,7 +515,7 @@ fn checked_generic_full_svd_failure_is_typed_and_nonpublishing() {
 /// squared singular values.
 #[cfg(feature = "cgc-gen")]
 macro_rules! assert_sun_compact_laws {
-    ($engine:ident, $runtime:expr, $source:expr) => {{
+    ($engine:ident, $source:expr) => {{
         let source = $source;
         let assert_close = |$engine: &mut dyn Engine,
                             actual: &TensorMap<_, _>,
@@ -558,7 +543,6 @@ macro_rules! assert_sun_compact_laws {
             let rank = codomain.iter().count();
             let identity = TensorMap::from_subblock_fn(
                 $engine,
-                $runtime,
                 codomain.iter(),
                 domain.iter(),
                 |trees, ij| {
@@ -686,7 +670,6 @@ fn sun_checked_generic_compact_factors_and_spectra_on_facade_layouts() {
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
-    let runtime = Runtime::new();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -715,7 +698,6 @@ fn sun_checked_generic_compact_factors_and_spectra_on_facade_layouts() {
         let mut salt = 0;
         let real: TensorMap<_, f64> = TensorMap::from_subblock_fn(
             engine,
-            &runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             |_, _| {
@@ -724,10 +706,9 @@ fn sun_checked_generic_compact_factors_and_spectra_on_facade_layouts() {
             },
         )
         .unwrap();
-        assert_sun_compact_laws!(engine, &runtime, &real);
+        assert_sun_compact_laws!(engine, &real);
         let complex: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
             engine,
-            &runtime,
             codomain.iter().copied(),
             domain.iter().copied(),
             |_, _| {
@@ -736,6 +717,6 @@ fn sun_checked_generic_compact_factors_and_spectra_on_facade_layouts() {
             },
         )
         .unwrap();
-        assert_sun_compact_laws!(engine, &runtime, &complex);
+        assert_sun_compact_laws!(engine, &complex);
     }
 }

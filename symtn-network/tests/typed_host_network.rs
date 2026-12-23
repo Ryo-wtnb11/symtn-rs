@@ -15,7 +15,7 @@ use symtn::sector::{
 };
 use symtn::typed::FusionAlgebraError;
 use symtn::typed::{Complex64, Error, TensorScalar};
-use symtn::typed::{GradedSpace, Runtime, TensorMap};
+use symtn::typed::{GradedSpace, TensorMap};
 use symtn_network::plan_cache;
 
 use crate::network_support;
@@ -67,12 +67,8 @@ where
     );
 }
 
-fn assert_pair_case<R, D>(
-    engine: &mut dyn Engine,
-    runtime: &Runtime,
-    space: &GradedSpace<R>,
-    seed: u64,
-) where
+fn assert_pair_case<R, D>(engine: &mut dyn Engine, space: &GradedSpace<R>, seed: u64)
+where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = FusionAlgebraError,
@@ -83,9 +79,8 @@ fn assert_pair_case<R, D>(
         + Send,
     D: TensorScalar + Send + Sync + numerics::Numeric + 'static,
 {
-    let lhs = TensorMap::<R, D>::rand_with_seed(engine, runtime, [space], [space], seed).unwrap();
-    let rhs =
-        TensorMap::<R, D>::rand_with_seed(engine, runtime, [space], [space], seed + 1).unwrap();
+    let lhs = TensorMap::<R, D>::rand_with_seed(engine, [space], [space], seed).unwrap();
+    let rhs = TensorMap::<R, D>::rand_with_seed(engine, [space], [space], seed + 1).unwrap();
     assert_pair(engine, &lhs, &rhs);
 }
 
@@ -93,22 +88,21 @@ fn assert_pair_case<R, D>(
 fn typed_host_network_provider_dtype_matrix_matches_direct_contract() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let u1 = u1_leg_2_3_2();
-    assert_pair_case::<_, f64>(engine, &runtime, &u1, 750_100);
-    assert_pair_case::<_, Complex64>(engine, &runtime, &u1, 750_102);
+    assert_pair_case::<_, f64>(engine, &u1, 750_100);
+    assert_pair_case::<_, Complex64>(engine, &u1, 750_102);
 
     let su2 = su2_leg_2_2_1();
-    assert_pair_case::<_, f64>(engine, &runtime, &su2, 750_110);
-    assert_pair_case::<_, Complex64>(engine, &runtime, &su2, 750_112);
+    assert_pair_case::<_, f64>(engine, &su2, 750_110);
+    assert_pair_case::<_, Complex64>(engine, &su2, 750_112);
 
     let fz2 = GradedSpace::new(
         FermionParityFusionRule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
-    assert_pair_case::<_, f64>(engine, &runtime, &fz2, 750_120);
-    assert_pair_case::<_, Complex64>(engine, &runtime, &fz2, 750_122);
+    assert_pair_case::<_, f64>(engine, &fz2, 750_120);
+    assert_pair_case::<_, Complex64>(engine, &fz2, 750_122);
 
     let product = GradedSpace::new(
         symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
@@ -124,8 +118,8 @@ fn typed_host_network_provider_dtype_matrix_matches_direct_contract() {
         ],
     )
     .unwrap();
-    assert_pair_case::<_, f64>(engine, &runtime, &product, 750_130);
-    assert_pair_case::<_, Complex64>(engine, &runtime, &product, 750_132);
+    assert_pair_case::<_, f64>(engine, &product, 750_130);
+    assert_pair_case::<_, Complex64>(engine, &product, 750_132);
 
     assert_eq!(
         plan_cache::stats().entries,
@@ -144,17 +138,16 @@ fn typed_host_network_provider_dtype_matrix_matches_direct_contract() {
 fn typed_workspaces_are_kept_per_payload_type_and_reused() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let u1 = u1_leg_2_3_2();
-    assert_pair_case::<_, f64>(engine, &runtime, &u1, 750_200);
-    assert_pair_case::<_, Complex64>(engine, &runtime, &u1, 750_202);
+    assert_pair_case::<_, f64>(engine, &u1, 750_200);
+    assert_pair_case::<_, Complex64>(engine, &u1, 750_202);
 
     let su2 = su2_leg_2_2_1();
-    assert_pair_case::<_, f64>(engine, &runtime, &su2, 750_210);
+    assert_pair_case::<_, f64>(engine, &su2, 750_210);
 
     // A later visit of the first payload type reuses its own workspace,
     // whatever ran in between.
-    assert_pair_case::<_, f64>(engine, &runtime, &u1, 750_230);
+    assert_pair_case::<_, f64>(engine, &u1, 750_230);
 
     assert_eq!(plan_cache::stats().entries, 1);
     let workspaces = plan_cache::workspace_stats(engine);
@@ -168,7 +161,7 @@ fn typed_workspaces_are_kept_per_payload_type_and_reused() {
     );
 }
 
-fn assert_high_rank_pairwise<R>(engine: &mut dyn Engine, runtime: &Runtime, space: &GradedSpace<R>)
+fn assert_high_rank_pairwise<R>(engine: &mut dyn Engine, space: &GradedSpace<R>)
 where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -180,11 +173,9 @@ where
         + Send,
 {
     let lhs =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space, space], [space, space], 101)
-            .unwrap();
+        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 101).unwrap();
     let rhs =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space, space], [space, space], 102)
-            .unwrap();
+        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 102).unwrap();
     let actual = net(
         &[op(&["i", "j"], &["k", "l"]), op(&["k", "l"], &["m", "n"])],
         &["i", "j"],
@@ -212,12 +203,11 @@ where
 fn pairwise_network_matches_direct_high_rank_contract() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    assert_high_rank_pairwise(engine, &runtime, &u1_leg_2_3_2());
-    assert_high_rank_pairwise(engine, &runtime, &su2_leg_2_2_1());
+    assert_high_rank_pairwise(engine, &u1_leg_2_3_2());
+    assert_high_rank_pairwise(engine, &su2_leg_2_2_1());
 }
 
-fn assert_permuted_output<R>(engine: &mut dyn Engine, runtime: &Runtime, space: &GradedSpace<R>)
+fn assert_permuted_output<R>(engine: &mut dyn Engine, space: &GradedSpace<R>)
 where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -229,11 +219,9 @@ where
         + Send,
 {
     let lhs =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space, space], [space, space], 111)
-            .unwrap();
+        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 111).unwrap();
     let rhs =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space, space], [space, space], 112)
-            .unwrap();
+        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 112).unwrap();
     let actual = net(
         &[op(&["i", "j"], &["k", "l"]), op(&["k", "l"], &["m", "n"])],
         &["j", "i"],
@@ -259,12 +247,11 @@ where
 fn permuted_output_labels_match_ordered_contract() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    assert_permuted_output(engine, &runtime, &u1_leg_2_3_2());
-    assert_permuted_output(engine, &runtime, &su2_leg_2_2_1());
+    assert_permuted_output(engine, &u1_leg_2_3_2());
+    assert_permuted_output(engine, &su2_leg_2_2_1());
 }
 
-fn assert_single_permute<R>(engine: &mut dyn Engine, runtime: &Runtime, space: &GradedSpace<R>)
+fn assert_single_permute<R>(engine: &mut dyn Engine, space: &GradedSpace<R>)
 where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -275,8 +262,7 @@ where
         + SectorCodec
         + Send,
 {
-    let tensor =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space], [space], 121).unwrap();
+    let tensor = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], 121).unwrap();
     let actual = net(&[op(&["i"], &["j"])], &["j"], &["i"])
         .contract(engine, &[&tensor])
         .unwrap();
@@ -292,12 +278,11 @@ where
 fn single_tensor_network_is_a_permute() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    assert_single_permute(engine, &runtime, &u1_leg_2_3_2());
-    assert_single_permute(engine, &runtime, &su2_leg_2_2_1());
+    assert_single_permute(engine, &u1_leg_2_3_2());
+    assert_single_permute(engine, &su2_leg_2_2_1());
 }
 
-fn assert_conj_norm<R>(engine: &mut dyn Engine, runtime: &Runtime, space: &GradedSpace<R>)
+fn assert_conj_norm<R>(engine: &mut dyn Engine, space: &GradedSpace<R>)
 where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -309,8 +294,7 @@ where
         + Send,
 {
     let tensor =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space, space], [space, space], 131)
-            .unwrap();
+        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 131).unwrap();
     let actual = net(
         &[
             conj(op(&["i", "j"], &["k", "l"])),
@@ -331,12 +315,11 @@ where
 fn scalar_output_with_conj_matches_norm_squared() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    assert_conj_norm(engine, &runtime, &u1_leg_2_3_2());
-    assert_conj_norm(engine, &runtime, &su2_leg_2_2_1());
+    assert_conj_norm(engine, &u1_leg_2_3_2());
+    assert_conj_norm(engine, &su2_leg_2_2_1());
 }
 
-fn assert_three_tensor_chain<R>(engine: &mut dyn Engine, runtime: &Runtime, space: &GradedSpace<R>)
+fn assert_three_tensor_chain<R>(engine: &mut dyn Engine, space: &GradedSpace<R>)
 where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -347,9 +330,8 @@ where
         + SectorCodec
         + Send,
 {
-    let psi =
-        TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space], [space, space], 141).unwrap();
-    let h = TensorMap::<R, f64>::rand_with_seed(engine, runtime, [space], [space], 142).unwrap();
+    let psi = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space, space], 141).unwrap();
+    let h = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], 142).unwrap();
     let actual = net(
         &[
             conj(op(&["p"], &["l", "r"])),
@@ -384,23 +366,19 @@ where
 fn three_tensor_chain_with_conj_matches_manual_contraction() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    assert_three_tensor_chain(engine, &runtime, &u1_leg_2_3_2());
-    assert_three_tensor_chain(engine, &runtime, &su2_leg_2_2_1());
+    assert_three_tensor_chain(engine, &u1_leg_2_3_2());
+    assert_three_tensor_chain(engine, &su2_leg_2_2_1());
 }
 
 #[test]
 fn wrong_input_codomain_split_is_rejected() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let space = u1_leg_2_3_2();
     let lhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 161)
-            .unwrap();
+        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 161).unwrap();
     let rhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 162)
-            .unwrap();
+        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 162).unwrap();
     let result = net(&[op(&["i", "j"], &[]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&lhs, &rhs]);
     assert!(
@@ -415,18 +393,13 @@ fn wrong_input_codomain_split_is_rejected() {
 fn operands_of_different_runtimes_are_a_runtime_mismatch() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let other = Runtime::new();
     let space = u1_leg_2_3_2();
     let lhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 165)
-            .unwrap();
+        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 165).unwrap();
     let rhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 166)
-            .unwrap();
+        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 166).unwrap();
     let foreign =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &other, [&space], [&space], 167)
-            .unwrap();
+        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 167).unwrap();
     let network = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"]);
     assert!(matches!(
         network.contract(engine, &[&lhs, &foreign]),
@@ -445,7 +418,6 @@ fn operands_of_different_runtimes_are_a_runtime_mismatch() {
 fn contracted_leg_degeneracy_mismatch_spells_out_both_legs() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let lhs_space = GradedSpace::new(
         Arc::clone(&provider),
@@ -454,22 +426,12 @@ fn contracted_leg_degeneracy_mismatch_spells_out_both_legs() {
     .unwrap();
     let rhs_space =
         GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 4), (charge(1), 2)]).unwrap();
-    let lhs = TensorMap::<U1FusionRule, f64>::rand_with_seed(
-        engine,
-        &runtime,
-        [&lhs_space],
-        [&lhs_space],
-        163,
-    )
-    .unwrap();
-    let rhs = TensorMap::<U1FusionRule, f64>::rand_with_seed(
-        engine,
-        &runtime,
-        [&rhs_space],
-        [&rhs_space],
-        164,
-    )
-    .unwrap();
+    let lhs =
+        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&lhs_space], [&lhs_space], 163)
+            .unwrap();
+    let rhs =
+        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&rhs_space], [&rhs_space], 164)
+            .unwrap();
     let message = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&lhs, &rhs])
         .unwrap_err()
@@ -489,16 +451,13 @@ fn contracted_leg_degeneracy_mismatch_spells_out_both_legs() {
 fn assert_host_network_contraction_rejects_non_symmetric<const ANYONIC: bool>(
     engine: &mut dyn Engine,
 ) {
-    let runtime = Runtime::new();
     let leg = GradedSpace::new(
         braiding_probe::RealBraidingProbe::<ANYONIC>,
         [(braiding_probe::ProbeSector, 2)],
     )
     .unwrap();
-    let lhs =
-        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg], [&leg], 1_372_000).unwrap();
-    let rhs =
-        TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg], [&leg], 1_372_001).unwrap();
+    let lhs = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_000).unwrap();
+    let rhs = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_001).unwrap();
     let error = net(&[op(&["a"], &["k"]), op(&["k"], &["b"])], &["a"], &["b"])
         .contract(engine, &[&lhs, &rhs])
         .unwrap_err();
@@ -538,12 +497,10 @@ fn network_contract_agrees_across_engine_widths() {
     let _cache = crate::plan_cache_serial();
     // A three-tensor chain on legs whose sectors have different degeneracies:
     // each pairwise step has several unequal blocks for the scheduler to split.
-    let runtime = Runtime::new();
     let leg = u1_leg_2_3_2();
     let make = |seed| {
         TensorMap::<_, f64>::rand_with_seed(
             &mut symtn::typed::CpuEngine::serial(),
-            &runtime,
             [&leg],
             [&leg],
             seed,
