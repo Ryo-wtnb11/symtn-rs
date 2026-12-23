@@ -240,8 +240,8 @@ fn public_signed_direct_release_measurement() {
                     engine,
                     &lhs,
                     &rhs,
-                    Dest::overwrite(&mut dst),
                     &mut workspace,
+                    Dest::overwrite(&mut dst),
                 )
                 .unwrap();
                 black_box(&dst);
@@ -310,8 +310,8 @@ fn public_dynamic_source_twist_release_measurement() {
                     engine,
                     &lhs,
                     &rhs,
-                    Dest::overwrite(&mut destination),
                     &mut workspace,
+                    Dest::overwrite(&mut destination),
                 )
                 .unwrap();
                 black_box(&destination);

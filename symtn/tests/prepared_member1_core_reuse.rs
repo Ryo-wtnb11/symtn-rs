@@ -72,8 +72,8 @@ trait Prepared<R, D> {
         &self,
         lhs: &StackedTensorMap<R, D>,
         rhs: &StackedTensorMap<R, D>,
-        dst: &mut StackedTensorMap<R, D>,
         workspace: &mut ContractWorkspace<R, D>,
+        dst: &mut StackedTensorMap<R, D>,
     );
 }
 
@@ -114,7 +114,7 @@ where
         op.execute(&lhs, &rhs, &mut other);
         other.take_output().unwrap()
     };
-    op.execute_into(&lhs, &rhs, &mut dst, &mut workspace);
+    op.execute_into(&lhs, &rhs, &mut workspace, &mut dst);
     let builds = plan_builds();
     let hits = plan_cache().hits();
     let mut warm_calls = None;
@@ -128,7 +128,7 @@ where
         assert_eq!(warm, 0, "{name} salt={salt}: warm execute allocated");
         warm_calls.get_or_insert(warm);
         assert_eq!(data(op.execute(&lhs, &rhs, &mut workspace)), want, "{name}");
-        op.execute_into(&lhs, &rhs, &mut dst, &mut workspace);
+        op.execute_into(&lhs, &rhs, &mut workspace, &mut dst);
         assert_eq!(data(&dst), want, "{name} salt={salt}: execute_into");
         assert_eq!(workspace.retained_bytes(), footprint, "{name}: footprint");
     }
@@ -250,16 +250,16 @@ macro_rules! prepared_impl {
                 &self,
                 lhs: &StackedTensorMap<R, D>,
                 rhs: &StackedTensorMap<R, D>,
-                dst: &mut StackedTensorMap<R, D>,
                 workspace: &mut ContractWorkspace<R, D>,
+                dst: &mut StackedTensorMap<R, D>,
             ) {
                 self.plan
                     .execute_into(
                         &mut *self.engine.borrow_mut(),
                         lhs,
                         rhs,
-                        Dest::overwrite(dst),
                         workspace,
+                        Dest::overwrite(dst),
                     )
                     .unwrap()
             }

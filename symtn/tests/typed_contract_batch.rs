@@ -106,8 +106,8 @@ where
             engine,
             &lhs,
             &rhs,
-            Dest::overwrite(&mut destination),
             &mut workspace,
+            Dest::overwrite(&mut destination),
         )
         .unwrap();
         for (i, member_case) in members.iter().enumerate() {
@@ -295,8 +295,8 @@ fn binding_errors_case(runtime: &Runtime, case: Case<symtn::sector::U1FusionRule
             engine,
             &wrong_count,
             &rhs,
-            Dest::overwrite(&mut destination),
-            &mut workspace
+            &mut workspace,
+            Dest::overwrite(&mut destination)
         )
         .err()
         .unwrap()
@@ -308,8 +308,8 @@ fn binding_errors_case(runtime: &Runtime, case: Case<symtn::sector::U1FusionRule
             engine,
             &lhs,
             &rhs,
-            Dest::overwrite(&mut destination),
-            &mut foreign
+            &mut foreign,
+            Dest::overwrite(&mut destination)
         )
         .err()
         .unwrap()
@@ -324,8 +324,8 @@ fn binding_errors_case(runtime: &Runtime, case: Case<symtn::sector::U1FusionRule
             engine,
             &lhs,
             &rhs,
-            Dest::overwrite(&mut wrong_destination),
-            &mut workspace
+            &mut workspace,
+            Dest::overwrite(&mut wrong_destination)
         )
         .err()
         .unwrap()
@@ -340,8 +340,8 @@ fn binding_errors_case(runtime: &Runtime, case: Case<symtn::sector::U1FusionRule
             engine,
             &wrong,
             &rhs,
-            Dest::overwrite(&mut destination),
-            &mut workspace
+            &mut workspace,
+            Dest::overwrite(&mut destination)
         ),
         Err(symtn::typed::Error::BatchSignatureMismatch { member: None, .. })
     ));
@@ -355,8 +355,8 @@ fn binding_errors_case(runtime: &Runtime, case: Case<symtn::sector::U1FusionRule
         engine,
         &lhs,
         &rhs,
-        Dest::overwrite(&mut destination),
         &mut second,
+        Dest::overwrite(&mut destination),
     )
     .unwrap();
     let singleton = rhs.select(engine, &[0]).unwrap();
@@ -682,8 +682,8 @@ fn check_twisted_members<R, D>(
             engine,
             &lhs,
             &rhs,
-            Dest::overwrite(&mut dst),
             &mut independent,
+            Dest::overwrite(&mut dst),
         )
         .unwrap();
         for (i, member) in members.iter().enumerate() {
@@ -710,8 +710,8 @@ fn check_twisted_members<R, D>(
                     engine,
                     &lhs,
                     &short_rhs,
-                    Dest::overwrite(&mut dst),
-                    &mut independent
+                    &mut independent,
+                    Dest::overwrite(&mut dst)
                 )
                 .is_invalid_argument("different member counts"));
             for (i, data) in before.iter().enumerate() {
@@ -843,8 +843,8 @@ fn check_fermionic_unit_batch<R, D>(
                     engine,
                     &lhs,
                     &short_rhs,
-                    Dest::overwrite(&mut destination),
-                    &mut workspace
+                    &mut workspace,
+                    Dest::overwrite(&mut destination)
                 )
                 .is_invalid_argument("different member counts"));
             for (i, expected) in before.iter().enumerate() {
@@ -1060,8 +1060,8 @@ fn check_mixed_signed_members<R, D>(
             engine,
             &lhs,
             &rhs,
-            Dest::overwrite(&mut dst),
             &mut other_workspace,
+            Dest::overwrite(&mut dst),
         )
         .unwrap();
         for (i, expected) in eager.iter().enumerate() {
@@ -1088,8 +1088,8 @@ fn check_mixed_signed_members<R, D>(
                     engine,
                     &lhs,
                     &short_rhs,
-                    Dest::overwrite(&mut dst),
-                    &mut other_workspace
+                    &mut other_workspace,
+                    Dest::overwrite(&mut dst)
                 )
                 .is_invalid_argument("different member counts"));
             for (i, before) in snapshot.iter().enumerate() {
@@ -1299,8 +1299,8 @@ where
                 engine,
                 &lhs,
                 &rhs,
-                Dest::overwrite(&mut dst),
                 &mut workspace,
+                Dest::overwrite(&mut dst),
             )
             .unwrap();
             for (i, oracle) in oracles.iter().enumerate() {
@@ -1434,8 +1434,8 @@ fn assert_dest_modes<R, D>(
             Dest::scaled(&mut dst, alpha, beta)
         };
         match (&contract, &compose) {
-            (Some(plan), _) => plan.execute_into(engine, &lhs, &rhs, dest, &mut workspace),
-            (_, Some(plan)) => plan.execute_into(engine, &lhs, &rhs, dest, &mut workspace),
+            (Some(plan), _) => plan.execute_into(engine, &lhs, &rhs, &mut workspace, dest),
+            (_, Some(plan)) => plan.execute_into(engine, &lhs, &rhs, &mut workspace, dest),
             _ => unreachable!(),
         }
         .unwrap();

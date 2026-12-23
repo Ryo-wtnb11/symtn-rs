@@ -113,13 +113,13 @@ fn device_gate<R, D>(
                     .unwrap()
             };
             let mut dst = poisoned(cuda);
-            plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut ws)
+            plan.execute_into(cuda, &lhs, &rhs, &mut ws, Dest::overwrite(&mut dst))
                 .unwrap();
             check(engine, &dst, &format!("cold execute_into over {name}"));
 
             let mut dst = poisoned(cuda);
             let before = cuda_transfer_stats();
-            plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut ws)
+            plan.execute_into(cuda, &lhs, &rhs, &mut ws, Dest::overwrite(&mut dst))
                 .unwrap();
             let warm = delta(cuda_transfer_stats(), before);
             assert_eq!(
@@ -256,7 +256,7 @@ fn record_counters<R, D>(
         .place(cuda)
         .unwrap();
         let (_, mut written) = counted(|| {
-            plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut into)
+            plan.execute_into(cuda, &lhs, &rhs, &mut into, Dest::overwrite(&mut dst))
                 .unwrap();
         });
         written[6] = into.retained_bytes() as u64;

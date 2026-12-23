@@ -144,15 +144,15 @@ fn corrupted_stack_errors_are_typed() {
             engine,
             &short,
             &rhs,
-            Dest::overwrite(&mut dst),
             &mut workspace,
+            Dest::overwrite(&mut dst),
         ),
         plan.execute_into(
             engine,
             &lhs,
             &rhs,
-            Dest::overwrite(&mut short_dst),
             &mut workspace,
+            Dest::overwrite(&mut short_dst),
         ),
     ]
     .map(Result::err);

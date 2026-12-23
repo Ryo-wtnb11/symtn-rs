@@ -602,8 +602,8 @@ fn prepared_empty_product_accumulate_refuses_a_broken_engine() {
                 &mut engine,
                 &lhs,
                 &rhs,
-                Dest::accumulate(&mut dst),
-                &mut workspace
+                &mut workspace,
+                Dest::accumulate(&mut dst)
             )
             .is_backend_failure(),
             "width {threads}"
@@ -612,6 +612,6 @@ fn prepared_empty_product_accumulate_refuses_a_broken_engine() {
             assert_eq!(dst.member(good, i).unwrap().dense_data().unwrap(), before);
         }
     }
-    plan.execute_into(good, &lhs, &rhs, Dest::accumulate(&mut dst), &mut workspace)
+    plan.execute_into(good, &lhs, &rhs, &mut workspace, Dest::accumulate(&mut dst))
         .unwrap();
 }

@@ -408,7 +408,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
                 .place(cuda)
                 .unwrap();
             let (_, written_counters) = delta(|| {
-                plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut into)
+                plan.execute_into(cuda, &lhs, &rhs, &mut into, Dest::overwrite(&mut dst))
                     .unwrap();
             });
             let written = dst.place(&mut symtn::typed::CpuEngine::serial()).unwrap();

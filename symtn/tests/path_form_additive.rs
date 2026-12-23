@@ -118,8 +118,8 @@ fn unified_methods_resolve_in_path_form() {
         engine,
         &stack,
         &stack,
-        Dest::overwrite(&mut dst),
         &mut workspace,
+        Dest::overwrite(&mut dst),
     )
     .unwrap();
     assert_eq!(
@@ -139,8 +139,8 @@ fn unified_methods_resolve_in_path_form() {
         engine,
         &stack,
         &stack,
-        Dest::overwrite(&mut dst),
         &mut workspace,
+        Dest::overwrite(&mut dst),
     )
     .unwrap();
     assert_eq!(
