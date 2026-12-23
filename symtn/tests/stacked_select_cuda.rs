@@ -8,8 +8,7 @@
 use num_complex::Complex64;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::Error;
-use symtn::typed::{GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{Error, GradedSpace, StackedTensorMap, TensorMap};
 
 use crate::stacked_fixtures as fixtures;
 use crate::stacked_fixtures::gather_counts;
@@ -48,7 +47,7 @@ macro_rules! device_select {
                 let again = selected.select($cuda, &reversed).unwrap();
                 assert_eq!(gather_counts(before), ONE_GATHER, "{label}: nested select submissions");
 
-                let (selected, again) = (selected.place(&mut symtn::typed::CpuEngine::serial()).unwrap(), again.place(&mut symtn::typed::CpuEngine::serial()).unwrap());
+                let (selected, again) = (selected.place(&mut symtn::CpuEngine::serial()).unwrap(), again.place(&mut symtn::CpuEngine::serial()).unwrap());
                 for (j, &i) in selection.iter().enumerate() {
                     fixtures::assert_bit_exact(
                         selected.member($engine, j).unwrap().dense_data().unwrap(),
@@ -77,7 +76,7 @@ macro_rules! device_select {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_select_is_bit_exact_with_one_gather_per_call() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     for_each_symmetry!(engine, device_select, cuda);
 
@@ -98,7 +97,7 @@ fn device_select_is_bit_exact_with_one_gather_per_call() {
     );
     assert_eq!(selected.len(), 3);
     assert!(selected
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap()
         .member(engine, 2)
         .unwrap()

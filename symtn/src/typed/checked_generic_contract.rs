@@ -766,13 +766,13 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// assert_eq!(id.trace_pairs(engine, &[(0, 1)])?.scalar(engine)?, 2.0);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn trace_pairs(
         &self,
@@ -838,7 +838,7 @@ where
     /// # Errors
     ///
     /// [`Error::RuleMismatch`];
-    /// [`crate::typed::OperationError::UnsupportedContractionBraiding`] for a
+    /// [`crate::error::OperationError::UnsupportedContractionBraiding`] for a
     /// non-symmetric braiding, even with an empty `pairs`; the pair-list errors
     /// of [`Self::trace_pairs`]; [`Error::UnsupportedDestination`] for a
     /// lazy-adjoint or compact diagonal destination, and

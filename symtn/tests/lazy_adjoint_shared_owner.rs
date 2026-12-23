@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use num_complex::Complex64;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{BlockFusionTrees, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, GradedSpace, TensorMap};
 
 use common::{assert_same_tensor, literal_adjoint_payload, literal_weighted_trace};
 
@@ -329,12 +329,12 @@ fn su2_tr_matches_the_literal_weighted_diagonal_sum_and_conjugates_lazily() {
         TensorMap::from_subblock_fn(engine, [&leg, &other], [&leg, &leg], complex_value).unwrap();
     assert!(matches!(
         non_endomorphism.tr(engine).unwrap_err(),
-        symtn::typed::Error::Operation(operation)
-            if matches!(*operation, symtn::typed::OperationError::SpaceMismatch { .. })
+        symtn::Error::Operation(operation)
+            if matches!(*operation, symtn::error::OperationError::SpaceMismatch { .. })
     ));
     assert!(matches!(
         non_endomorphism.adjoint(engine).unwrap().tr(engine).unwrap_err(),
-        symtn::typed::Error::Operation(operation)
-            if matches!(*operation, symtn::typed::OperationError::SpaceMismatch { .. })
+        symtn::Error::Operation(operation)
+            if matches!(*operation, symtn::error::OperationError::SpaceMismatch { .. })
     ));
 }

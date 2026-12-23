@@ -16,14 +16,13 @@
 use crate::su2::{su2_irrep, su2_rule};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::BlockFusionTrees;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, GradedSpace, TensorMap};
 
 use crate::legs::{su2_on, u1_on};
 use crate::numerics::nan_folded_bits;

@@ -205,7 +205,7 @@ where
         return Ok(());
     };
     let braiding = <R::Mode as NetworkModeDispatch<R, D>>::braiding_style(first.rule());
-    symtn::typed::admit_braiding(symtn::typed::BraidingOp::Contraction, braiding)
+    symtn::__network::admit_braiding(symtn::error::BraidingOp::Contraction, braiding)
         .map_err(Error::from)
 }
 

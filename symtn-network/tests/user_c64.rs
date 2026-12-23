@@ -3,16 +3,14 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
-use symtn::typed::Engine;
+use symtn::Engine;
 
-use symtn::sector::U1FusionRule;
+use symtn::error::FusionAlgebraError;
 use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
-    TypedSectorAdmission,
+    TypedSectorAdmission, U1FusionRule,
 };
-use symtn::typed::Complex64;
-use symtn::typed::FusionAlgebraError;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, TensorMap};
 
 use crate::network_support;
 use network_support::{conj, net, op};
@@ -76,7 +74,7 @@ where
 /// conjugation: a Hermitian expectation value is real.
 #[test]
 fn network_conj_expectation_value_is_real() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let u1 = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],

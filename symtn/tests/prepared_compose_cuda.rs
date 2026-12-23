@@ -9,14 +9,14 @@
 use crate::common;
 use crate::numerics;
 use crate::prepared;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use std::collections::BTreeSet;
 use std::fmt::Debug;
 
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::{ComposePlan, GradedSpace, StackedTensorMap};
+use symtn::{ComposePlan, GradedSpace, StackedTensorMap};
 
 use common::{DevicePayload, DeviceRule};
 use prepared::{compose_oracle, filled, fz2u1_legs, members, su2_legs, u1_legs};
@@ -26,8 +26,8 @@ use crate::fixtures;
 use fixtures::delta;
 
 fn device_gate<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     label: &str,
     (v, w): (GradedSpace<R>, GradedSpace<R>),
 ) where
@@ -64,10 +64,10 @@ fn device_gate<R, D>(
                 oracle
             })
             .collect();
-        let check = |engine: &mut dyn symtn::typed::Engine,
-                     stack: &StackedTensorMap<R, D, symtn::typed::CudaStorage<D>>,
+        let check = |engine: &mut dyn symtn::Engine,
+                     stack: &StackedTensorMap<R, D, symtn::CudaStorage<D>>,
                      what: &str| {
-            let host = stack.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+            let host = stack.place(&mut symtn::CpuEngine::serial()).unwrap();
             for (index, oracle) in oracles.iter().enumerate() {
                 numerics::assert_nonzero_slices_close(
                     &format!("{label}: {what}, member {index}"),
@@ -105,7 +105,7 @@ fn device_gate<R, D>(
             (D::entry(f64::NAN, f64::NAN), "NaN"),
             (D::entry(-3.0e17, 7.5), "garbage"),
         ] {
-            let poisoned = |cuda: &mut symtn::typed::CudaEngine| {
+            let poisoned = |cuda: &mut symtn::CudaEngine| {
                 StackedTensorMap::pack(&filled::<R, D>(&[&v, &v], &[&v], count, fill))
                     .unwrap()
                     .place(cuda)
@@ -147,7 +147,7 @@ fn device_gate<R, D>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_handle_equals_the_oracle_with_b_independent_submissions() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     device_gate::<_, f64>(engine, cuda, "U1", u1_legs());
     device_gate::<_, Complex64>(engine, cuda, "U1", u1_legs());
@@ -203,8 +203,8 @@ fn bits<D: DevicePayload>(values: &[D]) -> Vec<[u64; 2]> {
 /// new dyadic values per call: device members bit-equal to Host eager
 /// `compose` (every product and sum is exact), and every call's counters.
 fn record_counters<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     label: &str,
     (v, w): (GradedSpace<R>, GradedSpace<R>),
     rows: &mut Vec<(String, Counters)>,
@@ -216,7 +216,7 @@ fn record_counters<R, D>(
     // Each fixture's rows start from an engine holding no device state, so
     // the table does not depend on which fixture ran first on this engine.
     symtn::scratch::trim(cuda);
-    let stacks = |cuda: &mut symtn::typed::CudaEngine, count, salt| {
+    let stacks = |cuda: &mut symtn::CudaEngine, count, salt| {
         let a = members::<R, D>(&[&v, &v], &[&w], count, salt);
         let b = members::<R, D>(&[&w], &[&v], count, salt + 1);
         let lhs = StackedTensorMap::pack(&a).unwrap().place(cuda).unwrap();
@@ -241,7 +241,7 @@ fn record_counters<R, D>(
         let returned = workspace
             .take_output()
             .unwrap()
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap();
         let mut dst = StackedTensorMap::pack(&filled::<R, D>(
             &[&v, &v],
@@ -257,7 +257,7 @@ fn record_counters<R, D>(
                 .unwrap();
         });
         written[6] = into.retained_bytes() as u64;
-        let written_host = dst.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+        let written_host = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
         let output_bytes = (count
             * returned
                 .member(engine, 0)
@@ -306,7 +306,7 @@ fn record_counters<R, D>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_counters_are_pinned_against_the_base() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let mut rows = Vec::new();
     record_counters::<_, f64>(engine, cuda, "U1", u1_legs(), &mut rows);

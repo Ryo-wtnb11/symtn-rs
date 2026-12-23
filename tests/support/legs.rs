@@ -18,7 +18,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, LieGroupFusionRule, LieIrrep,
     MultiplicityFreeAdmissionMode, ProductFusionRule, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::GradedSpace;
+use symtn::GradedSpace;
 
 /// U(1) leg with `(charge, degeneracy)` sectors.
 pub fn u1_leg(pairs: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {

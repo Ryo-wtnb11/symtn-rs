@@ -20,8 +20,8 @@ use symtn::sector::LieIrrep;
 use num_complex::Complex64;
 
 use crate::tables::*;
-use symtn::typed::__network::NetworkReuseClass;
-use symtn::typed::{Engine, GradedSpace, TensorMap};
+use symtn::__network::NetworkReuseClass;
+use symtn::{Engine, GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -42,7 +42,7 @@ fn exact_zeros<D: Copy + Into<Complex64>>(values: &[D]) -> bool {
 }
 
 fn form<R, D>(t: &TensorMap<R, D>) -> NetworkReuseClass {
-    symtn::typed::__network::network_reuse_class(t, false)
+    symtn::__network::network_reuse_class(t, false)
 }
 
 /// Runs the dense, lazy-adjoint (when `adjoint` gives one) and compact rows on `[leg, leg*] <- [leg]`
@@ -156,7 +156,7 @@ const COMPLEX: fn(Complex64) -> Complex64 = |z| z;
 
 #[test]
 fn multiplicity_free_zeros_like_keeps_space_and_form() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     zeros_rows!(engine, u1_leg_2_3_1(), f64, REAL);
     zeros_rows!(engine, u1_leg_2_3_1(), Complex64, COMPLEX);
     zeros_rows!(engine, su2_leg_2_3_1(), f64, REAL);
@@ -165,7 +165,7 @@ fn multiplicity_free_zeros_like_keeps_space_and_form() {
 
 #[test]
 fn complex_symbol_zeros_like_keeps_space_and_form() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // Fibonacci has complex F/R symbols (`Scalar = Complex64`). Its payload
     // is complex and it has no `adjoint` (both compile-time absent), so the
     // lane has the dense and compact rows.
@@ -212,7 +212,7 @@ mod checked {
 
     #[test]
     fn checked_generic_zeros_like_matches_the_multiplicity_free_rule() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         for (mf, checked) in [
             (
                 zeros_rows!(engine, su2_leg_2_3_1(), f64, REAL),
@@ -229,7 +229,7 @@ mod checked {
 
     #[test]
     fn su3_zeros_like_keeps_space_and_form() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         zeros_rows!(engine, su3_leg(), f64, REAL);
         zeros_rows!(engine, su3_leg(), Complex64, COMPLEX);
     }

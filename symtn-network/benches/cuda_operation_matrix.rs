@@ -43,19 +43,17 @@ mod device {
     use std::{hint::black_box, time::Instant};
     use symtn::sector::charge;
 
+    use symtn::bounds::SpectrumMagnitude;
+    use symtn::error::FusionAlgebraError;
     use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
     use symtn::sector::{
-        CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols,
-        SectorCodec, TypedSectorAdmission,
+        CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
+        MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, ProductSector, SectorCodec,
+        TypedSectorAdmission, U1FusionRule, U1Irrep,
     };
-    use symtn::sector::{
-        FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-    };
-    use symtn::typed::FusionAlgebraError;
-    use symtn::typed::{Complex32, Complex64};
-    use symtn::typed::{
-        ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, Eigh, GradedSpace, Qr,
-        SpectrumMagnitude, Svd, TensorMap, Truncation,
+    use symtn::{
+        Complex32, Complex64, ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, Eigh,
+        GradedSpace, Qr, Svd, TensorMap, Truncation,
     };
     use symtn_network::Network;
 
@@ -179,7 +177,7 @@ mod device {
     /// The double-precision values are unchanged, so the pinned baseline CSVs
     /// keep their `check` column bit for bit.
     pub(super) trait HarnessScalar:
-        symtn::typed::CudaFactorizationPayload + SpectrumMagnitude
+        symtn::bounds::CudaFactorizationPayload + SpectrumMagnitude
     {
         const NAME: &'static str;
         const CHECK_TOLERANCE: f64;
@@ -1379,7 +1377,7 @@ mod device {
                                 engine,
                                 &[0],
                                 &[1],
-                                symtn::typed::HermitianTol::DEFAULT,
+                                symtn::HermitianTol::DEFAULT,
                             )
                         },
                         barrier,
@@ -1397,7 +1395,7 @@ mod device {
                                                 engine,
                                                 &[0],
                                                 &[1],
-                                                symtn::typed::HermitianTol::DEFAULT,
+                                                symtn::HermitianTol::DEFAULT,
                                             )
                                             .expect("Host eigh_full"),
                                     )

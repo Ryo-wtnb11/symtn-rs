@@ -155,7 +155,7 @@ fn checked_generic_reduction_dimension_failure_is_typed_and_nonpublishing() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_adjoint_and_reductions_preserve_provider_and_errors() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
@@ -282,8 +282,8 @@ fn checked_tr_matches_the_literal_weighted_sum_and_keeps_error_precedence() {
     ] {
         assert!(matches!(
             tensor.tr(engine).unwrap_err(),
-            symtn::typed::Error::Operation(operation)
-                if matches!(*operation, symtn::typed::OperationError::SpaceMismatch { .. })
+            symtn::Error::Operation(operation)
+                if matches!(*operation, symtn::error::OperationError::SpaceMismatch { .. })
         ));
     }
     assert_eq!(provider.coefficient_queries.load(Ordering::Relaxed), 0);
@@ -476,8 +476,8 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
     ] {
         assert!(matches!(
             a.inner(engine, b).unwrap_err(),
-            symtn::typed::Error::Operation(operation)
-                if matches!(*operation, symtn::typed::OperationError::SpaceMismatch { .. })
+            symtn::Error::Operation(operation)
+                if matches!(*operation, symtn::error::OperationError::SpaceMismatch { .. })
         ));
     }
     assert_eq!(provider.coefficient_queries.load(Ordering::Relaxed), 0);

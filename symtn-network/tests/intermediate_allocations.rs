@@ -18,13 +18,12 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::Arc;
-use symtn::typed::ContractSpec;
-use symtn::typed::Engine;
+use symtn::{ContractSpec, Engine};
 use symtn_core as sector_types;
 
+use symtn::bounds::TensorScalar;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{Complex32, Complex64, TensorScalar};
-use symtn::typed::{GradedSpace, TensorMap as TypedTensorMap};
+use symtn::{Complex32, Complex64, GradedSpace, TensorMap as TypedTensorMap};
 
 #[path = "../../tests/support/isolation.rs"]
 mod isolation;
@@ -47,7 +46,7 @@ fn warm_cached_pool_reuses_receiver_sized_dense_payloads() {
     ) {
         return;
     }
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let bond = GradedSpace::new(Arc::clone(&provider), [(charge(0), 7)]).unwrap();
     let left = GradedSpace::new(Arc::clone(&provider), [(charge(0), 5)]).unwrap();
@@ -634,7 +633,7 @@ fn first_execution_lays_out_temporaries_in_the_consumer_contracted_order() {
     ) {
         return;
     }
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     temporary_contracted_order_worker(engine);
 }
 
@@ -1178,14 +1177,14 @@ fn warm_lazy_conj_replay_does_not_materialize_the_input() {
     ) {
         return;
     }
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     lazy_conj_worker(engine);
 }
 
 #[test]
 fn typed_overwrite_replay_allocates_the_output_alone_in_a_kept_workspace() {
     if let Ok(dtype) = std::env::var("SYMTN_TYPED_ALLOC_DTYPE") {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let chi = std::env::var("SYMTN_TYPED_ALLOC_CHI")
             .unwrap()
             .parse()

@@ -9,7 +9,7 @@
 #![cfg(feature = "cuda")]
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{BlockShape, CpuEngine, Dest, GradedSpace, TensorMap};
+use symtn::{BlockShape, CpuEngine, Dest, GradedSpace, TensorMap};
 
 use crate::fixtures::{alternating, assert_tensors_close, block_bytes, hetero, moved, G, H};
 use crate::legs::u1_leg;
@@ -221,7 +221,7 @@ fn foreign_part_refused() {
     let moved = moved(|| result = Some(mixed.permute(&mut other, &[1], &[0])));
     assert!(matches!(
         result.unwrap(),
-        Err(symtn::typed::Error::PlacementMismatch)
+        Err(symtn::Error::PlacementMismatch)
     ));
     assert_eq!(moved, (0, 0));
 }

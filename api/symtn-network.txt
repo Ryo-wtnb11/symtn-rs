@@ -60,8 +60,8 @@ impl core::cmp::Eq for symtn_network::ContractError
 pub fn symtn_network::ContractError::assert_fields_are_eq(&self)
 impl core::cmp::PartialEq for symtn_network::ContractError
 pub fn symtn_network::ContractError::eq(&self, &symtn_network::ContractError) -> bool
-impl core::convert::From<symtn_network::ContractError> for symtn::error::Error
-pub fn symtn::error::Error::from(symtn_network::ContractError) -> Self
+impl core::convert::From<symtn_network::ContractError> for symtn::facade_error::Error
+pub fn symtn::facade_error::Error::from(symtn_network::ContractError) -> Self
 impl core::error::Error for symtn_network::ContractError
 impl core::fmt::Debug for symtn_network::ContractError
 pub fn symtn_network::ContractError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -316,7 +316,7 @@ impl symtn_network::Network
 pub fn symtn_network::Network::contract<T: symtn_network::NetworkOperand>(&self, &mut impl symtn::typed::exec_context::ExecContext + ?core::marker::Sized, &[&T]) -> core::result::Result<T, <T as symtn_network::NetworkOperand>::Error>
 impl symtn_network::Network
 pub fn symtn_network::Network::new<I, L>(I, impl core::iter::traits::collect::IntoIterator<Item = bool>, impl core::iter::traits::collect::IntoIterator<Item = usize>, impl core::iter::traits::collect::IntoIterator<Item = L>, core::option::Option<usize>) -> core::result::Result<Self, symtn_network::ContractError> where I: core::iter::traits::collect::IntoIterator, <I as core::iter::traits::collect::IntoIterator>::Item: core::iter::traits::collect::IntoIterator<Item = L>, L: core::convert::Into<symtn_network::TemporaryLabel>
-pub fn symtn_network::Network::plan<R, D, S>(&self, &[&symtn::typed::tensor_repr::TensorMap<R, D, S>], &impl symtn_network::DenseContractionOptimizer + ?core::marker::Sized) -> core::result::Result<symtn_network::PlannedNetwork, symtn::error::Error> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn_network::network::dispatch::NetworkModeDispatch<R, D>, D: symtn::typed::scalar::TensorScalar, S: symtn_core::storage::TensorStorage<D>
+pub fn symtn_network::Network::plan<R, D, S>(&self, &[&symtn::typed::tensor_repr::TensorMap<R, D, S>], &impl symtn_network::DenseContractionOptimizer + ?core::marker::Sized) -> core::result::Result<symtn_network::PlannedNetwork, symtn::facade_error::Error> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn_network::network::dispatch::NetworkModeDispatch<R, D>, D: symtn::typed::scalar::TensorScalar, S: symtn_core::storage::TensorStorage<D>
 impl core::fmt::Debug for symtn_network::Network
 pub fn symtn_network::Network::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_network::NetworkExecutionWorkspace<R, D, S> where S: symtn::typed::tensor_repr::NetworkPayloadStorage<D>
@@ -378,7 +378,7 @@ impl core::marker::Copy for symtn_network::PlanCacheStats
 impl core::marker::StructuralPartialEq for symtn_network::PlanCacheStats
 pub struct symtn_network::PlannedNetwork
 impl symtn_network::PlannedNetwork
-pub fn symtn_network::PlannedNetwork::execute<R, D, S>(&self, &mut impl symtn::typed::exec_context::ExecContext + ?core::marker::Sized, &[&symtn::typed::tensor_repr::TensorMap<R, D, S>], &mut symtn_network::NetworkExecutionWorkspace<R, D, S>) -> core::result::Result<symtn::typed::tensor_repr::TensorMap<R, D, S>, symtn::error::Error> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn_network::network::dispatch::NetworkModeDispatch<R, D>, D: symtn::typed::scalar::TensorScalar, S: symtn_network::network::eager::NetworkOperandStorage<R, D>
+pub fn symtn_network::PlannedNetwork::execute<R, D, S>(&self, &mut impl symtn::typed::exec_context::ExecContext + ?core::marker::Sized, &[&symtn::typed::tensor_repr::TensorMap<R, D, S>], &mut symtn_network::NetworkExecutionWorkspace<R, D, S>) -> core::result::Result<symtn::typed::tensor_repr::TensorMap<R, D, S>, symtn::facade_error::Error> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn_network::network::dispatch::NetworkModeDispatch<R, D>, D: symtn::typed::scalar::TensorScalar, S: symtn_network::network::eager::NetworkOperandStorage<R, D>
 impl symtn_network::PlannedNetwork
 pub fn symtn_network::PlannedNetwork::plan(&self) -> &symtn_network::ContractionPlan
 pub fn symtn_network::PlannedNetwork::slice_plan(&self) -> core::option::Option<&symtn_network::SlicePlan>
@@ -632,7 +632,7 @@ pub type symtn_network::NetworkOperand::Error
 pub fn symtn_network::NetworkOperand::__contract_operand(&self) -> &Self
 pub fn symtn_network::NetworkOperand::contract_network(&mut symtn::typed::exec_context::Engines<'_>, &symtn_network::Network, &[&Self]) -> core::result::Result<Self, Self::Error>
 impl<R, D, S> symtn_network::NetworkOperand for symtn::typed::tensor_repr::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission + core::marker::Send + core::marker::Sync, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn_network::network::dispatch::NetworkModeDispatch<R, D>, D: symtn::typed::scalar::TensorScalar + core::marker::Send + core::marker::Sync + 'static, S: symtn_network::network::eager::NetworkOperandStorage<R, D>
-pub type symtn::typed::tensor_repr::TensorMap<R, D, S>::Error = symtn::error::Error
+pub type symtn::typed::tensor_repr::TensorMap<R, D, S>::Error = symtn::facade_error::Error
 pub fn symtn::typed::tensor_repr::TensorMap<R, D, S>::__contract_operand(&self) -> &Self
 pub fn symtn::typed::tensor_repr::TensorMap<R, D, S>::contract_network(&mut symtn::typed::exec_context::Engines<'_>, &symtn_network::Network, &[&Self]) -> core::result::Result<Self, Self::Error>
 pub type symtn_network::Result<T> = core::result::Result<T, symtn_network::ContractError>

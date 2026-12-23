@@ -42,8 +42,8 @@ use super::{
     LegSelection, RealOf, SectorSpectrum, TensorMap, TensorScalar, TypedData, TypedSectorAdmission,
     TypedTensorBody, TypedTensorRepr, TypedTensorRootDispatch, TypedTensorTransformDispatch, EXEC,
 };
-use crate::error::Error;
 use crate::tensor_product::internal_layout_error;
+use crate::Error;
 
 #[path = "contract_batch.rs"]
 mod contract_batch;
@@ -174,8 +174,8 @@ where
     /// Builds no new structure: it clones the shared hom-space and block
     /// structure handles.
     ///
-    /// Why bounded on [`StackExec`]: a signature keys stacking and prepared
-    /// plans, which only stackable storages have; a `Mixed` payload's
+    /// Only stackable storages have one: a signature keys stacking and prepared
+    /// plans, and a `Mixed` payload's
     /// per-block residency is not part of the signature, so two of them
     /// differing only there would compare equal.
     pub fn structure_signature(&self) -> StructureSignature {
@@ -213,7 +213,7 @@ impl StructureSignature {
 /// ```compile_fail
 /// use symtn::expert::TensorStorage;
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::StackedTensorMap;
+/// use symtn::StackedTensorMap;
 ///
 /// fn as_storage<S: TensorStorage<f64>>(_: &S) {}
 /// fn reject(stack: &StackedTensorMap<U1FusionRule, f64>) {
@@ -226,7 +226,7 @@ impl StructureSignature {
 /// ```
 /// use symtn::expert::TensorStorage;
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::StackedTensorMap;
+/// use symtn::StackedTensorMap;
 ///
 /// fn as_storage<S: TensorStorage<f64>>(_: &S) {}
 /// fn accept(stack: &StackedTensorMap<U1FusionRule, f64>) {

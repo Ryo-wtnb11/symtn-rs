@@ -4,7 +4,7 @@
 //! reduction from an unweighted one.
 
 use super::*;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 /// `unit` block `[3]`, charged block `[[1, 2], [2, 3]]`.
 fn hand_value<S: PartialEq>(unit: &S, coupled: &S, ij: &[usize]) -> f64 {
@@ -53,7 +53,7 @@ in_both_modes! {
         }
         for p in [0.0, f64::NAN] {
             assert!(
-                matches!(facade_err(source.norm_with(engine, p)), symtn::typed::Error::InvalidArgument(_)),
+                matches!(facade_err(source.norm_with(engine, p)), symtn::Error::InvalidArgument(_)),
                 "norm({p})"
             );
         }

@@ -25,7 +25,7 @@ krylov = ["dep:krylov"]
 # never a `--workspace` run whose allocation tests it would break.
 ledger-roots = ["dep:tenferro-cpu"]
 # Reverse- and forward-mode automatic differentiation of tracked tensors
-# (`symtn::typed::AdRuntime`), driven by tenferro's eager AD.
+# (`symtn::AdRuntime`), driven by tenferro's eager AD.
 autodiff = ["dep:tenferro-ad", "dep:tenferro-runtime", "dep:tenferro-tensor"]
 
 # The CUDA batch timing harness needs a device runtime.

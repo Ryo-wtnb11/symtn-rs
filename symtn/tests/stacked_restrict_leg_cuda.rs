@@ -8,7 +8,7 @@
 use num_complex::Complex64;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::{GradedSpace, LegSelection, StackedTensorMap, TensorMap};
+use symtn::{GradedSpace, LegSelection, StackedTensorMap, TensorMap};
 
 use crate::stacked_fixtures as fixtures;
 use crate::stacked_fixtures::move_counts;
@@ -58,9 +58,9 @@ macro_rules! device_restrict {
                         .restrict_leg($cuda, &[(axis, selection)])
                         .unwrap();
 
-                    let restricted = restricted.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
-                    let twice = twice.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
-                    let of_selected = of_selected.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+                    let restricted = restricted.place(&mut symtn::CpuEngine::serial()).unwrap();
+                    let twice = twice.place(&mut symtn::CpuEngine::serial()).unwrap();
+                    let of_selected = of_selected.place(&mut symtn::CpuEngine::serial()).unwrap();
                     for (i, member) in members.iter().enumerate() {
                         let expected = member.restrict_leg($engine, &[(axis, selection)]).unwrap();
                         let actual = restricted.member($engine, i).unwrap();
@@ -101,7 +101,7 @@ macro_rules! device_restrict {
                 let before = cuda_transfer_stats();
                 let restricted = device.restrict_leg($cuda, set).unwrap();
                 assert_eq!(move_counts(before), ONE_MOVE, "{label}: submissions");
-                let restricted = restricted.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+                let restricted = restricted.place(&mut symtn::CpuEngine::serial()).unwrap();
                 for (i, member) in members.iter().enumerate() {
                     let sequential = set.iter().fold(member.clone(), |tensor, &pair| {
                         tensor.restrict_leg($engine, &[pair]).unwrap()
@@ -140,7 +140,7 @@ macro_rules! device_restrict {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_stack_restrict_bit_exact() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     for_each_symmetry!(engine, device_restrict, cuda);
 
@@ -163,7 +163,7 @@ fn device_stack_restrict_bit_exact() {
     );
     assert_eq!(restricted.len(), 2);
     assert!(restricted
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap()
         .member(engine, 1)
         .unwrap()
@@ -190,7 +190,7 @@ fn device_stack_restrict_bit_exact() {
     );
     assert_eq!((of_selected.len(), of_restricted.len()), (3, 1));
     for stack in [of_selected, of_restricted] {
-        let host = stack.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+        let host = stack.place(&mut symtn::CpuEngine::serial()).unwrap();
         assert!(*host.signature() == expected.structure_signature());
         for member in 0..host.len() {
             assert!(host

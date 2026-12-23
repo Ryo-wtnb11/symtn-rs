@@ -8,7 +8,7 @@
 use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 #[test]
 fn spin_half_vector_operator_norm_matches_qspace() {

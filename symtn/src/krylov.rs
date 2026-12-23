@@ -13,7 +13,7 @@
 //!
 //! # The context is the caller's execution context
 //!
-//! [`Vector::Context`] is [`dyn ExecContext`](crate::typed::ExecContext), the
+//! [`Vector::Context`] is [`dyn ExecContext`](crate::ExecContext), the
 //! execution context every other symtn operation takes: the caller's engine.
 //! The caller passes `&mut engine` as the last argument of each solver and
 //! workspace constructor, where a concrete engine coerces to the context
@@ -81,23 +81,23 @@
 //! # Boundaries
 //!
 //! - `similar` of a lazy adjoint or a compact diagonal is
-//!   [`crate::typed::Error::Unsupported`] with
-//!   [`crate::typed::Alternative::Materialize`]: neither is a valid `axpby_into`
+//!   [`crate::Error::Unsupported`] with
+//!   [`crate::error::Alternative::Materialize`]: neither is a valid `axpby_into`
 //!   destination, and densifying silently would hide a copy. Start from
 //!   `x0.materialize()?`; such tensors are still accepted as the source of
 //!   `copy_from`/`axpby`.
 //! - Errors of the operations (space mismatch, a destination shared with a
 //!   clone, …) reach the caller as `krylov::Error::Vector`; NaN or infinite
 //!   values are left to krylov's own checks. For a multiplicity-free rule,
-//!   `?` converts a solver error into [`crate::typed::Error`]: a vector
-//!   error back to itself, any other as [`crate::typed::Error::External`].
+//!   `?` converts a solver error into [`crate::Error`]: a vector
+//!   error back to itself, any other as [`crate::Error::External`].
 //!
 //! ```
 //! use symtn::krylov::{self, Lanczos, Which, Workspace};
 //! use symtn::sector::{charge, U1FusionRule};
-//! use symtn::typed::{Dest, ExecContext, GradedSpace, TensorMap};
+//! use symtn::{Dest, ExecContext, GradedSpace, TensorMap};
 //!
-//! let engine = &mut symtn::typed::CpuEngine::serial();
+//! let engine = &mut symtn::CpuEngine::serial();
 //! let v = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])?;
 //! // H = diag(1, 2, 3) on charge 0 and diag(1, 2) on charge 1.
 //! let h = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&v], |_, i| {
@@ -113,7 +113,7 @@
 //! let alg = Lanczos::new(5, 100, 1e-12);
 //! let (values, _, _) = krylov::eigsolve(&mut op, &x0, 1, Which::LargestReal, &alg, &mut ws, engine)?;
 //! assert!((values[0] - 3.0).abs() < 1e-10);
-//! # Ok::<(), symtn::typed::Error>(())
+//! # Ok::<(), symtn::Error>(())
 //! ```
 
 pub use ::krylov::*;
@@ -122,10 +122,11 @@ use num_complex::{Complex32, Complex64};
 
 use crate::sector::TypedSectorAdmission;
 // `Error` is not imported: it would shadow the re-exported `krylov::Error`.
+use crate::typed::reduction_ops::ReduceExec;
 use crate::typed::{
-    Dest, ElementwiseExec, ExecContext, ReduceExec, TensorMap, TypedAdjointSpace,
-    TypedSpaceModeDispatch, TypedTensorModeDispatch,
+    ElementwiseExec, TypedAdjointSpace, TypedSpaceModeDispatch, TypedTensorModeDispatch,
 };
+use crate::{Dest, ExecContext, TensorMap};
 
 // One impl per payload dtype: krylov's `Real<D>` comes from a sealed trait,
 // which the payload's norm dtype matches only per concrete dtype.
@@ -138,14 +139,14 @@ macro_rules! vector {
             S: ElementwiseExec<R, $d> + ReduceExec<R, $d, Norm = $real, Inner = $d>,
         {
             type Scalar = $d;
-            type Error = crate::typed::Error;
+            type Error = crate::Error;
             type Context = dyn ExecContext;
 
             fn similar(&self, engine: &mut Self::Context) -> Result<Self, Self::Error> {
                 if !self.is_owned_dense() {
-                    return Err(crate::typed::Error::Unsupported {
+                    return Err(crate::Error::Unsupported {
                         operation: "Vector::similar",
-                        alternative: crate::typed::Alternative::Materialize,
+                        alternative: crate::error::Alternative::Materialize,
                     }
                     .into());
                 }
@@ -183,9 +184,9 @@ macro_rules! vector {
 
 /// `?` from a solver: a failed vector operation is already the facade's
 /// error and comes back as itself; any other solver failure is kept as the
-/// source of [`crate::typed::Error::External`].
-impl From<Error<crate::typed::Error>> for crate::typed::Error {
-    fn from(err: Error<crate::typed::Error>) -> Self {
+/// source of [`crate::Error::External`].
+impl From<Error<crate::Error>> for crate::Error {
+    fn from(err: Error<crate::Error>) -> Self {
         match err {
             Error::Vector(err) => err,
             err => Self::External(err.into()),

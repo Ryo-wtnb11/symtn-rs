@@ -95,7 +95,7 @@ macro_rules! is_posdef {
         let t = &$tensor;
         is_hermitian!($engine, t, $tol) && {
             let threshold = ($tol) * norm_f64(t.norm($engine).unwrap()).max(1.0);
-            t.eigh_vals($engine, &codomain_axes(&t), &domain_axes(&t), symtn::typed::HermitianTol::DEFAULT)
+            t.eigh_vals($engine, &codomain_axes(&t), &domain_axes(&t), symtn::HermitianTol::DEFAULT)
                 .unwrap()
                 .iter()
                 .flat_map(|spectrum| spectrum.values.iter())

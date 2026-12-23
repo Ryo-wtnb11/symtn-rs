@@ -51,7 +51,7 @@ use std::time::{Duration, Instant};
 
 use su2::{su2_irrep, su2_rule};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{
+use symtn::{
     AdRuntime, Complex64, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace,
     HermitianTol, TensorMap, Truncation,
 };

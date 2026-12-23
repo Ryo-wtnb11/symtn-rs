@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::GradedSpace;
+use symtn::GradedSpace;
 
 /// SU(3) leg with the single irrep `[2, 2]` at the given degeneracy.
 pub fn su3_leg(degeneracy: usize) -> GradedSpace<LieGroupFusionRule> {

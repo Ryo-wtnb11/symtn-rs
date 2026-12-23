@@ -31,7 +31,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{GradedSpace, StructureSignature, TensorMap};
+use symtn::{GradedSpace, StructureSignature, TensorMap};
 
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
@@ -103,7 +103,7 @@ macro_rules! check_fixture {
 
 #[test]
 fn fixtures_are_equal_iff_structure_is_equal() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     check_fixture!(engine, "U1", |variant| {
         let q = |charge| U1Irrep::new(charge).unwrap();
@@ -156,7 +156,7 @@ fn fixtures_are_equal_iff_structure_is_equal() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_rule_instance_separates_signatures() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: SU(3) and SU(4) trivial legs share hom space and block structure
     // (the unit test checks the fields), so the rule alone separates them.

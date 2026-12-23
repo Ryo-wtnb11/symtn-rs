@@ -1,10 +1,9 @@
 use crate::errors::Rejection as _;
 use std::sync::{Arc, Barrier};
-use symtn::typed::ContractSpec;
-use symtn::typed::Engine;
+use symtn::{ContractSpec, Engine};
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 use symtn_network::{plan_cache, PlanCacheConfig, ReplanPolicy, WorkspaceStats};
 
 use crate::network_support;
@@ -31,7 +30,7 @@ fn pair(
 #[test]
 fn typed_static_cache_preserves_hit_clear_and_workspace_stats() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let space = space(provider, 3);
     let (a, b) = pair(engine, &space, 10);
@@ -72,7 +71,7 @@ fn typed_static_cache_preserves_hit_clear_and_workspace_stats() {
 #[test]
 fn parked_host_workspace_releases_provider_and_rebinds_exact_current_arc() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let first_provider = Arc::new(U1FusionRule);
     let first_weak = Arc::downgrade(&first_provider);
     let first_space = space(Arc::clone(&first_provider), 2);
@@ -98,7 +97,7 @@ fn parked_host_workspace_releases_provider_and_rebinds_exact_current_arc() {
 #[test]
 fn dimension_drift_replans_into_the_same_cache_entry() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     plan_cache::configure(PlanCacheConfig {
         replan: ReplanPolicy::DriftFactor(1.5),
         ..Default::default()
@@ -125,7 +124,7 @@ fn dimension_drift_replans_into_the_same_cache_entry() {
 #[test]
 fn disabled_cache_keeps_entries_and_counters_empty() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     plan_cache::configure(PlanCacheConfig {
         enabled: false,
         ..Default::default()
@@ -149,7 +148,7 @@ fn disabled_cache_keeps_entries_and_counters_empty() {
 #[test]
 fn lru_hit_touches_entry_before_capacity_eviction() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     plan_cache::configure(PlanCacheConfig {
         capacity: 2,
         ..Default::default()
@@ -196,7 +195,7 @@ fn lru_hit_touches_entry_before_capacity_eviction() {
 #[test]
 fn clear_drops_persisted_orders_and_turns_persistence_off() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_eq!(plan_cache::load(""), 0);
     let first_space = space(Arc::new(U1FusionRule), 2);
     let (a, b) = pair(engine, &first_space, 82);
@@ -229,7 +228,7 @@ fn clear_drops_persisted_orders_and_turns_persistence_off() {
 #[test]
 fn persisted_orders_are_bounded_by_the_plan_cache_capacity() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     plan_cache::configure(PlanCacheConfig {
         capacity: 2,
         ..Default::default()
@@ -270,7 +269,7 @@ fn persisted_orders_are_bounded_by_the_plan_cache_capacity() {
 #[test]
 fn concurrent_cached_calls_share_one_plan_and_keep_one_workspace_per_engine() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let space = space(Arc::new(U1FusionRule), 8);
     let (a, b) = pair(engine, &space, 90);
     let expected = a
@@ -284,7 +283,7 @@ fn concurrent_cached_calls_share_one_plan_and_keep_one_workspace_per_engine() {
             let a = &a;
             let b = &b;
             handles.push(scope.spawn(move || {
-                let engine = &mut symtn::typed::CpuEngine::serial();
+                let engine = &mut symtn::CpuEngine::serial();
                 barrier.wait();
                 let out = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
                     .contract(engine, &[a, b])
@@ -318,8 +317,8 @@ fn concurrent_cached_calls_share_one_plan_and_keep_one_workspace_per_engine() {
 #[test]
 fn two_engines_share_one_plan_but_not_workspaces() {
     let _cache = crate::plan_cache_serial();
-    let first = &mut symtn::typed::CpuEngine::serial();
-    let second = &mut symtn::typed::CpuEngine::serial();
+    let first = &mut symtn::CpuEngine::serial();
+    let second = &mut symtn::CpuEngine::serial();
     let space = space(Arc::new(U1FusionRule), 3);
     let (a, b) = pair(first, &space, 95);
     let network = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"]);
@@ -359,7 +358,7 @@ fn dropping_an_engine_releases_its_idle_workspaces() {
         &["l"],
     );
     let operands = {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let (a, b) = pair(engine, &space, 160);
         let (c, _) = pair(engine, &space, 162);
         [a, b, c]
@@ -370,7 +369,7 @@ fn dropping_an_engine_releases_its_idle_workspaces() {
             enabled,
             ..Default::default()
         });
-        let mut engine = symtn::typed::CpuEngine::serial();
+        let mut engine = symtn::CpuEngine::serial();
         for _ in 0..2 {
             drop(network.contract(&mut engine, &refs).unwrap());
         }
@@ -403,7 +402,7 @@ fn dropping_an_engine_releases_its_idle_workspaces() {
 #[test]
 fn a_metadata_rejection_leases_no_workspace_and_the_next_call_reuses_the_idle_one() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let local_space = space(Arc::new(U1FusionRule), 2);
     let other_space = space(Arc::new(U1FusionRule), 3);
     let (a, b) = pair(engine, &local_space, 100);
@@ -454,13 +453,13 @@ fn store_limit_sheds_least_recent_workspace() {
     use tenferro_runtime::{ExecutionEngine, ExtensionCacheSelector};
 
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let space = space(Arc::new(U1FusionRule), 64);
     let (a, b) = pair(engine, &space, 130);
     let (c, _) = pair(engine, &space, 132);
     let (first, second) = (chain(["i", "l"]), chain(["l", "i"]));
 
-    let unbounded = &mut symtn::typed::CpuEngine::serial();
+    let unbounded = &mut symtn::CpuEngine::serial();
     let expected = first.contract(unbounded, &[&a, &b, &c]).unwrap();
     let one = plan_cache::workspace_stats(unbounded).retained_workspace_bytes;
     drop(second.contract(unbounded, &[&a, &b, &c]).unwrap());
@@ -497,7 +496,7 @@ fn store_limit_sheds_least_recent_workspace() {
 #[test]
 fn cold_create_drops_dead_plan_workspace() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let space = space(Arc::new(U1FusionRule), 4);
     let (a, b) = pair(engine, &space, 134);
     let (c, _) = pair(engine, &space, 136);
@@ -519,7 +518,7 @@ fn cold_create_drops_dead_plan_workspace() {
 #[test]
 fn a_smaller_capacity_bounds_each_engine_at_its_next_return() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     plan_cache::configure(PlanCacheConfig {
         capacity: 2,
         ..Default::default()
@@ -565,7 +564,7 @@ fn a_smaller_capacity_bounds_each_engine_at_its_next_return() {
 #[test]
 fn enabled_reconfiguration_retains_plans_and_workspaces() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let space = space(Arc::new(U1FusionRule), 3);
     let (a, b) = pair(engine, &space, 150);
     let cold = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
@@ -611,7 +610,7 @@ fn enabled_reconfiguration_retains_plans_and_workspaces() {
 #[test]
 fn output_order_and_split_key_separate_cached_step_specs() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // The last step writes the requested output orientation in its own
     // ContractSpec, so that spec is part of the cached plan. Networks that
     // differ only in output order or split must neither share an entry nor

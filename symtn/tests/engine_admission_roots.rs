@@ -17,9 +17,8 @@
 
 use num_complex::Complex64;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::Dest;
-use symtn::typed::{
-    ContractPlan, CpuEngine, GradedSpace, LegSelection, StackedTensorMap, TensorMap,
+use symtn::{
+    ContractPlan, CpuEngine, Dest, GradedSpace, LegSelection, StackedTensorMap, TensorMap,
 };
 use symtn_operations::host_pool::{eager_test_engine, test_engine};
 use symtn_operations::settle_movement_calibration;

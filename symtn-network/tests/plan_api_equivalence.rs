@@ -1,5 +1,5 @@
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{CpuEngine, GradedSpace, TensorMap};
+use symtn::{CpuEngine, GradedSpace, TensorMap};
 use symtn_network::{
     ActivePair, ContractionPlan, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
     GreedyDenseOptimizer, LabelOrderDenseOptimizer, Network, NetworkIR, SliceLabels, Sliced,

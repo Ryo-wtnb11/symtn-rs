@@ -197,7 +197,7 @@ macro_rules! assert_dual_diagonal_qr_lq {
                 assert_eq!(factor.codomain(), input.codomain());
                 assert_eq!(factor.domain(), input.domain());
                 assert!(
-                    symtn::typed::__network::network_reuse_class(&factor, false)
+                    symtn::__network::network_reuse_class(&factor, false)
                         == NetworkReuseClass::Compact
                 );
                 assert!(factor.dense_data().is_err());
@@ -314,7 +314,7 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
                 assert_eq!(factor.codomain(), input.codomain());
                 assert_eq!(factor.domain(), input.domain());
                 assert!(
-                    symtn::typed::__network::network_reuse_class(factor, false)
+                    symtn::__network::network_reuse_class(factor, false)
                         == NetworkReuseClass::Compact
                 );
                 assert!(factor.dense_data().is_err());
@@ -362,8 +362,7 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
         narrow.lq_full(engine, &[0], &[1]).unwrap().l,
     ] {
         assert!(
-            symtn::typed::__network::network_reuse_class(&factor, false)
-                == NetworkReuseClass::Compact
+            symtn::__network::network_reuse_class(&factor, false) == NetworkReuseClass::Compact
         );
     }
     let Qr { q, r } = narrow.qr_compact(engine, &[0], &[1]).unwrap();
@@ -394,8 +393,7 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
         real.lq_full(engine, &[0], &[1]).unwrap().l,
     ] {
         assert!(
-            symtn::typed::__network::network_reuse_class(&factor, false)
-                == NetworkReuseClass::Compact
+            symtn::__network::network_reuse_class(&factor, false) == NetworkReuseClass::Compact
         );
     }
     let Lq { l, q } = real.lq_compact(engine, &[0], &[1]).unwrap();
@@ -418,8 +416,7 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
         narrow_real.lq_full(engine, &[0], &[1]).unwrap().l,
     ] {
         assert!(
-            symtn::typed::__network::network_reuse_class(&factor, false)
-                == NetworkReuseClass::Compact
+            symtn::__network::network_reuse_class(&factor, false) == NetworkReuseClass::Compact
         );
     }
     let Qr { q, r } = narrow_real.qr_compact(engine, &[0], &[1]).unwrap();
@@ -457,8 +454,7 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
         dual.lq_full(engine, &[0], &[1]).unwrap().l,
     ] {
         assert!(
-            symtn::typed::__network::network_reuse_class(&factor, false)
-                == NetworkReuseClass::Compact
+            symtn::__network::network_reuse_class(&factor, false) == NetworkReuseClass::Compact
         );
         assert!(factor.codomain()[0].is_dual());
         assert!(factor.domain()[0].is_dual());
@@ -475,8 +471,7 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
         dense_dual.qr_full(engine, &[0], &[1]).unwrap().r,
     ] {
         assert!(
-            symtn::typed::__network::network_reuse_class(&factor, false)
-                == NetworkReuseClass::OwnedDense
+            symtn::__network::network_reuse_class(&factor, false) == NetworkReuseClass::OwnedDense
         );
         assert!(!factor.codomain()[0].is_dual());
     }
@@ -485,8 +480,7 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
         dense_dual.lq_full(engine, &[0], &[1]).unwrap().l,
     ] {
         assert!(
-            symtn::typed::__network::network_reuse_class(&factor, false)
-                == NetworkReuseClass::OwnedDense
+            symtn::__network::network_reuse_class(&factor, false) == NetworkReuseClass::OwnedDense
         );
         assert!(!factor.domain()[0].is_dual());
     }
@@ -511,10 +505,7 @@ fn checked_compact_diagonal_qr_skips_the_provider() {
         0
     );
     for factor in [&q, &r] {
-        assert!(
-            symtn::typed::__network::network_reuse_class(factor, false)
-                == NetworkReuseClass::Compact
-        );
+        assert!(symtn::__network::network_reuse_class(factor, false) == NetworkReuseClass::Compact);
         assert_eq!(factor.codomain(), finite.codomain());
     }
     assert_eq!(calls.of(Kernel::QR), 0);
@@ -620,9 +611,7 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     )
     .unwrap();
     let swapped = nondual.permute(engine, &[1], &[0]).unwrap();
-    assert!(
-        symtn::typed::__network::network_reuse_class(&swapped, false) == NetworkReuseClass::Compact
-    );
+    assert!(symtn::__network::network_reuse_class(&swapped, false) == NetworkReuseClass::Compact);
     assert_eq!(swapped.codomain()[0], u1_dual);
     assert_eq!(swapped.domain()[0], u1_dual);
     assert_dual_diagonal_qr_lq!(engine, swapped, calls);
@@ -630,10 +619,7 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     let Lq { l, q: lq_q } = nondual.lq_compact(engine, &[1], &[0]).unwrap();
     assert_eq!(calls.of(Kernel::QR), 0);
     for factor in [&q, &r, &l, &lq_q] {
-        assert!(
-            symtn::typed::__network::network_reuse_class(factor, false)
-                == NetworkReuseClass::Compact
-        );
+        assert!(symtn::__network::network_reuse_class(factor, false) == NetworkReuseClass::Compact);
     }
     for rebuilt in [
         q.compose(engine, &r).unwrap(),
@@ -657,10 +643,10 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     )
     .unwrap();
     assert!(
-        matches!(nonfinite.qr_compact(engine, &[0], &[1]).as_ref().err().and_then(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>), Some(symtn::typed::CheckedGenericPlanError::Operation(symtn::typed::OperationError::InvalidArgument { message })) if message.contains("qr input components must be finite"))
+        matches!(nonfinite.qr_compact(engine, &[0], &[1]).as_ref().err().and_then(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>), Some(symtn::error::CheckedGenericPlanError::Operation(symtn::error::OperationError::InvalidArgument { message })) if message.contains("qr input components must be finite"))
     );
     assert!(
-        matches!(nonfinite.lq_full(engine, &[0], &[1]).as_ref().err().and_then(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>), Some(symtn::typed::CheckedGenericPlanError::Operation(symtn::typed::OperationError::InvalidArgument { message })) if message.contains("lq input components must be finite"))
+        matches!(nonfinite.lq_full(engine, &[0], &[1]).as_ref().err().and_then(crate::test_errors::plan_cause::<crate::typed::representation_gates::dense_faults::ToyError>), Some(symtn::error::CheckedGenericPlanError::Operation(symtn::error::OperationError::InvalidArgument { message })) if message.contains("lq input components must be finite"))
     );
     assert_eq!(calls.of(Kernel::QR), 0);
 
@@ -685,7 +671,7 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
         }
         for factor in [&r, &full_r, &l, &full_l] {
             assert!(
-                symtn::typed::__network::network_reuse_class(factor, false)
+                symtn::__network::network_reuse_class(factor, false)
                     == NetworkReuseClass::OwnedDense
             );
         }
@@ -774,8 +760,7 @@ fn checked_dual_diagonal_qr_lq_publish_on_the_input_bond_without_provider_querie
         assert_eq!(provider.queries_since_reset.load(Ordering::Relaxed), 0);
         for factor in [&q, &r, &l, &lq_q, &full_q, &full_r, &full_l, &full_lq_q] {
             assert!(
-                symtn::typed::__network::network_reuse_class(factor, false)
-                    == NetworkReuseClass::Compact
+                symtn::__network::network_reuse_class(factor, false) == NetworkReuseClass::Compact
             );
             assert_eq!(factor.codomain(), finite.codomain());
             assert_eq!(factor.domain(), finite.domain());

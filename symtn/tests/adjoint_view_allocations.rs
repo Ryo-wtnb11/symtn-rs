@@ -3,10 +3,10 @@ use std::hint::black_box;
 use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -455,7 +455,7 @@ fn materialize_allocates_one_fresh_payload_per_call() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn warm_checked_generic_adjoint_does_not_scale_with_fusion_trees() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: a warm checked Generic adjoint of a complete tensor costs
     // a constant number of header allocations, independent of how many fusion

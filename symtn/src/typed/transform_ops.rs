@@ -451,7 +451,7 @@ where
     /// # Errors
     ///
     /// [`Error::Operation`] with
-    /// [`crate::typed::OperationError::InvalidPermutation`] when the axis lists
+    /// [`crate::error::OperationError::InvalidPermutation`] when the axis lists
     /// are malformed (out of range, repeated, or not a partition of `0..rank`),
     /// as at every axis-taking entry point; [`Error::Operation`] /
     /// [`Error::Core`] / [`Error::FusionAlgebra`] when the provider cannot
@@ -460,7 +460,7 @@ where
     /// copy of a rule that already exists one call down, free to drift.
     /// Checked Generic providers report an axis misuse and a non-identity
     /// permutation their braiding style refuses
-    /// ([`crate::typed::OperationError::UnsupportedBraidingStyle`]) in
+    /// ([`crate::error::OperationError::UnsupportedBraidingStyle`]) in
     /// the same [`Error`], and other failures in [`Error::CheckedGenericPlan`]
     /// with the concrete provider error preserved in its source. On CUDA a payload of another device or engine
     /// is [`Error::PlacementMismatch`], before any device write.
@@ -507,9 +507,9 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 2)])?;
     /// let w = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 1)])?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&w], 7)?;
@@ -520,7 +520,7 @@ where
     /// // A bosonic two-leg swap is an involution: swapping back restores the
     /// // payload exactly.
     /// assert_eq!(swapped.permute(engine, &[1], &[0])?.dense_data()?, t.dense_data()?);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn permute(
         &self,
@@ -595,7 +595,7 @@ where
     /// mis-lengthed `levels` would otherwise be split silently.
     ///
     /// Otherwise, as for [`Self::permute`]: [`Error::Operation`] with
-    /// [`crate::typed::OperationError::InvalidPermutation`] for malformed axis
+    /// [`crate::error::OperationError::InvalidPermutation`] for malformed axis
     /// lists, and [`Error::Operation`] / [`Error::Core`] /
     /// [`Error::FusionAlgebra`] from the expert layer for a provider that
     /// cannot support the requested braiding; this layer does not re-validate
@@ -661,7 +661,7 @@ where
     /// [`Error::Core`] / [`Error::FusionAlgebra`] from the expert layer, which
     /// owns the validation this facade passes through; an axis misuse is
     /// [`Error::Operation`] with
-    /// [`crate::typed::OperationError::InvalidPermutation`]. Checked Generic
+    /// [`crate::error::OperationError::InvalidPermutation`]. Checked Generic
     /// reports these alike or in [`Error::CheckedGenericPlan`] as for
     /// [`Self::permute`].
     pub fn repartition(
@@ -853,13 +853,13 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 2)?;
     /// assert_eq!(t.adjoint(engine)?.adjoint(engine)?.dense_data()?, t.dense_data()?);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn adjoint(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Self, Error> {
         let engines = &mut cx.engines();

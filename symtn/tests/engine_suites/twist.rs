@@ -15,7 +15,7 @@ use std::sync::Arc;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::{Direction, GradedSpace};
+use symtn::{Direction, GradedSpace};
 
 /// Twists `$tensor` on `$backend` over each leg list in both directions and
 /// requires a kept and a negated entry in every result.
@@ -61,7 +61,7 @@ on_each_engine! {
     /// SU(2), which is what lets a backend carry it on a descriptor scale.
     fn a_fermionic_twist_only_keeps_or_negates_an_entry<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
 
         let leg = fz2_leg(false);
         let dual = fz2_leg(true);
@@ -133,7 +133,7 @@ on_each_engine! {
     /// provider are clones.
     fn twists_round_trip_exactly_and_trivial_twists_are_clones<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let leg = fz2_leg(false);
         let dual = fz2_leg(true);
         let tensor: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
@@ -188,7 +188,7 @@ on_each_engine! {
     /// the rank is refused with the Host's error before anything else.
     fn a_twist_without_blocks_is_empty_and_a_leg_past_the_rank_is_refused<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let even =
             GradedSpace::new(FermionParityFusionRule, [(FermionParityIrrep::EVEN, 2)]).unwrap();
         let odd =

@@ -375,7 +375,7 @@ impl Network {
     /// The sliced half of [`PlannedNetwork::execute`] on dense Host payloads.
     pub(crate) fn execute_symmetric_sliced<R, D>(
         &self,
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         tensors: &[&TensorMap<R, D>],
         plan: &SymmetricSlicedPlan,
         measured_payload_ceiling: usize,
@@ -395,7 +395,7 @@ impl Network {
         {
             return Err(Error::Unsupported {
                 operation: "sliced network execution",
-                alternative: symtn::typed::Alternative::Materialize,
+                alternative: symtn::error::Alternative::Materialize,
             });
         }
         admit_network_braiding(tensors, self.inputs.len() > 1)?;

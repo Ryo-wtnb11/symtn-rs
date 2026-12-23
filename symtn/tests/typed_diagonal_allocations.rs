@@ -16,11 +16,10 @@ include!("common/predicate_chain_coefficients.rs");
 
 use crate::common::ErrorKind as _;
 use std::hint::black_box;
-use symtn::typed::ContractSpec;
+use symtn::ContractSpec;
 
 use symtn::sector::{ZNFusionRule, ZNIrrep};
-use symtn::typed::Complex64;
-use symtn::typed::{GradedSpace, Svd, TensorMap};
+use symtn::{Complex64, GradedSpace, Svd, TensorMap};
 
 use crate::counting_alloc;
 
@@ -196,10 +195,7 @@ fn a_truncated_s_stays_compact_too() {
     let mut truncated = |tensor: &TensorMap<ZNFusionRule, f64>| {
         let s = tensor.svd_compact(engine, &[0], &[1]).unwrap().s;
         let found = s.domain()[0]
-            .find_truncated(
-                &s.diagview(engine).unwrap(),
-                &symtn::typed::Truncation::full(),
-            )
+            .find_truncated(&s.diagview(engine).unwrap(), &symtn::Truncation::full())
             .unwrap();
         s.restrict_leg(engine, &[(0, &found.selection), (1, &found.selection)])
             .unwrap()

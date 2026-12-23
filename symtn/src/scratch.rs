@@ -1,7 +1,7 @@
 //! Execution scratch, movement calibration and eager device state kept in the
 //! caller's CPU or CUDA engine between calls.
 //!
-//! An eager Host contraction ([`TensorMap::contract`](crate::typed::TensorMap::contract),
+//! An eager Host contraction ([`TensorMap::contract`](crate::TensorMap::contract),
 //! `contract_into`, `compose`, the planar contractions, and every step of a
 //! `symtn-network` network) takes its execution scratch from the engine it
 //! runs on and returns it afterwards: the transformed operands, one core
@@ -88,7 +88,7 @@
 //!
 //! ```
 //! use std::num::NonZeroUsize;
-//! use symtn::typed::CpuEngine;
+//! use symtn::CpuEngine;
 //! use tenferro_runtime::ExecutionEngine;
 //!
 //! let mut engine = CpuEngine::serial();
@@ -114,7 +114,7 @@
 //! store out and restores it before entering numerical execution; taking a
 //! store that is already lent out violates the engine's borrow contract.
 
-use crate::typed::Engine;
+use crate::Engine;
 
 /// What [`engine_stats`] reports for one engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

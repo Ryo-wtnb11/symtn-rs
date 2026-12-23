@@ -2,19 +2,19 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::collections::BTreeSet;
 use std::hint::black_box;
 use std::sync::Arc;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use crate::counting_alloc::measure_calls;
+use symtn::bounds::TensorScalar;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::{CheckedGenericRigidSymbols, TypedSectorAdmission};
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::TensorScalar;
-use symtn::typed::{Complex32, Complex64, GradedSpace, TensorMap};
+use symtn::{Complex32, Complex64, GradedSpace, TensorMap};
 
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 type Fz2U1Su2Rule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
@@ -182,7 +182,7 @@ use crate::toy_rules;
 use toy_rules::{GenericLabel, GenericToy};
 
 fn block_value<D: TensorScalar>(
-    trees: &symtn::typed::BlockFusionTrees<GenericLabel>,
+    trees: &symtn::BlockFusionTrees<GenericLabel>,
     indices: &[usize],
 ) -> D {
     let vertex = trees.codomain_vertices()[0].get() as f64;
@@ -306,7 +306,7 @@ fn warmed_checked_generic_reductions_do_not_allocate() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn warmed_su3_checked_inner_and_norm_allocate_only_through_the_provider() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
@@ -398,7 +398,7 @@ fn checked_generic_single_precision_norm() {
 
     let mut check = |what: &str,
                      value: &dyn Fn(
-        &symtn::typed::BlockFusionTrees<GenericLabel>,
+        &symtn::BlockFusionTrees<GenericLabel>,
         &[usize],
     ) -> Complex32| {
         let real32: TensorMap<GenericToy, f32> =

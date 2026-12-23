@@ -11,12 +11,12 @@ use std::sync::Arc;
 
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_first_contract_does_no_backend_initialization_work() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
@@ -52,7 +52,7 @@ fn a_first_contract_does_no_backend_initialization_work() {
 
     assert_eq!(
         product
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),

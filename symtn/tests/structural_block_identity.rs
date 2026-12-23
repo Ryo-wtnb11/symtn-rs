@@ -20,13 +20,10 @@ use symtn::sector::charge;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
-use symtn::sector::{
-    ProductFusionRule, ProductSector, TypedSectorAdmission, U1FusionRule, U1Irrep,
-};
-use symtn::typed::{
-    Complex64, CoreError, Error, GradedSpace, OperationError, PhysicalDense, TensorMap,
-    TensorScalar,
-};
+use symtn::bounds::TensorScalar;
+use symtn::error::{CoreError, OperationError};
+use symtn::sector::{ProductFusionRule, ProductSector, U1FusionRule, U1Irrep};
+use symtn::{Complex64, Error, GradedSpace, PhysicalDense, TensorMap};
 
 /// Asserts that `dense` has `shape` and is zero except at the 1-based
 /// column-major `nonzeros`, as TensorKit prints `convert(Array, t)`.
@@ -64,8 +61,7 @@ fn assert_identity_blocks<R, D>(
     t: &TensorMap<R, D>,
     expected: &[(R::Sector, usize, usize)],
 ) where
-    R: TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
+    R: symtn::bounds::TensorRule<D>,
     R::Sector: PartialEq + Debug,
     D: TensorScalar + PartialEq + Debug,
 {
@@ -368,7 +364,7 @@ fn su2_product_isometry_follows_tensorkit_inner_line_order() {
 fn su3_isometry_is_the_block_identity_across_multiplicity_vertices() {
     use symtn::sector::LieGroupFusionRule;
     fn run<D: TensorScalar + PartialEq + Debug>(what: &str) {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let provider = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );

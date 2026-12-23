@@ -43,15 +43,12 @@
 
 use crate::report;
 use report::Report;
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 use num_complex::Complex64;
+use symtn::error::{OperationError, PayloadRepresentation};
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1Irrep};
-use symtn::typed::{
-    ContractSpec, Direction, Eigh, Error, GradedSpace, HermitianTol, OperationError,
-    PayloadRepresentation, Qr, Svd, TensorMap,
-};
+use symtn::{ContractSpec, Direction, Eigh, Error, GradedSpace, HermitianTol, Qr, Svd, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -384,7 +381,7 @@ fn su2_coupled(c: &symtn_core::LieIrrep) -> usize {
 
 #[test]
 fn host_rows_match_the_hand_oracle() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let real = |x: Complex64| x.re;
     let complex = |x: Complex64| x;
     let one = |_: usize| 1.0;
@@ -423,15 +420,16 @@ fn host_rows_match_the_hand_oracle() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn cuda_rows_match_host() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
+    use symtn::bounds::CudaFactorizationPayload;
     use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-    use symtn::typed::{CudaFactorizationPayload, CudaStorage};
+    use symtn::CudaStorage;
 
     #[allow(clippy::too_many_arguments)]
     fn device_rows<R, D>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
         a: &TensorMap<R, D>,
         b: &TensorMap<R, D>,
         lazy_a: &TensorMap<R, D>,
@@ -441,7 +439,7 @@ fn cuda_rows_match_host() {
     ) where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
-                Error = symtn::typed::FusionAlgebraError,
+                Error = symtn::error::FusionAlgebraError,
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
@@ -502,12 +500,12 @@ fn cuda_rows_match_host() {
         ));
 
         // Elementwise: the device result equals the Host result.
-        let same = |engine: &mut dyn symtn::typed::Engine,
+        let same = |engine: &mut dyn symtn::Engine,
                     what: &str,
                     device: TensorMap<R, D, CudaStorage<D>>,
                     host: TensorMap<R, D>| {
             let device = device
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap()
                 .materialize(engine)
                 .unwrap();
@@ -720,7 +718,7 @@ const TWIST_LEGS: [&[usize]; 5] = [&[0], &[1], &[2], &[0, 2], &[0, 1, 1]];
 /// operands in both directions against `Σ θ |t|²`, plus the admission rows.
 fn twist_rows<D>(conv: fn(Complex64) -> D)
 where
-    D: symtn::typed::TensorScalar + Into<Complex64>,
+    D: symtn::bounds::TensorScalar + Into<Complex64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = fz2_leg();
@@ -835,13 +833,13 @@ fn twist_host_rows_match_the_hand_oracle() {
 #[ignore = "requires a real CUDA device"]
 fn twist_cuda_rows_match_host() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     fn rows<D>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
         conv: fn(Complex64) -> D,
     ) where
-        D: symtn::typed::CudaPayload + Into<Complex64> + std::fmt::Debug,
+        D: symtn::bounds::CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
         let leg = fz2_leg();
         let dual = leg.dual().unwrap();
@@ -859,7 +857,7 @@ fn twist_cuda_rows_match_host() {
                     let device = device
                         .twist(cuda, legs, direction)
                         .unwrap()
-                        .place(&mut symtn::typed::CpuEngine::serial())
+                        .place(&mut symtn::CpuEngine::serial())
                         .unwrap();
                     let host = host.twist(engine, legs, direction).unwrap();
                     let (device, host) = (
@@ -994,14 +992,14 @@ macro_rules! materialize_rows {
 }
 
 /// The quantum dimension of an Abelian coupled sector.
-fn one<S>(_: &symtn::typed::BlockFusionTrees<S>) -> f64 {
+fn one<S>(_: &symtn::BlockFusionTrees<S>) -> f64 {
     1.0
 }
 
 #[test]
 fn materialize_host_rows_match_the_hand_oracle() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
+    let engine = &mut symtn::CpuEngine::serial();
+    let su2_dim = |trees: &symtn::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
@@ -1192,8 +1190,8 @@ fn no_cuda_transform<T, D>(_: &T, _: &T, _: D, _: D) {}
 
 #[test]
 fn transform_host_rows_match_the_hand_oracle() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
+    let engine = &mut symtn::CpuEngine::serial();
+    let su2_dim = |trees: &symtn::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
@@ -1241,13 +1239,13 @@ fn transform_host_rows_match_the_hand_oracle() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn transform_cuda_rows_match_host() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
 
     fn device_rows<R, D>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
         a: &TensorMap<R, D>,
         b: &TensorMap<R, D>,
         alpha: D,
@@ -1255,13 +1253,13 @@ fn transform_cuda_rows_match_host() {
     ) where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
-                Error = symtn::typed::FusionAlgebraError,
+                Error = symtn::error::FusionAlgebraError,
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
             + std::fmt::Debug,
-        D: symtn::typed::CudaPayload + Into<Complex64> + std::fmt::Debug,
+        D: symtn::bounds::CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
         let agree = |device: &[D], host: &[D], what: &str| {
             assert_eq!(device.len(), host.len(), "{what}");
@@ -1314,7 +1312,7 @@ fn transform_cuda_rows_match_host() {
                 let (host, device) = (
                     host.materialize(engine).unwrap(),
                     device
-                        .place(&mut symtn::typed::CpuEngine::serial())
+                        .place(&mut symtn::CpuEngine::serial())
                         .unwrap()
                         .materialize(engine)
                         .unwrap(),
@@ -1355,7 +1353,7 @@ fn transform_cuda_rows_match_host() {
                 .unwrap();
             agree(
                 device_destination
-                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .place(&mut symtn::CpuEngine::serial())
                     .unwrap()
                     .dense_data()
                     .unwrap(),
@@ -1400,7 +1398,7 @@ fn transform_cuda_rows_match_host() {
             Err(Error::Operation(op)) if matches!(*op, OperationError::SpaceMismatch { .. })
         ));
     }
-    let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
+    let su2_dim = |trees: &symtn::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
@@ -1459,20 +1457,21 @@ fn transform_cuda_rows_match_host() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn mixed_lazy_axpby_cuda_rows_match_host() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
+    use symtn::bounds::CudaPayload;
     use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-    use symtn::typed::{CudaPayload, CudaStorage};
+    use symtn::CudaStorage;
 
     fn same<R, D>(
-        engine: &mut dyn symtn::typed::Engine,
+        engine: &mut dyn symtn::Engine,
         what: &str,
         device: TensorMap<R, D, CudaStorage<D>>,
         host: TensorMap<R, D>,
     ) where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
-                Error = symtn::typed::FusionAlgebraError,
+                Error = symtn::error::FusionAlgebraError,
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
@@ -1480,9 +1479,7 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
             + std::fmt::Debug,
         D: CudaPayload + Into<Complex64>,
     {
-        let device = device
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap();
+        let device = device.place(&mut symtn::CpuEngine::serial()).unwrap();
         assert!(device.dense_data().is_ok(), "{what}: owned dense result");
         let host = host.materialize(engine).unwrap();
         assert_eq!(device.codomain(), host.codomain(), "{what}");
@@ -1497,8 +1494,8 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
     }
 
     fn rows<R, D>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
         a: &TensorMap<R, D>,
         b: &TensorMap<R, D>,
         coefficients: &[(D, D)],
@@ -1506,7 +1503,7 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
     ) where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
-                Error = symtn::typed::FusionAlgebraError,
+                Error = symtn::error::FusionAlgebraError,
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
@@ -1553,10 +1550,7 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
 
     /// A value fixed by the block's trees and the local index, distinct
     /// across blocks, so a wrong parent block cannot pass.
-    fn fill<S: std::fmt::Debug>(
-        trees: &symtn::typed::BlockFusionTrees<S>,
-        ix: &[usize],
-    ) -> Complex64 {
+    fn fill<S: std::fmt::Debug>(trees: &symtn::BlockFusionTrees<S>, ix: &[usize]) -> Complex64 {
         let key = format!(
             "{:?}{:?}{:?}{:?}{:?}{ix:?}",
             trees.codomain_uncoupled(),
@@ -1573,10 +1567,7 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
             (((hash >> 20) % 2001) as f64 - 1000.0) / 311.0,
         )
     }
-    fn fill_b<S: std::fmt::Debug>(
-        trees: &symtn::typed::BlockFusionTrees<S>,
-        ix: &[usize],
-    ) -> Complex64 {
+    fn fill_b<S: std::fmt::Debug>(trees: &symtn::BlockFusionTrees<S>, ix: &[usize]) -> Complex64 {
         fill(trees, ix).conj() * Complex64::new(-0.6, 0.9) + Complex64::new(0.25, 0.0)
     }
     macro_rules! both_dtypes {
@@ -1757,8 +1748,8 @@ fn no_cuda_contract<T, D>(_: &T, _: &T, _: D, _: D) {}
 
 #[test]
 fn contract_host_rows_match_the_hand_oracle() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
+    let engine = &mut symtn::CpuEngine::serial();
+    let su2_dim = |trees: &symtn::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
@@ -1800,13 +1791,13 @@ fn contract_host_rows_match_the_hand_oracle() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn contract_cuda_rows_match_host() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
 
     fn device_rows<R, D>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
         a: &TensorMap<R, D>,
         b: &TensorMap<R, D>,
         alpha: D,
@@ -1814,21 +1805,21 @@ fn contract_cuda_rows_match_host() {
     ) where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
-                Error = symtn::typed::FusionAlgebraError,
+                Error = symtn::error::FusionAlgebraError,
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
             + std::fmt::Debug,
-        D: symtn::typed::CudaPayload + Into<Complex64> + std::fmt::Debug,
+        D: symtn::bounds::CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
-        let agree = |engine: &mut dyn symtn::typed::Engine,
-                     device: &TensorMap<R, D, symtn::typed::CudaStorage<D>>,
+        let agree = |engine: &mut dyn symtn::Engine,
+                     device: &TensorMap<R, D, symtn::CudaStorage<D>>,
                      host: &TensorMap<R, D>,
                      what: &str| {
             let (device, host) = (
                 device
-                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .place(&mut symtn::CpuEngine::serial())
                     .unwrap()
                     .materialize(engine)
                     .unwrap(),
@@ -1916,7 +1907,7 @@ fn contract_cuda_rows_match_host() {
         ));
         let mut mismatched = a_dev
             .clone()
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .place(cuda)
             .unwrap();
@@ -1925,7 +1916,7 @@ fn contract_cuda_rows_match_host() {
             Err(Error::Operation(op)) if matches!(*op, OperationError::SpaceMismatch { .. })
         ));
     }
-    let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
+    let su2_dim = |trees: &symtn::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
@@ -2114,8 +2105,8 @@ fn odd_twist(s: &FermionParityIrrep) -> f64 {
 
 #[test]
 fn trace_host_rows_match_the_hand_oracle() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
+    let engine = &mut symtn::CpuEngine::serial();
+    let su2_dim = |trees: &symtn::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
@@ -2184,13 +2175,13 @@ fn trace_host_rows_match_the_hand_oracle() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn trace_cuda_rows_match_host() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
 
     fn device_rows<R, D>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
         a: &TensorMap<R, D>,
         b: &TensorMap<R, D>,
         alpha: D,
@@ -2198,21 +2189,21 @@ fn trace_cuda_rows_match_host() {
     ) where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
-                Error = symtn::typed::FusionAlgebraError,
+                Error = symtn::error::FusionAlgebraError,
                 Mode = symtn::sector::MultiplicityFreeAdmissionMode,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
             + std::fmt::Debug,
-        D: symtn::typed::CudaPayload + Into<Complex64> + std::fmt::Debug,
+        D: symtn::bounds::CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
-        let agree = |engine: &mut dyn symtn::typed::Engine,
-                     device: &TensorMap<R, D, symtn::typed::CudaStorage<D>>,
+        let agree = |engine: &mut dyn symtn::Engine,
+                     device: &TensorMap<R, D, symtn::CudaStorage<D>>,
                      host: &TensorMap<R, D>,
                      what: &str| {
             let (device, host) = (
                 device
-                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .place(&mut symtn::CpuEngine::serial())
                     .unwrap()
                     .materialize(engine)
                     .unwrap(),
@@ -2277,7 +2268,7 @@ fn trace_cuda_rows_match_host() {
         ));
         let mut mismatched = b_dev
             .clone()
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .place(cuda)
             .unwrap();
@@ -2292,7 +2283,7 @@ fn trace_cuda_rows_match_host() {
             "a rejected destination is untouched",
         );
     }
-    let su2_dim = |trees: &symtn::typed::BlockFusionTrees<symtn_core::LieIrrep>| {
+    let su2_dim = |trees: &symtn::BlockFusionTrees<symtn_core::LieIrrep>| {
         (usize::try_from(trees.coupled().dynkin().next().unwrap()).unwrap() + 1) as f64
     };
     let (real, complex) = (|x: Complex64| x.re, |x: Complex64| x);
@@ -2377,10 +2368,10 @@ mod admission_modes {
     use super::su_irrep;
     use symtn::sector::LieIrrep;
 
-    use symtn::typed::Engine;
+    use symtn::Engine;
 
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::{Complex64, GradedSpace, TensorMap};
+    use symtn::{Complex64, GradedSpace, TensorMap};
 
     use crate::numerics;
 
@@ -2633,7 +2624,7 @@ mod admission_modes {
 
     #[test]
     fn compact_dense_and_lazy_reductions_agree_across_modes_f64() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         // What: one reduction body serves both modes; a checked Generic compact
         // operand reduces and `norm(p != 2)` exists on checked Generic.
         let real = |z: Complex64| z.re;
@@ -2651,7 +2642,7 @@ mod admission_modes {
 
     #[test]
     fn compact_dense_and_lazy_reductions_agree_across_modes_c64() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let complex = |z: Complex64| z;
         let mf = reductions!(
             engine,
@@ -2676,7 +2667,7 @@ mod admission_modes {
     /// `t`'s, and every `p` agrees with a dense twin of `s`.
     #[test]
     fn svd_compact_spectrum_reduces_on_su3_and_on_su2_in_both_modes() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         macro_rules! check {
             ($engine:ident, $what:expr, $rule:expr, $sectors:expr) => {{
                 let leg = GradedSpace::new($rule, $sectors).unwrap();

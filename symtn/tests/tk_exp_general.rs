@@ -44,10 +44,8 @@
 //! The entrywise oracle for the same fixture lives one layer down, in
 //! `symtn-matrixalgebra`'s `exp_of_a_multisector_u1_endomorphism_matches_the_series`.
 
-use symtn::sector::charge;
-use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::Complex64;
-use symtn::typed::{BlockFusionTrees, GradedSpace, TensorMap};
+use symtn::sector::{charge, U1FusionRule, U1Irrep};
+use symtn::{BlockFusionTrees, Complex64, GradedSpace, TensorMap};
 
 /// Floating terms per norm: one per stored entry of the fixtures (13). The
 /// two engines evaluate the same approximant at different Padé degrees for

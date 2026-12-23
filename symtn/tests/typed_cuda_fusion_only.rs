@@ -30,14 +30,13 @@ use std::sync::Arc;
 use crate::numerics::{self, Numeric};
 use fusion_symbols::category::{BraidingStyle, FusionCategory, FusionStyle};
 use num_complex::Complex64;
+use symtn::bounds::{CudaPayload, TensorScalar};
+use symtn::error::{BraidingOp, CheckedGenericPlanError, CoreError, OperationError};
 use symtn::sector::{
     BraidingStyleKind, CategoryRule, CheckedGenericAdmissionMode, EnumeratedCodec, TableCategory,
     TableError, TableObject,
 };
-use symtn::typed::{
-    BraidingOp, CheckedGenericPlanError, ContractSpec, CoreError, CudaPayload, Engine, Error,
-    GradedSpace, OperationError, TensorMap, TensorScalar,
-};
+use symtn::{ContractSpec, Engine, Error, GradedSpace, TensorMap};
 
 /// Fibonacci's fusion category with real symbols and no braiding.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -183,11 +182,7 @@ fn leg(rule: &Arc<Fib>, unit: usize, tau: usize) -> GradedSpace<Fib> {
     GradedSpace::new(Arc::clone(rule), sectors).unwrap()
 }
 
-fn planar_operations<D: Payload>(
-    cpu: &mut dyn Engine,
-    cuda: &mut symtn::typed::CudaEngine,
-    what: &str,
-) {
+fn planar_operations<D: Payload>(cpu: &mut dyn Engine, cuda: &mut symtn::CudaEngine, what: &str) {
     let fib = rule();
     let (v, b) = (leg(&fib, 0, 1), leg(&fib, 2, 3));
 
@@ -215,7 +210,7 @@ fn planar_operations<D: Payload>(
             .transpose(cuda, &[2, 0, 1], &[3])
             .unwrap()
     })
-    .place(&mut symtn::typed::CpuEngine::serial())
+    .place(&mut symtn::CpuEngine::serial())
     .unwrap();
     let host = h.planar_contract(cpu, &theta, spec).unwrap();
     assert_same(
@@ -232,16 +227,14 @@ fn planar_operations<D: Payload>(
     let rotated = on_device(what, || dt.transpose(cuda, &[3], &[2, 1, 0]).unwrap());
     assert_same(
         &format!("{what}: transpose"),
-        &rotated
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap(),
+        &rotated.place(&mut symtn::CpuEngine::serial()).unwrap(),
         &t.transpose(cpu, &[3], &[2, 1, 0]).unwrap(),
         terms,
     );
     let back = rotated.transpose(cuda, &[3, 2, 1], &[0]).unwrap();
     assert_same(
         &format!("{what}: transpose round trip"),
-        &back.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+        &back.place(&mut symtn::CpuEngine::serial()).unwrap(),
         &t,
         terms,
     );
@@ -252,7 +245,7 @@ fn planar_operations<D: Payload>(
     let got = on_device(what, || da.compose(cuda, &dc).unwrap());
     assert_same(
         &format!("{what}: compose"),
-        &got.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+        &got.place(&mut symtn::CpuEngine::serial()).unwrap(),
         &a.compose(cpu, &c).unwrap(),
         terms,
     );
@@ -267,7 +260,7 @@ fn planar_operations<D: Payload>(
             .braid(cuda, &[1, 0], &[2], &[0, 1, 2])
             .unwrap()
     })
-    .place(&mut symtn::typed::CpuEngine::serial())
+    .place(&mut symtn::CpuEngine::serial())
     .unwrap();
     let host = u.braid(cpu, &[1, 0], &[2], &[0, 1, 2]).unwrap();
     assert_same(&format!("{what}: unit braid"), &got, &host, 1);
@@ -282,7 +275,7 @@ fn planar_operations<D: Payload>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_fusion_only_planar_operations_match_the_host() {
-    let cpu = &mut symtn::typed::CpuEngine::serial();
+    let cpu = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     assert_eq!(
         symtn::sector::CheckedGenericFusion::braiding_style(&*rule()),
@@ -295,7 +288,7 @@ fn device_fusion_only_planar_operations_match_the_host() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_fusion_only_refuses_every_operation_that_needs_r() {
-    let cpu = &mut symtn::typed::CpuEngine::serial();
+    let cpu = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let fib = rule();
     let mixed = leg(&fib, 1, 1);

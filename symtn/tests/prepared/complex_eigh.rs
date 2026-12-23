@@ -10,8 +10,9 @@
 use std::fmt::Debug;
 
 use num_complex::{Complex32, Complex64};
+use symtn::bounds::FactorScalar;
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{FactorScalar, GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 use crate::numerics::Numeric;
 use crate::truncation_oracle::Matrix;
@@ -20,7 +21,7 @@ use crate::prepared::members;
 
 /// Complex members: the bounds of a payload the Host plan factors.
 pub trait ComplexPayload:
-    crate::common::Payload + symtn::typed::FactorizationScalar + FactorScalar<Real: Numeric>
+    crate::common::Payload + symtn::bounds::FactorizationScalar + FactorScalar<Real: Numeric>
 {
 }
 impl ComplexPayload for Complex32 {}
@@ -90,7 +91,7 @@ pub fn spectral_members<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -157,7 +158,7 @@ pub fn complex_hermitian_members<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -185,7 +186,7 @@ pub fn spectral_reference<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -228,7 +229,7 @@ pub fn check_spectral<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra

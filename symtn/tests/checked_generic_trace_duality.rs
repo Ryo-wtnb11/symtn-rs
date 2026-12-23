@@ -10,12 +10,13 @@ use std::sync::Arc;
 
 use crate::common::su_irrep;
 use report::cause;
+use symtn::error::OperationError;
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::{GradedSpace, OperationError, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 #[test]
 fn checked_generic_trace_rejects_legs_that_are_not_mutually_dual() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let rule = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );

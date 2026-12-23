@@ -1,5 +1,5 @@
 use super::*;
-use crate::typed::Engines;
+use crate::Engines;
 use symtn_dense::Engine;
 
 /// The execution scratch of one operation (tree-transform and contraction

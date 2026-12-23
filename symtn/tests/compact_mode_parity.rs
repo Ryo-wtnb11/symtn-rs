@@ -43,21 +43,19 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
+use symtn::bounds::{TensorRule, TensorScalar};
 use symtn::sector::{
-    BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
-    CheckedGenericRigidSymbols, FermionParityFusionRule, FermionParityIrrep, FusionStyleKind,
-    GenericFArray, GenericRMatrix, RuleIdentity, SectorId, SectorVec, TypedSectorAdmission,
+    BraidingStyleKind, CheckedCanonicalUnitFusionRule, CheckedGenericAdmissionMode,
+    CheckedGenericFusion, CheckedGenericPivotal, CheckedGenericRigidSymbols,
+    FermionParityFusionRule, FermionParityIrrep, FusionStyleKind, GenericFArray, GenericRMatrix,
+    RuleIdentity, SectorId, SectorVec, TypedSectorAdmission,
 };
-use symtn::typed::{
-    BlockFusionTrees, Complex64, ContractSpec, Direction, GradedSpace, TensorMap, TensorScalar,
-    TypedTensorConstructionDispatch, TypedTensorContractDispatch, TypedTensorModeDispatch,
-    TypedTensorRootDispatch, TypedTensorTransformDispatch,
-};
+use symtn::{BlockFusionTrees, Complex64, ContractSpec, Direction, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
+use crate::tables::*;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -203,6 +201,10 @@ impl CheckedGenericFusion for CheckedZ2 {
         )))
     }
 }
+
+// The even sector is self-dual, fuses with multiplicity one, and every
+// F-symbol is one.
+impl CheckedCanonicalUnitFusionRule for CheckedZ2 {}
 
 impl CheckedGenericRigidSymbols for CheckedZ2 {
     type Scalar = f64;
@@ -407,7 +409,7 @@ macro_rules! twist_rows {
 
 #[test]
 fn compact_twist_stays_compact_and_agrees_across_modes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: a fermionic compact twist is one mode-free arm: both modes,
     // including the checked Generic fZ2 twin, keep the spectrum and give
@@ -437,7 +439,7 @@ fn compact_twist_stays_compact_and_agrees_across_modes() {
 
 #[test]
 fn checked_anyonic_compact_twist_scales_by_theta_powers() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: a non-unit real θ, which only the checked mode can express here,
     // scales the spectrum by θ^{|legs|}, so a two-leg twist is not the
@@ -496,7 +498,7 @@ fn checked_compact_twist_queries_the_provider_like_the_dense_route() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn bosonic_su2_compact_twist_is_the_identity_in_both_modes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: SU(2) is bosonic, so twist returns the compact receiver as is in
     // both modes.
@@ -560,8 +562,7 @@ const K: usize = 128;
 
 fn odd_diagonal<R>(rule: R, k: usize) -> TensorMap<R, f64>
 where
-    R: TypedSectorAdmission<Sector: Parity>,
-    R::Mode: symtn::typed::TypedTensorConstructionDispatch<R, f64>,
+    R: TensorRule<f64, Sector: Parity>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(rule, [(R::Sector::of(1), k)]).unwrap();
@@ -575,8 +576,7 @@ where
 
 fn warmed_twist_bytes<R>(tensor: &TensorMap<R, f64>) -> u64
 where
-    R: TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorTwistDispatch<R, f64>,
+    R: TensorRule<f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     black_box(tensor.twist(engine, &[0], Direction::Forward).unwrap());
@@ -642,9 +642,8 @@ fn bond_fixture<R, D>(
     conv: impl Fn(f64) -> D,
 ) -> BondFixture<R, D>
 where
-    R: TypedSectorAdmission,
+    R: TensorRule<D>,
     R::Sector: Clone,
-    R::Mode: TypedTensorConstructionDispatch<R, D>,
     D: TensorScalar,
 {
     bond_fixture_on(leg, leg, label, conv)
@@ -659,9 +658,8 @@ fn bond_fixture_on<R, D>(
     conv: impl Fn(f64) -> D,
 ) -> BondFixture<R, D>
 where
-    R: TypedSectorAdmission,
+    R: TensorRule<D>,
     R::Sector: Clone,
-    R::Mode: TypedTensorConstructionDispatch<R, D>,
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -810,8 +808,7 @@ fn pick<R: TypedSectorAdmission, D: TensorScalar>(
 /// marks a case both storages reject with the same error.
 fn bond_rows<R, D>(fixture: &BondFixture<R, D>, cases: &[BondCase]) -> Vec<Option<Vec<Complex64>>>
 where
-    R: TypedSectorAdmission + std::fmt::Debug,
-    R::Mode: TypedTensorContractDispatch<R, D> + TypedTensorConstructionDispatch<R, D>,
+    R: TensorRule<D> + std::fmt::Debug,
     D: TensorScalar + std::fmt::Debug,
     Complex64: From<D>,
 {
@@ -892,8 +889,7 @@ fn assert_rows_close(mf: &[Option<Vec<Complex64>>], checked: &[Option<Vec<Comple
 
 fn z2_leg<R>(rule: R) -> GradedSpace<R>
 where
-    R: TypedSectorAdmission<Sector: Parity>,
-    R::Mode: TypedTensorModeDispatch<R>,
+    R: TensorRule<f64, Sector: Parity>,
 {
     GradedSpace::new(rule, SECTORS.iter().map(|&(p, k)| (R::Sector::of(p), k))).unwrap()
 }
@@ -992,6 +988,44 @@ fn multiplicity_free_u1_compact_compose_and_contract_match_the_dense_route() {
     );
 }
 
+/// [`bond_fixture`] over Fibonacci, whose complex symbols [`TensorRule`] does
+/// not admit.
+fn fibonacci_fixture() -> BondFixture<TableCategoryRule, Complex64> {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let leg =
+        &GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)]).unwrap();
+    let conv = |x: f64| Complex64::new(x, 0.5 - x);
+    let spectrum = |shift: f64| {
+        [(1, 2), (2, 3)].map(|(label, k)| {
+            let values: Vec<_> = (0..k)
+                .map(|i| conv(shift + 0.5 * f64::from(label) - 0.75 * f64::from(i)))
+                .collect();
+            (fib_object(label), values)
+        })
+    };
+    let fill = |trees: &BlockFusionTrees<TableObject>, index: &[usize]| {
+        let sectors = trees
+            .codomain_uncoupled()
+            .iter()
+            .chain(trees.domain_uncoupled());
+        let sectors: f64 = (1..)
+            .zip(sectors)
+            .map(|(weight, sector)| f64::from(weight * fib_label(sector)))
+            .sum();
+        let offsets: f64 = (0..)
+            .zip(index)
+            .map(|(axis, &i)| (f64::from(axis) + 0.5) * i as f64)
+            .sum();
+        conv(0.25 + 0.375 * sectors - 0.3125 * offsets)
+    };
+    BondFixture {
+        d: TensorMap::diagonal(engine, leg, spectrum(1.5)).unwrap(),
+        e: TensorMap::diagonal(engine, leg, spectrum(-0.5)).unwrap(),
+        a: TensorMap::from_subblock_fn(engine, [leg, leg], [leg], fill).unwrap(),
+        b: TensorMap::from_subblock_fn(engine, [leg], [leg, leg], fill).unwrap(),
+    }
+}
+
 #[test]
 fn fibonacci_complex_symbol_compact_compose_takes_the_arms() {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -1001,13 +1035,27 @@ fn fibonacci_complex_symbol_compact_compose_takes_the_arms() {
     // `t * D` / `D * t`. Fibonacci is anyonic, so `contract` keeps rejecting
     // it before any arm, compact or not.
 
-    use crate::tables::*;
-    let leg =
-        GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)]).unwrap();
-    let tau = |sector: &TableObject| f64::from(u8::from(*sector == fib_object(2)));
-    let fixture = bond_fixture(&leg, tau, |x: f64| Complex64::new(x, 0.5 - x));
-    bond_rows(&fixture, &COMPOSE_CASES);
+    let fixture = fibonacci_fixture();
     let dense = fixture.d.materialize(engine).unwrap();
+    let dense_e = fixture.e.materialize(engine).unwrap();
+    let BondFixture { d, e, a, b } = &fixture;
+    for (what, compact, (lhs, rhs), (dense_lhs, dense_rhs)) in [
+        ("compose D * D", true, (d, e), (&dense, &dense_e)),
+        ("compose t * D", false, (a, d), (a, &dense)),
+        ("compose D * t", false, (d, b), (&dense, b)),
+    ] {
+        let got = lhs.compose(engine, rhs).unwrap();
+        let want = dense_lhs.compose(engine, dense_rhs).unwrap();
+        assert_eq!(got.dense_data().is_err(), compact, "{what}: storage form");
+        assert_eq!(got.codomain(), want.codomain(), "{what}: codomain");
+        assert_eq!(got.domain(), want.domain(), "{what}: domain");
+        let got = got.materialize(engine).unwrap();
+        let (got, want) = (got.dense_data().unwrap(), want.dense_data().unwrap());
+        assert_eq!(got.len(), want.len(), "{what}");
+        for (&x, &y) in got.iter().zip(want) {
+            assert!(close(x, y), "{what}: {x} != dense {y}");
+        }
+    }
     for (what, _, lhs, rhs, spec) in CONTRACT_CASES {
         let spec = spec.unwrap();
         let compact = pick(&fixture, lhs).contract(engine, pick(&fixture, rhs), spec);
@@ -1113,7 +1161,7 @@ fn declined_compact_arms_report_the_dense_route_error() {
                 ContractSpec::new(&[1], &[0], &[0], &[1, 2])
             ),
             Err(error) if matches!(crate::common::plan_cause::<<CheckedZ2 as symtn::sector::CheckedGenericFusion>::Error>(&error), Some(
-                symtn::typed::CheckedGenericPlanError::Core(
+                symtn::error::CheckedGenericPlanError::Core(
                     symtn_core::CoreError::FusionRuleMismatch { .. }
                 )
             ))
@@ -1154,8 +1202,7 @@ fn declined_compact_arms_report_the_dense_route_error() {
 /// on materialized `D`: `[(compact, dense); 2]` error messages.
 fn non_composable_errors<R>(rule: impl Fn() -> R) -> [(String, String); 2]
 where
-    R: TypedSectorAdmission<Sector: Parity> + std::fmt::Debug,
-    R::Mode: TypedTensorContractDispatch<R, f64> + TypedTensorConstructionDispatch<R, f64>,
+    R: TensorRule<f64, Sector: Parity> + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let other = GradedSpace::new(rule(), [(R::Sector::of(0), 1), (R::Sector::of(1), 4)]).unwrap();
@@ -1168,15 +1215,15 @@ where
     let dense = fixture.d.materialize(engine).unwrap();
     // Each error must be the dense route's mismatch of `t`'s leg against
     // the bond, not an earlier boundary.
-    let message = |result: Result<TensorMap<R, f64>, symtn::typed::Error>| {
+    let message = |result: Result<TensorMap<R, f64>, symtn::Error>| {
         let error = result.unwrap_err();
         assert!(
             matches!(
                 cause::<symtn_core::CoreError>(&error),
                 Some(symtn_core::CoreError::LegDegeneracyMismatch { .. })
             ) || matches!(
-                cause::<symtn::typed::OperationError>(&error),
-                Some(symtn::typed::OperationError::Core(
+                cause::<symtn::error::OperationError>(&error),
+                Some(symtn::error::OperationError::Core(
                     symtn_core::CoreError::LegDegeneracyMismatch { .. }
                 ))
             ),
@@ -1235,7 +1282,7 @@ fn checked_reordered_contract_arm_failure_is_typed_and_nonpublishing() {
         return;
     }
 
-    use symtn::typed::CheckedGenericPlanError;
+    use symtn::error::CheckedGenericPlanError;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     symtn_core::clear_structure_caches();
     let fixture = bond_fixture(
@@ -1290,8 +1337,7 @@ fn checked_reordered_contract_arm_failure_is_typed_and_nonpublishing() {
 /// regression is caught by the bound on its own.
 fn warmed_square_bytes<R>(tensor: &TensorMap<R, f64>) -> (u64, bool)
 where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorContractDispatch<R, f64>,
+    R: TensorRule<f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     black_box(tensor.compose(engine, tensor).unwrap());
@@ -1346,8 +1392,7 @@ fn fermionic_dual_open_leg_compact_compose_and_contract_agree_across_modes() {
     let cases: Vec<BondCase> = COMPOSE_CASES.into_iter().chain(CONTRACT_CASES).collect();
     fn fixture<R>(leg: GradedSpace<R>) -> BondFixture<R, Complex64>
     where
-        R: TypedSectorAdmission<Sector: Parity>,
-        R::Mode: TypedTensorConstructionDispatch<R, Complex64>,
+        R: TensorRule<Complex64, Sector: Parity>,
     {
         let open = leg.dual().unwrap();
         bond_fixture_on(&leg, &open, parity, |x: f64| Complex64::new(x, 0.25 - x))
@@ -1370,13 +1415,9 @@ fn fermionic_dual_open_leg_compact_compose_and_contract_agree_across_modes() {
 
 const TRANSFORMS: [&str; 3] = ["permute", "transpose", "braid"];
 
-fn transform<R, D>(
-    tensor: &TensorMap<R, D>,
-    op: &str,
-) -> Result<TensorMap<R, D>, symtn::typed::Error>
+fn transform<R, D>(tensor: &TensorMap<R, D>, op: &str) -> Result<TensorMap<R, D>, symtn::Error>
 where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorTransformDispatch<R, D>,
+    R: TensorRule<D>,
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -1393,8 +1434,7 @@ where
 /// each result's dense image.
 fn transform_rows<R, D>(d: &TensorMap<R, D>, leg: &GradedSpace<R>, ops: &[&str]) -> Vec<Vec<D>>
 where
-    R: TypedSectorAdmission + std::fmt::Debug,
-    R::Mode: TypedTensorTransformDispatch<R, D>,
+    R: TensorRule<D> + std::fmt::Debug,
     D: TensorScalar + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -1450,8 +1490,7 @@ where
 /// TensorKit coefficient: `-1` only on the odd sector of a fermionic permute.
 fn assert_z2_swap_spectrum<R, D>(d: &TensorMap<R, D>, fermionic: bool)
 where
-    R: TypedSectorAdmission<Sector: Parity>,
-    R::Mode: TypedTensorTransformDispatch<R, D> + TypedTensorRootDispatch<R>,
+    R: TensorRule<D, Sector: Parity>,
     D: TensorScalar + std::fmt::Debug,
     Complex64: From<D>,
 {
@@ -1481,8 +1520,7 @@ where
 
 fn z2_diagonal<R, D>(rule: R, conv: impl Fn(f64) -> D) -> (TensorMap<R, D>, GradedSpace<R>)
 where
-    R: TypedSectorAdmission<Sector: Parity>,
-    R::Mode: TypedTensorConstructionDispatch<R, D>,
+    R: TensorRule<f64, Sector: Parity> + TensorRule<D>,
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -1604,7 +1642,7 @@ fn multiplicity_free_u1_compact_swap_moves_each_spectrum_to_the_dual_sector() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn su2_compact_swap_and_braid_agree_across_modes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: the non-Abelian row. TensorKit's swap coefficient is 1 on
     // j = 0, 1/2 and 1 (up to its rounding); both modes keep the spectrum and
@@ -1673,7 +1711,7 @@ fn su2_compact_swap_and_braid_agree_across_modes() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn su3_dual_leg_checked_compact_swap_and_braid_match_the_dense_route() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: non-self-dual SU(3) irreps on a dual leg (`[1,0]^2 + [0,1]`
     // dualized): the swapped spectrum moves to the destination's dual labels,
@@ -1710,16 +1748,38 @@ fn fibonacci_complex_symbol_compact_transpose_and_braid_take_the_arm() {
     // Fibonacci is anyonic, so `permute` is rejected alike for the compact
     // and the materialized input.
 
-    use crate::tables::*;
-    let leg =
-        GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)]).unwrap();
-    let d = bond_fixture(
-        &leg,
-        |sector| f64::from(u8::from(*sector == fib_object(2))),
-        |x: f64| Complex64::new(x, 0.5 - x),
-    )
-    .d;
-    transform_rows(&d, &leg, &["transpose", "braid"]);
+    let d = fibonacci_fixture().d;
+    let dense = d.materialize(engine).unwrap();
+    let dual = d.domain()[0].dual().unwrap();
+    for (what, compact, got, want) in [
+        (
+            "transpose",
+            true,
+            d.transpose(engine, &[1], &[0]).unwrap(),
+            dense.transpose(engine, &[1], &[0]).unwrap(),
+        ),
+        (
+            "braid",
+            false,
+            d.braid(engine, &[1], &[0], &[0, 1]).unwrap(),
+            dense.braid(engine, &[1], &[0], &[0, 1]).unwrap(),
+        ),
+    ] {
+        assert_eq!(got.dense_data().is_err(), compact, "{what}: storage form");
+        assert_eq!(
+            got.codomain(),
+            std::slice::from_ref(&dual),
+            "{what}: codomain"
+        );
+        assert_eq!(got.domain(), std::slice::from_ref(&dual), "{what}: domain");
+        assert_eq!(got.codomain(), want.codomain(), "{what}");
+        assert_eq!(got.domain(), want.domain(), "{what}");
+        assert_eq!(
+            got.materialize(engine).unwrap().dense_data().unwrap(),
+            want.dense_data().unwrap(),
+            "{what}: compact != dense route"
+        );
+    }
     assert_eq!(
         format!("{}", d.permute(engine, &[1], &[0]).unwrap_err()),
         format!(
@@ -1815,8 +1875,7 @@ fn checked_compact_swap_queries_the_provider_like_the_dense_route() {
 
 fn warmed_swap_bytes<R>(tensor: &TensorMap<R, f64>) -> (u64, bool)
 where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorTransformDispatch<R, f64>,
+    R: TensorRule<f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     black_box(tensor.permute(engine, &[1], &[0]).unwrap());
@@ -1867,8 +1926,7 @@ fn compact_swap_allocates_linear_in_the_spectrum_in_both_modes() {
 /// The full trace of `d` over `pair`, and the same trace of its dense twin.
 fn full_traces<R, D>(d: &TensorMap<R, D>, pair: (usize, usize)) -> (Complex64, Complex64)
 where
-    R: TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorTraceDispatch<R, D>,
+    R: TensorRule<D>,
     D: TensorScalar,
     Complex64: From<D>,
 {
@@ -1976,7 +2034,7 @@ fn checked_anyonic_compact_full_trace_matches_the_dense_route() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn su2_compact_full_trace_agrees_across_modes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: the non-Abelian row; SU(2) is bosonic, so the hand trace is
     // `Σ_j (2j + 1) Σ_i s_j[i]`.
@@ -2067,7 +2125,7 @@ fn checked_compact_full_trace_failure_is_typed_and_nonpublishing() {
         return;
     }
 
-    use symtn::typed::CheckedGenericPlanError;
+    use symtn::error::CheckedGenericPlanError;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     let (compact, _) = z2_diagonal(
         CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0).with_salt(9),
@@ -2110,8 +2168,7 @@ fn checked_compact_full_trace_failure_is_typed_and_nonpublishing() {
 
 fn warmed_trace_bytes<R>(tensor: &TensorMap<R, f64>) -> u64
 where
-    R: TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorTraceDispatch<R, f64>,
+    R: TensorRule<f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     black_box(tensor.trace_pairs(engine, &[(0, 1)]).unwrap());
@@ -2172,7 +2229,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::{charge, U1FusionRule, U1Irrep, ZNFusionRule};
     fn assert_same<D: TensorScalar + Copy>(
-        engine: &mut dyn symtn::typed::Engine,
+        engine: &mut dyn symtn::Engine,
         what: &str,
         host: &TensorMap<impl TypedSectorAdmission, D>,
         device: &[D],
@@ -2207,7 +2264,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
                     _ => device[0].braid(cuda, &[1], &[0], &[0, 1]),
                 }
                 .unwrap()
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap();
                 assert_same(
                     engine,
@@ -2222,7 +2279,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
                     let actual = device[0]
                         .twist(cuda, legs, direction)
                         .unwrap()
-                        .place(&mut symtn::typed::CpuEngine::serial())
+                        .place(&mut symtn::CpuEngine::serial())
                         .unwrap();
                     assert_same(
                         engine,
@@ -2251,7 +2308,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
                         &format!("{row} {what}"),
                         &expected,
                         actual
-                            .place(&mut symtn::typed::CpuEngine::serial())
+                            .place(&mut symtn::CpuEngine::serial())
                             .unwrap()
                             .dense_data()
                             .unwrap(),
@@ -2342,13 +2399,9 @@ const BOND_INTO_OPS: [&str; 6] = [
     "repartition (2, 0)",
 ];
 
-fn bond_eager<R, D>(
-    tensor: &TensorMap<R, D>,
-    op: &str,
-) -> Result<TensorMap<R, D>, symtn::typed::Error>
+fn bond_eager<R, D>(tensor: &TensorMap<R, D>, op: &str) -> Result<TensorMap<R, D>, symtn::Error>
 where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorTransformDispatch<R, D>,
+    R: TensorRule<D>,
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -2366,10 +2419,9 @@ fn bond_into<R, D>(
     destination: &mut TensorMap<R, D>,
     alpha: D,
     beta: D,
-) -> Result<(), symtn::typed::Error>
+) -> Result<(), symtn::Error>
 where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorTransformDispatch<R, D>,
+    R: TensorRule<D>,
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -2397,8 +2449,7 @@ where
 /// A zero destination on the legs of `op`'s eager result.
 fn bond_destination<R, D>(tensor: &TensorMap<R, D>, op: &str) -> TensorMap<R, D>
 where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorTransformDispatch<R, D> + TypedTensorConstructionDispatch<R, D>,
+    R: TensorRule<D>,
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -2417,8 +2468,7 @@ fn warmed_bond_into_allocs<R, D>(
     size: usize,
 ) -> counting_alloc::Allocs
 where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorTransformDispatch<R, D> + TypedTensorConstructionDispatch<R, D>,
+    R: TensorRule<D>,
     D: TensorScalar,
 {
     let mut destination = bond_destination(tensor, op);
@@ -2641,7 +2691,7 @@ fn checked_compact_and_lazy_transform_into_failure_is_typed_and_nonpublishing() 
         return;
     }
 
-    use symtn::typed::CheckedGenericPlanError;
+    use symtn::error::CheckedGenericPlanError;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     symtn_core::clear_structure_caches();
     let published = || {
@@ -2830,7 +2880,8 @@ fn checked_contract_into_failure_is_typed_and_nonpublishing() {
         return;
     }
 
-    use symtn::typed::{CheckedGenericPlanError, Error};
+    use symtn::error::CheckedGenericPlanError;
+    use symtn::Error;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     symtn_core::clear_structure_caches();
     let published = || {
@@ -2928,8 +2979,7 @@ fn checked_contract_into_reports_the_same_error_cold_and_warm() {
 /// (tolerance oracle) for β ∈ {0 (NaN-seeded), 0.5, 1}.
 fn contract_into_rows<R, D>(fixture: &BondFixture<R, D>, alpha: D)
 where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorContractDispatch<R, D> + TypedTensorConstructionDispatch<R, D>,
+    R: TensorRule<D>,
     D: TensorScalar + std::fmt::Debug,
     Complex64: From<D>,
 {
@@ -3125,7 +3175,8 @@ fn checked_trace_pairs_into_failure_is_typed_and_nonpublishing() {
         return;
     }
 
-    use symtn::typed::{CheckedGenericPlanError, Error};
+    use symtn::error::CheckedGenericPlanError;
+    use symtn::Error;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     let bits = |t: &TensorMap<CheckedZ2, f64>| {
         t.dense_data()
@@ -3222,8 +3273,8 @@ fn checked_trace_pairs_into_reports_the_same_error_cold_and_warm() {
             .unwrap_err();
         assert!(
             matches!(
-                cause::<symtn::typed::OperationError>(&wrong_error),
-                Some(symtn::typed::OperationError::SpaceMismatch { message }) if message.contains("destination")
+                cause::<symtn::error::OperationError>(&wrong_error),
+                Some(symtn::error::OperationError::SpaceMismatch { message }) if message.contains("destination")
             ),
             "{pass}: {wrong_error:?}"
         );

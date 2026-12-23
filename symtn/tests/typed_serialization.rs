@@ -2,16 +2,16 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use symtn::typed::Engine;
-use symtn::typed::HermitianTol;
+use symtn::{Engine, HermitianTol};
 
-use symtn::sector::TypedSectorAdmission;
-use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
-use symtn::typed::__network::NetworkReuseClass;
-use symtn::typed::{Complex32, Complex64};
-use symtn::typed::{
-    DecodeError, DecodeLimits, GradedSpace, PersistedScalar, TensorMap, TypedPersistenceCodec,
+use symtn::__network::NetworkReuseClass;
+use symtn::bounds::TypedPersistenceCodec;
+use symtn::error::DecodeError;
+use symtn::sector::{
+    charge, FermionParityFusionRule, FermionParityIrrep, TypedSectorAdmission, U1FusionRule,
+    U1Irrep,
 };
+use symtn::{Complex32, Complex64, DecodeLimits, GradedSpace, PersistedScalar, TensorMap};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CodecError {
@@ -312,7 +312,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
     .unwrap();
     assert!(std::ptr::eq(restored_complex.rule(), provider.as_ref()));
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&restored_complex, false),
+        symtn::__network::network_reuse_class(&restored_complex, false),
         NetworkReuseClass::OwnedDense
     ));
     assert!(restored_complex
@@ -338,7 +338,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         provider.as_ref()
     ));
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&restored_complex_lazy, false),
+        symtn::__network::network_reuse_class(&restored_complex_lazy, false),
         NetworkReuseClass::LazyAdjoint
     ));
     assert!(restored_complex_lazy
@@ -366,13 +366,13 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         .unwrap()
         .d;
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&factor, false),
+        symtn::__network::network_reuse_class(&factor, false),
         NetworkReuseClass::Compact
     ));
     // TensorKit `adjoint(::DiagonalTensorMap)` is again a diagonal.
     let factor_adjoint = factor.adjoint(engine).unwrap();
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&factor_adjoint, false),
+        symtn::__network::network_reuse_class(&factor_adjoint, false),
         NetworkReuseClass::Compact
     ));
     let restored_adjoint = TensorMap::<GenericToy, f64>::from_bytes_with(
@@ -384,8 +384,8 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
     .unwrap();
     assert!(std::ptr::eq(restored_adjoint.rule(), provider.as_ref()));
     assert!(
-        symtn::typed::__network::network_reuse_class(&restored_adjoint, false)
-            == symtn::typed::__network::network_reuse_class(&factor_adjoint, false)
+        symtn::__network::network_reuse_class(&restored_adjoint, false)
+            == symtn::__network::network_reuse_class(&factor_adjoint, false)
     );
     assert_eq!(
         restored_adjoint
@@ -400,10 +400,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
             .unwrap()
     );
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(
-            &restored_adjoint.adjoint(engine).unwrap(),
-            false
-        ),
+        symtn::__network::network_reuse_class(&restored_adjoint.adjoint(engine).unwrap(), false),
         NetworkReuseClass::Compact
     ));
     let complex_adjoint = &complex.adjoint(engine).unwrap();
@@ -423,7 +420,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         .convert::<Complex64>(engine)
         .unwrap();
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&complex_factor, false),
+        symtn::__network::network_reuse_class(&complex_factor, false),
         NetworkReuseClass::Compact
     ));
     let restored_complex_factor = TensorMap::<GenericToy, Complex64>::from_bytes_with(
@@ -438,7 +435,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         provider.as_ref()
     ));
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&restored_complex_factor, false),
+        symtn::__network::network_reuse_class(&restored_complex_factor, false),
         NetworkReuseClass::Compact
     ));
     assert!(restored_complex_factor
@@ -472,7 +469,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         provider.as_ref()
     ));
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&restored_complex_factor_lazy, false),
+        symtn::__network::network_reuse_class(&restored_complex_factor_lazy, false),
         NetworkReuseClass::Compact
     ));
     assert!(restored_complex_factor_lazy
@@ -493,7 +490,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
                 == (expected.re.to_bits(), expected.im.to_bits())
         }));
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(
+        symtn::__network::network_reuse_class(
             &restored_complex_factor_lazy.adjoint(engine).unwrap(),
             false
         ),
@@ -711,7 +708,7 @@ fn compact_and_lazy_representations_survive_roundtrip() {
     )
     .unwrap();
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&restored_compact, false),
+        symtn::__network::network_reuse_class(&restored_compact, false),
         NetworkReuseClass::Compact
     ));
     let actual = symtn::expert::diagonal_spectrum(engine, &restored_compact)
@@ -748,7 +745,7 @@ fn compact_and_lazy_representations_survive_roundtrip() {
         provider.as_ref()
     ));
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&restored_compact_complex, false),
+        symtn::__network::network_reuse_class(&restored_compact_complex, false),
         NetworkReuseClass::Compact
     ));
     assert!(restored_compact_complex
@@ -773,7 +770,7 @@ fn compact_and_lazy_representations_survive_roundtrip() {
     // not a lazy parent-backed view.
     let compact_complex_adjoint = compact_complex.adjoint(engine).unwrap();
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&compact_complex_adjoint, false),
+        symtn::__network::network_reuse_class(&compact_complex_adjoint, false),
         NetworkReuseClass::Compact
     ));
     let restored_compact_adjoint = TensorMap::<Su2Rule, Complex64>::from_bytes_with(
@@ -788,7 +785,7 @@ fn compact_and_lazy_representations_survive_roundtrip() {
         provider.as_ref()
     ));
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&restored_compact_adjoint, false),
+        symtn::__network::network_reuse_class(&restored_compact_adjoint, false),
         NetworkReuseClass::Compact
     ));
     assert!(restored_compact_adjoint
@@ -823,7 +820,7 @@ fn compact_and_lazy_representations_survive_roundtrip() {
     )
     .unwrap();
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&restored_lazy, false),
+        symtn::__network::network_reuse_class(&restored_lazy, false),
         NetworkReuseClass::LazyAdjoint
     ));
     assert_eq!(
@@ -862,7 +859,7 @@ fn compact_and_lazy_representations_survive_roundtrip() {
         provider.as_ref()
     ));
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&restored_lazy_complex, false),
+        symtn::__network::network_reuse_class(&restored_lazy_complex, false),
         NetworkReuseClass::LazyAdjoint
     ));
     assert!(restored_lazy_complex
@@ -1129,7 +1126,7 @@ fn version_one_golden_files_decode_and_reencode_byte_for_byte() {
     let dense = decode_f64(&dense_bytes);
     let expected = golden_dense_f64(&provider);
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&dense, false),
+        symtn::__network::network_reuse_class(&dense, false),
         NetworkReuseClass::OwnedDense
     ));
     assert_eq!(
@@ -1142,7 +1139,7 @@ fn version_one_golden_files_decode_and_reencode_byte_for_byte() {
     let adjoint_bytes = golden("su2_adjoint_f64_v1.bin");
     let adjoint = decode_f64(&adjoint_bytes);
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&adjoint, false),
+        symtn::__network::network_reuse_class(&adjoint, false),
         NetworkReuseClass::LazyAdjoint
     ));
     assert_eq!(
@@ -1173,7 +1170,7 @@ fn version_one_golden_files_decode_and_reencode_byte_for_byte() {
     .unwrap();
     let expected = golden_diagonal_c64(&provider);
     assert!(matches!(
-        symtn::typed::__network::network_reuse_class(&diagonal, false),
+        symtn::__network::network_reuse_class(&diagonal, false),
         NetworkReuseClass::Compact
     ));
     assert_eq!(
@@ -1291,7 +1288,7 @@ macro_rules! single_precision_roundtrip {
     ($name:ident, $scalar:ty, $value:expr) => {
         #[test]
         fn $name() {
-            let engine = &mut symtn::typed::CpuEngine::serial();
+            let engine = &mut symtn::CpuEngine::serial();
             let value: fn(usize) -> $scalar = $value;
 
             fn check<R, C>(codec: &C, source: &TensorMap<R, $scalar>, class: NetworkReuseClass)
@@ -1301,12 +1298,12 @@ macro_rules! single_precision_roundtrip {
                 TensorMap<R, $scalar>: RoundTrip<R, C>,
             {
                 let engine = &mut symtn_dense::CpuEngine::serial();
-                assert!(symtn::typed::__network::network_reuse_class(&source, false) == class);
+                assert!(symtn::__network::network_reuse_class(&source, false) == class);
                 let bytes = source.encode(codec);
                 assert_eq!(bytes[11], <$scalar as Tag>::TAG);
                 let restored = TensorMap::<R, $scalar>::decode(engine, &bytes, codec);
                 assert!(std::ptr::eq(restored.rule(), source.rule()));
-                assert!(symtn::typed::__network::network_reuse_class(&restored, false) == class);
+                assert!(symtn::__network::network_reuse_class(&restored, false) == class);
                 assert_eq!(
                     restored
                         .materialize(engine)

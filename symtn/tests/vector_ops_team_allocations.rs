@@ -6,7 +6,7 @@
 use std::hint::black_box;
 
 use num_complex::Complex64;
-use symtn::typed::{CpuEngine, Dest, TensorMap};
+use symtn::{CpuEngine, Dest, TensorMap};
 use symtn_operations::host_pool::{eager_test_engine, region, HostPoolSite};
 
 use crate::counting_alloc;

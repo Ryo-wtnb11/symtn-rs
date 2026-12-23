@@ -3,7 +3,7 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
 /// Position-weighted value from typed fZ2 labels.
 fn fz2_typed_fill(
-    sectors: &symtn::typed::BlockFusionTrees<symtn::sector::FermionParityIrrep>,
+    sectors: &symtn::BlockFusionTrees<symtn::sector::FermionParityIrrep>,
     indices: &[usize],
 ) -> f64 {
     let mut value = f64::from(sectors.coupled().is_odd() as u8) * 1000.0;
@@ -394,7 +394,7 @@ fn typed_flip_rejects_a_repeated_leg() {
                     (vec![0, 0, source.rank()], "out of range"),
                 ] {
                     match source.flip($engine, &legs, direction) {
-                        Err(symtn::typed::Error::InvalidArgument(message)) => {
+                        Err(symtn::Error::InvalidArgument(message)) => {
                             assert!(message.contains(fragment), "{message}");
                         }
                         other => panic!("expected InvalidArgument, got {:?}", other.map(|_| ())),
@@ -511,7 +511,7 @@ fn typed_index_op_error_classes_and_empty_shortcuts_are_stable() {
         ),
     ] {
         assert!(
-            matches!(&error, symtn::typed::Error::InvalidArgument(reason) if reason.contains(message)),
+            matches!(&error, symtn::Error::InvalidArgument(reason) if reason.contains(message)),
             "{error:?}"
         );
     }
@@ -545,21 +545,21 @@ fn typed_index_op_error_classes_and_empty_shortcuts_are_stable() {
     // Insert: position past the rank.
     assert!(matches!(
         typed.insert_unit(engine, 4, Side::Domain, Duality::Plain),
-        Err(symtn::typed::Error::InvalidArgument(reason)) if reason.contains("position 4 exceeds rank 3")
+        Err(symtn::Error::InvalidArgument(reason)) if reason.contains("position 4 exceeds rank 3")
     ));
     assert!(matches!(
         typed.insert_unit(engine, 4, Side::Codomain, Duality::Plain),
-        Err(symtn::typed::Error::InvalidArgument(reason)) if reason.contains("position 4 exceeds rank 3")
+        Err(symtn::Error::InvalidArgument(reason)) if reason.contains("position 4 exceeds rank 3")
     ));
 
     // Remove: out-of-range axis, then a non-unit leg.
     assert!(matches!(
         typed.remove_unit(engine, 3),
-        Err(symtn::typed::Error::InvalidArgument(reason)) if reason.contains("axis 3 is out of range for rank 3")
+        Err(symtn::Error::InvalidArgument(reason)) if reason.contains("axis 3 is out of range for rank 3")
     ));
     let error = typed.remove_unit(engine, 0).unwrap_err();
     assert!(
-        matches!(&error, symtn::typed::Error::InvalidArgument(reason) if reason.contains("axis 0 is not a canonical unit leg")),
+        matches!(&error, symtn::Error::InvalidArgument(reason) if reason.contains("axis 0 is not a canonical unit leg")),
         "{error:?}"
     );
 }
@@ -650,7 +650,7 @@ fn external_nobraiding_twist_and_flip_reject_nontrivial_sectors() {
         t.flip(engine, &[1], Direction::Inverse).unwrap_err(),
     ] {
         assert!(
-            matches!(error, symtn::typed::Error::InvalidArgument(_)),
+            matches!(error, symtn::Error::InvalidArgument(_)),
             "{error:?}"
         );
         assert!(error.to_string().contains("no braiding"), "{error}");
@@ -661,11 +661,11 @@ fn external_nobraiding_twist_and_flip_reject_nontrivial_sectors() {
     let s: TensorMap<PlanarZ2Rule, f64> = t.svd_compact(engine, &[0], &[1]).unwrap().s;
     let compact_error = s.twist(engine, &[0], Direction::Forward).unwrap_err();
     assert!(
-        matches!(compact_error, symtn::typed::Error::InvalidArgument(ref m) if m.contains("carries non-unit sectors")),
+        matches!(compact_error, symtn::Error::InvalidArgument(ref m) if m.contains("carries non-unit sectors")),
         "{compact_error:?}"
     );
     assert!(matches!(s
-        .twist(engine, &[0], Direction::Inverse), Err(symtn::typed::Error::InvalidArgument(m)) if m.contains("carries non-unit sectors")));
+        .twist(engine, &[0], Direction::Inverse), Err(symtn::Error::InvalidArgument(m)) if m.contains("carries non-unit sectors")));
 }
 
 #[test]
@@ -705,7 +705,7 @@ fn external_nobraiding_vacuum_only_legs_twist_passes_flip_rejects() {
 
     let flip_error = t.flip(engine, &[0], Direction::Forward).unwrap_err();
     assert!(
-        matches!(flip_error, symtn::typed::Error::InvalidArgument(_)),
+        matches!(flip_error, symtn::Error::InvalidArgument(_)),
         "{flip_error:?}"
     );
     assert!(
@@ -713,7 +713,7 @@ fn external_nobraiding_vacuum_only_legs_twist_passes_flip_rejects() {
         "{flip_error}"
     );
     assert!(matches!(t
-        .flip(engine, &[0], Direction::Inverse), Err(symtn::typed::Error::InvalidArgument(m)) if m.contains("fusion rule has no braiding")));
+        .flip(engine, &[0], Direction::Inverse), Err(symtn::Error::InvalidArgument(m)) if m.contains("fusion rule has no braiding")));
 
     let unflipped: TensorMap<PlanarZ2Rule, f64> = t.flip(engine, &[], Direction::Forward).unwrap();
     assert_eq!(

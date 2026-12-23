@@ -8,7 +8,7 @@
 #![allow(dead_code)]
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::TensorMap;
+use symtn::TensorMap;
 
 /// The receiver's own split as leg roles: `rows = 0..nout`.
 pub fn codomain_axes<R, D, S>(t: &TensorMap<R, D, S>) -> Vec<usize> {
@@ -103,8 +103,8 @@ mod cuda {
     use std::collections::BTreeSet;
     use std::sync::{Mutex, MutexGuard, PoisonError};
 
-    use symtn::expert::{cuda_transfer_stats, CudaTransferStats, Device};
-    use symtn::typed::{BlockShape, CpuEngine, CudaDeviceId, CudaEngine, HeteroEngine};
+    use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
+    use symtn::{BlockShape, CpuEngine, CudaDeviceId, CudaEngine, Device, HeteroEngine};
 
     pub const H: Device = Device::Host;
     pub const G: Device = Device::Cuda(0);

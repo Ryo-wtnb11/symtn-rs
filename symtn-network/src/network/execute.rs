@@ -1,5 +1,5 @@
 use super::*;
-use symtn::typed::ExecContext;
+use symtn::ExecContext;
 
 /// A [`Network`] with a resolved contraction order for concrete operand
 /// shapes. Inspect the order via [`Self::plan`] and its slicing via
@@ -369,7 +369,7 @@ where
     /// so a failed call on a new engine keeps nothing of the old one, and
     /// again after parked destinations are re-attached. A Host workspace
     /// keeps everything (a CPU engine owns every Host buffer).
-    fn drop_foreign_device_state(&mut self, engines: &mut symtn::typed::Engines<'_>)
+    fn drop_foreign_device_state(&mut self, engines: &mut symtn::Engines<'_>)
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -540,7 +540,7 @@ impl PlannedNetwork {
 /// the same step, and schedules are produced only by `compile_schedule`.
 #[cfg(feature = "cuda")]
 pub(super) fn cuda_operand_admission<R, D>(
-    engines: &mut symtn::typed::Engines<'_>,
+    engines: &mut symtn::Engines<'_>,
     tensors: &[&TensorMap<R, D, CudaStorage<D>>],
     contracts: bool,
 ) -> Result<(), Error>
@@ -604,7 +604,7 @@ pub(super) fn device_operand_admission(
         ));
     }
     if contracts {
-        symtn::typed::admit_braiding(symtn::typed::BraidingOp::Contraction, braiding)?;
+        symtn::__network::admit_braiding(symtn::error::BraidingOp::Contraction, braiding)?;
     }
     Ok(())
 }
@@ -671,7 +671,7 @@ impl PlannedNetwork {
 
     fn execute_impl<R, D, S>(
         &self,
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, Error>
@@ -697,7 +697,7 @@ impl PlannedNetwork {
     /// three against the network this plan was looked up for.
     pub(crate) fn execute_admitted<R, D, S>(
         &self,
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, Error>
@@ -712,7 +712,7 @@ impl PlannedNetwork {
 
     fn execute_unmetered<R, D, S>(
         &self,
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
         preflighted: bool,
@@ -734,7 +734,7 @@ impl PlannedNetwork {
 
     pub(super) fn execute_with_workspace_meter<R, D, S>(
         &self,
-        engines: &mut symtn::typed::Engines<'_>,
+        engines: &mut symtn::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
         mut meter: Option<&mut PayloadMeter>,

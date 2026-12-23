@@ -7,9 +7,8 @@
 //! keeps it; the intermediate itself is reused by the plan cache's pool or
 //! the caller's workspace.
 
-use symtn::sector::charge;
-use symtn::sector::U1FusionRule;
-use symtn::typed::{CpuEngine, GradedSpace, TensorMap};
+use symtn::sector::{charge, U1FusionRule};
+use symtn::{CpuEngine, GradedSpace, TensorMap};
 use symtn_network::{GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork};
 
 use crate::counting_alloc;

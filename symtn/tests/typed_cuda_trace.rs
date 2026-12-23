@@ -22,7 +22,7 @@ use crate::fixtures::counted_with;
 use common::{DevicePayload, DeviceRule};
 use num_complex::{Complex32, Complex64};
 use symtn::expert::CudaTransferStats;
-use symtn::typed::TensorMap;
+use symtn::TensorMap;
 use trace_cases::{
     fermion_su2_cases, fermion_u1_cases, su2_cases, u1_cases, u1_su2_cases, TraceCase,
 };
@@ -31,14 +31,14 @@ use trace_cases::{
 /// rebuilt as a device lazy adjoint of the device parent, so the device path
 /// under test is the parent read, not a materialized copy.
 fn device<R: DeviceRule, D: DevicePayload>(
-    cuda: &mut symtn::typed::CudaEngine,
-    tensor: &TensorMap<R, D, symtn::typed::CudaStorage<D>>,
+    cuda: &mut symtn::CudaEngine,
+    tensor: &TensorMap<R, D, symtn::CudaStorage<D>>,
     pairs: &[(usize, usize)],
 ) -> TensorMap<R, D> {
     tensor
         .trace_pairs(cuda, pairs)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap()
 }
 
@@ -46,10 +46,7 @@ fn device<R: DeviceRule, D: DevicePayload>(
 /// contraction, physical-basis sum, materialized adjoint, fZ2 supertrace,
 /// accumulation) run on both engines in `engine_suites/trace.rs`; the
 /// fermionic fixtures have no other oracle than the Host.
-fn check<R: DeviceRule, D: DevicePayload>(
-    cuda: &mut symtn::typed::CudaEngine,
-    case: &TraceCase<R, D>,
-) {
+fn check<R: DeviceRule, D: DevicePayload>(cuda: &mut symtn::CudaEngine, case: &TraceCase<R, D>) {
     let host = case.host();
     let device_result = case.tensor.place(cuda).unwrap();
     let actual = device(cuda, &device_result, &case.pairs);
@@ -68,7 +65,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
     );
 }
 
-fn every_fixture<D: DevicePayload>(cuda: &mut symtn::typed::CudaEngine) {
+fn every_fixture<D: DevicePayload>(cuda: &mut symtn::CudaEngine) {
     for case in u1_cases::<D>() {
         check(cuda, &case);
     }
@@ -99,7 +96,7 @@ fn device_traces_equal_the_host_at_every_dtype() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn rejections_match_the_host_in_order_and_do_no_device_work() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let case = &u1_cases::<f64>()[0];
     let source = case.tensor.place(cuda).unwrap();
@@ -128,7 +125,7 @@ fn rejections_match_the_host_in_order_and_do_no_device_work() {
     assert_eq!(counters, CudaTransferStats::default());
     assert_eq!(
         clone
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),

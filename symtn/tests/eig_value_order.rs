@@ -12,7 +12,7 @@
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{Eig, Eigh, GradedSpace, HermitianTol, TensorMap};
+use symtn::{Eig, Eigh, GradedSpace, HermitianTol, TensorMap};
 
 trait Payload: Copy {
     type Eig: Copy;
@@ -376,24 +376,24 @@ macro_rules! check_dtype {
 
 #[test]
 fn f32_eigenvalues_follow_the_published_order() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     check_dtype!(engine, f32);
 }
 
 #[test]
 fn f64_eigenvalues_follow_the_published_order() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     check_dtype!(engine, f64);
 }
 
 #[test]
 fn complex32_eigenvalues_follow_the_published_order() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     check_dtype!(engine, Complex32);
 }
 
 #[test]
 fn complex64_eigenvalues_follow_the_published_order() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     check_dtype!(engine, Complex64);
 }

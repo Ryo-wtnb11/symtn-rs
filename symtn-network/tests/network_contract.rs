@@ -8,7 +8,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
 
 use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule};
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 use symtn_network::{plan_cache, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
 use crate::network_support;
@@ -53,7 +53,7 @@ macro_rules! paths {
         #[test]
         fn $name() {
             let _cache = crate::plan_cache_serial();
-            let engine = &mut symtn::typed::CpuEngine::serial();
+            let engine = &mut symtn::CpuEngine::serial();
             let v = $space;
             let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 1).unwrap();
             let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 2).unwrap();
@@ -188,7 +188,7 @@ fn u1_space(dim: usize) -> GradedSpace<U1FusionRule> {
 #[test]
 fn contract_shares_the_topology_cache_and_counts_hits() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let v = u1_space(2);
     let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 10).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 11).unwrap();
@@ -242,7 +242,7 @@ fn contract_shares_the_topology_cache_and_counts_hits() {
 #[test]
 fn contract_rejects_before_the_lookup_and_leaves_the_cache_unchanged() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let v = u1_space(2);
     let w = u1_space(3);
     let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 20).unwrap();
@@ -276,7 +276,7 @@ fn contract_rejects_before_the_lookup_and_leaves_the_cache_unchanged() {
 #[test]
 fn contract_orders_round_trip_through_save_and_load() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_eq!(plan_cache::load(""), 0);
     let v = u1_space(2);
     let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 40).unwrap();

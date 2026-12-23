@@ -31,7 +31,7 @@ fn question_mark_keeps_the_source() {
 /// A wrapper whose payload is already the facade's error unwraps to it.
 #[test]
 fn batch_operation_error_is_itself() {
-    let err = Error::from(crate::typed::BatchError::Operation(Error::RuleMismatch));
+    let err = Error::from(crate::error::BatchError::Operation(Error::RuleMismatch));
     assert_eq!(err, Error::RuleMismatch);
 }
 

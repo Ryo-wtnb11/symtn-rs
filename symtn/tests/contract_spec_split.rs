@@ -14,7 +14,7 @@ use crate::contract_cases;
 use crate::numerics;
 #[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use contract_cases::{fermion_u1, fill, su2, u1_non_self_dual, Payload};
 use num_complex::Complex64;
@@ -23,7 +23,7 @@ use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCo
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use crate::tables::*;
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 fn permutations(n: usize) -> Vec<Vec<usize>> {
     if n == 0 {
@@ -54,7 +54,7 @@ fn check_every_spec<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -127,8 +127,8 @@ where
                 rhs,
                 moved,
                 Dest::scaled(&mut mismatched, D::entry(1.0, 0.0), D::entry(0.0, 0.0))),
-            Err(symtn::typed::Error::Operation(operation))
-                if matches!(*operation, symtn::typed::OperationError::SpaceMismatch { .. })
+            Err(symtn::Error::Operation(operation))
+                if matches!(*operation, symtn::error::OperationError::SpaceMismatch { .. })
         ),
         "{what}: a destination of another split must be rejected"
     );
@@ -147,7 +147,7 @@ fn check_symmetry<R, D>(symmetry: &str, v: &GradedSpace<R>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -192,7 +192,7 @@ fn check_compact<R>(symmetry: &str, v: &GradedSpace<R>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -272,11 +272,11 @@ fn non_symmetric_braiding_is_unsupported_for_every_split() {
         assert!(
             matches!(
                 &error,
-                symtn::typed::Error::Operation(operation)
+                symtn::Error::Operation(operation)
                     if matches!(
                         **operation,
-                        symtn::typed::OperationError::UnsupportedContractionBraiding {
-                            operation: symtn::typed::BraidingOp::Contraction,
+                        symtn::error::OperationError::UnsupportedContractionBraiding {
+                            operation: symtn::error::BraidingOp::Contraction,
                             style,
                         } if !style.is_symmetric()
                     )
@@ -291,7 +291,7 @@ fn non_symmetric_braiding_is_unsupported_for_every_split() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_split_matches_contract_then_permute() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
 
     let provider = Arc::new(

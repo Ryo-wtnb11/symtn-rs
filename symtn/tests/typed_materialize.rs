@@ -14,16 +14,16 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 #[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
 use symtn::sector::charge;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use num_complex::Complex64;
+use symtn::__network::NetworkReuseClass;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::__network::NetworkReuseClass;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 trait Scalar: Copy + std::fmt::Debug + PartialEq {
     fn conjugate(self) -> Self;
@@ -98,8 +98,7 @@ macro_rules! assert_independent_owned_copy {
     ($engine:ident, $input:expr, $result:expr, $what:expr) => {{
         let (input, result, what) = (&$input, $result, $what);
         assert!(
-            symtn::typed::__network::network_reuse_class(&result, false)
-                == NetworkReuseClass::OwnedDense,
+            symtn::__network::network_reuse_class(&result, false) == NetworkReuseClass::OwnedDense,
             "{what}: not lazy, not compact"
         );
         assert_eq!(result.codomain(), input.codomain(), "{what}: codomain");
@@ -109,8 +108,8 @@ macro_rules! assert_independent_owned_copy {
             "{what}: provider allocation"
         );
         assert_eq!(result.placement(), input.placement(), "{what}: placement");
-        let (payload, _) = symtn::typed::__network::network_owned_payload(&result).unwrap();
-        if let Some((input_payload, _)) = symtn::typed::__network::network_owned_payload(&input) {
+        let (payload, _) = symtn::__network::network_owned_payload(&result).unwrap();
+        if let Some((input_payload, _)) = symtn::__network::network_owned_payload(&input) {
             assert_ne!(payload, input_payload, "{what}: fresh payload");
         }
 
@@ -193,8 +192,7 @@ macro_rules! physical_case {
         // Lazy adjoint input.
         let lazy = tensor.adjoint($engine).unwrap();
         assert!(
-            symtn::typed::__network::network_reuse_class(&lazy, false)
-                == NetworkReuseClass::LazyAdjoint
+            symtn::__network::network_reuse_class(&lazy, false) == NetworkReuseClass::LazyAdjoint
         );
         let owned = lazy.materialize($engine).unwrap();
         let parent = tensor.to_physical_dense($engine).unwrap();
@@ -214,7 +212,7 @@ macro_rules! physical_case {
 
 #[test]
 fn materialize_matches_the_physical_conjugate_transpose() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     for (unconjugated, len) in [
         physical_case!(
             engine,
@@ -410,7 +408,7 @@ macro_rules! fermionic_case {
 
 #[test]
 fn materialize_matches_swapped_trees_for_fermionic_z2_times_u1() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let (unconjugated, entries) = fermionic_case!(
         engine,
         Complex64,
@@ -470,8 +468,7 @@ macro_rules! diagonal_case {
         let bond = $bond;
         let diagonal: TensorMap<_, $dtype> = TensorMap::diagonal($engine, &bond, $spectra).unwrap();
         assert!(
-            symtn::typed::__network::network_reuse_class(&diagonal, false)
-                == NetworkReuseClass::Compact
+            symtn::__network::network_reuse_class(&diagonal, false) == NetworkReuseClass::Compact
         );
         let dense = diagonal.materialize($engine).unwrap();
         let physical = dense.to_physical_dense($engine).unwrap();
@@ -483,15 +480,14 @@ macro_rules! diagonal_case {
         assert_independent_owned_copy!($engine, diagonal, dense, what);
         // The input stays compact.
         assert!(
-            symtn::typed::__network::network_reuse_class(&diagonal, false)
-                == NetworkReuseClass::Compact
+            symtn::__network::network_reuse_class(&diagonal, false) == NetworkReuseClass::Compact
         );
     }};
 }
 
 #[test]
 fn materialize_densifies_a_compact_diagonal() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let c = |re: f64, im: f64| Complex64::new(re, im);
     // U(1) sector order is 0, 1, -1. The dual bond carries the dual labels
     // and is listed in the order of the space it dualizes.
@@ -597,7 +593,7 @@ mod checked_generic {
 
             let lazy = tensor.adjoint($engine).unwrap();
             assert!(
-                symtn::typed::__network::network_reuse_class(&lazy, false)
+                symtn::__network::network_reuse_class(&lazy, false)
                     == NetworkReuseClass::LazyAdjoint
             );
             // A lazy adjoint's QR materializes it for the
@@ -629,7 +625,7 @@ mod checked_generic {
 
     #[test]
     fn materialize_matches_swapped_trees_for_su3_with_multiplicity() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let (unconjugated, entries) = su3_case!(engine, Complex64, Complex64::new, "SU3 c64");
         assert!(unconjugated < entries, "conjugation is not observable");
         su3_case!(engine, f64, |re, _| re, "SU3 f64");

@@ -19,19 +19,18 @@ use crate::fixtures::counted_with;
 use crate::report;
 use report::Report;
 use std::sync::Arc;
-use symtn::typed::Dest;
-use symtn::typed::Direction;
+use symtn::{Dest, Direction};
 
+use symtn::error::PayloadRepresentation;
 use symtn::expert::CudaTransferStats;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{Error, PayloadRepresentation};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Error, GradedSpace, TensorMap};
 
 use crate::fixtures::cache_exclusive;
 use crate::legs::u1_leg_2_1_2;
 use symtn::sector::ZNIrrep;
 
-fn fixture(engine: &mut dyn symtn::typed::Engine) -> TensorMap<U1FusionRule, f64> {
+fn fixture(engine: &mut dyn symtn::Engine) -> TensorMap<U1FusionRule, f64> {
     let v = u1_leg_2_1_2();
     TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], |_, indices| {
         indices.iter().map(|&i| i as f64 + 1.0).sum::<f64>()
@@ -46,7 +45,7 @@ fn fixture(engine: &mut dyn symtn::typed::Engine) -> TensorMap<U1FusionRule, f64
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_transform_short_circuits_do_no_device_work() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let device = fixture(engine).place(cuda).unwrap();
@@ -70,7 +69,7 @@ fn device_transform_short_circuits_do_no_device_work() {
     for result in results {
         assert_eq!(
             result
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap()
                 .dense_data()
                 .unwrap(),
@@ -91,7 +90,7 @@ fn device_transform_short_circuits_do_no_device_work() {
     assert_eq!(counters, CudaTransferStats::default(), "{counters:?}");
     assert_eq!(
         transposed
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -102,7 +101,7 @@ fn device_transform_short_circuits_do_no_device_work() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_transform_rejections_happen_before_any_device_work() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let device = fixture(engine).place(cuda).unwrap();
@@ -116,14 +115,14 @@ fn device_transform_rejections_happen_before_any_device_work() {
     macro_rules! rejects_like_host {
         (|$e:ident, $t:ident| $call:expr) => {{
             let expected = {
-                let $e: &mut dyn symtn::typed::Engine = &mut *engine;
+                let $e: &mut dyn symtn::Engine = &mut *engine;
                 let $t = &host;
                 $call
             }
             .unwrap_err()
             .report();
             let actual = {
-                let $e: &mut dyn symtn::typed::Engine = &mut *cuda;
+                let $e: &mut dyn symtn::Engine = &mut *cuda;
                 let $t = &device;
                 $call
             }
@@ -169,14 +168,14 @@ fn device_transform_rejections_happen_before_any_device_work() {
 
 /// A device payload as raw bits, so a NaN-poisoned destination compares equal
 /// to itself.
-fn payload_bits<R>(tensor: &TensorMap<R, f64, symtn::typed::CudaStorage>) -> Vec<u64>
+fn payload_bits<R>(tensor: &TensorMap<R, f64, symtn::CudaStorage>) -> Vec<u64>
 where
     R: symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec,
 {
     tensor
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -188,7 +187,7 @@ where
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_into_admits_the_exact_layout_on_the_shared_store() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let _cache = cache_exclusive();
@@ -224,12 +223,12 @@ fn device_into_admits_the_exact_layout_on_the_shared_store() {
     );
     assert_eq!(
         first
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
         second
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -242,8 +241,8 @@ fn device_into_admits_the_exact_layout_on_the_shared_store() {
         .permute_into(cuda, &[2, 0], &[1, 3], Dest::overwrite(&mut wrong))
         .unwrap_err();
     assert!(
-        matches!(&error, symtn::typed::Error::Operation(operation)
-            if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. })),
+        matches!(&error, symtn::Error::Operation(operation)
+            if matches!(**operation, symtn::error::OperationError::SpaceMismatch { .. })),
         "{error}"
     );
 }
@@ -251,7 +250,7 @@ fn device_into_admits_the_exact_layout_on_the_shared_store() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_into_rejections_happen_before_any_device_work() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let host = fixture(engine);
@@ -260,8 +259,8 @@ fn device_into_rejections_happen_before_any_device_work() {
     // Fresh, uniquely owned destinations on demand: a `clone()` would share
     // the payload `Arc` and trip the unique-ownership check instead.
     let host_destination =
-        |engine: &mut dyn symtn::typed::Engine| host.permute(engine, &[2, 0], &[1, 3]).unwrap();
-    let device_destination = |cuda: &mut symtn::typed::CudaEngine| expected.place(cuda).unwrap();
+        |engine: &mut dyn symtn::Engine| host.permute(engine, &[2, 0], &[1, 3]).unwrap();
+    let device_destination = |cuda: &mut symtn::CudaEngine| expected.place(cuda).unwrap();
 
     // Warm the structure first, so a rejection cannot be confused with the
     // cold-path uploads of a neighbouring call.
@@ -446,8 +445,8 @@ fn device_into_rejections_happen_before_any_device_work() {
             source.permute_into(cuda, &[2, 0], &[1, 3], Dest::overwrite(&mut wrong_space))
         );
         assert!(
-            matches!(&error, symtn::typed::Error::Operation(operation)
-                if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. })),
+            matches!(&error, symtn::Error::Operation(operation)
+                if matches!(**operation, symtn::error::OperationError::SpaceMismatch { .. })),
             "{error}"
         );
     }
@@ -516,7 +515,7 @@ fn device_into_rejections_happen_before_any_device_work() {
 
 /// fZ2 with both parities on every leg, so a twist really scales blocks.
 fn fermionic_fixture(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
 ) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
     let leg = GradedSpace::new(
         symtn::sector::FermionParityFusionRule,
@@ -537,7 +536,7 @@ fn fermionic_fixture(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_twist_short_circuits_do_no_device_work() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let bosonic = fixture(engine).place(cuda).unwrap();
@@ -562,7 +561,7 @@ fn device_twist_short_circuits_do_no_device_work() {
     for result in results {
         assert_eq!(
             result
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap()
                 .dense_data()
                 .unwrap(),
@@ -588,7 +587,7 @@ fn device_twist_short_circuits_do_no_device_work() {
     );
     assert_eq!(
         all_legs
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -599,7 +598,7 @@ fn device_twist_short_circuits_do_no_device_work() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_twist_rejections_happen_before_any_device_work() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let host = fermionic_fixture(engine);

@@ -4,7 +4,7 @@ use std::hint::black_box;
 
 use num_complex::Complex64;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 

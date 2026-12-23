@@ -2,8 +2,7 @@ use std::sync::Arc;
 use symtn::sector::charge;
 
 use symtn::sector::{SectorId, U1FusionRule, U1Irrep};
-use symtn::typed::{CpuEngine, Error};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
 use symtn_network::{
     ContractError, ContractionPlan, ContractionStep, DenseContractionOptimizer, DenseCostModel,
     GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, NetworkIR, SliceLabels, Sliced,
@@ -18,7 +17,7 @@ fn label(name: &str) -> TemporaryLabel {
 
 #[test]
 fn common_lowering_is_unchanged_by_a_dense_plan_text_roundtrip() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let two = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let vacuum = GradedSpace::new(provider, [(charge(0), 1)]).unwrap();
@@ -67,7 +66,7 @@ fn common_lowering_is_unchanged_by_a_dense_plan_text_roundtrip() {
 
 #[test]
 fn reconstruction_preserves_two_step_order_and_output_metadata() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let tensors = (0..3)
         .map(|seed| {

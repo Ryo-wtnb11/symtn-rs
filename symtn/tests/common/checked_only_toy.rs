@@ -530,7 +530,7 @@ fn assert_same_checked_generic_layout_and_close<R, D>(
     close: impl Fn(D, D) -> f64,
 ) where
     R: TypedSectorAdmission,
-    D: symtn::typed::TensorScalar + fmt::Debug,
+    D: symtn::bounds::TensorScalar + fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     assert_eq!(actual.subblock_count(), expected.subblock_count());

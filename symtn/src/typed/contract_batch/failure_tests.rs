@@ -40,7 +40,7 @@ fn a_failure_after_the_output_is_taken_keeps_it_unobservable() {
 
         // Only the route executor compares the payload with the plan's
         // operand structure.
-        let Err(crate::error::Error::Operation(error)) = plan
+        let Err(crate::Error::Operation(error)) = plan
             .execute(engine, &corrupt, &rhs, &mut workspace)
             .map(|_| ())
         else {
@@ -74,8 +74,7 @@ fn a_failure_after_the_output_is_taken_keeps_it_unobservable() {
 #[ignore = "requires a real CUDA device"]
 fn cuda_copy_c_failure_keeps_the_temporary_and_the_output() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     // What: on the CUDA CopyC route, an error after the core GEMMs have
     // written the temporary and before the output transform (injected:
     // the member replay checks every operand length before its first

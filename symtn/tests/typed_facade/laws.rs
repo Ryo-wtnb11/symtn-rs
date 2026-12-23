@@ -89,7 +89,7 @@ fn assert_contract_compose_compact_laws_hold<R>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -398,7 +398,7 @@ fn assert_reductions_and_factorizations_hold<R>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -591,7 +591,7 @@ fn reductions_and_factorizations_hold_on_fz2_u1_su2() {
 //
 // Everything below is written the way a downstream user would have to write
 // it: `ProductFusionRule::new` for the provider, `ProductSector::new` for
-// the label, `symtn::typed` for the space and the tensor. No
+// the label, the crate root for the space and the tensor. No
 // fixed product-space constructor appears, so the tests fail — they do not
 // silently reroute — if a group-specific constructor is the only working path.
 // ---------------------------------------------------------------------------

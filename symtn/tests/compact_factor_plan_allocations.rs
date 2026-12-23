@@ -4,10 +4,10 @@
 //! them, and those are measured elsewhere.
 
 use std::hint::black_box;
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 

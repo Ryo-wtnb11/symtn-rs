@@ -1,4 +1,5 @@
 use super::cuda_storage::CudaAdmission;
+use super::reduction_ops::ReduceExec;
 use super::*;
 
 /// Device transfer, arithmetic, dtype conversion, reductions, and contraction over a
@@ -14,9 +15,9 @@ use super::*;
 ///
 /// ```
 /// use symtn::sector::LieGroupFusionRule;
-/// use symtn::typed::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, TensorMap};
 ///
-/// fn checked_generic_device_operations(engine: &mut dyn symtn::typed::Engine,
+/// fn checked_generic_device_operations(engine: &mut dyn symtn::Engine,
 ///     lhs: &TensorMap<LieGroupFusionRule, f64, CudaStorage>,
 ///     rhs: &TensorMap<LieGroupFusionRule, f64, CudaStorage>,
 /// ) {

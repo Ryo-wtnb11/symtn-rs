@@ -23,14 +23,15 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 use symtn::sector::charge;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use num_complex::{Complex32, Complex64};
+use symtn::bounds::TensorScalar;
+use symtn::error::OperationError;
 use symtn::krylov::{self, Lanczos, Vector, Which, Workspace};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{
-    BlockFusionTrees, ContractSpec, CpuEngine, Error, ExecContext, GradedSpace, OperationError,
-    Pool, TensorMap, TensorScalar,
+use symtn::{
+    BlockFusionTrees, ContractSpec, CpuEngine, Error, ExecContext, GradedSpace, Pool, TensorMap,
 };
 
 use crate::tables::*;
@@ -222,7 +223,7 @@ fn lazy_and_compact_receivers_are_refused_by_similar() {
     let names_materialize = |e: &Error| {
         *e == Error::Unsupported {
             operation: "Vector::similar",
-            alternative: symtn::typed::Alternative::Materialize,
+            alternative: symtn::error::Alternative::Materialize,
         }
     };
     assert!(names_materialize(&lazy.similar(engine).unwrap_err()));
@@ -565,7 +566,7 @@ macro_rules! exponentiate_case {
 }
 
 fn symtn_get<R, D: Numeric + TensorScalar>(
-    b: &symtn::typed::CoupledBlock<'_, R, D>,
+    b: &symtn::CoupledBlock<'_, R, D>,
     i: usize,
     j: usize,
 ) -> Complex64 {
@@ -908,8 +909,7 @@ macro_rules! davidson {
 #[cfg(feature = "cuda")]
 #[test]
 fn mixed_davidson_finds_the_ground_state() {
-    use symtn::expert::Device;
-    use symtn::typed::HeteroEngine;
+    use symtn::{Device, HeteroEngine};
     let _serial = crate::counting_alloc::serial();
     let cpu = &mut CpuEngine::serial();
     let (h, x0) = spin_one(cpu);
@@ -937,8 +937,8 @@ fn mixed_davidson_finds_the_ground_state() {
 #[test]
 #[ignore = "needs CUDA"]
 fn device_davidson_equals_the_host_solve() {
-    use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
-    use symtn::typed::HeteroEngine;
+    use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
+    use symtn::{Device, HeteroEngine};
     let _serial = crate::counting_alloc::serial();
     let cpu = &mut CpuEngine::serial();
     let (h, x0) = spin_one(cpu);
@@ -959,7 +959,7 @@ fn device_davidson_equals_the_host_solve() {
     };
 
     let mut hx = HeteroEngine::new(CpuEngine::serial(), [crate::common::cuda_engine()]).unwrap();
-    let odd = |block: symtn::typed::BlockShape| {
+    let odd = |block: symtn::BlockShape| {
         if block.index % 2 == 1 {
             Device::Cuda(0)
         } else {
@@ -1001,7 +1001,7 @@ fn device_davidson_equals_the_host_solve() {
 /// error is `External`, with the krylov error as its source.
 #[test]
 fn solver_error_converts() {
-    use symtn::typed::Error;
+    use symtn::Error;
     let vector = Error::from(krylov::Error::Vector(Error::RuleMismatch));
     assert_eq!(vector, Error::RuleMismatch);
     let solver = Error::from(krylov::Error::<Error>::ZeroStartVector);

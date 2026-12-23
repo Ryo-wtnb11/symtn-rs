@@ -49,7 +49,7 @@ use std::sync::Arc;
 use symtn::sector::charge;
 
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{Complex32, Complex64, GradedSpace, TensorMap};
+use symtn::{Complex32, Complex64, GradedSpace, TensorMap};
 
 use crate::numerics;
 
@@ -649,7 +649,7 @@ fn single_precision_norm_rescues_range() {
 mod checked_generic {
     use super::*;
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::Engine;
+    use symtn::Engine;
 
     use crate::su3::su3_dim;
 
@@ -672,7 +672,7 @@ mod checked_generic {
 
     #[test]
     fn checked_generic_reductions_match_a_double_double_oracle() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let measurements = measurements(engine);
         assert_eq!(measurements.len(), 2 * 5);
         assert_measurements_match_the_oracle(&measurements);

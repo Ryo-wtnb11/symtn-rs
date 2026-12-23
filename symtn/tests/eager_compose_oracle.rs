@@ -19,8 +19,9 @@ use std::sync::Arc;
 
 #[allow(unused_imports)]
 use num_complex::{Complex32, Complex64};
+use symtn::error::{CoreError, OperationError};
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{CoreError, Error, GradedSpace, OperationError, TensorMap};
+use symtn::{Error, GradedSpace, TensorMap};
 
 use braiding_probe::{ProbeSector, RealBraidingProbe};
 use common::Payload;
@@ -34,7 +35,7 @@ fn assert_oracle<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -63,7 +64,7 @@ fn check<R, D>(label: &str, (v, w): (GradedSpace<R>, GradedSpace<R>), degeneracy
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra

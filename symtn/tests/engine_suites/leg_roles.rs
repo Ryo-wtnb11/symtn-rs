@@ -7,10 +7,11 @@ use super::*;
 use crate::legs::{su2_leg, u1_leg};
 use num_complex::Complex64;
 use std::sync::Arc;
+use symtn::error::OperationError;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::{Eigh, GradedSpace, HermitianTol, OperationError, Qr, Svd};
+use symtn::{Eigh, GradedSpace, HermitianTol, Qr, Svd};
 
 /// Spaces and every stored value of two downloaded results, bit for bit.
 macro_rules! same {
@@ -104,7 +105,7 @@ macro_rules! check {
         assert!(
             matches!(
                 source.svd_compact($device, &[0, 0], &[2, 3]),
-                Err(symtn::typed::Error::Operation(e))
+                Err(symtn::Error::Operation(e))
                     if matches!(*e, OperationError::InvalidPermutation { rank: 4, .. })
             ),
             "{}: malformed roles",
@@ -118,7 +119,7 @@ on_each_engine! {
     /// real and complex, with dual legs on both sides.
     fn leg_roles_equal_the_permute_composition<B>() {
         let device = &mut B::engine();
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let u1 = || (u1_leg(&[(-1, 1), (0, 2), (1, 2)]), u1_leg(&[(0, 1), (1, 2), (2, 1)]).dual().unwrap());
         let su2 = || (su2_leg(&[(0, 2), (1, 2), (2, 1)]), su2_leg(&[(1, 1), (2, 2)]).dual().unwrap());
         let rule = Arc::new(

@@ -1,4 +1,5 @@
 use super::cuda_storage::CudaAdmission;
+use super::place::PlaceExec;
 use super::*;
 
 /// Placing for a `CudaEngine` uploads a Host payload of every base-family
@@ -11,7 +12,7 @@ use super::*;
 /// ```
 /// use num_complex::Complex32;
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{CudaEngine, TensorMap};
+/// use symtn::{CudaEngine, TensorMap};
 ///
 /// fn c32_upload(engine: &mut CudaEngine, tensor: &TensorMap<U1FusionRule, Complex32>) {
 ///     let _ = tensor.place(engine);
@@ -20,7 +21,7 @@ use super::*;
 ///
 /// ```
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{CudaEngine, TensorMap};
+/// use symtn::{CudaEngine, TensorMap};
 ///
 /// fn f32_upload(engine: &mut CudaEngine, tensor: &TensorMap<U1FusionRule, f32>) {
 ///     let _ = tensor.place(engine);
@@ -36,7 +37,7 @@ use super::*;
 /// use num_complex::Complex64;
 /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
 /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
-/// use symtn::typed::{CudaEngine, Error, TensorMap};
+/// use symtn::{CudaEngine, Error, TensorMap};
 ///
 /// fn no_table_device_svd(engine: &mut CudaEngine, tensor: &TensorMap<Table, Complex64>) -> Result<(), Error> {
 ///     let device = tensor.place(engine)?;
@@ -52,7 +53,7 @@ use super::*;
 /// use num_complex::Complex64;
 /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
 /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
-/// use symtn::typed::{CudaEngine, Direction, Error, TensorMap};
+/// use symtn::{CudaEngine, Direction, Error, TensorMap};
 ///
 /// fn no_table_device_twist(engine: &mut CudaEngine, tensor: &TensorMap<Table, Complex64>) -> Result<(), Error> {
 ///     let device = tensor.place(engine)?;
@@ -171,7 +172,7 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
 ///
 /// ```compile_fail
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, TensorMap};
 ///
 /// fn no_device_slice(tensor: &TensorMap<U1FusionRule, f64, CudaStorage>) {
 ///     let _ = tensor.dense_data();
@@ -318,10 +319,11 @@ where
 ///
 /// ```
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{CudaPayload, CudaStorage, LegSelection, TensorMap};
+/// use symtn::{CudaStorage, LegSelection, TensorMap};
+/// use symtn::bounds::CudaPayload;
 ///
 /// fn device_restrict<D: CudaPayload>(
-///     engine: &mut dyn symtn::typed::Engine,
+///     engine: &mut dyn symtn::Engine,
 ///     tensor: &TensorMap<U1FusionRule, D, CudaStorage<D>>,
 ///     selection: &LegSelection<U1FusionRule>,
 /// ) {

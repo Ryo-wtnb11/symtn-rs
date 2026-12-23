@@ -27,7 +27,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::GradedSpace;
+use symtn::GradedSpace;
 
 /// `K` of the `K * sqrt(n) * eps` bound in the module docs.
 pub const K: f64 = 32.0;
@@ -115,14 +115,14 @@ pub fn minus_one<D: Parts>() -> D {
 macro_rules! twin {
     ($engine:ident, $narrow:ty, $wide:ty, $codomain:expr, $domain:expr, $seed:expr) => {{
         let mut state = $seed;
-        let narrow: symtn::typed::TensorMap<_, $narrow> =
-            symtn::typed::TensorMap::from_subblock_fn($engine, $codomain, $domain, |_, _| {
+        let narrow: symtn::TensorMap<_, $narrow> =
+            symtn::TensorMap::from_subblock_fn($engine, $codomain, $domain, |_, _| {
                 $crate::single_precision_oracle::draw_parts(&mut state)
             })
             .unwrap();
         let mut state = $seed;
-        let wide: symtn::typed::TensorMap<_, $wide> =
-            symtn::typed::TensorMap::from_subblock_fn($engine, $codomain, $domain, |_, _| {
+        let wide: symtn::TensorMap<_, $wide> =
+            symtn::TensorMap::from_subblock_fn($engine, $codomain, $domain, |_, _| {
                 $crate::single_precision_oracle::draw_parts(&mut state)
             })
             .unwrap();
@@ -140,14 +140,14 @@ macro_rules! twin {
 macro_rules! twin_with {
     ($engine:ident, $narrow:ty, $wide:ty, $codomain:expr, $domain:expr, $entry:expr) => {{
         let entry = $entry;
-        let narrow: symtn::typed::TensorMap<_, $narrow> =
-            symtn::typed::TensorMap::from_subblock_fn($engine, $codomain, $domain, |_, index| {
+        let narrow: symtn::TensorMap<_, $narrow> =
+            symtn::TensorMap::from_subblock_fn($engine, $codomain, $domain, |_, index| {
                 let (re, im) = entry(index);
                 <$narrow as $crate::single_precision_oracle::Parts>::parts(re, im)
             })
             .unwrap();
-        let wide: symtn::typed::TensorMap<_, $wide> =
-            symtn::typed::TensorMap::from_subblock_fn($engine, $codomain, $domain, |_, index| {
+        let wide: symtn::TensorMap<_, $wide> =
+            symtn::TensorMap::from_subblock_fn($engine, $codomain, $domain, |_, index| {
                 let (re, im) = entry(index);
                 <$wide as $crate::single_precision_oracle::Parts>::parts(re, im)
             })

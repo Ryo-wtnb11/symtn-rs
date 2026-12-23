@@ -15,7 +15,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 const N: usize = 3;
 
@@ -89,9 +89,8 @@ fn taylor_exp(a: &[Complex64]) -> Vec<Complex64> {
 /// Every stored block of `image`, column-major, widened.
 fn blocks<R, D>(image: &TensorMap<R, D>) -> Vec<Vec<Complex64>>
 where
-    R: symtn::sector::TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
-    D: symtn::typed::TensorScalar + Scalar,
+    R: symtn::bounds::TensorRule<D>,
+    D: symtn::bounds::TensorScalar + Scalar,
 {
     image
         .blocks()
@@ -165,7 +164,7 @@ fn general_complex(i: usize, j: usize) -> Complex64 {
 
 #[test]
 fn multiplicity_free_exp_routes_by_the_hermitian_predicate() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let leg = u1_leg();
     for (what, image, fill, hermitian) in [
         (
@@ -210,7 +209,7 @@ fn boundary_fill(scale: f64) -> impl Fn(usize, usize) -> Complex64 {
 
 #[test]
 fn multiplicity_free_exp_route_switches_at_the_predicate_boundary() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let leg = u1_leg();
     let below = exp_of!(engine, &leg, f64, boundary_fill(0.5));
     assert!(
@@ -232,7 +231,7 @@ fn multiplicity_free_exp_route_switches_at_the_predicate_boundary() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_and_multiplicity_free_exp_take_the_same_route() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
 
     let mf = GradedSpace::new(su2_rule(), [0, 1, 2].map(|twice| (su2_irrep(twice), N))).unwrap();

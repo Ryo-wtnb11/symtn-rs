@@ -12,11 +12,9 @@
 use std::hint::black_box;
 use std::sync::Arc;
 
-use symtn::sector::TypedSectorAdmission;
-use symtn::sector::{charge, U1FusionRule, U1Irrep};
-use symtn::typed::__network::{self, NetworkDegeneracyRestriction};
-use symtn::typed::{LegSelection, TensorMap};
-use symtn::typed::{StackedTensorMap, Svd};
+use symtn::__network::{self, NetworkDegeneracyRestriction};
+use symtn::sector::{charge, TypedSectorAdmission, U1FusionRule, U1Irrep};
+use symtn::{LegSelection, StackedTensorMap, Svd, TensorMap};
 
 use crate::counting_alloc;
 

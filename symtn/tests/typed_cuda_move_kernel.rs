@@ -25,7 +25,7 @@ use crate::legs::{su2_leg_2_2_1, u1_leg};
 use crate::numerics;
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::{CpuEngine, Dest, Engine, GradedSpace, TensorMap};
+use symtn::{CpuEngine, Dest, Engine, GradedSpace, TensorMap};
 
 struct Case<'a, R> {
     what: &'a str,
@@ -37,7 +37,7 @@ struct Case<'a, R> {
 
 fn check<R: DeviceRule, D: DevicePayload>(
     cpu: &mut dyn Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    cuda: &mut symtn::CudaEngine,
     case: &Case<'_, R>,
 ) {
     let what = format!("{} {}", case.what, D::NAME);
@@ -56,7 +56,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
     let got = device
         .permute(cuda, codomain_axes, domain_axes)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     let (got, want_data) = (got.dense_data().unwrap(), want.dense_data().unwrap());
     if case.exact {
@@ -91,7 +91,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
     numerics::assert_slices_close(
         &format!("{what}: accumulate"),
         destination
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -102,7 +102,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
 
 fn every_dtype<R: DeviceRule>(
     cpu: &mut dyn Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    cuda: &mut symtn::CudaEngine,
     case: &Case<'_, R>,
 ) {
     check::<R, f32>(cpu, cuda, case);
@@ -216,12 +216,12 @@ fn in_kernel_recoupling_is_deterministic_and_keeps_the_hosts_non_finite_elements
     let first = device
         .permute(cuda, axes.0, axes.1)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     let second = device
         .permute(cuda, axes.0, axes.1)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     assert_eq!(
         folded_bits(first.dense_data().unwrap()),
@@ -241,7 +241,7 @@ fn in_kernel_recoupling_is_deterministic_and_keeps_the_hosts_non_finite_elements
 /// Move-kernel launches of one warm `permute`.
 fn warm_launches<R: DeviceRule>(
     cpu: &mut dyn Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    cuda: &mut symtn::CudaEngine,
     codomain: &[&GradedSpace<R>],
     domain: &[&GradedSpace<R>],
     axes: (&[usize], &[usize]),

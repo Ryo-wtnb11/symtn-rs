@@ -1,12 +1,12 @@
 use super::*;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
-use symtn::typed::Error;
+use symtn::Error;
 
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn su3_octet_vertex_moves_preserve_unequal_degeneracy_blocks() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
@@ -99,7 +99,7 @@ fn su3_octet_vertex_moves_preserve_unequal_degeneracy_blocks() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
     use symtn::sector::{charge, U1FusionRule};
@@ -164,9 +164,7 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
     // 3x3 [2,1] and 2x2 [0,0] blocks: 6 + 2 off-diagonal entries.
     assert_positive_zeros(engine, &adjoint, 8);
     assert_eq!(bits(engine, &adjoint), bits(engine, &expected));
-    assert!(
-        symtn::typed::__network::network_reuse_class(&adjoint, false) == NetworkReuseClass::Compact
-    );
+    assert!(symtn::__network::network_reuse_class(&adjoint, false) == NetworkReuseClass::Compact);
     assert_eq!(
         symtn::expert::diagonal_spectrum(engine, &adjoint).unwrap(),
         symtn::expert::diagonal_spectrum(engine, &expected).unwrap()
@@ -291,8 +289,7 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
     .unwrap();
     let real_adjoint = real.adjoint(engine).unwrap();
     assert!(
-        symtn::typed::__network::network_reuse_class(&real_adjoint, false)
-            == NetworkReuseClass::Compact
+        symtn::__network::network_reuse_class(&real_adjoint, false) == NetworkReuseClass::Compact
     );
     assert_eq!(real_adjoint.codomain(), real.codomain());
     assert_eq!(
@@ -315,8 +312,7 @@ fn checked_generic_complex_diagonal_adjoint_is_the_owned_conjugated_diagonal() {
     };
     let mf_adjoint = u1_diagonal(engine, false).adjoint(engine).unwrap();
     assert!(
-        symtn::typed::__network::network_reuse_class(&mf_adjoint, false)
-            == NetworkReuseClass::Compact
+        symtn::__network::network_reuse_class(&mf_adjoint, false) == NetworkReuseClass::Compact
     );
     let operand = &u1_diagonal(engine, true);
     assert_eq!(bits(engine, &mf_adjoint), bits(engine, operand));
@@ -340,7 +336,7 @@ fn checked_only_cold_permute_surfaces_a_provider_algebra_failure() {
     let error = source.permute(engine, &[2, 1, 0], &[]).unwrap_err();
     assert!(matches!(
         crate::common::plan_cause(&error),
-        Some(symtn::typed::CheckedGenericPlanError::Provider(
+        Some(symtn::error::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));
@@ -349,7 +345,7 @@ fn checked_only_cold_permute_surfaces_a_provider_algebra_failure() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_unit_insert_remove_preserves_authority_and_payload() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
@@ -368,11 +364,11 @@ fn sun_checked_generic_unit_insert_remove_preserves_authority_and_payload() {
 
         assert!(matches!(
             source.remove_unit(engine, 0),
-            Err(symtn::typed::Error::InvalidArgument(reason))
+            Err(symtn::Error::InvalidArgument(reason))
                 if reason.contains("not a canonical unit leg")
         ));
         let inserted = source
-            .insert_unit(engine, 0, Side::Domain, symtn::typed::Duality::Plain)
+            .insert_unit(engine, 0, Side::Domain, symtn::Duality::Plain)
             .unwrap();
         assert!(std::ptr::eq(inserted.rule(), provider.as_ref()));
         assert_eq!(
@@ -390,7 +386,7 @@ fn sun_checked_generic_unit_insert_remove_preserves_authority_and_payload() {
         // The seam decides only the boundary slot `position == codomain_rank`.
         for (seam, codomain_rank) in [(Side::Codomain, 2), (Side::Domain, 1)] {
             let inserted = source
-                .insert_unit(engine, 1, seam, symtn::typed::Duality::Dual)
+                .insert_unit(engine, 1, seam, symtn::Duality::Dual)
                 .unwrap();
             assert_eq!(inserted.codomain_rank(), codomain_rank, "{seam:?}");
             let unit = match seam {
@@ -433,13 +429,13 @@ fn checked_unit_insert_correspondence_failure_does_not_publish_destination() {
     assert_eq!(before.entries(), 0);
 
     let error = source
-        .insert_unit(engine, 0, Side::Codomain, symtn::typed::Duality::Plain)
+        .insert_unit(engine, 0, Side::Codomain, symtn::Duality::Plain)
         .unwrap_err();
 
     assert!(matches!(
         crate::common::structure_cause::<crate::checked_generic_facade::ToyError>(&error),
         Some(CheckedGenericStructureError::Core(
-            symtn::typed::CoreError::UnitLayoutCorrespondence
+            symtn::error::CoreError::UnitLayoutCorrespondence
         ))
     ));
     let after = crate::checked_generic_facade::structure_cache_info(
@@ -466,7 +462,7 @@ fn checked_unit_remove_correspondence_failure_does_not_publish_destination() {
     let base: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, [&x, &x], [&vacuum], |_, _| 5.0).unwrap();
     let source = base
-        .insert_unit(engine, 0, Side::Codomain, symtn::typed::Duality::Plain)
+        .insert_unit(engine, 0, Side::Codomain, symtn::Duality::Plain)
         .unwrap();
 
     // Negative fixture only: rebuild the destination after suppressing the
@@ -483,7 +479,7 @@ fn checked_unit_remove_correspondence_failure_does_not_publish_destination() {
     assert!(matches!(
         crate::common::structure_cause::<crate::checked_generic_facade::ToyError>(&error),
         Some(CheckedGenericStructureError::Core(
-            symtn::typed::CoreError::UnitLayoutCorrespondence
+            symtn::error::CoreError::UnitLayoutCorrespondence
         ))
     ));
     let after = crate::checked_generic_facade::structure_cache_info(
@@ -509,13 +505,13 @@ fn checked_unit_final_provider_guard_remains_structure_typed() {
         .invalid_style_after_first_query
         .store(true, Ordering::Relaxed);
     let error = source
-        .insert_unit(engine, 0, Side::Codomain, symtn::typed::Duality::Plain)
+        .insert_unit(engine, 0, Side::Codomain, symtn::Duality::Plain)
         .unwrap_err();
 
     assert!(matches!(
         crate::common::structure_cause::<crate::checked_generic_facade::ToyError>(&error),
         Some(CheckedGenericStructureError::Core(
-            symtn::typed::CoreError::UnsupportedFusionStyle {
+            symtn::error::CoreError::UnsupportedFusionStyle {
                 expected: FusionStyleKind::Generic,
                 actual: FusionStyleKind::Unique,
             }
@@ -574,7 +570,7 @@ fn checked_only_contract_and_compose_keep_left_authority() {
             ContractSpec::new(&[1], &[0], &[0], &[1])
         ),
         Err(error) if matches!(crate::common::plan_cause::<ToyError>(&error), Some(
-            symtn::typed::CheckedGenericPlanError::Core(
+            symtn::error::CheckedGenericPlanError::Core(
                 symtn_core::CoreError::FusionRuleMismatch { .. }
             )
         ))
@@ -594,7 +590,7 @@ fn checked_only_contract_and_compose_keep_left_authority() {
         .unwrap_err();
     assert!(matches!(
         crate::common::plan_cause(&error),
-        Some(symtn::typed::CheckedGenericPlanError::Provider(
+        Some(symtn::error::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));
@@ -1046,7 +1042,7 @@ fn checked_generic_cat_rule_check_and_admission_failure_are_typed_nonpublishing(
 
     assert!(matches!(
         lhs.cat(engine, &wrong_identity, Side::Domain),
-        Err(symtn::typed::Error::RuleMismatch)
+        Err(symtn::Error::RuleMismatch)
     ));
     assert_eq!(provider.identity_queries.load(Ordering::Relaxed), 0);
     assert_eq!(provider.algebra_queries.load(Ordering::Relaxed), 0);
@@ -1063,7 +1059,7 @@ fn checked_generic_cat_rule_check_and_admission_failure_are_typed_nonpublishing(
 }
 
 #[cfg(feature = "cgc-gen")]
-fn sun_cat_marker(trees: &symtn::typed::BlockFusionTrees<LieIrrep>) -> usize {
+fn sun_cat_marker(trees: &symtn::BlockFusionTrees<LieIrrep>) -> usize {
     trees
         .codomain_vertices()
         .iter()
@@ -1088,7 +1084,7 @@ fn assert_sun_cat_values<D>(
     lhs_extent: usize,
     value: impl Fn(usize) -> D,
 ) where
-    D: Copy + fmt::Debug + PartialEq + symtn::typed::TensorScalar,
+    D: Copy + fmt::Debug + PartialEq + symtn::bounds::TensorScalar,
 {
     let mut saw_mu_two = false;
     for output_index in 0..output.subblock_count() {
@@ -1141,7 +1137,7 @@ fn assert_sun_cat_case<D>(
     label: LieIrrep,
     value: impl Fn(usize) -> D + Copy,
 ) where
-    D: Copy + fmt::Debug + PartialEq + symtn::typed::TensorScalar,
+    D: Copy + fmt::Debug + PartialEq + symtn::bounds::TensorScalar,
 {
     use symtn::sector::LieGroupFusionRule;
 
@@ -1156,7 +1152,7 @@ fn assert_sun_cat_case<D>(
     let left_changed = GradedSpace::new(Arc::clone(&left_provider), [(label.clone(), 1)]).unwrap();
     let right_changed =
         GradedSpace::new(Arc::clone(&right_provider), [(label.clone(), 2)]).unwrap();
-    let fill = |base, trees: &symtn::typed::BlockFusionTrees<LieIrrep>, indices: &[usize]| {
+    let fill = |base, trees: &symtn::BlockFusionTrees<LieIrrep>, indices: &[usize]| {
         value(
             base + sun_cat_marker(trees)
                 + indices
@@ -1244,7 +1240,7 @@ fn assert_sun_cat_case<D>(
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_cat_covers_both_directions_dtypes_and_mu_two_keys() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: exact TensorKit direct-sum slab values, μ=2 full-key matching,
     // distinct equal-identity Arcs, left authority, and lazy-adjoint parity.
@@ -1259,7 +1255,7 @@ fn sun_checked_generic_cat_covers_both_directions_dtypes_and_mu_two_keys() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_adjoint_multiplicity_transforms_round_trip_labels_vertices_and_payload() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
@@ -1432,7 +1428,7 @@ fn sun_adjoint_multiplicity_transforms_round_trip_labels_vertices_and_payload() 
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_transforms_reuse_the_completed_store() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
     if crate::checked_generic_facade::run_isolated_or_return(
@@ -1589,7 +1585,7 @@ fn checked_multiplicity_lazy_adjoint_matches_the_literal_kernel_for_real_and_com
         Result<TensorMap<CheckedOnlyToy, D>, Error>,
         Result<TensorMap<CheckedOnlyToy, D>, Error>,
     );
-    fn two_sided_ops<D: symtn::typed::TensorScalar>(
+    fn two_sided_ops<D: symtn::bounds::TensorScalar>(
         engine: &mut dyn Engine,
         lazy: &TensorMap<CheckedOnlyToy, D>,
         owned: &TensorMap<CheckedOnlyToy, D>,
@@ -1627,7 +1623,7 @@ fn checked_multiplicity_lazy_adjoint_matches_the_literal_kernel_for_real_and_com
     // `indexmanipulations.jl:260-264, 343-352`): a codomain braid of the
     // parent `X, X, X <- []`, which the toy represents, where the Owned twin's
     // domain braid needs the toy's empty recouplings.
-    fn one_sided_ops<D: symtn::typed::TensorScalar>(
+    fn one_sided_ops<D: symtn::bounds::TensorScalar>(
         engine: &mut dyn Engine,
         lazy: &TensorMap<CheckedOnlyToy, D>,
         owned: &TensorMap<CheckedOnlyToy, D>,
@@ -1636,16 +1632,16 @@ fn checked_multiplicity_lazy_adjoint_matches_the_literal_kernel_for_real_and_com
         assert!(matches!(
             owned.permute(engine, &[], &[1, 0, 2]),
             Err(error) if matches!(crate::common::plan_cause::<ToyError>(&error), Some(
-                symtn::typed::CheckedGenericPlanError::Operation(
-                    symtn::typed::OperationError::EmptyTransformBlock
+                symtn::error::CheckedGenericPlanError::Operation(
+                    symtn::error::OperationError::EmptyTransformBlock
                 )
             ))
         ));
         assert!(matches!(
             owned.braid(engine, &[], &[1, 0, 2], &[0, 1, 2]),
             Err(error) if matches!(crate::common::plan_cause::<ToyError>(&error), Some(
-                symtn::typed::CheckedGenericPlanError::Operation(
-                    symtn::typed::OperationError::EmptyTransformBlock
+                symtn::error::CheckedGenericPlanError::Operation(
+                    symtn::error::OperationError::EmptyTransformBlock
                 )
             ))
         ));
@@ -1738,7 +1734,7 @@ fn checked_multiplicity_lazy_adjoint_matches_the_literal_kernel_for_real_and_com
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_lazy_adjoint_matches_the_literal_kernel_under_all_transforms() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 
@@ -1779,7 +1775,7 @@ fn sun_lazy_adjoint_matches_the_literal_kernel_under_all_transforms() {
         Result<TensorMap<LieGroupFusionRule, D>, Error>,
         Result<TensorMap<LieGroupFusionRule, D>, Error>,
     );
-    fn ops<D: symtn::typed::TensorScalar>(
+    fn ops<D: symtn::bounds::TensorScalar>(
         engine: &mut dyn Engine,
         lazy: &TensorMap<LieGroupFusionRule, D>,
         owned: &TensorMap<LieGroupFusionRule, D>,

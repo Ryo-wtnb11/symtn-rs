@@ -18,8 +18,8 @@ use std::time::Duration;
 use rayon::prelude::*;
 use symtn_tensors::{TreeTransformOperation, TreeTransformStructure};
 
-use crate::typed::{CpuEngine, Engine, Pool};
 use crate::typed::{GradedSpace, TensorMap};
+use crate::{CpuEngine, Engine, Pool};
 
 const TASKS: usize = 32;
 

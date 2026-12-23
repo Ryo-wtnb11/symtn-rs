@@ -8,7 +8,7 @@
 //! serial engine, which runs the unchanged calling-thread loops.
 
 use num_complex::{Complex32, Complex64};
-use symtn::typed::{CpuEngine, Dest, GradedSpace, TensorMap};
+use symtn::{CpuEngine, Dest, GradedSpace, TensorMap};
 use symtn_operations::host_pool::eager_test_engine;
 
 use crate::legs::{su2_dim, su2_leg, u1_leg};

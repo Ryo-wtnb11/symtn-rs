@@ -6,7 +6,7 @@
 //! Run with `cargo run -p symtn-network --example contract`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{CpuEngine, Error, GradedSpace, TensorMap};
+use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
 use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace, Sliced};
 
 type T = TensorMap<U1FusionRule, f64>;

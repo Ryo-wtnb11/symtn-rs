@@ -28,7 +28,7 @@ use std::f64::consts::{E, FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 fn leg(dim: usize) -> GradedSpace<U1FusionRule> {
     GradedSpace::new(U1FusionRule, [(charge(0), dim)]).unwrap()
@@ -67,7 +67,7 @@ fn c(re: f64, im: f64) -> Complex64 {
 
 fn diagonal<T>(value: T) -> TensorMap<U1FusionRule, T>
 where
-    T: symtn::typed::TensorScalar,
+    T: symtn::bounds::TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     TensorMap::diagonal(engine, &leg(1), [(charge(0), vec![value])]).unwrap()

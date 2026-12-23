@@ -23,10 +23,10 @@
 use crate::su2::su2_rule;
 use std::f64::consts::SQRT_2;
 use std::sync::Arc;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use num_complex::Complex64;
-use symtn::typed::{
+use symtn::{
     ContractSpec, EighFullPlan, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar,
     SectorSpectrum, StackedTensorMap, Svd, TensorMap, Truncation,
 };

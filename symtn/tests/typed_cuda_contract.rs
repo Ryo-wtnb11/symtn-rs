@@ -15,7 +15,7 @@
 #![cfg(feature = "cuda")]
 
 use crate::common;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use crate::contract_cases;
 use crate::numerics;
@@ -32,18 +32,14 @@ use contract_cases::{
 };
 use num_complex::{Complex32, Complex64};
 use symtn::expert::CudaTransferStats;
-use symtn::typed::Direction;
-use symtn::typed::{ContractSpec, TensorMap};
+use symtn::{ContractSpec, Direction, TensorMap};
 
 // Host allocations are counted on the measuring thread only; device runtime
 // threads never allocate for the warm host-allocation contract.
 
 /// Device == Host and device == `blas_contract!` for one fixture.
-fn check<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
-    case: Case<R, D>,
-) where
+fn check<R, D>(engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine, case: Case<R, D>)
+where
     R: DeviceRule,
     D: DevicePayload,
 {
@@ -55,7 +51,7 @@ fn check<R, D>(
         .unwrap()
         .contract(cuda, &rhs_device, case.spec())
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     assert_eq!(
         device.codomain_rank(),
@@ -86,13 +82,10 @@ fn check<R, D>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn zero_copy_candidates_match_the_host_at_every_dtype() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    fn at<D: DevicePayload>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
-    ) {
+    fn at<D: DevicePayload>(engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine) {
         for (case, _) in candidate_core_probes::<_, D>(engine, &u1_non_self_dual()) {
             check(engine, cuda, case);
         }
@@ -100,7 +93,7 @@ fn zero_copy_candidates_match_the_host_at_every_dtype() {
             check(engine, cuda, case);
         }
         let twist =
-            |engine: &mut dyn symtn::typed::Engine, t: &TensorMap<FermionU1, D>, legs: &[usize]| {
+            |engine: &mut dyn symtn::Engine, t: &TensorMap<FermionU1, D>, legs: &[usize]| {
                 t.twist(engine, legs, Direction::Forward).unwrap()
             };
         for (case, _) in candidate_core_probes::<_, D>(engine, &fermion_u1()) {
@@ -121,13 +114,13 @@ fn zero_copy_candidates_match_the_host_at_every_dtype() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn identity_adjoint_operands_are_borrowed_by_the_device_dynamic_tree() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     fn at<R: DeviceRule, D: DevicePayload>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
-        v: &symtn::typed::GradedSpace<R>,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
+        v: &symtn::GradedSpace<R>,
         symmetry: &str,
     ) {
         for index in 0..3 {
@@ -151,7 +144,7 @@ fn identity_adjoint_operands_are_borrowed_by_the_device_dynamic_tree() {
                 .unwrap()
                 .contract(cuda, &rhs_device, case.spec())
                 .unwrap()
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap();
             for (what, expected) in [("host", &host), ("materialized oracle", &oracle)] {
                 numerics::assert_nonzero_slices_close(
@@ -177,15 +170,15 @@ fn identity_adjoint_operands_are_borrowed_by_the_device_dynamic_tree() {
 #[ignore = "requires a real CUDA device"]
 fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _cache = cache_shared();
     fn at<R: DeviceRule, D: DevicePayload>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
-        v: &symtn::typed::GradedSpace<R>,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
+        v: &symtn::GradedSpace<R>,
         symmetry: &str,
-        oracle: impl Fn(&mut dyn symtn::typed::Engine, &Case<R, D>) -> TensorMap<R, D>,
+        oracle: impl Fn(&mut dyn symtn::Engine, &Case<R, D>) -> TensorMap<R, D>,
     ) {
         for (case, _) in copy_c_probes::<R, D>(engine, v) {
             let name = format!("{symmetry} {} {}", case.name, D::NAME);
@@ -196,7 +189,7 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
             numerics::assert_nonzero_slices_close(
                 &name,
                 device
-                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .place(&mut symtn::CpuEngine::serial())
                     .unwrap()
                     .dense_data()
                     .unwrap(),
@@ -206,7 +199,7 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
             numerics::assert_nonzero_slices_close(
                 &name,
                 device
-                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .place(&mut symtn::CpuEngine::serial())
                     .unwrap()
                     .dense_data()
                     .unwrap(),
@@ -225,7 +218,7 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
             numerics::assert_nonzero_slices_close(
                 &name,
                 destination
-                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .place(&mut symtn::CpuEngine::serial())
                     .unwrap()
                     .dense_data()
                     .unwrap(),
@@ -261,7 +254,7 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
 }
 
 fn device_contract<R: DeviceRule, D: DevicePayload>(
-    cuda: &mut symtn::typed::CudaEngine,
+    cuda: &mut symtn::CudaEngine,
     case: &Case<R, D>,
 ) -> TensorMap<R, D> {
     let rhs_device = case.rhs.place(cuda).unwrap();
@@ -270,17 +263,17 @@ fn device_contract<R: DeviceRule, D: DevicePayload>(
         .unwrap()
         .contract(cuda, &rhs_device, case.spec())
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap()
 }
 
 /// Device == Host and device == TensorKit's `blas_contract!` with the twist
 /// on the B role and on the A role.
 fn check_fermionic<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     case: Case<R, D>,
-    twist: impl Fn(&mut dyn symtn::typed::Engine, &TensorMap<R, D>, &[usize]) -> TensorMap<R, D> + Copy,
+    twist: impl Fn(&mut dyn symtn::Engine, &TensorMap<R, D>, &[usize]) -> TensorMap<R, D> + Copy,
 ) where
     R: DeviceRule,
     D: DevicePayload,
@@ -313,7 +306,7 @@ fn check_fermionic<R, D>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn rejections_happen_before_any_device_work_and_match_the_host() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let case = u1_rank_five::<f64>(engine);
@@ -350,8 +343,8 @@ fn rejections_happen_before_any_device_work_and_match_the_host() {
 /// `contract_spec_split.rs` pins against contract-then-permute. The returning
 /// and the overwrite forms both run.
 fn check_splits<R: DeviceRule + std::fmt::Debug, D: DevicePayload>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     case: Case<R, D>,
 ) {
     let lhs = case.lhs.place(cuda).unwrap();
@@ -367,7 +360,7 @@ fn check_splits<R: DeviceRule + std::fmt::Debug, D: DevicePayload>(
             let device = lhs
                 .contract(cuda, &rhs, spec)
                 .unwrap()
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap();
             assert_eq!(device.codomain(), host.codomain(), "{label}");
             assert_eq!(device.domain(), host.domain(), "{label}");
@@ -392,7 +385,7 @@ fn check_splits<R: DeviceRule + std::fmt::Debug, D: DevicePayload>(
             numerics::assert_nonzero_slices_close(
                 &label,
                 destination
-                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .place(&mut symtn::CpuEngine::serial())
                     .unwrap()
                     .dense_data()
                     .unwrap(),
@@ -407,7 +400,7 @@ fn check_splits<R: DeviceRule + std::fmt::Debug, D: DevicePayload>(
 #[ignore = "requires a real CUDA device"]
 fn every_split_matches_the_host_at_every_dtype() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let fixture = u1_rank_five::<f64>(engine);
     check_splits(engine, cuda, fixture);
@@ -427,8 +420,8 @@ fn every_split_matches_the_host_at_every_dtype() {
 /// dtype. SU(3) and the multiplicity groups take the same grid in
 /// `typed_cuda_checked_generic.rs`.
 fn check_scaled_into<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     case: Case<R, D>,
     symmetry: &str,
 ) {
@@ -475,7 +468,7 @@ fn check_scaled_into<R: DeviceRule, D: DevicePayload>(
         numerics::assert_nonzero_slices_close(
             &what,
             destination
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap()
                 .dense_data()
                 .unwrap(),
@@ -489,12 +482,9 @@ fn check_scaled_into<R: DeviceRule, D: DevicePayload>(
 #[ignore = "requires a real CUDA device"]
 fn scaled_contract_into_matches_the_host_on_core_and_adjoint_operands_at_every_dtype() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    fn at<D: DevicePayload>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
-    ) {
+    fn at<D: DevicePayload>(engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine) {
         for (case, _) in candidate_core_probes::<_, D>(engine, &u1_non_self_dual()) {
             check_scaled_into(engine, cuda, case, "U(1)");
         }
@@ -538,15 +528,14 @@ fn malformed_rank_five_specs() -> [ContractSpec<'static>; 4] {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouched() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let case = u1_rank_five::<f64>(engine);
     let (host_lhs, host_rhs) = (&case.lhs, &case.rhs);
     let lhs = host_lhs.place(cuda).unwrap();
     let rhs = host_rhs.place(cuda).unwrap();
-    let poison =
-        |engine: &mut dyn symtn::typed::Engine| case.host(engine).scale(engine, 7.5).unwrap();
+    let poison = |engine: &mut dyn symtn::Engine| case.host(engine).scale(engine, 7.5).unwrap();
     let poison_data = poison(engine).dense_data().unwrap().to_vec();
     let _ = lhs.contract(cuda, &rhs, case.spec()).unwrap();
     let device_text = |text: String| text.replace("host storage", "CUDA storage");
@@ -585,7 +574,7 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
         assert_eq!(counters, CudaTransferStats::default(), "{actual}");
         assert_eq!(
             destination
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap()
                 .dense_data()
                 .unwrap(),
@@ -611,7 +600,7 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
     });
     for error in &errors {
         assert!(
-            matches!(error, symtn::typed::Error::DestinationShared),
+            matches!(error, symtn::Error::DestinationShared),
             "{error:?}"
         );
     }
@@ -619,7 +608,7 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
     assert_eq!(counters, CudaTransferStats::default(), "{counters:?}");
     assert_eq!(
         destination
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),

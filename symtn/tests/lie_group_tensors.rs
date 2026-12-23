@@ -7,12 +7,14 @@
 #![cfg(feature = "cgc-gen")]
 
 use std::sync::Arc;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use fusion_symbols::lie::{GroupId, LieError, LieGroup};
 use num_complex::Complex64;
+use symtn::bounds::TensorScalar;
+use symtn::error::CheckedGenericStructureError;
 use symtn::sector::{LieGroupFusionRule, LieGroupFusionRuleError};
-use symtn::typed::{CheckedGenericStructureError, GradedSpace, TensorMap, TensorScalar};
+use symtn::{GradedSpace, TensorMap};
 
 use crate::numerics;
 
@@ -183,7 +185,7 @@ fn host_round_trips<D>(
 
 #[test]
 fn host_real_and_complex_lie_tensors_preserve_fs_multiplicity_and_duality() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     for (group, label, coupled, multiplicity) in [
         // Quaternionic Sp fundamental: FS=-1, bosonic twist=+1.
         (GroupId::sp(4).unwrap(), vec![1, 0], vec![0, 0], 1),

@@ -8,12 +8,13 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use symtn::error::OperationError;
 use symtn::sector::{
     BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion,
     CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
     SectorId, SectorVec, TypedSectorAdmission, ZNFusionRule, ZNIrrep,
 };
-use symtn::typed::{Complex64, GradedSpace, OperationError, TensorMap};
+use symtn::{Complex64, GradedSpace, TensorMap};
 
 use crate::numerics;
 
@@ -83,7 +84,7 @@ impl Checked {
 }
 
 #[track_caller]
-fn facade_err<T>(result: Result<T, symtn::typed::Error>) -> symtn::typed::Error {
+fn facade_err<T>(result: Result<T, symtn::Error>) -> symtn::Error {
     match result {
         Ok(_) => panic!("the call succeeded"),
         Err(error) => error,
@@ -120,10 +121,10 @@ fn dense_close<T: numerics::Numeric>(what: &str, got: &[T], want: &[T]) {
     numerics::assert_slices_close(what, got, want, 8);
 }
 
-fn is_space_mismatch(error: &symtn::typed::Error, reason: &str) -> bool {
+fn is_space_mismatch(error: &symtn::Error, reason: &str) -> bool {
     matches!(
         error,
-        symtn::typed::Error::Operation(error) if matches!(
+        symtn::Error::Operation(error) if matches!(
             &**error,
             OperationError::SpaceMismatch { message } if message.contains(reason)
         )
@@ -134,15 +135,15 @@ fn is_space_mismatch(error: &symtn::typed::Error, reason: &str) -> bool {
 /// `Operation` in either mode, or the operation cause of checked Generic's
 /// `CheckedGenericPlan`.
 #[track_caller]
-fn operation_err<T>(result: Result<T, symtn::typed::Error>) -> OperationError {
+fn operation_err<T>(result: Result<T, symtn::Error>) -> OperationError {
     let error = facade_err(result);
-    if let Some(symtn::typed::CheckedGenericPlanError::Operation(operation)) =
+    if let Some(symtn::error::CheckedGenericPlanError::Operation(operation)) =
         crate::common::plan_cause::<ToyError>(&error)
     {
         return operation.clone();
     }
     match error {
-        symtn::typed::Error::Operation(error) => *error,
+        symtn::Error::Operation(error) => *error,
         other => panic!("expected an operation error, got {other:?}"),
     }
 }

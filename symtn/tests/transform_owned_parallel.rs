@@ -9,8 +9,7 @@ use std::sync::Arc;
 
 use num_complex::Complex64;
 use symtn::sector::{charge, ProductSector, U1FusionRule, U1Irrep};
-use symtn::typed::CpuEngine;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{CpuEngine, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 

@@ -3,12 +3,11 @@
 use std::fmt::Debug;
 use std::sync::Arc;
 use symtn::sector::LieIrrep;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use crate::common::su_irrep;
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::{Complex64, Error};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Complex64, Error, GradedSpace, TensorMap};
 
 // Why not fewer args: this is a recursive N-dimensional shape-copy helper;
 // grouping the paired source/destination offset+shape+stride triples into a
@@ -54,7 +53,7 @@ fn assert_absorb_case<D>(
     label: LieIrrep,
     value: impl Fn(usize) -> D,
 ) where
-    D: Copy + Debug + PartialEq + symtn::typed::TensorScalar,
+    D: Copy + Debug + PartialEq + symtn::bounds::TensorScalar,
 {
     let destination_provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
@@ -158,7 +157,7 @@ fn assert_absorb_case<D>(
 
 #[test]
 fn checked_generic_absorb_matches_su3_su4_vertex_keys_prefixes_and_lazy_adjoint() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // What: exact Generic fusion-tree keys (including multiplicity vertices),
     // distinct equal-identity provider Arcs, asymmetric min-prefix copies, and
     // direct/lazy-adjoint parity for f64 and c64 on both SU(3) and SU(4).
@@ -174,7 +173,7 @@ fn checked_generic_absorb_matches_su3_su4_vertex_keys_prefixes_and_lazy_adjoint(
 
 #[test]
 fn checked_generic_absorb_validation_precedence_leaves_inputs_unchanged() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // What: rank, identity, and duality reject in that order before
     // copying; the input payloads remain the caller-owned originals.
     let provider = Arc::new(

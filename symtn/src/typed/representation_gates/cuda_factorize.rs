@@ -7,8 +7,7 @@ use crate::typed::probe::{Fault, Gauge};
 /// A CUDA engine on device 0 whose factorizations split their blocks with
 /// `route` (`ALL_KERNEL` or `ALL_PER_BLOCK`).
 fn cuda_engine_on(route: symtn_dense::cost::CudaSmallFactorCosts) -> crate::typed::CudaEngine {
-    let mut engine =
-        crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let mut engine = crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     symtn_dense::set_cuda_small_factor_costs(&mut engine, Some(route));
     engine
 }
@@ -238,8 +237,7 @@ fn typed_cuda_factorizations_reject_compact_lazy_and_truncation_before_device_wo
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_factorizations_reject_lazy_adjoint_before_device_work() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
@@ -266,8 +264,7 @@ fn typed_cuda_factorizations_reject_lazy_adjoint_before_device_work() {
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(-1), 2), (charge(0), 3)]).unwrap();
     let source = TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
@@ -534,8 +531,7 @@ fn typed_cuda_eigh_selector_assembly_applies_a_non_identity_order() {
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     // The per-block route, whose raw factors are route scratch.
     symtn_dense::set_cuda_small_factor_costs(
         cuda,
@@ -656,8 +652,8 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
     // download beyond the finite-input scan.
     fn check<D: NonfiniteFixture>() {
         let cpu = &mut crate::typed::CpuEngine::serial();
-        let cuda = &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0))
-            .unwrap();
+        let cuda =
+            &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
         symtn_dense::set_cuda_small_factor_costs(
             cuda,
             Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL),
@@ -1146,8 +1142,7 @@ fn typed_cuda_qr_loads_the_small_block_kernel_only_when_it_launches_it() {
     // creation count). Every other resource of a QR call (the finite scan's,
     // cuSOLVER's) exists after the first call.
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     symtn_dense::set_cuda_small_factor_costs(
         cuda,
         Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL),
@@ -2344,8 +2339,7 @@ where
 
 fn assert_device_refuses_nonfinite_input_like_the_host<D: NonfiniteFixture>() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let mut entries = vec![
         (f64::NAN, 0.0),
         (f64::INFINITY, 0.0),

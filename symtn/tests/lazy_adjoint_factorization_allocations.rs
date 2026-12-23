@@ -11,7 +11,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -184,7 +184,7 @@ macro_rules! assert_excess_is_metadata {
 /// over materializing it first, on every dense provider.
 #[test]
 fn multiplicity_free_lazy_adjoint_factorizations_add_no_payload_allocation() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(su2_rule());
     let leg = |scale: usize| {
@@ -201,7 +201,7 @@ fn multiplicity_free_lazy_adjoint_factorizations_add_no_payload_allocation() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_lazy_adjoint_factorizations_add_no_payload_allocation() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     use symtn::sector::LieGroupFusionRule;
 

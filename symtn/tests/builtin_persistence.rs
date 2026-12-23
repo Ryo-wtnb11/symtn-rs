@@ -3,13 +3,14 @@
 
 use std::sync::Arc;
 
+use symtn::error::DecodeError;
 use symtn::sector::{
     CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, GroupId,
-    LieGroupFusionRule, MultiplicityFreeAdmissionMode, ProductFusionRule, ProductSector,
-    TrivialFusionRule, TrivialIrrep, TypedSectorAdmission, U1FusionRule, U1Irrep, ZNFusionRule,
-    ZNIrrep,
+    LieGroupFusionRule, MultiplicityFreeAdmissionMode, PersistedRuleError, ProductFusionRule,
+    ProductSector, TrivialFusionRule, TrivialIrrep, TypedSectorAdmission, U1FusionRule, U1Irrep,
+    ZNFusionRule, ZNIrrep,
 };
-use symtn::typed::{DecodeError, DecodeLimits, GradedSpace, PersistedRuleError, TensorMap};
+use symtn::{DecodeLimits, GradedSpace, TensorMap};
 
 /// Offset of the rule-key bytes: magic, version, kind, scalar, key length.
 const KEY: usize = 8 + 2 + 1 + 1 + 8;
@@ -22,7 +23,7 @@ macro_rules! su2_tensor {
         let irrep = |dj: i64| rule.category().irrep(&[dj]).unwrap();
         let space = GradedSpace::new(Arc::clone(&rule), [(irrep(0), 1), (irrep(1), 2)]).unwrap();
         TensorMap::<_, f64>::from_subblock_fn(
-            &mut symtn::typed::CpuEngine::serial(),
+            &mut symtn::CpuEngine::serial(),
             [&space],
             [&space],
             |trees, indices| {
@@ -53,7 +54,7 @@ fn u1_space_golden_bytes() {
         0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, // charge -1
         0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                         // degeneracy 1
     ];
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let space = GradedSpace::new(
         U1FusionRule,
         [(0, 2), (1, 1), (-1, 1)].map(|(q, d)| (U1Irrep::new(q).unwrap(), d)),
@@ -139,7 +140,7 @@ fn su2_tensor_golden_bytes() {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF4, 0x3F, // t[0, 1] = 1.25
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFC, 0x3F, // t[1, 1] = 1.75
     ];
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let tensor = su2_tensor!(LieGroupFusionRule::generic(GroupId::su(2).unwrap()).unwrap());
 
     assert_eq!(tensor.to_bytes().unwrap(), golden);
@@ -157,7 +158,7 @@ fn su2_tensor_golden_bytes() {
 /// labels `labels` may borrow as `$r`; returns the space bytes.
 macro_rules! round_trip {
     ($ty:ty, $rule:expr, |$r:ident| [$($label:expr),+ $(,)?]) => {{
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let rule: Arc<$ty> = Arc::new($rule);
         let labels = {
             let $r = rule.as_ref();
@@ -313,7 +314,7 @@ macro_rules! su2_three_legs {
         let irrep = |dj: i64| rule.category().irrep(&[dj]).unwrap();
         let space = GradedSpace::new(Arc::clone(&rule), [(irrep(0), 1), (irrep(1), 2)]).unwrap();
         TensorMap::<_, f64>::from_subblock_fn(
-            &mut symtn::typed::CpuEngine::serial(),
+            &mut symtn::CpuEngine::serial(),
             [&space, &space, &space],
             [&space],
             |trees, indices| {
@@ -327,7 +328,7 @@ macro_rules! su2_three_legs {
 
 #[test]
 fn admission_mode_is_not_in_the_file() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let su2 = || GroupId::su(2).unwrap();
     let mf = su2_three_legs!(LieGroupFusionRule::multiplicity_free(su2()).unwrap()).to_bytes();
     let generic = su2_three_legs!(LieGroupFusionRule::generic(su2()).unwrap()).to_bytes();
@@ -349,7 +350,7 @@ fn codec_error<T, F>(result: Result<T, DecodeError<PersistedRuleError, F>>) -> P
 
 #[test]
 fn rejects_another_rule_gauge_label_or_truncation() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let limits = DecodeLimits::default();
     let u1 = GradedSpace::new(U1FusionRule, [(U1Irrep::new(1).unwrap(), 1)])
         .unwrap()

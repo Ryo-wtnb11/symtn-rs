@@ -3,11 +3,9 @@ use crate::{common, numerics};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use symtn::typed::ContractSpec;
-use symtn::typed::HermitianTol;
-use symtn::typed::Side;
+use symtn::{ContractSpec, HermitianTol, Side};
 #[cfg(feature = "cgc-gen")]
-use symtn::typed::{Lq, Qr};
+use symtn::{Lq, Qr};
 
 use crate::common::completed_transformers;
 #[cfg(feature = "cgc-gen")]
@@ -19,21 +17,19 @@ use crate::common::structure_cache_info;
 use crate::fixtures::codomain_axes;
 #[cfg(feature = "cgc-gen")]
 use crate::fixtures::domain_axes;
-use symtn::sector::SectorId;
+use symtn::__network::NetworkReuseClass;
+#[cfg(feature = "cgc-gen")]
+use symtn::bounds::TensorRule;
+use symtn::error::{CheckedGenericStructureError, CheckedGenericTensorProductError};
 use symtn::sector::{
     BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion,
     CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
-    SectorVec, TypedSectorAdmission,
+    SectorId, SectorVec, TypedSectorAdmission,
 };
-use symtn::typed::__network::NetworkReuseClass;
-use symtn::typed::CheckedGenericStructureError;
-#[cfg(feature = "cgc-gen")]
-use symtn::typed::TypedTensorConstructionDispatch;
-use symtn::typed::{
-    CheckedGenericTensorProductError, Eig, Eigh, GradedSpace, LeftPolar, RightPolar, Svd,
+use symtn::{
+    Complex32, Complex64, Eig, Eigh, GradedSpace, LeftPolar, RightPolar, SectorSpectrum, Svd,
     TensorMap, Truncation,
 };
-use symtn::typed::{Complex32, Complex64, SectorSpectrum};
 use symtn_dense::{
     DefaultDenseExecutor, DenseDotConfig, DenseError, DenseExecutor, DenseFactorization,
     DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite, FactorDest, FactorFailure,
@@ -53,7 +49,7 @@ fn endomorphism_terms(payload_len: usize) -> usize {
 }
 
 #[cfg(feature = "cgc-gen")]
-trait SunEigInput: symtn::typed::AdvancedLinalgScalar<Eig = Complex64> + fmt::Debug {
+trait SunEigInput: symtn::bounds::AdvancedLinalgScalar<Eig = Complex64> + fmt::Debug {
     fn to_complex(
         engine: &mut dyn Engine,
         source: &TensorMap<symtn::sector::LieGroupFusionRule, Self>,
@@ -89,10 +85,7 @@ include!("../common/spy_executor.rs");
 // and checked `tr` collapsed onto `weighted_trace`.
 // ---------------------------------------------------------------------------
 
-fn lazy_oracle_value(
-    trees: &symtn::typed::BlockFusionTrees<Label>,
-    indices: &[usize],
-) -> Complex64 {
+fn lazy_oracle_value(trees: &symtn::BlockFusionTrees<Label>, indices: &[usize]) -> Complex64 {
     let tree = (format!("{trees:?}").bytes().fold(0u32, |acc, byte| {
         acc.wrapping_mul(31).wrapping_add(byte as u32)
     }) % 97) as f64;

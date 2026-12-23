@@ -13,8 +13,7 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::charge;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{Error, Truncation};
-use symtn::typed::{GradedSpace, Svd, TensorMap};
+use symtn::{Error, GradedSpace, Svd, TensorMap, Truncation};
 
 use crate::common::fill;
 
@@ -44,7 +43,7 @@ fn truncated_svd<R>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra

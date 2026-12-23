@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use symtn::sector::{GroupId, LieGroupFusionRule};
-use symtn::typed::GradedSpace;
+use symtn::GradedSpace;
 
 pub struct LieLeg {
     pub name: &'static str,

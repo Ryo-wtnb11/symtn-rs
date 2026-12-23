@@ -1,7 +1,7 @@
 //! Export firewall for the `symtn` facade.
 //!
 //! Each typed operation has exactly one public path, the method on
-//! `symtn::typed::TensorMap`; lower-layer free functions and whole-crate
+//! `symtn::TensorMap`; lower-layer free functions and whole-crate
 //! re-exports are not reachable from `symtn`. The exact names each module
 //! exports are recorded by the API snapshot (`api/`); this test checks that
 //! no name is exported by two public modules.
@@ -123,12 +123,13 @@ fn module_exports(file: &str) -> (BTreeSet<String>, Vec<(String, String)>) {
 fn each_name_has_one_path() {
     let modules = [
         ("symtn", "lib.rs"),
-        ("typed", "typed.rs"),
+        ("bounds", "bounds.rs"),
+        ("error", "error.rs"),
         ("sector", "sector.rs"),
         ("expert", "expert.rs"),
         ("cache", "cache.rs"),
         ("scratch", "scratch.rs"),
-        ("typed::__network", "typed/__network.rs"),
+        ("__network", "typed/__network.rs"),
     ]
     .map(|(module, file)| (module, module_exports(file).0));
     for (index, (left, left_names)) in modules.iter().enumerate() {

@@ -102,12 +102,10 @@ where
 ///
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{
-///     EighFullPlan, GradedSpace, HermitianTol, StackedTensorMap, TensorMap,
-/// };
+/// use symtn::{EighFullPlan, GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
 ///
-/// # fn main() -> Result<(), symtn::typed::Error> {
-/// let engine = &mut symtn::typed::CpuEngine::serial();
+/// # fn main() -> Result<(), symtn::Error> {
+/// let engine = &mut symtn::CpuEngine::serial();
 /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
 /// let stack = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(
 ///     engine, [&leg], [&leg],

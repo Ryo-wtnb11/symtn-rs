@@ -27,10 +27,10 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::hint::black_box;
 use symtn::sector::charge;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -215,14 +215,14 @@ fn checked_su2_spaces(
 
 #[test]
 fn su2_identity_adjoint_is_borrowed_on_the_dynamic_tree_route() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_borrowed!(engine, "SU(2)", permuted, su2_spaces);
 }
 
 #[test]
 fn u1_identity_adjoint_is_borrowed_on_the_dynamic_tree_route() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_borrowed!(engine, "U(1)", permuted, u1_spaces);
 }
@@ -230,21 +230,21 @@ fn u1_identity_adjoint_is_borrowed_on_the_dynamic_tree_route() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_su2_identity_adjoint_is_borrowed_on_the_dynamic_tree_route() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_borrowed!(engine, "checked SU(2)", permuted, checked_su2_spaces);
 }
 
 #[test]
 fn su2_selection_prices_a_borrowable_identity_adjoint_as_free() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_borrowed!(engine, "SU(2)", reversed, su2_spaces);
 }
 
 #[test]
 fn u1_selection_prices_a_borrowable_identity_adjoint_as_free() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_borrowed!(engine, "U(1)", reversed, u1_spaces);
 }
@@ -252,7 +252,7 @@ fn u1_selection_prices_a_borrowable_identity_adjoint_as_free() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_su2_selection_prices_a_borrowable_identity_adjoint_as_free() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_borrowed!(engine, "checked SU(2)", reversed, checked_su2_spaces);
 }

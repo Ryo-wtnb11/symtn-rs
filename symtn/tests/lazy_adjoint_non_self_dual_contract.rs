@@ -30,7 +30,7 @@ use symtn::sector::LieIrrep;
 use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{BlockFusionTrees, ContractSpec, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, ContractSpec, GradedSpace, TensorMap};
 
 /// Distinct complex entries per `salt`, so conjugation is visible.
 fn fill<S>(salt: usize) -> impl FnMut(&BlockFusionTrees<S>, &[usize]) -> Complex64 {
@@ -60,8 +60,7 @@ fn assert_close(what: &str, actual: &[Complex64], expected: &[Complex64]) {
 
 mod u1 {
     use super::*;
-    use symtn::typed::Engine;
-    use symtn::typed::PhysicalDense;
+    use symtn::{Engine, PhysicalDense};
 
     fn leg(charges: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
         GradedSpace::new(
@@ -234,7 +233,7 @@ mod u1 {
 mod su3 {
     use super::*;
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::Engine;
+    use symtn::Engine;
 
     type Matrix = Vec<Vec<Complex64>>;
 
@@ -267,7 +266,7 @@ mod su3 {
     /// each coupled block of the result is one matrix product.
     #[test]
     fn su3_conjugated_contraction_matches_coupled_block_products() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         let rule = Arc::new(
             LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );

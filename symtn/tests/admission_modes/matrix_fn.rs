@@ -3,10 +3,10 @@
 
 use super::*;
 
-fn is_numerical_failure(error: &symtn::typed::Error) -> bool {
+fn is_numerical_failure(error: &symtn::Error) -> bool {
     matches!(
         error,
-        symtn::typed::Error::Operation(error) if matches!(
+        symtn::Error::Operation(error) if matches!(
             **error,
             OperationError::Dense(symtn_dense::DenseError::NumericalFailure { .. })
         )
@@ -220,7 +220,7 @@ in_both_modes! {
             for rcond in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
                 M::reset_queries(&provider);
                 match facade_err(receiver.pinv(engine, &[0], &[1], rcond)) {
-                    symtn::typed::Error::InvalidArgument(message) => {
+                    symtn::Error::InvalidArgument(message) => {
                         assert!(message.contains("rcond"), "{name}, {rcond}: {message}")
                     }
                     other => panic!("{name}, {rcond}: {other:?}"),
@@ -234,7 +234,7 @@ in_both_modes! {
             assert!(
                 matches!(
                     facade_err(compact.pinv(engine, &[0], &[1], rcond)),
-                    symtn::typed::Error::InvalidArgument(_)
+                    symtn::Error::InvalidArgument(_)
                 ),
                 "compact accepted rcond {rcond}"
             );
@@ -549,7 +549,7 @@ in_both_modes! {
             assert!(
                 matches!(
                     &error,
-                    symtn::typed::Error::Operation(e) if matches!(
+                    symtn::Error::Operation(e) if matches!(
                         &**e,
                         OperationError::InvalidArgument { message }
                             if message.contains("finite coupled-sector blocks")
@@ -693,7 +693,7 @@ in_both_modes! {
             let before = tensor.materialize(engine).unwrap().dense_data().unwrap().to_vec();
             M::reset_queries(&provider);
             match tensor.map_diagonal(engine, f64::sqrt) {
-                Err(symtn::typed::Error::InvalidArgument(message)) => assert!(
+                Err(symtn::Error::InvalidArgument(message)) => assert!(
                     message.contains("compact diagonal") && message.contains("dense storage"),
                     "{name}: {message}"
                 ),

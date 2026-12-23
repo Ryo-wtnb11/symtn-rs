@@ -11,7 +11,7 @@
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{CpuEngine, CudaStorage, TensorMap};
+use symtn::{CpuEngine, CudaStorage, TensorMap};
 
 use crate::fixtures::{alternating, hetero};
 use crate::legs::u1_leg;

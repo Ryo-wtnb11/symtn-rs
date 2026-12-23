@@ -1,32 +1,79 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-//! Public facade for symtn.
+//! Symmetric tensors: graded spaces, tensor maps between them, and the
+//! operations tensor-network algorithms are composed from, with TensorKit's
+//! conventions.
+//!
+//! A program needs three things: a symmetry with its labels from [`sector`],
+//! the types at this root, and an engine to compute with.
+//!
+//! ```
+//! use symtn::sector::{charge, U1FusionRule};
+//! use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
+//!
+//! # fn main() -> Result<(), Error> {
+//! let engine = &mut CpuEngine::serial();
+//! // A U(1) leg: charge 0 twice, charge 1 once.
+//! let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+//! // A map `v <- v`, stored as one dense block per charge.
+//! let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
+//! let b = a.compose(engine, &a)?;
+//! assert_eq!(b.subblock_count(), 2);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Modules
+//!
+//! Every public item has exactly one path.
+//!
+//! | Path | Holds |
+//! |---|---|
+//! | `symtn::` | spaces, tensors, their options and results, engines, [`Error`] |
+//! | [`sector`] | the fusion rules, their labels, and the rule traits |
+//! | [`bounds`] | the traits generic code writes as bounds, first of all [`TensorRule`](bounds::TensorRule) |
+//! | [`error`] | the causes an [`Error`] carries |
+//! | [`expert`] | storage, raw block views and keys, transfer observability |
+//! | [`cache`], [`scratch`] | what the process and an engine keep between calls |
+//! | `krylov` | feature `krylov`: the [krylov](https://docs.rs/krylov) crate, with [`TensorMap`] as its vector type |
+//! | [`mathematics`] | the formulas behind the conventions |
+//!
+//! # Items at the root
+//!
+//! | For | Items |
+//! |---|---|
+//! | Spaces and tensors | [`GradedSpace`], [`TensorMap`], [`PhysicalDense`] |
+//! | Engines | [`CpuEngine`] over a [`Pool`] placed by a [`PinStrategy`], its [`CpuBatchPolicy`] and [`CpuBatchStrategy`]; [`Engine`], [`ExecContext`] and [`Engines`] in a function that takes any engine; [`Placement`], where a tensor's payload lies, and [`Device`], where one of its blocks lies |
+//! | Scalars | [`Complex32`], [`Complex64`] beside `f32` and `f64` |
+//! | Call arguments | [`ContractSpec`], [`Dest`], [`Side`], [`Duality`], [`Direction`], [`Truncation`], [`TruncationSpace`], [`LegSelection`], [`HermitianTol`], [`DecodeLimits`] |
+//! | Factorization results | [`Svd`], [`Qr`], [`Lq`], [`LeftPolar`], [`RightPolar`], [`Eigh`], [`Eig`], [`SectorSpectrum`], [`TruncatedSelection`] |
+//! | Reading blocks and files | [`CoupledBlock`], [`CoupledBlockPayload`], [`BlockFusionTrees`], [`FusionTreeLabels`], [`MultiplicityIndex`], [`PersistedScalar`] |
+//! | Failures | [`Error`] |
+//! | Many tensors of one structure | [`StackedTensorMap`], [`StructureSignature`], and the prepared [`ComposePlan`], [`ContractPlan`] with [`ContractWorkspace`], [`EighFullPlan`] with [`EighFullWorkspace`] and [`EighStackOutput`] |
+//! | Feature `cuda` | `CudaEngine`, `CudaDeviceId`, `CudaStorage`; `HeteroEngine` with `By`, `BlockShape`, `Mixed` and `Residency` for a payload split between Host and devices |
+//! | Feature `autodiff` | `AdRuntime`, `AdSession`, `AdScalar`, `Tracked`, `DegeneracyPolicy`, `FactorizationAdTol`, `Caution`: gradients in TensorKit's dimension-weighted inner product, which differentiate again for higher derivatives |
 //!
 //! # Execution model
 //!
-//! A [`typed::TensorMap`] is a block-sparse symmetric tensor map stored as
-//! TensorKit-equivalent reduced blocks indexed by fusion trees (one coupled
-//! sector per block, column-major dense storage inside). Every op is dispatched
-//! through the symmetry **rule provider** owned by its
-//! [`typed::GradedSpace`]s. The provider, scalar and storage are concrete type
-//! parameters, while tensor rank and sector content remain runtime values. A
-//! category defined outside this workspace enters as a `fusion_symbols`
-//! category under [`sector::CategoryRule`] and therefore uses the same ordinary
-//! tensor API as the built-in U(1), Z2, fZ2, SU(2), and product providers when
-//! its admission satisfies the operation's capability bounds; those bounds,
-//! the sealed provider traits generic code names, are in [`sector`].
+//! A [`TensorMap`] stores TensorKit-equivalent reduced blocks indexed by
+//! fusion trees: one coupled sector per block, column-major inside. Every
+//! operation is dispatched through the fusion rule its [`GradedSpace`]s own.
+//! The rule, the scalar and the storage are type parameters; tensor rank and
+//! sector content are runtime values. A category defined outside this
+//! workspace enters through [`sector::CategoryRule`] and uses the same tensor
+//! API as the built-in rules, where it satisfies the operation's bounds.
 //!
-//! **Execution.** Every numerical operation takes the caller's execution
-//! context as its first argument ([`typed::ExecContext`]): an engine
-//! ([`typed::Engine`]), a [`typed::CpuEngine`] (serial, or over a
-//! [`typed::Pool`] of threads) for Host tensors. The caller owns the engine; symtn stores none.
-//! Eager Host contractions and tree transforms keep their
-//! execution scratch in the caller's CPU engine between calls ([`scratch`]).
-//! The dense provider is Tenferro's faer-backed CPU stack
-//! (`cpu-faer`). Prepared structural data is process-wide ([`cache`]).
-//! `symtn-network` keeps its contraction plans in one process-wide store and
-//! the idle step results of a network call in the engine that ran it.
+//! **Execution.** Every numerical operation takes the caller's engine as its
+//! first argument: a [`CpuEngine`] (serial, or over a [`Pool`] of threads) for
+//! Host tensors. A function that forwards one takes `&mut impl ExecContext`,
+//! which every [`Engine`] is. The caller owns the engine; symtn stores none.
+//! Eager Host contractions and tree transforms keep their execution scratch in
+//! the caller's CPU engine between calls ([`scratch`]). The dense provider is
+//! Tenferro's faer-backed CPU stack (`cpu-faer`). Prepared structural data is
+//! process-wide ([`cache`]). `symtn-network` keeps its contraction plans in one
+//! process-wide store and the idle step results of a network call in the engine
+//! that ran it.
 //!
 //! **Parallelism.** One engine runs one operation at a time; to run
 //! operations concurrently, hold one engine per thread and share the
@@ -40,50 +87,7 @@
 //! made. See
 //! `docs/backend_policy.md` for the ownership and synchronization model.
 //!
-//! # Modules
-//!
-//! Every public item has exactly one path:
-//!
-//! - [`typed`]: the tensor API — [`typed::GradedSpace`], [`typed::TensorMap`],
-//!   their options, results and errors, and
-//!   [`typed::TensorRule`], the bound generic code over the rule names;
-//! - [`sector`]: the symmetry contract — the built-in fusion rules and their
-//!   labels, category adapters and codecs, and the sealed capability bounds
-//!   used by generic tensor code;
-//! - [`expert`]: storage, block views and transfer observability;
-//! - feature `autodiff`: [`typed`] gains `AdRuntime`, `AdSession`, `Tracked`
-//!   and `AdScalar`, gradients of tracked tensors in TensorKit's
-//!   dimension-weighted inner product, which differentiate again for higher
-//!   derivatives;
-//! - `krylov` (feature `krylov`): the [krylov](https://docs.rs/krylov)
-//!   crate re-exported, with [`typed::TensorMap`] on every storage as its vector type
-//!   and the caller's [`typed::ExecContext`] as its execution context.
-//!
-//! Every operation returns [`typed::Error`], for checked Generic rules as
-//! well. A checked provider's failure is one of the `CheckedGeneric*`
-//! variants; its typed cause, carrying the provider's own error, is the
-//! [`std::error::Error::source`], recovered with `downcast_ref`.
-//!
-//! ```
-//! use std::error::Error as _;
-//! use symtn::typed::{CheckedGenericPlanError, Error};
-//!
-//! fn plan_cause<E: std::error::Error + 'static>(
-//!     error: &Error,
-//! ) -> Option<&CheckedGenericPlanError<E>> {
-//!     match error {
-//!         Error::CheckedGenericPlan(_) => error.source()?.downcast_ref(),
-//!         _ => None,
-//!     }
-//! }
-//! ```
-//!
 //! # Examples
-//!
-//! symtn supplies composable operations on symmetric tensors. A
-//! [`typed::GradedSpace`] describes a leg; [`typed::TensorMap`] stores a map
-//! `codomain <- domain` as reduced blocks. The caller's engine executes.
-//! Host is the default; CUDA transfers are explicit.
 //!
 //! Each example covers one topic, prints its results and asserts its key
 //! invariants. Run a Host example with `cargo run -p symtn --example NAME`;
@@ -103,6 +107,65 @@
 //! - [cuda](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/cuda.rs) (feature `cuda`, needs a device): `place`, device `compose` and `svd_trunc`, compared with Host.
 //! - [symtn-network contract](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn-network/examples/contract.rs): an MPS environment update with `contract!`, `network!` and `Network::plan`.
 
+pub use facade_error::Error;
+pub use num_complex::{Complex32, Complex64};
+pub use symtn_core::{Device, MultiplicityIndex, Placement};
+/// How a pooled [`CpuEngine`] spreads grouped dense blocks (the recoupling and
+/// contraction GEMM batches and the sector-block factorizations) over its
+/// threads.
+///
+/// The policy is an engine-owned setting symtn never overrides. The
+/// default (`CpuBatchStrategy::Auto`) starts from
+/// an equal-share placement, blocks largest first on the least loaded lane,
+/// with at most as many lanes as the engine's batch decision; another
+/// candidate placement replaces it only when it strictly improves the
+/// modeled score, and each block runs on its lane's whole thread share
+/// (the cost model and the candidates: `docs/backend_policy.md`, "Parallel
+/// execution"). A forced policy (`Inner`, `Outer`, `Split`, `Sequential`) is
+/// instead placed by the engine's batch decision, which is
+/// then authoritative. A caller can still give each GEMM the whole pool:
+/// `CpuEngine::new(pool).with_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Inner))`,
+/// or `set_batch_policy` on an existing engine.
+///
+pub use symtn_dense::CpuBatchPolicy;
+#[cfg(feature = "cuda")]
+pub use symtn_dense::CudaDeviceId;
+/// The caller-owned engine every device operation borrows, opened by
+/// `CudaEngine::open(CudaDeviceId::from_ordinal(0))`.
+///
+/// Opening an engine compiles tenferro-gpu's device kernels with NVRTC, seconds
+/// per kernel module, so hold one long-lived engine per device (and thread)
+/// rather than one per task. `TENFERRO_CUDA_ARTIFACT_CACHE=<dir>` persists the
+/// compiled kernels in `<dir>` for later engines and processes.
+///
+#[cfg(feature = "cuda")]
+pub use symtn_dense::CudaEngine;
+pub use symtn_dense::{CpuBatchStrategy, CpuEngine, Engine, PinStrategy, Pool};
+pub use symtn_matrixalgebra::{
+    Eig, Eigh, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, Truncation, TruncationSpace,
+};
+/// The payload storage of a tensor on a CUDA device.
+///
+#[cfg(feature = "cuda")]
+pub use symtn_tensors::cuda::CudaStorage;
+/// The seam `symtn-network` drives; not part of the facade.
+#[doc(hidden)]
+pub use typed::__network;
+#[cfg(feature = "autodiff")]
+pub use typed::{
+    AdRuntime, AdScalar, AdSession, Caution, DegeneracyPolicy, FactorizationAdTol, Tracked,
+};
+pub use typed::{
+    BlockFusionTrees, ComposePlan, ContractPlan, ContractSpec, ContractWorkspace, CoupledBlock,
+    CoupledBlockPayload, DecodeLimits, Dest, Direction, Duality, EighFullPlan, EighFullWorkspace,
+    EighStackOutput, Engines, ExecContext, FusionTreeLabels, GradedSpace, LegSelection,
+    PersistedScalar, PhysicalDense, SectorSpectrum, Side, StackedTensorMap, StructureSignature,
+    TensorMap, TruncatedSelection,
+};
+#[cfg(feature = "cuda")]
+pub use typed::{BlockShape, By, HeteroEngine, Mixed, Residency};
+
+pub mod bounds;
 pub mod cache;
 #[cfg(test)]
 #[path = "../../tests/support/su2.rs"]
@@ -134,11 +197,25 @@ mod su3;
 #[cfg(doctest)]
 #[doc = include_str!("../../README.md")]
 struct ReadmeDoctests;
+// What the facade refuses at compile time: device types without the feature,
+// and an internal kernel reached through a nameable bound.
+#[cfg_attr(
+    not(feature = "cuda"),
+    doc = "```compile_fail\nuse symtn::CudaStorage;\n```"
+)]
+#[cfg_attr(
+    not(feature = "cuda"),
+    doc = "```compile_fail\nuse symtn::TensorMap;\nfn no_cuda<R>(tensor: &TensorMap<R, f64>, engine: &mut symtn::CudaEngine) { let _ = tensor.place(engine); }\n```"
+)]
+#[doc = "```compile_fail,E0061\nfn leak<D: symtn::bounds::FactorScalar>(_: Vec<D>) { let _ = D::dense_into_vec(todo!()); }\n```"]
+#[cfg(doctest)]
+struct CapabilityGuards;
 #[cfg(test)]
 mod cache_concurrency_tests;
 mod engine_lease;
-mod error;
+pub mod error;
 pub mod expert;
+mod facade_error;
 #[cfg(feature = "krylov")]
 pub mod krylov;
 pub mod scratch;
@@ -146,7 +223,7 @@ pub mod sector;
 mod tensor_product;
 #[cfg(test)]
 mod test_cache;
-pub mod typed;
+mod typed;
 
 /// Formula-first explanation of symtn's tensor-map convention, duals,
 /// contractions, block layout, and weighted norms.

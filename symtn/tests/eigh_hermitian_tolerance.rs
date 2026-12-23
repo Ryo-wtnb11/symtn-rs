@@ -4,11 +4,9 @@
 //! checked Generic counterpart is in `checked_generic_facade/eig.rs`.
 
 use num_complex::Complex64;
-use symtn::sector::charge;
-use symtn::sector::U1FusionRule;
-use symtn::typed::{
-    BatchError, EighFullPlan, GradedSpace, HermitianTol, MemberFault, StackedTensorMap, TensorMap,
-};
+use symtn::error::{BatchError, MemberFault};
+use symtn::sector::{charge, U1FusionRule};
+use symtn::{EighFullPlan, GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
 
 fn leg() -> GradedSpace<U1FusionRule> {
     GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap()
@@ -46,7 +44,7 @@ fn diagonal(delta: f64) -> TensorMap<U1FusionRule, Complex64> {
 
 fn admits<D>(t: &TensorMap<U1FusionRule, D>, tol: HermitianTol) -> bool
 where
-    D: symtn::typed::FactorizationScalar,
+    D: symtn::bounds::FactorizationScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let vals = t.eigh_vals(engine, &[0], &[1], tol);
@@ -56,9 +54,9 @@ where
         assert!(
             matches!(
                 &error,
-                symtn::typed::Error::Operation(operation) if matches!(
+                symtn::Error::Operation(operation) if matches!(
                     **operation,
-                    symtn::typed::OperationError::InvalidArgument {
+                    symtn::error::OperationError::InvalidArgument {
                         message: "eigh requires Hermitian coupled-sector blocks"
                     }
                 )
@@ -122,12 +120,12 @@ fn an_invalid_tolerance_is_rejected_by_every_entry_that_takes_it() {
     // eager eigh and the prepared plan reject an out-of-domain one, also on
     // exactly Hermitian input.
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let is_tol_error = |error: &symtn::typed::Error| {
+    let is_tol_error = |error: &symtn::Error| {
         matches!(
             error,
-            symtn::typed::Error::Operation(operation) if matches!(
+            symtn::Error::Operation(operation) if matches!(
                 **operation,
-                symtn::typed::OperationError::InvalidArgument {
+                symtn::error::OperationError::InvalidArgument {
                     message: "hermitian_tol must be finite and non-negative"
                 }
             )
@@ -170,7 +168,7 @@ fn single_precision_exp_admits_what_its_route_predicate_sends_to_eigh() {
         })
         .unwrap();
     assert!(
-        matches!(t.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidArgument { message } if message.contains("Hermitian coupled-sector blocks")))
+        matches!(t.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::InvalidArgument { message } if message.contains("Hermitian coupled-sector blocks")))
     );
     let exp = t.exp(engine, &[0], &[1]).unwrap();
     assert!(exp

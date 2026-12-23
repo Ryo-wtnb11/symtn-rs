@@ -528,10 +528,10 @@ where
 /// ```
 /// use std::sync::Arc;
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{ComposePlan, Dest, Error, GradedSpace, StackedTensorMap, TensorMap};
+/// use symtn::{ComposePlan, Dest, Error, GradedSpace, StackedTensorMap, TensorMap};
 ///
 /// # fn main() -> Result<(), Error> {
-/// let engine = &mut symtn::typed::CpuEngine::serial();
+/// let engine = &mut symtn::CpuEngine::serial();
 /// let rule = Arc::new(U1FusionRule);
 /// let v = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)])?;
 /// let w = GradedSpace::new(rule, [(charge(0), 3)])?;

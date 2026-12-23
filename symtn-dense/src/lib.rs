@@ -124,17 +124,10 @@ pub use view::{DenseRead, DenseView, DenseViewMut, DenseWrite};
 
 pub use tenferro_adapter::DefaultDenseExecutor;
 
-/// The execution resource every numerical entry takes as
-/// `engine: &mut dyn Engine`: tenferro's engine trait, re-exported so callers
-/// and custom executors need no direct tenferro dependency. The caller owns
-/// the engine; symtn stores none.
+// The engines are re-exported so callers and custom executors need no direct
+// tenferro dependency.
 pub use tenferro_tensor::Engine;
 
-/// The caller-owned CPU engine ([`CpuEngine::serial`], or
-/// [`CpuEngine::new`] over a [`Pool`]), its thread pool, the pool's thread
-/// placement ([`PinStrategy`]), the error of building a pool
-/// ([`PoolError`]) and the engine's batch policy ([`CpuBatchPolicy`],
-/// [`CpuBatchStrategy`]), re-exported from tenferro.
 pub use tenferro_cpu::{
     threadteam::{Error as PoolError, PinStrategy},
     CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Pool,
@@ -174,9 +167,5 @@ pub use cuda_adapter::{
 #[cfg(feature = "cuda")]
 pub use cuda_region::CudaRegion;
 
-/// The caller-owned CUDA engine, the device id it opens on
-/// (`CudaEngine::open(CudaDeviceId::from_ordinal(0))`) and the error of
-/// opening it, re-exported from tenferro. Every device operation borrows the engine for its own duration;
-/// symtn stores none.
 #[cfg(feature = "cuda")]
 pub use tenferro_gpu::cuda::{CudaDeviceId, CudaEngine, CudaEngineError};

@@ -14,8 +14,7 @@ use std::sync::Arc;
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 
 use crate::tables::*;
-use symtn::typed::Engine;
-use symtn::typed::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, Engine, GradedSpace, TensorMap};
 
 use crate::common::bits;
 use crate::numerics;
@@ -178,7 +177,7 @@ fn su2_leg(sectors: &[(usize, usize)]) -> GradedSpace<Su2Rule> {
 
 #[test]
 fn su2_sector_change_rebuilds_only_changed_groups() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
     check_rule!(engine,
@@ -192,7 +191,7 @@ fn su2_sector_change_rebuilds_only_changed_groups() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_su3_sector_change_rebuilds_only_changed_groups() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
     use symtn::sector::LieGroupFusionRule;
@@ -225,7 +224,7 @@ fn checked_generic_su3_sector_change_rebuilds_only_changed_groups() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn equal_lie_groups_share_structure_cache_entries() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
     use symtn::sector::LieGroupFusionRule;

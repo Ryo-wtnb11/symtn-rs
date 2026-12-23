@@ -7,13 +7,13 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 use std::hint::black_box;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::numerics;
 
@@ -159,7 +159,7 @@ macro_rules! assert_output_axes_cost {
 
 #[test]
 fn warm_output_axes_u1_costs_no_more_than_contract_then_permute() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_output_axes_cost!(
         engine,
@@ -170,14 +170,14 @@ fn warm_output_axes_u1_costs_no_more_than_contract_then_permute() {
 
 #[test]
 fn warm_output_axes_su2_costs_no_more_than_contract_then_permute() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_output_axes_cost!(engine, su2_rule(), (0..3).map(su2_irrep));
 }
 
 #[test]
 fn warm_output_axes_fz2_u1_costs_no_more_than_contract_then_permute() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let parity = |q: i32| {
         if q.rem_euclid(2) == 0 {

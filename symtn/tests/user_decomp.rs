@@ -1,10 +1,8 @@
 //! User-level decomposition contract not already owned by the typed
 //! factorization suites.
 
-use symtn::sector::charge;
-use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::Complex64;
-use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
+use symtn::sector::{charge, U1FusionRule, U1Irrep};
+use symtn::{Complex64, GradedSpace, Svd, TensorMap, Truncation};
 
 use crate::numerics;
 

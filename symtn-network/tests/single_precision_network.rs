@@ -14,8 +14,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{Complex32, Complex64};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Complex32, Complex64, GradedSpace, TensorMap};
 
 use crate::network_support;
 use network_support::{net, op};
@@ -119,7 +118,7 @@ macro_rules! network_suite {
 
             #[test]
             fn u1_chain_matches_the_widened_oracle() {
-                let engine = &mut symtn::typed::CpuEngine::serial();
+                let engine = &mut symtn::CpuEngine::serial();
                 let leg = GradedSpace::new(
                     U1FusionRule,
                     [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
@@ -188,7 +187,7 @@ macro_rules! network_suite {
 
             #[test]
             fn su2_two_tensor_network_matches_the_widened_oracle() {
-                let engine = &mut symtn::typed::CpuEngine::serial();
+                let engine = &mut symtn::CpuEngine::serial();
                 let leg =
                     GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
                 let (a, wa) = twin!(engine, $narrow, $wide, [&leg, &leg], [&leg], 7_101);

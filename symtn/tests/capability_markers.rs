@@ -6,17 +6,16 @@
 //! `D: TensorScalar` caller cannot reach a factorization or a matrix function,
 //! and that a `D: FactorizationScalar` caller cannot reach a matrix function —
 //! are `compile_fail` doctests on the marker traits themselves
-//! (`symtn::typed::FactorizationScalar`, `symtn::typed::AdvancedLinalgScalar`),
+//! (`symtn::bounds::FactorizationScalar`, `symtn::bounds::AdvancedLinalgScalar`),
 //! because a `compile_fail` alone can pass for an unrelated reason: the pair is
 //! what pins the boundary.
 //!
 //! The helpers are never executed. They are instantiated as function items in
 //! the test below, which is what forces their bodies to be type-checked.
 
+use symtn::bounds::{AdvancedLinalgScalar, FactorizationScalar, TensorScalar};
 use symtn::sector::U1FusionRule;
-use symtn::typed::Direction;
-use symtn::typed::HermitianTol;
-use symtn::typed::{AdvancedLinalgScalar, FactorizationScalar, TensorMap, TensorScalar};
+use symtn::{Direction, HermitianTol, TensorMap};
 
 /// Base family: everything admitted by [`TensorScalar`] alone.
 fn base_family<D: TensorScalar>(tensor: &TensorMap<U1FusionRule, D>) {

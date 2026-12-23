@@ -11,10 +11,10 @@
 //! route per step) and the retained workspace bytes stand in for it.
 
 use symtn::sector::charge;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 use symtn_network::plan_cache;
 
 use crate::network_support;
@@ -35,7 +35,7 @@ fn transform_lookups() -> usize {
 
 #[test]
 fn split_moving_intermediate_retains_one_buffer_and_one_transform() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::plan_cache_serial();
     // a[x; c] · b[c; y, z, u] runs first (x < w), giving (x | y, z, u). Its
     // consumer contracts y and z with t[y, z; w], so the next-use orientation

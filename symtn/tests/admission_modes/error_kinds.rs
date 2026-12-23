@@ -3,8 +3,7 @@
 //! failure `Dense(NumericalFailure)`, never a backend error.
 
 use super::*;
-use symtn::typed::Dest;
-use symtn::typed::HermitianTol;
+use symtn::{Dest, HermitianTol};
 
 in_both_modes! {
     /// Each misuse class maps to its one `OperationError` variant, whether
@@ -73,7 +72,7 @@ in_both_modes! {
         space_mismatch(operation_err(narrow_square.cat(
             engine,
             &rectangular,
-            symtn::typed::Side::Domain,
+            symtn::Side::Domain,
         )));
         space_mismatch(operation_err(wide.oplus(&wide.dual().unwrap())));
     }

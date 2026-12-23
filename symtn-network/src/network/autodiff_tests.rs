@@ -8,11 +8,12 @@
 use std::sync::Arc;
 use symtn::sector::charge;
 
+use symtn::bounds::TensorRule;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, GroupId, LieGroupFusionRule, LieIrrep,
     ProductFusionRule, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::{AdRuntime, AdSession, Complex64, CpuEngine, GradedSpace, TensorRule, Tracked};
+use symtn::{AdRuntime, AdSession, Complex64, CpuEngine, GradedSpace, Tracked};
 
 use super::*;
 use crate::{contract, plan_cache, GreedyDenseOptimizer};

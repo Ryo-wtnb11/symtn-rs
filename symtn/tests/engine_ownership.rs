@@ -11,10 +11,10 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::{Arc, Barrier};
 use symtn::sector::charge;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use symtn::sector::{ProductSector, U1FusionRule, U1Irrep};
-use symtn::typed::{
+use symtn::{
     ContractSpec, CpuEngine, Direction, Engine, ExecContext, GradedSpace, HermitianTol, LeftPolar,
     Pool, TensorMap,
 };
@@ -405,7 +405,7 @@ fn a_broken_engine_is_refused_with_a_typed_error() {
             "identity repartition",
         );
         refused(
-            t.twist(&mut engine, &[], symtn::typed::Direction::Forward)
+            t.twist(&mut engine, &[], symtn::Direction::Forward)
                 .map(drop)
                 .map_err(|e| err(&e)),
             "empty twist",
@@ -464,11 +464,11 @@ fn physical_conversions_refuse_a_broken_engine() {
         engine.with_linalg_pool(|_, _| -> Result<(), _> { panic!("break the engine") })
     }));
     assert!(panicked.is_err() && engine.is_broken());
-    let refused = |result: Result<(), symtn::typed::PhysicalDenseError<_>>| {
+    let refused = |result: Result<(), symtn::error::PhysicalDenseError<_>>| {
         matches!(
             result,
-            Err(symtn::typed::PhysicalDenseError::Operation(
-                symtn::typed::OperationError::Dense(symtn_dense::DenseError::Backend {
+            Err(symtn::error::PhysicalDenseError::Operation(
+                symtn::error::OperationError::Dense(symtn_dense::DenseError::Backend {
                     op: "host_region",
                     ..
                 })
@@ -501,7 +501,7 @@ fn compact_arms_refuse_a_broken_engine_before_any_write() {
     .unwrap();
     let s = a.svd_compact(good, &[0], &[1]).unwrap().s;
     assert!(
-        matches!(s.dense_data(), Err(symtn::typed::Error::Unsupported { .. })),
+        matches!(s.dense_data(), Err(symtn::Error::Unsupported { .. })),
         "a compact diagonal stores no dense payload"
     );
     let mut destination = s.materialize(good).unwrap().zeros_like(good).unwrap();
@@ -569,12 +569,12 @@ fn prepared_empty_product_accumulate_refuses_a_broken_engine() {
     let a: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&q0], [&q1], 7).unwrap();
     let b: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&q1], [&q0], 8).unwrap();
     assert_eq!((a.subblock_count(), b.subblock_count()), (0, 0));
-    let lhs = symtn::typed::StackedTensorMap::pack(&[&a, &a]).unwrap();
-    let rhs = symtn::typed::StackedTensorMap::pack(&[&b, &b]).unwrap();
-    let plan = symtn::typed::ComposePlan::new(good, &lhs, &rhs).unwrap();
+    let lhs = symtn::StackedTensorMap::pack(&[&a, &a]).unwrap();
+    let rhs = symtn::StackedTensorMap::pack(&[&b, &b]).unwrap();
+    let plan = symtn::ComposePlan::new(good, &lhs, &rhs).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let member = TensorMap::<_, f64>::rand_with_seed(good, [&q0], [&q0], 9).unwrap();
-    let mut dst = symtn::typed::StackedTensorMap::pack(&[&member, &member]).unwrap();
+    let mut dst = symtn::StackedTensorMap::pack(&[&member, &member]).unwrap();
     let before = member.dense_data().unwrap().to_vec();
     assert!(!before.is_empty());
     for threads in [1, 4] {

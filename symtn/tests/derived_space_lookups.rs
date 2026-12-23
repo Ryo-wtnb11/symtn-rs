@@ -8,11 +8,11 @@ use crate::su2::{su2_irrep, su2_rule};
 #[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
 use symtn::sector::charge;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use symtn::cache::StructureCacheKind;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{Eigh, GradedSpace, HermitianTol, Qr, Svd, TensorMap};
+use symtn::{Eigh, GradedSpace, HermitianTol, Qr, Svd, TensorMap};
 
 use crate::common::structure_cache_info as info;
 #[cfg(feature = "cgc-gen")]
@@ -117,7 +117,7 @@ macro_rules! warm_derived {
 
 #[test]
 fn warm_derived_spaces_skip_the_sector_structure() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     symtn::cache::clear();
     warm_derived!(
@@ -145,7 +145,7 @@ fn warm_derived_spaces_skip_the_sector_structure() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn warm_checked_generic_derived_spaces_skip_the_sector_structure() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     symtn::cache::clear();
     let provider = Arc::new(

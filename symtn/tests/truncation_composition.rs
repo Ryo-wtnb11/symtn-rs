@@ -36,16 +36,17 @@ use crate::su2::su2_irrep;
 use report::Report;
 
 use std::sync::Arc;
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 use num_complex::Complex64;
+use symtn::bounds::SpectrumMagnitude;
 use symtn::sector::{
     charge, FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::{
-    Eigh, GradedSpace, LegSelection, SectorSpectrum, SpectrumMagnitude, Svd, TruncatedSelection,
+use symtn::{
+    Eigh, Error, GradedSpace, LegSelection, SectorSpectrum, Svd, TensorMap, TruncatedSelection,
+    Truncation,
 };
-use symtn::typed::{Error, TensorMap, Truncation};
 
 use crate::numerics;
 use crate::truncation_oracle;
@@ -568,7 +569,7 @@ fn hermitian_u1(seed: u64) -> TensorMap<U1FusionRule, f64> {
 
 #[test]
 fn u1_eigh_composition_matches_the_oracle_for_every_policy() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let source = hermitian_u1(0x8888_9999);
     eigh_policy_sweep!(engine, source, u1_leg(&[(-1, 1), (0, 2)]), "u1 eigh f64");
 }
@@ -1297,7 +1298,7 @@ fn a_selection_from_another_leg_is_rejected_by_both_appliers() {
 }
 
 /// A caller generic over the payload can name every bound `find_truncated`
-/// needs: `SpectrumMagnitude` is re-exported from `symtn::typed`, so the
+/// needs: `SpectrumMagnitude` is in `symtn::bounds`, so the
 /// device recipe does not have to map the spectrum to `f64` magnitudes first
 /// (the type is exported for exactly this use).
 fn find_truncated_generically<R, D>(
@@ -1307,12 +1308,12 @@ fn find_truncated_generically<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec,
-    D: symtn::typed::TensorScalar + SpectrumMagnitude,
+    D: symtn::bounds::TensorScalar + SpectrumMagnitude,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     s.domain()[0]

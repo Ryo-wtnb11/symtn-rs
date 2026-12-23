@@ -10,16 +10,16 @@
 #![cfg(feature = "cgc-gen")]
 
 use std::sync::Arc;
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 use crate::common::for_each_index;
 use crate::common::su_irrep;
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::{GradedSpace, LegSelection, TensorMap};
+use symtn::{GradedSpace, LegSelection, TensorMap};
 
 #[test]
 fn restrict_and_embed_preserve_su3_multiplicity_vertices() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -73,7 +73,7 @@ fn restrict_and_embed_preserve_su3_multiplicity_vertices() {
 
 #[test]
 fn a_multi_axis_restriction_is_the_literal_slice_on_every_axis_at_once() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -122,7 +122,7 @@ fn a_multi_axis_restriction_is_the_literal_slice_on_every_axis_at_once() {
 
 #[test]
 fn a_compact_eigh_spectrum_restricted_on_both_legs_stays_compact() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
@@ -190,7 +190,7 @@ fn a_compact_eigh_spectrum_restricted_on_both_legs_stays_compact() {
 /// scatter, and a compact `eigh` spectrum restricted to a two-run set.
 #[test]
 fn noncontiguous_positions_are_the_literal_gather_with_su3_multiplicity_vertices() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );

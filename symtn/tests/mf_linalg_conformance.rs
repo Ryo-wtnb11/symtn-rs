@@ -9,15 +9,15 @@ include!("common/predicate_chain_coefficients.rs");
 
 use crate::common::ErrorKind as _;
 use std::sync::Arc;
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep, ZNFusionRule,
+    FermionParityFusionRule, FermionParityIrrep, MultiplicityFreeRigidSymbols, ProductFusionRule,
+    ProductSector, SectorCodec, U1FusionRule, U1Irrep, ZNFusionRule,
 };
-use symtn::sector::{MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::{Complex64, GradedSpace, TensorMap, Truncation};
-use symtn::typed::{Eig, Eigh, LeftPolar, Lq, Qr, RightPolar, Svd};
+use symtn::{
+    Complex64, Eig, Eigh, GradedSpace, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap, Truncation,
+};
 
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 type Fz2U1Su2Rule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
@@ -358,7 +358,7 @@ macro_rules! factor_conformance {
 
 #[test]
 fn public_multiplicity_free_linalg_conformance() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     factor_conformance!(
         engine,
         "U(1)",

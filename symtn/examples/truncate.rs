@@ -6,7 +6,7 @@
 //! Run with `cargo run -p symtn --example truncate`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{CpuEngine, Error, GradedSpace, Svd, TensorMap, Truncation};
+use symtn::{CpuEngine, Error, GradedSpace, Svd, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();

@@ -13,16 +13,14 @@
 
 use std::sync::Arc;
 use symtn::sector::charge;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use num_complex::Complex64;
-use symtn::sector::ZNIrrep;
-use symtn::sector::{U1FusionRule, U1Irrep, ZNFusionRule};
-use symtn::typed::{
-    ContractSpec, Duality, Error, GradedSpace, PayloadRepresentation, Side, TensorMap,
-};
+use symtn::error::PayloadRepresentation;
+use symtn::sector::{U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep};
+use symtn::{ContractSpec, Duality, Error, GradedSpace, Side, TensorMap};
 
 /// A fresh tensor on `like`'s legs filled with distinct sentinels,
 /// alternating quiet NaNs with distinct finite values. Overwriting a NaN
@@ -52,7 +50,7 @@ macro_rules! rejects {
             $what,
             $dst,
             Error::Operation(operation)
-                if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. }),
+                if matches!(**operation, symtn::error::OperationError::SpaceMismatch { .. }),
             $call
         )
     };
@@ -502,8 +500,8 @@ macro_rules! u1_suite {
             Error::Operation(operation)
                 if matches!(
                     **operation,
-                    symtn::typed::OperationError::Core(
-                        symtn::typed::CoreError::ContractedLegDualityMismatch { .. }
+                    symtn::error::OperationError::Core(
+                        symtn::error::CoreError::ContractedLegDualityMismatch { .. }
                     )
                 ),
             |d: &mut _| t.contract_into($ops, &rhs, undual_spec, Dest::scaled(d, 1.0, 0.5))
@@ -891,7 +889,7 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
 
     let su2 = Arc::new(
@@ -939,8 +937,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         })
         .unwrap()
     };
-    let into = |engine: &mut dyn symtn::typed::Engine,
-                d: &mut TensorMap<LieGroupFusionRule, f64>| {
+    let into = |engine: &mut dyn symtn::Engine, d: &mut TensorMap<LieGroupFusionRule, f64>| {
         t.permute_into(engine, &[1], &[2, 0], Dest::scaled(d, 1.0, 0.5))
     };
 
@@ -1008,7 +1005,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         "checked permute_into space",
         wrong.clone(),
         Error::Operation(operation)
-            if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. }),
+            if matches!(**operation, symtn::error::OperationError::SpaceMismatch { .. }),
         |d: &mut _| into(engine, d)
     );
     rejects!(
@@ -1016,7 +1013,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         "checked permute_into space before shared",
         wrong,
         Error::Operation(operation)
-            if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. }),
+            if matches!(**operation, symtn::error::OperationError::SpaceMismatch { .. }),
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let clone = d.clone();
             let result = into(engine, d);
@@ -1045,9 +1042,9 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::ContractSpec;
+    use symtn::ContractSpec;
 
     let su2 = Arc::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
@@ -1070,8 +1067,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
                 .unwrap()
         );
     let wrong = sentinel!(t);
-    let into = |engine: &mut dyn symtn::typed::Engine,
-                d: &mut TensorMap<LieGroupFusionRule, f64>| {
+    let into = |engine: &mut dyn symtn::Engine, d: &mut TensorMap<LieGroupFusionRule, f64>| {
         t.contract_into(engine, &r, spec, Dest::scaled(d, 1.0, 0.5))
     };
 
@@ -1137,8 +1133,8 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         wrong.clone(),
         error if matches!(
             crate::common::plan_cause::<symtn::sector::LieGroupFusionRuleError>(error),
-            Some(symtn::typed::CheckedGenericPlanError::Core(
-                symtn::typed::CoreError::ContractedLegDualityMismatch { .. }
+            Some(symtn::error::CheckedGenericPlanError::Core(
+                symtn::error::CoreError::ContractedLegDualityMismatch { .. }
             ))
         ),
         |d: &mut TensorMap<LieGroupFusionRule, f64>| t.contract_into(
@@ -1153,7 +1149,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         "checked contract_into space",
         wrong.clone(),
         Error::Operation(operation)
-            if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. }),
+            if matches!(**operation, symtn::error::OperationError::SpaceMismatch { .. }),
         |d: &mut _| into(engine, d)
     );
     rejects!(
@@ -1161,7 +1157,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         "checked contract_into space before shared",
         wrong,
         Error::Operation(operation)
-            if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. }),
+            if matches!(**operation, symtn::error::OperationError::SpaceMismatch { .. }),
         |d: &mut TensorMap<LieGroupFusionRule, f64>| {
             let clone = d.clone();
             let result = into(engine, d);
@@ -1192,7 +1188,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     use symtn::sector::LieGroupFusionRule;
 
     let su2 = Arc::new(
@@ -1212,12 +1208,10 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
     let foreign_rule =
         sentinel!(TensorMap::<_, f64>::rand_with_seed(engine, [&su3_leg], [&su3_leg], 3).unwrap());
     let wrong = sentinel!(TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 5).unwrap());
-    let into = |engine: &mut dyn symtn::typed::Engine,
-                d: &mut TensorMap<LieGroupFusionRule, f64>| {
+    let into = |engine: &mut dyn symtn::Engine, d: &mut TensorMap<LieGroupFusionRule, f64>| {
         t.trace_pairs_into(engine, &[(0, 2)], Dest::scaled(d, 1.0, 0.5))
     };
-    let shared = |engine: &mut dyn symtn::typed::Engine,
-                  d: &mut TensorMap<LieGroupFusionRule, f64>| {
+    let shared = |engine: &mut dyn symtn::Engine, d: &mut TensorMap<LieGroupFusionRule, f64>| {
         let clone = d.clone();
         let result = into(engine, d);
         drop(clone);
@@ -1225,7 +1219,7 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
     };
     let space = |error: &Error| {
         matches!(error, Error::Operation(operation)
-            if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. }))
+            if matches!(**operation, symtn::error::OperationError::SpaceMismatch { .. }))
     };
 
     t.trace_pairs_into(engine, &[(0, 2)], Dest::scaled(&mut fresh(), 1.0, 0.5))
@@ -1446,15 +1440,15 @@ fn scale_in_place_is_in_place_or_refuses_a_shared_receiver() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn every_device_into_leaves_a_rejected_destination_bit_identical() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    use symtn::typed::CudaStorage;
+    use symtn::CudaStorage;
 
     fn device_snap<R>(
-        _: &mut dyn symtn::typed::Engine,
+        _: &mut dyn symtn::Engine,
         t: &TensorMap<R, f64, CudaStorage<f64>>,
     ) -> Vec<u64> {
-        t.place(&mut symtn::typed::CpuEngine::serial())
+        t.place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -1462,11 +1456,9 @@ fn every_device_into_leaves_a_rejected_destination_bit_identical() {
             .map(|x| x.to_bits())
             .collect()
     }
-    let lift =
-        |e: &mut symtn::typed::CudaEngine, x: &TensorMap<U1FusionRule, f64>| x.place(e).unwrap();
+    let lift = |e: &mut symtn::CudaEngine, x: &TensorMap<U1FusionRule, f64>| x.place(e).unwrap();
     u1_suite!(engine, cuda, lift, device_snap);
-    let lift =
-        |e: &mut symtn::typed::CudaEngine, x: &TensorMap<ZNFusionRule, f64>| x.place(e).unwrap();
+    let lift = |e: &mut symtn::CudaEngine, x: &TensorMap<ZNFusionRule, f64>| x.place(e).unwrap();
     rule_suite!(engine, cuda, lift, device_snap);
 
     // A lazy-adjoint `axpby_into` source is admitted on the device;
@@ -1492,7 +1484,7 @@ fn every_device_into_leaves_a_rejected_destination_bit_identical() {
     let square = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 2).unwrap();
     let device_square = square.place(cuda).unwrap();
     let parent = sentinel!(square).place(cuda).unwrap();
-    let lazy_snap = |e: &mut dyn symtn::typed::Engine,
+    let lazy_snap = |e: &mut dyn symtn::Engine,
                      _: &TensorMap<U1FusionRule, f64, CudaStorage<f64>>| {
         device_snap(e, &parent)
     };

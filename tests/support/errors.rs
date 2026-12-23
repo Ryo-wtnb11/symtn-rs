@@ -9,8 +9,8 @@ pub trait Rejection {
     fn is_invalid_argument(&self, reason: &str) -> bool;
 }
 
-impl<T> Rejection for Result<T, symtn::typed::Error> {
+impl<T> Rejection for Result<T, symtn::Error> {
     fn is_invalid_argument(&self, reason: &str) -> bool {
-        matches!(self, Err(symtn::typed::Error::InvalidArgument(text)) if text.contains(reason))
+        matches!(self, Err(symtn::Error::InvalidArgument(text)) if text.contains(reason))
     }
 }

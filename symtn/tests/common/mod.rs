@@ -7,7 +7,7 @@
 
 #![allow(dead_code)]
 
-use symtn::typed::BlockFusionTrees;
+use symtn::BlockFusionTrees;
 
 /// Variant predicates on a typed `Result`, so a test asserts which error it
 /// got and not only that there was one. `InvalidArgument` is stringly: only
@@ -23,31 +23,28 @@ pub trait ErrorKind {
     fn is_batch_signature_mismatch(&self) -> bool;
 }
 
-impl<T> ErrorKind for Result<T, symtn::typed::Error> {
+impl<T> ErrorKind for Result<T, symtn::Error> {
     fn is_backend_failure(&self) -> bool {
         matches!(
             self,
-            Err(symtn::typed::Error::Operation(operation))
+            Err(symtn::Error::Operation(operation))
                 if matches!(
                     **operation,
-                    symtn::typed::OperationError::Dense(symtn_dense::DenseError::Backend { .. })
+                    symtn::error::OperationError::Dense(symtn_dense::DenseError::Backend { .. })
                 )
         )
     }
 
     fn is_unsupported(&self) -> bool {
-        matches!(self, Err(symtn::typed::Error::Unsupported { .. }))
+        matches!(self, Err(symtn::Error::Unsupported { .. }))
     }
 
     fn is_invalid_argument(&self, reason: &str) -> bool {
-        matches!(self, Err(symtn::typed::Error::InvalidArgument(text)) if text.contains(reason))
+        matches!(self, Err(symtn::Error::InvalidArgument(text)) if text.contains(reason))
     }
 
     fn is_batch_signature_mismatch(&self) -> bool {
-        matches!(
-            self,
-            Err(symtn::typed::Error::BatchSignatureMismatch { .. })
-        )
+        matches!(self, Err(symtn::Error::BatchSignatureMismatch { .. }))
     }
 }
 
@@ -274,18 +271,18 @@ macro_rules! device_and_host {
         let host_source = &$host;
         let device_source = host_source.place($cuda).unwrap();
         let expected = {
-            let $e: &mut dyn symtn::typed::Engine = &mut *$engine;
+            let $e: &mut dyn symtn::Engine = &mut *$engine;
             let $t = host_source;
             $body
         }
         .unwrap();
         let actual = {
-            let $e: &mut dyn symtn::typed::Engine = &mut *$cuda;
+            let $e: &mut dyn symtn::Engine = &mut *$cuda;
             let $t = &device_source;
             $body
         }
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
         (actual, expected)
     }};
@@ -315,7 +312,7 @@ macro_rules! full_transpose {
 /// context: the caller passes `f64` and each impl performs its own conversion,
 /// which is also what keeps the fixtures dyadic and therefore exact.
 pub trait Payload:
-    symtn::typed::TensorScalar + Copy + PartialEq + std::fmt::Debug + crate::numerics::Numeric
+    symtn::bounds::TensorScalar + Copy + PartialEq + std::fmt::Debug + crate::numerics::Numeric
 {
     const NAME: &'static str;
 
@@ -384,17 +381,17 @@ impl Payload for num_complex::Complex32 {
 
 /// A [`Payload`] the device admits.
 #[cfg(feature = "cuda")]
-pub trait DevicePayload: Payload + symtn::typed::CudaPayload {}
+pub trait DevicePayload: Payload + symtn::bounds::CudaPayload {}
 
 #[cfg(feature = "cuda")]
-impl<D: Payload + symtn::typed::CudaPayload> DevicePayload for D {}
+impl<D: Payload + symtn::bounds::CudaPayload> DevicePayload for D {}
 
 /// Symmetry providers the device generic bodies are instantiated over.
 #[cfg(feature = "cuda")]
 pub trait DeviceRule:
     symtn::sector::TypedSectorAdmission<
         Sector = <Self as symtn::sector::SectorCodec>::Sector,
-        Error = symtn::typed::FusionAlgebraError,
+        Error = symtn::error::FusionAlgebraError,
         Mode = symtn::sector::MultiplicityFreeAdmissionMode,
     > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
     + symtn::sector::CheckedFusionAlgebra
@@ -406,7 +403,7 @@ pub trait DeviceRule:
 impl<R> DeviceRule for R where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
@@ -416,8 +413,8 @@ impl<R> DeviceRule for R where
 
 /// The CUDA engine of the device suites, on device 0.
 #[cfg(feature = "cuda")]
-pub fn cuda_engine() -> symtn::typed::CudaEngine {
-    symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0))
+pub fn cuda_engine() -> symtn::CudaEngine {
+    symtn::CudaEngine::open(symtn::CudaDeviceId::from_ordinal(0))
         .expect("CUDA device 0 must be available for the device suite")
 }
 
@@ -478,7 +475,7 @@ pub fn assert_recoupling_route(what: &str, route: &str, gemms: u64, all_buffered
 #[cfg(feature = "cuda")]
 pub fn routed_cuda_engine(
     costs: Option<symtn_dense::cost::CudaRecoupleCosts>,
-) -> symtn::typed::CudaEngine {
+) -> symtn::CudaEngine {
     let mut engine = cuda_engine();
     let gemm = costs.map(|_| symtn_dense::cost::CudaGroupedGemmCosts::ALL_INDIVIDUAL);
     symtn_operations::set_cuda_recouple_costs(&mut engine, costs);
@@ -561,10 +558,7 @@ pub fn complex_fill(indices: &[usize]) -> num_complex::Complex64 {
 pub mod subblock_fill {
     use num_complex::Complex64;
 
-    pub fn real_fill(
-        _trees: &symtn::typed::BlockFusionTrees<impl std::fmt::Debug>,
-        idx: &[usize],
-    ) -> f64 {
+    pub fn real_fill(_trees: &symtn::BlockFusionTrees<impl std::fmt::Debug>, idx: &[usize]) -> f64 {
         let mut value = 0.37;
         for (axis, &index) in idx.iter().enumerate() {
             value = value * 1.7 + (index as f64 + 1.0) * (axis as f64 + 2.0);
@@ -573,7 +567,7 @@ pub mod subblock_fill {
     }
 
     pub fn complex_fill(
-        trees: &symtn::typed::BlockFusionTrees<impl std::fmt::Debug>,
+        trees: &symtn::BlockFusionTrees<impl std::fmt::Debug>,
         idx: &[usize],
     ) -> Complex64 {
         let re = real_fill(trees, idx);
@@ -640,8 +634,8 @@ pub fn column_major_strides(shape: &[usize]) -> Vec<usize> {
 }
 
 /// The fermion-parity leg `even^2 + odd`, or its dual.
-pub fn fz2_leg(dual: bool) -> symtn::typed::GradedSpace<symtn::sector::FermionParityFusionRule> {
-    let space = symtn::typed::GradedSpace::new(
+pub fn fz2_leg(dual: bool) -> symtn::GradedSpace<symtn::sector::FermionParityFusionRule> {
+    let space = symtn::GradedSpace::new(
         symtn::sector::FermionParityFusionRule,
         [
             (symtn::sector::FermionParityIrrep::EVEN, 2),
@@ -658,34 +652,33 @@ pub fn fz2_leg(dual: bool) -> symtn::typed::GradedSpace<symtn::sector::FermionPa
 
 /// `lhs[1]` with `rhs[0]`: the composition `x ∘ y` of two maps, as a planar
 /// contraction.
-pub const COMPOSE: symtn::typed::ContractSpec<'static> =
-    symtn::typed::ContractSpec::new(&[1], &[0], &[0], &[1]);
+pub const COMPOSE: symtn::ContractSpec<'static> = symtn::ContractSpec::new(&[1], &[0], &[0], &[1]);
 
 /// The typed cause of a checked Generic failure: the
 /// [`source`](std::error::Error::source) of `error` when it has type `T`
 /// (a `CheckedGeneric*Error` of the rule's provider error).
-pub fn cause<T: std::error::Error + 'static>(error: &symtn::typed::Error) -> Option<&T> {
+pub fn cause<T: std::error::Error + 'static>(error: &symtn::Error) -> Option<&T> {
     std::error::Error::source(error)?.downcast_ref()
 }
 
 /// [`cause`] of an `Error::CheckedGenericStructure`, with the provider error
 /// type inferred from the pattern it is matched against.
 pub fn structure_cause<E: std::error::Error + 'static>(
-    error: &symtn::typed::Error,
-) -> Option<&symtn::typed::CheckedGenericStructureError<E>> {
+    error: &symtn::Error,
+) -> Option<&symtn::error::CheckedGenericStructureError<E>> {
     cause(error)
 }
 
 /// [`cause`] of an `Error::CheckedGenericPlan`.
 pub fn plan_cause<E: std::error::Error + 'static>(
-    error: &symtn::typed::Error,
-) -> Option<&symtn::typed::CheckedGenericPlanError<E>> {
+    error: &symtn::Error,
+) -> Option<&symtn::error::CheckedGenericPlanError<E>> {
     cause(error)
 }
 
 /// [`cause`] of an `Error::CheckedGenericTensorProduct`.
 pub fn product_cause<E: std::error::Error + 'static>(
-    error: &symtn::typed::Error,
-) -> Option<&symtn::typed::CheckedGenericTensorProductError<E>> {
+    error: &symtn::Error,
+) -> Option<&symtn::error::CheckedGenericTensorProductError<E>> {
     cause(error)
 }

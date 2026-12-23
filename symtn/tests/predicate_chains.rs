@@ -22,9 +22,7 @@ use report::Report;
 use num_complex::{Complex32, Complex64};
 use numerics::Numeric;
 use symtn::sector::U1FusionRule;
-use symtn::typed::HermitianTol;
-use symtn::typed::{Eigh, LeftPolar, Qr};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Eigh, GradedSpace, HermitianTol, LeftPolar, Qr, TensorMap};
 
 /// Every coupled block of the projection `p` of the single-leg
 /// endomorphism `x` (block entry `(i, j)` is `value([i, j])`) equals
@@ -38,13 +36,13 @@ fn assert_projection<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec,
     <R as symtn::sector::SectorCodec>::Sector: std::fmt::Debug,
-    D: Numeric + symtn::typed::TensorScalar,
+    D: Numeric + symtn::bounds::TensorScalar,
 {
     let mut entries = 0;
     for (sector, block) in p.blocks().unwrap() {
@@ -141,7 +139,7 @@ macro_rules! check_family {
             ];
             assert_eq!(chain, expected, "{name}");
         }
-        let re = |value: <$d as symtn::typed::FactorScalar>::Real| value.wide().re;
+        let re = |value: <$d as symtn::bounds::FactorScalar>::Real| value.wide().re;
         for (name, t, expected) in [
             ("compact positive", &compact_positive, true),
             ("compact negative", &compact_negative, false),
@@ -174,7 +172,7 @@ fn su2_leg() -> GradedSpace<Su2Rule> {
 
 #[test]
 fn u1_chains_decide_constructed_cases_and_project_by_formula() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     check_family!(engine, u1_leg(), f64, 1e-10, fill);
     check_family!(engine, u1_leg(), Complex64, 1e-10, |ij: &[usize]| {
         Complex64::new(fill(ij), fill(&[ij[0] + 1, ij[1]]))
@@ -183,7 +181,7 @@ fn u1_chains_decide_constructed_cases_and_project_by_formula() {
 
 #[test]
 fn su2_chains_decide_constructed_cases_and_project_by_formula() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     check_family!(engine, su2_leg(), f64, 1e-10, fill);
     check_family!(engine, su2_leg(), Complex32, 1e-4, |ij: &[usize]| {
         Complex32::new(fill(ij) as f32, fill(&[ij[0] + 1, ij[1]]) as f32)
@@ -198,7 +196,7 @@ fn su2_chains_decide_constructed_cases_and_project_by_formula() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_su3_chains_decide_true_and_false_cases() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     use std::cell::Cell;
 
     use symtn::sector::LieGroupFusionRule;
@@ -208,7 +206,7 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
     );
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let materialized_adjoint =
-        |engine: &mut dyn symtn::typed::Engine, t: &TensorMap<LieGroupFusionRule, f64>| {
+        |engine: &mut dyn symtn::Engine, t: &TensorMap<LieGroupFusionRule, f64>| {
             let logical = t
                 .adjoint(engine)
                 .unwrap()
@@ -225,36 +223,32 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
             })
             .unwrap()
         };
-    let identity_like = |engine: &mut dyn symtn::typed::Engine,
-                         t: &TensorMap<LieGroupFusionRule, f64>| {
+    let identity_like = |engine: &mut dyn symtn::Engine, t: &TensorMap<LieGroupFusionRule, f64>| {
         TensorMap::isomorphism(engine, t.codomain().iter(), t.domain().iter()).unwrap()
     };
-    let is_identity = |engine: &mut dyn symtn::typed::Engine,
-                       gram: TensorMap<LieGroupFusionRule, f64>,
-                       tol: f64| {
-        let identity = identity_like(engine, &gram);
-        gram.axpby(engine, 1.0, &identity, -1.0)
-            .unwrap()
-            .norm(engine)
-            .unwrap()
-            <= tol * gram.norm(engine).unwrap().max(1.0)
-    };
+    let is_identity =
+        |engine: &mut dyn symtn::Engine, gram: TensorMap<LieGroupFusionRule, f64>, tol: f64| {
+            let identity = identity_like(engine, &gram);
+            gram.axpby(engine, 1.0, &identity, -1.0)
+                .unwrap()
+                .norm(engine)
+                .unwrap()
+                <= tol * gram.norm(engine).unwrap().max(1.0)
+        };
     // `t† ∘ t == id`, and for unitarity also `t ∘ t† == id`.
-    let is_isometric = |engine: &mut dyn symtn::typed::Engine,
-                        t: &TensorMap<LieGroupFusionRule, f64>,
-                        tol: f64| {
-        let gram = materialized_adjoint(engine, t).compose(engine, t).unwrap();
-        is_identity(engine, gram, tol)
-    };
-    let is_unitary = |engine: &mut dyn symtn::typed::Engine,
-                      t: &TensorMap<LieGroupFusionRule, f64>,
-                      tol: f64| {
-        is_isometric(engine, t, tol) && {
-            let materialized_adjoint_out = materialized_adjoint(engine, t);
-            let gram = t.compose(engine, &materialized_adjoint_out).unwrap();
+    let is_isometric =
+        |engine: &mut dyn symtn::Engine, t: &TensorMap<LieGroupFusionRule, f64>, tol: f64| {
+            let gram = materialized_adjoint(engine, t).compose(engine, t).unwrap();
             is_identity(engine, gram, tol)
-        }
-    };
+        };
+    let is_unitary =
+        |engine: &mut dyn symtn::Engine, t: &TensorMap<LieGroupFusionRule, f64>, tol: f64| {
+            is_isometric(engine, t, tol) && {
+                let materialized_adjoint_out = materialized_adjoint(engine, t);
+                let gram = t.compose(engine, &materialized_adjoint_out).unwrap();
+                is_identity(engine, gram, tol)
+            }
+        };
     let x: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, ij: &[usize]| {
             fill(ij)

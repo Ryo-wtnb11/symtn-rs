@@ -26,9 +26,8 @@
 
 #![cfg(feature = "cuda")]
 
-use symtn::expert::Device;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{CpuEngine, HeteroEngine, Mixed, TensorMap};
+use symtn::{CpuEngine, Device, HeteroEngine, Mixed, TensorMap};
 use symtn_network::{
     plan_cache, LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork,
     TemporaryLabel,

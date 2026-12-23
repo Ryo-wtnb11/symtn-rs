@@ -14,8 +14,7 @@ use crate::single_precision_oracle;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{charge, U1FusionRule, U1Irrep};
-use symtn::typed::{ContractSpec, Direction, Side};
-use symtn::typed::{LegSelection, TensorMap};
+use symtn::{ContractSpec, Direction, LegSelection, Side, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -384,7 +383,7 @@ mod checked_generic {
 
     use super::*;
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::GradedSpace;
+    use symtn::GradedSpace;
 
     macro_rules! checked_generic_suite {
         ($suite:ident, $narrow:ty, $wide:ty) => {
@@ -393,7 +392,7 @@ mod checked_generic {
 
                 #[test]
                 fn su3_base_operations_match_the_widened_oracle() {
-                    let engine = &mut symtn::typed::CpuEngine::serial();
+                    let engine = &mut symtn::CpuEngine::serial();
                     let provider = Arc::new(
                         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
                             .unwrap(),

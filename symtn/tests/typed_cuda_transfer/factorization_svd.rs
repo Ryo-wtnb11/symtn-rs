@@ -4,7 +4,7 @@ use symtn::sector::charge;
 use symtn::sector::ZNIrrep;
 
 fn host_svd_trunc<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     source: &TensorMap<R, D>,
     truncation: &Truncation,
     to_f64: impl Fn(<D as FactorScalar>::Real) -> f64,
@@ -12,12 +12,12 @@ fn host_svd_trunc<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: symtn::typed::FactorizationScalar,
+    D: symtn::bounds::FactorizationScalar,
 {
     let (Svd { u, s, vh }, found) = source
         .svd_trunc(
@@ -42,14 +42,14 @@ where
 /// to rounding (and are basis-dependent in a degenerate spectrum), so
 /// `u`/`vh` payloads are never compared bit for bit.
 fn assert_typed_cuda_svd_trunc_matches_host<R>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     source: &TensorMap<R, f64>,
     truncation: &Truncation,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -83,17 +83,11 @@ fn assert_typed_cuda_svd_trunc_matches_host<R>(
         .unwrap();
     for factor in [&u_device, &s_device, &vh_device] {
         assert!(std::ptr::eq(factor.rule(), provider));
-        assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
+        assert_eq!(factor.placement(), symtn::Placement::Cuda(0));
     }
-    let u = u_device
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let s = s_device
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let vh = vh_device
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let u = u_device.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let s = s_device.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let vh = vh_device.place(&mut symtn::CpuEngine::serial()).unwrap();
     let selection = &found.selection;
 
     // The kept bond space is exactly Host's, including the empty bond of a
@@ -136,7 +130,7 @@ fn assert_typed_cuda_svd_trunc_matches_host<R>(
     );
     assert_eq!(
         source_device
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -150,7 +144,7 @@ fn assert_typed_cuda_svd_trunc_matches_host<R>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let u1 = Arc::new(U1FusionRule);
     let tall = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3), (charge(1), 1)]).unwrap();
@@ -254,7 +248,7 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
 
     let device = rectangular.place(cuda).unwrap();
     let source_bits: Vec<_> = device
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -263,7 +257,7 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
         .collect();
     assert!(matches!(
         device.adjoint(cuda).unwrap().svd_compact(cuda, &[0], &[1]),
-        Err(symtn::typed::Error::UnsupportedOnDevice(_))
+        Err(symtn::Error::UnsupportedOnDevice(_))
     ));
     let expected = rectangular
         .svd_compact(
@@ -281,7 +275,7 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
 
     assert_eq!(
         device
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -295,7 +289,7 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_svd_compact_handles_large_wide_sector() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let provider = Arc::new(U1FusionRule);
     let rows = GradedSpace::new(Arc::clone(&provider), [(charge(0), 8)]).unwrap();
@@ -313,7 +307,7 @@ fn typed_cuda_svd_compact_handles_large_wide_sector() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_svd_trunc_handles_large_wide_sector() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     // What: the 8 x 1025 cuSOLVER path with a kept prefix.
     let provider = Arc::new(U1FusionRule);
@@ -332,7 +326,7 @@ fn typed_cuda_svd_trunc_handles_large_wide_sector() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     // What: all truncation policies and supported provider families match the
     // Host semantic oracle without comparing backend-dependent U/Vh gauges.
@@ -452,7 +446,7 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
         .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap()
         .s
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     let expected_spectrum = expected.diagview(engine).unwrap();
     for _ in 0..2 {
@@ -460,21 +454,21 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
             .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
             .unwrap()
             .s
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap();
         assert_eq!(actual.diagview(engine).unwrap(), expected_spectrum);
     }
 }
 
 fn assert_c64_svd_trunc_matches_host<R>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     source: &TensorMap<R, Complex64>,
     truncation: &Truncation,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -502,15 +496,9 @@ fn assert_c64_svd_trunc_matches_host<R>(
         .unwrap();
     assert_device_factor_handles(source, [&u_device, &vh_device]);
     assert_device_factor_handles(source, [&s_device]);
-    let u = u_device
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let s = s_device
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let vh = vh_device
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let u = u_device.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let s = s_device.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let vh = vh_device.place(&mut symtn::CpuEngine::serial()).unwrap();
     let selection = &found.selection;
 
     assert_eq!(*selection.subspace(), expected.s.domain()[0]);
@@ -553,7 +541,7 @@ fn assert_c64_svd_trunc_matches_host<R>(
     );
     assert_eq!(
         device
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -564,7 +552,7 @@ fn assert_c64_svd_trunc_matches_host<R>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_c64_svd_matches_host_spectra_and_truncation_policies() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let u1 = Arc::new(U1FusionRule);
     let rows = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3), (charge(1), 2)]).unwrap();
@@ -606,7 +594,7 @@ fn typed_cuda_c64_svd_matches_host_spectra_and_truncation_policies() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_su2_svd_trunc_matches_host_at_every_weighted_rank_budget() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     // What: SU(2) spectra with nontrivial degeneracies and quantum dimensions
     // 1, 2 and 3 take the Host decision at every integer rank budget, most of
@@ -641,13 +629,13 @@ fn typed_cuda_su2_svd_trunc_matches_host_at_every_weighted_rank_budget() {
 /// buffer: the `K = sum_c min(m_c, n_c)` diagonal entries of `s`, in the
 /// payload's real dtype. The factors stay on the device.
 fn assert_svd_trunc_downloads_only_the_spectrum<D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     source: &TensorMap<U1FusionRule, D>,
 ) where
-    D: symtn::typed::CudaFactorizationPayload
-        + symtn::typed::FactorizationScalar
-        + symtn::typed::SpectrumMagnitude,
+    D: symtn::bounds::CudaFactorizationPayload
+        + symtn::bounds::FactorizationScalar
+        + symtn::bounds::SpectrumMagnitude,
 {
     let k: usize = source
         .svd_compact(engine, &[0], &[1])
@@ -682,7 +670,7 @@ fn assert_svd_trunc_downloads_only_the_spectrum<D>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_svd_trunc_downloads_only_the_spectrum() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let u1 = Arc::new(U1FusionRule);
     let rows = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3), (charge(1), 2)]).unwrap();

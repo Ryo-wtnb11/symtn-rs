@@ -23,8 +23,7 @@ use symtn::sector::charge;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{Eig, Engine, Svd};
-use symtn::typed::{GradedSpace, SectorSpectrum, TensorMap, Truncation};
+use symtn::{Eig, Engine, GradedSpace, SectorSpectrum, Svd, TensorMap, Truncation};
 
 use single_precision_oracle::{
     assert_payloads_agree_scaled, assert_scalars_agree_scaled, fermion_su2_leg_with, minus_one,
@@ -338,7 +337,7 @@ macro_rules! advanced_checks {
             root.compose(engine, &root).unwrap(),
             &s.materialize(engine).unwrap(),
             n,
-            <$narrow as symtn::typed::FactorScalar>::Real
+            <$narrow as symtn::bounds::FactorScalar>::Real
         );
         // ---- General eig: factors in `D::Eig`, spectra `Complex64`. --------
         let Eig { d, v }: Eig<TensorMap<_, $eig>> = a.eig_full(engine, &[0], &[1]).unwrap();
@@ -462,7 +461,7 @@ macro_rules! advanced_suite {
 
             #[test]
             fn u1_advanced_linalg_matches_the_widened_oracle() {
-                let engine = &mut symtn::typed::CpuEngine::serial();
+                let engine = &mut symtn::CpuEngine::serial();
                 advanced_checks!(
                     engine,
                     concat!("U(1) ", stringify!($narrow)),
@@ -479,7 +478,7 @@ macro_rules! advanced_suite {
 
             #[test]
             fn su2_advanced_linalg_matches_the_widened_oracle() {
-                let engine = &mut symtn::typed::CpuEngine::serial();
+                let engine = &mut symtn::CpuEngine::serial();
                 advanced_checks!(
                     engine,
                     concat!("SU(2) ", stringify!($narrow)),
@@ -496,7 +495,7 @@ macro_rules! advanced_suite {
 
             #[test]
             fn fermion_su2_advanced_linalg_matches_the_widened_oracle() {
-                let engine = &mut symtn::typed::CpuEngine::serial();
+                let engine = &mut symtn::CpuEngine::serial();
                 advanced_checks!(
                     engine,
                     concat!("fZ2 x U(1) x SU(2) ", stringify!($narrow)),
@@ -575,7 +574,7 @@ mod checked_generic {
 
                 #[test]
                 fn su3_advanced_linalg_matches_the_widened_oracle() {
-                    let engine = &mut symtn::typed::CpuEngine::serial();
+                    let engine = &mut symtn::CpuEngine::serial();
                     advanced_checks!(
                         engine,
                         concat!("SU(3) ", stringify!($narrow)),

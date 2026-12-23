@@ -129,7 +129,7 @@ svd / qr / eigh / eig (symtn)
 ```
 
 The facade selects provider admission mode and storage kernels independently;
-see [design](design.md) and [`symtn::typed`](../symtn/src/typed.rs).
+see [design](design.md) and [`symtn/src/typed.rs`](../symtn/src/typed.rs).
 
 **Who owns which cache**
 
@@ -177,9 +177,9 @@ dependency changes require explicit approval under [AGENTS.md](../AGENTS.md).
 
 ## Current deviations
 
-- `symtn-dense` and `symtn::typed` re-export Tenferro's `Engine`, `CpuEngine`
+- `symtn-dense` and the `symtn` root re-export Tenferro's `Engine`, `CpuEngine`
   and `Pool`, the caller-owned execution resources every numerical
   operation takes.
-- `symtn-dense` and `symtn::typed` re-export Tenferro's `CudaEngine` and
+- `symtn-dense` and the `symtn` root re-export Tenferro's `CudaEngine` and
   `CudaDeviceId` (feature `cuda`), the caller-owned device engine a device
   operation borrows; see [backend policy](backend_policy.md#parallel-execution).

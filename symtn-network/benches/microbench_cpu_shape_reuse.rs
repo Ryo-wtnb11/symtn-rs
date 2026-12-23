@@ -7,19 +7,16 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
-use symtn::typed::Engine;
+use symtn::Engine;
 
+use symtn::bounds::TensorScalar;
+use symtn::error::FusionAlgebraError;
 use symtn::sector::{
-    CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
-    TypedSectorAdmission,
+    CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
+    MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, ProductFusionRule, ProductSector,
+    SectorCodec, TypedSectorAdmission, U1FusionRule, U1Irrep,
 };
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
-use symtn::typed::FusionAlgebraError;
-use symtn::typed::{Complex64, TensorScalar};
-use symtn::typed::{CpuEngine, GradedSpace, TensorMap};
+use symtn::{Complex64, CpuEngine, GradedSpace, TensorMap};
 use symtn_network::{
     LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork, TensorId,
 };

@@ -9,15 +9,7 @@ use super::*;
 /// ([`Self::Dest`]), and the move there: an upload, a download, or nothing
 /// when the payload is already there.
 ///
-/// | stored as         | engine       | lands as          | move                                  |
-/// |-------------------|--------------|-------------------|---------------------------------------|
-/// | `Vec<D>`          | `CpuEngine`  | `Vec<D>`          | none (a stack: one Host copy)         |
-/// | `Vec<D>`          | `CudaEngine` | `CudaStorage<D>`  | one upload into that engine           |
-/// | `CudaStorage<D>`  | `CudaEngine` | `CudaStorage<D>`  | none (a stack: one device copy); the engine must own it |
-/// | `CudaStorage<D>`  | `CpuEngine`  | `Vec<D>`          | one download by the owning runtime    |
-///
-/// The per-block pairs of a `HeteroEngine` (`By`, and `Mixed<D>` storage)
-/// are listed on their impls.
+/// The pairs are listed at [`TensorMap::place`].
 ///
 /// Why one impl per (stored storage, engine) pair rather than a destination
 /// storage associated with the engine alone: the move depends on both ends,
@@ -26,15 +18,6 @@ use super::*;
 /// engine type, not a runtime value, picks the destination, so the result
 /// type is known at the call: an erased `&mut dyn Engine` cannot be placed
 /// for.
-///
-/// ```compile_fail
-/// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{Engine, TensorMap};
-///
-/// fn erased(engine: &mut dyn Engine, tensor: &TensorMap<U1FusionRule, f64>) {
-///     let _ = tensor.place(engine);
-/// }
-/// ```
 pub trait PlaceExec<D, E>: TensorStorage<D> + sealed::Sealed + Sized {
     /// The storage the payload lands in.
     type Dest: TensorStorage<D>;
@@ -56,8 +39,19 @@ pub trait PlaceExec<D, E>: TensorStorage<D> + sealed::Sealed + Sized {
 
 impl<R, D, S> TensorMap<R, D, S> {
     /// This tensor on the storage `engine` computes with: a Host tensor for
-    /// a [`CpuEngine`], a device tensor of that engine for a `CudaEngine`
-    /// (see [`PlaceExec`] for every pair).
+    /// a [`CpuEngine`], a device tensor of that engine for a `CudaEngine`,
+    /// block by block for a `HeteroEngine`:
+    ///
+    /// | stored as         | engine       | lands as          | move                                  |
+    /// |-------------------|--------------|-------------------|---------------------------------------|
+    /// | `Vec<D>`          | `CpuEngine`  | `Vec<D>`          | none (a stack: one Host copy)         |
+    /// | `Vec<D>`          | `CudaEngine` | `CudaStorage<D>`  | one upload into that engine           |
+    /// | `CudaStorage<D>`  | `CudaEngine` | `CudaStorage<D>`  | none (a stack: one device copy); the engine must own it |
+    /// | `CudaStorage<D>`  | `CpuEngine`  | `Vec<D>`          | one download by the owning runtime    |
+    ///
+    /// `HeteroEngine::by` (feature `cuda`) places any of these into `Mixed<D>`
+    /// storage, each block where the caller's function says; a `CpuEngine` or
+    /// a `CudaEngine` gathers a `Mixed<D>` payload into its own storage.
     ///
     /// A tensor already there is returned without a transfer, sharing this
     /// tensor's payload. A Host tensor placed for a `CudaEngine` is uploaded
@@ -77,6 +71,18 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// handle to the runtime that allocated it, the owner of the memory. It
     /// never keeps an engine; every device operation still takes the engine
     /// and refuses a payload that engine does not own.
+    ///
+    /// The engine type picks the storage of the result, so an erased
+    /// `&mut dyn Engine` cannot be placed for:
+    ///
+    /// ```compile_fail
+    /// use symtn::sector::U1FusionRule;
+    /// use symtn::{Engine, TensorMap};
+    ///
+    /// fn erased(engine: &mut dyn Engine, tensor: &TensorMap<U1FusionRule, f64>) {
+    ///     let _ = tensor.place(engine);
+    /// }
+    /// ```
     pub fn place<E>(&self, engine: &mut E) -> Result<TensorMap<R, D, S::Dest>, Error>
     where
         S: PlaceExec<D, E>,

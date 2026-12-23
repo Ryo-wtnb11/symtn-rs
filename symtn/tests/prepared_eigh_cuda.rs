@@ -23,14 +23,12 @@ use crate::prepared;
 
 use std::collections::BTreeSet;
 use std::fmt::Debug;
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 use num_complex::{Complex32, Complex64};
+use symtn::error::{BatchError, MemberFault};
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::{
-    BatchError, Eigh, EighFullPlan, EighFullWorkspace, GradedSpace, MemberFault, StackedTensorMap,
-    TensorMap,
-};
+use symtn::{Eigh, EighFullPlan, EighFullWorkspace, GradedSpace, StackedTensorMap, TensorMap};
 
 use crate::prepared_complex_eigh::{
     check_spectral, complex_hermitian_members, spectral_members, spectral_reference,
@@ -50,8 +48,8 @@ use fixtures::{codomain_axes, delta, domain_axes};
 /// Checks every member of one device execute against device eager within
 /// `eigh_full`'s contract, and against Host eager through the oracle.
 fn check_device_batch<R>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     label: &str,
     inputs: &[TensorMap<R, f64>],
 ) where
@@ -70,14 +68,8 @@ fn check_device_batch<R>(
     .unwrap();
     let mut workspace = plan.workspace().unwrap();
     let output = plan.execute(cuda, &stack, &mut workspace).unwrap();
-    let d_stack = output
-        .d
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let v_stack = output
-        .v
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let d_stack = output.d.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let v_stack = output.v.place(&mut symtn::CpuEngine::serial()).unwrap();
     for (member, (input, device_input)) in inputs.iter().zip(&device).enumerate() {
         let what = format!("{label} member {member}/{}", inputs.len());
         let Eigh {
@@ -92,12 +84,8 @@ fn check_device_batch<R>(
             )
             .unwrap();
         let (eager_d, eager_v) = (
-            eager_d
-                .place(&mut symtn::typed::CpuEngine::serial())
-                .unwrap(),
-            eager_v
-                .place(&mut symtn::typed::CpuEngine::serial())
-                .unwrap(),
+            eager_d.place(&mut symtn::CpuEngine::serial()).unwrap(),
+            eager_v.place(&mut symtn::CpuEngine::serial()).unwrap(),
         );
         let d = d_stack.member(engine, member).unwrap();
         let v = v_stack.member(engine, member).unwrap();
@@ -142,8 +130,8 @@ fn check_device_batch<R>(
 }
 
 fn equivalence<R>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     label: &str,
     leg: GradedSpace<R>,
 ) where
@@ -161,7 +149,7 @@ fn equivalence<R>(
 #[ignore = "requires a real CUDA device"]
 fn device_members_equal_device_eager_and_the_oracle() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     equivalence(engine, cuda, "u1", u1_legs().0);
     equivalence(engine, cuda, "su2", su2_legs().0);
     equivalence(engine, cuda, "fz2u1", fz2u1_legs().0);
@@ -171,7 +159,7 @@ fn device_members_equal_device_eager_and_the_oracle() {
 #[ignore = "requires a real CUDA device"]
 fn plus_minus_lambda_and_degenerate_groups_compare_by_value() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let leg = u1_legs().0;
     let j = su2_irrep;
     let su2 = GradedSpace::new(su2_rule(), [(j(0), 3), (j(1), 4)]).unwrap();
@@ -220,7 +208,7 @@ fn plus_minus_lambda_and_degenerate_groups_compare_by_value() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn submissions_and_transfers_do_not_depend_on_b() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (leg, _) = su2_legs();
     let mut per_b = BTreeSet::new();
@@ -258,10 +246,7 @@ fn submissions_and_transfers_do_not_depend_on_b() {
         // Every member's eigenvectors carry the gauge, so the stacked gauge
         // reads each member at its own offset: the first largest-|v| entry
         // of each column is non-negative (exact, a sign flip).
-        let v_stack = output
-            .v
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap();
+        let v_stack = output.v.place(&mut symtn::CpuEngine::serial()).unwrap();
         for member in 0..count {
             let v = v_stack.member(engine, member).unwrap();
             for (sector, matrix) in sector_matrices(&v) {
@@ -337,7 +322,7 @@ fn rejected(result: Result<(), BatchError>) -> Vec<(usize, MemberFault)> {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn non_hermitian_members_are_named_before_any_solver_launch() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (leg, _) = u1_legs();
     for count in [3, 17] {
@@ -372,7 +357,7 @@ fn non_hermitian_members_are_named_before_any_solver_launch() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn mixed_scale_admission_verdicts_equal_device_eager_per_member() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (leg, _) = u1_legs();
     let h = hermitian_members(&[&leg, &leg], 1, 5).remove(0);
@@ -431,7 +416,7 @@ fn mixed_scale_admission_verdicts_equal_device_eager_per_member() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn non_finite_entries_and_eigenvalues_reject_their_members() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (leg, _) = u1_legs();
     let mut inputs = single_leg(&leg, 5, |_, _, _| 1.0);
@@ -471,9 +456,9 @@ fn non_finite_entries_and_eigenvalues_reject_their_members() {
                 Ok(_) => None,
                 Err(error) => Some(matches!(
                     error,
-                    symtn::typed::Error::Operation(operation) if matches!(
+                    symtn::Error::Operation(operation) if matches!(
                         *operation,
-                        symtn::typed::OperationError::Dense(
+                        symtn::error::OperationError::Dense(
                             symtn_dense::DenseError::NumericalFailure {
                                 op: symtn_dense::EIGH_EIGENVALUE_CHECK,
                                 ..
@@ -515,17 +500,17 @@ fn non_finite_entries_and_eigenvalues_reject_their_members() {
 /// against the spectra ([`assert_diagonal_only`]),
 /// and at `B = 1` gauge-free against device eager.
 fn check_complex_device_batch<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     what: &str,
-    plan: &EighFullPlan<R, D, symtn::typed::CudaStorage<D>>,
-    ws: &mut EighFullWorkspace<R, D, symtn::typed::CudaStorage<D>>,
+    plan: &EighFullPlan<R, D, symtn::CudaStorage<D>>,
+    ws: &mut EighFullWorkspace<R, D, symtn::CudaStorage<D>>,
     inputs: &[TensorMap<R, D>],
     oracles: Option<&[Vec<SectorOracle<<R as symtn::sector::SectorCodec>::Sector>>]>,
 ) where
     R: DeviceRule,
     <R as symtn::sector::SectorCodec>::Sector: Clone + PartialEq + Debug,
-    D: ComplexPayload + symtn::typed::CudaFactorizationPayload,
+    D: ComplexPayload + symtn::bounds::CudaFactorizationPayload,
 {
     let host_stack = StackedTensorMap::pack(inputs).unwrap();
     let rows = codomain_axes(&inputs[0]);
@@ -540,14 +525,8 @@ fn check_complex_device_batch<R, D>(
     let stack = host_stack.place(cuda).unwrap();
     let output = plan.execute(cuda, &stack, ws).unwrap();
     assert_diagonal_only(engine, what, &output);
-    let d_stack = output
-        .d
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let v_stack = output
-        .v
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let d_stack = output.d.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let v_stack = output.v.place(&mut symtn::CpuEngine::serial()).unwrap();
     for (member, input) in inputs.iter().enumerate() {
         let what = format!("{what} {} member {member}/{}", D::NAME, inputs.len());
         let d = d_stack.member(engine, member).unwrap();
@@ -576,12 +555,8 @@ fn check_complex_device_batch<R, D>(
                 .eigh_full(cuda, &rows, &cols, HermitianTol::DEFAULT)
                 .unwrap();
             let eager = spectral_reference(
-                &eager_d
-                    .place(&mut symtn::typed::CpuEngine::serial())
-                    .unwrap(),
-                &eager_v
-                    .place(&mut symtn::typed::CpuEngine::serial())
-                    .unwrap(),
+                &eager_d.place(&mut symtn::CpuEngine::serial()).unwrap(),
+                &eager_v.place(&mut symtn::CpuEngine::serial()).unwrap(),
             );
             check_spectral(
                 &format!("{what} vs device eager"),
@@ -601,9 +576,9 @@ fn complex_device_case<R, D>(label: &str, leg: GradedSpace<R>)
 where
     R: DeviceRule,
     <R as symtn::sector::SectorCodec>::Sector: Clone + PartialEq + Debug,
-    D: ComplexPayload + symtn::typed::CudaFactorizationPayload,
+    D: ComplexPayload + symtn::bounds::CudaFactorizationPayload,
 {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (first, _) = spectral_members::<R, D>(&leg, 1, 0);
     let plan = EighFullPlan::new(
@@ -649,9 +624,9 @@ fn complex_device_multi_tree_case<R, D>(label: &str, codomain: &[&GradedSpace<R>
 where
     R: DeviceRule,
     <R as symtn::sector::SectorCodec>::Sector: Clone + PartialEq + Debug,
-    D: ComplexPayload + symtn::typed::CudaFactorizationPayload,
+    D: ComplexPayload + symtn::bounds::CudaFactorizationPayload,
 {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     for salt in [3, 4] {
         let inputs = complex_hermitian_members::<R, D>(codomain, 1, salt);
@@ -694,9 +669,9 @@ fn complex_device_members_with_several_trees_per_sector_equal_host_prepared() {
 
 fn complex_symmetric_device_member_is_rejected<D>()
 where
-    D: ComplexPayload + symtn::typed::CudaFactorizationPayload,
+    D: ComplexPayload + symtn::bounds::CudaFactorizationPayload,
 {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (leg, _) = u1_legs();
     // `Sᵀ = S` with imaginary off-diagonal entries: equal to its transpose,
@@ -734,12 +709,12 @@ fn a_complex_symmetric_device_member_is_rejected_before_any_solver_launch() {
 /// the single-member stack of the same signature (the control) succeeds.
 fn complex_device_batches_are_refused<D>()
 where
-    D: ComplexPayload + symtn::typed::CudaFactorizationPayload,
+    D: ComplexPayload + symtn::bounds::CudaFactorizationPayload,
 {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (leg, _) = u1_legs();
-    let stack = |cuda: &mut symtn::typed::CudaEngine, count| {
+    let stack = |cuda: &mut symtn::CudaEngine, count| {
         let (inputs, _) = spectral_members::<_, D>(&leg, count, 0);
         StackedTensorMap::pack(&inputs)
             .unwrap()
@@ -757,9 +732,9 @@ where
         assert!(
             matches!(
                 &result,
-                Err(BatchError::Operation(symtn::typed::Error::Operation(error))) if matches!(
+                Err(BatchError::Operation(symtn::Error::Operation(error))) if matches!(
                     **error,
-                    symtn::typed::OperationError::Dense(symtn_dense::DenseError::Unsupported { .. })
+                    symtn::error::OperationError::Dense(symtn_dense::DenseError::Unsupported { .. })
                 )
             ),
             "{} B={count}: {result:?}",
@@ -791,19 +766,16 @@ fn complex_device_stacks_of_more_than_one_member_are_unsupported() {
 /// Every stored entry of every member's `d`: the member's real spectrum on
 /// the diagonal and exactly zero elsewhere, in every coupled sector.
 fn assert_diagonal_only<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     what: &str,
-    output: &symtn::typed::EighStackOutput<'_, R, D, symtn::typed::CudaStorage<D>>,
+    output: &symtn::EighStackOutput<'_, R, D, symtn::CudaStorage<D>>,
 ) where
     R: DeviceRule,
     <R as symtn::sector::SectorCodec>::Sector: Clone + PartialEq + Debug,
-    D: symtn::typed::CudaFactorizationPayload
-        + symtn::typed::FactorScalar<Real: crate::numerics::Numeric>,
+    D: symtn::bounds::CudaFactorizationPayload
+        + symtn::bounds::FactorScalar<Real: crate::numerics::Numeric>,
 {
-    let d = output
-        .d
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let d = output.d.place(&mut symtn::CpuEngine::serial()).unwrap();
     assert_eq!(
         output.spectra.len(),
         d.len(),
@@ -844,7 +816,7 @@ fn assert_diagonal_only<R, D>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_failed_batch_leaves_no_observable_output_and_the_next_call_is_whole() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (leg, _) = u1_legs();
     let good = single_leg(&leg, 4, |member, i, j| {
@@ -854,7 +826,7 @@ fn a_failed_batch_leaves_no_observable_output_and_the_next_call_is_whole() {
     overflowing[2] = overflowing[2].scale(engine, f64::MAX / 1.5).unwrap();
     let mut skewed = good.clone();
     skewed[1] = members::<_, f64>(&[&leg], &[&leg], 1, 3).remove(0);
-    let stack = |cuda: &mut symtn::typed::CudaEngine, inputs: &[TensorMap<_, f64>]| {
+    let stack = |cuda: &mut symtn::CudaEngine, inputs: &[TensorMap<_, f64>]| {
         StackedTensorMap::pack(inputs).unwrap().place(cuda).unwrap()
     };
     let plan = EighFullPlan::new(
@@ -866,22 +838,16 @@ fn a_failed_batch_leaves_no_observable_output_and_the_next_call_is_whole() {
     )
     .unwrap();
     let mut ws = plan.workspace().unwrap();
-    let check = |engine: &mut dyn symtn::typed::Engine,
-                 cuda: &mut symtn::typed::CudaEngine,
+    let check = |engine: &mut dyn symtn::Engine,
+                 cuda: &mut symtn::CudaEngine,
                  what: &str,
-                 ws: &mut EighFullWorkspace<_, f64, symtn::typed::CudaStorage<f64>>,
+                 ws: &mut EighFullWorkspace<_, f64, symtn::CudaStorage<f64>>,
                  inputs: &[TensorMap<_, f64>]| {
         let stacked = stack(cuda, inputs);
         let output = plan.execute(cuda, &stacked, ws).unwrap();
         assert_diagonal_only(engine, what, &output);
-        let d = output
-            .d
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap();
-        let v = output
-            .v
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap();
+        let d = output.d.place(&mut symtn::CpuEngine::serial()).unwrap();
+        let v = output.v.place(&mut symtn::CpuEngine::serial()).unwrap();
         for (member, input) in inputs.iter().enumerate() {
             let Eigh {
                 d: host_d,
@@ -914,12 +880,8 @@ fn a_failed_batch_leaves_no_observable_output_and_the_next_call_is_whole() {
                     )
                     .unwrap();
                 let eager = (
-                    eager_d
-                        .place(&mut symtn::typed::CpuEngine::serial())
-                        .unwrap(),
-                    eager_v
-                        .place(&mut symtn::typed::CpuEngine::serial())
-                        .unwrap(),
+                    eager_d.place(&mut symtn::CpuEngine::serial()).unwrap(),
+                    eager_v.place(&mut symtn::CpuEngine::serial()).unwrap(),
                 );
                 check_member(what, input, &d, &v, (&eager.0, &eager.1), f64::EPSILON);
             }

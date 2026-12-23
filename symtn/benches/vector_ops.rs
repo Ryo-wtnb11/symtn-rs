@@ -10,11 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 use su2::{su2_irrep, su2_rule};
-use symtn::typed::Dest;
-use symtn::{
-    sector::{U1FusionRule, U1Irrep},
-    typed::{Complex64, GradedSpace, TensorMap},
-};
+use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::{Complex64, Dest, GradedSpace, TensorMap};
 use symtn_core as sector_types;
 #[path = "../../tests/support/tables.rs"]
 mod tables;
@@ -206,7 +203,7 @@ macro_rules! bench {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Serial: these rows time per-call overhead and single-thread kernels.
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let filter = std::env::args()
         .skip(1)
         .find(|a| a != "--bench")

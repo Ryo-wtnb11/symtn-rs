@@ -32,11 +32,11 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::collections::BTreeMap;
 use symtn::sector::LieIrrep;
-use symtn::typed::Engine;
+use symtn::Engine;
 
+use symtn::__network::{network_reuse_class, NetworkReuseClass};
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::__network::{network_reuse_class, NetworkReuseClass};
-use symtn::typed::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
 
 use crate::common::su_irrep;
 use crate::common::sun_spin;
@@ -294,7 +294,7 @@ fn assert_modes_agree(mf: Rows, checked: Rows) {
 
 #[test]
 fn su2_adjoint_transforms_stay_lazy_and_agree_across_modes_f64() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let (mf, checked) = su2_sources(engine);
     let mf = transform_rows!(engine, mf, |t: &BlockFusionTrees<symtn_core::LieIrrep>| {
         twice(t, su2_spin)
@@ -307,7 +307,7 @@ fn su2_adjoint_transforms_stay_lazy_and_agree_across_modes_f64() {
 
 #[test]
 fn su2_adjoint_transforms_stay_lazy_and_agree_across_modes_c64() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // `1 + 2i` makes the conjugation visible.
     let phase = Complex64::new(1.0, 2.0);
     let (mf, checked) = su2_sources(engine);
@@ -333,7 +333,7 @@ fn su2_adjoint_transforms_stay_lazy_and_agree_across_modes_c64() {
 
 #[test]
 fn su3_adjoint_transforms_with_outer_multiplicity_stay_lazy() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let v = GradedSpace::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
@@ -362,7 +362,7 @@ fn su3_adjoint_transforms_with_outer_multiplicity_stay_lazy() {
 
 #[test]
 fn su2_adjoint_operands_contract_and_agree_across_modes_f64() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let (mf, checked) = su2_sources(engine);
     let mf = contract_rows!(engine, mf, |t: &BlockFusionTrees<symtn_core::LieIrrep>| {
         twice(t, su2_spin)
@@ -375,7 +375,7 @@ fn su2_adjoint_operands_contract_and_agree_across_modes_f64() {
 
 #[test]
 fn su2_adjoint_operands_contract_and_agree_across_modes_c64() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let phase = Complex64::new(1.0, 2.0);
     let (mf, checked) = su2_sources(engine);
     let (mf, checked) = (
@@ -400,7 +400,7 @@ fn su2_adjoint_operands_contract_and_agree_across_modes_c64() {
 
 #[test]
 fn su3_adjoint_operands_with_outer_multiplicity_contract() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let v = GradedSpace::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
@@ -428,7 +428,7 @@ fn su3_adjoint_operands_with_outer_multiplicity_contract() {
 
 #[test]
 fn su3_adjoint_transforms_with_a_dual_leg_stay_lazy() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let v = GradedSpace::new(
         LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [

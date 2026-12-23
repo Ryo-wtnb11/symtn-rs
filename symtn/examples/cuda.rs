@@ -5,8 +5,7 @@
 //! Run with `cargo run -p symtn --features cuda --example cuda`.
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{CpuEngine, CudaDeviceId, CudaEngine, Error, GradedSpace};
-use symtn::typed::{Svd, TensorMap, Truncation};
+use symtn::{CpuEngine, CudaDeviceId, CudaEngine, Error, GradedSpace, Svd, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {
     let cpu = &mut CpuEngine::serial();

@@ -9,7 +9,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, TensorMap};
 
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
@@ -19,7 +19,7 @@ macro_rules! pin {
     ($name:ident, $rule:expr, $labels:expr, $D:ty, $scalar:expr) => {
         #[test]
         fn $name() {
-            let engine = &mut symtn::typed::CpuEngine::serial();
+            let engine = &mut symtn::CpuEngine::serial();
             let scalar = $scalar;
             let labels: Vec<_> = $labels;
             let degeneracy = |position: usize| 1 + position % 3;

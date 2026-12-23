@@ -42,17 +42,14 @@ use report::Report;
 use symtn::sector::charge;
 
 use std::sync::Arc;
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 use num_complex::{Complex32, Complex64};
 
+use symtn::bounds::{CudaFactorizationPayload, CudaScalar, FactorScalar};
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1FusionRule;
-use symtn::typed::CudaScalar;
-use symtn::typed::{
-    CudaFactorizationPayload, CudaStorage, Eigh, Error, FactorScalar, GradedSpace, Qr, Svd,
-    TensorMap, Truncation,
-};
+use symtn::{CudaStorage, Eigh, Error, GradedSpace, Qr, Svd, TensorMap, Truncation};
 
 use crate::common;
 
@@ -93,7 +90,7 @@ fn tolerance<D: DevicePayload>(terms: usize, scale: f64, kappa: f64) -> f64 {
 
 /// `||actual - expected||` over the whole tensor, against an absolute bound.
 fn assert_residual<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     actual: &TensorMap<R, D>,
     expected: &TensorMap<R, D>,
     bound: f64,
@@ -116,17 +113,12 @@ fn assert_residual<R, D>(
 }
 
 /// Block geometry and fusion trees, which the device must reproduce exactly.
-type Structure<S> = Vec<(
-    symtn::typed::BlockFusionTrees<S>,
-    Vec<usize>,
-    Vec<usize>,
-    usize,
-)>;
+type Structure<S> = Vec<(symtn::BlockFusionTrees<S>, Vec<usize>, Vec<usize>, usize)>;
 
 fn structure<R, D>(tensor: &TensorMap<R, D>) -> Structure<<R as symtn::sector::SectorCodec>::Sector>
 where
     R: DeviceRule,
-    D: symtn::typed::TensorScalar,
+    D: symtn::bounds::TensorScalar,
 {
     (0..tensor.subblock_count())
         .map(|index| {
@@ -164,7 +156,7 @@ fn fixture_parts(diagonal: &[f64; 4], row: usize, col: usize) -> (f64, f64) {
 }
 
 fn fixture_with<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     codomain: &GradedSpace<R>,
     domain: &GradedSpace<R>,
     diagonal: &[f64; 4],
@@ -181,7 +173,7 @@ where
 }
 
 fn fixture<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     codomain: &GradedSpace<R>,
     domain: &GradedSpace<R>,
 ) -> TensorMap<R, D>
@@ -198,7 +190,7 @@ where
 /// the complex field has the same singular values, and the imaginary part is
 /// included exactly when the payload under test carries one.
 fn measured_kappa<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     codomain: &GradedSpace<R>,
     domain: &GradedSpace<R>,
     diagonal: &[f64; 4],
@@ -243,8 +235,8 @@ where
 // ---------------------------------------------------------------------------
 
 fn assert_device_svd_matches_host<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     codomain: &GradedSpace<R>,
     domain: &GradedSpace<R>,
 ) where
@@ -289,20 +281,14 @@ fn assert_device_svd_matches_host<R, D>(
     let provider = source.rule() as *const R;
     for factor in [&device_u, &device_vh] {
         assert!(std::ptr::eq(factor.rule(), provider));
-        assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
+        assert_eq!(factor.placement(), symtn::Placement::Cuda(0));
     }
     assert!(std::ptr::eq(device_s.rule(), provider));
-    assert_eq!(device_s.placement(), symtn::expert::Placement::Cuda(0));
+    assert_eq!(device_s.placement(), symtn::Placement::Cuda(0));
 
-    let u = device_u
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let s = device_s
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let vh = device_vh
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let u = device_u.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let s = device_s.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let vh = device_vh.place(&mut symtn::CpuEngine::serial()).unwrap();
     for (actual, expected, what) in [(&u, &host_u, "svd u"), (&vh, &host_vh, "svd vh")] {
         assert_eq!(
             structure(actual),
@@ -385,7 +371,7 @@ fn assert_device_svd_matches_host<R, D>(
     // The source is an input, not scratch: bit for bit unchanged.
     assert_eq!(
         device
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -396,7 +382,7 @@ fn assert_device_svd_matches_host<R, D>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_svd_compact_matches_the_host_at_every_payload() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let square = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     let tall = u1_leg(&[(-1, 3), (0, 4), (1, 3)]);
@@ -426,8 +412,8 @@ fn device_svd_compact_matches_the_host_at_every_payload() {
 // ---------------------------------------------------------------------------
 
 fn assert_device_qr_matches_host<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     codomain: &GradedSpace<R>,
     domain: &GradedSpace<R>,
 ) where
@@ -453,12 +439,8 @@ fn assert_device_qr_matches_host<R, D>(
     } = device
         .qr_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap();
-    let q = device_q
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let r = device_r
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let q = device_q.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let r = device_r.place(&mut symtn::CpuEngine::serial()).unwrap();
 
     assert_eq!(structure(&q), structure(&host_q), "qr q [{}]", D::NAME);
     assert_eq!(structure(&r), structure(&host_r), "qr r [{}]", D::NAME);
@@ -498,10 +480,10 @@ fn assert_device_qr_matches_host<R, D>(
 #[ignore = "requires a real CUDA device"]
 fn device_qr_compact_matches_the_host_at_every_payload() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     fn all_payloads<R: DeviceRule>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
         codomain: &GradedSpace<R>,
         domain: &GradedSpace<R>,
     ) {
@@ -534,8 +516,8 @@ fn device_qr_compact_matches_the_host_at_every_payload() {
 /// comparison applies: `Q R = A`, `Q^H Q = 1`, block structure equal to the
 /// host's, and every `R_jj` real and non-negative.
 fn assert_device_qr_laws<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     source: &TensorMap<R, D>,
     what: &str,
 ) where
@@ -556,8 +538,8 @@ fn assert_device_qr_laws<R, D>(
         .unwrap()
         .qr_compact(cuda, &codomain_axes(source), &domain_axes(source))
         .unwrap();
-    let q = q.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
-    let r = r.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+    let q = q.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let r = r.place(&mut symtn::CpuEngine::serial()).unwrap();
     assert_eq!(structure(&q), structure(&host_q), "{what} q [{}]", D::NAME);
     assert_eq!(structure(&r), structure(&host_r), "{what} r [{}]", D::NAME);
     let reconstruction = q.compose(engine, &r).unwrap();
@@ -594,11 +576,8 @@ fn assert_device_qr_laws<R, D>(
 #[ignore = "requires a real CUDA device"]
 fn device_qr_compact_obeys_its_laws_on_rank_deficient_and_dual_multileg_blocks() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    fn cases<D: FactorPayload>(
-        cuda: &mut symtn::typed::CudaEngine,
-        engine: &mut dyn symtn::typed::Engine,
-    ) {
+    let engine = &mut symtn::CpuEngine::serial();
+    fn cases<D: FactorPayload>(cuda: &mut symtn::CudaEngine, engine: &mut dyn symtn::Engine) {
         let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
         // `a_ij = u_i v_j`, the product formed in `D` itself, so every coupled
         // block has rank one at every payload: a real `D` drops the imaginary
@@ -646,11 +625,11 @@ fn device_qr_compact_obeys_its_laws_on_rank_deficient_and_dual_multileg_blocks()
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_qr_returns_the_positive_diagonal_gauge_at_every_payload() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     fn assert_gauge<D: FactorPayload>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
         leg: &GradedSpace<U1FusionRule>,
     ) {
         let source = fixture::<U1FusionRule, D>(engine, leg, leg);
@@ -661,7 +640,7 @@ fn device_qr_returns_the_positive_diagonal_gauge_at_every_payload() {
             .qr_compact(cuda, &codomain_axes(&source), &domain_axes(&source))
             .unwrap();
         let spectra = r
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .diagview(engine)
             .unwrap();
@@ -699,12 +678,9 @@ fn device_qr_returns_the_positive_diagonal_gauge_at_every_payload() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_qr_fixes_a_hand_computed_complex_phase() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    fn case<D: FactorPayload>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
-    ) {
+    fn case<D: FactorPayload>(engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine) {
         let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
         let a = [[(0.0, -2.0), (1.0, 1.0)], [(0.0, 0.0), (0.0, 3.0)]];
         let q_expected = [[(0.0, -1.0), (0.0, 0.0)], [(0.0, 0.0), (0.0, 1.0)]];
@@ -722,9 +698,7 @@ fn device_qr_fixes_a_hand_computed_complex_phase() {
             .unwrap();
         let bound = tolerance::<D>(4, 3.0, 1.0);
         for (factor, expected, what) in [(q, q_expected, "q"), (r, r_expected, "r")] {
-            let factor = factor
-                .place(&mut symtn::typed::CpuEngine::serial())
-                .unwrap();
+            let factor = factor.place(&mut symtn::CpuEngine::serial()).unwrap();
             let view = factor.subblock(0).unwrap();
             for (row, expected_row) in expected.iter().enumerate() {
                 for (col, &(re, im)) in expected_row.iter().enumerate() {
@@ -749,8 +723,8 @@ fn device_qr_fixes_a_hand_computed_complex_phase() {
 // ---------------------------------------------------------------------------
 
 fn assert_device_eigh_matches_host<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     leg: &GradedSpace<R>,
     diagonal: &[f64; 4],
 ) where
@@ -792,12 +766,8 @@ fn assert_device_eigh_matches_host<R, D>(
             HermitianTol::DEFAULT,
         )
         .unwrap();
-    let d = device_d
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let v = device_v
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let d = device_d.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let v = device_v.place(&mut symtn::CpuEngine::serial()).unwrap();
 
     assert_eq!(structure(&d), structure(&host_d), "eigh d [{}]", D::NAME);
 
@@ -849,7 +819,7 @@ fn assert_device_eigh_matches_host<R, D>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_eigh_full_matches_the_host_at_every_payload() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let u1 = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     let su2 = su2_leg_2_2();
@@ -884,10 +854,10 @@ fn device_eigh_full_matches_the_host_at_every_payload() {
 #[ignore = "requires a real CUDA device"]
 fn device_eigh_admits_a_nearly_hermitian_single_precision_block() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     fn perturbed<D: FactorPayload>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
         leg: &GradedSpace<U1FusionRule>,
         skew: f64,
     ) -> TensorMap<U1FusionRule, D, CudaStorage<D>> {
@@ -964,8 +934,8 @@ fn device_eigh_admits_a_nearly_hermitian_single_precision_block() {
         assert!(
             matches!(
                 &error,
-                Some(symtn::typed::Error::Operation(error))
-                    if matches!(**error, symtn::typed::OperationError::InvalidArgument { .. })
+                Some(symtn::Error::Operation(error))
+                    if matches!(**error, symtn::error::OperationError::InvalidArgument { .. })
             ),
             "{name}: a non-Hermitian block must be rejected as a precondition, got {error:?}"
         );
@@ -982,10 +952,10 @@ fn device_eigh_admits_a_nearly_hermitian_single_precision_block() {
 #[ignore = "requires a real CUDA device"]
 fn device_factorization_rejections_do_not_depend_on_the_payload() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     fn assert_rejections<D: FactorPayload>(
-        cuda: &mut symtn::typed::CudaEngine,
-        engine: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::CudaEngine,
+        engine: &mut dyn symtn::Engine,
         leg: &GradedSpace<U1FusionRule>,
     ) {
         let device = fixture::<U1FusionRule, D>(engine, leg, leg)
@@ -1049,7 +1019,7 @@ fn device_factorization_rejections_do_not_depend_on_the_payload() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_factorizations_handle_blocks_at_unaligned_offsets_at_every_payload() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let u1 = Arc::new(U1FusionRule);
 
@@ -1079,13 +1049,13 @@ fn device_factorizations_handle_blocks_at_unaligned_offsets_at_every_payload() {
 /// near-tie behaviour does not apply. The discarded-weight
 /// postcondition is compared within the spectrum's own tolerance.
 fn assert_truncation_composition<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     leg: &GradedSpace<R>,
     truncation: &Truncation,
 ) where
     R: DeviceRule + std::fmt::Debug,
-    D: FactorPayload + symtn::typed::SpectrumMagnitude,
+    D: FactorPayload + symtn::bounds::SpectrumMagnitude,
 {
     let source = fixture::<R, D>(engine, leg, leg);
     let kappa = measured_kappa::<R, D>(engine, leg, leg, &POSITIVE);
@@ -1128,15 +1098,9 @@ fn assert_truncation_composition<R, D>(
         .unwrap()
         .svd_compact(cuda, &codomain_axes(&source), &domain_axes(&source))
         .unwrap();
-    let u = device_u
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let s = device_s
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
-    let vh = device_vh
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let u = device_u.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let s = device_s.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let vh = device_vh.place(&mut symtn::CpuEngine::serial()).unwrap();
 
     let found = s.domain()[0]
         .find_truncated(&s.diagview(engine).unwrap(), truncation)
@@ -1180,7 +1144,7 @@ fn assert_truncation_composition<R, D>(
         assert_eq!(actual.values.len(), oracle.values.len());
         for (&value, &reference) in actual.values.iter().zip(&oracle.values) {
             let re: f64 = value.into();
-            let reference = symtn::typed::SpectrumMagnitude::magnitude(reference);
+            let reference = symtn::bounds::SpectrumMagnitude::magnitude(reference);
             assert!(
                 (re - reference).abs() <= bound,
                 "kept spectrum [{}]: {re} against {reference}",
@@ -1222,7 +1186,7 @@ fn assert_truncation_composition<R, D>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn the_device_truncation_composition_matches_the_host_composition_at_every_payload() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     let su2 = su2_leg_2_2();
@@ -1269,12 +1233,12 @@ fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
         cuda,
         Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK),
     );
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     type Cost = (u64, u64, u64, u64, u64, u64, u64);
 
     fn measure<D: FactorPayload>(
-        cuda: &mut symtn::typed::CudaEngine,
-        engine: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::CudaEngine,
+        engine: &mut dyn symtn::Engine,
         leg: &GradedSpace<U1FusionRule>,
     ) -> Cost {
         let device = fixture::<U1FusionRule, D>(engine, leg, leg)
@@ -1386,12 +1350,12 @@ fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
 #[ignore = "requires a real CUDA device"]
 fn complex_device_qr_costs_the_real_calls_on_each_route() {
     use symtn_dense::cost::CudaSmallFactorCosts;
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     type Cost = (u64, u64, u64, u64, u64, u64, u64, u64, u64);
 
     fn measure<D: FactorPayload>(
-        cuda: &mut symtn::typed::CudaEngine,
-        engine: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::CudaEngine,
+        engine: &mut dyn symtn::Engine,
         leg: &GradedSpace<U1FusionRule>,
     ) -> Cost {
         let device = fixture::<U1FusionRule, D>(engine, leg, leg)
@@ -1478,8 +1442,8 @@ fn complex_device_qr_costs_the_real_calls_on_each_route() {
 /// both `A A^H` (rank deficient: zero eigenvalues in every tall sector) and
 /// `A A^H + 1` (full rank).
 fn assert_shared_plan_matches_host<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     codomain: [&GradedSpace<R>; 2],
     domain: &GradedSpace<R>,
     seed: u64,
@@ -1520,8 +1484,8 @@ fn assert_shared_plan_matches_host<R, D>(
         .qr_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap();
     let (q, r) = (
-        q.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
-        r.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+        q.place(&mut symtn::CpuEngine::serial()).unwrap(),
+        r.place(&mut symtn::CpuEngine::serial()).unwrap(),
     );
     assert_eq!(structure(&q), structure(&host_q), "plan qr q [{}]", D::NAME);
     assert_eq!(structure(&r), structure(&host_r), "plan qr r [{}]", D::NAME);
@@ -1553,9 +1517,9 @@ fn assert_shared_plan_matches_host<R, D>(
         .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap();
     let (u, s, vh) = (
-        u.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
-        s.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
-        vh.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+        u.place(&mut symtn::CpuEngine::serial()).unwrap(),
+        s.place(&mut symtn::CpuEngine::serial()).unwrap(),
+        vh.place(&mut symtn::CpuEngine::serial()).unwrap(),
     );
     assert_eq!(
         structure(&u),
@@ -1622,8 +1586,8 @@ fn assert_shared_plan_matches_host<R, D>(
             )
             .unwrap();
         let (d, v) = (
-            d.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
-            v.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+            d.place(&mut symtn::CpuEngine::serial()).unwrap(),
+            v.place(&mut symtn::CpuEngine::serial()).unwrap(),
         );
         assert_eq!(
             structure(&d),
@@ -1667,10 +1631,10 @@ fn assert_shared_plan_matches_host<R, D>(
 #[ignore = "requires a real CUDA device"]
 fn device_factor_plan_publishes_the_host_spaces_at_every_payload() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     fn all_payloads<R: DeviceRule>(
-        engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        engine: &mut dyn symtn::Engine,
+        cuda: &mut symtn::CudaEngine,
         codomain: [&GradedSpace<R>; 2],
         domain: &GradedSpace<R>,
     ) {

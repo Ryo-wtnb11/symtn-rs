@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use symtn_dense::Engine;
 
-use crate::typed::ContractSpec;
+use crate::ContractSpec;
 use symtn_matrixalgebra::SectorSpectrum;
 
 use symtn_core::{
@@ -653,8 +653,8 @@ fn external_multiplicity_free_provider_contracts_direct_with_output_order() {
 
 /// A rank-3 Z2 tensor map built through the typed facade, so the gate
 /// below measures the whole typed route, not this module in isolation.
-fn typed_z2_facade_tensor(engine: &mut dyn Engine) -> crate::typed::TensorMap<ZNFusionRule, f64> {
-    let leg = crate::typed::GradedSpace::new(
+fn typed_z2_facade_tensor(engine: &mut dyn Engine) -> crate::TensorMap<ZNFusionRule, f64> {
+    let leg = crate::GradedSpace::new(
         ZNFusionRule::new(2).unwrap(),
         [
             (symtn_core::ZNIrrep::new(0, 2).unwrap(), 2),
@@ -662,7 +662,7 @@ fn typed_z2_facade_tensor(engine: &mut dyn Engine) -> crate::typed::TensorMap<ZN
         ],
     )
     .unwrap();
-    crate::typed::TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
+    crate::TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
         (indices[0] * 7 + indices[1] * 3 + indices[2]) as f64 + 1.0
     })
     .unwrap()

@@ -7,11 +7,10 @@
 
 use std::hint::black_box;
 use std::sync::Arc;
-use symtn::typed::Side;
+use symtn::Side;
 
 use symtn::sector::{U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep};
-use symtn::typed::Complex64;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 
@@ -274,7 +273,7 @@ macro_rules! warm_compact_braid_calls {
 
 #[test]
 fn compact_braid_to_dual_sectors_allocates_like_the_self_dual_braid() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: the compact braid sends sector c to its dual. For U(1)
     // charges ±1 that moves each destination to the other ordinal, and the

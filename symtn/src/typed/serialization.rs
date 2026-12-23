@@ -1740,7 +1740,8 @@ where
     /// ```rust
     /// use std::{io, sync::Arc};
     /// use symtn::sector::{charge, U1FusionRule, U1Irrep};
-    /// use symtn::typed::{DecodeLimits, GradedSpace, TensorMap, TypedPersistenceCodec};
+    /// use symtn::{DecodeLimits, GradedSpace, TensorMap};
+    /// use symtn::bounds::TypedPersistenceCodec;
     ///
     /// struct U1Codec(Arc<U1FusionRule>);
     ///
@@ -1779,8 +1780,8 @@ where
     ///     }
     /// }
     ///
-    /// # fn main() -> Result<(), symtn::typed::Error> {
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// # fn main() -> Result<(), symtn::Error> {
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let provider = Arc::new(U1FusionRule);
     /// let codec = U1Codec(Arc::clone(&provider));
     /// let space = GradedSpace::new(
@@ -2002,10 +2003,10 @@ macro_rules! tensor_persistence_impl {
             ///
             /// ```rust
             /// use symtn::sector::{charge, U1FusionRule};
-            /// use symtn::typed::{DecodeLimits, GradedSpace, TensorMap};
+            /// use symtn::{DecodeLimits, GradedSpace, TensorMap};
             ///
             /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-            /// let engine = &mut symtn::typed::CpuEngine::serial();
+            /// let engine = &mut symtn::CpuEngine::serial();
             /// let space = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
             /// let tensor = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
             ///     engine,

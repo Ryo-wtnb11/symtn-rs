@@ -5,16 +5,13 @@ use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 use symtn::sector::charge;
 
+use symtn::error::FusionAlgebraError;
 use symtn::sector::{
-    CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
-    TypedSectorAdmission,
+    CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
+    MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, ProductSector, SectorCodec,
+    TypedSectorAdmission, U1FusionRule, U1Irrep,
 };
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
-use symtn::typed::FusionAlgebraError;
-use symtn::typed::{Complex32, Complex64};
-use symtn::typed::{ContractSpec, CudaStorage, Engine, GradedSpace, TensorMap};
+use symtn::{Complex32, Complex64, ContractSpec, CudaStorage, Engine, GradedSpace, TensorMap};
 use symtn_network::{
     plan_cache, ContractionPlan, ContractionStep, GreedyDenseOptimizer, Network,
     NetworkExecutionWorkspace, NetworkIR, NetworkOperand, TemporaryLabel, TensorId,
@@ -26,13 +23,13 @@ use network_support::{conj, net, op};
 use crate::network_support::pair_network;
 use crate::numerics;
 
-fn cuda_engine() -> symtn::typed::CudaEngine {
-    symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0)).unwrap()
+fn cuda_engine() -> symtn::CudaEngine {
+    symtn::CudaEngine::open(symtn::CudaDeviceId::from_ordinal(0)).unwrap()
 }
 
 fn cuda_pair<R>(
     engine: &mut dyn Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    cuda: &mut symtn::CudaEngine,
     space: &GradedSpace<R>,
     seed: u64,
 ) where
@@ -83,9 +80,7 @@ fn cuda_pair<R>(
     // Device GEMM order is the kernel's, so device results agree with the
     // host oracle (and the device manual contract) under the tolerance rule.
     let terms = space.dim().unwrap().ceil() as usize;
-    let actual_host = actual
-        .place(&mut symtn::typed::CpuEngine::serial())
-        .unwrap();
+    let actual_host = actual.place(&mut symtn::CpuEngine::serial()).unwrap();
     let close = |what, got: &[f64], want: &[f64]| {
         numerics::assert_slices_close(what, got, want, terms);
     };
@@ -93,7 +88,7 @@ fn cuda_pair<R>(
         "network vs device contract",
         actual_host.dense_data().unwrap(),
         manual
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -106,7 +101,7 @@ fn cuda_pair<R>(
     close(
         "cached vs host",
         cached_actual
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -115,7 +110,7 @@ fn cuda_pair<R>(
     close(
         "warm cached vs host",
         cached_warm
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -126,12 +121,12 @@ fn cuda_pair<R>(
     // submissions to the same device kernels, so f64 is bitwise equal.
     assert_eq!(
         cached_warm
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
         actual
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -163,7 +158,7 @@ fn cuda_pair<R>(
 #[ignore = "requires a real CUDA device"]
 fn a_noncanonical_cuda_network_runs_and_shares_the_host_plan() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, [&space], [&space], 748_091).unwrap();
@@ -184,7 +179,7 @@ fn a_noncanonical_cuda_network_runs_and_shares_the_host_plan() {
         assert_eq!(device.domain(), host.domain());
         assert_close_dyn(
             device
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap()
                 .dense_data()
                 .unwrap(),
@@ -205,7 +200,7 @@ fn a_noncanonical_cuda_network_runs_and_shares_the_host_plan() {
 #[ignore = "requires a real CUDA device"]
 fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     cuda_pair(engine, cuda, &u1, 748_100);
@@ -291,12 +286,12 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     numerics::assert_slices_close(
         "chain vs device contract",
         actual
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
         manual
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -305,12 +300,12 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     numerics::assert_slices_close(
         "chain cached vs device contract",
         chain_cached
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
         manual
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -349,12 +344,12 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     numerics::assert_slices_close(
         "conj network vs device contract",
         conj_actual
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
         conj_manual
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -363,12 +358,12 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     numerics::assert_slices_close(
         "conj cached vs device contract",
         conj_cached
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
         conj_manual
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -401,14 +396,14 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     assert_eq!(single_actual.domain(), single_expected.domain());
     assert_eq!(
         single_actual
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .materialize(engine)
             .unwrap()
             .dense_data()
             .unwrap(),
         single_expected
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .materialize(engine)
             .unwrap()
@@ -417,14 +412,14 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     );
     assert_eq!(
         single_cached
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .materialize(engine)
             .unwrap()
             .dense_data()
             .unwrap(),
         single_expected
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .materialize(engine)
             .unwrap()
@@ -479,12 +474,12 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     numerics::assert_slices_close(
         "scalar cached vs scalar network",
         scalar_cached
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
         scalar
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -509,7 +504,7 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
 #[ignore = "requires a real CUDA device"]
 fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let complex_entry = |indices: &[usize], seed: f64| {
@@ -542,7 +537,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     numerics::assert_entries_close(
         "device network",
         executed
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -564,7 +559,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     numerics::assert_entries_close(
         "device network",
         chain
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -580,7 +575,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     numerics::assert_entries_close(
         "device network",
         chain_warm
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -601,7 +596,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
         .unwrap();
     numerics::assert_entries_close(
         "device network",
-        conj.place(&mut symtn::typed::CpuEngine::serial())
+        conj.place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -613,7 +608,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     numerics::assert_entries_close(
         "device network",
         trace
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -629,7 +624,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     numerics::assert_entries_close(
         "device network",
         reversed
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -639,7 +634,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
 
 fn u1_pair(
     engine: &mut dyn Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    cuda: &mut symtn::CudaEngine,
     space: &GradedSpace<U1FusionRule>,
     seed: u64,
 ) -> (
@@ -660,7 +655,7 @@ fn u1_pair(
 #[ignore = "requires a real CUDA device"]
 fn host_and_cuda_contractions_of_one_topology_use_separate_workspace_pools() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let (a, a_cuda) = u1_pair(engine, cuda, &u1, 748_400);
@@ -675,7 +670,7 @@ fn host_and_cuda_contractions_of_one_topology_use_separate_workspace_pools() {
     numerics::assert_slices_close(
         "device vs host",
         device
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -705,7 +700,7 @@ fn host_and_cuda_contractions_of_one_topology_use_separate_workspace_pools() {
 #[ignore = "requires a real CUDA device"]
 fn a_rejected_cuda_call_leases_no_workspace_and_the_next_call_reuses_the_idle_one() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
     let wrong = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
@@ -739,11 +734,11 @@ fn a_rejected_cuda_call_leases_no_workspace_and_the_next_call_reuses_the_idle_on
         .unwrap();
     assert_eq!(
         rebuilt
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
-        warm.place(&mut symtn::typed::CpuEngine::serial())
+        warm.place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -764,7 +759,7 @@ fn a_rejected_cuda_call_leases_no_workspace_and_the_next_call_reuses_the_idle_on
 #[ignore = "requires a real CUDA device"]
 fn equal_length_block_layout_drift_discards_the_device_replay_state() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     // Both spaces carry one sector of degeneracy 2, so `[v; v]` has a single
     // 2x2 coupled block and exactly the same `required_len` either way.
@@ -785,7 +780,7 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
     numerics::assert_slices_close(
         "device vs host",
         first
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -803,7 +798,7 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
     numerics::assert_slices_close(
         "drifted device vs host",
         drifted
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -831,12 +826,12 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
         .unwrap();
     assert_eq!(
         restored
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
         first
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -850,7 +845,7 @@ type ChainPair<R> = (Vec<TensorMap<R, f64>>, Vec<TensorMap<R, f64, CudaStorage>>
 /// produces the returned final output.
 fn cuda_chain_tensors<R>(
     engine: &mut dyn Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    cuda: &mut symtn::CudaEngine,
     space: &GradedSpace<R>,
     seed: u64,
 ) -> ChainPair<R>
@@ -873,7 +868,7 @@ where
 
 fn cuda_chain_reuse_matches_returning<R>(
     engine: &mut dyn Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    cuda: &mut symtn::CudaEngine,
     space: &GradedSpace<R>,
     seed: u64,
 ) where
@@ -915,7 +910,7 @@ fn cuda_chain_reuse_matches_returning<R>(
     let terms = space.dim().unwrap().ceil() as usize;
     numerics::assert_slices_close(
         "cold device chain vs host",
-        cold.place(&mut symtn::typed::CpuEngine::serial())
+        cold.place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -927,12 +922,12 @@ fn cuda_chain_reuse_matches_returning<R>(
     // cuBLAS/cuTENSOR determinism for identical submissions, as the existing
     // device equality assertions already do.
     assert_eq!(
-        warm.place(&mut symtn::typed::CpuEngine::serial())
+        warm.place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
         returning
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -946,7 +941,7 @@ fn cuda_chain_reuse_matches_returning<R>(
 #[ignore = "requires a real CUDA device"]
 fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
     cuda_chain_reuse_matches_returning(engine, cuda, &u1, 761_100);
@@ -1009,7 +1004,7 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
     .unwrap();
     numerics::assert_entries_close(
         "device network",
-        warm.place(&mut symtn::typed::CpuEngine::serial())
+        warm.place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -1028,7 +1023,7 @@ fn warm_cuda_chain_uploads_nothing_for_its_reused_destinations() {
     let _cache = crate::plan_cache_serial();
     use symtn::expert::cuda_transfer_stats;
 
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
 
     let cuda = &mut cuda_engine();
 
@@ -1103,7 +1098,7 @@ fn store_limit_sheds_device_workspace() {
     use tenferro_runtime::{ExecutionEngine, ExtensionCacheSelector};
 
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 64)]).unwrap();
     let (_, device) = cuda_chain_tensors(engine, cuda, &u1, 761_400);
@@ -1147,7 +1142,7 @@ type TypedChainPair<R, D> = (Vec<TensorMap<R, D>>, Vec<TensorMap<R, D, CudaStora
 
 fn cuda_chain_tensors_at<R, D>(
     engine: &mut dyn Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    cuda: &mut symtn::CudaEngine,
     space: &GradedSpace<R>,
     seed: u64,
 ) -> TypedChainPair<R, D>
@@ -1158,7 +1153,7 @@ where
         + SectorCodec
         + Send
         + Sync,
-    D: symtn::typed::CudaPayload,
+    D: symtn::bounds::CudaPayload,
 {
     let host: Vec<_> = (0..3)
         .map(|index| {
@@ -1177,7 +1172,7 @@ where
 #[ignore = "requires a real CUDA device"]
 fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 4), (charge(1), 2)]).unwrap();
     // SU(2): several coupled sectors carrying different quantum dimensions, so
@@ -1192,7 +1187,7 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
 
     fn assert_chain<R, D>(
         engine: &mut dyn Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        cuda: &mut symtn::CudaEngine,
         space: &GradedSpace<R>,
         seed: u64,
         tolerance: f64,
@@ -1206,7 +1201,7 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
             + SectorCodec
             + Send
             + Sync,
-        D: symtn::typed::CudaPayload + Copy + std::fmt::Debug,
+        D: symtn::bounds::CudaPayload + Copy + std::fmt::Debug,
     {
         let (host, device) = cuda_chain_tensors_at::<R, D>(engine, cuda, space, seed);
         let oracle = host[0]
@@ -1229,9 +1224,7 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
         .contract(cuda, &[&(device[0]), &(device[1]), &(device[2])])
         .unwrap();
         for (label, result) in [("cold", cold), ("warm", warm)] {
-            let actual = result
-                .place(&mut symtn::typed::CpuEngine::serial())
-                .unwrap();
+            let actual = result.place(&mut symtn::CpuEngine::serial()).unwrap();
             assert_eq!(
                 actual.dense_data().unwrap().len(),
                 oracle.dense_data().unwrap().len()
@@ -1277,7 +1270,7 @@ fn a_warm_single_precision_chain_costs_the_same_calls_and_uploads_nothing() {
     let _cache = crate::plan_cache_serial();
     use symtn::expert::cuda_transfer_stats;
 
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
 
     let cuda = &mut cuda_engine();
 
@@ -1285,12 +1278,12 @@ fn a_warm_single_precision_chain_costs_the_same_calls_and_uploads_nothing() {
 
     fn warm_cost<D>(
         engine: &mut dyn Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        cuda: &mut symtn::CudaEngine,
         u1: &GradedSpace<U1FusionRule>,
         seed: u64,
     ) -> (u64, u64, u64, u64, u64, u64)
     where
-        D: symtn::typed::CudaPayload,
+        D: symtn::bounds::CudaPayload,
     {
         let (_, device) = cuda_chain_tensors_at::<U1FusionRule, D>(engine, cuda, u1, seed);
         let mut run = || {
@@ -1357,7 +1350,7 @@ fn a_warm_single_precision_chain_costs_the_same_calls_and_uploads_nothing() {
 /// Device result against a reference of the same dtype, compared at the
 /// payload's own epsilon (never bitwise: the device GEMM order is cuTENSOR's
 /// and exact zeros may differ in sign).
-fn assert_close_dyn<D: symtn::typed::CudaPayload + std::fmt::Debug>(
+fn assert_close_dyn<D: symtn::bounds::CudaPayload + std::fmt::Debug>(
     actual: &[D],
     expected: &[D],
     epsilon: f64,
@@ -1445,7 +1438,7 @@ where
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: symtn::typed::CudaPayload,
+    D: symtn::bounds::CudaPayload,
 {
     let mut rand = |codomain: &[&GradedSpace<R>], domain: &[&GradedSpace<R>], salt: u64| {
         TensorMap::<R, D>::rand_with_seed(
@@ -1496,7 +1489,7 @@ where
         + SectorCodec
         + Send
         + Sync,
-    D: symtn::typed::CudaPayload + Send + Sync + 'static,
+    D: symtn::bounds::CudaPayload + Send + Sync + 'static,
 {
     let mut runs = Vec::new();
     let (host_result, cold, warm) = host_cold_warm(
@@ -1617,7 +1610,7 @@ where
 
 fn assert_general_networks_match_host<R, D>(
     engine: &mut dyn Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    cuda: &mut symtn::CudaEngine,
     spaces: [&GradedSpace<R>; 3],
     seed: u64,
     epsilon: f64,
@@ -1633,7 +1626,7 @@ fn assert_general_networks_match_host<R, D>(
         + Send
         + Sync
         + std::fmt::Debug,
-    D: symtn::typed::CudaPayload + Send + Sync + 'static + std::fmt::Debug,
+    D: symtn::bounds::CudaPayload + Send + Sync + 'static + std::fmt::Debug,
 {
     let operands = general_operands::<R, D>(engine, spaces, seed);
     let device = operands.map(|tensor| tensor.place(cuda).unwrap());
@@ -1646,7 +1639,7 @@ fn assert_general_networks_match_host<R, D>(
             assert_eq!(result.domain(), host.domain(), "{what} {phase}");
             assert_close_dyn(
                 result
-                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .place(&mut symtn::CpuEngine::serial())
                     .unwrap()
                     .dense_data()
                     .unwrap(),
@@ -1671,7 +1664,7 @@ fn column_major_offset(shape: &[usize], index: &[usize]) -> usize {
 /// pairing is exact for codomain↔domain contractions and legs that stay on
 /// their side, which is all the dense-checked networks use.
 fn dense_einsum(
-    operands: &[(&symtn::typed::PhysicalDense<Complex64>, &[&str])],
+    operands: &[(&symtn::PhysicalDense<Complex64>, &[&str])],
     output: &[&str],
 ) -> (Vec<usize>, Vec<Complex64>) {
     let mut labels: Vec<&str> = Vec::new();
@@ -1715,8 +1708,8 @@ fn dense_einsum(
     (output_shape, result)
 }
 
-fn widened(dense: symtn::typed::PhysicalDense<f64>) -> symtn::typed::PhysicalDense<Complex64> {
-    symtn::typed::PhysicalDense {
+fn widened(dense: symtn::PhysicalDense<f64>) -> symtn::PhysicalDense<Complex64> {
+    symtn::PhysicalDense {
         shape: dense.shape,
         data: dense
             .data
@@ -1731,7 +1724,7 @@ fn widened(dense: symtn::typed::PhysicalDense<f64>) -> symtn::typed::PhysicalDen
 /// each equal the physical-basis einsum of the operands.
 fn assert_dense_oracle<R>(
     engine: &mut dyn Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    cuda: &mut symtn::CudaEngine,
     spaces: [&GradedSpace<R>; 3],
     seed: u64,
     provider: &str,
@@ -1759,8 +1752,8 @@ fn assert_dense_oracle<R>(
     let results = |(host, cold, warm): Runs<R>| {
         [
             host,
-            cold.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
-            warm.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+            cold.place(&mut symtn::CpuEngine::serial()).unwrap(),
+            warm.place(&mut symtn::CpuEngine::serial()).unwrap(),
         ]
     };
     let dense = |engine: &mut dyn Engine, tensor: &TensorMap<R, f64>| {
@@ -1774,7 +1767,7 @@ fn assert_dense_oracle<R>(
     );
     let t_adjoint = o.t.adjoint(engine).unwrap();
     let t_adjoint = dense(engine, &t_adjoint);
-    type DenseOperands<'a> = Vec<(&'a symtn::typed::PhysicalDense<Complex64>, &'a [&'a str])>;
+    type DenseOperands<'a> = Vec<(&'a symtn::PhysicalDense<Complex64>, &'a [&'a str])>;
     type DenseCase<'a, R> = (
         &'a str,
         [TensorMap<R, f64>; 3],
@@ -1911,7 +1904,7 @@ fn assert_dense_oracle<R>(
 #[ignore = "requires a real CUDA device"]
 fn general_cuda_networks_match_host_and_dense_oracles() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
 
     let (v, w, p) = (
@@ -2140,7 +2133,7 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
     let _cache = crate::plan_cache_serial();
     fn warm<R, D>(
         engine: &mut dyn Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        cuda: &mut symtn::CudaEngine,
         spaces: [&GradedSpace<R>; 3],
         seed: u64,
         what: &str,
@@ -2154,7 +2147,7 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
             + SectorCodec
             + Send
             + Sync,
-        D: symtn::typed::CudaPayload + Send + Sync + 'static,
+        D: symtn::bounds::CudaPayload + Send + Sync + 'static,
     {
         let o = general_operands::<R, D>(engine, spaces, seed)
             .map(|tensor| tensor.place(cuda).unwrap());
@@ -2226,7 +2219,7 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
         }
     }
 
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
 
     let cuda = &mut cuda_engine();
 
@@ -2278,7 +2271,7 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
 #[ignore = "requires a real CUDA device"]
 fn rejected_cuda_networks_leave_every_device_state_unchanged() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let space = u1_leg(&[(0, 2), (1, 1)]);
     let wrong = u1_leg(&[(0, 3)]);
@@ -2316,7 +2309,7 @@ use braiding_probe::{ProbeSector, RealBraidingProbe};
 /// `contract`'s error — the Host `Network::contract` error — even for the canonical
 /// network, before any device work or plan publication.
 fn assert_cuda_network_contraction_rejects_non_symmetric<const ANYONIC: bool>() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let leg = GradedSpace::new(RealBraidingProbe::<ANYONIC>, [(ProbeSector, 2)]).unwrap();
     let host_lhs = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_100).unwrap();
@@ -2332,11 +2325,11 @@ fn assert_cuda_network_contraction_rejects_non_symmetric<const ANYONIC: bool>() 
     assert!(
         matches!(
             &device_error,
-            symtn::typed::Error::Operation(operation)
+            symtn::Error::Operation(operation)
                 if matches!(
                     **operation,
-                    symtn::typed::OperationError::UnsupportedContractionBraiding {
-                        operation: symtn::typed::BraidingOp::Contraction,
+                    symtn::error::OperationError::UnsupportedContractionBraiding {
+                        operation: symtn::error::BraidingOp::Contraction,
                         style,
                     } if !style.is_symmetric()
                 )
@@ -2363,7 +2356,7 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
     // repeated calls can pass again with the same result, and
     // `Network::contract` runs device operands through the plan
     // cache like Host ones, leasing its pooled workspace on a hit.
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let space = GradedSpace::new(
         U1FusionRule,
@@ -2402,7 +2395,7 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
         let actual = planned
             .execute(cuda, &device_refs, &mut workspace)
             .unwrap()
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap();
         numerics::assert_slices_close(
             &format!("workspace call {call}"),
@@ -2422,7 +2415,7 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
         numerics::assert_slices_close(
             "Network::contract on device",
             result
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap()
                 .dense_data()
                 .unwrap(),
@@ -2444,11 +2437,10 @@ mod checked_generic {
     use super::cuda_engine;
     use crate::lie_groups::{self, LieLeg};
     use crate::numerics::Numeric;
+    use symtn::bounds::{CudaPayload, TensorScalar};
     use symtn::expert::cuda_transfer_stats;
     use symtn::sector::LieGroupFusionRule;
-    use symtn::typed::{
-        Complex64, ContractSpec, CudaPayload, CudaStorage, Engine, TensorMap, TensorScalar,
-    };
+    use symtn::{Complex64, ContractSpec, CudaStorage, Engine, TensorMap};
     use symtn_network::{GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
     type Lie = LieGroupFusionRule;
@@ -2484,7 +2476,7 @@ mod checked_generic {
 
     fn checked_network<D: Payload>(
         cpu: &mut dyn Engine,
-        cuda: &mut symtn::typed::CudaEngine,
+        cuda: &mut symtn::CudaEngine,
         g: &LieLeg,
         what: &str,
     ) {
@@ -2530,7 +2522,7 @@ mod checked_generic {
                 assert_eq!(got.placement(), da.placement(), "{what}: placement");
                 crate::fixtures::assert_same(
                     &format!("{what}: execute {call}"),
-                    &got.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+                    &got.place(&mut symtn::CpuEngine::serial()).unwrap(),
                     &expected,
                     terms,
                 );
@@ -2544,9 +2536,7 @@ mod checked_generic {
             );
             crate::fixtures::assert_same(
                 &format!("{what}: Network::contract"),
-                &cached
-                    .place(&mut symtn::typed::CpuEngine::serial())
-                    .unwrap(),
+                &cached.place(&mut symtn::CpuEngine::serial()).unwrap(),
                 &expected,
                 terms,
             );
@@ -2560,9 +2550,9 @@ mod checked_generic {
                 refused,
                 Err(ref error) if !matches!(
                     error,
-                    symtn::typed::Error::CheckedGenericStructure(_)
-                        | symtn::typed::Error::CheckedGenericPlan(_)
-                        | symtn::typed::Error::CheckedGenericTensorProduct(_)
+                    symtn::Error::CheckedGenericStructure(_)
+                        | symtn::Error::CheckedGenericPlan(_)
+                        | symtn::Error::CheckedGenericTensorProduct(_)
                 )
             ),
             "{what}: {refused:?}"
@@ -2573,7 +2563,7 @@ mod checked_generic {
     #[ignore = "requires a real CUDA device"]
     fn checked_lie_cuda_networks_match_the_host_pairwise_chain() {
         let _cache = crate::plan_cache_serial();
-        let cpu = &mut symtn::typed::CpuEngine::serial();
+        let cpu = &mut symtn::CpuEngine::serial();
         let cuda = &mut cuda_engine();
         for g in lie_groups::device_matrix() {
             checked_network::<f64>(cpu, cuda, &g, &format!("{} f64", g.name));
@@ -2607,14 +2597,14 @@ fn hetero_operands(engine: &mut dyn Engine) -> [TensorMap<U1FusionRule, f64>; 3]
     [11, 12, 13].map(|seed| TensorMap::rand_with_seed(engine, [&leg], [&leg], seed).unwrap())
 }
 
-fn hetero_engine(cuda: Vec<symtn::typed::CudaEngine>) -> symtn::typed::HeteroEngine {
-    symtn::typed::HeteroEngine::new(symtn::typed::CpuEngine::serial(), cuda).unwrap()
+fn hetero_engine(cuda: Vec<symtn::CudaEngine>) -> symtn::HeteroEngine {
+    symtn::HeteroEngine::new(symtn::CpuEngine::serial(), cuda).unwrap()
 }
 
 #[test]
 fn hetero_engine_contracts_a_host_network_as_its_cpu_engine_does() {
     let _cache = crate::plan_cache_serial();
-    let cpu = &mut symtn::typed::CpuEngine::serial();
+    let cpu = &mut symtn::CpuEngine::serial();
     let [x, y, z] = hetero_operands(cpu);
     let expected = hetero_chain().contract(cpu, &[&x, &y, &z]).unwrap();
     let mut hx = hetero_engine(Vec::new());
@@ -2635,7 +2625,7 @@ fn hetero_engine_contracts_a_host_network_as_its_cpu_engine_does() {
 #[ignore = "needs CUDA"]
 fn hetero_engine_contracts_a_device_network_as_its_cuda_engine_does() {
     let _cache = crate::plan_cache_serial();
-    let cpu = &mut symtn::typed::CpuEngine::serial();
+    let cpu = &mut symtn::CpuEngine::serial();
     let host = hetero_operands(cpu);
     let mut cuda = cuda_engine();
     let on_cuda = host.each_ref().map(|t| t.place(&mut cuda).unwrap());

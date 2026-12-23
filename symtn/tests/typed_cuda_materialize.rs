@@ -14,16 +14,16 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use num_complex::{Complex32, Complex64};
+use symtn::__network::NetworkReuseClass;
+use symtn::bounds::TensorScalar;
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::__network::NetworkReuseClass;
-use symtn::typed::TensorScalar;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 /// Value classes compared exactly: each real or imaginary part is its bit
 /// pattern, except that every NaN is one class. Tenferro's `conj` negates
@@ -86,29 +86,23 @@ fn bits<D: Bits>(data: &[D]) -> Vec<[Option<u64>; 2]> {
 /// the Host results: bit-equal, one fresh payload, no payload upload, no
 /// download, and for the adjoint one move-kernel launch for all blocks.
 fn check<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     host: &TensorMap<R, D>,
     what: &str,
 ) where
     R: symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec
-        + symtn::sector::TypedSectorAdmission<Mode = symtn::sector::MultiplicityFreeAdmissionMode>
+        + symtn::bounds::TensorRule<D, Mode = symtn::sector::MultiplicityFreeAdmissionMode>
         + std::fmt::Debug,
-    R::Mode: symtn::typed::TypedAdjointSpace<R>
-        + symtn::typed::TypedTensorConstructionDispatch<R, D>
-        + symtn::typed::TypedTensorTransformDispatch<R, D>,
-    D: Bits + symtn::typed::CudaPayload,
+    D: Bits + symtn::bounds::CudaPayload,
 {
     assert!(host.subblock_count() >= 2, "{what}: multi-block fixture");
     let host_lazy = host.adjoint(engine).unwrap();
     let device = host.place(cuda).unwrap();
     let lazy = device.adjoint(cuda).unwrap();
-    assert!(
-        symtn::typed::__network::network_reuse_class(&lazy, false)
-            == NetworkReuseClass::LazyAdjoint
-    );
+    assert!(symtn::__network::network_reuse_class(&lazy, false) == NetworkReuseClass::LazyAdjoint);
 
     // A chained input: an owned device copy (a `[len, 1]` gather output, not
     // the flat upload) and its lazy adjoint.
@@ -159,12 +153,11 @@ fn check<R, D>(
         }
 
         assert!(
-            symtn::typed::__network::network_reuse_class(&owned, false)
-                == NetworkReuseClass::OwnedDense
+            symtn::__network::network_reuse_class(&owned, false) == NetworkReuseClass::OwnedDense
         );
         assert_eq!(owned.placement(), input.placement(), "{what} {case}");
         assert!(std::ptr::eq(owned.rule(), input.rule()));
-        let back = owned.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+        let back = owned.place(&mut symtn::CpuEngine::serial()).unwrap();
         assert_eq!(
             back.codomain(),
             expected.codomain(),
@@ -183,7 +176,7 @@ fn check<R, D>(
             device
                 .materialize(cuda)
                 .unwrap()
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap()
                 .dense_data()
                 .unwrap()
@@ -197,7 +190,7 @@ fn check<R, D>(
         .unwrap()
         .materialize(cuda)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     assert_eq!(twice.codomain(), host.codomain(), "{what}: adjoint twice");
     assert_eq!(twice.domain(), host.domain(), "{what}: adjoint twice");
@@ -224,7 +217,7 @@ fn check<R, D>(
     assert_eq!(
         bits(
             device
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap()
                 .dense_data()
                 .unwrap()
@@ -240,25 +233,22 @@ fn check<R, D>(
             &domain,
             Dest::scaled(&mut alias, D::two(), D::from_real(0.0))
         ),
-        Err(symtn::typed::Error::DestinationShared)
+        Err(symtn::Error::DestinationShared)
     ));
 }
 
 fn fixtures<R, D>(
-    cuda: &mut symtn::typed::CudaEngine,
-    engine: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::CudaEngine,
+    engine: &mut dyn symtn::Engine,
     leg: &GradedSpace<R>,
     what: &str,
 ) where
     R: symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec
-        + symtn::sector::TypedSectorAdmission<Mode = symtn::sector::MultiplicityFreeAdmissionMode>
+        + symtn::bounds::TensorRule<D, Mode = symtn::sector::MultiplicityFreeAdmissionMode>
         + std::fmt::Debug,
-    R::Mode: symtn::typed::TypedAdjointSpace<R>
-        + symtn::typed::TypedTensorConstructionDispatch<R, D>
-        + symtn::typed::TypedTensorTransformDispatch<R, D>,
-    D: Bits + symtn::typed::CudaPayload,
+    D: Bits + symtn::bounds::CudaPayload,
 {
     let dual = leg.dual().unwrap();
     let square: TensorMap<R, D> =
@@ -273,7 +263,7 @@ fn fixtures<R, D>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_materialize_matches_host_with_one_fresh_payload() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let u1 = GradedSpace::new(
         U1FusionRule,
@@ -368,7 +358,7 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
         .unwrap()
         .materialize(cuda)
         .unwrap()
-        .place(&mut symtn::typed::CpuEngine::serial())
+        .place(&mut symtn::CpuEngine::serial())
         .unwrap();
     assert!(device_adjoint
         .dense_data()
@@ -385,16 +375,13 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
 /// Bytes the device `materialize` of `host`'s lazy adjoint uploads, after
 /// [`check`] has compared its bits with the Host.
 fn adjoint_upload<D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     host: &TensorMap<U1FusionRule, D>,
     what: &str,
 ) -> u64
 where
-    D: Bits + symtn::typed::CudaPayload,
-    <U1FusionRule as symtn::sector::TypedSectorAdmission>::Mode:
-        symtn::typed::TypedTensorConstructionDispatch<U1FusionRule, D>
-            + symtn::typed::TypedTensorTransformDispatch<U1FusionRule, D>,
+    D: Bits + symtn::bounds::CudaPayload,
 {
     check(engine, cuda, host, what);
     let lazy = host.place(cuda).unwrap().adjoint(cuda).unwrap();
@@ -413,7 +400,7 @@ where
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn adjoint_upload_independent_of_size() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let leg = |dims: [usize; 3]| {
         GradedSpace::new(
@@ -427,11 +414,11 @@ fn adjoint_upload_independent_of_size() {
         .unwrap()
     };
     let (small, large) = (leg([32, 33, 34]), leg([64, 65, 70]));
-    let real = |leg: &GradedSpace<U1FusionRule>, engine: &mut symtn::typed::CpuEngine| {
+    let real = |leg: &GradedSpace<U1FusionRule>, engine: &mut symtn::CpuEngine| {
         TensorMap::<_, f64>::rand_with_seed(engine, [leg], [&leg.dual().unwrap(), leg], 1547)
             .unwrap()
     };
-    let complex = |leg: &GradedSpace<U1FusionRule>, engine: &mut symtn::typed::CpuEngine| {
+    let complex = |leg: &GradedSpace<U1FusionRule>, engine: &mut symtn::CpuEngine| {
         TensorMap::<_, Complex64>::rand_with_seed(engine, [leg], [&leg.dual().unwrap(), leg], 1548)
             .unwrap()
     };

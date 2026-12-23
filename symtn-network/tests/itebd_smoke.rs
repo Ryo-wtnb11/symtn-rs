@@ -3,11 +3,10 @@
 //! Charges label twice Sz: -1 and +1. Exact energy per bond: `1/4 - ln 2`.
 
 use std::sync::Arc;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::Truncation;
-use symtn::typed::{GradedSpace, Svd, TensorMap};
+use symtn::{GradedSpace, Svd, TensorMap, Truncation};
 
 use crate::network_support;
 use network_support::{conj, net, op};
@@ -177,7 +176,7 @@ fn run_itebd(engine: &mut dyn Engine, chi: usize, schedule: &[(f64, usize)]) -> 
 /// must work.
 #[test]
 fn neel_product_state_contracts_with_the_full_gate() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let rule = Arc::new(U1FusionRule);
     let p = space(&rule, [(1, 1), (-1, 1)]);
     let h = heisenberg_two_site(engine, &p);
@@ -243,7 +242,7 @@ fn neel_product_state_contracts_with_the_full_gate() {
 /// Tiny chi and few steps, loose tolerance.
 #[test]
 fn ground_state_energy_converges_coarsely() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let energy = run_itebd(engine, 8, &[(0.1, 100), (0.05, 100)]);
     assert!(
         (energy - E_EXACT).abs() < 5e-2,

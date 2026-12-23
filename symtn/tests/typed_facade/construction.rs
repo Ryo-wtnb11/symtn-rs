@@ -60,7 +60,7 @@ fn tensor_map_rejects_distinct_rule_identities_before_provider_work() {
     )
     .unwrap_err();
 
-    assert!(matches!(error, symtn::typed::Error::RuleMismatch));
+    assert!(matches!(error, symtn::Error::RuleMismatch));
     assert_eq!(
         (
             structure_cache_info(StructureCacheKind::SectorStructure),
@@ -102,7 +102,7 @@ fn enumerated_rules_share_identity_by_category_value() {
     assert_eq!(tensor.subblock_count(), 2);
     let error =
         TensorMap::<ZnRule, f64>::zeros(engine, [&leg(&first, 3)], [&leg(&z5, 5)]).unwrap_err();
-    assert!(matches!(error, symtn::typed::Error::RuleMismatch));
+    assert!(matches!(error, symtn::Error::RuleMismatch));
 }
 
 #[test]
@@ -228,7 +228,7 @@ fn checked_construction_failure_publishes_no_cache_state() {
 
     assert!(matches!(
         error,
-        symtn::typed::Error::FusionAlgebra(_) | symtn::typed::Error::Operation(_)
+        symtn::Error::FusionAlgebra(_) | symtn::Error::Operation(_)
     ));
     assert_eq!(
         (
@@ -264,7 +264,7 @@ fn from_block_fn_surfaces_a_decode_failure_as_the_codec_error() {
     )
     .unwrap_err();
 
-    assert!(matches!(error, symtn::typed::Error::FusionAlgebra(_)));
+    assert!(matches!(error, symtn::Error::FusionAlgebra(_)));
 }
 
 #[test]
@@ -364,8 +364,8 @@ fn labelled_subblocks_borrow_u1_and_su2_values_in_canonical_order() {
     }
     assert!(matches!(
         u1.subblock(u1.subblock_count()),
-        Err(symtn::typed::Error::Core(error))
-            if matches!(*error, symtn::typed::CoreError::BlockIndexOutOfBounds { index, count }
+        Err(symtn::Error::Core(error))
+            if matches!(*error, symtn::error::CoreError::BlockIndexOutOfBounds { index, count }
                 if index == count && count == u1.subblock_count())
     ));
 
@@ -573,7 +573,7 @@ fn typed_structural_constructors_reject_an_empty_leg_list() {
     .is_invalid_argument("at least one leg"));
     assert!(matches!(
         TensorMap::<ExternalZ3Rule, f64>::isomorphism(engine, empty, empty).unwrap_err(),
-        symtn::typed::Error::InvalidArgument(message) if message.contains("at least one leg")
+        symtn::Error::InvalidArgument(message) if message.contains("at least one leg")
     ));
     assert!(
         TensorMap::<ExternalZ3Rule, f64>::isometry(engine, empty, empty)
@@ -597,7 +597,7 @@ fn typed_rand_rejects_mismatched_providers_like_zeros() {
         0x9E37_79B9_7F4A_7C15,
     )
     .unwrap_err();
-    assert!(matches!(error, symtn::typed::Error::RuleMismatch));
+    assert!(matches!(error, symtn::Error::RuleMismatch));
 }
 
 #[test]
@@ -750,10 +750,7 @@ fn typed_scalar_on_a_tensor_with_legs_is_an_invalid_argument() {
     let typed = z2_tensor();
 
     let typed_error = typed.scalar(engine).unwrap_err();
-    assert!(matches!(
-        typed_error,
-        symtn::typed::Error::InvalidArgument(_)
-    ));
+    assert!(matches!(typed_error, symtn::Error::InvalidArgument(_)));
 }
 
 #[test]

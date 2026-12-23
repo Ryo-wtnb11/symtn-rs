@@ -20,15 +20,13 @@
 //! `SectorVector` holding the fixture's values in the listed (stored) order.
 
 use crate::su2::{su2_irrep, su2_rule};
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
-use symtn::sector::ZNIrrep;
-use symtn::sector::{CheckedGenericFusion, FusionRule, SectorOrderKey};
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep, ZNFusionRule,
+    CheckedGenericFusion, FermionParityFusionRule, FermionParityIrrep, FusionRule, ProductSector,
+    SectorOrderKey, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
 };
-use symtn::typed::{Eigh, GradedSpace, SectorSpectrum, Svd};
-use symtn::typed::{TensorMap, Truncation};
+use symtn::{Eigh, GradedSpace, SectorSpectrum, Svd, TensorMap, Truncation};
 use symtn_core::InfallibleGeneric;
 
 /// Kept count per entry, in entry order, from `GradedSpace::find_truncated`.

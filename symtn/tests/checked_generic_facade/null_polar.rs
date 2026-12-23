@@ -3,7 +3,7 @@ use super::*;
 use symtn::sector::LieIrrep;
 
 #[cfg(feature = "cgc-gen")]
-fn multiply_2x2<D: symtn::typed::TensorScalar>(
+fn multiply_2x2<D: symtn::bounds::TensorScalar>(
     left: [[D; 2]; 2],
     right: [[D; 2]; 2],
 ) -> [[D; 2]; 2] {
@@ -69,9 +69,9 @@ fn checked_generic_polar_lazy_redirects_to_the_opposite_parent_operation() {
         .left_polar(engine, &[0], &[1])
         .unwrap_err();
     assert!(
-        matches!(crate::common::plan_cause::<ToyError>(&error), Some(symtn::typed::CheckedGenericPlanError::Operation(error)) if matches!(
+        matches!(crate::common::plan_cause::<ToyError>(&error), Some(symtn::error::CheckedGenericPlanError::Operation(error)) if matches!(
             error,
-            symtn::typed::OperationError::InvalidArgument { message }
+            symtn::error::OperationError::InvalidArgument { message }
                 if *message == "left_polar requires rows >= columns in every coupled-sector matrix"
         ))
     );
@@ -283,8 +283,8 @@ fn assert_sun_checked_generic_null_spaces<D>(
     vertex_weights: [D; 2],
     close: impl Fn(D, D) -> f64,
 ) where
-    D: symtn::typed::FactorizationScalar
-        + symtn::typed::SpectrumMagnitude
+    D: symtn::bounds::FactorizationScalar
+        + symtn::bounds::SpectrumMagnitude
         + fmt::Debug
         + PartialEq
         + numerics::Numeric,
@@ -340,10 +340,10 @@ fn assert_sun_checked_generic_null_spaces<D>(
     // `left_null(t; alg = :svd)`, default `rtol`): the rank-one multiplicity
     // block keeps `8 - 1` directions, every codomain-only sector all of its
     // states, as the shape-based basis does.
-    let symtn::typed::Svd { u, s, .. } = source.svd_full(engine, &[0, 1], &[2]).unwrap();
+    let symtn::Svd { u, s, .. } = source.svd_full(engine, &[0, 1], &[2]).unwrap();
     let bond = u.domain()[0].clone();
     let spectrum = bond.extend_spectrum(&s.diagview(engine).unwrap()).unwrap();
-    let below = symtn::typed::Truncation::below(0.0, f64::EPSILON.powf(2.0 / 3.0));
+    let below = symtn::Truncation::below(0.0, f64::EPSILON.powf(2.0 / 3.0));
     let found = bond.find_truncated(&spectrum, &below).unwrap();
     let revealed = u.restrict_leg(engine, &[(2, &found.selection)]).unwrap();
     assert!(std::ptr::eq(revealed.rule(), provider.as_ref()));
@@ -405,7 +405,7 @@ fn assert_sun_checked_generic_null_spaces<D>(
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_null_spaces_resolve_cross_mu_for_both_dtypes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: SU(3)/SU(4) multiplicity blocks keep `rows - cols` orthonormal
     // directions annihilating a rank-deficient input whose rows mix both
@@ -438,7 +438,7 @@ fn assert_sun_checked_generic_polar_qh<D>(
     h: [[D; 2]; 2],
     close: impl Fn(D, D) -> f64 + Copy,
 ) where
-    D: symtn::typed::FactorizationScalar + fmt::Debug + PartialEq,
+    D: symtn::bounds::FactorizationScalar + fmt::Debug + PartialEq,
 {
     use symtn::sector::LieGroupFusionRule;
 
@@ -504,7 +504,7 @@ fn assert_sun_checked_generic_polar_qh<D>(
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_polar_cross_mu_qh_oracles_for_both_dtypes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let s = std::f64::consts::FRAC_1_SQRT_2;
     for (n, label) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {

@@ -6,7 +6,7 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
 use symtn::cache::StructureCacheKind;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 use crate::common::structure_cache_info as info;
 use crate::counting_alloc;

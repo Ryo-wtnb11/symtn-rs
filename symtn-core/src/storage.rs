@@ -62,6 +62,7 @@ impl TryFrom<Placement> for Device {
     }
 }
 
+/// The buffer a tensor stores its payload in: its length and [`Placement`].
 pub trait TensorStorage<T> {
     fn len(&self) -> usize;
     fn placement(&self) -> Placement;
@@ -72,6 +73,7 @@ pub trait TensorStorage<T> {
     }
 }
 
+/// A [`TensorStorage`] whose payload the Host can read as a slice.
 pub trait HostReadableStorage<T>: TensorStorage<T> {
     fn as_slice(&self) -> &[T];
 }

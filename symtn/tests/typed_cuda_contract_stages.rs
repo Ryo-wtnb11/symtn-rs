@@ -22,7 +22,7 @@
 #![cfg(feature = "cuda")]
 
 use crate::common;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use crate::contract_cases;
 
@@ -32,8 +32,7 @@ use contract_cases::{
     poisoned_destination, u1_inactive_cases, u1_non_self_dual, u1_reordered, Case, FermionU1,
 };
 use num_complex::Complex64;
-use symtn::typed::GradedSpace;
-use symtn::typed::{ContractPlan, StackedTensorMap, TensorMap};
+use symtn::{ContractPlan, GradedSpace, StackedTensorMap, TensorMap};
 
 /// `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, core GEMM submissions
 /// (gemm_calls + grouped_gemm_launches), copy_calls, elementwise_calls,
@@ -86,7 +85,7 @@ fn assert_bit_equal<D: DevicePayload>(what: &str, got: &[D], want: &[D]) {
 /// A destination of `case`'s result space with every block, including the
 /// blocks no GEMM writes, holding a nonzero dyadic value.
 fn filled_destination<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     case: &Case<R, D>,
 ) -> TensorMap<R, D> {
     let host = case.host(engine);
@@ -105,8 +104,8 @@ fn filled_destination<R: DeviceRule, D: DevicePayload>(
 /// the region moves that write `beta * destination` into the coupled sectors
 /// no GEMM reaches ([`UNREACHED_CORE_SECTORS`]).
 fn eager<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     case: &Case<R, D>,
     family: &str,
 ) {
@@ -118,7 +117,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
     assert_bit_equal(
         &format!("{name} contract"),
         device
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -184,7 +183,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
             assert_bit_equal(
                 &what,
                 destination
-                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .place(&mut symtn::CpuEngine::serial())
                     .unwrap()
                     .dense_data()
                     .unwrap(),
@@ -247,10 +246,7 @@ const UNREACHED_CORE_SECTORS: &[&str] = &[
     "fB",
 ];
 
-fn eager_routes<D: DevicePayload>(
-    cuda: &mut symtn::typed::CudaEngine,
-    engine: &mut dyn symtn::typed::Engine,
-) {
+fn eager_routes<D: DevicePayload>(cuda: &mut symtn::CudaEngine, engine: &mut dyn symtn::Engine) {
     let v = u1_non_self_dual();
     for (case, _) in candidate_core_probes::<_, D>(engine, &v) {
         eager(engine, cuda, &case, "core");
@@ -277,13 +273,13 @@ fn eager_routes<D: DevicePayload>(
 #[ignore = "requires a real CUDA device"]
 fn eager_device_routes_are_bit_equal_to_the_host_within_documented_costs() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     eager_routes::<f64>(cuda, engine);
     eager_routes::<Complex64>(cuda, engine);
 }
 
 fn rescaled<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::typed::Engine,
+    engine: &mut dyn symtn::Engine,
     case: &Case<R, D>,
     call: usize,
     member: usize,
@@ -323,8 +319,8 @@ fn rescaled<R: DeviceRule, D: DevicePayload>(
 /// water; nothing is downloaded; and the submissions of each call do not
 /// depend on `B`.
 fn members<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     family: &str,
     case: &Case<R, D>,
 ) {
@@ -369,7 +365,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
                 .map(|i| rescaled(engine, case, call + 8, i))
                 .collect();
             let stale_stack =
-                |cuda: &mut symtn::typed::CudaEngine, pick: fn(&Case<R, D>) -> &TensorMap<R, D>| {
+                |cuda: &mut symtn::CudaEngine, pick: fn(&Case<R, D>) -> &TensorMap<R, D>| {
                     StackedTensorMap::pack(&stale.iter().map(pick).collect::<Vec<_>>())
                         .unwrap()
                         .place(cuda)
@@ -393,7 +389,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
             let returned = workspace
                 .take_output()
                 .unwrap()
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap();
             let poison: Vec<_> = cases
                 .iter()
@@ -407,7 +403,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
                 plan.execute_into(cuda, &lhs, &rhs, &mut into, Dest::overwrite(&mut dst))
                     .unwrap();
             });
-            let written = dst.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+            let written = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
             let expected = host_plan
                 .execute(engine, &host_lhs, &host_rhs, &mut host_workspace)
                 .unwrap();
@@ -419,7 +415,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
                     .unwrap()
                     .contract(cuda, &rhs_device, spec)
                     .unwrap()
-                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .place(&mut symtn::CpuEngine::serial())
                     .unwrap();
                 let host = expected.member(engine, i).unwrap();
                 for (form, actual) in [("execute", &returned), ("execute_into", &written)] {
@@ -463,10 +459,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
     }
 }
 
-fn member_routes<D: DevicePayload>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
-) {
+fn member_routes<D: DevicePayload>(engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine) {
     let [_, identity_output, output_transform] = u1_inactive_cases::<D>(engine);
     members(engine, cuda, "member", &identity_output);
     // `ContractPlan` resolves this geometry to CopyC (an output transform
@@ -487,7 +480,7 @@ fn member_routes<D: DevicePayload>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn member_dynamic_tree_is_bit_equal_to_host_and_eager_within_documented_costs() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     member_routes::<f64>(engine, cuda);
     member_routes::<Complex64>(engine, cuda);
@@ -497,12 +490,10 @@ fn member_dynamic_tree_is_bit_equal_to_host_and_eager_within_documented_costs() 
 /// with exact +1 and -1 job coefficients and one inactive destination block,
 /// as Core (identity output) and CopyC (reversed output), unswapped and
 /// swapped.
-fn signed_cases<D: DevicePayload>(
-    engine: &mut dyn symtn::typed::Engine,
-) -> [Case<FermionU1, D>; 4] {
+fn signed_cases<D: DevicePayload>(engine: &mut dyn symtn::Engine) -> [Case<FermionU1, D>; 4] {
     let v = fermion_u1();
     let dual = v.dual().unwrap();
-    let map = |engine: &mut dyn symtn::typed::Engine,
+    let map = |engine: &mut dyn symtn::Engine,
                codomain: &GradedSpace<FermionU1>,
                domain: &GradedSpace<FermionU1>,
                salt| {
@@ -529,8 +520,8 @@ fn signed_cases<D: DevicePayload>(
 /// Member Core and CopyC: unit and signed direct cores, swapped
 /// and unswapped, with and without inactive destination blocks.
 fn direct_member_routes<D: DevicePayload>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
 ) {
     let v = u1_non_self_dual();
     for (case, _) in candidate_core_probes::<_, D>(engine, &v) {
@@ -553,7 +544,7 @@ fn direct_member_routes<D: DevicePayload>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn member_core_and_copy_c_are_bit_equal_to_host_and_eager_within_documented_costs() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     direct_member_routes::<f64>(engine, cuda);
     direct_member_routes::<Complex64>(engine, cuda);

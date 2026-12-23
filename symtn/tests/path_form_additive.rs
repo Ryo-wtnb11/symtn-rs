@@ -6,10 +6,10 @@
 //! Every method unified over storage has a row here.
 
 use symtn::sector::charge;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use symtn::sector::U1FusionRule;
-use symtn::typed::{
+use symtn::{
     ComposePlan, ContractPlan, ContractSpec, ContractWorkspace, Direction, Eigh, EighFullPlan,
     GradedSpace, HermitianTol, LegSelection, Qr, StackedTensorMap, Svd, TensorMap,
 };

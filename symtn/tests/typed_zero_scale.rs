@@ -16,10 +16,9 @@
 use crate::numerics::nan_folded_bits;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use num_complex::Complex64;
-use symtn::sector::charge;
-use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
-use symtn::typed::Dest;
-use symtn::typed::{GradedSpace, TensorMap, TensorScalar};
+use symtn::bounds::TensorScalar;
+use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
+use symtn::{Dest, GradedSpace, TensorMap};
 
 const X: [(f64, f64); 5] = [
     (f64::INFINITY, 1.0),
@@ -208,7 +207,7 @@ fn fz2() -> GradedSpace<FermionParityFusionRule> {
 
 #[test]
 fn typed_add_and_scale_drop_zero_scaled_operands_as_tensorkit() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     check_dense!(engine, "U(1) f64", u1(), f64);
     check_dense!(engine, "U(1) c64", u1(), Complex64);
     check_dense!(engine, "SU(2) f64", su2(), f64);
@@ -224,7 +223,7 @@ fn typed_add_and_scale_drop_zero_scaled_operands_as_tensorkit() {
 fn unit_destination_factor_keeps_the_sign_of_its_zero_imaginary_part() {
     macro_rules! check {
         ($c:ty, $r:ty) => {{
-            let engine = &mut symtn::typed::CpuEngine::serial();
+            let engine = &mut symtn::CpuEngine::serial();
             let leg = u1();
             let source =
                 TensorMap::<_, $c>::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {

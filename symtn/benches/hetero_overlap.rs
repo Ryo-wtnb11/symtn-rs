@@ -48,12 +48,9 @@ use bench_protocol::{
 
 use su2::{su2_irrep, su2_rule};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{Complex64, CpuEngine, Direction, GradedSpace, HermitianTol, Pool, TensorMap};
 #[cfg(feature = "cuda")]
-use symtn::{
-    expert::Device,
-    typed::{BlockShape, CudaDeviceId, CudaEngine, CudaStorage, HeteroEngine},
-};
+use symtn::{BlockShape, CudaDeviceId, CudaEngine, CudaStorage, Device, HeteroEngine};
+use symtn::{Complex64, CpuEngine, Direction, GradedSpace, HermitianTol, Pool, TensorMap};
 
 struct Config {
     threads: usize,

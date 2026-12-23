@@ -22,11 +22,12 @@
 //! typed error instead of a silent finite decision. The checked Generic
 //! factorization column is `checked_generic_facade/nonfinite.rs`.
 
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 use num_complex::{Complex32, Complex64};
+use symtn::error::OperationError;
 use symtn::sector::charge;
-use symtn::typed::{Error, OperationError, SectorSpectrum, TensorMap, Truncation};
+use symtn::{Error, SectorSpectrum, TensorMap, Truncation};
 
 use crate::nonfinite_factor_input;
 use nonfinite_factor_input::assert_finite_input_refusals;

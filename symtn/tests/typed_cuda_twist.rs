@@ -25,17 +25,17 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
-use symtn::typed::Direction;
+use symtn::Direction;
 
 use crate::common::fz2_leg;
 use crate::common::subblock_fill::complex_fill;
 use crate::common::subblock_fill::real_fill;
 use num_complex::Complex64;
+use symtn::bounds::TensorScalar;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::TensorScalar;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 trait Payload: TensorScalar + Copy + PartialEq + std::fmt::Debug {
     fn negated(self) -> Self;
@@ -101,7 +101,7 @@ fn assert_signs_only<D: Payload>(source: &[D], twisted: &[D], what: &str) {
 #[ignore = "requires a real CUDA device"]
 fn device_twist_matches_the_host_on_fermion_parity() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let leg = fz2_leg(false);
     let dual = fz2_leg(true);
     // A dual leg in the codomain and a plain one in the domain, so the leg
@@ -171,7 +171,7 @@ fn device_twist_matches_the_host_on_fermion_parity() {
 #[ignore = "requires a real CUDA device"]
 fn device_twist_matches_the_host_for_product_providers() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
 
     // fZ2 x U(1): fermionic signs on top of a charge grading.
     let rule = Arc::new(
@@ -261,7 +261,7 @@ fn device_twist_matches_the_host_for_product_providers() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_twist_on_a_lazy_adjoint_matches_the_host() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let leg = fz2_leg(false);
     let dual = fz2_leg(true);
@@ -280,7 +280,7 @@ fn device_twist_on_a_lazy_adjoint_matches_the_host() {
             .unwrap()
             .twist(cuda, legs, Direction::Forward)
             .unwrap()
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap();
         assert_eq!(
             actual.materialize(engine).unwrap().dense_data().unwrap(),
@@ -302,7 +302,7 @@ fn device_twist_on_a_lazy_adjoint_matches_the_host() {
             .unwrap()
             .twist(cuda, legs, Direction::Inverse)
             .unwrap()
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap();
         assert_eq!(
             inverse_actual

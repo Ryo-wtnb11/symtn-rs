@@ -21,16 +21,16 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
-use symtn::typed::Dest;
-use symtn::typed::Engine;
+use symtn::{Dest, Engine};
 
 use crate::tables::*;
 use num_complex::Complex64;
+use symtn::error::OperationError;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{BlockFusionTrees, ContractSpec, Error, GradedSpace, OperationError, TensorMap};
+use symtn::{BlockFusionTrees, ContractSpec, Error, GradedSpace, TensorMap};
 
 use crate::table_fixture;
 use table_fixture::*;
@@ -323,7 +323,7 @@ fn ordinary_contract_still_rejects_anyonic_rules() {
     let (a, b) = (case.filled("a2", 2, 2), case.filled("b2", 2, 2));
     assert!(matches!(
         a.contract(engine, &b, G2).unwrap_err(),
-        Error::Operation(op) if matches!(*op, OperationError::UnsupportedContractionBraiding { operation: symtn::typed::BraidingOp::Contraction, .. })
+        Error::Operation(op) if matches!(*op, OperationError::UnsupportedContractionBraiding { operation: symtn::error::BraidingOp::Contraction, .. })
     ));
 }
 
@@ -378,7 +378,7 @@ macro_rules! bosonic_planar_is_contract {
         );
         // Planarity is checked for Bosonic rules too (as `@planar`).
         assert!(matches!(a
-            .planar_contract($engine, &b, ContractSpec::new(&[0, 2], &[2, 0], &[1, 0], &[3, 2])), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 4, .. })));
+            .planar_contract($engine, &b, ContractSpec::new(&[0, 2], &[2, 0], &[1, 0], &[3, 2])), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::InvalidPermutation { rank: 4, .. })));
         assert!(a
             .contract($engine, &b, ContractSpec::new(&[0, 2], &[2, 0], &[1, 0], &[3, 2]))
             .is_ok());
@@ -387,7 +387,7 @@ macro_rules! bosonic_planar_is_contract {
 
 #[test]
 fn bosonic_planar_contract_is_contract() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let u1 = GradedSpace::new(
         U1FusionRule,
         [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
@@ -679,19 +679,17 @@ fn fermionic_planar_contract_into_is_alpha_steps_plus_beta() {
 mod checked_fermionic {
     use super::*;
     use crate::checked_core_region_oracle::fermionic::{
-        compare, filled, label_entries, su2_spaces, su3_space, FermionMode,
+        compare, filled, label_entries, su2_spaces, su3_space,
     };
     use crate::numerics;
-    use symtn::sector::TypedSectorAdmission;
-    use symtn::typed::TensorScalar;
+    use symtn::bounds::TensorScalar;
 
     fn rows<R, D>(
         v: &GradedSpace<R>,
         value: impl Fn(f64, f64) -> D + Copy,
     ) -> (TensorMap<R, D>, usize)
     where
-        R: TypedSectorAdmission + std::fmt::Debug,
-        R::Mode: FermionMode<R, D> + symtn::typed::TypedAdjointSpace<R>,
+        R: symtn::bounds::TensorRule<D> + std::fmt::Debug,
         D: TensorScalar + numerics::Numeric,
     {
         let engine = &mut symtn_dense::CpuEngine::serial();

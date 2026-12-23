@@ -28,7 +28,7 @@
 use crate::common::subblock_fill::complex_fill;
 use crate::common::subblock_fill::real_fill;
 use crate::su2::{su2_irrep, su2_rule};
-use symtn::typed::Dest;
+use symtn::Dest;
 macro_rules! full_transpose_into {
     ($engine:ident, $tensor:expr, $destination:expr, $alpha:expr) => {{
         let tensor = &$tensor;
@@ -45,13 +45,12 @@ macro_rules! full_transpose_into {
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::sector::CheckedFusionAlgebra;
+use symtn::bounds::TensorScalar;
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
+    CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
+    MultiplicityFreeRigidSymbols, ProductSector, SectorCodec, U1FusionRule, U1Irrep,
 };
-use symtn::sector::{MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::typed::TensorScalar;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 use crate::common::{assert_moved, Payload};
 use crate::legs::{fz2_leg, su2_leg_2_2_1, u1_leg};
@@ -84,16 +83,13 @@ fn assert_not_a_reordering<D: Payload>(source: &[D], transformed: &[D], what: &s
 // Layout comparison
 // ---------------------------------------------------------------------------
 
-type Layout<S> = (
-    Vec<(bool, Vec<usize>)>,
-    Vec<symtn::typed::BlockFusionTrees<S>>,
-);
+type Layout<S> = (Vec<(bool, Vec<usize>)>, Vec<symtn::BlockFusionTrees<S>>);
 
 fn layout<R, D>(tensor: &TensorMap<R, D>) -> Layout<<R as SectorCodec>::Sector>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -143,7 +139,7 @@ macro_rules! device_matches_host {
 #[ignore = "requires a real CUDA device"]
 fn device_permute_braid_and_planar_match_the_host_for_u1_and_su2() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
     let u1_dual = u1_leg(&[(-1, 1), (0, 2), (1, 1)]).dual().unwrap();
     let su2 = su2_leg_2_2_1();
@@ -271,9 +267,9 @@ fn device_permute_braid_and_planar_match_the_host_for_u1_and_su2() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_u1_permute_after_a_degeneracy_change_matches_the_host() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let fixture = |engine: &mut dyn symtn::typed::Engine, outer: usize, inner: usize| {
+    let fixture = |engine: &mut dyn symtn::Engine, outer: usize, inner: usize| {
         let u1 = u1_leg(&[(-1, outer), (0, inner), (1, outer)]);
         let u1_dual = u1_leg(&[(-1, inner), (0, outer), (1, inner)])
             .dual()
@@ -295,7 +291,7 @@ fn device_u1_permute_after_a_degeneracy_change_matches_the_host() {
         let permuted = device
             .permute(cuda, &[2, 0], &[1, 3])
             .unwrap()
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap();
         let expected = changed.permute(engine, &[2, 0], &[1, 3]).unwrap();
         numerics::assert_entries_close(
@@ -315,7 +311,7 @@ fn device_u1_permute_after_a_degeneracy_change_matches_the_host() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_repartition_matches_the_host_at_every_split() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     // The remaining case: codomain/domain repartition, i.e. bends, on device.
     let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
@@ -326,7 +322,7 @@ fn device_repartition_matches_the_host_at_every_split() {
         let what = format!("U(1) repartition to {num_codomain}");
         let moved = device.repartition(cuda, num_codomain).unwrap();
         let expected = host.repartition(engine, num_codomain).unwrap();
-        let actual = moved.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+        let actual = moved.place(&mut symtn::CpuEngine::serial()).unwrap();
         numerics::assert_entries_close(
             &what,
             actual.dense_data().unwrap(),
@@ -356,7 +352,7 @@ fn device_repartition_matches_the_host_at_every_split() {
 #[ignore = "requires a real CUDA device"]
 fn device_product_providers_match_the_host_for_signs_and_recoupling() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
 
     // fZ2 x U(1): fermionic signs on top of a charge grading.
     let rule = Arc::new(
@@ -459,7 +455,7 @@ fn device_product_providers_match_the_host_for_signs_and_recoupling() {
 #[ignore = "requires a real CUDA device"]
 fn device_rank_five_transforms_match_the_host() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 1)]);
     let host: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, [&u1, &u1, &u1], [&u1, &u1], real_fill).unwrap();
@@ -500,7 +496,7 @@ fn device_rank_five_transforms_match_the_host() {
 #[ignore = "requires a real CUDA device"]
 fn device_lazy_adjoint_transforms_lower_onto_the_parent_like_the_host() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // Device twin of `lazy_adjoint_shared_owner.rs`: every transform of a lazy
     // adjoint lowers onto the parent and re-wraps, so it must equal the Host's
     // transform of the same lazy adjoint.
@@ -542,20 +538,20 @@ fn device_lazy_adjoint_transforms_lower_onto_the_parent_like_the_host() {
 /// that the set as a whole exercises motion, and — for a provider that
 /// recouples — a coefficient.
 fn assert_lazy_adjoint_transforms_match_host<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     parent: &TensorMap<R, D>,
     what: &str,
     recouples: bool,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: Payload + symtn::typed::CudaPayload,
+    D: Payload + symtn::bounds::CudaPayload,
 {
     let host_lazy = parent.adjoint(engine).unwrap();
     let device_lazy = parent.place(cuda).unwrap().adjoint(cuda).unwrap();
@@ -622,9 +618,7 @@ fn assert_lazy_adjoint_transforms_match_host<R, D>(
     let mut scaled = 0usize;
     for (operation, expected, actual) in pairs {
         let label = format!("{what} {operation}");
-        let actual = actual
-            .place(&mut symtn::typed::CpuEngine::serial())
-            .unwrap();
+        let actual = actual.place(&mut symtn::CpuEngine::serial()).unwrap();
         numerics::assert_entries_close(
             &label,
             actual.materialize(engine).unwrap().dense_data().unwrap(),
@@ -663,14 +657,11 @@ fn assert_lazy_adjoint_transforms_match_host<R, D>(
 /// A destination whose every element is NaN, on the model's space. Overwrite
 /// mode must clear it — every inactive destination layout included — so a
 /// surviving NaN proves a block the replay failed to write.
-fn poisoned_like<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    model: &TensorMap<R, D>,
-) -> TensorMap<R, D>
+fn poisoned_like<R, D>(engine: &mut dyn symtn::Engine, model: &TensorMap<R, D>) -> TensorMap<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -741,7 +732,7 @@ macro_rules! device_overwrite_matches_host {
 
         let mut host_destination = poisoned_like($engine, &$model);
         {
-            let $e: &mut dyn symtn::typed::Engine = &mut *$engine;
+            let $e: &mut dyn symtn::Engine = &mut *$engine;
             let $t = host_source;
             let $d = &mut host_destination;
             $body
@@ -750,7 +741,7 @@ macro_rules! device_overwrite_matches_host {
 
         let mut device_destination = poisoned_like($engine, &$model).place($cuda).unwrap();
         {
-            let $e: &mut dyn symtn::typed::Engine = &mut *$cuda;
+            let $e: &mut dyn symtn::Engine = &mut *$cuda;
             let $t = &device_source;
             let $d = &mut device_destination;
             $body
@@ -759,7 +750,7 @@ macro_rules! device_overwrite_matches_host {
 
         let what: &str = $what;
         let actual = device_destination
-            .place(&mut symtn::typed::CpuEngine::serial())
+            .place(&mut symtn::CpuEngine::serial())
             .unwrap();
         assert_payload_matches(
             actual.dense_data().unwrap(),
@@ -779,7 +770,7 @@ const REAL_ALPHAS: [f64; 4] = [1.0, -2.5, 0.0, -0.0];
 #[ignore = "requires a real CUDA device"]
 fn device_into_matches_the_host_for_every_alpha_and_method() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
     let u1_dual = u1_leg(&[(-1, 1), (0, 2), (1, 1)]).dual().unwrap();
     let real: TensorMap<_, f64> =
@@ -922,7 +913,7 @@ fn device_into_matches_the_host_for_every_alpha_and_method() {
 #[ignore = "requires a real CUDA device"]
 fn device_into_matches_the_host_for_recoupling_and_fermionic_providers() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
 
     // SU(2): Multi blocks, so the caller scale reaches the scatter rather than
     // a Single move, and the coefficients are not 1.
@@ -1137,7 +1128,7 @@ fn device_into_matches_the_host_for_recoupling_and_fermionic_providers() {
 #[ignore = "requires a real CUDA device"]
 fn device_into_matches_the_hosts_nan_pattern_for_every_alpha() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // At `alpha == 0` device and Host follow VectorInterface's
     // `scale(x, 0) = zero(x) * 0`: zeros whatever the source holds,
     // as TensorKit's `permute!(tdst, tsrc, p, 0, 0)`. Every other scale
@@ -1226,7 +1217,7 @@ fn device_into_matches_the_hosts_nan_pattern_for_every_alpha() {
 #[ignore = "requires a real CUDA device"]
 fn device_into_has_no_identity_short_circuit() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // The Host tree transform into a destination has none: an identity axis list still
     // writes `alpha * self` into the caller's destination. A device clone
     // short circuit would silently leave the destination poisoned.
@@ -1286,7 +1277,7 @@ fn device_into_has_no_identity_short_circuit() {
 #[ignore = "requires a real CUDA device"]
 fn device_into_reads_a_lazy_source_through_its_parent_like_the_host() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // A lazy-adjoint source of the device `*_into` is read
     // through its parent's device payload (storage-mapped structure, storage
     // conjugation per task), as on Host. Each call is compared against the
@@ -1327,8 +1318,8 @@ fn device_into_reads_a_lazy_source_through_its_parent_like_the_host() {
 /// on Host and on device into the same `dst0` (NaN for `beta = 0`, which
 /// must never be read), and asserts device == Host == the reference steps.
 fn assert_lazy_into_matches_host<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut symtn::typed::CudaEngine,
+    engine: &mut dyn symtn::Engine,
+    cuda: &mut symtn::CudaEngine,
     parent: &TensorMap<R, D>,
     alpha: D,
     beta: D,
@@ -1336,12 +1327,12 @@ fn assert_lazy_into_matches_host<R, D>(
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: Payload + symtn::typed::CudaPayload,
+    D: Payload + symtn::bounds::CudaPayload,
 {
     let host_lazy = parent.adjoint(engine).unwrap();
     let device_lazy = parent.place(cuda).unwrap().adjoint(cuda).unwrap();
@@ -1367,7 +1358,7 @@ fn assert_lazy_into_matches_host<R, D>(
             let model = oracle_eager.materialize(engine).unwrap();
             // Built afresh per use: a clone would share the payload and trip
             // the unique-ownership check.
-            let dst0 = |engine: &mut dyn symtn::typed::Engine| {
+            let dst0 = |engine: &mut dyn symtn::Engine| {
                 if beta == D::zero() {
                     poisoned_like(engine, &model)
                 } else {
@@ -1376,7 +1367,7 @@ fn assert_lazy_into_matches_host<R, D>(
             };
             let mut host_destination = dst0(engine);
             {
-                let $e: &mut dyn symtn::typed::Engine = &mut *engine;
+                let $e: &mut dyn symtn::Engine = &mut *engine;
                 let $s = &host_lazy;
                 let $d = &mut host_destination;
                 $into
@@ -1384,13 +1375,13 @@ fn assert_lazy_into_matches_host<R, D>(
             .unwrap();
             let mut device_destination = dst0(engine).place(cuda).unwrap();
             {
-                let $e: &mut dyn symtn::typed::Engine = &mut *cuda;
+                let $e: &mut dyn symtn::Engine = &mut *cuda;
                 let $s = &device_lazy;
                 let $d = &mut device_destination;
                 $into
             }
             .unwrap();
-            let actual = device_destination.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+            let actual = device_destination.place(&mut symtn::CpuEngine::serial()).unwrap();
             assert_payload_matches(
                 actual.dense_data().unwrap(),
                 host_destination.dense_data().unwrap(),

@@ -7,6 +7,7 @@ use symtn_core::PartRegions;
 use super::super::block_layout::{non_identity, scale_blocks_impl};
 use super::super::cuda_storage::CudaAdmission;
 use super::super::cuda_transform::{cuda_scale_regions_into, cuda_twist_regions};
+use super::super::twist_flip::TwistExec;
 use super::elementwise::{admit_operands, collect, owned, part_fault, PartOut};
 use super::transform::{allocate_parts, PartOutput};
 use super::*;

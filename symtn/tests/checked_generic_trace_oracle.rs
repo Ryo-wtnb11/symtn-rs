@@ -13,11 +13,12 @@
 
 use std::sync::Arc;
 use symtn::sector::LieIrrep;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 use num_complex::Complex64;
+use symtn::bounds::TensorScalar;
 use symtn::sector::LieGroupFusionRule;
-use symtn::typed::{ContractSpec, GradedSpace, TensorMap, TensorScalar};
+use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::common::su_irrep;
 use crate::numerics;
@@ -167,14 +168,14 @@ where
 
 #[test]
 fn checked_su2_trace_matches_identity_contraction() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     cases::<f64>(engine, 2);
     cases::<Complex64>(engine, 2);
 }
 
 #[test]
 fn checked_su3_trace_matches_identity_contraction() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     cases::<f64>(engine, 3);
     cases::<Complex64>(engine, 3);
 }

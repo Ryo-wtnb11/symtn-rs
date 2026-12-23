@@ -17,7 +17,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{CpuEngine, Engine, GradedSpace, TensorMap};
+use symtn::{CpuEngine, Engine, GradedSpace, TensorMap};
 
 use crate::numerics;
 
@@ -186,7 +186,7 @@ macro_rules! device {
             let (xd, yd) = (x.place($cuda).unwrap(), y.place($cuda).unwrap());
             xd.axpby($cuda, a, &yd, b)
                 .unwrap()
-                .place(&mut symtn::typed::CpuEngine::serial())
+                .place(&mut symtn::CpuEngine::serial())
                 .unwrap()
         }
     };
@@ -196,7 +196,7 @@ macro_rules! device {
 #[test]
 #[ignore = "requires a CUDA device"]
 fn axpby_matches_dense_expansion_on_cuda() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     symmetry!(engine, u1_legs(), physical_case, device!(cuda));
     symmetry!(engine, su2_legs(), physical_case, device!(cuda));

@@ -104,7 +104,7 @@ where
     ///
     /// ```compile_fail
     /// use symtn::sector::U1FusionRule;
-    /// use symtn::typed::TensorMap;
+    /// use symtn::TensorMap;
     ///
     /// fn removed(x: &TensorMap<U1FusionRule, f64>) {
     ///     let _ = x.add(x, 1.0, 2.0);
@@ -164,7 +164,7 @@ where
     }
 
     /// Returns `factor * self`: `factor` a payload scalar, or on tracked
-    /// storage a tracked scalar of the payload dtype ([`ScaleFactor`]); a
+    /// storage a tracked scalar of the payload dtype; a
     /// tracked scalar of another dtype goes through `AdScalar::convert` first.
     ///
     /// Compact diagonal storage stays compact. A dense lazy adjoint remains
@@ -257,9 +257,9 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Dest, Error, GradedSpace, TensorMap};
+    /// use symtn::{Dest, Error, GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
     /// let mut y = x.zeros_like(engine)?;
@@ -270,7 +270,7 @@ where
     /// let shared = y.clone();
     /// assert_eq!(x.axpby_into(engine, Dest::accumulate(&mut y)), Err(Error::DestinationShared));
     /// drop(shared);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn axpby_into(
         &self,
@@ -755,9 +755,9 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Error, GradedSpace, TensorMap};
+    /// use symtn::{Error, GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let mut t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
     /// let expected = t.scale(engine, 2.0)?;
@@ -767,7 +767,7 @@ where
     /// let shared = t.clone();
     /// assert_eq!(t.scale_in_place(engine, 2.0), Err(Error::DestinationShared));
     /// drop(shared);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     pub fn scale_in_place(
         &mut self,

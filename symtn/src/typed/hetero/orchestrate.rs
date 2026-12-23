@@ -11,7 +11,7 @@
 use smallvec::SmallVec;
 use symtn_dense::{cuda_transfer_stats, merge_cuda_transfer_stats, CudaTransferStats, Engine};
 
-use crate::error::Error;
+use crate::Error;
 
 /// One part's failure, ranked by the operation's phase order (lower first)
 /// and then by the global index of the block it concerns.

@@ -3,19 +3,16 @@
 //! operands, rejections, and the typed workspace pools of the plan cache.
 
 use std::sync::Arc;
-use symtn::typed::ContractSpec;
-use symtn::typed::Engine;
+use symtn::{ContractSpec, Engine};
 
+use symtn::bounds::TensorScalar;
+use symtn::error::FusionAlgebraError;
 use symtn::sector::{
-    charge, FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
+    charge, CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
+    MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, ProductSector, SectorCodec,
+    TypedSectorAdmission, U1FusionRule, U1Irrep,
 };
-use symtn::sector::{
-    CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
-    TypedSectorAdmission,
-};
-use symtn::typed::FusionAlgebraError;
-use symtn::typed::{Complex64, Error, TensorScalar};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Complex64, Error, GradedSpace, TensorMap};
 use symtn_network::plan_cache;
 
 use crate::network_support;
@@ -87,7 +84,7 @@ where
 #[test]
 fn typed_host_network_provider_dtype_matrix_matches_direct_contract() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let u1 = u1_leg_2_3_2();
     assert_pair_case::<_, f64>(engine, &u1, 750_100);
     assert_pair_case::<_, Complex64>(engine, &u1, 750_102);
@@ -137,7 +134,7 @@ fn typed_host_network_provider_dtype_matrix_matches_direct_contract() {
 #[test]
 fn typed_workspaces_are_kept_per_payload_type_and_reused() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let u1 = u1_leg_2_3_2();
     assert_pair_case::<_, f64>(engine, &u1, 750_200);
     assert_pair_case::<_, Complex64>(engine, &u1, 750_202);
@@ -202,7 +199,7 @@ where
 #[test]
 fn pairwise_network_matches_direct_high_rank_contract() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_high_rank_pairwise(engine, &u1_leg_2_3_2());
     assert_high_rank_pairwise(engine, &su2_leg_2_2_1());
 }
@@ -246,7 +243,7 @@ where
 #[test]
 fn permuted_output_labels_match_ordered_contract() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_permuted_output(engine, &u1_leg_2_3_2());
     assert_permuted_output(engine, &su2_leg_2_2_1());
 }
@@ -277,7 +274,7 @@ where
 #[test]
 fn single_tensor_network_is_a_permute() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_single_permute(engine, &u1_leg_2_3_2());
     assert_single_permute(engine, &su2_leg_2_2_1());
 }
@@ -314,7 +311,7 @@ where
 #[test]
 fn scalar_output_with_conj_matches_norm_squared() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_conj_norm(engine, &u1_leg_2_3_2());
     assert_conj_norm(engine, &su2_leg_2_2_1());
 }
@@ -365,7 +362,7 @@ where
 #[test]
 fn three_tensor_chain_with_conj_matches_manual_contraction() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_three_tensor_chain(engine, &u1_leg_2_3_2());
     assert_three_tensor_chain(engine, &su2_leg_2_2_1());
 }
@@ -373,7 +370,7 @@ fn three_tensor_chain_with_conj_matches_manual_contraction() {
 #[test]
 fn wrong_input_codomain_split_is_rejected() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let space = u1_leg_2_3_2();
     let lhs =
         TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 161).unwrap();
@@ -389,7 +386,7 @@ fn wrong_input_codomain_split_is_rejected() {
 #[test]
 fn contracted_leg_degeneracy_mismatch_spells_out_both_legs() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1FusionRule);
     let lhs_space = GradedSpace::new(
         Arc::clone(&provider),
@@ -439,8 +436,8 @@ fn assert_host_network_contraction_rejects_non_symmetric<const ANYONIC: bool>(
             Error::Operation(operation)
                 if matches!(
                     **operation,
-                    symtn::typed::OperationError::UnsupportedContractionBraiding {
-                        operation: symtn::typed::BraidingOp::Contraction,
+                    symtn::error::OperationError::UnsupportedContractionBraiding {
+                        operation: symtn::error::BraidingOp::Contraction,
                         style,
                     } if !style.is_symmetric()
                 )
@@ -459,7 +456,7 @@ fn assert_host_network_contraction_rejects_non_symmetric<const ANYONIC: bool>(
 #[test]
 fn host_network_contraction_requires_symmetric_braiding() {
     let _cache = crate::plan_cache_serial();
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     assert_host_network_contraction_rejects_non_symmetric::<false>(engine);
     assert_host_network_contraction_rejects_non_symmetric::<true>(engine);
 }
@@ -471,13 +468,8 @@ fn network_contract_agrees_across_engine_widths() {
     // each pairwise step has several unequal blocks for the scheduler to split.
     let leg = u1_leg_2_3_2();
     let make = |seed| {
-        TensorMap::<_, f64>::rand_with_seed(
-            &mut symtn::typed::CpuEngine::serial(),
-            [&leg],
-            [&leg],
-            seed,
-        )
-        .unwrap()
+        TensorMap::<_, f64>::rand_with_seed(&mut symtn::CpuEngine::serial(), [&leg], [&leg], seed)
+            .unwrap()
     };
     let (a, b, c) = (make(750_200), make(750_201), make(750_202));
     let network = net(
@@ -486,11 +478,11 @@ fn network_contract_agrees_across_engine_widths() {
         &["l"],
     );
     let serial = network
-        .contract(&mut symtn::typed::CpuEngine::serial(), &[&a, &b, &c])
+        .contract(&mut symtn::CpuEngine::serial(), &[&a, &b, &c])
         .unwrap();
-    let pool = symtn::typed::Pool::builder().threads(4).build().unwrap();
+    let pool = symtn::Pool::builder().threads(4).build().unwrap();
     let wide = network
-        .contract(&mut symtn::typed::CpuEngine::new(pool), &[&a, &b, &c])
+        .contract(&mut symtn::CpuEngine::new(pool), &[&a, &b, &c])
         .unwrap();
     let terms = leg.dim().unwrap().ceil() as usize;
     numerics::assert_slices_close(

@@ -23,14 +23,14 @@ macro_rules! nonfinite_factor_errors {
             (
                 "eigh",
                 text(
-                    t.eigh_vals($engine, rows, cols, symtn::typed::HermitianTol::DEFAULT)
+                    t.eigh_vals($engine, rows, cols, symtn::HermitianTol::DEFAULT)
                         .map(drop),
                 ),
             ),
             (
                 "eigh",
                 text(
-                    t.eigh_full($engine, rows, cols, symtn::typed::HermitianTol::DEFAULT)
+                    t.eigh_full($engine, rows, cols, symtn::HermitianTol::DEFAULT)
                         .map(drop),
                 ),
             ),
@@ -48,8 +48,8 @@ pub(crate) fn refusal<E: std::error::Error + 'static>(error: &E) -> (Option<&'st
         |&error| error.source(),
     )
     .find_map(
-        |error| match error.downcast_ref::<symtn::typed::OperationError>() {
-            Some(symtn::typed::OperationError::InvalidArgument { message }) => Some(*message),
+        |error| match error.downcast_ref::<symtn::error::OperationError>() {
+            Some(symtn::error::OperationError::InvalidArgument { message }) => Some(*message),
             _ => None,
         },
     );

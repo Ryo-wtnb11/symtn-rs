@@ -93,6 +93,7 @@ pub(crate) struct MovedSectorMap {
     pub(crate) images: Box<[SectorId]>,
 }
 
+/// Why a [`SectorLeg`] could not be built.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SectorLegConstructionError {
@@ -111,6 +112,7 @@ impl fmt::Display for SectorLegConstructionError {
 
 impl std::error::Error for SectorLegConstructionError {}
 
+/// One leg as raw sector ids with their degeneracies, and its dual flag.
 #[derive(Clone)]
 pub struct SectorLeg {
     data: Arc<SectorLegData>,

@@ -3,19 +3,16 @@
 
 use std::fmt::Debug;
 use std::sync::Arc;
-use symtn::typed::ContractSpec;
-use symtn::typed::Dest;
+use symtn::{ContractSpec, Dest};
 
+use symtn::bounds::TensorScalar;
+use symtn::error::FusionAlgebraError;
 use symtn::sector::{
-    charge, FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
+    charge, CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
+    MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, ProductSector, SectorCodec,
+    TypedSectorAdmission, U1FusionRule, U1Irrep,
 };
-use symtn::sector::{
-    CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
-    TypedSectorAdmission,
-};
-use symtn::typed::FusionAlgebraError;
-use symtn::typed::{Complex64, TensorScalar};
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, TensorMap};
 
 fn assert_same<R, D>(actual: &TensorMap<R, D>, expected: &TensorMap<R, D>)
 where

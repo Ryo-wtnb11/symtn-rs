@@ -26,6 +26,7 @@ use super::super::cuda_scalar::{
 use super::super::cuda_storage::CudaAdmission;
 use super::super::cuda_transfer::cuda_adjoint_lowering;
 use super::super::linear_ops::{axpby_slice, host_combine};
+use super::super::reduction_ops::ReduceExec;
 use super::stage::Read;
 use super::transform::{allocate_parts, DestinationPart, PartOutput};
 use super::*;

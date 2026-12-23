@@ -8,9 +8,9 @@ use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
-use symtn::typed::Engine;
+use symtn::Engine;
 #[cfg(feature = "cgc-gen")]
-use symtn::typed::HermitianTol;
+use symtn::HermitianTol;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -23,8 +23,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{GradedSpace, TensorMap};
-use symtn::typed::{Lq, Qr, Svd};
+use symtn::{GradedSpace, Lq, Qr, Svd, TensorMap};
 
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
@@ -204,13 +203,13 @@ macro_rules! all_symmetries {
 
 #[test]
 fn side_only_full_and_null_factors_are_complete_real() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     all_symmetries!(engine, f64, real);
 }
 
 #[test]
 fn side_only_full_and_null_factors_are_complete_complex() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     all_symmetries!(engine, Complex64, complex);
 }
 
@@ -546,14 +545,14 @@ mod checked_generic {
 
     #[test]
     fn checked_generic_side_only_identity_is_literal_in_tree_order() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         checked_literal_side_only!(engine, f64);
         checked_literal_side_only!(engine, Complex64);
     }
 
     #[test]
     fn checked_generic_full_qr_lq_bonds_are_fused_sides() {
-        let engine = &mut symtn::typed::CpuEngine::serial();
+        let engine = &mut symtn::CpuEngine::serial();
         multiplicity_free_full_qr_lq_bonds!(engine, f64);
         checked_full_qr_lq_bonds!(engine, f64);
         multiplicity_free_full_qr_lq_bonds!(engine, Complex64);

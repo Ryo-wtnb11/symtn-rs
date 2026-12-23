@@ -26,9 +26,9 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(
     ///     U1FusionRule,
     ///     [(charge(0), 2), (charge(1), 1)],
@@ -39,7 +39,7 @@ where
     /// assert_eq!(owned.dense_data()?, adjoint.materialize(engine)?.dense_data()?);
     /// owned.scale_in_place(engine, 2.0)?;
     /// assert_ne!(owned.dense_data()?, adjoint.materialize(engine)?.dense_data()?);
-    /// # Ok::<(), symtn::typed::Error>(())
+    /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
     /// # CUDA storage
@@ -240,9 +240,9 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Error, GradedSpace, TensorMap};
+    /// use symtn::{Error, GradedSpace, TensorMap};
     ///
-    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
     /// assert_eq!(t.dense_data()?.len(), 4);

@@ -13,13 +13,11 @@ use crate::su2::{su2_irrep, su2_rule};
 #[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
-use symtn::sector::charge;
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
+    charge, FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector,
+    U1FusionRule, U1Irrep,
 };
-use symtn::typed::Engine;
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{Engine, GradedSpace, TensorMap};
 
 fn cache(kind: StructureCacheKind) -> StructureCacheInfo {
     symtn::cache::stats()
@@ -156,7 +154,7 @@ macro_rules! check_rule {
 
 #[test]
 fn u1_degeneracy_change_rebuilds_without_the_coefficient_cache() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
     let leg = |sectors: &[(i32, usize)]| {
@@ -178,7 +176,7 @@ fn u1_degeneracy_change_rebuilds_without_the_coefficient_cache() {
 
 #[test]
 fn su2_degeneracy_change_reuses_the_composed_coefficients() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
     let leg = |sectors: &[(usize, usize)]| {
@@ -196,7 +194,7 @@ fn su2_degeneracy_change_reuses_the_composed_coefficients() {
 
 #[test]
 fn fermion_u1_degeneracy_change_rebuilds_without_the_coefficient_cache() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
     let leg = |sectors: &[(i32, usize)]| {
@@ -227,7 +225,7 @@ fn fermion_u1_degeneracy_change_rebuilds_without_the_coefficient_cache() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_su3_degeneracy_change_reuses_the_composed_coefficients() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
     use symtn::sector::LieGroupFusionRule;

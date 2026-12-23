@@ -65,7 +65,7 @@ use symtn::expert::{
     MovementCalibration,
 };
 use symtn::sector::U1FusionRule;
-use symtn::typed::{CpuEngine, GradedSpace, TensorMap};
+use symtn::{CpuEngine, GradedSpace, TensorMap};
 
 pub const PROTOCOL: &str = "settle-rounds/3";
 pub const SETTLE: Duration = Duration::from_millis(1000);

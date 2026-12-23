@@ -4,8 +4,9 @@
 //!
 //! Run with `cargo run -p symtn --example errors`.
 
+use symtn::error::Alternative;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::typed::{Alternative, CpuEngine, Error, GradedSpace, TensorMap, Truncation};
+use symtn::{CpuEngine, Error, GradedSpace, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();

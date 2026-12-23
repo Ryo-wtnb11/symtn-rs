@@ -307,8 +307,8 @@ process allocator (glibc malloc or a replacement on Linux) is the
 application's choice; symtn does not install or tune one.
 
 On a multi-socket or NUMA host, thread placement is the pool's setting.
-`symtn::typed::Pool` is threadteam's pool, whose default
-`symtn::typed::PinStrategy::Spread` deals participants round-robin over the
+`symtn::Pool` is threadteam's pool, whose default
+`symtn::PinStrategy::Spread` deals participants round-robin over the
 NUMA nodes of the affinity mask;
 `Pool::builder().threads(n).pin_strategy(PinStrategy::Pack).build()?` fills one
 node first. On one 2-socket, 4-node, 96-core Xeon
@@ -573,7 +573,7 @@ The other dense problems still run block after block on the whole engine.
 Callers can still give each GEMM the whole pool with
 `CpuEngine::new(pool).with_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Inner))`
 (or `CpuEngine::set_batch_policy`; `CpuBatchPolicy` and `CpuBatchStrategy`
-are in `symtn::typed`), or force lanes with `Outer` or `Split`. A backend-free Host region (plan compile, strided
+are at the `symtn` root), or force lanes with `Outer` or `Split`. A backend-free Host region (plan compile, strided
 moves) takes the engine's placement token; a serial engine never forks.
 A Host vector operation on a dense payload (`axpby_into` and copy,
 `scale`, `scale_in_place`, `axpby`, `inner`, `norm`) decides its width

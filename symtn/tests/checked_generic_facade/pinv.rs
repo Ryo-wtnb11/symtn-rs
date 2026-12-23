@@ -153,7 +153,7 @@ macro_rules! assert_sun_polar_laws {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_polar_and_pinv_accept_facade_layouts_of_rank_three_and_four() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // What: polar and pinv are defined for every TensorMap (TensorKit
     // left_polar / right_polar / pinv); multi-leg SU(3) facade layouts with
@@ -383,7 +383,7 @@ fn assert_sun_checked_generic_pinv<D>(
     off_diagonal: D,
     close: impl Fn(D, D) -> f64,
 ) where
-    D: symtn::typed::AdvancedLinalgScalar + fmt::Debug + PartialEq,
+    D: symtn::bounds::AdvancedLinalgScalar + fmt::Debug + PartialEq,
 {
     use symtn::sector::LieGroupFusionRule;
 
@@ -528,7 +528,7 @@ fn assert_sun_checked_generic_pinv<D>(
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn sun_checked_generic_pinv_cross_mu_full_keys_for_both_dtypes() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     for (n, label) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
         assert_sun_checked_generic_pinv::<f64>(

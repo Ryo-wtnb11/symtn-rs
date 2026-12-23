@@ -6,7 +6,7 @@ use num_complex::Complex64;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 #[test]
 fn solve_roles_equal_explicit_permutation_and_reconstruct_rhs() {
@@ -83,10 +83,10 @@ fn solve_roles_equal_explicit_permutation_and_reconstruct_rhs() {
     }
 
     assert!(
-        matches!(a.solve(engine, &[0, 0], &[1, 3], &b, b_rows, b_cols), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 4, .. }))
+        matches!(a.solve(engine, &[0, 0], &[1, 3], &b, b_rows, b_cols), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::InvalidPermutation { rank: 4, .. }))
     );
     assert!(
-        matches!(a.solve(engine, a_rows, a_cols, &b, &[0, 0], &[1, 3]), Err(symtn::typed::Error::Operation(e)) if matches!(*e, symtn::typed::OperationError::InvalidPermutation { rank: 4, .. }))
+        matches!(a.solve(engine, a_rows, a_cols, &b, &[0, 0], &[1, 3]), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::InvalidPermutation { rank: 4, .. }))
     );
 }
 

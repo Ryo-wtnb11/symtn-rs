@@ -25,9 +25,8 @@ use super::*;
 ///
 /// ```
 /// use symtn::sector::{charge, LieGroupFusionRule, U1FusionRule};
-/// use symtn::typed::{
-///     Error, ExecContext, FactorizationScalar, GradedSpace, TensorMap, TensorRule,
-/// };
+/// use symtn::{Error, ExecContext, GradedSpace, TensorMap};
+/// use symtn::bounds::{FactorizationScalar, TensorRule};
 ///
 /// /// `‖t − U·S·V‖` for the compact SVD of `t` split after its first leg.
 /// fn svd_residual<R, D>(
@@ -47,7 +46,7 @@ use super::*;
 ///     Ok(residual.into())
 /// }
 ///
-/// let engine = &mut symtn::typed::CpuEngine::serial();
+/// let engine = &mut symtn::CpuEngine::serial();
 /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
 /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
 /// assert!(svd_residual(engine, &t)? < 1e-12);
@@ -55,7 +54,7 @@ use super::*;
 /// // A checked Generic rule satisfies the same bound.
 /// fn generic_over<R: TensorRule<f64>>() {}
 /// generic_over::<LieGroupFusionRule>();
-/// # Ok::<(), symtn::typed::Error>(())
+/// # Ok::<(), symtn::Error>(())
 /// ```
 pub trait TensorRule<D: TensorScalar>:
     Sized
@@ -179,10 +178,12 @@ where
 /// Tensor-side tree-transform execution selected by a provider-owned mode.
 ///
 /// ```
-/// use symtn::sector::{CheckedGenericAdmissionMode, CheckedGenericRigidSymbols, TypedSectorAdmission};
-/// use symtn::typed::TensorMap;
+/// use symtn::sector::{
+///     CheckedGenericAdmissionMode, CheckedGenericRigidSymbols, TypedSectorAdmission,
+/// };
+/// use symtn::TensorMap;
 ///
-/// fn checked_transpose<R>(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<R, f64>)
+/// fn checked_transpose<R>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<R, f64>)
 /// where
 ///     R: TypedSectorAdmission<
 ///             Error = <R as symtn::sector::CheckedGenericFusion>::Error,

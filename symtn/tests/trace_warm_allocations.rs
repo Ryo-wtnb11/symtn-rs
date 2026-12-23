@@ -2,13 +2,13 @@
 
 use std::hint::black_box;
 use symtn::sector::charge;
-use symtn::typed::Dest;
+use symtn::Dest;
 
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 
@@ -82,7 +82,7 @@ macro_rules! warm_trace_calls {
 /// traced pairs, a bosonic and a fermionic rule.
 #[test]
 fn warm_unique_trace_allocations_do_not_grow_with_terms() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let check = |label: &str, small: (usize, u64, u64), large: (usize, u64, u64)| {
         assert!(

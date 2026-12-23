@@ -92,8 +92,8 @@ where
     ///     TableCategory,
     /// };
     /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
-    /// use symtn::typed::{GradedSpace, TensorMap};
-    /// # let engine = &mut symtn::typed::CpuEngine::serial();
+    /// use symtn::{GradedSpace, TensorMap};
+    /// # let engine = &mut symtn::CpuEngine::serial();
     /// let category = TableCategory::fibonacci();
     /// let rule: Table =
     ///     CategoryRule::try_new(category, EnumeratedCodec::new()).unwrap();

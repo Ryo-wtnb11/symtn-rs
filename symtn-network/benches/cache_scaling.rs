@@ -53,7 +53,7 @@ use symtn_core as sector_types;
 
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{ContractSpec, CpuEngine, Engine, GradedSpace, TensorMap};
+use symtn::{ContractSpec, CpuEngine, Engine, GradedSpace, TensorMap};
 use symtn_core::{core_reset_epoch, StructureCache};
 use symtn_network::{plan_cache, Network};
 

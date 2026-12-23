@@ -39,8 +39,7 @@
 
 use crate::su2::Su2Rule;
 use symtn::sector::U1FusionRule;
-use symtn::typed::TensorMap;
-use symtn::typed::{Complex64, Error};
+use symtn::{Complex64, Error, TensorMap};
 
 use crate::common::complex_fill;
 use crate::numerics;
@@ -151,8 +150,8 @@ fn assert_normalized<R, D>(
     t: &TensorMap<R, D>,
     norms: &[f64; 4],
 ) where
-    R: symtn::typed::TensorRule<D>,
-    D: symtn::typed::TensorScalar + numerics::Numeric + std::ops::Mul<f64, Output = D>,
+    R: symtn::bounds::TensorRule<D>,
+    D: symtn::bounds::TensorScalar + numerics::Numeric + std::ops::Mul<f64, Output = D>,
 {
     let norm = norms[1];
     let unit = t.normalize(engine).unwrap();
@@ -193,9 +192,8 @@ fn normalize_divides_by_tensorkit_norm() {
 fn normalize_fibonacci_unit_norm() {
     use crate::tables::{fib_object, table_fibonacci};
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let leg =
-        symtn::typed::GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)])
-            .unwrap();
+    let leg = symtn::GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)])
+        .unwrap();
     let t: TensorMap<_, Complex64> =
         TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 7).unwrap();
     let unit = t.normalize(engine).unwrap();

@@ -17,9 +17,9 @@
 
 #![cfg(feature = "cuda")]
 
-use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
+use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
 use symtn::sector::U1FusionRule;
-use symtn::typed::{CpuEngine, CudaStorage, Error, HeteroEngine, TensorMap};
+use symtn::{CpuEngine, CudaStorage, Device, Error, HeteroEngine, TensorMap};
 
 use crate::common::cuda_engine;
 use crate::fixtures::{alternating, at, block_bytes, device_parts, hetero, G, H};
@@ -218,7 +218,7 @@ fn changed_blocks_move() {
 #[ignore = "needs two CUDA devices"]
 fn replacement_shares_part() {
     let cpu = &mut CpuEngine::serial();
-    let second = symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(1))
+    let second = symtn::CudaEngine::open(symtn::CudaDeviceId::from_ordinal(1))
         .expect("CUDA device 1 must be available for the two-device suite");
     let mut hx = HeteroEngine::new(CpuEngine::serial(), [cuda_engine(), second]).unwrap();
     let tensor = fixture(cpu);

@@ -17,8 +17,7 @@
 
 use num_complex::Complex64;
 use symtn::sector::U1Irrep;
-use symtn::typed::TensorMap;
-use symtn::typed::{Eig, GradedSpace};
+use symtn::{Eig, GradedSpace, TensorMap};
 
 use crate::numerics;
 use crate::truncation_oracle;
@@ -40,7 +39,7 @@ macro_rules! assert_eig_composition {
     ($engine:ident, $source:expr, $complex:expr, $truncation:expr, $policy:expr, $case:expr) => {{
         let source = &$source;
         let case: &str = $case;
-        let truncation: &symtn::typed::Truncation = &$truncation;
+        let truncation: &symtn::Truncation = &$truncation;
 
         let Eig { d, v } = source
             .eig_full($engine, &codomain_axes(&source), &domain_axes(&source))
@@ -162,12 +161,12 @@ fn triangular<R, D>(
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec,
-    D: symtn::typed::TensorScalar,
+    D: symtn::bounds::TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     TensorMap::from_subblock_fn(engine, [leg], [leg], |_, indices| {
@@ -184,7 +183,7 @@ fn real_triangular<R>(leg: &GradedSpace<R>, seed: u64) -> TensorMap<R, f64>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
@@ -204,7 +203,7 @@ fn complex_triangular<R>(leg: &GradedSpace<R>, seed: u64) -> TensorMap<R, Comple
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
@@ -322,7 +321,7 @@ fn a_whole_sector_is_dropped_from_the_eig_bond() {
         engine,
         source,
         source.convert::<Complex64>(engine).unwrap(),
-        symtn::typed::Truncation::relative_cutoff(1e-3),
+        symtn::Truncation::relative_cutoff(1e-3),
         truncation_oracle::Policy::RelativeCutoff(1e-3),
         "drop"
     );
@@ -343,7 +342,7 @@ fn multi_tree_triangular<R>(codomain: [&GradedSpace<R>; 2], seed: u64) -> Tensor
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::typed::FusionAlgebraError,
+            Error = symtn::error::FusionAlgebraError,
             Mode = symtn::sector::MultiplicityFreeAdmissionMode,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
@@ -377,7 +376,7 @@ where
 
 #[test]
 fn multi_tree_eig_composition_matches_the_hand_selection_for_every_policy() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     // Two U(1) legs: coupled sector 1 carries the trees (0, 1) and (1, 0).
     let leg = u1_leg(&[(0, 2), (1, 2)]);
     let source = multi_tree_triangular([&leg, &leg], 0x0e19_0008);
@@ -563,7 +562,7 @@ macro_rules! assert_shuffled_eig_composition {
 
 #[test]
 fn shuffled_eig_bond_is_truncated_at_tensorkits_stored_positions() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
+    let engine = &mut symtn::CpuEngine::serial();
     let leg = u1_leg(&[(-1, 2), (0, 4), (1, 3)]);
     assert_shuffled_eig_composition!(
         engine,

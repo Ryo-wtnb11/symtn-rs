@@ -6,11 +6,11 @@
 
 use crate::common::ErrorKind as _;
 use crate::prepared;
-use symtn::typed::Engine;
+use symtn::Engine;
 
 #[allow(unused_imports)]
 use num_complex::{Complex32, Complex64};
-use symtn::typed::{
+use symtn::{
     ComposePlan, ContractPlan, ContractSpec, EighFullPlan, HermitianTol, StackedTensorMap,
 };
 
@@ -113,8 +113,8 @@ fn the_first_call_after_a_failure_allocates_no_more_than_a_warm_call() {
             |engine| {
                 assert!(matches!(
                     eigh.execute(engine, &other, &mut workspace.borrow_mut()),
-                    Err(symtn::typed::BatchError::Operation(
-                        symtn::typed::Error::BatchSignatureMismatch { .. }
+                    Err(symtn::error::BatchError::Operation(
+                        symtn::Error::BatchSignatureMismatch { .. }
                     ))
                 ))
             },
