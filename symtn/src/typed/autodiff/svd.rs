@@ -35,6 +35,7 @@ use super::leg::{leg_op, LegOp};
 use super::phase::infinitesimal_phases;
 use super::spectral::{BondPositions, Check, Kernel, Part, Spectral, SpectralScaleOp, Term};
 use super::*;
+use crate::typed::factorize::svd_bond_legs;
 
 pub(super) const KEPT_SVD_FAMILY: &str = "symtn.kept_svd.v1";
 
@@ -518,19 +519,6 @@ struct Kept<R> {
     factors: [BoundDynamicFusionMapSpace<R>; 3],
 }
 
-/// The legs of `U`, `S` and `Vᴴ` (in that order) a selection of the bond
-/// restricts: `U`'s domain, both of `S`'s, `Vᴴ`'s codomain.
-fn bond_legs<'a, R>(
-    u: &BoundDynamicFusionMapSpace<R>,
-    selection: &'a LegSelection<R>,
-) -> [Vec<(usize, &'a LegSelection<R>)>; 3] {
-    [
-        vec![(u.space().nout(), selection)],
-        vec![(0, selection), (1, selection)],
-        vec![(0, selection)],
-    ]
-}
-
 /// The positions of `selection`'s parent leg it does not keep, or `None`
 /// when it keeps all of them.
 fn complement<R>(selection: &LegSelection<R>) -> Result<Option<LegSelection<R>>, Error>
@@ -586,7 +574,7 @@ where
     let spaces = factors
         .each_ref()
         .map(|factor| factor.logical_space().clone());
-    let legs = bond_legs(&spaces[0], selection);
+    let legs = svd_bond_legs(spaces[0].space().nout(), selection);
     let mut kept = Vec::with_capacity(3);
     for (space, legs) in spaces.iter().zip(&legs) {
         kept.push(crate::typed::space::restricted_space(space, legs)?);
@@ -660,8 +648,8 @@ trait KeptPayload: std::fmt::Debug + Send + Sync {
 
     fn same(&self, other: &dyn KeptPayload) -> bool;
 
-    /// The kept factors cut from the compact `factors`, then copies of
-    /// those.
+    /// The kept factors cut from the compact `factors` on the spaces the
+    /// recording staged, then copies of the compact ones.
     fn execute(
         &self,
         engine: &mut dyn tenferro_tensor::Engine,
@@ -715,7 +703,7 @@ where
     /// The restriction of compact factor `slot` to the kept set, or the
     /// embedding of its kept factor back.
     fn leg(&self, slot: usize, embed: bool) -> Result<LegOp, SemanticAdError> {
-        let legs = bond_legs(&self.compact.outputs[0], &self.kept.selection);
+        let legs = svd_bond_legs(self.compact.outputs[0].space().nout(), &self.kept.selection);
         leg_op::<R, D>(
             &self.compact.runtime,
             &self.compact.outputs[slot],
@@ -787,22 +775,22 @@ where
         engine: &mut dyn tenferro_tensor::Engine,
         factors: [&TensorRead<'_>; 3],
     ) -> tenferro_tensor::Result<Vec<Tensor>> {
+        let fail = failure(KEPT_SVD_FAMILY);
+        admit_host_engine(&mut Engines::single(&mut *engine)).map_err(|error| fail(&error))?;
         let compact = &self.compact.outputs;
-        let legs = bond_legs(&compact[0], &self.kept.selection);
+        let legs = svd_bond_legs(compact[0].space().nout(), &self.kept.selection);
         let mut outputs = Vec::with_capacity(6);
-        for (((input, space), legs), staged) in factors
+        for (((input, space), legs), kept) in factors
             .iter()
             .zip(compact)
             .zip(&legs)
             .zip(&self.kept.factors)
         {
-            let factor = host::<R, D>(
-                &self.compact.runtime,
-                space,
-                input.as_slice::<D>()?.to_vec(),
-            );
-            let kept = factor.restrict_leg(&mut Engines::single(&mut *engine), legs);
-            outputs.extend(finish(KEPT_SVD_FAMILY, kept, staged)?);
+            let runs = restriction_runs(space.space().rank(), legs);
+            let operand = symtn_tensors::FusionOperand::direct(space.space());
+            let data = restrict_payload(kept, operand, input.as_slice::<D>()?, &runs)
+                .map_err(|error| fail(&error))?;
+            outputs.extend(payload_output(data)?);
         }
         for input in factors {
             outputs.extend(payload_output(input.as_slice::<D>()?.to_vec())?);
