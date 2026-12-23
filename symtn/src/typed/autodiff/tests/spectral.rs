@@ -62,6 +62,7 @@ fn part_of(part: Part, at: &dyn Fn(usize, usize) -> Complex64, i: usize, j: usiz
         Part::All => at(i, j),
         Part::Hermitian => (at(i, j) + at(j, i).conj()) * 0.5,
         Part::AntiHermitian => (at(i, j) - at(j, i).conj()) * 0.5,
+        Part::Adjoint => at(j, i).conj(),
     }
 }
 
@@ -422,6 +423,10 @@ fn spectral_scale_rank_kernels() {
         spec(Kernel::FromRank, 1, Part::All),
         spec(Kernel::ToRank, 0, Part::All),
         spec(Kernel::ToRank, 1, Part::All),
+        spec(Kernel::FromRank, 0, Part::Adjoint),
+        spec(Kernel::FromRank, 1, Part::Adjoint),
+        spec(Kernel::ToRank, 0, Part::Adjoint),
+        spec(Kernel::ToRank, 1, Part::Adjoint),
         spec(Kernel::RankCol, 0, Part::All),
         spec(Kernel::RankRow, 0, Part::All),
         spec(Kernel::InvCol, 0, Part::All),
@@ -957,8 +962,10 @@ where
 }
 
 /// The sums the SVD's rules emit, on a spectrum with a value past the rank:
-/// the pullback's middle factor with its `diag(Re ΔS)` term. Real and
-/// complex, U(1) and SU(2).
+/// the pullback's middle factor with its `diag(Re ΔS)` term, and the two of
+/// the pushforward, `H + A + L − Lᴴ` and `H − A − N + Nᴴ − i diag(φ)`, which
+/// read one block and its adjoint with opposite weights. Real and complex,
+/// U(1) and SU(2).
 #[test]
 fn spectral_sum_against_oracle() {
     let term = |spec, operands: &[(usize, f64)]| Term {
@@ -966,17 +973,38 @@ fn spectral_sum_against_oracle() {
         operands: operands.to_vec(),
     };
     let skew = Part::AntiHermitian;
-    let sums = [(
-        "pullback",
-        vec![
-            term(ranked(Kernel::Diff, 0, skew), &[(0, 1.0), (1, -1.0)]),
-            term(ranked(Kernel::Sum, 0, skew), &[(0, 1.0), (1, 1.0)]),
-            term(ranked(Kernel::InvCol, 0, Part::All), &[(0, -1.0)]),
-            term(ranked(Kernel::InvRow, 0, Part::All), &[(1, -1.0)]),
-            // The in-rank real diagonal of a generic block.
-            term(spec(Kernel::RankDiagRe, 0, Part::All), &[(1, 0.5)]),
-        ],
-    )];
+    let sums = [
+        (
+            "pullback",
+            vec![
+                term(ranked(Kernel::Diff, 0, skew), &[(0, 1.0), (1, -1.0)]),
+                term(ranked(Kernel::Sum, 0, skew), &[(0, 1.0), (1, 1.0)]),
+                term(ranked(Kernel::InvCol, 0, Part::All), &[(0, -1.0)]),
+                term(ranked(Kernel::InvRow, 0, Part::All), &[(1, -1.0)]),
+                // The in-rank real diagonal of a generic block.
+                term(spec(Kernel::RankDiagRe, 0, Part::All), &[(1, 0.5)]),
+            ],
+        ),
+        (
+            "pushforward of U",
+            vec![
+                term(spec(Kernel::Diff, 0, Part::Hermitian), &[(0, 1.0)]),
+                term(spec(Kernel::Sum, 0, skew), &[(0, 1.0)]),
+                term(spec(Kernel::ToRank, 0, Part::All), &[(1, 1.0)]),
+                term(spec(Kernel::FromRank, 0, Part::Adjoint), &[(1, -1.0)]),
+            ],
+        ),
+        (
+            "pushforward of Vᴴ",
+            vec![
+                term(spec(Kernel::Diff, 0, Part::Hermitian), &[(0, 1.0)]),
+                term(spec(Kernel::Sum, 0, skew), &[(0, -1.0)]),
+                term(spec(Kernel::FromRank, 0, Part::All), &[(1, -1.0)]),
+                term(spec(Kernel::ToRank, 0, Part::Adjoint), &[(1, 1.0)]),
+                term(spec(Kernel::BelowRank, 0, Part::All), &[(2, -1.0)]),
+            ],
+        ),
+    ];
     let engine = &mut CpuEngine::serial();
     let real = fixture::<_, f64>(engine, &u1_leg_2_3_2(), 1, &ranked_spectrum, |_| 1.0);
     let complex = fixture::<_, Complex64>(engine, &su2_leg_2_2_1(), 1, &ranked_spectrum, su2_dim);
@@ -989,7 +1017,8 @@ fn spectral_sum_against_oracle() {
 /// A sum runs only the terms its emitter builds; any other is refused as an
 /// internal error rather than computed by a pass that does not handle it: a
 /// tangent check, a cotangent check off the gap factor, a complement factor,
-/// no block, and a rank mask on the diagonal kernel.
+/// no block, the adjoint part off the blocks across the rank, and a rank
+/// mask on the diagonal kernel.
 #[test]
 fn spectral_sum_other_terms_refused() {
     let engine = &mut CpuEngine::serial();
@@ -1003,6 +1032,7 @@ fn spectral_sum_other_terms_refused() {
         (checked(Kernel::InvCol, Check::Cotangent), vec![(0, 1.0)]),
         (spec(Kernel::RankCol, 0, Part::All), vec![(0, 1.0)]),
         (spec(Kernel::Sum, 0, Part::All), vec![]),
+        (spec(Kernel::Sum, 0, Part::Adjoint), vec![(0, 1.0)]),
         (ranked(Kernel::RankDiagRe, 0, Part::All), vec![(0, 1.0)]),
     ];
     for (spec, operands) in refused {

@@ -1,13 +1,13 @@
 //! `SpectralScaleOp`: per coupled sector, `S(X) ∘ G`, the elementwise
 //! product of a part `S(X)` of a block (all of it, its Hermitian or its
-//! anti-Hermitian part) with a matrix `G` of spectral functions of the
-//! tracked spectrum `D`, the real diagonal of a dense payload on a bond. It
-//! is the factor a factorization's derivative rules multiply by:
+//! anti-Hermitian part, or its adjoint) with a matrix `G` of spectral
+//! functions of the tracked spectrum `D`, the real diagonal of a dense
+//! payload on a bond. It is the factor a factorization's derivative rules multiply by:
 //! MatrixAlgebraKit's `inv_safe` gap factor `F_ij = 1/(λ_j − λ_i)`
 //! (MatrixAlgebraKit 0.6.12
 //! `src/pullbacks/eigh.jl:31`, `src/pushforwards/eigh.jl:13`) and sum factor
 //! `1/(σ_i + σ_j)` (`src/pullbacks/svd.jl:85`, `src/pushforwards/svd.jl:
-//! 28`), the column factor `1/s_j` of the phase-gauge correction
+//! 29`), the column factor `1/s_j` of the phase-gauge correction
 //! (`src/pushforwards/eigh.jl:17`), the inverse singular values of the SVD's
 //! complement terms and its rank masks (`src/pushforwards/svd.jl:12-56`)
 //! and pullback (`src/pullbacks/svd.jl:93, 172-179`), their derivatives,
@@ -137,6 +137,19 @@ pub(super) enum Kernel {
     DiagPow(Power),
 }
 
+impl Kernel {
+    /// The kernel of `Gᵀ`, for the two that take the adjoint of a block
+    /// ([`admitted`]): the blocks across the rank exchange. Every other
+    /// kernel is returned as it is.
+    fn transposed(self) -> Self {
+        match self {
+            Self::FromRank => Self::ToRank,
+            Self::ToRank => Self::FromRank,
+            kernel => kernel,
+        }
+    }
+}
+
 /// An exponent by its bits, so that [`Kernel`] stays `Eq` and `Hash`;
 /// `−0.0` is stored as `0.0`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -169,6 +182,8 @@ pub(super) enum Part {
     Hermitian,
     /// `(X − X†)/2`.
     AntiHermitian,
+    /// `X†`.
+    Adjoint,
 }
 
 impl Part {
@@ -179,6 +194,11 @@ impl Part {
         let column = &x[j * rows..][..rows];
         match self {
             Self::All => line.copy_from_slice(column),
+            Self::Adjoint => {
+                for (i, slot) in line.iter_mut().enumerate() {
+                    *slot = FactorScalar::adjoint(x[j + i * rows]);
+                }
+            }
             Self::Hermitian | Self::AntiHermitian => {
                 let sign = if self == Self::Hermitian { 0.5 } else { -0.5 };
                 for (i, (slot, &value)) in line.iter_mut().zip(column).enumerate() {
@@ -195,6 +215,7 @@ impl Part {
             Self::All => Self::All,
             Self::Hermitian => Self::AntiHermitian,
             Self::AntiHermitian => Self::Hermitian,
+            Self::Adjoint => Self::Adjoint,
         }
     }
 }
@@ -221,7 +242,7 @@ pub(super) enum Check {
     /// factor, `S(X)`'s degenerate pairs; on [`Kernel::BelowRank`], the SVD
     /// tangent `K = U†δA V`: the degenerate pairs of its Hermitian part
     /// inside the rank (the part MatrixAlgebraKit divides by the gap,
-    /// `src/pushforwards/svd.jl:27`), and every entry in a row or column
+    /// `src/pushforwards/svd.jl:28`), and every entry in a row or column
     /// past the rank. The singular vectors past the rank of a
     /// rank-deficient sector are a gauge, so those entries depend on the
     /// basis the decomposition chose there: the pushforward reads the
@@ -298,9 +319,16 @@ impl Spectral {
     /// Re⟨S(Δ ∘ G), X⟩` because `S` is self-adjoint (`X ↦ X†` is), and
     /// `S(Δ ∘ G) = S'(Δ) ∘ G` where `S' = S` for a symmetric `G` and the
     /// Hermitian and anti-Hermitian parts exchange for an antisymmetric one:
-    /// `(Δ_ij G_ij ± conj(Δ_ji) G_ji)/2 = G_ij (Δ_ij ∓ conj(Δ_ji))/2`.
+    /// `(Δ_ij G_ij ± conj(Δ_ji) G_ji)/2 = G_ij (Δ_ij ∓ conj(Δ_ji))/2`. For
+    /// the adjoint part, `(Δ ∘ G)† = Δ† ∘ Gᵀ`: the part stays and the kernel
+    /// is transposed.
     fn transposed(self) -> Self {
         Self {
+            kernel: if self.part == Part::Adjoint {
+                self.kernel.transposed()
+            } else {
+                self.kernel
+            },
             part: if self.antisymmetric() {
                 self.part.swapped()
             } else {
@@ -339,8 +367,9 @@ impl Spectral {
     /// The coefficients of `YΛ` and `ΛY` in `C(Y)`: `δφ_ij = δλ_j ∓ δλ_i`
     /// for `φ_ij = λ_j ∓ λ_i`, `δλ_j` for the column kernels (`φ_ij =
     /// λ_j`), `δλ_i` for the row kernels, zero for a `G` constant in `D`.
+    /// They exchange for the adjoint part, `a X†Λ + b ΛX† = (b XΛ + a ΛX)†`.
     fn sides(self) -> [f64; 2] {
-        match self.kernel {
+        let [a, b] = match self.kernel {
             Kernel::Diff => [1.0, -1.0],
             Kernel::Sum => [1.0, 1.0],
             Kernel::Col | Kernel::ColValue | Kernel::RankCol | Kernel::InvCol | Kernel::ToRank => {
@@ -350,6 +379,11 @@ impl Spectral {
             // `(X δΛ)_ii = X_ii δλ_i`.
             Kernel::DiagPow(_) => [1.0, 0.0],
             Kernel::DiagRe | Kernel::BelowRank | Kernel::RankDiagRe => [0.0, 0.0],
+        };
+        if self.part == Part::Adjoint {
+            [b, a]
+        } else {
+            [a, b]
         }
     }
 
@@ -575,7 +609,7 @@ pub(super) struct Term {
 /// (one input `X` for [`Kernel::DiagRe`], the blocks and `D` otherwise),
 /// for the factorization `operation` under `tol`. One term on one block is
 /// `S(X) ∘ G(D)`; several, all on the bond, run in one pass over each
-/// sector, as the SVD pullback's middle factor does.
+/// sector, as the middle factors of the SVD's rules do.
 #[derive(Clone, Debug)]
 pub(super) struct SpectralScaleOp {
     x: Side,
@@ -599,9 +633,17 @@ pub(super) type BondPositions = Arc<[(crate::sector::SectorId, symtn_tensors::Se
 
 /// `spec` with its order normalized, or why no op takes it.
 fn admitted(spec: Spectral, on_bond: bool) -> Result<Spectral, Error> {
-    if !matches!(spec.kernel, Kernel::Diff | Kernel::Sum) && spec.part != Part::All {
+    // Why the gap factor takes no adjoint: its `G` is antisymmetric, so the
+    // transpose `(Δ ∘ G)† = Δ† ∘ Gᵀ` needs `−G`, which no kernel is.
+    let parts = match spec.part {
+        Part::All => true,
+        Part::Hermitian | Part::AntiHermitian => matches!(spec.kernel, Kernel::Diff | Kernel::Sum),
+        Part::Adjoint => matches!(spec.kernel, Kernel::FromRank | Kernel::ToRank),
+    };
+    if !parts {
         return Err(Error::Internal(
-            "only the gap and sum factors take a part of their input",
+            "only the gap and sum factors take a Hermitian or anti-Hermitian part of their \
+             input, and only the blocks across the rank its adjoint",
         ));
     }
     let checks = match spec.check {
