@@ -157,16 +157,16 @@ pub enum Error {
         available: usize,
     },
     /// A checked Generic provider or structural admission failed. The source
-    /// is the [`CheckedGenericStructureError`](crate::typed::CheckedGenericStructureError)
+    /// is the [`CheckedGenericStructureError`]
     /// of the rule's provider error type; recover it with `downcast_ref`.
     CheckedGenericStructure(ExternalError),
     /// A checked Generic operation plan failed to build or replay. The source
-    /// is the [`CheckedGenericPlanError`](crate::typed::CheckedGenericPlanError)
+    /// is the [`CheckedGenericPlanError`]
     /// of the rule's provider error type; recover it with `downcast_ref`.
     CheckedGenericPlan(ExternalError),
     /// A checked Generic tensor product failed to prepare or execute. The
     /// source is the
-    /// [`CheckedGenericTensorProductError`](crate::typed::CheckedGenericTensorProductError)
+    /// [`CheckedGenericTensorProductError`]
     /// of the rule's provider error type; recover it with `downcast_ref`.
     CheckedGenericTensorProduct(ExternalError),
     /// A step outside the tensor operations failed: building a sector label,
