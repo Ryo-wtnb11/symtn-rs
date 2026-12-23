@@ -18,7 +18,7 @@ Start with the examples below. The main
 | Combine | `compose`, `contract` with `ContractSpec`, `otimes`, `axpby`, `scale` |
 | Reduce and inspect | `trace_pairs`, `tr`, `inner`, `norm`, `blocks`, `subblocks`, `diagview` |
 | Factorize | `qr_compact`, `lq_compact`, `svd_compact`, `svd_trunc`, `left_polar`, `left_null`, `eigh_full`, `eig_full` |
-| Matrix functions | `exp`, `map_diagonal`, `inv`, `pinv`, `solve` |
+| Matrix functions | `exp`, `map_diagonal`, `diagonal_pow`, `inv`, `pinv`, `solve` |
 
 Every numerical operation takes the caller's engine first; each `_into`
 variant writes into an existing tensor through a `Dest`.

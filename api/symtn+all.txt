@@ -1243,6 +1243,7 @@ pub fn symtn::typed::TensorMap<R, D>::remove_unit(&self, &mut impl symtn::typed:
 impl<R, D> symtn::typed::TensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, D: symtn::typed::TensorScalar
 pub fn symtn::typed::TensorMap<R, D>::absorb(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::TensorMap<R, D>) -> core::result::Result<Self, symtn::typed::Error>
 impl<R, D> symtn::typed::TensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, D: symtn::typed::TensorScalar
+pub fn symtn::typed::TensorMap<R, D>::diagonal_pow(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, f64) -> core::result::Result<Self, symtn::typed::Error>
 pub fn symtn::typed::TensorMap<R, D>::map_diagonal(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, impl core::ops::function::Fn(D) -> D) -> core::result::Result<Self, symtn::typed::Error>
 impl<R, T> symtn::typed::TensorMap<R, num_complex::Complex<T>> where T: symtn::typed::TensorScalar, num_complex::Complex<T>: symtn::typed::TensorScalar
 pub fn symtn::typed::TensorMap<R, num_complex::Complex<T>>::imag(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::TensorMap<R, T>, symtn::typed::Error>

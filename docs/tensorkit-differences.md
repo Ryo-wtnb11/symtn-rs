@@ -93,7 +93,7 @@ this page records intentional differences.
   operation error before factorization on supported storage.
   `normalize` of a zero-norm tensor is `InvalidArgument`; TensorKit scales by
   `inv(0)` and returns NaN entries.
-- **Tracked diagonal power.** `diagonal_pow(p)` on a tracked diagonal factor
+- **Diagonal power.** `diagonal_pow(p)` on a tracked diagonal factor
   is TensorKit's elementwise `sqrt`/`inv` of a `DiagonalTensorMap`, generalized
   to a real `p`, with four differences. A tracked payload is dense, so the
   diagonal is a checked precondition (an off-diagonal entry is
@@ -106,7 +106,9 @@ this page records intentional differences.
   `Strict` and a `Caution` under `Broadened`; TensorKit's `rrule` returns an
   infinite derivative. Only a real diagonal is accepted; TensorKit applies `sqrt.` to
   complex data. A negative value with a non-integer `p` is `InvalidArgument`,
-  as Julia's `DomainError`. The untracked counterpart is `map_diagonal`.
+  as Julia's `DomainError`. On Host storage `diagonal_pow` takes a compact
+  diagonal and has no cut: a negative power of an exact zero is the IEEE
+  result, as `inv(d)`; the other refusals are the tracked ones.
 - **Distinct `flip` legs.** Repeated legs are `InvalidArgument` before provider
   queries. `twist` applies one factor per occurrence. Why: `flip` is not an
   involution (flipping a leg twice scales each block by `χ_a·θ_a` or

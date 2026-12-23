@@ -542,9 +542,9 @@ impl ExecContext for AdSession<'_> {
 /// past the rank is gauge-dependent, and a forward-mode tangent through
 /// such a sector records a [`Caution`] and is never refused.
 /// [`TensorMap::diagonal_pow`] raises a real diagonal factor (`s`, `d`) to
-/// a real power elementwise, its own tracked operation (the Host
-/// counterpart is [`TensorMap::map_diagonal`] of a compact diagonal); a
-/// negative power of a value below `rank_atol` is zero, and a derivative
+/// a real power elementwise, its own tracked operation; a
+/// negative power of a value below `rank_atol` is zero (on Host storage
+/// it is the IEEE result), and a derivative
 /// through it is judged like a factorization's. Every other
 /// operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
