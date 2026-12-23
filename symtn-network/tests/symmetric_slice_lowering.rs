@@ -193,12 +193,17 @@ fn unreachable_width_rejected() {
         &pair,
         &Sliced::to_width(GreedyDenseOptimizer, 17, SliceLabels::InternalOnly),
     );
-    let expected = ContractError::SliceWidthUnreachable {
-        target: 17,
-        reached: 18,
-    }
-    .to_string();
-    assert!(matches!(result, Err(Error::InvalidArgument(text)) if text == expected));
+    let source = match &result {
+        Err(error @ Error::External(_)) => std::error::Error::source(error),
+        other => panic!("expected an external error, got {:?}", other.as_ref().err()),
+    };
+    assert!(matches!(
+        source.and_then(|source| source.downcast_ref::<ContractError>()),
+        Some(ContractError::SliceWidthUnreachable {
+            target: 17,
+            reached: 18,
+        })
+    ));
 }
 
 /// An order that already fits and an empty label list both plan and run
