@@ -15,7 +15,7 @@ use symtn::typed::Engine;
 
 use symtn::sector::U1FusionRule;
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
-use symtn_network::plan_cache_stats;
+use symtn_network::plan_cache;
 
 use crate::network_support;
 use network_support::{net, op};
@@ -36,7 +36,7 @@ fn transform_lookups(_: &Runtime) -> usize {
 #[test]
 fn split_moving_intermediate_retains_one_buffer_and_one_transform() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     // a[x; c] · b[c; y, z, u] runs first (x < w), giving (x | y, z, u). Its
     // consumer contracts y and z with t[y, z; w], so the next-use orientation
     // is (x, u | y, z) as lhs or (y, z | x, u) as rhs: two codomain legs where
@@ -89,14 +89,15 @@ fn split_moving_intermediate_retains_one_buffer_and_one_transform() {
         );
     }
 
-    // Cold engine scratch: the one intermediate-sized allocation is the
-    // step's copyC temporary.
+    // A trimmed engine keeps neither its scratch nor its idle network
+    // workspace: the cold call allocates the step's copyC temporary and the
+    // intermediate's buffer.
     symtn::scratch::trim(engine);
     let ((), cold) =
         counting_alloc::measure_matching(intermediate_bytes..=intermediate_bytes, || {
             drop(run(engine))
         });
-    assert_eq!(cold.matched_calls, 1, "cold intermediate-sized allocations");
+    assert_eq!(cold.matched_calls, 2, "cold intermediate-sized allocations");
 
     let lookups_before = transform_lookups(&runtime);
     let ((), allocs) =
@@ -105,7 +106,7 @@ fn split_moving_intermediate_retains_one_buffer_and_one_transform() {
         });
     let warm_allocs = allocs.matched_calls;
     let warm_lookups = transform_lookups(&runtime) - lookups_before;
-    let retained = plan_cache_stats(&runtime).retained_workspace_bytes;
+    let retained = plan_cache::workspace_stats(engine).retained_workspace_bytes;
 
     // What: the intermediate's buffer is reused, not reallocated, and the
     // engine keeps the step's copyC temporary: nothing intermediate-sized.

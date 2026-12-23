@@ -61,7 +61,8 @@ pub(super) struct CompiledStep {
 ///
 /// The stored payload destinations are private implementation details. Host
 /// replay in both modes overwrites compatible intermediate buffers through
-/// `contract_into`, and parks them in the plan-cache pool between calls. The
+/// `contract_into`; under [`Network::contract`] the engine keeps the workspace
+/// between calls. The
 /// final tensor leaves the workspace in both modes.
 ///
 /// `S` is the operand payload storage and defaults to Host `Vec<D>`. A device
@@ -415,7 +416,7 @@ where
     ///
     /// This charges dense destination allocation capacities and every
     /// workspace-owned Vec backing. Each parked destination also charges its
-    /// complete provider-neutral validated layout conservatively; the Runtime
+    /// complete provider-neutral validated layout conservatively; the engine's
     /// budget therefore remains a ceiling even if that workspace is the last
     /// owner of a shared layout descendant. The operand residencies each step
     /// recorded are charged the same way, block layouts included.
@@ -519,6 +520,11 @@ where
 }
 
 impl PlannedNetwork {
+    /// The token a workspace records to recognize this plan.
+    pub(crate) fn owner_token(&self) -> u64 {
+        self.owner_token
+    }
+
     /// The resolved pairwise contraction order with its cost estimates.
     pub fn plan(&self) -> &ContractionPlan {
         &self.plan

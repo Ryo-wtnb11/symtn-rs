@@ -1,35 +1,43 @@
 use super::Optimizer;
-use super::{needs_replan, ReplanPolicy, WorkspaceBudget, WorkspacePools};
+use super::{needs_replan, EngineWorkspaces, IdleWorkspace, Pooling, ReplanPolicy};
 use crate::network::NetworkExecutionWorkspace;
-use crate::su2::Su2Rule;
 use crate::{Network, TemporaryLabel};
-use std::sync::atomic::Ordering;
-use std::sync::{Arc, Barrier};
+use std::sync::Arc;
 use symtn::sector::U1FusionRule;
 use symtn::typed::Complex64;
 use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
 
-/// Plan-cache state a metadata rejection must leave as it was: every
-/// counter and workspace statistic, and the network aliases.
+/// Plan-cache state a metadata rejection must leave as it was: the process's
+/// plan counters, the engine's workspace statistics, and the network
+/// aliases.
 #[derive(Debug, PartialEq)]
 struct CacheState {
     stats: super::PlanCacheStats,
-    aliases: Option<usize>,
+    workspaces: super::WorkspaceStats,
+    aliases: usize,
 }
 
-fn cache_state(runtime: &symtn::typed::Runtime) -> CacheState {
+fn cache_state(engine: &mut dyn symtn::typed::Engine) -> CacheState {
     CacheState {
-        stats: super::plan_cache_stats(runtime),
-        aliases: super::with_plan_cache(runtime, |_, slot| {
-            super::existing_cache_mut(slot).map(|cache| {
-                cache
-                    .network_aliases
-                    .iter()
-                    .map(|(_, aliases)| aliases.len())
-                    .sum::<usize>()
-            })
+        stats: super::stats(),
+        workspaces: super::workspace_stats(engine),
+        aliases: super::with_plan_cache(|_, cache| {
+            cache
+                .network_aliases
+                .iter()
+                .map(|(_, aliases)| aliases.len())
+                .sum::<usize>()
         }),
     }
+}
+
+/// Runs the calling test alone in a child process: its assertions read the
+/// process's plan cache, which concurrent sibling tests move.
+fn isolated(test: &str) -> bool {
+    crate::isolation::run_isolated_or_return(
+        &format!("SYMTN_NETWORK_PLANCACHE_{}", test.to_uppercase()),
+        &format!("plancache::tests::{test}"),
+    )
 }
 
 type Call<'a> = &'a dyn Fn(&mut dyn symtn::typed::Engine) -> Result<(), String>;
@@ -40,34 +48,26 @@ type Call<'a> = &'a dyn Fn(&mut dyn symtn::typed::Engine) -> Result<(), String>;
 /// one error on every path, which is returned.
 fn assert_rejected_before_the_lookup<X: PartialEq + std::fmt::Debug>(
     engine: &mut dyn symtn::typed::Engine,
-    runtime: &symtn::typed::Runtime,
     what: &str,
     accept: Call<'_>,
     reject: Call<'_>,
     extra: &dyn Fn() -> X,
 ) -> String {
-    let clear_aliases = || {
-        super::with_plan_cache(runtime, |_, slot| {
-            super::existing_cache_mut(slot)
-                .unwrap()
-                .network_aliases
-                .clear();
-        })
-    };
+    let clear_aliases = || super::with_plan_cache(|_, cache| cache.network_aliases.clear());
     let rejected = |engine: &mut dyn symtn::typed::Engine, path: &str| {
-        let before = (cache_state(runtime), extra());
+        let before = (cache_state(engine), extra());
         let error = reject(engine).expect_err(what);
-        assert_eq!((cache_state(runtime), extra()), before, "{what}: {path}");
+        assert_eq!((cache_state(engine), extra()), before, "{what}: {path}");
         error
     };
 
-    super::clear_plan_cache(runtime);
+    super::clear();
     let error = rejected(engine, "miss");
-    assert_eq!(super::plan_cache_stats(runtime).entries, 0, "{what}");
+    assert_eq!(super::stats().entries, 0, "{what}");
 
     accept(engine).unwrap();
     clear_aliases();
-    assert_eq!(cache_state(runtime).aliases, Some(0), "{what}: setup");
+    assert_eq!(cache_state(engine).aliases, 0, "{what}: setup");
     assert_eq!(
         rejected(engine, "topology hit"),
         error,
@@ -75,15 +75,15 @@ fn assert_rejected_before_the_lookup<X: PartialEq + std::fmt::Debug>(
     );
     // Non-vacuity: the same site accepted is a topology hit, which
     // installs the alias the next rejection meets.
-    let hits = super::plan_cache_stats(runtime).hits;
+    let hits = super::stats().hits;
     accept(engine).unwrap();
-    assert_eq!(super::plan_cache_stats(runtime).hits, hits + 1, "{what}");
-    assert_eq!(cache_state(runtime).aliases, Some(1), "{what}: alias");
+    assert_eq!(super::stats().hits, hits + 1, "{what}");
+    assert_eq!(cache_state(engine).aliases, 1, "{what}: alias");
 
     assert_eq!(rejected(engine, "alias hit"), error, "{what}: alias hit");
-    let hits = super::plan_cache_stats(runtime).hits;
+    let hits = super::stats().hits;
     accept(engine).unwrap();
-    assert_eq!(super::plan_cache_stats(runtime).hits, hits + 1, "{what}");
+    assert_eq!(super::stats().hits, hits + 1, "{what}");
     error
 }
 
@@ -214,39 +214,68 @@ fn a_failed_execution_quarantines_its_lease() {
     let runtime = symtn::typed::Runtime::new();
     let o = rejections(engine, &runtime);
     let tensors = [&o.a, &o.b];
-    let network = Network::new(
-        vec![vec!["i", "j"], vec!["j", "k"]],
-        vec![false, false],
-        vec![1, 1],
-        vec!["i", "k"],
-        Some(1),
-    )
-    .unwrap();
-    let cached = super::get_or_plan_network(&network, &tensors, &Default::default()).unwrap();
-    cached
-        .execute(&mut symtn::typed::ExecContext::engines(engine), &tensors)
-        .unwrap();
-    let warm = super::plan_cache_stats(&runtime);
+    let cached = super::get_or_plan_network(&pair_network(1), &tensors).unwrap();
+    let engines = &mut symtn::typed::ExecContext::engines(engine);
+    cached.execute(engines, &tensors).unwrap();
+    let warm = super::workspace_stats(engines);
     assert_eq!(warm.idle_workspaces, 1, "a success recycles its lease");
 
-    let failed = cached.execute_leased(&tensors, |_, _, _| {
+    let failed = cached.execute_leased(engines, &tensors, |_, _, _, _| {
         Err(symtn::typed::Error::InvalidArgument(
             "injected fault".to_string(),
         ))
     });
     assert!(failed.is_err());
-    let after = super::plan_cache_stats(&runtime);
+    let after = super::workspace_stats(engines);
     assert_eq!(after.idle_workspaces, 0, "the failed lease is quarantined");
 
-    cached
-        .execute(&mut symtn::typed::ExecContext::engines(engine), &tensors)
-        .unwrap();
-    let rebuilt = super::plan_cache_stats(&runtime);
+    cached.execute(engines, &tensors).unwrap();
+    let rebuilt = super::workspace_stats(engines);
     assert_eq!(
         rebuilt.workspaces_created,
         after.workspaces_created + 1,
         "the quarantined workspace is replaced, not resurrected"
     );
+}
+
+/// A panic inside a call drops the engine's checked-out workspaces: the
+/// engine keeps nothing of them, and its next call is cold.
+#[test]
+fn a_panicking_execution_drops_the_engines_workspaces() {
+    let engine = &mut symtn::typed::CpuEngine::serial();
+    let runtime = symtn::typed::Runtime::new();
+    let o = rejections(engine, &runtime);
+    let tensors = [&o.a, &o.b];
+    let cached = super::get_or_plan_network(&pair_network(1), &tensors).unwrap();
+    let engines = &mut symtn::typed::ExecContext::engines(engine);
+    cached.execute(engines, &tensors).unwrap();
+    assert_eq!(super::workspace_stats(engines).idle_workspaces, 1);
+
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = cached.execute_leased(engines, &tensors, |_, _, _, _| {
+            panic!("injected workspace panic")
+        });
+    }));
+    assert!(panicked.is_err());
+    assert_eq!(
+        super::workspace_stats(engines),
+        super::WorkspaceStats::default()
+    );
+
+    cached.execute(engines, &tensors).unwrap();
+    let cold = super::workspace_stats(engines);
+    assert_eq!((cold.workspaces_created, cold.workspace_reuses), (1, 0));
+}
+
+fn pair_network(split: usize) -> Network {
+    Network::new(
+        vec![vec!["i", "j"], vec!["j", "k"]],
+        vec![false, false],
+        vec![split, split],
+        vec!["i", "k"],
+        Some(1),
+    )
+    .unwrap()
 }
 
 /// A written `;` split that is not the tensor's codomain rank is
@@ -255,6 +284,9 @@ fn a_failed_execution_quarantines_its_lease() {
 /// installed (keyed by the network, not the tensors) is never reached.
 #[test]
 fn a_mismatched_written_split_leaves_the_plan_cache_untouched_on_every_path() {
+    if isolated("a_mismatched_written_split_leaves_the_plan_cache_untouched_on_every_path") {
+        return;
+    }
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = symtn::typed::Runtime::new();
     let o = rejections(engine, &runtime);
@@ -275,8 +307,7 @@ fn a_mismatched_written_split_leaves_the_plan_cache_untouched_on_every_path() {
             1,
         ),
     ] {
-        let error =
-            assert_rejected_before_the_lookup(engine, &runtime, what, accept, reject, &none);
+        let error = assert_rejected_before_the_lookup(engine, what, accept, reject, &none);
         assert_eq!(
             error,
             format!(
@@ -296,6 +327,9 @@ fn a_mismatched_written_split_leaves_the_plan_cache_untouched_on_every_path() {
 /// the typed `contract`'s for braiding.
 #[test]
 fn host_metadata_rejections_leave_the_plan_cache_untouched_on_every_path() {
+    if isolated("host_metadata_rejections_leave_the_plan_cache_untouched_on_every_path") {
+        return;
+    }
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = symtn::typed::Runtime::new();
     let o = rejections(engine, &runtime);
@@ -331,8 +365,7 @@ fn host_metadata_rejections_leave_the_plan_cache_untouched_on_every_path() {
             "j",
         ),
     ] {
-        let error =
-            assert_rejected_before_the_lookup(engine, &runtime, what, accept, reject, &none);
+        let error = assert_rejected_before_the_lookup(engine, what, accept, reject, &none);
         assert!(
             error.starts_with(&format!(
                 "invalid argument: space mismatch for contracted label `{label}` between operand 0 leg 1 and operand 1 leg 0"
@@ -352,7 +385,6 @@ fn host_metadata_rejections_leave_the_plan_cache_untouched_on_every_path() {
         .to_string();
     let error = assert_rejected_before_the_lookup(
         engine,
-        &runtime,
         "non-symmetric",
         &accept_pair,
         &|engine: &mut dyn symtn::typed::Engine| pair(engine, &o.probe_a, &o.probe_b),
@@ -365,11 +397,14 @@ fn host_metadata_rejections_leave_the_plan_cache_untouched_on_every_path() {
 /// lookup, with the Host's error; the plan cache and the device stay untouched on
 /// every path.
 ///
-/// The transfer counters are process-wide: run with `--test-threads=1`.
+/// Isolated: the plan counters and the transfer counters are process-wide.
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_metadata_rejections_leave_state_untouched() {
+    if isolated("device_metadata_rejections_leave_state_untouched") {
+        return;
+    }
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda =
         &mut symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0)).unwrap();
@@ -426,8 +461,7 @@ fn device_metadata_rejections_leave_state_untouched() {
             pair(engine, &h.probe_a, &h.probe_b),
         ),
     ] {
-        let error =
-            assert_rejected_before_the_lookup(cuda, &runtime, what, accept, reject, &transfers);
+        let error = assert_rejected_before_the_lookup(cuda, what, accept, reject, &transfers);
         assert_eq!(Err(error), host, "{what}");
     }
 }
@@ -475,235 +509,118 @@ fn replan_policy_matches_dimension_drift_semantics() {
     ));
 }
 
+fn idle<W: std::any::Any + Send>(plan: u64, workspace: W, bytes: usize) -> IdleWorkspace {
+    IdleWorkspace {
+        plan,
+        bytes,
+        shell: 0,
+        workspace: Box::new(workspace),
+    }
+}
+
+fn workspace<D: symtn::typed::TensorScalar>(
+    slots: usize,
+) -> NetworkExecutionWorkspace<U1FusionRule, D> {
+    NetworkExecutionWorkspace::with_test_slot_capacity(slots)
+}
+
+const UNBOUNDED: Pooling = Pooling {
+    budget: usize::MAX,
+    max_idle: usize::MAX,
+};
+
+/// A lease finds only its own plan's workspace of its own payload type.
 #[test]
-fn panic_quarantines_typed_workspace_lease() {
-    let pools = WorkspacePools::default();
-    let pool = pools.pool::<U1FusionRule, f64, Vec<f64>>();
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe({
-        let pool = pool.clone();
-        move || {
-            let _lease = pool.lease();
-            panic!("injected workspace panic");
-        }
-    }));
-    assert!(result.is_err());
-    assert!(pool.available.lock().unwrap().is_empty());
-    let mut lease = pool.lease();
-    lease.commit_recycling();
-    drop(lease);
+fn take_matches_plan_and_payload_type() {
+    let mut kept = EngineWorkspaces::default();
+    kept.park(idle(1, workspace::<f64>(8), 10), UNBOUNDED);
+    kept.park(idle(1, workspace::<Complex64>(8), 20), UNBOUNDED);
+    kept.park(idle(2, workspace::<f64>(8), 30), UNBOUNDED);
+    assert!(kept
+        .take::<NetworkExecutionWorkspace<U1FusionRule, f64>>(3)
+        .is_none());
+    let taken = kept.take::<NetworkExecutionWorkspace<U1FusionRule, Complex64>>(1);
+    assert_eq!(taken.unwrap().slot_capacity(), 8);
+    assert!(kept
+        .take::<NetworkExecutionWorkspace<U1FusionRule, Complex64>>(1)
+        .is_none());
+    let stats = kept.stats();
     assert_eq!(
-        pools
-            .counters
-            .created
-            .load(std::sync::atomic::Ordering::Relaxed),
-        2
+        (stats.idle_workspaces, stats.retained_workspace_bytes),
+        (2, 40)
     );
 }
 
+/// One budget over every plan and payload type of the engine: a returning
+/// workspace evicts the least recently parked ones until it fits, so which
+/// plan parked first does not decide which one is kept; a workspace larger
+/// than the whole budget, or any under a zero budget, is rejected.
 #[test]
-fn active_lease_return_after_typed_pool_eviction_is_not_retained() {
-    let pools = WorkspacePools::default();
-    let first = pools.pool::<U1FusionRule, f64, Vec<f64>>();
-    let mut lease = first.lease();
-    lease.commit_recycling();
-    drop(pools.pool::<U1FusionRule, Complex64, Vec<Complex64>>());
-    drop(pools.pool::<Su2Rule, f64, Vec<f64>>());
-    assert!(!first.registered.load(Ordering::SeqCst));
-    drop(lease);
-    assert!(first.available.lock().unwrap().is_empty());
-    assert_eq!(pools.counters.idle.load(Ordering::SeqCst), 0);
+fn park_evicts_least_recently_parked_across_plans_and_types() {
+    let pooling = Pooling {
+        budget: 100,
+        max_idle: usize::MAX,
+    };
+    let mut kept = EngineWorkspaces::default();
+    kept.park(idle(1, workspace::<f64>(1), 60), pooling);
+    kept.park(idle(2, workspace::<Complex64>(1), 30), pooling);
+    // 60 + 30 + 40 > 100: the oldest (plan 1) goes, plan 2 stays.
+    kept.park(idle(3, workspace::<f64>(1), 40), pooling);
+    assert!(kept
+        .take::<NetworkExecutionWorkspace<U1FusionRule, f64>>(1)
+        .is_none());
+    let stats = kept.stats();
+    assert_eq!(
+        (
+            stats.idle_workspaces,
+            stats.retained_workspace_bytes,
+            stats.peak_retained_workspace_bytes,
+            stats.workspace_byte_admissions,
+            stats.workspace_byte_evictions,
+        ),
+        (2, 70, 90, 3, 1)
+    );
+
+    kept.park(idle(4, workspace::<f64>(1), 101), pooling);
+    kept.park(
+        idle(5, workspace::<f64>(1), 1),
+        Pooling {
+            budget: 0,
+            max_idle: usize::MAX,
+        },
+    );
+    let stats = kept.stats();
+    assert_eq!(stats.workspace_byte_rejections, 2);
+    assert_eq!(
+        stats.retained_workspace_bytes, 70,
+        "a rejection evicts nothing"
+    );
 }
 
+/// The entry bound and the engine store's shed evict the same way, least
+/// recently parked first.
 #[test]
-fn active_lease_return_after_plan_clear_is_not_retained() {
-    let pools = WorkspacePools::default();
-    let pool = pools.pool::<U1FusionRule, f64, Vec<f64>>();
-    let mut lease = pool.lease();
-    lease.commit_recycling();
-    pools.deactivate_all();
-    drop(lease);
-    assert!(pool.available.lock().unwrap().is_empty());
-    assert_eq!(pools.counters.idle.load(Ordering::SeqCst), 0);
-}
-
-#[test]
-fn deactivated_registry_rejects_late_typed_pool_creation() {
-    let pools = WorkspacePools::default();
-    pools.deactivate_all();
-    let pool = pools.pool::<U1FusionRule, f64, Vec<f64>>();
-    assert!(!pool.registered.load(Ordering::SeqCst));
-    let mut lease = pool.lease();
-    lease.workspace = Some(NetworkExecutionWorkspace::with_test_slot_capacity(16));
-    lease.commit_recycling();
-    drop(lease);
-    assert!(pool.available.lock().unwrap().is_empty());
-    assert_eq!(pools.budget.snapshot(), (0, 0, 0, 0, 0));
-}
-
-#[test]
-fn budget_rotation_rejects_old_return_and_accepts_new_pool() {
-    let budget = Arc::new(WorkspaceBudget::new(usize::MAX));
-    let pools = WorkspacePools::new(Arc::clone(&budget));
-    let old = pools.pool::<U1FusionRule, f64, Vec<f64>>();
-    let mut stale = old.lease();
-    stale.workspace = Some(NetworkExecutionWorkspace::with_test_slot_capacity(16));
-    stale.commit_recycling();
-    pools.rotate_all();
-    drop(stale);
-    assert!(old.available.lock().unwrap().is_empty());
-
-    let current = pools.pool::<U1FusionRule, f64, Vec<f64>>();
-    assert!(current.registered.load(Ordering::SeqCst));
-    let mut lease = current.lease();
-    lease.workspace = Some(NetworkExecutionWorkspace::with_test_slot_capacity(16));
-    lease.commit_recycling();
-    drop(lease);
-    assert_eq!(current.available.lock().unwrap().len(), 1);
-    let (retained, _, admissions, rejections, _) = budget.snapshot();
-    assert!(retained > 0);
-    assert_eq!((admissions, rejections), (1, 0));
-}
-
-#[test]
-fn concurrent_whole_returns_keep_one_workspace_within_the_budget() {
-    let probe = NetworkExecutionWorkspace::<U1FusionRule, f64>::with_test_slot_capacity(32);
-    let charge = probe.retained_idle_bytes();
-    assert!(charge > 0);
-    let budget = Arc::new(WorkspaceBudget::new(charge));
-    let pools = WorkspacePools::new(Arc::clone(&budget));
-    let pool = pools.pool::<U1FusionRule, f64, Vec<f64>>();
-    let mut first = pool.lease();
-    let mut second = pool.lease();
-    first.workspace = Some(probe);
-    second.workspace = Some(NetworkExecutionWorkspace::with_test_slot_capacity(32));
-    first.commit_recycling();
-    second.commit_recycling();
-    let barrier = Arc::new(Barrier::new(2));
-    std::thread::scope(|scope| {
-        let first_barrier = Arc::clone(&barrier);
-        let second_barrier = Arc::clone(&barrier);
-        scope.spawn(move || {
-            first_barrier.wait();
-            drop(first);
-        });
-        scope.spawn(move || {
-            second_barrier.wait();
-            drop(second);
-        });
-    });
-    // Whichever returns second evicts the first: never both, never none.
-    assert_eq!(pool.available.lock().unwrap().len(), 1);
-    assert_eq!(pools.counters.idle.load(Ordering::SeqCst), 1);
-    assert_eq!(budget.snapshot(), (charge, charge, 2, 0, 1));
-}
-
-#[test]
-fn typed_pools_share_one_plan_wide_byte_owner() {
-    let f64_probe = NetworkExecutionWorkspace::<U1FusionRule, f64>::with_test_slot_capacity(8);
-    let complex_probe =
-        NetworkExecutionWorkspace::<U1FusionRule, Complex64>::with_test_slot_capacity(8);
-    let f64_charge = f64_probe.retained_idle_bytes();
-    let complex_charge = complex_probe.retained_idle_bytes();
-    let budget = Arc::new(WorkspaceBudget::new(f64_charge + complex_charge - 1));
-    let pools = WorkspacePools::new(Arc::clone(&budget));
-
-    let f64_pool = pools.pool::<U1FusionRule, f64, Vec<f64>>();
-    let complex_pool = pools.pool::<U1FusionRule, Complex64, Vec<Complex64>>();
-    let mut f64_lease = f64_pool.lease();
-    let mut complex_lease = complex_pool.lease();
-    f64_lease.workspace = Some(f64_probe);
-    complex_lease.workspace = Some(complex_probe);
-    f64_lease.commit_recycling();
-    complex_lease.commit_recycling();
-    drop(f64_lease);
-    drop(complex_lease);
-
-    // One budget across both typed pools: the later return evicts the
-    // earlier one instead of being rejected.
-    assert!(f64_pool.available.lock().unwrap().is_empty());
-    assert_eq!(complex_pool.available.lock().unwrap().len(), 1);
-    let (retained, _, admissions, rejections, evictions) = budget.snapshot();
-    assert_eq!(retained, complex_charge);
-    assert_eq!((admissions, rejections, evictions), (2, 0, 1));
-}
-
-/// One call of a pool whose execution needs `slots` slots: a reused
-/// workspace already has them, a fresh one grows to them.
-fn run_call<D>(pool: &Arc<super::WorkspacePool<U1FusionRule, D, Vec<D>>>, slots: usize)
-where
-    D: symtn::typed::TensorScalar,
-{
-    let mut lease = pool.lease();
-    if lease.workspace().slot_capacity() < slots {
-        lease.workspace = Some(NetworkExecutionWorkspace::with_test_slot_capacity(slots));
+fn entry_bound_and_store_shed_evict_the_oldest() {
+    let mut kept = EngineWorkspaces::default();
+    let two = Pooling {
+        budget: usize::MAX,
+        max_idle: 2,
+    };
+    for plan in 1..=3 {
+        kept.park(idle(plan, workspace::<f64>(1), 10), two);
     }
-    lease.commit_recycling();
-}
+    assert!(kept
+        .take::<NetworkExecutionWorkspace<U1FusionRule, f64>>(1)
+        .is_none());
+    assert_eq!(kept.stats().workspace_byte_evictions, 1);
 
-#[test]
-fn an_idle_workspace_admission_does_not_depend_on_which_pool_parked_first() {
-    const SLOTS: usize = 32;
-    const CALLS: u64 = 3;
-    let f64_charge = NetworkExecutionWorkspace::<U1FusionRule, f64>::with_test_slot_capacity(SLOTS)
-        .retained_idle_bytes();
-    let complex_charge =
-        NetworkExecutionWorkspace::<U1FusionRule, Complex64>::with_test_slot_capacity(SLOTS)
-            .retained_idle_bytes();
-    // Each fits alone, both never.
-    let budget = Arc::new(WorkspaceBudget::new(f64_charge + complex_charge - 1));
-    let pools = WorkspacePools::new(Arc::clone(&budget));
-    let f64_pool = pools.pool::<U1FusionRule, f64, Vec<f64>>();
-    let complex_pool = pools.pool::<U1FusionRule, Complex64, Vec<Complex64>>();
-    let created = || pools.counters.created.load(Ordering::Relaxed);
-
-    // Windows of calls alternate between the pools; first come, first kept
-    // would reject every complex return behind the parked f64 workspace.
-    for window in 0..4u64 {
-        let before = created();
-        for _ in 0..CALLS {
-            if window % 2 == 0 {
-                run_call(&f64_pool, SLOTS);
-            } else {
-                run_call(&complex_pool, SLOTS);
-            }
-        }
-        // Only the window's first call allocates: the other pool's earlier
-        // workspace was evicted for it (from the second window on).
-        assert_eq!(created() - before, 1, "window {window}");
-        let (f64_idle, complex_idle, retained) = if window % 2 == 0 {
-            (1, 0, f64_charge)
-        } else {
-            (0, 1, complex_charge)
-        };
-        assert_eq!(f64_pool.available.lock().unwrap().len(), f64_idle);
-        assert_eq!(complex_pool.available.lock().unwrap().len(), complex_idle);
-        let (now, _, admissions, rejections, evictions) = budget.snapshot();
-        assert_eq!(now, retained);
-        assert_eq!(admissions, (window + 1) * CALLS);
-        assert_eq!((rejections, evictions), (0, window));
-    }
-}
-
-#[test]
-fn lifo_small_return_keeps_one_large_bottom_workspace_charged() {
-    let budget = Arc::new(WorkspaceBudget::new(usize::MAX));
-    let pools = WorkspacePools::new(Arc::clone(&budget));
-    let pool = pools.pool::<U1FusionRule, f64, Vec<f64>>();
-    let mut first = pool.lease();
-    let mut second = pool.lease();
-    first.workspace = Some(NetworkExecutionWorkspace::with_test_slot_capacity(64));
-    second.workspace = Some(NetworkExecutionWorkspace::with_test_slot_capacity(64));
-    let large = first.workspace.as_ref().unwrap().retained_idle_bytes();
-    first.commit_recycling();
-    second.commit_recycling();
-    drop(first);
-    drop(second);
-
-    let mut top = pool.lease();
-    top.workspace = Some(NetworkExecutionWorkspace::with_test_slot_capacity(1));
-    let small = top.workspace.as_ref().unwrap().retained_idle_bytes();
-    top.commit_recycling();
-    drop(top);
-    assert_eq!(pool.available.lock().unwrap().len(), 2);
-    assert_eq!(budget.snapshot().0, large + small);
+    let charge = kept.charge();
+    kept.shed(charge - 1);
+    assert!(kept
+        .take::<NetworkExecutionWorkspace<U1FusionRule, f64>>(2)
+        .is_none());
+    assert!(kept
+        .take::<NetworkExecutionWorkspace<U1FusionRule, f64>>(3)
+        .is_some());
+    assert_eq!(kept.stats().workspace_byte_evictions, 2);
 }

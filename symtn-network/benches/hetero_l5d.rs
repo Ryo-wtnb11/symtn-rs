@@ -62,7 +62,7 @@ use symtn::typed::{
     CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, GradedSpace, HeteroEngine, Pool, Runtime,
     TensorMap,
 };
-use symtn_network::clear_plan_cache;
+use symtn_network::plan_cache;
 
 struct Config {
     threads: usize,
@@ -388,13 +388,14 @@ macro_rules! workload {
     }};
 }
 
-/// Each clear drops the structure caches and the runtime's plan cache;
-/// dropping a plan entry releases its idle workspaces and their budget
-/// bytes. Windows read the process-global transfer counters.
+/// Each clear drops the structure caches and the process's plan cache; the
+/// next call of a dropped plan builds a new workspace, since an engine's idle
+/// workspace serves only the plan it was made for. Windows read the
+/// process-global transfer counters.
 const HOOKS: Hooks<Ctx> = Hooks {
-    clear: |c| {
+    clear: |_| {
         symtn::cache::clear();
-        clear_plan_cache(&c.runtime);
+        plan_cache::clear();
     },
     window_start: reset_cuda_transfer_stats,
     window_end: || {

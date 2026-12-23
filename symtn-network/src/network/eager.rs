@@ -32,19 +32,18 @@ pub trait NetworkOperand: network_operand_sealed::Sealed + Sized {
 }
 
 impl Network {
-    /// Contracts `tensors` eagerly through the Runtime's plan cache.
+    /// Contracts `tensors` eagerly through the process's plan cache.
     ///
     /// The plan is looked up by the network's topology — labels, `conj`
     /// markers, written `;` splits, output, the operands' codomain ranks —
-    /// and the optimizer of the operands' Runtime
+    /// and the configured optimizer
     /// ([`PlanCacheConfig::optimizer`](crate::PlanCacheConfig)), so a repeated
-    /// call reuses the plan and a pooled workspace. Leg dimensions are not
+    /// call reuses the plan, from any thread or engine. Leg dimensions are not
     /// part of the key: [`ReplanPolicy`](crate::ReplanPolicy) decides when a
-    /// dimension change replans. The cache's statistics, persistence and
-    /// configuration are [`plan_cache_stats`](crate::plan_cache_stats),
-    /// [`save_plan_cache`](crate::save_plan_cache) /
-    /// [`load_plan_cache`](crate::load_plan_cache) and
-    /// [`configure_plan_cache`](crate::configure_plan_cache).
+    /// dimension change replans. The step results are kept in a workspace
+    /// that the engine running its Host payloads keeps between calls, so a
+    /// repeated call on the same engine overwrites them instead of
+    /// allocating. The cache's control is [`plan_cache`](crate::plan_cache).
     ///
     /// Use [`Network::plan`] and [`PlannedNetwork::execute`] instead to pick
     /// the optimizer per call or to own the plan and workspace.
@@ -99,16 +98,6 @@ impl Network {
             &self.contracted,
         )
     }
-}
-
-fn runtime_optimizer<R, D, S>(tensors: &[&TensorMap<R, D, S>]) -> crate::Optimizer
-where
-    S: TensorStorage<D>,
-{
-    tensors
-        .first()
-        .map(|tensor| crate::plan_cache_config(tensor.runtime()).optimizer)
-        .unwrap_or_default()
 }
 
 /// The storage half of [`NetworkOperand`] and [`PlannedNetwork::execute`]:
@@ -295,7 +284,6 @@ where
         network.validate_operand_count(tensors.len())?;
         S::admit_operands(engines, tensors, tensors.len() > 1)?;
         network.contract_preflight(tensors)?;
-        crate::plancache::get_or_plan_network(network, tensors, &runtime_optimizer(tensors))?
-            .execute(engines, tensors)
+        crate::plancache::get_or_plan_network(network, tensors)?.execute(engines, tensors)
     }
 }

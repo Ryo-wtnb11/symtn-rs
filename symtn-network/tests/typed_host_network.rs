@@ -16,7 +16,7 @@ use symtn::sector::{
 use symtn::typed::FusionAlgebraError;
 use symtn::typed::{Complex64, Error, TensorScalar};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
-use symtn_network::plan_cache_stats;
+use symtn_network::plan_cache;
 
 use crate::network_support;
 use network_support::{conj, net, op};
@@ -91,6 +91,7 @@ fn assert_pair_case<R, D>(
 
 #[test]
 fn typed_host_network_provider_dtype_matrix_matches_direct_contract() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let u1 = u1_leg_2_3_2();
@@ -126,20 +127,22 @@ fn typed_host_network_provider_dtype_matrix_matches_direct_contract() {
     assert_pair_case::<_, f64>(engine, &runtime, &product, 750_130);
     assert_pair_case::<_, Complex64>(engine, &runtime, &product, 750_132);
 
-    let stats = plan_cache_stats(&runtime);
-    assert_eq!(stats.entries, 1, "one structural topology is shared");
     assert_eq!(
-        stats.workspaces_created, 8,
-        "each (provider, dtype) pair has its own downcast-safe Host pool"
+        plan_cache::stats().entries,
+        1,
+        "one structural topology is shared"
     );
-    assert!(
-        stats.idle_workspaces <= 2,
-        "the plan-wide idle budget is shared by all typed pools"
+    let workspaces = plan_cache::workspace_stats(engine);
+    assert_eq!(
+        (workspaces.workspaces_created, workspaces.idle_workspaces),
+        (8, 8),
+        "the engine keeps one downcast-safe workspace per (provider, dtype)"
     );
 }
 
 #[test]
-fn typed_workspace_pool_registry_evicts_cold_types_and_recreates_them() {
+fn typed_workspaces_are_kept_per_payload_type_and_reused() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let u1 = u1_leg_2_3_2();
@@ -149,15 +152,20 @@ fn typed_workspace_pool_registry_evicts_cold_types_and_recreates_them() {
     let su2 = su2_leg_2_2_1();
     assert_pair_case::<_, f64>(engine, &runtime, &su2, 750_210);
 
-    // The third typed pool evicts the first from the bounded registry. A later
-    // visit must create a fresh pool without growing the plan-wide idle budget.
+    // A later visit of the first payload type reuses its own workspace,
+    // whatever ran in between.
     assert_pair_case::<_, f64>(engine, &runtime, &u1, 750_230);
 
-    let stats = plan_cache_stats(&runtime);
-    assert_eq!(stats.entries, 1);
-    assert_eq!(stats.workspaces_created, 4);
-    assert_eq!(stats.workspace_reuses, 0);
-    assert!(stats.idle_workspaces <= 2);
+    assert_eq!(plan_cache::stats().entries, 1);
+    let workspaces = plan_cache::workspace_stats(engine);
+    assert_eq!(
+        (
+            workspaces.workspaces_created,
+            workspaces.workspace_reuses,
+            workspaces.idle_workspaces
+        ),
+        (3, 1, 3)
+    );
 }
 
 fn assert_high_rank_pairwise<R>(engine: &mut dyn Engine, runtime: &Runtime, space: &GradedSpace<R>)
@@ -202,6 +210,7 @@ where
 
 #[test]
 fn pairwise_network_matches_direct_high_rank_contract() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     assert_high_rank_pairwise(engine, &runtime, &u1_leg_2_3_2());
@@ -248,6 +257,7 @@ where
 
 #[test]
 fn permuted_output_labels_match_ordered_contract() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     assert_permuted_output(engine, &runtime, &u1_leg_2_3_2());
@@ -280,6 +290,7 @@ where
 
 #[test]
 fn single_tensor_network_is_a_permute() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     assert_single_permute(engine, &runtime, &u1_leg_2_3_2());
@@ -318,6 +329,7 @@ where
 
 #[test]
 fn scalar_output_with_conj_matches_norm_squared() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     assert_conj_norm(engine, &runtime, &u1_leg_2_3_2());
@@ -370,6 +382,7 @@ where
 
 #[test]
 fn three_tensor_chain_with_conj_matches_manual_contraction() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     assert_three_tensor_chain(engine, &runtime, &u1_leg_2_3_2());
@@ -378,6 +391,7 @@ fn three_tensor_chain_with_conj_matches_manual_contraction() {
 
 #[test]
 fn wrong_input_codomain_split_is_rejected() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let space = u1_leg_2_3_2();
@@ -399,6 +413,7 @@ fn wrong_input_codomain_split_is_rejected() {
 /// a plan executed on operands it was not planned with.
 #[test]
 fn operands_of_different_runtimes_are_a_runtime_mismatch() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let other = Runtime::new();
@@ -428,6 +443,7 @@ fn operands_of_different_runtimes_are_a_runtime_mismatch() {
 
 #[test]
 fn contracted_leg_degeneracy_mismatch_spells_out_both_legs() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
@@ -511,6 +527,7 @@ fn assert_host_network_contraction_rejects_non_symmetric<const ANYONIC: bool>(
 
 #[test]
 fn host_network_contraction_requires_symmetric_braiding() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     assert_host_network_contraction_rejects_non_symmetric::<false>(engine);
     assert_host_network_contraction_rejects_non_symmetric::<true>(engine);
@@ -518,6 +535,7 @@ fn host_network_contraction_requires_symmetric_braiding() {
 
 #[test]
 fn network_contract_agrees_across_engine_widths() {
+    let _cache = crate::plan_cache_serial();
     // A three-tensor chain on legs whose sectors have different degeneracies:
     // each pairwise step has several unequal blocks for the scheduler to split.
     let runtime = Runtime::new();

@@ -24,7 +24,8 @@
 //! ```
 //!
 //! [`Network::contract`] runs the same pipeline eagerly through the
-//! Runtime's topology-keyed plan cache.
+//! process's topology-keyed plan cache ([`plan_cache`]); each engine keeps
+//! the step results of its calls for the next one.
 //!
 //! There is **no einsum-string parser**: labels are per-operand
 //! identifier lists given to [`Network::new`] and lower directly to
@@ -46,6 +47,9 @@
 //!   ceiling
 //!   ([`NetworkExecutionWorkspace::with_payload_ceiling`]).
 
+#[cfg(test)]
+#[path = "../../tests/support/isolation.rs"]
+mod isolation;
 #[cfg(all(test, feature = "cuda"))]
 #[path = "../../tests/support/legs.rs"]
 mod legs;
@@ -100,10 +104,16 @@ pub use optimizer::{
 };
 pub use plan::{ActivePair, ContractionPlan};
 pub use plancache::{
-    clear_plan_cache, configure_plan_cache, load_plan_cache, plan_cache_config, plan_cache_stats,
-    save_plan_cache, Optimizer, PlanCacheConfig, PlanCacheStats, ReplanPolicy,
+    Optimizer, PlanCacheConfig, PlanCacheStats, ReplanPolicy, WorkspaceStats,
     DEFAULT_PLAN_CACHE_CAPACITY, DEFAULT_REPLAN_DRIFT_FACTOR, DEFAULT_WORKSPACE_BUDGET_BYTES,
 };
+
+/// Control of the contraction-plan cache behind [`Network::contract`]: one
+/// process-wide store of plans with its configuration and counters, and
+/// per-engine idle workspaces. The shape of `symtn::cache`.
+pub mod plan_cache {
+    pub use crate::plancache::{clear, config, configure, load, save, stats, workspace_stats};
+}
 pub use slice::{
     DegeneracyRange, SectorSlice, SliceKind, SliceLabels, SlicePlan, Sliced, SlicedPlan,
     SymmetricIndexSlice, SymmetricSlicePlan,
@@ -118,7 +128,7 @@ pub use tree::ContractionTree;
 /// once; the contraction and any scalar readback run on it. It is
 /// [`network!`] plus [`Network::contract`], nothing more: each call site
 /// builds its `Network` once (in a `static`), and every call contracts the
-/// operands through the Runtime's plan cache, on Host and CUDA operands
+/// operands through the process's plan cache, on Host and CUDA operands
 /// alike. To choose the optimizer, take the network from [`network!`] and
 /// call [`Network::plan`].
 ///

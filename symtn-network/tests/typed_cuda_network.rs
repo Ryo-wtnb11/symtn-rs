@@ -16,9 +16,9 @@ use symtn::typed::FusionAlgebraError;
 use symtn::typed::{Complex32, Complex64};
 use symtn::typed::{ContractSpec, CudaStorage, Engine, GradedSpace, Runtime, TensorMap};
 use symtn_network::{
-    clear_plan_cache, configure_plan_cache, plan_cache_stats, ContractionPlan, ContractionStep,
-    GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, NetworkIR, NetworkOperand,
-    PlanCacheConfig, TemporaryLabel, TensorId,
+    plan_cache, ContractionPlan, ContractionStep, GreedyDenseOptimizer, Network,
+    NetworkExecutionWorkspace, NetworkIR, NetworkOperand, PlanCacheConfig, TemporaryLabel,
+    TensorId,
 };
 
 use crate::network_support;
@@ -65,14 +65,14 @@ fn cuda_pair<R>(
     let actual = cuda_plan
         .execute(cuda, &cuda_refs, &mut NetworkExecutionWorkspace::default())
         .unwrap();
-    let before_cached = plan_cache_stats(runtime);
+    let before_cached = plan_cache::workspace_stats(&mut *cuda);
     let cached_actual = net(&[op(&["a"], &["k"]), op(&["k"], &["b"])], &["a"], &["b"])
         .contract(cuda, &[&lhs_cuda, &rhs_cuda])
         .unwrap();
     let cached_warm = net(&[op(&["a"], &["k"]), op(&["k"], &["b"])], &["a"], &["b"])
         .contract(cuda, &[&lhs_cuda, &rhs_cuda])
         .unwrap();
-    let after_cached = plan_cache_stats(runtime);
+    let after_cached = plan_cache::workspace_stats(&mut *cuda);
     let manual = lhs_cuda
         .contract(cuda, &rhs_cuda, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
@@ -150,14 +150,12 @@ fn cuda_pair<R>(
         after_cached.workspace_reuses > before_cached.workspace_reuses,
         "the warm replay must reuse the leased workspace, not build a new one"
     );
-    // Each cached plan keeps at most two typed pools of at most two idle
-    // workspaces, so the runtime-wide idle count stays inside that bound.
+    // The engine keeps at most one idle workspace per plan and payload type.
     assert!(
         after_cached.idle_workspaces >= 1
-            && after_cached.idle_workspaces <= 4 * after_cached.entries,
-        "idle workspaces {} outside the plan-wide bound for {} entries",
+            && after_cached.idle_workspaces <= plan_cache::stats().entries,
+        "idle workspaces {} outside the per-plan bound",
         after_cached.idle_workspaces,
-        after_cached.entries
     );
 }
 
@@ -167,6 +165,7 @@ fn cuda_pair<R>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_noncanonical_cuda_network_runs_and_shares_the_host_plan() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
@@ -181,7 +180,7 @@ fn a_noncanonical_cuda_network_runs_and_shares_the_host_plan() {
     let host = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["k"], &["i"])
         .contract(engine, &[&a, &b])
         .unwrap();
-    let published = plan_cache_stats(&runtime);
+    let published = plan_cache::stats();
     assert_eq!(published.entries, 1);
     for _ in 0..2 {
         let device = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["k"], &["i"])
@@ -200,7 +199,7 @@ fn a_noncanonical_cuda_network_runs_and_shares_the_host_plan() {
             "reversed pair",
         );
     }
-    let after = plan_cache_stats(&runtime);
+    let after = plan_cache::stats();
     assert_eq!(
         after.entries, 1,
         "Host and device share one structural plan"
@@ -211,6 +210,7 @@ fn a_noncanonical_cuda_network_runs_and_shares_the_host_plan() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
@@ -505,16 +505,15 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
             .unwrap(),
         2,
     );
-    let stats = plan_cache_stats(&runtime);
+    let stats = plan_cache::workspace_stats(&mut *cuda);
     assert!(
         stats.workspaces_created >= 4,
         "each of the four providers leases its own device workspace"
     );
     assert!(
-        stats.idle_workspaces <= 4 * stats.entries,
-        "idle workspaces {} outside the plan-wide bound for {} entries",
+        stats.idle_workspaces <= 4 * plan_cache::stats().entries,
+        "idle workspaces {} outside the per-plan bound",
         stats.idle_workspaces,
-        stats.entries
     );
 }
 
@@ -524,6 +523,7 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
@@ -677,6 +677,7 @@ fn u1_pair(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn host_and_cuda_contractions_of_one_topology_use_separate_workspace_pools() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
@@ -701,11 +702,17 @@ fn host_and_cuda_contractions_of_one_topology_use_separate_workspace_pools() {
         2,
     );
 
-    let stats = plan_cache_stats(&runtime);
-    assert_eq!(stats.entries, 1, "one structural topology is shared");
     assert_eq!(
-        stats.workspaces_created, 2,
-        "storage is part of the pool key: one Host pool and one device pool"
+        plan_cache::stats().entries,
+        1,
+        "one structural topology is shared"
+    );
+    // Each engine keeps its own: the Host workspace in the CPU engine, the
+    // device workspace in the CUDA engine.
+    assert_eq!(plan_cache::workspace_stats(engine).workspaces_created, 1);
+    assert_eq!(
+        plan_cache::workspace_stats(&mut *cuda).workspaces_created,
+        1
     );
 }
 
@@ -716,6 +723,7 @@ fn host_and_cuda_contractions_of_one_topology_use_separate_workspace_pools() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_rejected_cuda_call_leases_no_workspace_and_the_next_call_reuses_the_idle_one() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
@@ -728,9 +736,9 @@ fn a_rejected_cuda_call_leases_no_workspace_and_the_next_call_reuses_the_idle_on
     let warm = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(cuda, &[&a_cuda, &b_cuda])
         .unwrap();
-    let after_warm = plan_cache_stats(&runtime);
+    let after_warm = (plan_cache::stats(), plan_cache::workspace_stats(&mut *cuda));
     assert_eq!(
-        after_warm.idle_workspaces, 1,
+        after_warm.1.idle_workspaces, 1,
         "a successful device call recycles its lease"
     );
 
@@ -741,7 +749,10 @@ fn a_rejected_cuda_call_leases_no_workspace_and_the_next_call_reuses_the_idle_on
             .contract(cuda, &[&a_cuda, &mismatched])
             .is_err()
     );
-    assert_eq!(plan_cache_stats(&runtime), after_warm);
+    assert_eq!(
+        (plan_cache::stats(), plan_cache::workspace_stats(&mut *cuda)),
+        after_warm
+    );
 
     let rebuilt = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(cuda, &[&a_cuda, &b_cuda])
@@ -757,8 +768,8 @@ fn a_rejected_cuda_call_leases_no_workspace_and_the_next_call_reuses_the_idle_on
             .dense_data()
             .unwrap()
     );
-    let after = plan_cache_stats(&runtime);
-    assert_eq!(after.workspaces_created, after_warm.workspaces_created);
+    let after = plan_cache::workspace_stats(&mut *cuda);
+    assert_eq!(after.workspaces_created, after_warm.1.workspaces_created);
     assert_eq!(after.idle_workspaces, 1, "the idle workspace is reused");
 }
 
@@ -772,6 +783,7 @@ fn a_rejected_cuda_call_leases_no_workspace_and_the_next_call_reuses_the_idle_on
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn equal_length_block_layout_drift_discards_the_device_replay_state() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
@@ -804,7 +816,7 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
             .unwrap(),
         2,
     );
-    let after_first = plan_cache_stats(&runtime);
+    let after_first = plan_cache::workspace_stats(&mut *cuda);
 
     let drifted = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(cuda, &[&a3_cuda, &b3_cuda])
@@ -823,7 +835,7 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
         2,
     );
 
-    let after_drift = plan_cache_stats(&runtime);
+    let after_drift = plan_cache::workspace_stats(&mut *cuda);
     assert_eq!(
         after_drift.workspaces_created, after_first.workspaces_created,
         "drift discards the replay state inside the pooled workspace, not the workspace"
@@ -957,6 +969,7 @@ fn cuda_chain_reuse_matches_returning<R>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
@@ -1038,6 +1051,7 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn warm_cuda_chain_uploads_nothing_for_its_reused_destinations() {
+    let _cache = crate::plan_cache_serial();
     use symtn::expert::cuda_transfer_stats;
 
     let engine = &mut symtn::typed::CpuEngine::serial();
@@ -1106,13 +1120,14 @@ fn warm_cuda_chain_uploads_nothing_for_its_reused_destinations() {
     drop(warm);
 }
 
-/// An idle device workspace is charged to the one
+/// An idle device workspace is charged to its engine's
 /// `workspace_budget_bytes` ledger, so a budget one byte short of its charge
 /// rejects it whole. The charge holds no reset scratch:
 /// a retained device destination is overwritten without a reset.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn the_device_workspace_is_charged_to_the_workspace_budget() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
@@ -1128,20 +1143,17 @@ fn the_device_workspace_is_charged_to_the_workspace_budget() {
         .contract(cuda, &[&(device[0]), &(device[1]), &(device[2])])
         .unwrap(),
     );
-    let charge = plan_cache_stats(&runtime).retained_workspace_bytes;
+    let charge = plan_cache::workspace_stats(&mut *cuda).retained_workspace_bytes;
     assert!(
         charge > 0,
         "the idle device workspace retains its destinations"
     );
 
-    clear_plan_cache(&runtime);
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            workspace_budget_bytes: charge - 1,
-            ..Default::default()
-        },
-    );
+    symtn::scratch::trim(&mut *cuda);
+    plan_cache::configure(PlanCacheConfig {
+        workspace_budget_bytes: charge - 1,
+        ..Default::default()
+    });
     drop(
         net(
             &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
@@ -1151,18 +1163,15 @@ fn the_device_workspace_is_charged_to_the_workspace_budget() {
         .contract(cuda, &[&(device[0]), &(device[1]), &(device[2])])
         .unwrap(),
     );
-    let rejected = plan_cache_stats(&runtime);
+    let rejected = plan_cache::workspace_stats(&mut *cuda);
     assert_eq!(rejected.retained_workspace_bytes, 0);
     assert_eq!(rejected.idle_workspaces, 0);
     assert_eq!(rejected.workspace_byte_rejections, 1);
 
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            workspace_budget_bytes: charge,
-            ..Default::default()
-        },
-    );
+    plan_cache::configure(PlanCacheConfig {
+        workspace_budget_bytes: charge,
+        ..Default::default()
+    });
     drop(
         net(
             &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
@@ -1172,7 +1181,7 @@ fn the_device_workspace_is_charged_to_the_workspace_budget() {
         .contract(cuda, &[&(device[0]), &(device[1]), &(device[2])])
         .unwrap(),
     );
-    let admitted = plan_cache_stats(&runtime);
+    let admitted = plan_cache::workspace_stats(&mut *cuda);
     assert_eq!(admitted.retained_workspace_bytes, charge);
     assert_eq!(admitted.idle_workspaces, 1);
 }
@@ -1220,6 +1229,7 @@ where
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
@@ -1319,6 +1329,7 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_warm_single_precision_chain_costs_the_same_calls_and_uploads_nothing() {
+    let _cache = crate::plan_cache_serial();
     use symtn::expert::cuda_transfer_stats;
 
     let engine = &mut symtn::typed::CpuEngine::serial();
@@ -1960,6 +1971,7 @@ fn assert_dense_oracle<R>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn general_cuda_networks_match_host_and_dense_oracles() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
@@ -2165,18 +2177,21 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
 }
 
 /// Device state a rejected or warm call must leave unchanged, or change only
-/// as its contract states: the Runtime plan cache and the calling thread's
-/// transfer counters. Eager device state lives in the engine
-/// (`symtn::scratch`) and is not part of this record.
+/// as its contract states: the process's plan cache, the engine's idle
+/// network workspaces and the calling thread's transfer counters. Other eager
+/// device state lives in the engine (`symtn::scratch`) and is not part of
+/// this record.
 #[derive(Debug, PartialEq)]
 struct DeviceState {
     plans: symtn_network::PlanCacheStats,
+    workspaces: symtn_network::WorkspaceStats,
     transfers: symtn::expert::CudaTransferStats,
 }
 
-fn device_state(runtime: &Runtime) -> DeviceState {
+fn device_state(cuda: &mut dyn Engine) -> DeviceState {
     DeviceState {
-        plans: plan_cache_stats(runtime),
+        plans: plan_cache::stats(),
+        workspaces: plan_cache::workspace_stats(cuda),
         transfers: symtn::expert::cuda_transfer_stats(),
     }
 }
@@ -2196,6 +2211,7 @@ fn device_state(runtime: &Runtime) -> DeviceState {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn warm_general_cuda_networks_transfer_only_the_returned_output() {
+    let _cache = crate::plan_cache_serial();
     fn warm<R, D>(
         engine: &mut dyn Engine,
         cuda: &mut symtn::typed::CudaEngine,
@@ -2253,9 +2269,9 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
             // Call 1 has nothing retained; call 2 is the first to overwrite.
             drop(run(cuda));
             drop(run(cuda));
-            let before = device_state(runtime);
+            let before = device_state(cuda);
             let output = run(cuda);
-            let after = device_state(runtime);
+            let after = device_state(cuda);
             let what = format!("{what} {name}");
             assert_eq!(
                 (
@@ -2279,7 +2295,7 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
             drop(output);
             assert_eq!(after.plans.entries, before.plans.entries, "{what}");
             assert_eq!(
-                after.plans.workspaces_created, before.plans.workspaces_created,
+                after.workspaces.workspaces_created, before.workspaces.workspaces_created,
                 "{what}"
             );
         }
@@ -2344,6 +2360,7 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn rejected_cuda_networks_leave_every_device_state_unchanged() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let runtime = Runtime::new();
@@ -2365,7 +2382,7 @@ fn rejected_cuda_networks_leave_every_device_state_unchanged() {
             .contract(cuda, &[&a, &a])
             .unwrap(),
     );
-    let before = device_state(&runtime);
+    let before = device_state(cuda);
 
     // A fresh topology, i.e. the plan-cache miss path only.
     assert!(
@@ -2373,11 +2390,7 @@ fn rejected_cuda_networks_leave_every_device_state_unchanged() {
             .contract(cuda, &[&a, &mismatched])
             .is_err()
     );
-    assert_eq!(
-        device_state(&runtime),
-        before,
-        "contracted-leg space mismatch"
-    );
+    assert_eq!(device_state(cuda), before, "contracted-leg space mismatch");
 }
 
 use crate::braiding_probe;
@@ -2400,7 +2413,7 @@ fn assert_cuda_network_contraction_rejects_non_symmetric<const ANYONIC: bool>() 
     let host_error = net(&[op(&["a"], &["k"]), op(&["k"], &["b"])], &["a"], &["b"])
         .contract(engine, &[&host_lhs, &host_rhs])
         .unwrap_err();
-    let before = device_state(&runtime);
+    let before = device_state(cuda);
     let device_error = net(&[op(&["a"], &["k"]), op(&["k"], &["b"])], &["a"], &["b"])
         .contract(cuda, &[&lhs, &rhs])
         .unwrap_err();
@@ -2419,12 +2432,13 @@ fn assert_cuda_network_contraction_rejects_non_symmetric<const ANYONIC: bool>() 
         "{device_error:?}"
     );
     assert_eq!(device_error.to_string(), host_error.to_string());
-    assert_eq!(device_state(&runtime), before, "ANYONIC = {ANYONIC}");
+    assert_eq!(device_state(cuda), before, "ANYONIC = {ANYONIC}");
 }
 
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn non_symmetric_cuda_network_contraction_rejects_like_host_before_device_work() {
+    let _cache = crate::plan_cache_serial();
     assert_cuda_network_contraction_rejects_non_symmetric::<false>();
     assert_cuda_network_contraction_rejects_non_symmetric::<true>();
 }
@@ -2432,6 +2446,7 @@ fn non_symmetric_cuda_network_contraction_rejects_like_host_before_device_work()
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() {
+    let _cache = crate::plan_cache_serial();
     // What: device `execute` takes a caller-owned workspace that
     // repeated calls can pass again with the same result, and
     // `Network::contract` runs device operands through the Runtime's plan
@@ -2487,12 +2502,12 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
         );
     }
 
-    clear_plan_cache(&runtime);
+    plan_cache::clear();
     let first = network.contract(cuda, &device_refs).unwrap();
     let second = network.contract(cuda, &device_refs).unwrap();
-    let stats = plan_cache_stats(&runtime);
+    let stats = plan_cache::stats();
     assert_eq!((stats.misses, stats.hits, stats.entries), (1, 1, 1));
-    assert_eq!(stats.workspace_reuses, 1);
+    assert_eq!(plan_cache::workspace_stats(&mut *cuda).workspace_reuses, 1);
     for result in [first, second] {
         numerics::assert_slices_close(
             "Network::contract on device",
@@ -2648,6 +2663,7 @@ mod checked_generic {
     #[test]
     #[ignore = "requires a real CUDA device"]
     fn checked_lie_cuda_networks_match_the_host_pairwise_chain() {
+        let _cache = crate::plan_cache_serial();
         let cpu = &mut symtn::typed::CpuEngine::serial();
         let cuda = &mut cuda_engine();
         for g in lie_groups::device_matrix() {
@@ -2692,6 +2708,7 @@ fn hetero_engine(cuda: Vec<symtn::typed::CudaEngine>) -> symtn::typed::HeteroEng
 
 #[test]
 fn hetero_engine_contracts_a_host_network_as_its_cpu_engine_does() {
+    let _cache = crate::plan_cache_serial();
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let [x, y, z] = hetero_operands(cpu, &runtime);
@@ -2713,6 +2730,7 @@ fn hetero_engine_contracts_a_host_network_as_its_cpu_engine_does() {
 #[test]
 #[ignore = "needs CUDA"]
 fn hetero_engine_contracts_a_device_network_as_its_cuda_engine_does() {
+    let _cache = crate::plan_cache_serial();
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let host = hetero_operands(cpu, &runtime);

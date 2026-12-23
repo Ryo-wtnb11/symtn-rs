@@ -1,13 +1,13 @@
 //! Configuration value types of the topology-keyed contraction-plan cache
 //! (see the parent module): search choice, replan policy, capacity and
-//! workspace budget, and the diagnostic counters.
+//! per-engine workspace budget, and the diagnostic counters.
 //!
-//! Set the configuration after building a [`Runtime`](symtn::typed::Runtime)
-//! with [`configure_plan_cache`](super::configure_plan_cache); read it with
-//! [`plan_cache_config`](super::plan_cache_config).
+//! Set the process's configuration with
+//! [`plan_cache::configure`](crate::plan_cache::configure); read it with
+//! [`plan_cache::config`](crate::plan_cache::config).
 
 /// Which contraction-order search to run: a hashable value type (usable as
-/// a cache-key component and as a runtime-wide default) rather than a trait
+/// a cache-key component and as a process-wide default) rather than a trait
 /// object. `#[non_exhaustive]` so future external searches (e.g. another
 /// external-planner adapter carrying its config) slot in without a
 /// breaking change.
@@ -50,7 +50,7 @@ pub enum ReplanPolicy {
     ///
     /// The drift is measured from the dimensions the cached order was
     /// searched at, whichever call site reaches it. With plan
-    /// persistence enabled ([`load_plan_cache`](super::load_plan_cache)), a
+    /// persistence enabled ([`plan_cache::load`](crate::plan_cache::load)), a
     /// drift-replan of a topology that has a persisted order replays that
     /// order rather than searching a new one.
     DriftFactor(f64),
@@ -62,7 +62,8 @@ pub enum ReplanPolicy {
 /// qualitatively. Not the default — see [`ReplanPolicy::BakeOnce`].
 pub const DEFAULT_REPLAN_DRIFT_FACTOR: f64 = 2.0;
 
-/// Default maximum number of cached plans (per runtime).
+/// Default maximum number of cached plans, and of idle workspaces one engine
+/// keeps.
 ///
 /// Rationale: an entry's compiled plan is metadata only (label lists, a step
 /// list and a dims snapshot — well under a kilobyte for realistic networks),
@@ -72,30 +73,35 @@ pub const DEFAULT_REPLAN_DRIFT_FACTOR: f64 = 2.0;
 /// [`DEFAULT_WORKSPACE_BUDGET_BYTES`].
 pub const DEFAULT_PLAN_CACHE_CAPACITY: usize = 256;
 
-/// Default Runtime-wide ceiling for idle network-execution workspace storage.
+/// Default per-engine ceiling for idle network-execution workspace storage.
 ///
-/// The budget covers reusable Host dense payload capacity and workspace-owned
-/// dynamic metadata. Checked-out workspaces are request-owned and are not
-/// charged. A value of zero disables idle workspace retention; it never means
-/// unlimited.
+/// The budget covers the reusable dense payload capacity (Host or device) and
+/// workspace-owned dynamic metadata of the idle workspaces one engine keeps.
+/// The workspace of a running call is not charged. A value of zero disables
+/// idle workspace retention; it never means unlimited.
 ///
-/// A returning workspace that does not fit evicts idle workspaces of any plan
-/// and storage, least recently parked first, until it fits; only a workspace
-/// larger than the whole budget is not retained. A call's reuse therefore does
-/// not depend on which caller parked its workspace first. Two workspaces that
-/// do not fit together and alternate call by call evict each other on every
-/// return, so each call reallocates; raise `workspace_budget_bytes` for such
-/// a workload.
+/// A returning workspace that does not fit evicts that engine's idle
+/// workspaces of any plan and storage, least recently parked first, until it
+/// fits; only a workspace larger than the whole budget is not retained. A
+/// call's reuse therefore does not depend on which plan parked its workspace
+/// first. Two workspaces that do not fit together and alternate call by call
+/// evict each other on every return, so each call reallocates; raise
+/// `workspace_budget_bytes` for such a workload.
+///
+/// The idle workspaces are also an entry of the engine's extension store, so
+/// they also fit that store's limits next to the engine's eager scratch
+/// (64 MiB in all by default; [`symtn::scratch`] shows how to raise them).
 pub const DEFAULT_WORKSPACE_BUDGET_BYTES: usize = 128 * 1024 * 1024;
 
-/// Plan-cache behavior; set with [`configure_plan_cache`](super::configure_plan_cache).
+/// Plan-cache behavior; set with [`plan_cache::configure`](crate::plan_cache::configure).
 #[derive(Clone, Debug)]
 pub struct PlanCacheConfig {
     /// Master switch; `false` makes every network contraction plan fresh.
     pub enabled: bool,
-    /// Maximum cached entries before LRU eviction.
+    /// Maximum cached plans before LRU eviction, and maximum idle workspaces
+    /// one engine keeps.
     pub capacity: usize,
-    /// Runtime-wide byte ceiling for idle network execution workspaces.
+    /// Per-engine byte ceiling for idle network execution workspaces.
     ///
     /// Zero disables idle workspace pooling while preserving compiled-plan
     /// caching.
@@ -118,8 +124,8 @@ impl Default for PlanCacheConfig {
     }
 }
 
-/// Counters for tests and diagnostics; see
-/// [`plan_cache_stats`](super::plan_cache_stats).
+/// Process-wide plan counters for tests and diagnostics; see
+/// [`plan_cache::stats`](crate::plan_cache::stats).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlanCacheStats {
     /// Topology hits that reused the cached order.
@@ -132,29 +138,37 @@ pub struct PlanCacheStats {
     /// Current number of cached plans.
     pub entries: usize,
     /// Current number of persisted contraction orders (see
-    /// [`load_plan_cache`](super::load_plan_cache)), bounded by [`PlanCacheConfig::capacity`].
+    /// [`plan_cache::load`](crate::plan_cache::load)), bounded by [`PlanCacheConfig::capacity`].
     pub persisted_orders: usize,
-    /// Execution workspaces allocated because no cached lease was available.
-    pub workspaces_created: u64,
-    /// Execution workspace leases served from the per-plan pool.
-    pub workspace_reuses: u64,
-    /// Slot-table capacity growth events across cached workspaces.
-    pub workspace_slot_grows: u64,
     /// Owned topology entries materialized by [`Network::contract`](crate::Network::contract)
     /// lookups that did not hit (misses and replans).
     pub topology_materializations: u64,
-    /// Idle execution workspaces retained by current cached plans.
+}
+
+/// One engine's idle-workspace counters; see
+/// [`plan_cache::workspace_stats`](crate::plan_cache::workspace_stats).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WorkspaceStats {
+    /// Execution workspaces allocated because the engine kept none for the
+    /// plan and payload type.
+    pub workspaces_created: u64,
+    /// Execution workspaces the engine kept and handed back.
+    pub workspace_reuses: u64,
+    /// Slot-table capacity growth events across those workspaces.
+    pub workspace_slot_grows: u64,
+    /// Idle execution workspaces the engine keeps.
     pub idle_workspaces: usize,
-    /// Current Runtime-owned idle workspace storage.
+    /// Current idle workspace storage the engine keeps.
     pub retained_workspace_bytes: usize,
-    /// Maximum admitted idle workspace storage since the last explicit clear.
+    /// Maximum admitted idle workspace storage.
     pub peak_retained_workspace_bytes: usize,
     /// Whole workspaces admitted to idle pooling by the byte budget.
     pub workspace_byte_admissions: u64,
     /// Returning workspaces not retained because each alone exceeds the byte
     /// budget.
     pub workspace_byte_rejections: u64,
-    /// Already-retained workspaces released by cache/configuration eviction or
-    /// evicted, least recently parked first, to admit a returning workspace.
+    /// Idle workspaces evicted, least recently parked first, to admit a
+    /// returning workspace or to fit the entry bound or the engine store's
+    /// limits.
     pub workspace_byte_evictions: u64,
 }

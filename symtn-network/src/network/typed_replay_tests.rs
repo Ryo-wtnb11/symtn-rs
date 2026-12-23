@@ -13,7 +13,7 @@ use symtn::typed::{GradedSpace, TensorMap, TensorScalar};
 
 use super::*;
 use crate::optimizer::ContractionStep;
-use crate::{plan_cache_stats, GreedyDenseOptimizer, Optimizer, Sliced};
+use crate::{plan_cache, GreedyDenseOptimizer, Optimizer, Sliced};
 
 /// The sliced path of [`PlannedNetwork::execute`] with its measured stats.
 fn execute_sliced<R, D>(
@@ -250,12 +250,16 @@ fn assert_rank_four_orientation_replay<D>(
         assert_eq!(fresh.domain(), expected.domain());
         assert_eq!(fresh.dense_data().unwrap(), expected.dense_data().unwrap());
     }
-    let stats = plan_cache_stats(runtime);
+    let stats = plan_cache::stats();
     assert_eq!(
         (stats.misses, stats.hits, stats.replans, stats.entries),
         (1, 2, 0, 1)
     );
-    assert_eq!((stats.workspaces_created, stats.workspace_reuses), (1, 2));
+    let workspaces = plan_cache::workspace_stats(engine);
+    assert_eq!(
+        (workspaces.workspaces_created, workspaces.workspace_reuses),
+        (1, 2)
+    );
 }
 
 fn intermediate_payload_snapshot_calls<T>(operation: impl FnOnce() -> T) -> (T, usize) {
@@ -1889,24 +1893,34 @@ fn typed_split_moving_step_is_one_contract_equal_to_contract_then_permute() {
 
 #[test]
 fn default_cached_contract_replays_rank_four_orientation_after_shape_drift_f64() {
+    // Isolated: the plan counters are process-wide.
+    if crate::isolation::run_isolated_or_return(
+        "SYMTN_NETWORK_DEFAULT_CACHED_CONTRACT_REPLAYS_RANK_FOUR_ORIENTATION_AFTER_SHAPE_DRIFT_F64",
+        "network::typed_replay_tests::default_cached_contract_replays_rank_four_orientation_after_shape_drift_f64",
+    ) {
+        return;
+    }
+    plan_cache::clear();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    assert_eq!(
-        crate::plan_cache_config(&runtime).optimizer,
-        Optimizer::Greedy
-    );
+    assert_eq!(plan_cache::config().optimizer, Optimizer::Greedy);
     let provider = Arc::new(U1FusionRule);
     assert_rank_four_orientation_replay(engine, &runtime, &provider, |real, _| real);
 }
 
 #[test]
 fn default_cached_contract_replays_rank_four_orientation_after_shape_drift_c64() {
+    // Isolated: the plan counters are process-wide.
+    if crate::isolation::run_isolated_or_return(
+        "SYMTN_NETWORK_DEFAULT_CACHED_CONTRACT_REPLAYS_RANK_FOUR_ORIENTATION_AFTER_SHAPE_DRIFT_C64",
+        "network::typed_replay_tests::default_cached_contract_replays_rank_four_orientation_after_shape_drift_c64",
+    ) {
+        return;
+    }
+    plan_cache::clear();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    assert_eq!(
-        crate::plan_cache_config(&runtime).optimizer,
-        Optimizer::Greedy
-    );
+    assert_eq!(plan_cache::config().optimizer, Optimizer::Greedy);
     let provider = Arc::new(U1FusionRule);
     assert_rank_four_orientation_replay(engine, &runtime, &provider, Complex64::new);
 }

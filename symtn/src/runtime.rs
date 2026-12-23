@@ -1,8 +1,7 @@
 //! User-layer runtime: owns shared execution and cache state so everyday
 //! tensor code never passes explicit contexts around.
 
-use std::any::Any;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Weak};
 
 use num_complex::{Complex32, Complex64};
 use symtn_core::{HomSpaceId, RuleIdentity};
@@ -27,60 +26,9 @@ pub(crate) use self::lanes::*;
 pub use self::lanes::{Ctx, Ctxs};
 pub(crate) use self::leases::*;
 
-/// Type-keyed storage for state a downstream crate keeps on a [`Runtime`].
-///
-/// Each value lives under its own type, so a lookup returns the value of the
-/// requested type or nothing. Why not one `Option<Box<dyn Any>>`: a value of
-/// another type in that single slot left its owner a choice between a panic
-/// and silently dropping someone else's state.
-#[doc(hidden)]
-#[derive(Default)]
-pub struct ExtensionSlot {
-    values: Vec<Box<dyn Any + Send>>,
-}
-
-impl std::fmt::Debug for ExtensionSlot {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("ExtensionSlot")
-            .field("values", &self.values.len())
-            .finish()
-    }
-}
-
-impl ExtensionSlot {
-    /// The stored value of type `T`, if one was inserted.
-    pub fn get_mut<T: Any + Send>(&mut self) -> Option<&mut T> {
-        self.values
-            .iter_mut()
-            .find_map(|value| value.as_mut().downcast_mut::<T>())
-    }
-
-    /// The stored value of type `T`, inserting `init()` first if there is none.
-    pub fn get_or_insert_with<T: Any + Send>(&mut self, init: impl FnOnce() -> T) -> &mut T {
-        let index = match self
-            .values
-            .iter()
-            .position(|value| value.as_ref().is::<T>())
-        {
-            Some(index) => index,
-            None => {
-                self.values.push(Box::new(init()));
-                self.values.len() - 1
-            }
-        };
-        self.values[index]
-            .as_mut()
-            .downcast_mut::<T>()
-            .expect("the value at `index` was found or inserted as a `T`")
-    }
-}
-
-struct RuntimeInner {
-    /// Contraction-plan cache behind its own mutex, separate from `state` but
-    /// still synchronized while cache work is in progress.
-    extensions: Mutex<ExtensionSlot>,
-}
+/// Empty: a Runtime is only an identity until it is removed. Why an `Arc`
+/// of a unit: the allocation's address is that identity.
+struct RuntimeInner;
 
 /// Execution runtime for the user-layer [`crate::typed::TensorMap`] API.
 ///
@@ -166,9 +114,7 @@ impl Runtime {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         Self {
-            inner: Arc::new(RuntimeInner {
-                extensions: Mutex::new(ExtensionSlot::default()),
-            }),
+            inner: Arc::new(RuntimeInner),
         }
     }
 
@@ -242,21 +188,6 @@ impl Runtime {
             #[cfg(test)]
             injected: false,
         }
-    }
-
-    /// Locked access to the type-erased downstream extension slot (the
-    /// contraction-plan cache and its configuration: the types live in
-    /// `symtn-network`, which depends on this crate and claims and downcasts
-    /// its entry on first use). Behind its own mutex rather than the coarse
-    /// `state` one, so the network hot path never contends with
-    /// standalone ops. Expert seam for `symtn-network`; the mutex is held for
-    /// the duration of `f`, so do not run tensor operations inside it.
-    pub(crate) fn with_extension_slot<R>(&self, f: impl FnOnce(&mut ExtensionSlot) -> R) -> R {
-        f(&mut self
-            .inner
-            .extensions
-            .lock()
-            .expect("symtn extension slot poisoned"))
     }
 }
 

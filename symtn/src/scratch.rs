@@ -41,6 +41,12 @@
 //! purged on the next miss of that engine; [`crate::cache::clear`] does not
 //! reach engines, and [`trim`] releases everything at once.
 //!
+//! `symtn-network`'s `Network::contract` keeps the idle workspaces of its
+//! calls (their step results, device buffers on a CUDA engine) in the same
+//! store: [`engine_stats`] counts their bytes, [`trim`] releases them, and
+//! dropping the engine frees them. `symtn_network::plan_cache::workspace_stats`
+//! reports them alone.
+//!
 //! This is execution workspace, not semantic cache: it changes cost, never
 //! results. It is separate from the process-global structure caches of
 //! [`crate::cache`].

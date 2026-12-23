@@ -1,4 +1,4 @@
-//! The seam `symtn-network` drives: runtime extension state, parked
+//! The seam `symtn-network` drives: values kept in the home engine, parked
 //! destinations, and the slicing and replay hooks of `Network` execution.
 //!
 //! Not part of the facade. Every item here exists for `symtn-network`, which
@@ -11,17 +11,39 @@ use crate::sector::RuleIdentity;
 
 pub use super::network_seam::NetworkDegeneracyRestriction;
 pub use super::tensor_repr::{NetworkPayloadStorage, NetworkReuseClass, RuntimeDetachedTensorMap};
-pub use crate::runtime::{ExtensionSlot, RuntimeIdentity};
+pub use crate::runtime::RuntimeIdentity;
 
 /// Non-owning identity of `runtime`, for state parked outside an execution.
 pub fn runtime_identity(runtime: &Runtime) -> RuntimeIdentity {
     runtime.identity()
 }
 
-/// Locked access to the runtime's extension state. Do not run tensor
-/// operations inside `f`: the extension mutex is held for its duration.
-pub fn with_extension_slot<T>(runtime: &Runtime, f: impl FnOnce(&mut ExtensionSlot) -> T) -> T {
-    runtime.with_extension_slot(f)
+/// Takes the value of type `T` that the call's home engine keeps (see
+/// [`checkin_engine_value`]) out of it; `None` when none is kept.
+pub fn checkout_engine_value<T: Send + 'static>(cx: &mut (impl ExecContext + ?Sized)) -> Option<T> {
+    symtn_dense::engine_slot::checkout(cx.engines().host())
+}
+
+/// Keeps `value` in the call's home engine, the engine that runs its Host
+/// payloads: a single engine, a `HeteroEngine`'s CPU engine, or an
+/// `AdSession`'s engine. Admitted, shed or dropped under that engine's
+/// extension-store limits as `symtn_dense::engine_slot::checkin` decides.
+pub fn checkin_engine_value<T: Send + 'static>(
+    cx: &mut (impl ExecContext + ?Sized),
+    value: T,
+    charge: fn(&T) -> usize,
+    shed: fn(&mut T, usize),
+) {
+    symtn_dense::engine_slot::checkin(cx.engines().host(), value, charge, shed);
+}
+
+/// Reads the value of type `T` the call's home engine keeps, without taking
+/// it out.
+pub fn peek_engine_value<T: Send + 'static, O>(
+    cx: &mut (impl ExecContext + ?Sized),
+    f: impl FnOnce(Option<&T>) -> O,
+) -> O {
+    symtn_dense::engine_slot::peek(cx.engines().host(), f)
 }
 
 /// The device ordinal of the caller's CUDA engine, once every payload of

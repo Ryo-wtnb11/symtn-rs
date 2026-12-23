@@ -5,14 +5,12 @@ use symtn::typed::Engine;
 
 use symtn::sector::{charge, U1FusionRule};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
-use symtn_network::{
-    clear_plan_cache, configure_plan_cache, load_plan_cache, plan_cache_config, plan_cache_stats,
-    save_plan_cache, PlanCacheConfig, ReplanPolicy,
-};
+use symtn_network::{plan_cache, PlanCacheConfig, ReplanPolicy, WorkspaceStats};
 
 use crate::network_support;
 use network_support::{net, op};
 
+use crate::counting_alloc;
 use crate::numerics;
 
 fn space(provider: Arc<U1FusionRule>, dim: usize) -> GradedSpace<U1FusionRule> {
@@ -33,6 +31,7 @@ fn pair(
 
 #[test]
 fn typed_static_cache_preserves_hit_clear_and_workspace_stats() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
@@ -42,9 +41,10 @@ fn typed_static_cache_preserves_hit_clear_and_workspace_stats() {
     let first = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&a, &b])
         .unwrap();
-    let cold = plan_cache_stats(&runtime);
+    let cold = plan_cache::stats();
     assert_eq!((cold.misses, cold.hits, cold.entries), (1, 0, 1));
     assert_eq!(cold.topology_materializations, 1);
+    let cold = plan_cache::workspace_stats(engine);
     assert_eq!(cold.workspaces_created, 1);
     assert_eq!(cold.idle_workspaces, 1);
     assert!(cold.retained_workspace_bytes > 0);
@@ -58,18 +58,28 @@ fn typed_static_cache_preserves_hit_clear_and_workspace_stats() {
     let second = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&a, &b])
         .unwrap();
-    let warm = plan_cache_stats(&runtime);
+    let warm = plan_cache::stats();
     assert_eq!(first.dense_data().unwrap(), second.dense_data().unwrap());
     assert_eq!((warm.misses, warm.hits, warm.entries), (1, 1, 1));
     assert_eq!(warm.topology_materializations, 1);
-    assert_eq!(warm.workspace_reuses, 1);
+    let warm_workspaces = plan_cache::workspace_stats(engine);
+    assert_eq!(warm_workspaces.workspace_reuses, 1);
 
-    clear_plan_cache(&runtime);
-    assert_eq!(plan_cache_stats(&runtime), Default::default());
+    // The plans and their counters are the process's; the idle workspace is
+    // the engine's, released by the engine's own reset.
+    plan_cache::clear();
+    assert_eq!(plan_cache::stats(), Default::default());
+    assert_eq!(plan_cache::workspace_stats(engine), warm_workspaces);
+    symtn::scratch::trim(engine);
+    assert_eq!(
+        plan_cache::workspace_stats(engine),
+        WorkspaceStats::default()
+    );
 }
 
 #[test]
 fn parked_host_workspace_releases_provider_and_rebinds_exact_current_arc() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let first_provider = Arc::new(U1FusionRule);
@@ -91,20 +101,18 @@ fn parked_host_workspace_releases_provider_and_rebinds_exact_current_arc() {
         .contract(engine, &[&c, &d])
         .unwrap();
     assert!(std::ptr::eq(output.rule(), current_provider.as_ref()));
-    assert_eq!(plan_cache_stats(&runtime).workspace_reuses, 1);
+    assert_eq!(plan_cache::workspace_stats(engine).workspace_reuses, 1);
 }
 
 #[test]
 fn dimension_drift_replans_into_the_same_cache_entry() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            replan: ReplanPolicy::DriftFactor(1.5),
-            ..Default::default()
-        },
-    );
+    plan_cache::configure(PlanCacheConfig {
+        replan: ReplanPolicy::DriftFactor(1.5),
+        ..Default::default()
+    });
     let provider = Arc::new(U1FusionRule);
     let small = space(Arc::clone(&provider), 2);
     let large = space(provider, 5);
@@ -120,21 +128,19 @@ fn dimension_drift_replans_into_the_same_cache_entry() {
             .contract(engine, &[&c, &d])
             .unwrap(),
     );
-    let stats = plan_cache_stats(&runtime);
+    let stats = plan_cache::stats();
     assert_eq!((stats.misses, stats.replans, stats.entries), (1, 1, 1));
 }
 
 #[test]
 fn disabled_cache_keeps_entries_and_counters_empty() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            enabled: false,
-            ..Default::default()
-        },
-    );
+    plan_cache::configure(PlanCacheConfig {
+        enabled: false,
+        ..Default::default()
+    });
     let space = space(Arc::new(U1FusionRule), 2);
     let (a, b) = pair(engine, &runtime, &space, 60);
     let first = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
@@ -144,20 +150,22 @@ fn disabled_cache_keeps_entries_and_counters_empty() {
         .contract(engine, &[&a, &b])
         .unwrap();
     assert_eq!(first.dense_data().unwrap(), second.dense_data().unwrap());
-    assert_eq!(plan_cache_stats(&runtime), Default::default());
+    assert_eq!(plan_cache::stats(), Default::default());
+    assert_eq!(
+        plan_cache::workspace_stats(engine),
+        WorkspaceStats::default()
+    );
 }
 
 #[test]
 fn lru_hit_touches_entry_before_capacity_eviction() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            capacity: 2,
-            ..Default::default()
-        },
-    );
+    plan_cache::configure(PlanCacheConfig {
+        capacity: 2,
+        ..Default::default()
+    });
     let space = space(Arc::new(U1FusionRule), 2);
     let (a, b) = pair(engine, &runtime, &space, 70);
     drop(
@@ -180,28 +188,29 @@ fn lru_hit_touches_entry_before_capacity_eviction() {
             .contract(engine, &[&b, &a])
             .unwrap(),
     );
-    let before = plan_cache_stats(&runtime);
+    let before = plan_cache::stats();
     drop(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
             .contract(engine, &[&a, &b])
             .unwrap(),
     );
-    assert_eq!(plan_cache_stats(&runtime).hits, before.hits + 1);
+    assert_eq!(plan_cache::stats().hits, before.hits + 1);
     drop(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["k"], &["i"])
             .contract(engine, &[&a, &b])
             .unwrap(),
     );
-    let after = plan_cache_stats(&runtime);
+    let after = plan_cache::stats();
     assert_eq!(after.misses, before.misses + 1);
     assert_eq!(after.entries, 2);
 }
 
 #[test]
-fn clear_plan_cache_drops_persisted_orders_and_turns_persistence_off() {
+fn clear_drops_persisted_orders_and_turns_persistence_off() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let first = Runtime::new();
-    assert_eq!(load_plan_cache(&first, ""), 0);
+    assert_eq!(plan_cache::load(""), 0);
     let first_space = space(Arc::new(U1FusionRule), 2);
     let (a, b) = pair(engine, &first, &first_space, 82);
     drop(
@@ -209,13 +218,13 @@ fn clear_plan_cache_drops_persisted_orders_and_turns_persistence_off() {
             .contract(engine, &[&a, &b])
             .unwrap(),
     );
-    let saved = save_plan_cache(&first);
+    let saved = plan_cache::save();
 
     let runtime = Runtime::new();
-    assert_eq!(load_plan_cache(&runtime, &saved), 1);
-    assert_eq!(plan_cache_stats(&runtime).persisted_orders, 1);
-    clear_plan_cache(&runtime);
-    assert_eq!(plan_cache_stats(&runtime), Default::default());
+    assert_eq!(plan_cache::load(&saved), 1);
+    assert_eq!(plan_cache::stats().persisted_orders, 1);
+    plan_cache::clear();
+    assert_eq!(plan_cache::stats(), Default::default());
 
     // The miss searches afresh: nothing is replayed, and with persistence off
     // the fresh order is not recorded either.
@@ -226,23 +235,21 @@ fn clear_plan_cache_drops_persisted_orders_and_turns_persistence_off() {
             .contract(engine, &[&c, &d])
             .unwrap(),
     );
-    let stats = plan_cache_stats(&runtime);
+    let stats = plan_cache::stats();
     assert_eq!((stats.misses, stats.persisted_orders), (1, 0));
-    assert!(!save_plan_cache(&runtime).contains("TOPO "));
+    assert!(!plan_cache::save().contains("TOPO "));
 }
 
 #[test]
 fn persisted_orders_are_bounded_by_the_plan_cache_capacity() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            capacity: 2,
-            ..Default::default()
-        },
-    );
-    assert_eq!(load_plan_cache(&runtime, ""), 0);
+    plan_cache::configure(PlanCacheConfig {
+        capacity: 2,
+        ..Default::default()
+    });
+    assert_eq!(plan_cache::load(""), 0);
     let space = space(Arc::new(U1FusionRule), 2);
     let (a, b) = pair(engine, &runtime, &space, 86);
     drop(
@@ -260,25 +267,24 @@ fn persisted_orders_are_bounded_by_the_plan_cache_capacity() {
             .contract(engine, &[&a, &b])
             .unwrap(),
     );
-    assert_eq!(plan_cache_stats(&runtime).persisted_orders, 2);
-    let saved = save_plan_cache(&runtime);
+    assert_eq!(plan_cache::stats().persisted_orders, 2);
+    let saved = plan_cache::save();
     assert_eq!(saved.matches("TOPO ").count(), 2);
 
     // A loaded file larger than the bound keeps only the bound.
-    let fresh = Runtime::new();
-    configure_plan_cache(
-        &fresh,
-        PlanCacheConfig {
-            capacity: 1,
-            ..Default::default()
-        },
-    );
-    assert_eq!(load_plan_cache(&fresh, &saved), 2);
-    assert_eq!(plan_cache_stats(&fresh).persisted_orders, 1);
+    plan_cache::configure(PlanCacheConfig {
+        capacity: 1,
+        ..Default::default()
+    });
+    assert_eq!(plan_cache::load(&saved), 2);
+    assert_eq!(plan_cache::stats().persisted_orders, 1);
 }
 
+/// Threads on their own engines share one plan; each engine keeps its own
+/// workspace.
 #[test]
-fn concurrent_cached_calls_share_one_plan_and_bound_idle_pool() {
+fn concurrent_cached_calls_share_one_plan_and_keep_one_workspace_per_engine() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let space = space(Arc::new(U1FusionRule), 8);
@@ -296,9 +302,15 @@ fn concurrent_cached_calls_share_one_plan_and_bound_idle_pool() {
             handles.push(scope.spawn(move || {
                 let engine = &mut symtn::typed::CpuEngine::serial();
                 barrier.wait();
-                net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
+                let out = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
                     .contract(engine, &[a, b])
-                    .unwrap()
+                    .unwrap();
+                let workspaces = plan_cache::workspace_stats(engine);
+                assert_eq!(
+                    (workspaces.workspaces_created, workspaces.idle_workspaces),
+                    (1, 1)
+                );
+                out
             }));
         }
         // The cached plan may group the length-8 contraction differently from the
@@ -313,10 +325,92 @@ fn concurrent_cached_calls_share_one_plan_and_bound_idle_pool() {
             );
         }
     });
-    let stats = plan_cache_stats(&runtime);
-    assert_eq!(stats.entries, 1);
-    assert!(stats.idle_workspaces <= 2);
-    assert!(stats.workspaces_created >= stats.idle_workspaces as u64);
+    let stats = plan_cache::stats();
+    assert_eq!((stats.entries, stats.misses, stats.hits), (1, 1, 7));
+}
+
+/// Two engines reach one plan (one miss, then a hit) but never one
+/// workspace: each builds its own, and a later call reuses only its own.
+#[test]
+fn two_engines_share_one_plan_but_not_workspaces() {
+    let _cache = crate::plan_cache_serial();
+    let first = &mut symtn::typed::CpuEngine::serial();
+    let second = &mut symtn::typed::CpuEngine::serial();
+    let runtime = Runtime::new();
+    let space = space(Arc::new(U1FusionRule), 3);
+    let (a, b) = pair(first, &runtime, &space, 95);
+    let network = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"]);
+    let on_first = network.contract(first, &[&a, &b]).unwrap();
+    let on_second = network.contract(second, &[&a, &b]).unwrap();
+    assert_eq!(
+        on_first.dense_data().unwrap(),
+        on_second.dense_data().unwrap()
+    );
+    let stats = plan_cache::stats();
+    assert_eq!((stats.misses, stats.hits, stats.entries), (1, 1, 1));
+    for engine in [&mut *first, &mut *second] {
+        let workspaces = plan_cache::workspace_stats(engine);
+        assert_eq!(
+            (workspaces.workspaces_created, workspaces.workspace_reuses),
+            (1, 0)
+        );
+    }
+
+    drop(network.contract(first, &[&a, &b]).unwrap());
+    assert_eq!(plan_cache::workspace_stats(first).workspace_reuses, 1);
+    assert_eq!(plan_cache::workspace_stats(second).workspace_reuses, 0);
+}
+
+/// Dropping an engine frees the step results its idle workspace keeps. The
+/// control engine runs the same calls under a zero budget, so it keeps the
+/// same eager scratch and no workspace; what dropping the warm engine frees
+/// beyond the control is at least the kept intermediate's payload.
+#[test]
+fn dropping_an_engine_releases_its_idle_workspaces() {
+    let _cache = crate::plan_cache_serial();
+    const DIM: usize = 16;
+    let runtime = Runtime::new();
+    let space = space(Arc::new(U1FusionRule), DIM);
+    let network = net(
+        &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
+        &["i"],
+        &["l"],
+    );
+    let operands = {
+        let engine = &mut symtn::typed::CpuEngine::serial();
+        let (a, b) = pair(engine, &runtime, &space, 160);
+        let (c, _) = pair(engine, &runtime, &space, 162);
+        [a, b, c]
+    };
+    let refs: Vec<_> = operands.iter().collect();
+    let warm_engine = |budget: usize| {
+        plan_cache::configure(PlanCacheConfig {
+            workspace_budget_bytes: budget,
+            ..Default::default()
+        });
+        let mut engine = symtn::typed::CpuEngine::serial();
+        for _ in 0..2 {
+            drop(network.contract(&mut engine, &refs).unwrap());
+        }
+        engine
+    };
+    let mut kept = warm_engine(plan_cache::config().workspace_budget_bytes);
+    let mut control = warm_engine(0);
+    assert!(plan_cache::workspace_stats(&mut kept).retained_workspace_bytes > 0);
+    assert_eq!(
+        plan_cache::workspace_stats(&mut control).retained_workspace_bytes,
+        0
+    );
+
+    let ((), kept_drop) = counting_alloc::measure(|| drop(kept));
+    let ((), control_drop) = counting_alloc::measure(|| drop(control));
+    let payload = (DIM * DIM * std::mem::size_of::<f64>()) as u64;
+    assert!(
+        kept_drop.freed_bytes >= control_drop.freed_bytes + payload,
+        "warm engine freed {} bytes, control {}",
+        kept_drop.freed_bytes,
+        control_drop.freed_bytes
+    );
 }
 
 /// An operand from another Runtime is a metadata rejection, decided
@@ -326,6 +420,7 @@ fn concurrent_cached_calls_share_one_plan_and_bound_idle_pool() {
 /// test; after the preflight only a runtime fault can fail an execution.
 #[test]
 fn a_metadata_rejection_leases_no_workspace_and_the_next_call_reuses_the_idle_one() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let other = Runtime::new();
@@ -338,19 +433,22 @@ fn a_metadata_rejection_leases_no_workspace_and_the_next_call_reuses_the_idle_on
             .contract(engine, &[&a, &b])
             .unwrap(),
     );
-    let warm = plan_cache_stats(&runtime);
+    let warm = (plan_cache::stats(), plan_cache::workspace_stats(engine));
     assert!(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
             .contract(engine, &[&a, &foreign])
             .is_runtime_mismatch()
     );
-    assert_eq!(plan_cache_stats(&runtime), warm);
+    assert_eq!(
+        (plan_cache::stats(), plan_cache::workspace_stats(engine)),
+        warm
+    );
     drop(
         net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
             .contract(engine, &[&a, &b])
             .unwrap(),
     );
-    let stats = plan_cache_stats(&runtime);
+    let stats = plan_cache::workspace_stats(engine);
     assert_eq!(stats.workspaces_created, 1);
     assert_eq!(stats.workspace_reuses, 1);
     assert_eq!(stats.idle_workspaces, 1);
@@ -359,200 +457,123 @@ fn a_metadata_rejection_leases_no_workspace_and_the_next_call_reuses_the_idle_on
 
 #[test]
 fn workspace_budget_admits_or_rejects_the_complete_idle_workspace() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let space = space(Arc::new(U1FusionRule), 8);
     let (a, b) = pair(engine, &runtime, &space, 130);
     let (c, _) = pair(engine, &runtime, &space, 132);
-
-    drop(
-        net(
-            &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
-            &["i"],
-            &["l"],
+    let call = |engine: &mut dyn Engine| {
+        drop(
+            net(
+                &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
+                &["i"],
+                &["l"],
+            )
+            .contract(engine, &[&a, &b, &c])
+            .unwrap(),
         )
-        .contract(engine, &[&a, &b, &c])
-        .unwrap(),
-    );
-    let charge = plan_cache_stats(&runtime).retained_workspace_bytes;
+    };
+    let budget = |bytes| {
+        plan_cache::configure(PlanCacheConfig {
+            workspace_budget_bytes: bytes,
+            ..Default::default()
+        })
+    };
+
+    call(engine);
+    let charge = plan_cache::workspace_stats(engine).retained_workspace_bytes;
     assert!(charge > 8 * 8 * std::mem::size_of::<f64>());
 
-    clear_plan_cache(&runtime);
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            workspace_budget_bytes: charge - 1,
-            ..Default::default()
-        },
-    );
-    drop(
-        net(
-            &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
-            &["i"],
-            &["l"],
-        )
-        .contract(engine, &[&a, &b, &c])
-        .unwrap(),
-    );
-    let rejected = plan_cache_stats(&runtime);
+    symtn::scratch::trim(engine);
+    budget(charge - 1);
+    call(engine);
+    let rejected = plan_cache::workspace_stats(engine);
     assert_eq!(rejected.retained_workspace_bytes, 0);
     assert_eq!(rejected.peak_retained_workspace_bytes, 0);
     assert_eq!(rejected.idle_workspaces, 0);
     assert_eq!(rejected.workspace_byte_admissions, 0);
     assert_eq!(rejected.workspace_byte_rejections, 1);
 
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            workspace_budget_bytes: charge,
-            ..Default::default()
-        },
-    );
-    drop(
-        net(
-            &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
-            &["i"],
-            &["l"],
-        )
-        .contract(engine, &[&a, &b, &c])
-        .unwrap(),
-    );
-    let admitted = plan_cache_stats(&runtime);
+    budget(charge);
+    call(engine);
+    let admitted = plan_cache::workspace_stats(engine);
     assert_eq!(admitted.retained_workspace_bytes, charge);
     assert_eq!(admitted.peak_retained_workspace_bytes, charge);
     assert_eq!(admitted.idle_workspaces, 1);
     assert_eq!(admitted.workspace_byte_admissions, 1);
     assert_eq!(admitted.workspace_byte_rejections, 1);
 
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            workspace_budget_bytes: 0,
-            ..Default::default()
-        },
-    );
-    let zeroed = plan_cache_stats(&runtime);
+    // A smaller budget applies at the engine's next return: the idle
+    // workspace serves that call and is then not kept.
+    budget(0);
+    assert_eq!(plan_cache::workspace_stats(engine), admitted);
+    call(engine);
+    let zeroed = plan_cache::workspace_stats(engine);
+    assert_eq!(zeroed.workspace_reuses, admitted.workspace_reuses + 1);
     assert_eq!(zeroed.retained_workspace_bytes, 0);
     assert_eq!(zeroed.idle_workspaces, 0);
-    assert_eq!(zeroed.workspace_byte_evictions, 1);
-    drop(
-        net(
-            &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
-            &["i"],
-            &["l"],
-        )
-        .contract(engine, &[&a, &b, &c])
-        .unwrap(),
-    );
-    assert_eq!(plan_cache_stats(&runtime).workspace_byte_rejections, 2);
+    assert_eq!(zeroed.workspace_byte_rejections, 2);
 }
 
 #[test]
-fn configuration_flushes_and_capacity_shrink_release_synchronously() {
+fn a_smaller_capacity_bounds_each_engine_at_its_next_return() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            capacity: 2,
-            ..Default::default()
-        },
-    );
+    plan_cache::configure(PlanCacheConfig {
+        capacity: 2,
+        ..Default::default()
+    });
     let space = space(Arc::new(U1FusionRule), 8);
     let (a, b) = pair(engine, &runtime, &space, 140);
     let (c, _) = pair(engine, &runtime, &space, 142);
-    drop(
-        net(
-            &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
-            &["i"],
-            &["l"],
+    let call = |engine: &mut dyn Engine, output: [&str; 2]| {
+        drop(
+            net(
+                &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
+                &[output[0]],
+                &[output[1]],
+            )
+            .contract(engine, &[&a, &b, &c])
+            .unwrap(),
         )
-        .contract(engine, &[&a, &b, &c])
-        .unwrap(),
-    );
-    drop(
-        net(
-            &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
-            &["l"],
-            &["i"],
-        )
-        .contract(engine, &[&a, &b, &c])
-        .unwrap(),
-    );
-    let initial = plan_cache_stats(&runtime);
-    assert_eq!((initial.entries, initial.idle_workspaces), (2, 2));
-    let two_workspace_budget = initial.retained_workspace_bytes;
+    };
+    call(engine, ["i", "l"]);
+    call(engine, ["l", "i"]);
+    let initial = (plan_cache::stats(), plan_cache::workspace_stats(engine));
+    assert_eq!((initial.0.entries, initial.1.idle_workspaces), (2, 2));
 
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            capacity: 2,
-            workspace_budget_bytes: two_workspace_budget,
-            ..Default::default()
-        },
-    );
-    let flushed = plan_cache_stats(&runtime);
-    assert_eq!(flushed.entries, 2);
-    assert_eq!(flushed.idle_workspaces, 0);
-    assert_eq!(flushed.retained_workspace_bytes, 0);
-    assert_eq!(flushed.workspace_byte_evictions, 2);
-
-    drop(
-        net(
-            &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
-            &["i"],
-            &["l"],
-        )
-        .contract(engine, &[&a, &b, &c])
-        .unwrap(),
-    );
-    drop(
-        net(
-            &[op(&["i"], &["j"]), op(&["j"], &["k"]), op(&["k"], &["l"])],
-            &["l"],
-            &["i"],
-        )
-        .contract(engine, &[&a, &b, &c])
-        .unwrap(),
-    );
-    let repopulated = plan_cache_stats(&runtime);
-    assert_eq!(repopulated.idle_workspaces, 2);
-    assert_eq!(repopulated.retained_workspace_bytes, two_workspace_budget);
-
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            capacity: 1,
-            workspace_budget_bytes: two_workspace_budget,
-            ..Default::default()
-        },
-    );
-    let shrunk = plan_cache_stats(&runtime);
-    assert_eq!(shrunk.entries, 1);
+    plan_cache::configure(PlanCacheConfig {
+        capacity: 1,
+        ..Default::default()
+    });
+    assert_eq!(plan_cache::stats().entries, 1);
+    assert_eq!(plan_cache::workspace_stats(engine), initial.1);
+    // The resident plan's call returns under the new bound and evicts the
+    // other plan's workspace, the least recently parked.
+    call(engine, ["l", "i"]);
+    let shrunk = plan_cache::workspace_stats(engine);
     assert_eq!(shrunk.idle_workspaces, 1);
-    assert!(shrunk.retained_workspace_bytes < repopulated.retained_workspace_bytes);
-    assert_eq!(shrunk.workspace_byte_evictions, 3);
+    assert_eq!(shrunk.workspace_byte_evictions, 1);
+    assert!(shrunk.retained_workspace_bytes < initial.1.retained_workspace_bytes);
 
-    configure_plan_cache(
-        &runtime,
-        PlanCacheConfig {
-            enabled: false,
-            capacity: 1,
-            workspace_budget_bytes: two_workspace_budget,
-            ..Default::default()
-        },
-    );
-    let disabled = plan_cache_stats(&runtime);
-    assert_eq!((disabled.entries, disabled.idle_workspaces), (0, 0));
-    assert_eq!(disabled.retained_workspace_bytes, 0);
-    assert_eq!(disabled.workspace_byte_evictions, 4);
+    // Disabled, calls keep nothing and leave the engine as it was.
+    plan_cache::configure(PlanCacheConfig {
+        enabled: false,
+        ..Default::default()
+    });
+    call(engine, ["l", "i"]);
+    assert_eq!(plan_cache::stats().entries, 0);
+    assert_eq!(plan_cache::workspace_stats(engine), shrunk);
 }
 
-/// `configure_plan_cache` is the only post-build setter; a transition that
+/// `plan_cache::configure` is the only setter; a transition that
 /// keeps the cache enabled and does not shrink it must keep every compiled
 /// plan and idle workspace, so the next call is a hit, not a re-plan.
 #[test]
 fn enabled_reconfiguration_retains_plans_and_workspaces() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     let runtime = Runtime::new();
     let space = space(Arc::new(U1FusionRule), 3);
@@ -560,20 +581,25 @@ fn enabled_reconfiguration_retains_plans_and_workspaces() {
     let cold = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&a, &b])
         .unwrap();
-    let before = plan_cache_stats(&runtime);
+    let before = plan_cache::stats();
+    let before_workspaces = plan_cache::workspace_stats(engine);
     assert_eq!(
-        (before.misses, before.entries, before.idle_workspaces),
+        (
+            before.misses,
+            before.entries,
+            before_workspaces.idle_workspaces
+        ),
         (1, 1, 1)
     );
 
     let grown = PlanCacheConfig {
-        capacity: 2 * plan_cache_config(&runtime).capacity,
-        workspace_budget_bytes: 2 * plan_cache_config(&runtime).workspace_budget_bytes,
+        capacity: 2 * plan_cache::config().capacity,
+        workspace_budget_bytes: 2 * plan_cache::config().workspace_budget_bytes,
         replan: ReplanPolicy::AlwaysReuse,
         ..Default::default()
     };
-    configure_plan_cache(&runtime, grown.clone());
-    let config = plan_cache_config(&runtime);
+    plan_cache::configure(grown.clone());
+    let config = plan_cache::config();
     assert_eq!(
         (
             config.capacity,
@@ -582,70 +608,24 @@ fn enabled_reconfiguration_retains_plans_and_workspaces() {
         ),
         (grown.capacity, grown.workspace_budget_bytes, grown.replan)
     );
-    let retained = plan_cache_stats(&runtime);
-    assert_eq!(
-        (
-            retained.entries,
-            retained.idle_workspaces,
-            retained.retained_workspace_bytes
-        ),
-        (1, 1, before.retained_workspace_bytes)
-    );
+    assert_eq!(plan_cache::stats().entries, 1);
+    assert_eq!(plan_cache::workspace_stats(engine), before_workspaces);
 
     let warm = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&a, &b])
         .unwrap();
-    let after = plan_cache_stats(&runtime);
+    let after = plan_cache::stats();
     assert_eq!((after.misses, after.hits, after.replans), (1, 1, 0));
-    assert_eq!(after.workspace_reuses, before.workspace_reuses + 1);
+    assert_eq!(
+        plan_cache::workspace_stats(engine).workspace_reuses,
+        before_workspaces.workspace_reuses + 1
+    );
     assert_eq!(cold.dense_data().unwrap(), warm.dense_data().unwrap());
 }
 
 #[test]
-fn a_foreign_extension_value_coexists_with_the_plan_cache() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    // Another crate's value in the runtime's extension slot must not make the
-    // first contraction panic ("runtime plan-cache slot claimed by another
-    // type"). Each type has its own entry: the plan cache works and the
-    // foreign value is neither read as a cache nor dropped.
-    use symtn::typed::__network::with_extension_slot;
-    let runtime = Runtime::new();
-    with_extension_slot(&runtime, |slot| {
-        slot.get_or_insert_with(|| 7u8);
-    });
-    let space = space(Arc::new(U1FusionRule), 2);
-    let (a, b) = pair(engine, &runtime, &space, 130);
-    let first = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
-        .contract(engine, &[&a, &b])
-        .unwrap();
-    let second = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
-        .contract(engine, &[&a, &b])
-        .unwrap();
-    let stats = plan_cache_stats(&runtime);
-    assert_eq!((stats.misses, stats.hits, stats.entries), (1, 1, 1));
-    assert_eq!(first.dense_data().unwrap(), second.dense_data().unwrap());
-    assert_eq!(
-        with_extension_slot(&runtime, |slot| slot.get_mut::<u8>().copied()),
-        Some(7)
-    );
-}
-
-#[test]
-fn dropping_warm_runtime_breaks_the_cache_workspace_cycle() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let identity = symtn::typed::__network::runtime_identity(&runtime);
-    let space = space(Arc::new(U1FusionRule), 2);
-    let (a, b) = pair(engine, &runtime, &space, 120);
-    let output = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
-        .contract(engine, &[&a, &b])
-        .unwrap();
-    drop((output, a, b, space, runtime));
-    assert!(!identity.is_alive());
-}
-
-#[test]
 fn output_order_and_split_key_separate_cached_step_specs() {
+    let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::typed::CpuEngine::serial();
     // The last step writes the requested output orientation in its own
     // ContractSpec, so that spec is part of the cached plan. Networks that
@@ -705,6 +685,6 @@ fn output_order_and_split_key_separate_cached_step_specs() {
             );
         }
     }
-    let stats = plan_cache_stats(&runtime);
+    let stats = plan_cache::stats();
     assert_eq!((stats.misses, stats.hits, stats.entries), (3, 3, 3));
 }

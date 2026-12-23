@@ -1,5 +1,5 @@
 //! Multi-thread scaling of the process-global structure caches and the
-//! per-Runtime plan cache: warm-hit and cold-miss throughput under an
+//! process-wide plan cache: warm-hit and cold-miss throughput under an
 //! explicit list of scoped threads.
 //!
 //! ```text
@@ -32,8 +32,9 @@
 //!   - `cold_shared`: as `cold_disjoint`, but every thread runs the same 64
 //!     spaces in the same order (concurrent misses of one key).
 //!   - `runtime=own` gives each thread its own Runtime; `runtime=shared`
-//!     builds every thread's tensors from one Runtime (shared plan cache and
-//!     context pool).
+//!     builds every thread's tensors from one Runtime. The network plan
+//!     cache is process-wide in both, and each thread's engine keeps its own
+//!     workspaces.
 //!
 //! `cpu_s` is the process user+system time over the measured window from
 //! `/proc/self/stat` (Linux; `nan` elsewhere), `os_threads` the process
@@ -55,7 +56,7 @@ use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 use symtn::sector::U1FusionRule;
 use symtn::typed::{ContractSpec, CpuEngine, Engine, GradedSpace, Runtime, TensorMap};
 use symtn_core::{core_reset_epoch, StructureCache};
-use symtn_network::{clear_plan_cache, Network};
+use symtn_network::{plan_cache, Network};
 
 const COLD_OPS: usize = 64;
 const RAW_KEYS: u64 = 4096;
@@ -434,8 +435,7 @@ macro_rules! ops_rows {
                             };
                             // Cold rows run `cold_rounds` windows; each starts
                             // from cleared caches (setup rebuilds the inputs
-                            // and own runtimes, so their plan caches are
-                            // fresh).
+                            // and engines, so their workspaces are fresh).
                             let rounds = if warm { 1 } else { config.cold_rounds };
                             for _ in 0..rounds {
                                 harness(
@@ -459,7 +459,7 @@ macro_rules! ops_rows {
                                     || {
                                         if !warm {
                                             symtn::cache::clear();
-                                            clear_plan_cache(&shared);
+                                            plan_cache::clear();
                                         }
                                     },
                                     warm,

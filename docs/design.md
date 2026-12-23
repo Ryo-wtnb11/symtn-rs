@@ -20,8 +20,9 @@ for the tensor-map and fusion-category theory.
 Every numerical operation takes the caller's execution context, an engine,
 as its first argument. The caller owns the engine; symtn stores none. A
 `Runtime` holds prepared structural state only: the per-rule contraction and
-tree-transform contexts, reusable scratch, and the network plan cache.
-Cloning a `Runtime` shares that state. Storage selects Host
+tree-transform contexts and reusable scratch. Cloning a `Runtime` shares that
+state. The network plan cache is one process-wide store in `symtn-network`;
+the idle network workspaces live in the engine that ran them. Storage selects Host
 or CUDA kernels through sealed operation-family traits, independently of the
 provider's multiplicity-free or checked Generic admission mode. See
 [`symtn::typed`](../symtn/src/typed.rs) for dispatch and per-operation bounds.

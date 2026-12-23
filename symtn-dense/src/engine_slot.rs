@@ -126,6 +126,14 @@ mod store {
         value
     }
 
+    pub(super) fn peek<T: Send + 'static, R>(
+        store: &mut ExtensionCacheStore,
+        f: impl FnOnce(Option<&T>) -> R,
+    ) -> R {
+        let slot = store.get_mut::<Slot<T>>(&key::<T>());
+        f(slot.and_then(|slot| held(slot).as_ref()))
+    }
+
     fn slot_stats<T: Send + 'static>(store: &mut ExtensionCacheStore) -> SlotStats {
         store
             .get::<Slot<T>>(&key::<T>())
@@ -309,6 +317,22 @@ mod store {
 /// `None` when no value of that type is kept.
 pub fn checkout<T: Send + 'static>(engine: &mut dyn Engine) -> Option<T> {
     store::with_store(engine, store::checkout::<T>).flatten()
+}
+
+/// Runs `f` on the kept value of type `T` without taking it out, so unlike
+/// [`checkout`] an empty slot counts no cold checkout; `f(None)` on an engine
+/// that keeps no store.
+pub fn peek<T: Send + 'static, R>(engine: &mut dyn Engine, f: impl FnOnce(Option<&T>) -> R) -> R {
+    let mut f = Some(f);
+    if let Some(result) = store::with_store(engine, |s| {
+        store::peek(
+            s,
+            f.take().expect("with_store runs its callback at most once"),
+        )
+    }) {
+        return result;
+    }
+    f.take().expect("the callback did not run")(None)
 }
 
 /// Keeps `value`, whose retained bytes are `charge(value)`, in the engine if

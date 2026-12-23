@@ -46,7 +46,7 @@ fn operands(engine: &mut dyn Engine) -> (Map, Map) {
 #[test]
 fn mixed_output_partition_costs_no_permute_pass() {
     let engine = &mut symtn::typed::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
+    let _serial = crate::plan_cache_serial();
     let (a, b) = operands(engine);
     assert_eq!(
         output_sized_allocs(|| a
