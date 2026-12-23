@@ -78,7 +78,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D>,
         side: Side,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.cat_impl(engines, other, side)
     }
@@ -88,14 +88,14 @@ where
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D>,
         side: Side,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let lhs_space = self.logical_space().space();
         let rhs_space = other.logical_space().space();
         if lhs_space.rule_identity() != rhs_space.rule_identity() {
-            return Err(FacadeError::<R>::from(Error::RuleMismatch));
+            return Err(Error::RuleMismatch);
         }
         if !self.runtime.same_runtime(&other.runtime) {
-            return Err(FacadeError::<R>::from(Error::RuntimeMismatch));
+            return Err(Error::RuntimeMismatch);
         }
         let lhs = lhs_space.homspace();
         let rhs = rhs_space.homspace();
@@ -105,15 +105,14 @@ where
             rhs.codomain(),
             rhs.domain(),
             side,
-        )
-        .map_err(FacadeError::<R>::from)?;
+        )?;
         let space = <R::Mode as TypedTensorRootDispatch<R>>::build_root(
             EXEC,
             Arc::clone(self.logical_space().provider_arc()),
             homspace,
         )?;
-        let (lhs_layout, lhs_data) = self.cat_operand().map_err(FacadeError::<R>::from)?;
-        let (rhs_layout, rhs_data) = other.cat_operand().map_err(FacadeError::<R>::from)?;
+        let (lhs_layout, lhs_data) = self.cat_operand()?;
+        let (rhs_layout, rhs_data) = other.cat_operand()?;
         let data = compile_cat_plan(
             space.space().structure(),
             space.space().nout(),
@@ -121,8 +120,7 @@ where
             axis,
             side,
         )
-        .and_then(|plan| plan.execute(engines, [lhs_data, rhs_data]))
-        .map_err(FacadeError::<R>::from)?;
+        .and_then(|plan| plan.execute(engines, [lhs_data, rhs_data]))?;
         Ok(Self {
             runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(space, data)),

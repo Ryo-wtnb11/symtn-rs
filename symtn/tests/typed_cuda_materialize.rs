@@ -98,8 +98,7 @@ fn check<R, D>(
         + std::fmt::Debug,
     R::Mode: symtn::typed::TypedAdjointSpace<R>
         + symtn::typed::TypedTensorConstructionDispatch<R, D>
-        + symtn::typed::TypedTensorTransformDispatch<R, D>
-        + symtn::typed::TypedTensorModeDispatch<R, FacadeError = symtn::typed::Error>,
+        + symtn::typed::TypedTensorTransformDispatch<R, D>,
     D: Bits + symtn::typed::CudaPayload,
 {
     assert!(host.subblock_count() >= 2, "{what}: multi-block fixture");
@@ -259,8 +258,7 @@ fn fixtures<R, D>(
         + std::fmt::Debug,
     R::Mode: symtn::typed::TypedAdjointSpace<R>
         + symtn::typed::TypedTensorConstructionDispatch<R, D>
-        + symtn::typed::TypedTensorTransformDispatch<R, D>
-        + symtn::typed::TypedTensorModeDispatch<R, FacadeError = symtn::typed::Error>,
+        + symtn::typed::TypedTensorTransformDispatch<R, D>,
     D: Bits + symtn::typed::CudaPayload,
 {
     let dual = leg.dual().unwrap();

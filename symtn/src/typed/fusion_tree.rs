@@ -210,18 +210,18 @@ where
     /// The codomain fusion trees in row order, each with its row range.
     ///
     /// Decodes labels and allocates the returned list; reads no payload.
-    pub fn row_trees(&self) -> Result<TreeExtents<R::Sector>, FacadeError<R>> {
+    pub fn row_trees(&self) -> Result<TreeExtents<R::Sector>, Error> {
         self.trees(false)
     }
 
     /// The domain fusion trees in column order, each with its column range.
     ///
     /// Decodes labels and allocates the returned list; reads no payload.
-    pub fn col_trees(&self) -> Result<TreeExtents<R::Sector>, FacadeError<R>> {
+    pub fn col_trees(&self) -> Result<TreeExtents<R::Sector>, Error> {
         self.trees(true)
     }
 
-    fn trees(&self, columns: bool) -> Result<TreeExtents<R::Sector>, FacadeError<R>> {
+    fn trees(&self, columns: bool) -> Result<TreeExtents<R::Sector>, Error> {
         let Some((regions, index, swapped)) = &self.region else {
             return Ok(Vec::new());
         };
@@ -284,7 +284,7 @@ where
 pub(super) fn decode_sectors<R>(
     provider: &R,
     ids: &[symtn_core::SectorId],
-) -> Result<Vec<R::Sector>, FacadeError<R>>
+) -> Result<Vec<R::Sector>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -306,16 +306,16 @@ where
 pub(super) fn decode_block_fusion_trees<R>(
     provider: &R,
     key: &BlockKey,
-) -> Result<BlockFusionTrees<R::Sector>, FacadeError<R>>
+) -> Result<BlockFusionTrees<R::Sector>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
 {
     let pair = key.as_fusion_tree_pair().ok_or_else(|| {
-        FacadeError::<R>::from(Error::InvalidArgument(format!(
+        Error::InvalidArgument(format!(
             "block key is {}, not a fusion-tree pair",
             key.kind()
-        )))
+        ))
     })?;
     let codomain = pair.codomain_tree();
     let domain = pair.domain_tree();

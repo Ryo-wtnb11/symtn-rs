@@ -5,7 +5,7 @@ use super::*;
 /// error. The provided methods are the body itself, which each mode's
 /// [`TypedTensorTraceDispatch`] forwards to.
 trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
-    fn trace_exec_error(error: TransformExecError) -> Self::FacadeError;
+    fn trace_exec_error(error: TransformExecError) -> Error;
 
     /// The compiled trace resident for `axes` of `source` onto `target`.
     #[cfg(feature = "autodiff")]
@@ -27,7 +27,7 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
             Option<D>,
             usize,
         ) -> Result<T, TransformExecError>,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, T), Self::FacadeError>;
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, T), Error>;
 
     /// Stage `axes` of `source` against `destination`, compile, `admit`, run
     /// `kernel`, commit.
@@ -44,7 +44,7 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
             Option<D>,
             X,
         ) -> Result<T, TransformExecError>,
-    ) -> Result<T, Self::FacadeError>;
+    ) -> Result<T, Error>;
 
     /// [`TypedTensorTraceDispatch::trace`].
     fn trace_owned_body<D: TensorScalar, S: TraceExec<R, D>>(
@@ -53,7 +53,7 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
         read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         Self::stage_trace(
             &source.storage_body().space,
             axes,
@@ -84,7 +84,7 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
         beta: D,
-    ) -> Result<(), Self::FacadeError> {
+    ) -> Result<(), Error> {
         let destination_space = destination.logical_space().space().clone();
         Self::stage_trace_into(
             &source.storage_body().space,
@@ -114,7 +114,7 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
         source: &BoundDynamicFusionMapSpace<R>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         Self::stage_trace(source, axes, dst_nout, |_| None::<D>, |_, _, _| Ok(()))
             .map(|(space, ())| space)
     }
@@ -128,7 +128,7 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
         payload: &[D],
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<Vec<D>, Self::FacadeError> {
+    ) -> Result<Vec<D>, Error> {
         let kernel = |engines: &mut Engines<'_>, structure: &_, nout| {
             host_trace_owned(engines, structure, nout, source, payload, D::from_real(1.0))
         };
@@ -225,8 +225,8 @@ where
             Mode = CheckedGenericAdmissionMode,
         > + CheckedGenericPivotal<Scalar = f64>,
 {
-    fn trace_exec_error(error: TransformExecError) -> Self::FacadeError {
-        checked_generic_exec_error(error)
+    fn trace_exec_error(error: TransformExecError) -> Error {
+        checked_generic_exec_error::<<R as CheckedGenericFusion>::Error>(error)
     }
 
     #[cfg(feature = "autodiff")]
@@ -248,7 +248,7 @@ where
             Option<D>,
             usize,
         ) -> Result<T, TransformExecError>,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, T), Self::FacadeError> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, T), Error> {
         let stage = symtn_tensors::tensortrace_stage_checked_generic(space, axes, dst_nout)?;
         symtn_tensors::tensortrace_checked_generic_with(stage, read, |structure, compact, nout| {
             kernel(structure, compact, nout).map_err(<Self as TraceStaging<R>>::trace_exec_error)
@@ -267,14 +267,14 @@ where
             Option<D>,
             X,
         ) -> Result<T, TransformExecError>,
-    ) -> Result<T, Self::FacadeError> {
+    ) -> Result<T, Error> {
         symtn_tensors::tensortrace_into_checked_generic_with(
             source,
             read,
             axes,
             dst_nout,
             destination,
-            || admit().map_err(Self::FacadeError::from),
+            admit,
             |structure, compact, admitted| {
                 kernel(structure, compact, admitted)
                     .map_err(<Self as TraceStaging<R>>::trace_exec_error)
@@ -364,7 +364,7 @@ where
         read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         Self::trace_owned_body(engines, source, read, axes, dst_nout)
     }
 
@@ -378,7 +378,7 @@ where
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
         beta: D,
-    ) -> Result<(), Self::FacadeError> {
+    ) -> Result<(), Error> {
         Self::trace_into_body(
             engines,
             source,
@@ -397,7 +397,7 @@ where
         source: &BoundDynamicFusionMapSpace<R>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         Self::traced_space_body::<D>(source, axes, dst_nout)
     }
 
@@ -410,7 +410,7 @@ where
         payload: &[D],
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<Vec<D>, Self::FacadeError> {
+    ) -> Result<Vec<D>, Error> {
         Self::trace_payload_body(engines, source, target, payload, axes, dst_nout)
     }
 }
@@ -464,7 +464,7 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
         _source: &TensorMap<R, D, Self>,
         _axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         _dst_nout: usize,
-    ) -> Option<Result<TensorMap<R, D, Self>, FacadeError<R>>>
+    ) -> Option<Result<TensorMap<R, D, Self>, Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorTraceDispatch<R, D>,
@@ -779,7 +779,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         pairs: &[(usize, usize)],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.trace_pairs_impl(engines, pairs)
     }
@@ -788,7 +788,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         pairs: &[(usize, usize)],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let braiding = <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.rule());
         let Some(source) = trace_source(self, braiding, pairs)? else {
             return Ok(self.clone());
@@ -865,7 +865,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         pairs: &[(usize, usize)],
         destination: Dest<'_, Self, D>,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         let (destination, alpha, beta) = destination.into_parts();
         let engines = &mut cx.engines();
         self.trace_pairs_into_impl(engines, pairs, destination, alpha, beta)
@@ -878,20 +878,20 @@ where
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         if !self.runtime.same_runtime(&destination.runtime) {
-            return Err(Error::RuntimeMismatch.into());
+            return Err(Error::RuntimeMismatch);
         }
         // The held admitted identities: provider-free, and the provider's
         // own.
         if self.logical_space().space().rule_identity()
             != destination.logical_space().space().rule_identity()
         {
-            return Err(Error::RuleMismatch.into());
+            return Err(Error::RuleMismatch);
         }
         let braiding = <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.rule());
         let Some(source) = trace_source(self, braiding, pairs)? else {
-            return Ok(axpby_into_checked(engines, self, destination, alpha, beta)?);
+            return axpby_into_checked(engines, self, destination, alpha, beta);
         };
         // Why the storage body: a lazy adjoint is read through its parent.
         destination_precheck(destination, &source.body.data)?;

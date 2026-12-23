@@ -15,7 +15,7 @@ where
         &self,
         adjoint: bool,
         restrictions: &[NetworkDegeneracyRestriction],
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorRootDispatch<R>,
@@ -26,8 +26,7 @@ where
         ) {
             return Err(Error::InvalidArgument(
                 "network degeneracy restriction requires dense Host payloads".to_string(),
-            )
-            .into());
+            ));
         }
         let rank = self.rank();
         let codomain_rank = self.codomain_rank();
@@ -48,16 +47,14 @@ where
             if *effective_axis >= rank || seen[*effective_axis] {
                 return Err(Error::InvalidArgument(format!(
                     "invalid or duplicate effective restriction axis {effective_axis} for rank {rank}"
-                ))
-                .into());
+                )));
             }
             seen[*effective_axis] = true;
             if range.start >= range.end {
                 return Err(Error::InvalidArgument(format!(
                     "degeneracy restriction must be nonempty, got [{}, {})",
                     range.start, range.end
-                ))
-                .into());
+                )));
             }
             TypedSectorAdmission::try_decode_label(self.rule(), *authority_sector).map_err(
                 |error| <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error),
@@ -98,16 +95,15 @@ where
                 &homspace.domain().legs()[logical_axis - codomain_rank]
             };
             let degeneracy = logical_leg.degeneracy(logical_sector).ok_or_else(|| {
-                FacadeError::<R>::from(Error::InvalidArgument(format!(
+                Error::InvalidArgument(format!(
                     "sector {effective_sector:?} is absent from effective axis {effective_axis}"
-                )))
+                ))
             })?;
             if range.end > degeneracy {
                 return Err(Error::InvalidArgument(format!(
                     "degeneracy restriction [{}, {}) exceeds axis {effective_axis} sector {effective_sector:?} degeneracy {degeneracy}",
                     range.start, range.end
-                ))
-                .into());
+                )));
             }
             staged.push((
                 logical_axis,
@@ -128,14 +124,13 @@ where
                         .iter()
                         .find(|(candidate, ..)| *candidate == logical_axis)
                     {
-                        SectorLeg::try_new([(*sector, *extent)], leg.is_dual()).map_err(|error| {
-                            FacadeError::<R>::from(Error::InvalidArgument(error.to_string()))
-                        })
+                        SectorLeg::try_new([(*sector, *extent)], leg.is_dual())
+                            .map_err(|error| Error::InvalidArgument(error.to_string()))
                     } else {
                         Ok(leg.clone())
                     }
                 })
-                .collect::<Result<Vec<_>, FacadeError<R>>>()
+                .collect::<Result<Vec<_>, Error>>()
                 .map(FusionProductSpace::new)
         };
         let restricted_homspace = FusionTreeHomSpace::new(
@@ -179,7 +174,7 @@ where
         &self,
         codomain: &[GradedSpace<R>],
         domain: &[GradedSpace<R>],
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorRootDispatch<R>,
@@ -190,7 +185,7 @@ where
             .chain(domain)
             .any(|leg| TypedSectorAdmission::typed_rule_identity(leg.rule()) != identity)
         {
-            return Err(Error::RuleMismatch.into());
+            return Err(Error::RuleMismatch);
         }
         let space = <R::Mode as TypedTensorRootDispatch<R>>::build_root_with(
             EXEC,

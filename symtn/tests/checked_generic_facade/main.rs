@@ -33,7 +33,7 @@ use symtn::typed::{
     CheckedGenericTensorProductError, Eig, Eigh, GradedSpace, LeftPolar, RightPolar, Svd,
     TensorMap, Truncation,
 };
-use symtn::typed::{Complex32, Complex64, GenericTensorError, Runtime, SectorSpectrum};
+use symtn::typed::{Complex32, Complex64, Runtime, SectorSpectrum};
 use symtn_dense::{
     DefaultDenseExecutor, DenseDotConfig, DenseError, DenseExecutor, DenseFactorization,
     DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite, FactorDest, FactorFailure,

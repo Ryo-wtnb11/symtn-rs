@@ -117,7 +117,7 @@ where
         alpha: D,
         y: &TensorMap<R, D, S>,
         beta: D,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.axpby_impl(engines, alpha, y, beta)
     }
@@ -128,8 +128,8 @@ where
         alpha: D,
         y: &TensorMap<R, D, S>,
         beta: D,
-    ) -> Result<Self, FacadeError<R>> {
-        Ok(self.axpby_checked(engines, alpha, y, beta)?)
+    ) -> Result<Self, Error> {
+        self.axpby_checked(engines, alpha, y, beta)
     }
 
     /// The one body of [`Self::axpby`].
@@ -179,12 +179,12 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         factor: impl ScaleFactor<R, D, S>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         factor.scale_tensor(engines, EXEC, self)
     }
 
-    fn scale_impl(&self, engines: &mut Engines<'_>, factor: D) -> Result<Self, FacadeError<R>> {
+    fn scale_impl(&self, engines: &mut Engines<'_>, factor: D) -> Result<Self, Error> {
         if let Some(spectrum) = self.spectrum() {
             admit_host_engine(engines)?;
             return Ok(self.with_spectrum(
@@ -205,9 +205,9 @@ where
             let parent = self
                 .parent_of(view)
                 .scale(&mut *engines, FactorScalar::adjoint(factor))?;
-            return Ok(parent.lazy_adjoint_on(&view.adjoint)?);
+            return parent.lazy_adjoint_on(&view.adjoint);
         }
-        Ok(S::combine(engines, EXEC, self, factor, None)?)
+        S::combine(engines, EXEC, self, factor, None)
     }
 
     /// `destination = alpha * self + beta * destination`: BLAS `axpby`,
@@ -280,7 +280,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         destination: Dest<'_, Self, D>,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         let (destination, alpha, beta) = destination.into_parts();
         let engines = &mut cx.engines();
         self.axpby_into_impl(engines, destination, alpha, beta)
@@ -292,8 +292,8 @@ where
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<(), FacadeError<R>> {
-        Ok(axpby_into_checked(engines, self, destination, alpha, beta)?)
+    ) -> Result<(), Error> {
+        axpby_into_checked(engines, self, destination, alpha, beta)
     }
 }
 
@@ -787,16 +787,12 @@ where
         &mut self,
         cx: &mut (impl ExecContext + ?Sized),
         factor: D,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         let engines = &mut cx.engines();
         self.scale_in_place_impl(engines, factor)
     }
 
-    fn scale_in_place_impl(
-        &mut self,
-        engines: &mut Engines<'_>,
-        factor: D,
-    ) -> Result<(), FacadeError<R>> {
+    fn scale_in_place_impl(&mut self, engines: &mut Engines<'_>, factor: D) -> Result<(), Error> {
         admit_host_engine(engines)?;
         let (body, factor) = match &mut self.repr {
             TypedTensorRepr::Owned(body) => (Arc::get_mut(body), factor),
@@ -986,7 +982,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, FacadeError<R>>;
+    ) -> Result<TensorMap<R, D, S>, Error>;
 }
 
 impl<R, D, S> ScaleFactor<R, D, S> for D
@@ -1001,7 +997,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, FacadeError<R>> {
+    ) -> Result<TensorMap<R, D, S>, Error> {
         t.scale_impl(engines, self)
     }
 }

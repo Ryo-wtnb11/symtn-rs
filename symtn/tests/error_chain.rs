@@ -1,14 +1,12 @@
 //! What: every facade error wrapper names only its own layer, so a reporter
-//! that walks `source()` prints each message of the chain exactly once, and
-//! generic code names the per-rule facade error as `FacadeError<R>`.
+//! that walks `source()` prints each message of the chain exactly once.
 
 use std::error::Error as StdError;
 
-use symtn::sector::{SectorId, U1FusionRule, U1Irrep};
+use symtn::sector::{SectorId, U1Irrep};
 use symtn::typed::{
     BatchError, CheckedGenericPlanError, CheckedGenericStructureError,
-    CheckedGenericTensorProductError, CoreError, Error, FacadeError, FusionAlgebraError,
-    GenericTensorError, OperationError,
+    CheckedGenericTensorProductError, CoreError, Error, FusionAlgebraError, OperationError,
 };
 
 /// The chain as a standard reporter prints it: each `Display`, outermost
@@ -94,30 +92,27 @@ fn batch_wrappers_print_each_message_once() {
 
 #[test]
 fn generic_wrappers_print_each_message_once() {
-    type Generic = GenericTensorError<FusionAlgebraError>;
-    let cases: Vec<Generic> = vec![
-        GenericTensorError::Facade(Error::Core(Box::new(core()))),
-        GenericTensorError::Structure(CheckedGenericStructureError::Core(core())),
-        GenericTensorError::Plan(CheckedGenericPlanError::Core(core())),
-        GenericTensorError::TensorProduct(CheckedGenericTensorProductError::Core(core())),
+    type Never = std::convert::Infallible;
+    let cases = [
+        (
+            Error::CheckedGenericStructure(
+                CheckedGenericStructureError::<Never>::Core(core()).into(),
+            ),
+            "checked Generic structure admission failed",
+        ),
+        (
+            Error::CheckedGenericPlan(CheckedGenericPlanError::<Never>::Core(core()).into()),
+            "checked Generic operation plan failed",
+        ),
+        (
+            Error::CheckedGenericTensorProduct(
+                CheckedGenericTensorProductError::<Never>::Core(core()).into(),
+            ),
+            "checked Generic tensor product failed",
+        ),
     ];
-    for error in &cases {
+    for (error, message) in &cases {
+        assert_eq!(error.to_string(), *message);
         assert_printed_once(error, &core());
-    }
-    // The checked mode renders a facade failure as the multiplicity-free
-    // mode does.
-    let facade = Error::InvalidArgument("bad axis".into());
-    assert_eq!(chain(&Generic::Facade(facade.clone())), chain(&facade));
-}
-
-#[test]
-fn facade_error_is_nameable_per_rule() {
-    let error: FacadeError<U1FusionRule> = Error::RuleMismatch;
-    assert_eq!(error, Error::RuleMismatch);
-    #[cfg(feature = "cgc-gen")]
-    {
-        use symtn::sector::{LieGroupFusionRule, LieGroupFusionRuleError};
-        let _: FacadeError<LieGroupFusionRule> =
-            GenericTensorError::<LieGroupFusionRuleError>::Facade(Error::RuleMismatch);
     }
 }

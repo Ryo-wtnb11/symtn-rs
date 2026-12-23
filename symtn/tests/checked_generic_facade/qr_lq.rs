@@ -153,8 +153,8 @@ fn checked_generic_compact_qr_failure_is_typed_and_nonpublishing() {
     provider.fail_algebra.store(true, Ordering::Relaxed);
     let error = source.qr_compact(engine, &[0, 1], &[2]).unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Provider(
+        crate::common::plan_cause(&error),
+        Some(symtn::typed::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));
@@ -179,8 +179,8 @@ fn checked_generic_compact_lq_failure_is_typed_and_nonpublishing() {
     provider.fail_algebra.store(true, Ordering::Relaxed);
     let error = source.lq_compact(engine, &[0, 1], &[2]).unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Provider(
+        crate::common::plan_cause(&error),
+        Some(symtn::typed::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));
@@ -200,8 +200,8 @@ fn checked_generic_full_qr_failure_is_typed_and_nonpublishing() {
     provider.fail_algebra.store(true, Ordering::Relaxed);
     let error = source.qr_full(engine, &[0, 1], &[2]).unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Provider(
+        crate::common::plan_cause(&error),
+        Some(symtn::typed::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));
@@ -221,8 +221,8 @@ fn checked_generic_full_lq_failure_is_typed_and_nonpublishing() {
     provider.fail_algebra.store(true, Ordering::Relaxed);
     let error = source.lq_full(engine, &[0, 1], &[2]).unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Provider(
+        crate::common::plan_cause(&error),
+        Some(symtn::typed::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));

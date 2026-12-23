@@ -43,9 +43,8 @@ use symtn::sector::{
 };
 use symtn::typed::{
     CheckedGenericPlanError, ContractSpec, CudaFactorizationPayload, CudaPayload, CudaStorage,
-    Dest, Direction, Eigh, Engine, FacadeError, FactorizationScalar, GenericTensorError,
-    GradedSpace, HermitianTol, Qr, Runtime, SpectrumMagnitude, Svd, TensorMap, TensorScalar,
-    Truncation, TypedTensorModeDispatch,
+    Dest, Direction, Eigh, Engine, FactorizationScalar, GradedSpace, HermitianTol, Qr, Runtime,
+    SpectrumMagnitude, Svd, TensorMap, TensorScalar, Truncation, TypedTensorModeDispatch,
 };
 
 type Lie = LieGroupFusionRule;
@@ -71,7 +70,6 @@ where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
     D: TensorScalar,
-    FacadeError<R>: std::fmt::Debug,
 {
     let found = (0..t.subblock_count()).any(|index| {
         let trees = t.subblock_fusion_trees(index).unwrap();
@@ -381,9 +379,17 @@ fn device_checked_su3_operations_refuse_a_cpu_engine() {
     // The factorizations' own admission, on the current split (no transform
     // runs first): an engine refusal, so a facade error as for every device
     // op, not a factor-plan error.
-    let refused = |result: Result<(), GenericTensorError<_>>| {
+    let refused = |result: Result<(), symtn::typed::Error>| {
         assert!(
-            matches!(result, Err(GenericTensorError::Facade(_))),
+            matches!(
+                result,
+                Err(ref error) if !matches!(
+                    error,
+                    symtn::typed::Error::CheckedGenericStructure(_)
+                        | symtn::typed::Error::CheckedGenericPlan(_)
+                        | symtn::typed::Error::CheckedGenericTensorProduct(_)
+                )
+            ),
             "{result:?}"
         );
     };
@@ -1293,8 +1299,8 @@ fn factorizations<D: FactorPayload>(
         .unwrap_err();
     assert!(
         matches!(
-            device_error,
-            GenericTensorError::Plan(CheckedGenericPlanError::Operation(_))
+            crate::common::plan_cause::<symtn::sector::LieGroupFusionRuleError>(&device_error),
+            Some(CheckedGenericPlanError::Operation(_))
         ),
         "{what}: non-Hermitian eigh is a factor-plan error: {device_error:?}"
     );

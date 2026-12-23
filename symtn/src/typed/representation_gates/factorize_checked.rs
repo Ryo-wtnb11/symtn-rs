@@ -1,5 +1,6 @@
 use super::*;
 use crate::sector::charge;
+use symtn_matrixalgebra::seam::CheckedGenericFactorPlanError;
 
 #[cfg(feature = "cgc-gen")]
 #[test]

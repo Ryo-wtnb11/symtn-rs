@@ -1194,7 +1194,7 @@ fn checked_compact_trace_reads_the_spectrum_after_admission() {
     let densified = probe::record();
     assert!(matches!(
         diagonal.trace_pairs(engine, &[(0, 0)]),
-        Err(GenericTensorError::Facade(Error::Operation(operation)))
+        Err(Error::Operation(operation))
             if matches!(*operation, OperationError::InvalidAxisSet { .. })
     ));
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);

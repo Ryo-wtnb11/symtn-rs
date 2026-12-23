@@ -117,7 +117,7 @@ where
         rhs_axes: &[usize],
         output_axes: &[usize],
         codomain_rank: usize,
-    ) -> Result<Option<Self>, FacadeError<R>> {
+    ) -> Result<Option<Self>, Error> {
         let Some(DiagonalContract { pattern, layout }) =
             self.diagonal_contract_pattern(other, lhs_axes, rhs_axes, output_axes, codomain_rank)
         else {
@@ -205,7 +205,7 @@ where
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<bool, FacadeError<R>> {
+    ) -> Result<bool, Error> {
         let Some(DiagonalContract { pattern, layout }) = self.diagonal_contract_pattern(
             other,
             spec.lhs,
@@ -560,7 +560,7 @@ pub(super) fn transform_rank_one_diagonal<R, D>(
     engines: &mut Engines<'_>,
     tensor: &TensorMap<R, D>,
     operation: &TreeTransformOperation,
-) -> Result<Option<TensorMap<R, D>>, FacadeError<R>>
+) -> Result<Option<TensorMap<R, D>>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -593,8 +593,7 @@ where
         (BondOutput::Dense(_), false) => {
             return Err(internal_layout_error(
                 "a rank-one diagonal swap resolved to a non-bijective structure",
-            )
-            .into());
+            ));
         }
         (BondOutput::Spectrum(spectrum), true) => {
             symtn_matrixalgebra::seam::diagonal_bond_data(destination.space(), &spectrum, &|v| v)?

@@ -243,7 +243,7 @@ pub trait FactorSpaceAuthority<R>: sealed::Sealed {
     ///
     /// Why a separate path from `stage` + `commit`: its errors are the root
     /// constructor's (`RootError`), which the checked facade reports as the
-    /// public `GenericTensorError::Structure` variant, not as a factor-plan
+    /// public `Error::CheckedGenericStructure` variant, not as a factor-plan
     /// error. The checked root constructor also checks the provider's fusion
     /// style before it enumerates, while `commit` checks it after.
     fn output_space(

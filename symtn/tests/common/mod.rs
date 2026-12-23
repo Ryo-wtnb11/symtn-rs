@@ -660,3 +660,32 @@ pub fn fz2_leg(dual: bool) -> symtn::typed::GradedSpace<symtn::sector::FermionPa
 /// contraction.
 pub const COMPOSE: symtn::typed::ContractSpec<'static> =
     symtn::typed::ContractSpec::new(&[1], &[0], &[0], &[1]);
+
+/// The typed cause of a checked Generic failure: the
+/// [`source`](std::error::Error::source) of `error` when it has type `T`
+/// (a `CheckedGeneric*Error` of the rule's provider error).
+pub fn cause<T: std::error::Error + 'static>(error: &symtn::typed::Error) -> Option<&T> {
+    std::error::Error::source(error)?.downcast_ref()
+}
+
+/// [`cause`] of an `Error::CheckedGenericStructure`, with the provider error
+/// type inferred from the pattern it is matched against.
+pub fn structure_cause<E: std::error::Error + 'static>(
+    error: &symtn::typed::Error,
+) -> Option<&symtn::typed::CheckedGenericStructureError<E>> {
+    cause(error)
+}
+
+/// [`cause`] of an `Error::CheckedGenericPlan`.
+pub fn plan_cause<E: std::error::Error + 'static>(
+    error: &symtn::typed::Error,
+) -> Option<&symtn::typed::CheckedGenericPlanError<E>> {
+    cause(error)
+}
+
+/// [`cause`] of an `Error::CheckedGenericTensorProduct`.
+pub fn product_cause<E: std::error::Error + 'static>(
+    error: &symtn::typed::Error,
+) -> Option<&symtn::typed::CheckedGenericTensorProductError<E>> {
+    cause(error)
+}

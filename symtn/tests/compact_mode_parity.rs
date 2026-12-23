@@ -1123,7 +1123,7 @@ fn declined_compact_arms_report_the_dense_route_error() {
                 &foreign.b,
                 ContractSpec::new(&[1], &[0], &[0], &[1, 2])
             ),
-            Err(symtn::typed::GenericTensorError::Plan(
+            Err(error) if matches!(crate::common::plan_cause::<<CheckedZ2 as symtn::sector::CheckedGenericFusion>::Error>(&error), Some(
                 symtn::typed::CheckedGenericPlanError::Core(
                     symtn_core::CoreError::FusionRuleMismatch { .. }
                 )
@@ -1181,7 +1181,7 @@ where
     let dense = fixture.d.materialize(engine).unwrap();
     // Each error must be the dense route's mismatch of `t`'s leg against
     // the bond, not an earlier boundary.
-    let message = |result: Result<TensorMap<R, f64>, symtn::typed::FacadeError<R>>| {
+    let message = |result: Result<TensorMap<R, f64>, symtn::typed::Error>| {
         let error = result.unwrap_err();
         assert!(
             matches!(
@@ -1248,7 +1248,7 @@ fn checked_reordered_contract_arm_failure_is_typed_and_nonpublishing() {
         return;
     }
 
-    use symtn::typed::{CheckedGenericPlanError, GenericTensorError};
+    use symtn::typed::CheckedGenericPlanError;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     symtn_core::clear_structure_caches();
     let fixture = bond_fixture(
@@ -1283,8 +1283,8 @@ fn checked_reordered_contract_arm_failure_is_typed_and_nonpublishing() {
         .store(false, Ordering::Relaxed);
     assert!(
         matches!(
-            result,
-            Err(GenericTensorError::Plan(CheckedGenericPlanError::Provider(
+                &result,
+            Err(error) if matches!(crate::common::plan_cause(error), Some(CheckedGenericPlanError::Provider(
                 InvalidSector
             )))
         ),
@@ -1388,7 +1388,7 @@ const TRANSFORMS: [&str; 3] = ["permute", "transpose", "braid"];
 fn transform<R, D>(
     tensor: &TensorMap<R, D>,
     op: &str,
-) -> Result<TensorMap<R, D>, <R::Mode as TypedTensorModeDispatch<R>>::FacadeError>
+) -> Result<TensorMap<R, D>, symtn::typed::Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -1410,7 +1410,6 @@ fn transform_rows<R, D>(d: &TensorMap<R, D>, leg: &GradedSpace<R>, ops: &[&str])
 where
     R: TypedSectorAdmission + std::fmt::Debug,
     R::Mode: TypedTensorTransformDispatch<R, D>,
-    <R::Mode as TypedTensorModeDispatch<R>>::FacadeError: std::fmt::Debug,
     D: TensorScalar + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -1468,7 +1467,6 @@ fn assert_z2_swap_spectrum<R, D>(d: &TensorMap<R, D>, fermionic: bool)
 where
     R: TypedSectorAdmission<Sector: Parity>,
     R::Mode: TypedTensorTransformDispatch<R, D> + TypedTensorRootDispatch<R>,
-    <R::Mode as TypedTensorModeDispatch<R>>::FacadeError: std::fmt::Debug,
     D: TensorScalar + std::fmt::Debug,
     Complex64: From<D>,
 {
@@ -1839,7 +1837,6 @@ fn warmed_swap_bytes<R>(tensor: &TensorMap<R, f64>) -> (u64, bool)
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, f64>,
-    <R::Mode as TypedTensorModeDispatch<R>>::FacadeError: std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     black_box(tensor.permute(engine, &[1], &[0]).unwrap());
@@ -1892,7 +1889,6 @@ fn full_traces<R, D>(d: &TensorMap<R, D>, pair: (usize, usize)) -> (Complex64, C
 where
     R: TypedSectorAdmission,
     R::Mode: symtn::typed::TypedTensorTraceDispatch<R, D>,
-    <R::Mode as TypedTensorModeDispatch<R>>::FacadeError: std::fmt::Debug,
     D: TensorScalar,
     Complex64: From<D>,
 {
@@ -2093,7 +2089,7 @@ fn checked_compact_full_trace_failure_is_typed_and_nonpublishing() {
         return;
     }
 
-    use symtn::typed::{CheckedGenericPlanError, GenericTensorError};
+    use symtn::typed::CheckedGenericPlanError;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     let (compact, _) = z2_diagonal(
         CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0).with_salt(9),
@@ -2116,8 +2112,8 @@ fn checked_compact_full_trace_failure_is_typed_and_nonpublishing() {
     provider.fail_queries.store(false, Ordering::Relaxed);
     assert!(
         matches!(
-            result,
-            Err(GenericTensorError::Plan(CheckedGenericPlanError::Provider(
+                &result,
+            Err(error) if matches!(crate::common::plan_cause(error), Some(CheckedGenericPlanError::Provider(
                 InvalidSector
             )))
         ),
@@ -2138,7 +2134,6 @@ fn warmed_trace_bytes<R>(tensor: &TensorMap<R, f64>) -> u64
 where
     R: TypedSectorAdmission,
     R::Mode: symtn::typed::TypedTensorTraceDispatch<R, f64>,
-    <R::Mode as TypedTensorModeDispatch<R>>::FacadeError: std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     black_box(tensor.trace_pairs(engine, &[(0, 1)]).unwrap());
@@ -2376,7 +2371,7 @@ const BOND_INTO_OPS: [&str; 6] = [
 fn bond_eager<R, D>(
     tensor: &TensorMap<R, D>,
     op: &str,
-) -> Result<TensorMap<R, D>, <R::Mode as TypedTensorModeDispatch<R>>::FacadeError>
+) -> Result<TensorMap<R, D>, symtn::typed::Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -2397,7 +2392,7 @@ fn bond_into<R, D>(
     destination: &mut TensorMap<R, D>,
     alpha: D,
     beta: D,
-) -> Result<(), <R::Mode as TypedTensorModeDispatch<R>>::FacadeError>
+) -> Result<(), symtn::typed::Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -2430,7 +2425,6 @@ fn bond_destination<R, D>(tensor: &TensorMap<R, D>, op: &str) -> TensorMap<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D> + TypedTensorConstructionDispatch<R, D>,
-    <R::Mode as TypedTensorModeDispatch<R>>::FacadeError: std::fmt::Debug,
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -2455,7 +2449,6 @@ fn warmed_bond_into_allocs<R, D>(
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D> + TypedTensorConstructionDispatch<R, D>,
-    <R::Mode as TypedTensorModeDispatch<R>>::FacadeError: std::fmt::Debug,
     D: TensorScalar,
 {
     let mut destination = bond_destination(tensor, op);
@@ -2684,7 +2677,7 @@ fn checked_compact_and_lazy_transform_into_failure_is_typed_and_nonpublishing() 
         return;
     }
 
-    use symtn::typed::{CheckedGenericPlanError, GenericTensorError};
+    use symtn::typed::CheckedGenericPlanError;
     use symtn_core::{structure_cache_info, StructureCacheKind};
     symtn_core::clear_structure_caches();
     let published = || {
@@ -2725,8 +2718,8 @@ fn checked_compact_and_lazy_transform_into_failure_is_typed_and_nonpublishing() 
             $provider.fail_queries.store(false, Ordering::Relaxed);
             assert!(
                 matches!(
-                    result,
-                    Err(GenericTensorError::Plan(CheckedGenericPlanError::Provider(
+                &result,
+                    Err(error) if matches!(crate::common::plan_cause(&error), Some(CheckedGenericPlanError::Provider(
                         InvalidSector
                     )))
                 ),
@@ -2877,7 +2870,7 @@ fn checked_contract_into_failure_is_typed_and_nonpublishing() {
         return;
     }
 
-    use symtn::typed::{CheckedGenericPlanError, Error, GenericTensorError};
+    use symtn::typed::{CheckedGenericPlanError, Error};
     use symtn_core::{structure_cache_info, StructureCacheKind};
     symtn_core::clear_structure_caches();
     let published = || {
@@ -2912,8 +2905,8 @@ fn checked_contract_into_failure_is_typed_and_nonpublishing() {
         provider.fail_queries.store(false, Ordering::Relaxed);
         assert!(
             matches!(
-                result,
-                Err(GenericTensorError::Plan(CheckedGenericPlanError::Provider(
+                &result,
+                Err(error) if matches!(crate::common::plan_cause(error), Some(CheckedGenericPlanError::Provider(
                     InvalidSector
                 )))
             ),
@@ -2925,10 +2918,7 @@ fn checked_contract_into_failure_is_typed_and_nonpublishing() {
         let shared = destination.clone();
         let result = lhs.contract_into(engine, rhs, spec, Dest::scaled(&mut destination, 1.0, 0.5));
         assert!(
-            matches!(
-                result,
-                Err(GenericTensorError::Facade(Error::DestinationShared))
-            ),
+            matches!(result, Err(Error::DestinationShared)),
             "{what}: {result:?}"
         );
         drop(shared);
@@ -2981,7 +2971,6 @@ fn contract_into_rows<R, D>(fixture: &BondFixture<R, D>, alpha: D)
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorContractDispatch<R, D> + TypedTensorConstructionDispatch<R, D>,
-    <R::Mode as TypedTensorModeDispatch<R>>::FacadeError: std::fmt::Debug,
     D: TensorScalar + std::fmt::Debug,
     Complex64: From<D>,
 {
@@ -3184,7 +3173,7 @@ fn checked_trace_pairs_into_failure_is_typed_and_nonpublishing() {
         return;
     }
 
-    use symtn::typed::{CheckedGenericPlanError, Error, GenericTensorError};
+    use symtn::typed::{CheckedGenericPlanError, Error};
     use symtn_core::{structure_cache_info, StructureCacheKind};
     let runtime = host_runtime();
     let bits = |t: &TensorMap<CheckedZ2, f64>| {
@@ -3223,8 +3212,8 @@ fn checked_trace_pairs_into_failure_is_typed_and_nonpublishing() {
         provider.fail_queries.store(false, Ordering::Relaxed);
         assert!(
             matches!(
-                result,
-                Err(GenericTensorError::Plan(CheckedGenericPlanError::Provider(
+                &result,
+                Err(error) if matches!(crate::common::plan_cause(error), Some(CheckedGenericPlanError::Provider(
                     InvalidSector
                 )))
             ),
@@ -3237,10 +3226,7 @@ fn checked_trace_pairs_into_failure_is_typed_and_nonpublishing() {
         let result =
             source.trace_pairs_into(engine, pairs, Dest::scaled(&mut destination, 1.0, 0.5));
         assert!(
-            matches!(
-                result,
-                Err(GenericTensorError::Facade(Error::DestinationShared))
-            ),
+            matches!(result, Err(Error::DestinationShared)),
             "{kind}: {result:?}"
         );
         drop(shared);

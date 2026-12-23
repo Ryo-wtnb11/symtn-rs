@@ -136,7 +136,7 @@ where
     pub fn new<L, M>(
         rule: impl IntoRuleArc<R>,
         pairs: impl IntoIterator<Item = (L, usize)>,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         L: IntoSector<R, M>,
     {
@@ -144,7 +144,7 @@ where
         let pairs = pairs
             .into_iter()
             .map(|(label, degeneracy)| Ok((sector_of(rule.as_ref(), label)?, degeneracy)))
-            .collect::<Result<Vec<_>, FacadeError<R>>>()?;
+            .collect::<Result<Vec<_>, Error>>()?;
         // Why duplicate detection precedes `SectorLeg::try_new`: the leg only
         // ever sees encoded ids, so its own duplicate error can only name a
         // `SectorId`. Diagnosing here lets the caller see the label it wrote,
@@ -156,8 +156,7 @@ where
             return Err(Error::InvalidArgument(format!(
                 "sector label {:?} is declared more than once",
                 window[0]
-            ))
-            .into());
+            )));
         }
 
         let mut encoded = Vec::with_capacity(pairs.len());
@@ -176,15 +175,14 @@ where
             return Err(Error::InvalidArgument(format!(
                 "SectorCodec law violation: labels {:?} and {:?} both encode to {:?}",
                 window[0].1, window[1].1, window[0].0
-            ))
-            .into());
+            )));
         }
 
         let leg = SectorLeg::try_new(
             encoded.iter().map(|(id, _, degeneracy)| (*id, *degeneracy)),
             false,
         )
-        .map_err(|error| FacadeError::<R>::from(Error::InvalidArgument(error.to_string())))?;
+        .map_err(|error| Error::InvalidArgument(error.to_string()))?;
         Ok(Self {
             provider: rule,
             leg,
@@ -193,7 +191,7 @@ where
 
     /// Returns sector labels parallel to [`Self::degeneracies`] in stored id
     /// order, or the provider's decode error.
-    pub fn sectors(&self) -> Result<Vec<R::Sector>, FacadeError<R>> {
+    pub fn sectors(&self) -> Result<Vec<R::Sector>, Error> {
         self.leg
             .sectors()
             .iter()
@@ -209,7 +207,7 @@ where
 
     /// Returns a sector's degeneracy, or zero when the provider can encode the
     /// label but the space does not contain it.
-    pub fn degeneracy<M>(&self, sector: impl IntoSector<R, M>) -> Result<usize, FacadeError<R>> {
+    pub fn degeneracy<M>(&self, sector: impl IntoSector<R, M>) -> Result<usize, Error> {
         let sector = sector_of(self.rule(), sector)?;
         let id = TypedSectorAdmission::try_encode_label(self.provider.as_ref(), &sector).map_err(
             |error| <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error),
@@ -227,7 +225,7 @@ where
     /// # Errors
     ///
     /// Returns [`Error::InvalidArgument`] when two sectors have the same dual.
-    pub fn dual(&self) -> Result<Self, FacadeError<R>> {
+    pub fn dual(&self) -> Result<Self, Error> {
         let sectors = self
             .leg
             .sectors()
@@ -248,11 +246,10 @@ where
             return Err(Error::InvalidArgument(format!(
                 "dual map is not injective: sector {:?} appears multiple times",
                 duplicate[0]
-            ))
-            .into());
+            )));
         }
         let leg = SectorLeg::try_new(sectors, !self.leg.is_dual())
-            .map_err(|error| FacadeError::<R>::from(Error::InvalidArgument(error.to_string())))?;
+            .map_err(|error| Error::InvalidArgument(error.to_string()))?;
         Ok(Self {
             provider: Arc::clone(&self.provider),
             leg,
@@ -302,7 +299,7 @@ where
     /// provider whose `Complex64` quantum dimension has a nonzero imaginary
     /// part, [`Error::Operation`] wrapping
     /// [`OperationError::InvalidArgument`].
-    pub fn dim(&self) -> Result<f64, FacadeError<R>> {
+    pub fn dim(&self) -> Result<f64, Error> {
         let mut total = 0.0;
         for (&sector, &degeneracy) in self.leg.sectors().iter().zip(self.leg.degeneracies()) {
             total += degeneracy as f64
@@ -313,13 +310,13 @@ where
 
     /// Returns the non-dual unit space: the provider's vacuum sector with
     /// degeneracy one and the same provider instance as this space.
-    pub fn unitspace(&self) -> Result<Self, FacadeError<R>> {
+    pub fn unitspace(&self) -> Result<Self, Error> {
         let vacuum = <R::Mode as TypedSpaceModeDispatch<R>>::vacuum(EXEC, self.rule());
         TypedSectorAdmission::try_decode_label(self.rule(), vacuum).map_err(|error| {
             <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
         })?;
         let leg = SectorLeg::try_new([(vacuum, 1)], false)
-            .map_err(|error| FacadeError::<R>::from(Error::InvalidArgument(error.to_string())))?;
+            .map_err(|error| Error::InvalidArgument(error.to_string()))?;
         Ok(Self {
             provider: Arc::clone(self.provider_arc()),
             leg,
@@ -337,7 +334,7 @@ where
     /// Returns [`Error::RuleMismatch`] when the provider identities differ,
     /// the provider's error when a fusion query fails, or
     /// [`Error::InvalidArgument`] if a degeneracy overflows.
-    pub fn fuse(&self, other: &Self) -> Result<Self, FacadeError<R>> {
+    pub fn fuse(&self, other: &Self) -> Result<Self, Error> {
         self.require_same_identity(other)?;
         let product = FusionProductSpace::new([self.leg.clone(), other.leg.clone()]);
         let fused = <R::Mode as TypedTensorModeDispatch<R>>::coupled_block_dimensions_structure(
@@ -349,9 +346,9 @@ where
             CheckedGenericStructureError::Provider(error) => {
                 <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
             }
-            CheckedGenericStructureError::Core(error) => FacadeError::<R>::from(
-                Error::InvalidArgument(format!("fuse: degeneracy overflow: {error}")),
-            ),
+            CheckedGenericStructureError::Core(error) => {
+                Error::InvalidArgument(format!("fuse: degeneracy overflow: {error}"))
+            }
         })?;
         for &sector in fused.keys() {
             TypedSectorAdmission::try_decode_label(self.rule(), sector).map_err(|error| {
@@ -359,7 +356,7 @@ where
             })?;
         }
         let leg = SectorLeg::try_new(fused, false)
-            .map_err(|error| FacadeError::<R>::from(Error::InvalidArgument(error.to_string())))?;
+            .map_err(|error| Error::InvalidArgument(error.to_string()))?;
         Ok(Self {
             provider: Arc::clone(self.provider_arc()),
             leg,
@@ -372,20 +369,20 @@ where
     /// Returns [`Error::RuleMismatch`] when the provider identities differ, or
     /// `SpaceMismatch` when the dual flags differ, or
     /// [`Error::InvalidArgument`] when a degeneracy overflows.
-    pub fn oplus(&self, other: &Self) -> Result<Self, FacadeError<R>> {
+    pub fn oplus(&self, other: &Self) -> Result<Self, Error> {
         self.require_same_identity(other)?;
-        let leg = oplus_sector_legs(&self.leg, &other.leg).map_err(FacadeError::<R>::from)?;
+        let leg = oplus_sector_legs(&self.leg, &other.leg)?;
         Ok(Self {
             provider: Arc::clone(self.provider_arc()),
             leg,
         })
     }
 
-    fn require_same_identity(&self, other: &Self) -> Result<(), FacadeError<R>> {
+    fn require_same_identity(&self, other: &Self) -> Result<(), Error> {
         if TypedSectorAdmission::typed_rule_identity(self.rule())
             != TypedSectorAdmission::typed_rule_identity(other.rule())
         {
-            return Err(FacadeError::<R>::from(Error::RuleMismatch));
+            return Err(Error::RuleMismatch);
         }
         Ok(())
     }
@@ -430,7 +427,7 @@ where
     pub fn extend_spectrum<V>(
         &self,
         spectra: &[SectorSpectrum<R::Sector, V>],
-    ) -> Result<Vec<SectorSpectrum<R::Sector, f64>>, FacadeError<R>>
+    ) -> Result<Vec<SectorSpectrum<R::Sector, f64>>, Error>
     where
         V: SpectrumMagnitude,
     {
@@ -441,25 +438,23 @@ where
                     <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
                 })?;
             let degeneracy = self.leg.degeneracy(sector).ok_or_else(|| {
-                FacadeError::<R>::from(Error::InvalidArgument(format!(
+                Error::InvalidArgument(format!(
                     "sector {:?} is absent from the extended leg",
                     entry.sector
-                )))
+                ))
             })?;
             if entry.values.len() > degeneracy {
                 return Err(Error::InvalidArgument(format!(
                     "spectrum for sector {:?} has {} values, more than the leg degeneracy {degeneracy}",
                     entry.sector,
                     entry.values.len()
-                ))
-                .into());
+                )));
             }
             if given.insert(sector, &entry.values).is_some() {
                 return Err(Error::InvalidArgument(format!(
                     "sector {:?} carries more than one spectrum",
                     entry.sector
-                ))
-                .into());
+                )));
             }
         }
         self.leg
@@ -574,7 +569,7 @@ where
         &self,
         spectra: &[SectorSpectrum<R::Sector, V>],
         truncation: &Truncation,
-    ) -> Result<TruncatedSelection<R>, FacadeError<R>>
+    ) -> Result<TruncatedSelection<R>, Error>
     where
         V: SpectrumMagnitude,
     {
@@ -583,8 +578,7 @@ where
             return Err(Error::InvalidArgument(format!(
                 "find_truncated needs one spectrum per leg sector, got {} for {expected}",
                 spectra.len()
-            ))
-            .into());
+            )));
         }
         let mut encoded = Vec::with_capacity(spectra.len());
         for entry in spectra {
@@ -593,18 +587,17 @@ where
                     <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
                 })?;
             let degeneracy = self.leg.degeneracy(sector).ok_or_else(|| {
-                FacadeError::<R>::from(Error::InvalidArgument(format!(
+                Error::InvalidArgument(format!(
                     "sector {:?} is absent from the truncated leg",
                     entry.sector
-                )))
+                ))
             })?;
             if entry.values.len() != degeneracy {
                 return Err(Error::InvalidArgument(format!(
                     "spectrum for sector {:?} has {} values, expected the leg degeneracy {degeneracy}",
                     entry.sector,
                     entry.values.len()
-                ))
-                .into());
+                )));
             }
             encoded.push(symtn_matrixalgebra::SectorSpectrum {
                 sector,
@@ -619,8 +612,7 @@ where
             return Err(Error::InvalidArgument(format!(
                 "sector {:?} carries more than one spectrum",
                 pair[0].sector
-            ))
-            .into());
+            )));
         }
         let decision = <R::Mode as TypedTruncationDispatch<R>>::decide_bond_truncation(
             EXEC,
@@ -677,7 +669,7 @@ impl<R: TypedSectorAdmission> IntoRuleArc<R> for Arc<R> {
 pub(super) fn sector_of<R, M>(
     provider: &R,
     label: impl IntoSector<R, M>,
-) -> Result<R::Sector, FacadeError<R>>
+) -> Result<R::Sector, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -840,7 +832,7 @@ where
     pub fn new<L, M, P>(
         parent: &GradedSpace<R>,
         pairs: impl IntoIterator<Item = (L, P)>,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         L: IntoSector<R, M>,
         P: IntoIterator<Item = usize>,
@@ -848,12 +840,11 @@ where
         let pairs = pairs
             .into_iter()
             .map(|(label, positions)| Ok((sector_of(parent.rule(), label)?, positions)))
-            .collect::<Result<Vec<_>, FacadeError<R>>>()?;
+            .collect::<Result<Vec<_>, Error>>()?;
         if pairs.is_empty() {
             return Err(Error::InvalidArgument(
                 "leg selection must name at least one sector".to_string(),
-            )
-            .into());
+            ));
         }
         // Diagnose duplicates on the label, not on the encoded id: the leg can
         // only ever name a `SectorId`, which would not tell a caller's repeat
@@ -864,8 +855,7 @@ where
             return Err(Error::InvalidArgument(format!(
                 "sector label {:?} is selected more than once",
                 window[0]
-            ))
-            .into());
+            )));
         }
 
         let mut entries = Vec::with_capacity(pairs.len());
@@ -875,9 +865,7 @@ where
                     <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
                 })?;
             let degeneracy = parent.leg().degeneracy(id).ok_or_else(|| {
-                FacadeError::<R>::from(Error::InvalidArgument(format!(
-                    "sector {label:?} is absent from the selected leg"
-                )))
+                Error::InvalidArgument(format!("sector {label:?} is absent from the selected leg"))
             })?;
             let mut runs = symtn_tensors::SelectedRuns::new();
             for position in positions {
@@ -885,8 +873,7 @@ where
                     return Err(Error::InvalidArgument(format!(
                         "leg selection position {position} for sector {label:?} exceeds its \
                          degeneracy {degeneracy}"
-                    ))
-                    .into());
+                    )));
                 }
                 match runs.last_mut() {
                     Some(run) if position == run.end => run.end += 1,
@@ -895,8 +882,7 @@ where
                             "leg selection positions for sector {label:?} must be strictly \
                              increasing, got {position} after {}",
                             run.end - 1
-                        ))
-                        .into());
+                        )));
                     }
                     _ => runs.push(position..position + 1),
                 }
@@ -904,8 +890,7 @@ where
             if runs.is_empty() {
                 return Err(Error::InvalidArgument(format!(
                     "leg selection for sector {label:?} must name at least one position"
-                ))
-                .into());
+                )));
             }
             entries.push((id, runs));
         }
@@ -914,8 +899,7 @@ where
             return Err(Error::InvalidArgument(format!(
                 "SectorCodec law violation: two selected labels both encode to {:?}",
                 window[0].0
-            ))
-            .into());
+            )));
         }
         Self::from_runs(parent, entries)
     }
@@ -932,7 +916,7 @@ where
     pub(super) fn from_runs(
         parent: &GradedSpace<R>,
         entries: Vec<(SectorId, symtn_tensors::SelectedRuns)>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         // The subspace is built on the parent's own dual flag and stored ids:
         // going through `GradedSpace::new` + `dual` would dualise the
         // labels and name a different leg.
@@ -942,7 +926,7 @@ where
                 .map(|(id, runs)| (*id, runs.iter().map(ExactSizeIterator::len).sum())),
             parent.is_dual(),
         )
-        .map_err(|error| FacadeError::<R>::from(Error::InvalidArgument(error.to_string())))?;
+        .map_err(|error| Error::InvalidArgument(error.to_string()))?;
         Ok(Self {
             parent: parent.clone(),
             subspace: GradedSpace {
@@ -969,10 +953,7 @@ where
     ///
     /// [`Error::InvalidArgument`] when `sector` is absent from the parent
     /// leg; provider label-encoding failures are returned unchanged.
-    pub fn positions<M>(
-        &self,
-        sector: impl IntoSector<R, M>,
-    ) -> Result<Vec<usize>, FacadeError<R>> {
+    pub fn positions<M>(&self, sector: impl IntoSector<R, M>) -> Result<Vec<usize>, Error> {
         let sector = sector_of(self.parent.rule(), sector)?;
         let id = TypedSectorAdmission::try_encode_label(self.parent.rule(), &sector).map_err(
             |error| <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error),
@@ -980,8 +961,7 @@ where
         if self.parent.leg().degeneracy(id).is_none() {
             return Err(Error::InvalidArgument(format!(
                 "sector {sector:?} is absent from the selection's parent leg"
-            ))
-            .into());
+            )));
         }
         Ok(self
             .entries
@@ -999,7 +979,7 @@ pub(super) fn require_selected_leg_of<R>(
     axis: usize,
     expected: &GradedSpace<R>,
     operation: &str,
-) -> Result<(), FacadeError<R>>
+) -> Result<(), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -1010,13 +990,12 @@ where
     if axis >= rank {
         return Err(Error::InvalidArgument(format!(
             "{operation}: axis {axis} is out of range for rank {rank}"
-        ))
-        .into());
+        )));
     }
     if TypedSectorAdmission::typed_rule_identity(space.provider())
         != TypedSectorAdmission::typed_rule_identity(expected.rule())
     {
-        return Err(Error::RuleMismatch.into());
+        return Err(Error::RuleMismatch);
     }
     let leg = if axis < codomain_rank {
         &homspace.codomain().legs()[axis]
@@ -1026,8 +1005,7 @@ where
     if leg != expected.leg() {
         return Err(Error::InvalidArgument(format!(
             "{operation}: axis {axis} is not the leg this selection was built from"
-        ))
-        .into());
+        )));
     }
     Ok(())
 }
@@ -1037,7 +1015,7 @@ where
 pub(super) fn space_with_replaced_legs<'a, R>(
     space: &BoundDynamicFusionMapSpace<R>,
     replacement: impl Fn(usize) -> Option<&'a SectorLeg>,
-) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>>
+) -> Result<BoundDynamicFusionMapSpace<R>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -1084,7 +1062,7 @@ pub(super) fn restriction_runs<'a, R>(
 pub(super) fn require_restriction_set<R>(
     space: &BoundDynamicFusionMapSpace<R>,
     legs: &[(usize, &LegSelection<R>)],
-) -> Result<(), FacadeError<R>>
+) -> Result<(), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -1097,7 +1075,7 @@ where
 pub(super) fn require_embedding_set<R>(
     space: &BoundDynamicFusionMapSpace<R>,
     legs: &[(usize, &LegSelection<R>)],
-) -> Result<(), FacadeError<R>>
+) -> Result<(), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -1110,7 +1088,7 @@ fn require_leg_set<R>(
     legs: &[(usize, &LegSelection<R>)],
     expected: fn(&LegSelection<R>) -> &GradedSpace<R>,
     operation: &str,
-) -> Result<(), FacadeError<R>>
+) -> Result<(), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -1120,15 +1098,14 @@ where
     if legs.is_empty() {
         return Err(Error::InvalidArgument(format!(
             "{operation} needs at least one (axis, selection) pair"
-        ))
-        .into());
+        )));
     }
     for (index, &(axis, selection)) in legs.iter().enumerate() {
         require_selected_leg_of(space, axis, expected(selection), operation)?;
         if legs[..index].iter().any(|&(seen, _)| seen == axis) {
-            return Err(
-                Error::InvalidArgument(format!("{operation}: axis {axis} appears twice")).into(),
-            );
+            return Err(Error::InvalidArgument(format!(
+                "{operation}: axis {axis} appears twice"
+            )));
         }
     }
     Ok(())
@@ -1139,7 +1116,7 @@ where
 pub(super) fn restricted_space<R>(
     space: &BoundDynamicFusionMapSpace<R>,
     legs: &[(usize, &LegSelection<R>)],
-) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>>
+) -> Result<BoundDynamicFusionMapSpace<R>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -1152,7 +1129,7 @@ where
 pub(super) fn embedded_space<R>(
     space: &BoundDynamicFusionMapSpace<R>,
     legs: &[(usize, &LegSelection<R>)],
-) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>>
+) -> Result<BoundDynamicFusionMapSpace<R>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -1164,7 +1141,7 @@ fn replaced_space<R>(
     space: &BoundDynamicFusionMapSpace<R>,
     legs: &[(usize, &LegSelection<R>)],
     replacement: fn(&LegSelection<R>) -> &GradedSpace<R>,
-) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>>
+) -> Result<BoundDynamicFusionMapSpace<R>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,

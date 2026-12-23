@@ -41,7 +41,7 @@ pub(super) fn record_polar<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
     right: bool,
-) -> Result<[TensorMap<R, D, Tracked>; 2], FacadeError<R>>
+) -> Result<[TensorMap<R, D, Tracked>; 2], Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R>
@@ -63,7 +63,9 @@ where
     })?;
     // The rules add `W`'s products to payloads on the source's space.
     if w_space.space() != source.space() {
-        return Err(Error::Internal("a tracked polar source has its hom space's layout").into());
+        return Err(Error::Internal(
+            "a tracked polar source has its hom space's layout",
+        ));
     }
     let outputs = if right {
         [p_space.clone(), w_space, p_space.clone(), p_space]
@@ -105,7 +107,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D>,
-    ) -> Result<Vec<TensorMap<R, D>>, FacadeError<R>> {
+    ) -> Result<Vec<TensorMap<R, D>>, Error> {
         Ok(t.polar_eigenbasis(engines, self.right)?.into())
     }
 

@@ -31,7 +31,7 @@ pub(super) fn record_qr<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
     lq: bool,
-) -> Result<[TensorMap<R, D, Tracked>; 2], FacadeError<R>>
+) -> Result<[TensorMap<R, D, Tracked>; 2], Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R>
@@ -60,13 +60,7 @@ where
         plan.right_space(source).map_err(Error::from)?,
     ];
     let bond_space = plan.bond_space::<R::Mode, R>(source).map_err(map_error)?;
-    Ok(record_factor(
-        engines,
-        t,
-        outputs,
-        QrKind { bond_space, lq },
-        tol,
-    )?)
+    record_factor(engines, t, outputs, QrKind { bond_space, lq }, tol)
 }
 
 /// `qr_compact` (`lq_compact` when `lq`): outputs the left factor (`q`,
@@ -102,7 +96,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D>,
-    ) -> Result<Vec<TensorMap<R, D>>, FacadeError<R>> {
+    ) -> Result<Vec<TensorMap<R, D>>, Error> {
         let (rows, cols) = current_split(t);
         Ok(if self.lq {
             let Lq { l, q } = t.lq_compact(engines, &rows, &cols)?;

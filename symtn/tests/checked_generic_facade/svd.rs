@@ -258,7 +258,7 @@ fn checked_compact_diagonal_svd_preserves_dual_and_changed_roles() {
     // that transform before SVD can inspect the compact payload.
     assert!(matches!(
         input.svd_compact(engine, &[1], &[0]),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::common::plan_cause::<ToyError>(&error), Some(
             symtn::typed::CheckedGenericPlanError::Operation(
                 symtn::typed::OperationError::EmptyTransformBlock
             )
@@ -266,7 +266,7 @@ fn checked_compact_diagonal_svd_preserves_dual_and_changed_roles() {
     ));
     assert!(matches!(
         input.svd_full(engine, &[1], &[0]),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::common::plan_cause::<ToyError>(&error), Some(
             symtn::typed::CheckedGenericPlanError::Operation(
                 symtn::typed::OperationError::EmptyTransformBlock
             )
@@ -439,7 +439,7 @@ fn checked_compact_svd_vals_refuses_bent_leg_roles_and_surfaces_a_decode_failure
     // Changing the leg roles takes the checked transform boundary before SVD.
     assert!(matches!(
         compact.svd_vals(engine, &[1], &[0]),
-        Err(GenericTensorError::Plan(
+        Err(error) if matches!(crate::common::plan_cause::<ToyError>(&error), Some(
             CheckedGenericPlanError::Operation(OperationError::EmptyTransformBlock)
         ))
     ));
@@ -447,7 +447,7 @@ fn checked_compact_svd_vals_refuses_bent_leg_roles_and_surfaces_a_decode_failure
     provider.fail_decode.store(true, Ordering::Relaxed);
     assert!(matches!(
         compact.svd_vals(engine, &[0], &[1]),
-        Err(GenericTensorError::Plan(CheckedGenericPlanError::Provider(
+        Err(error) if matches!(crate::common::plan_cause::<ToyError>(&error), Some(CheckedGenericPlanError::Provider(
             _
         )))
     ));
@@ -472,8 +472,8 @@ fn checked_generic_compact_svd_failure_is_typed_and_nonpublishing() {
     provider.fail_algebra.store(true, Ordering::Relaxed);
     let error = source.svd_compact(engine, &[0, 1], &[2]).unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Provider(
+        crate::common::plan_cause(&error),
+        Some(symtn::typed::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));
@@ -500,8 +500,8 @@ fn checked_generic_full_svd_failure_is_typed_and_nonpublishing() {
     provider.fail_algebra.store(true, Ordering::Relaxed);
     let error = source.svd_full(engine, &[0], &[1]).unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Provider(
+        crate::common::plan_cause(&error),
+        Some(symtn::typed::CheckedGenericPlanError::Provider(
             ToyError::Algebra
         ))
     ));

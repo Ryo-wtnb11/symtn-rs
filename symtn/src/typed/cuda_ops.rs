@@ -5,7 +5,7 @@ use super::*;
 /// on the Host.
 pub(super) fn plan_error<R>(
     error: <R::Mode as symtn_matrixalgebra::seam::FactorMode<R>>::Error,
-) -> FacadeError<R>
+) -> Error
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -13,7 +13,7 @@ where
     R::Mode::map_factor_error(EXEC, error)
 }
 
-fn operation_plan_error<R>(error: OperationError) -> FacadeError<R>
+fn operation_plan_error<R>(error: OperationError) -> Error
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -26,14 +26,14 @@ where
 /// is classified as the Host classifies the same failure, so both placements
 /// report one variant. Engine and placement refusals are device-only and never
 /// pass through here; they stay facade errors, as for every device operation.
-pub(super) fn device_error<R>(error: Error) -> FacadeError<R>
+pub(super) fn device_error<R>(error: Error) -> Error
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
 {
     match error {
         Error::Operation(error) => operation_plan_error::<R>(*error),
-        other => other.into(),
+        other => other,
     }
 }
 
@@ -178,7 +178,7 @@ where
     /// The Host compact factor plan of this tensor's matrix view: the one
     /// authority for the bond, the factor spaces and the sector routes, built
     /// by the rule's own fusion mode.
-    pub(super) fn compact_factor_plan(&self) -> Result<CompactFactorPlan, FacadeError<R>> {
+    pub(super) fn compact_factor_plan(&self) -> Result<CompactFactorPlan, Error> {
         compact_factor_routes::<R::Mode, R>(self.logical_space()).map_err(plan_error::<R>)
     }
 
@@ -186,7 +186,7 @@ where
     fn left_factor_space(
         &self,
         plan: &CompactFactorPlan,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         plan.left_space(self.logical_space())
             .map_err(operation_plan_error::<R>)
     }
@@ -195,7 +195,7 @@ where
     fn right_factor_space(
         &self,
         plan: &CompactFactorPlan,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         plan.right_space(self.logical_space())
             .map_err(operation_plan_error::<R>)
     }
@@ -204,7 +204,7 @@ where
     fn bond_factor_space(
         &self,
         plan: &CompactFactorPlan,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         plan.bond_space::<R::Mode, R>(self.logical_space())
             .map_err(plan_error::<R>)
     }
@@ -223,7 +223,7 @@ where
         engines: &mut Engines<'_>,
         operation: &'static str,
         endomorphism: Option<symtn_matrixalgebra::seam::EndomorphismFamily>,
-    ) -> Result<(&CudaStorage<D>, CompactFactorPlan), FacadeError<R>> {
+    ) -> Result<(&CudaStorage<D>, CompactFactorPlan), Error> {
         let source = self.direct_cuda_storage(operation)?;
         let source_space = self.logical_space().space();
         let admit = || -> Result<_, Error> {
@@ -256,7 +256,7 @@ where
     }
 
     /// [`TensorMap::svd_compact`] on the current split.
-    fn svd_compact_matrix(&self, engines: &mut Engines<'_>) -> Result<Svd<Self>, FacadeError<R>> {
+    fn svd_compact_matrix(&self, engines: &mut Engines<'_>) -> Result<Svd<Self>, Error> {
         // As for typed CUDA QR, all provider work and final-space admission
         // complete before the execution lock and before any output exists.
         let (source, plan) = self.cuda_factor_preflight(engines, "svd_compact", None)?;
@@ -318,7 +318,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self>, FacadeError<R>> {
+    ) -> Result<Eigh<Self>, Error> {
         // The Host compact factor plan: an endomorphism's compact bond keeps
         // every eigenpair (`min(n, n) = n`), so its left route is EIGH's.
         let (source, plan) = self.cuda_factor_preflight(
@@ -427,7 +427,7 @@ where
     D: CudaFactorizationPayload,
 {
     /// [`TensorMap::qr_compact`] on the current split.
-    fn qr_compact_matrix(&self, engines: &mut Engines<'_>) -> Result<Qr<Self>, FacadeError<R>> {
+    fn qr_compact_matrix(&self, engines: &mut Engines<'_>) -> Result<Qr<Self>, Error> {
         // Provider queries and final HomSpace admission belong outside the
         // execution lock; the plan owns every source-to-factor route.
         let (source, plan) = self.cuda_factor_preflight(engines, "qr_compact", None)?;
@@ -925,7 +925,7 @@ where
     fn cuda_spectrum(
         &self,
         engines: &mut Engines<'_>,
-    ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, FacadeError<R>> {
+    ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, Error> {
         const OPERATION: &str = "svd_trunc";
         let source = self.direct_cuda_storage(OPERATION)?;
         let diagonals = super::inspection::dense_diagonals(self, OPERATION)?;
@@ -984,8 +984,8 @@ where
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, FacadeError<R>>,
-    ) -> Result<T, FacadeError<R>>
+        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error>
     where
         D: TensorScalar,
         R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -997,7 +997,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Qr<TensorMap<R, D, Self>>, FacadeError<R>> {
+    ) -> Result<Qr<TensorMap<R, D, Self>>, Error> {
         t.qr_compact_matrix(engines)
     }
 
@@ -1005,7 +1005,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>>, FacadeError<R>> {
+    ) -> Result<Svd<TensorMap<R, D, Self>>, Error> {
         t.svd_compact_matrix(engines)
     }
 
@@ -1016,7 +1016,7 @@ where
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
-    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, FacadeError<R>>
+    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, Error>
     where
         D: FactorizationScalar + SpectrumMagnitude,
         R::Mode: TypedTensorTransformDispatch<R, D>
@@ -1035,7 +1035,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>>, FacadeError<R>> {
+    ) -> Result<Eigh<TensorMap<R, D, Self>>, Error> {
         t.eigh_full_matrix(engines, hermitian_tol)
     }
 

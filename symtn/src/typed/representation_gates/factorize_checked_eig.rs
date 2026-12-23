@@ -665,9 +665,13 @@ fn checked_compact_diagonal_eig_vals_refuses_overflowing_values() {
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(calls.total(), 0);
     let operation = match &error {
-        GenericTensorError::Facade(Error::Operation(error)) => Some(&**error),
-        GenericTensorError::Plan(CheckedGenericPlanError::Operation(error)) => Some(error),
-        _ => None,
+        Error::Operation(error) => Some(&**error),
+        error => {
+            match crate::test_errors::plan_cause::<crate::sector::LieGroupFusionRuleError>(error) {
+                Some(CheckedGenericPlanError::Operation(error)) => Some(error),
+                _ => None,
+            }
+        }
     };
     assert!(
         matches!(

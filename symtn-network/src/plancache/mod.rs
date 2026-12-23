@@ -41,9 +41,7 @@ pub use config::{
 };
 
 use crate::labels::TemporaryLabel;
-use crate::network::{
-    FacadeError, Network, NetworkExecutionWorkspace, NetworkModeDispatch, PlannedNetwork,
-};
+use crate::network::{Network, NetworkExecutionWorkspace, NetworkModeDispatch, PlannedNetwork};
 use crate::optimizer::GreedyDenseOptimizer;
 use crate::plan::push_label;
 use symtn::typed::__network::{self, NetworkPayloadStorage};
@@ -578,7 +576,7 @@ impl CachedPlan {
         &self,
         engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
-    ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
+    ) -> Result<TensorMap<R, D, S>, Error>
     where
         R: TypedSectorAdmission + Send + Sync,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -600,8 +598,8 @@ impl CachedPlan {
             &PlannedNetwork,
             &[&TensorMap<R, D, S>],
             &mut NetworkExecutionWorkspace<R, D, S>,
-        ) -> Result<TensorMap<R, D, S>, FacadeError<R>>,
-    ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
+        ) -> Result<TensorMap<R, D, S>, Error>,
+    ) -> Result<TensorMap<R, D, S>, Error>
     where
         R: TypedSectorAdmission + Send + Sync,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -730,7 +728,7 @@ pub(crate) fn get_or_plan_network<R, D, S>(
     network: &Network,
     tensors: &[&TensorMap<R, D, S>],
     optimizer: &Optimizer,
-) -> Result<CachedPlan, FacadeError<R>>
+) -> Result<CachedPlan, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -740,11 +738,10 @@ where
     let Some(runtime) = tensors.first().map(|tensor| tensor.runtime()) else {
         return Err(Error::InvalidArgument(
             "network execution requires at least one operand".to_string(),
-        )
-        .into());
+        ));
     };
     let key = network_alias_hash(network, optimizer);
-    let lookup = with_plan_cache(runtime, |config, slot| -> Result<Lookup, FacadeError<R>> {
+    let lookup = with_plan_cache(runtime, |config, slot| -> Result<Lookup, Error> {
         if !config.enabled {
             return Ok(Lookup::Disabled);
         }
@@ -1200,7 +1197,7 @@ fn needs_replan_tensors<R, D, S>(
     policy: ReplanPolicy,
     snapshot: &[Vec<usize>],
     tensors: &[&TensorMap<R, D, S>],
-) -> Result<bool, FacadeError<R>>
+) -> Result<bool, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -1291,7 +1288,7 @@ fn plan_fresh<R, D, S>(
     network: &Network,
     tensors: &[&TensorMap<R, D, S>],
     optimizer: &Optimizer,
-) -> Result<PlannedNetwork, FacadeError<R>>
+) -> Result<PlannedNetwork, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -1339,7 +1336,7 @@ fn plan_uncached<R, D, S>(
     network: &Network,
     tensors: &[&TensorMap<R, D, S>],
     optimizer: &Optimizer,
-) -> Result<CachedPlan, FacadeError<R>>
+) -> Result<CachedPlan, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -1368,7 +1365,7 @@ fn plan_through_topology<R, D, S>(
         &CachedPlan,
         NonZeroUsize,
     ),
-) -> Result<CachedPlan, FacadeError<R>>
+) -> Result<CachedPlan, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -1390,7 +1387,7 @@ where
         Replan,
         Miss,
     }
-    let outcome = with_plan_cache(runtime, |config, slot| -> Result<Outcome, FacadeError<R>> {
+    let outcome = with_plan_cache(runtime, |config, slot| -> Result<Outcome, Error> {
         let Some(cache) = existing_cache_mut(slot) else {
             return Ok(Outcome::Miss);
         };
@@ -1461,58 +1458,55 @@ where
         planned,
         workspaces: Arc::new(WorkspacePools::new(workspace_budget)),
     };
-    let winner = with_plan_cache(
-        runtime,
-        |config, slot| -> Result<CachedPlan, FacadeError<R>> {
-            let cache = cache_mut(slot, config.workspace_budget_bytes);
-            if !config.enabled {
-                candidate.workspaces.deactivate_all();
-                return Ok(candidate.clone());
+    let winner = with_plan_cache(runtime, |config, slot| -> Result<CachedPlan, Error> {
+        let cache = cache_mut(slot, config.workspace_budget_bytes);
+        if !config.enabled {
+            candidate.workspaces.deactivate_all();
+            return Ok(candidate.clone());
+        }
+        let capacity = lru_capacity(config.capacity);
+        if cache.map.cap() != capacity {
+            cache.map.resize(capacity);
+        }
+        let (cached, snapshot) = match cache.map.peek(&topology) {
+            Some(entry) if !needs_replan(config.replan, &entry.dims_snapshot, &dims) => {
+                cache.hits += 1;
+                let cached = CachedPlan {
+                    planned: Arc::clone(&entry.planned),
+                    workspaces: Arc::clone(&entry.workspaces),
+                };
+                (cached, entry.dims_snapshot.clone())
             }
-            let capacity = lru_capacity(config.capacity);
-            if cache.map.cap() != capacity {
-                cache.map.resize(capacity);
-            }
-            let (cached, snapshot) = match cache.map.peek(&topology) {
-                Some(entry) if !needs_replan(config.replan, &entry.dims_snapshot, &dims) => {
-                    cache.hits += 1;
-                    let cached = CachedPlan {
-                        planned: Arc::clone(&entry.planned),
-                        workspaces: Arc::clone(&entry.workspaces),
-                    };
-                    (cached, entry.dims_snapshot.clone())
-                }
-                _ => {
-                    cache.topology_materializations += 1;
-                    if cache.persist {
-                        if let Some(plan_copy) = &fresh_plan_copy {
-                            if cache.disk.cap() != capacity {
-                                cache.disk.resize(capacity);
-                            }
-                            cache.disk.put(topo_key.clone(), plan_copy.clone());
+            _ => {
+                cache.topology_materializations += 1;
+                if cache.persist {
+                    if let Some(plan_copy) = &fresh_plan_copy {
+                        if cache.disk.cap() != capacity {
+                            cache.disk.resize(capacity);
                         }
+                        cache.disk.put(topo_key.clone(), plan_copy.clone());
                     }
-                    match outcome {
-                        Outcome::Replan => cache.replans += 1,
-                        _ => cache.misses += 1,
-                    }
-                    let cached = candidate.clone();
-                    cache.map.put(
-                        topology.clone(),
-                        CacheEntry {
-                            planned: Arc::clone(&cached.planned),
-                            workspaces: Arc::clone(&cached.workspaces),
-                            dims_snapshot: dims.clone(),
-                        },
-                    );
-                    (cached, dims.clone())
                 }
-            };
-            cache.map.promote(&topology);
-            install_alias(cache, snapshot, topology.clone(), &cached, capacity);
-            Ok(cached)
-        },
-    )?;
+                match outcome {
+                    Outcome::Replan => cache.replans += 1,
+                    _ => cache.misses += 1,
+                }
+                let cached = candidate.clone();
+                cache.map.put(
+                    topology.clone(),
+                    CacheEntry {
+                        planned: Arc::clone(&cached.planned),
+                        workspaces: Arc::clone(&cached.workspaces),
+                        dims_snapshot: dims.clone(),
+                    },
+                );
+                (cached, dims.clone())
+            }
+        };
+        cache.map.promote(&topology);
+        install_alias(cache, snapshot, topology.clone(), &cached, capacity);
+        Ok(cached)
+    })?;
     Ok(winner)
 }
 

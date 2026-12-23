@@ -547,7 +547,7 @@ fn weighted_inner<R, D>(
     x: &TensorMap<R, D, Mixed<D>>,
     lhs: &Mixed<D>,
     rhs: &Mixed<D>,
-) -> Result<num_complex::Complex64, FacadeError<R>>
+) -> Result<num_complex::Complex64, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -559,7 +559,7 @@ where
     let weights = regions
         .iter()
         .map(|region| <R::Mode as TypedSpaceModeDispatch<R>>::dim(EXEC, provider, region.coupled()))
-        .collect::<Result<Vec<f64>, FacadeError<R>>>()?;
+        .collect::<Result<Vec<f64>, Error>>()?;
     let staging = Staging::new(engines, rhs, residency)?;
     let inputs = parts(lhs, Some(&staging))?;
     let weights = &weights;
@@ -686,12 +686,11 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         p: f64,
-    ) -> Result<Self::Norm, FacadeError<R>> {
+    ) -> Result<Self::Norm, Error> {
         if p != 2.0 {
             return Err(Error::UnsupportedOnDevice(format!(
                 "device norm supports only p = 2, got {p}"
-            ))
-            .into());
+            )));
         }
         let x = owned(t, "norm")?;
         admit_operands(engines, "norm", &[x])?;
@@ -706,7 +705,7 @@ where
         _: ExecToken,
         x: &TensorMap<R, D, Self>,
         y: &TensorMap<R, D, Self>,
-    ) -> Result<D, FacadeError<R>> {
+    ) -> Result<D, Error> {
         let (lhs, rhs) = (owned(x, "inner")?, owned(y, "inner")?);
         admit_operands(engines, "inner", &[lhs, rhs])?;
         weighted_inner(engines, x, lhs, rhs).map(D::from_complex64)

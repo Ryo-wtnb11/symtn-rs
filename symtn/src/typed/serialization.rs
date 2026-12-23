@@ -11,7 +11,7 @@ use symtn_core::{FusionTreeKey, MultiplicityIndex, SectorLeg, TypedSectorAdmissi
 use symtn_core::{PersistedRule, PersistedRuleError};
 
 use super::{
-    decode_block_fusion_trees, is_diagonal_bond_space, owned_repr, BlockFusionTrees, FacadeError,
+    decode_block_fusion_trees, is_diagonal_bond_space, owned_repr, BlockFusionTrees, Error,
     FusionProductSpace, FusionTreeHomSpace, GradedSpace, Runtime, TensorMap, TensorScalar,
     TypedAdjointSpace, TypedData, TypedTensorBody, TypedTensorModeDispatch, TypedTensorRepr,
     TypedTensorRootDispatch,
@@ -1393,10 +1393,7 @@ where
     }
 }
 
-fn build_leg<R>(
-    provider: Arc<R>,
-    record: LegRecord<R::Sector>,
-) -> Result<GradedSpace<R>, FacadeError<R>>
+fn build_leg<R>(provider: Arc<R>, record: LegRecord<R::Sector>) -> Result<GradedSpace<R>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -1412,19 +1409,17 @@ where
     if encoded.windows(2).any(|pair| pair[0].0 == pair[1].0) {
         return Err(super::Error::InvalidArgument(
             "persistence codec labels alias one provider sector".to_string(),
-        )
-        .into());
+        ));
     }
-    let leg = SectorLeg::try_new(encoded, record.dual).map_err(|error| {
-        FacadeError::<R>::from(super::Error::InvalidArgument(error.to_string()))
-    })?;
+    let leg = SectorLeg::try_new(encoded, record.dual)
+        .map_err(|error| super::Error::InvalidArgument(error.to_string()))?;
     Ok(GradedSpace { provider, leg })
 }
 
 fn build_legs<R>(
     provider: &Arc<R>,
     records: Vec<LegRecord<R::Sector>>,
-) -> Result<Vec<GradedSpace<R>>, FacadeError<R>>
+) -> Result<Vec<GradedSpace<R>>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -1438,7 +1433,7 @@ where
 fn build_space<R>(
     provider: &Arc<R>,
     record: SpaceRecord<R::Sector>,
-) -> Result<super::BoundDynamicFusionMapSpace<R>, FacadeError<R>>
+) -> Result<super::BoundDynamicFusionMapSpace<R>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -1486,7 +1481,7 @@ fn build_dense<R, D, C>(
     record: SpaceRecord<R::Sector>,
     blocks: Vec<BlockRecord<R::Sector, D>>,
     limits: DecodeLimits,
-) -> Result<TensorMap<R, D>, DecodeError<C, FacadeError<R>>>
+) -> Result<TensorMap<R, D>, DecodeError<C, Error>>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -1510,7 +1505,7 @@ where
         }
     }
     let mut data = super::placed_zeros(engines, required, || vec![D::from_real(0.0); required])
-        .map_err(|error| DecodeError::Facade(error.into()))?;
+        .map_err(|error| DecodeError::Facade(error))?;
     for index in 0..structure.block_count() {
         let block = structure
             .block(index)
@@ -1544,7 +1539,7 @@ fn build_diagonal<R, D, C>(
     record: SpaceRecord<R::Sector>,
     entries: Vec<(R::Sector, Vec<D>)>,
     limits: DecodeLimits,
-) -> Result<TensorMap<R, D>, DecodeError<C, FacadeError<R>>>
+) -> Result<TensorMap<R, D>, DecodeError<C, Error>>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -1640,7 +1635,7 @@ where
 fn build_adjoint<R, D, C>(
     engines: &mut Engines<'_>,
     parent: TensorMap<R, D>,
-) -> Result<TensorMap<R, D>, DecodeError<C, FacadeError<R>>>
+) -> Result<TensorMap<R, D>, DecodeError<C, Error>>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedAdjointSpace<R>,
@@ -1661,14 +1656,14 @@ fn decode_tensor<R, D, C>(
     bytes: &[u8],
     limits: DecodeLimits,
     codec: &C,
-) -> Result<TensorMap<R, D>, DecodeError<C::Error, FacadeError<R>>>
+) -> Result<TensorMap<R, D>, DecodeError<C::Error, Error>>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R> + TypedAdjointSpace<R>,
     D: WireScalar,
     C: TypedPersistenceCodec<R>,
 {
-    preflight_tensor::<D, C::Error, FacadeError<R>>(bytes, limits)?;
+    preflight_tensor::<D, C::Error, Error>(bytes, limits)?;
     let (mut reader, key) = read_header(bytes, limits, KIND_TENSOR, D::TAG)?;
     let provider = resolve_rule(codec, key)?;
     let record = read_tensor_record(&mut reader, limits, codec, provider.as_ref())?;
@@ -1856,7 +1851,7 @@ where
         bytes: &[u8],
         limits: DecodeLimits,
         codec: &C,
-    ) -> Result<Self, DecodeError<C::Error, FacadeError<R>>>
+    ) -> Result<Self, DecodeError<C::Error, Error>>
     where
         C: TypedPersistenceCodec<R>,
     {
@@ -1869,13 +1864,13 @@ where
         bytes: &[u8],
         limits: DecodeLimits,
         codec: &C,
-    ) -> Result<Self, DecodeError<C::Error, FacadeError<R>>>
+    ) -> Result<Self, DecodeError<C::Error, Error>>
     where
         C: TypedPersistenceCodec<R>,
     {
         // Host-local work: the engine is the uniform call shape.
         let _ = engines;
-        preflight_graded_space::<C::Error, FacadeError<R>>(bytes, limits)?;
+        preflight_graded_space::<C::Error, Error>(bytes, limits)?;
         let (mut reader, key) = read_header(bytes, limits, KIND_SPACE, SCALAR_NONE)?;
         let provider = resolve_rule(codec, key)?;
         let record = read_leg(&mut reader, limits, codec, provider.as_ref())?;
@@ -1915,7 +1910,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         bytes: &[u8],
         limits: DecodeLimits,
-    ) -> Result<Self, DecodeError<PersistedRuleError, FacadeError<R>>> {
+    ) -> Result<Self, DecodeError<PersistedRuleError, Error>> {
         Self::from_bytes_with(cx, bytes, limits, &BuiltinCodec)
     }
 }
@@ -1963,7 +1958,7 @@ macro_rules! tensor_persistence_impl {
                 bytes: &[u8],
                 limits: DecodeLimits,
                 codec: &C,
-            ) -> Result<Self, DecodeError<C::Error, FacadeError<R>>>
+            ) -> Result<Self, DecodeError<C::Error, Error>>
             where
                 C: TypedPersistenceCodec<R>,
             {
@@ -1977,7 +1972,7 @@ macro_rules! tensor_persistence_impl {
                 bytes: &[u8],
                 limits: DecodeLimits,
                 codec: &C,
-            ) -> Result<Self, DecodeError<C::Error, FacadeError<R>>>
+            ) -> Result<Self, DecodeError<C::Error, Error>>
             where
                 C: TypedPersistenceCodec<R>,
             {
@@ -2046,7 +2041,7 @@ macro_rules! tensor_persistence_impl {
                 runtime: &Runtime,
                 bytes: &[u8],
                 limits: DecodeLimits,
-            ) -> Result<Self, DecodeError<PersistedRuleError, FacadeError<R>>> {
+            ) -> Result<Self, DecodeError<PersistedRuleError, Error>> {
                 Self::from_bytes_with(cx, runtime, bytes, limits, &BuiltinCodec)
             }
         }

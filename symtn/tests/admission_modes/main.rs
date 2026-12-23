@@ -13,9 +13,7 @@ use symtn::sector::{
     CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
     SectorId, SectorVec, TypedSectorAdmission, ZNFusionRule, ZNIrrep,
 };
-use symtn::typed::{
-    Complex64, GenericTensorError, GradedSpace, OperationError, Runtime, TensorMap,
-};
+use symtn::typed::{Complex64, GradedSpace, OperationError, Runtime, TensorMap};
 
 use crate::numerics;
 
@@ -84,50 +82,11 @@ impl Checked {
     }
 }
 
-/// The facade `Error` inside either mode's error type: multiplicity-free
-/// returns it directly, checked Generic wraps it in `Facade`.
-trait IntoFacade {
-    fn into_facade(self) -> symtn::typed::Error;
-    /// The `OperationError` a factorization stage refused with: a facade
-    /// `Operation` in either mode, or checked Generic's `Plan(Operation)`.
-    fn into_operation(self) -> OperationError;
-}
-
-impl IntoFacade for symtn::typed::Error {
-    fn into_facade(self) -> symtn::typed::Error {
-        self
-    }
-    fn into_operation(self) -> OperationError {
-        match self {
-            symtn::typed::Error::Operation(error) => *error,
-            other => panic!("expected an operation error, got {other:?}"),
-        }
-    }
-}
-
-impl<E: fmt::Debug> IntoFacade for GenericTensorError<E> {
-    fn into_facade(self) -> symtn::typed::Error {
-        match self {
-            GenericTensorError::Facade(error) => error,
-            other => panic!("expected a facade error, got {other:?}"),
-        }
-    }
-    fn into_operation(self) -> OperationError {
-        match self {
-            GenericTensorError::Facade(error) => error.into_operation(),
-            GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Operation(error)) => {
-                error
-            }
-            other => panic!("expected an operation error, got {other:?}"),
-        }
-    }
-}
-
 #[track_caller]
-fn facade_err<T, E: IntoFacade>(result: Result<T, E>) -> symtn::typed::Error {
+fn facade_err<T>(result: Result<T, symtn::typed::Error>) -> symtn::typed::Error {
     match result {
         Ok(_) => panic!("the call succeeded"),
-        Err(error) => error.into_facade(),
+        Err(error) => error,
     }
 }
 
@@ -171,11 +130,20 @@ fn is_space_mismatch(error: &symtn::typed::Error, reason: &str) -> bool {
     )
 }
 
+/// The `OperationError` a factorization stage refused with: a facade
+/// `Operation` in either mode, or the operation cause of checked Generic's
+/// `CheckedGenericPlan`.
 #[track_caller]
-fn operation_err<T, E: IntoFacade>(result: Result<T, E>) -> OperationError {
-    match result {
-        Ok(_) => panic!("the call succeeded"),
-        Err(error) => error.into_operation(),
+fn operation_err<T>(result: Result<T, symtn::typed::Error>) -> OperationError {
+    let error = facade_err(result);
+    if let Some(symtn::typed::CheckedGenericPlanError::Operation(operation)) =
+        crate::common::plan_cause::<ToyError>(&error)
+    {
+        return operation.clone();
+    }
+    match error {
+        symtn::typed::Error::Operation(error) => *error,
+        other => panic!("expected an operation error, got {other:?}"),
     }
 }
 

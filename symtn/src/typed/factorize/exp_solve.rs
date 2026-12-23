@@ -9,7 +9,7 @@ where
 {
     /// The one body of the exponential: a compact diagonal exponentiates its
     /// entries, everything else takes the dense route.
-    pub(super) fn factor_exp(&self, engines: &mut Engines<'_>) -> Result<Self, FacadeError<R>> {
+    pub(super) fn factor_exp(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
         // TensorKit `exp!`: `domain == codomain` before anything else.
         symtn_matrixalgebra::seam::EndomorphismFamily::Exp
             .require_endomorphism(self.logical_space().space().homspace())
@@ -66,14 +66,13 @@ where
         &self,
         engines: &mut Engines<'_>,
         rhs: &Self,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         if self.logical_space().space().homspace().codomain()
             != rhs.logical_space().space().homspace().codomain()
         {
             return Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
                 message: "solve requires equal divisor and right-hand-side codomains",
-            })
-            .into());
+            }));
         }
         self.require_isomorphic("solve requires an isomorphic divisor codomain and domain")?;
         let Some(spectrum) = self.spectrum() else {
@@ -89,14 +88,14 @@ where
 
     /// The operand checks of a solve, ahead of its operand shapes: runtime
     /// first (a trust boundary, not an algebra error), then the rule.
-    pub(super) fn require_solve_operands(&self, rhs: &Self) -> Result<(), FacadeError<R>> {
+    pub(super) fn require_solve_operands(&self, rhs: &Self) -> Result<(), Error> {
         if !self.runtime.same_runtime(&rhs.runtime) {
-            return Err(Error::RuntimeMismatch.into());
+            return Err(Error::RuntimeMismatch);
         }
         if self.logical_space().space().rule_identity()
             != rhs.logical_space().space().rule_identity()
         {
-            return Err(Error::RuleMismatch.into());
+            return Err(Error::RuleMismatch);
         }
         Ok(())
     }
@@ -109,7 +108,7 @@ where
         engines: &mut Engines<'_>,
         rhs: &Self,
         output: BoundDynamicFusionMapSpace<R>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let mut materialize = |tensor: &Self| {
             matches!(&tensor.repr, TypedTensorRepr::Adjoint(_))
                 .then(|| tensor.materialized_tensor_uncached(engines))
@@ -154,7 +153,7 @@ where
         &self,
         rhs: &Self,
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let inverse = inv_spectrum(spectrum)?;
         if let Some(values) = rhs.spectrum() {
             if values.len() == inverse.len()

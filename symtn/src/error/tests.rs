@@ -34,3 +34,40 @@ fn batch_operation_error_is_itself() {
     let err = Error::from(crate::typed::BatchError::Operation(Error::RuleMismatch));
     assert_eq!(err, Error::RuleMismatch);
 }
+
+fn route(operation: OperationError) -> Error {
+    CheckedGenericPlanError::<std::convert::Infallible>::Operation(operation).into()
+}
+
+#[test]
+fn checked_plan_errors_reported_at_the_facade_leave_plan() {
+    use symtn_core::BraidingStyleKind;
+    use symtn_tensors::BraidingOp;
+
+    for internal in [
+        OperationError::Internal {
+            message: "invariant",
+        },
+        OperationError::StructureMismatch { tensor: "dst" },
+    ] {
+        assert!(matches!(route(internal), Error::Internal(_)));
+    }
+    assert!(matches!(
+        route(OperationError::UnsupportedContractionBraiding {
+            operation: BraidingOp::Contraction,
+            style: BraidingStyleKind::Fermionic,
+        }),
+        Error::Operation(operation)
+            if matches!(*operation, OperationError::UnsupportedContractionBraiding { .. })
+    ));
+    let plan = route(OperationError::ElementCountOverflow);
+    assert!(matches!(plan, Error::CheckedGenericPlan(_)));
+    assert!(matches!(
+        std::error::Error::source(&plan).and_then(
+            |source| source.downcast_ref::<CheckedGenericPlanError<std::convert::Infallible>>()
+        ),
+        Some(CheckedGenericPlanError::Operation(
+            OperationError::ElementCountOverflow
+        ))
+    ));
+}

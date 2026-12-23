@@ -44,7 +44,7 @@ fn assert_pinv_refusals<D: symtn::typed::AdvancedLinalgScalar>(
 ) {
     for rcond in [0.0, 0.5] {
         match t.pinv(engine, &[0], &[1], rcond) {
-            Err(GenericTensorError::Facade(symtn::typed::Error::Operation(error))) => {
+            Err(symtn::typed::Error::Operation(error)) => {
                 assert_eq!(
                     *error,
                     symtn::typed::OperationError::InvalidArgument {
@@ -60,7 +60,7 @@ fn assert_pinv_refusals<D: symtn::typed::AdvancedLinalgScalar>(
         }
     }
     match t.pinv(engine, &[0], &[1], -1.0) {
-        Err(GenericTensorError::Facade(symtn::typed::Error::InvalidArgument(message))) => {
+        Err(symtn::typed::Error::InvalidArgument(message)) => {
             assert!(message.contains("rcond"), "{case}: {message}")
         }
         other => panic!(

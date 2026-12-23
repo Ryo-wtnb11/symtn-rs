@@ -782,7 +782,7 @@ fn assert_parent_native_transform<R, D>(
     engine: &mut dyn Engine,
     source: &TensorMap<R, D>,
     eager: &TensorMap<R, D>,
-    operation: impl Fn(&mut dyn Engine, &TensorMap<R, D>) -> Result<TensorMap<R, D>, FacadeError<R>>,
+    operation: impl Fn(&mut dyn Engine, &TensorMap<R, D>) -> Result<TensorMap<R, D>, Error>,
 ) where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D> + TypedAdjointSpace<R>,

@@ -12,9 +12,7 @@ use symtn::typed::Engine;
 use fusion_symbols::lie::{GroupId, LieError, LieGroup};
 use num_complex::Complex64;
 use symtn::sector::{LieGroupFusionRule, LieGroupFusionRuleError};
-use symtn::typed::{
-    CheckedGenericStructureError, GenericTensorError, GradedSpace, Runtime, TensorMap, TensorScalar,
-};
+use symtn::typed::{CheckedGenericStructureError, GradedSpace, Runtime, TensorMap, TensorScalar};
 
 use crate::numerics;
 
@@ -111,7 +109,7 @@ fn graded_space_preserves_typed_global_form_rejections() {
             assert!(
                 matches!(
                     GradedSpace::new(Arc::clone(&provider), [(foreign, 2)]),
-                    Err(GenericTensorError::Structure(
+                    Err(error) if matches!(crate::common::structure_cause(&error), Some(
                         CheckedGenericStructureError::Provider(LieGroupFusionRuleError::Provider(
                             LieError::InvalidLabel
                         ))

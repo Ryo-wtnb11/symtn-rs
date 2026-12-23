@@ -8,10 +8,7 @@ use symtn::sector::{
 };
 use symtn::typed::ContractSpec;
 use symtn::typed::{GradedSpace, Runtime, TensorMap, Truncation};
-use symtn::typed::{
-    Svd, TensorScalar, TypedTensorConstructionDispatch, TypedTensorModeDispatch,
-    TypedTensorRootDispatch,
-};
+use symtn::typed::{Svd, TensorScalar, TypedTensorConstructionDispatch, TypedTensorRootDispatch};
 
 use crate::numerics;
 
@@ -30,7 +27,7 @@ where
 fn zeros_with_the_construction_bound<'a, R, D>(
     runtime: &Runtime,
     space: &'a GradedSpace<R>,
-) -> Result<TensorMap<R, D>, <R::Mode as TypedTensorModeDispatch<R>>::FacadeError>
+) -> Result<TensorMap<R, D>, symtn::typed::Error>
 where
     R: TypedSectorAdmission + 'a,
     R::Mode: TypedTensorConstructionDispatch<R, D>,

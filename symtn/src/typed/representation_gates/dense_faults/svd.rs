@@ -135,8 +135,10 @@ fn checked_compact_diagonal_svd_rejects_nonfinite_and_skips_the_provider_when_fi
     let error = nonfinite.svd_compact(engine, &[0], &[1]).unwrap_err();
     assert!(
         matches!(
-            &error,
-            GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Operation(
+            crate::test_errors::plan_cause::<
+                crate::typed::representation_gates::dense_faults::ToyError,
+            >(&error),
+            Some(symtn::typed::CheckedGenericPlanError::Operation(
                 symtn::typed::OperationError::InvalidArgument {
                     message: "svd input components must be finite"
                 }
@@ -194,8 +196,10 @@ fn checked_dual_compact_diagonal_svd_compact_propagates_provider_errors() {
     let error = diagonal.svd_compact(engine, &[0], &[1]).unwrap_err();
     assert!(
         matches!(
-            error,
-            GenericTensorError::Plan(symtn::typed::CheckedGenericPlanError::Operation(
+            crate::test_errors::plan_cause::<
+                crate::typed::representation_gates::dense_faults::ToyError,
+            >(&error),
+            Some(symtn::typed::CheckedGenericPlanError::Operation(
                 symtn::typed::OperationError::Core(
                     symtn::typed::CoreError::UnsupportedFusionStyle { .. }
                 )

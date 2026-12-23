@@ -29,8 +29,8 @@ where
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, FacadeError<R>>,
-    ) -> Result<T, FacadeError<R>>
+        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error>
     where
         D: TensorScalar,
         R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -42,7 +42,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Qr<TensorMap<R, D, Self>>, FacadeError<R>> {
+    ) -> Result<Qr<TensorMap<R, D, Self>>, Error> {
         let [q, r] = super::qr::record_qr(engines, t, false)?;
         Ok(Qr { q, r })
     }
@@ -51,7 +51,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>>, FacadeError<R>> {
+    ) -> Result<Svd<TensorMap<R, D, Self>>, Error> {
         super::svd::record_svd(engines, t)
     }
 
@@ -62,7 +62,7 @@ where
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
-    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, FacadeError<R>>
+    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, Error>
     where
         D: FactorizationScalar + SpectrumMagnitude,
         R::Mode: TypedTensorTransformDispatch<R, D>
@@ -91,7 +91,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>>, FacadeError<R>> {
+    ) -> Result<Eigh<TensorMap<R, D, Self>>, Error> {
         super::eigh::record_eigh(engines, t, hermitian_tol)
     }
 
@@ -125,7 +125,7 @@ where
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Lq<TensorMap<R, D, Self>>, FacadeError<R>> {
+    ) -> Result<Lq<TensorMap<R, D, Self>>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             let [l, q] = super::qr::record_qr(engines, t, true)?;
             Ok(Lq { l, q })
@@ -148,7 +148,7 @@ where
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<LeftPolar<TensorMap<R, D, Self>>, FacadeError<R>> {
+    ) -> Result<LeftPolar<TensorMap<R, D, Self>>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             let [w, p] = super::polar::record_polar(engines, t, false)?;
             Ok(LeftPolar { w, p })
@@ -161,7 +161,7 @@ where
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<RightPolar<TensorMap<R, D, Self>>, FacadeError<R>> {
+    ) -> Result<RightPolar<TensorMap<R, D, Self>>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             let [p, wh] = super::polar::record_polar(engines, t, true)?;
             Ok(RightPolar { p, wh })
@@ -357,7 +357,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D>,
-    ) -> Result<Vec<TensorMap<R, D>>, FacadeError<R>>;
+    ) -> Result<Vec<TensorMap<R, D>>, Error>;
 
     /// [`PayloadFactor::linearize`] of `map`.
     fn linearize(

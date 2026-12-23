@@ -97,9 +97,9 @@ where
         engines: &mut Engines<'_>,
         op: FactorOp,
         local: &'a mut Option<Arc<TypedTensorBody<R, D>>>,
-    ) -> Result<symtn_matrixalgebra::seam::FactorSource<'a, R, D>, FacadeError<R>> {
+    ) -> Result<symtn_matrixalgebra::seam::FactorSource<'a, R, D>, Error> {
         let view = match &self.repr {
-            TypedTensorRepr::Owned(body) => return Ok(owned_factor_source(body)?),
+            TypedTensorRepr::Owned(body) => return owned_factor_source(body),
             TypedTensorRepr::Adjoint(view) => view,
         };
         match op.adjoint_rule() {
@@ -113,8 +113,7 @@ where
             }
             AdjointRule::Redirect | AdjointRule::AdjointSeam => Err(internal_layout_error(
                 "a redirected factorization must not read its own lazy input",
-            )
-            .into()),
+            )),
         }
     }
 
@@ -124,11 +123,11 @@ where
     fn adjoint_of_parent(
         &self,
         engines: &mut Engines<'_>,
-        f: impl FnOnce(&Self, &mut Engines<'_>) -> Result<Self, FacadeError<R>>,
-    ) -> Result<Self, FacadeError<R>> {
-        Ok(f(&self.adjoint(&mut *engines)?, engines)?
+        f: impl FnOnce(&Self, &mut Engines<'_>) -> Result<Self, Error>,
+    ) -> Result<Self, Error> {
+        f(&self.adjoint(&mut *engines)?, engines)?
             .adjoint(&mut *engines)?
-            .materialized_tensor_uncached(engines)?)
+            .materialized_tensor_uncached(engines)
     }
 
     /// A seam factor in the storage its route produced; the adjoint of a
@@ -137,7 +136,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         output: symtn_matrixalgebra::seam::FactorOutput<R, D>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         Ok(match output {
             symtn_matrixalgebra::seam::FactorOutput::Dense(factor) => {
                 wrap_factor_on(&self.runtime, factor)
@@ -161,7 +160,7 @@ where
         engines: &mut Engines<'_>,
         op: FactorOp,
         seam_op: O,
-    ) -> Result<Vec<SectorSpectrum<R::Sector, V>>, FacadeError<R>>
+    ) -> Result<Vec<SectorSpectrum<R::Sector, V>>, Error>
     where
         D: FactorScalar,
         O: symtn_matrixalgebra::seam::FactorOp<
@@ -188,7 +187,7 @@ where
                     values: entry.values,
                 })
             })
-            .collect::<Result<Vec<_>, FacadeError<R>>>()?;
+            .collect::<Result<Vec<_>, Error>>()?;
         // Public label order, not the engine's opaque sector-id order.
         decoded.sort_by(|left, right| left.sector.cmp(&right.sector));
         Ok(decoded)
@@ -200,7 +199,7 @@ where
         engines: &mut Engines<'_>,
         op: FactorOp,
         seam_op: O,
-    ) -> Result<Qr<Self>, FacadeError<R>>
+    ) -> Result<Qr<Self>, Error>
     where
         D: FactorScalar,
         O: symtn_matrixalgebra::seam::FactorOp<
@@ -232,7 +231,7 @@ where
         engines: &mut Engines<'_>,
         op: FactorOp,
         seam_op: O,
-    ) -> Result<Lq<Self>, FacadeError<R>>
+    ) -> Result<Lq<Self>, Error>
     where
         D: FactorScalar,
         O: symtn_matrixalgebra::seam::FactorOp<
@@ -255,9 +254,9 @@ where
         &self,
         engines: &mut Engines<'_>,
         op: FactorOp,
-        partner: impl FnOnce(&Self, &mut Engines<'_>) -> Result<Self, FacadeError<R>>,
+        partner: impl FnOnce(&Self, &mut Engines<'_>) -> Result<Self, Error>,
         seam_op: O,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         R::Mode: TypedAdjointSpace<R>,
         D: FactorScalar,
@@ -288,10 +287,7 @@ where
     /// read in place as the right polar of its parent `A = p wh`: `A^H =
     /// wh^H p`, with `wh^H` detached. A compact diagonal factors directly on
     /// its bond.
-    fn factor_left_polar(
-        &self,
-        engines: &mut Engines<'_>,
-    ) -> Result<LeftPolar<Self>, FacadeError<R>>
+    fn factor_left_polar(&self, engines: &mut Engines<'_>) -> Result<LeftPolar<Self>, Error>
     where
         D: FactorizationScalar,
     {
@@ -316,7 +312,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         right: bool,
-    ) -> Result<[Self; 4], FacadeError<R>>
+    ) -> Result<[Self; 4], Error>
     where
         D: FactorizationScalar,
     {
@@ -340,10 +336,7 @@ where
 
     /// The one body of the right polar decomposition; see
     /// [`Self::factor_left_polar`].
-    fn factor_right_polar(
-        &self,
-        engines: &mut Engines<'_>,
-    ) -> Result<RightPolar<Self>, FacadeError<R>>
+    fn factor_right_polar(&self, engines: &mut Engines<'_>) -> Result<RightPolar<Self>, Error>
     where
         D: FactorizationScalar,
     {
@@ -364,7 +357,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self>, FacadeError<R>>
+    ) -> Result<Eigh<Self>, Error>
     where
         D: FactorizationScalar,
     {
@@ -396,7 +389,7 @@ where
     fn factor_eig_full(
         &self,
         engines: &mut Engines<'_>,
-    ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig>>, FacadeError<R>>
+    ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig>>, Error>
     where
         D: AdvancedLinalgScalar,
         <D as FactorScalar>::Eig: TensorScalar,
@@ -434,7 +427,7 @@ where
         engines: &mut Engines<'_>,
         op: FactorOp,
         seam_op: O,
-    ) -> Result<O::Output, FacadeError<R>>
+    ) -> Result<O::Output, Error>
     where
         D: FactorScalar,
         O: symtn_matrixalgebra::seam::FactorOp<R, D>,
@@ -460,7 +453,7 @@ where
 
     /// The one body of compact SVD: `s` is a compact diagonal on the fresh
     /// spectrum bond `fuse(V)` (`seam::spectrum_bond`).
-    fn factor_svd_compact(&self, engines: &mut Engines<'_>) -> Result<Svd<Self>, FacadeError<R>>
+    fn factor_svd_compact(&self, engines: &mut Engines<'_>) -> Result<Svd<Self>, Error>
     where
         D: FactorizationScalar,
     {
@@ -486,7 +479,7 @@ where
     /// `svd_compact!(::DiagonalAlgorithm)` is `svd_full!`). Otherwise `s` is
     /// compact on the spectrum bond when every sector is square, and
     /// dense (possibly rectangular) when not.
-    fn factor_svd_full(&self, engines: &mut Engines<'_>) -> Result<Svd<Self>, FacadeError<R>>
+    fn factor_svd_full(&self, engines: &mut Engines<'_>) -> Result<Svd<Self>, Error>
     where
         D: FactorizationScalar,
     {
@@ -558,8 +551,8 @@ where
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, FacadeError<R>>,
-    ) -> Result<T, FacadeError<R>>
+        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error>
     where
         D: TensorScalar,
         R::Mode: TypedTensorTransformDispatch<R, D>;
@@ -569,14 +562,14 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Qr<TensorMap<R, D, Self>>, FacadeError<R>>;
+    ) -> Result<Qr<TensorMap<R, D, Self>>, Error>;
 
     /// Compact SVD of `t`'s current split.
     fn svd_compact(
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>>, FacadeError<R>>;
+    ) -> Result<Svd<TensorMap<R, D, Self>>, Error>;
 
     /// [`TensorMap::svd_trunc`] of `t`'s matrix view `rows <- cols`.
     fn svd_trunc(
@@ -586,7 +579,7 @@ where
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
-    ) -> Result<TruncatedSvd<R, D, Self>, FacadeError<R>>
+    ) -> Result<TruncatedSvd<R, D, Self>, Error>
     where
         D: FactorizationScalar + SpectrumMagnitude,
         R::Mode: TypedTensorTransformDispatch<R, D>
@@ -599,7 +592,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>>, FacadeError<R>>;
+    ) -> Result<Eigh<TensorMap<R, D, Self>>, Error>;
 
     /// [`EighFullPlan::execute`]'s solve of every member of `source` into
     /// `buffers` (allocated when `None`) and `workspace`'s sorted spectra,
@@ -642,7 +635,7 @@ pub(crate) fn truncate_svd<R, D, S>(
     factors: Svd<TensorMap<R, D, S>>,
     spectra: &[SectorSpectrum<R::Sector, D>],
     truncation: &Truncation,
-) -> Result<TruncatedSvd<R, D, S>, FacadeError<R>>
+) -> Result<TruncatedSvd<R, D, S>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
@@ -677,7 +670,7 @@ where
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Lq<TensorMap<R, D, Self>>, FacadeError<R>>;
+    ) -> Result<Lq<TensorMap<R, D, Self>>, Error>;
 }
 
 impl<R, D> LqExec<R, D> for Vec<D>
@@ -692,7 +685,7 @@ where
         t: &TensorMap<R, D>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Lq<TensorMap<R, D>>, FacadeError<R>> {
+    ) -> Result<Lq<TensorMap<R, D>>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_lq(
                 engines,
@@ -720,7 +713,7 @@ where
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<LeftPolar<TensorMap<R, D, Self>>, FacadeError<R>>;
+    ) -> Result<LeftPolar<TensorMap<R, D, Self>>, Error>;
 
     /// [`TensorMap::right_polar`] of `t`'s matrix view `rows <- cols`.
     fn right_polar(
@@ -729,7 +722,7 @@ where
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<RightPolar<TensorMap<R, D, Self>>, FacadeError<R>>;
+    ) -> Result<RightPolar<TensorMap<R, D, Self>>, Error>;
 }
 
 impl<R, D> PolarExec<R, D> for Vec<D>
@@ -744,7 +737,7 @@ where
         t: &TensorMap<R, D>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<LeftPolar<TensorMap<R, D>>, FacadeError<R>> {
+    ) -> Result<LeftPolar<TensorMap<R, D>>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_left_polar(engines)
         })
@@ -756,7 +749,7 @@ where
         t: &TensorMap<R, D>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<RightPolar<TensorMap<R, D>>, FacadeError<R>> {
+    ) -> Result<RightPolar<TensorMap<R, D>>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_right_polar(engines)
         })
@@ -775,8 +768,8 @@ where
         t: &TensorMap<R, D>,
         rows: &[usize],
         cols: &[usize],
-        op: impl FnOnce(&TensorMap<R, D>, &mut Engines<'_>) -> Result<T, FacadeError<R>>,
-    ) -> Result<T, FacadeError<R>>
+        op: impl FnOnce(&TensorMap<R, D>, &mut Engines<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error>
     where
         D: TensorScalar,
         R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -788,7 +781,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D>,
-    ) -> Result<Qr<TensorMap<R, D>>, FacadeError<R>> {
+    ) -> Result<Qr<TensorMap<R, D>>, Error> {
         t.factor_qr(
             engines,
             FactorOp::QrCompact,
@@ -800,7 +793,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D>,
-    ) -> Result<Svd<TensorMap<R, D>>, FacadeError<R>> {
+    ) -> Result<Svd<TensorMap<R, D>>, Error> {
         t.factor_svd_compact(engines)
     }
 
@@ -811,7 +804,7 @@ where
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
-    ) -> Result<TruncatedSvd<R, D>, FacadeError<R>>
+    ) -> Result<TruncatedSvd<R, D>, Error>
     where
         D: FactorizationScalar + SpectrumMagnitude,
         R::Mode: TypedTensorTransformDispatch<R, D>
@@ -830,7 +823,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D>>, FacadeError<R>> {
+    ) -> Result<Eigh<TensorMap<R, D>>, Error> {
         t.factor_eigh_full(engines, hermitian_tol)
     }
 

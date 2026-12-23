@@ -104,10 +104,8 @@ fn checked_generic_compact_reductions_read_only_the_spectrum() {
         compact.tr(engine).map(|_| ()),
     ] {
         assert!(matches!(
-            result.unwrap_err(),
-            GenericTensorError::Structure(CheckedGenericStructureError::Provider(
-                ToyError::Algebra
-            ))
+            crate::common::structure_cause(&result.unwrap_err()),
+            Some(CheckedGenericStructureError::Provider(ToyError::Algebra))
         ));
     }
     provider.fail_dim.store(false, Ordering::Relaxed);
@@ -152,8 +150,8 @@ fn checked_generic_reduction_dimension_failure_is_typed_and_nonpublishing() {
     provider.fail_algebra.store(true, Ordering::Relaxed);
     let error = source.norm(engine).unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::Structure(CheckedGenericStructureError::Provider(ToyError::Algebra))
+        crate::common::structure_cause(&error),
+        Some(CheckedGenericStructureError::Provider(ToyError::Algebra))
     ));
     assert_eq!(source.dense_data().unwrap(), before.as_slice());
 }
@@ -297,17 +295,15 @@ fn checked_tr_matches_the_literal_weighted_sum_and_keeps_error_precedence() {
     ] {
         assert!(matches!(
             tensor.tr(engine).unwrap_err(),
-            GenericTensorError::Facade(symtn::typed::Error::Operation(operation))
+            symtn::typed::Error::Operation(operation)
                 if matches!(*operation, symtn::typed::OperationError::SpaceMismatch { .. })
         ));
     }
     assert_eq!(provider.coefficient_queries.load(Ordering::Relaxed), 0);
     for tensor in [complex.clone(), lazy.clone()] {
         assert!(matches!(
-            tensor.tr(engine).unwrap_err(),
-            GenericTensorError::Structure(CheckedGenericStructureError::Provider(
-                ToyError::Algebra
-            ))
+            crate::common::structure_cause(&tensor.tr(engine).unwrap_err()),
+            Some(CheckedGenericStructureError::Provider(ToyError::Algebra))
         ));
     }
     provider.fail_dim.store(false, Ordering::Relaxed);
@@ -512,7 +508,7 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
     ] {
         assert!(matches!(
             a.inner(engine, b).unwrap_err(),
-            GenericTensorError::Facade(symtn::typed::Error::Operation(operation))
+            symtn::typed::Error::Operation(operation)
                 if matches!(*operation, symtn::typed::OperationError::SpaceMismatch { .. })
         ));
     }
@@ -520,25 +516,21 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
     // A compact diagonal reduces through the same weights, so it
     // fails exactly as the dense and lazy inputs do.
     assert!(matches!(
-        diagonal.inner(engine, &diagonal).unwrap_err(),
-        GenericTensorError::Structure(CheckedGenericStructureError::Provider(ToyError::Algebra))
+        crate::common::structure_cause(&diagonal.inner(engine, &diagonal).unwrap_err()),
+        Some(CheckedGenericStructureError::Provider(ToyError::Algebra))
     ));
     assert!(matches!(
-        diagonal.norm(engine).unwrap_err(),
-        GenericTensorError::Structure(CheckedGenericStructureError::Provider(ToyError::Algebra))
+        crate::common::structure_cause(&diagonal.norm(engine).unwrap_err()),
+        Some(CheckedGenericStructureError::Provider(ToyError::Algebra))
     ));
     for tensor in [&lhs, &lazy_lhs] {
         assert!(matches!(
-            tensor.inner(engine, &rhs).unwrap_err(),
-            GenericTensorError::Structure(CheckedGenericStructureError::Provider(
-                ToyError::Algebra
-            ))
+            crate::common::structure_cause(&tensor.inner(engine, &rhs).unwrap_err()),
+            Some(CheckedGenericStructureError::Provider(ToyError::Algebra))
         ));
         assert!(matches!(
-            tensor.norm(engine).unwrap_err(),
-            GenericTensorError::Structure(CheckedGenericStructureError::Provider(
-                ToyError::Algebra
-            ))
+            crate::common::structure_cause(&tensor.norm(engine).unwrap_err()),
+            Some(CheckedGenericStructureError::Provider(ToyError::Algebra))
         ));
     }
     provider.fail_dim.store(false, Ordering::Relaxed);

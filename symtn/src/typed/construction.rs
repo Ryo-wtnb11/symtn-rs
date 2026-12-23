@@ -8,11 +8,11 @@ where
 {
     /// Returns the first leg's provider allocation after proving that every
     /// leg has the same categorical identity.
-    fn authority<'a>(legs: &[&'a GradedSpace<R>]) -> Result<&'a Arc<R>, FacadeError<R>> {
+    fn authority<'a>(legs: &[&'a GradedSpace<R>]) -> Result<&'a Arc<R>, Error> {
         let (first, rest) = legs.split_first().ok_or_else(|| {
-            FacadeError::<R>::from(Error::InvalidArgument(
+            Error::InvalidArgument(
                 "at least one leg is required to infer the fusion provider".into(),
-            ))
+            )
         })?;
         // Equal identities, rather than pointer equality, let separately
         // allocated providers interoperate. This guard precedes every provider
@@ -21,7 +21,7 @@ where
         for leg in rest {
             let actual_identity = TypedSectorAdmission::typed_rule_identity(leg.rule());
             if actual_identity != expected_identity {
-                return Err(FacadeError::<R>::from(Error::RuleMismatch));
+                return Err(Error::RuleMismatch);
             }
         }
         Ok(first.provider_arc())
@@ -33,7 +33,7 @@ where
         provider: Arc<R>,
         codomain: &[&GradedSpace<R>],
         domain: &[&GradedSpace<R>],
-    ) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>> {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         let homspace = FusionTreeHomSpace::new(
             FusionProductSpace::new(codomain.iter().map(|leg| leg.leg().clone())),
             FusionProductSpace::new(domain.iter().map(|leg| leg.leg().clone())),
@@ -50,11 +50,9 @@ where
         runtime: &Runtime,
         space: BoundDynamicFusionMapSpace<R>,
         fill: Fill<'_, D>,
-    ) -> Result<Self, FacadeError<R>> {
-        let data = apply_fill(engines, space.space(), fill).map_err(FacadeError::<R>::from)?;
-        BoundDynamicTensorRef::try_new(&space, &data)
-            .map_err(Error::from)
-            .map_err(FacadeError::<R>::from)?;
+    ) -> Result<Self, Error> {
+        let data = apply_fill(engines, space.space(), fill)?;
+        BoundDynamicTensorRef::try_new(&space, &data).map_err(Error::from)?;
         Ok(Self {
             runtime: runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(space, data)),
@@ -68,7 +66,7 @@ where
         codomain: &[&GradedSpace<R>],
         domain: &[&GradedSpace<R>],
         fill: Fill<'_, D>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let space = Self::build_space(provider, codomain, domain)?;
         Self::fill_space(engines, runtime, space, fill)
     }
@@ -117,7 +115,7 @@ where
         runtime: &Runtime,
         codomain: Codomain,
         domain: Domain,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         Codomain: IntoIterator<Item = &'a GradedSpace<R>>,
         Domain: IntoIterator<Item = &'a GradedSpace<R>>,
@@ -132,7 +130,7 @@ where
         runtime: &Runtime,
         codomain: Codomain,
         domain: Domain,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         Codomain: IntoIterator<Item = &'a GradedSpace<R>>,
         Domain: IntoIterator<Item = &'a GradedSpace<R>>,
@@ -169,7 +167,7 @@ where
         codomain: Codomain,
         domain: Domain,
         fill: F,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         Codomain: IntoIterator<Item = &'a GradedSpace<R>>,
         Domain: IntoIterator<Item = &'a GradedSpace<R>>,
@@ -186,7 +184,7 @@ where
         codomain: Codomain,
         domain: Domain,
         mut fill: F,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         Codomain: IntoIterator<Item = &'a GradedSpace<R>>,
         Domain: IntoIterator<Item = &'a GradedSpace<R>>,
@@ -202,12 +200,7 @@ where
         let structure = space.space().structure();
         let mut labelled = HashMap::with_capacity(structure.block_count());
         for index in 0..structure.block_count() {
-            let key = structure
-                .block(index)
-                .map_err(Error::from)
-                .map_err(FacadeError::<R>::from)?
-                .key()
-                .clone();
+            let key = structure.block(index).map_err(Error::from)?.key().clone();
             let decoded = decode_block_fusion_trees(provider.as_ref(), &key)?;
             labelled.insert(key, decoded);
         }
@@ -246,7 +239,7 @@ where
         codomain: Codomain,
         domain: Domain,
         seed: u64,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         Codomain: IntoIterator<Item = &'a GradedSpace<R>>,
         Domain: IntoIterator<Item = &'a GradedSpace<R>>,
@@ -262,7 +255,7 @@ where
         codomain: Codomain,
         domain: Domain,
         seed: u64,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         Codomain: IntoIterator<Item = &'a GradedSpace<R>>,
         Domain: IntoIterator<Item = &'a GradedSpace<R>>,
@@ -298,7 +291,7 @@ where
     fn fused_content(
         provider: &R,
         legs: &[&GradedSpace<R>],
-    ) -> Result<std::collections::BTreeMap<symtn_core::SectorId, usize>, FacadeError<R>> {
+    ) -> Result<std::collections::BTreeMap<symtn_core::SectorId, usize>, Error> {
         let product = FusionProductSpace::new(legs.iter().map(|space| space.leg().clone()));
         <R::Mode as TypedTensorModeDispatch<R>>::coupled_block_dimensions(EXEC, provider, &product)
     }
@@ -312,7 +305,7 @@ where
         codomain: C,
         domain: M,
         embed: bool,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         C: IntoIterator<Item = &'a GradedSpace<R>>,
         M: IntoIterator<Item = &'a GradedSpace<R>>,
@@ -340,8 +333,7 @@ where
                 } else {
                     "isomorphism: codomain and domain are not isomorphic (fused sector content differs)"
                 },
-            })
-            .into());
+            }));
         }
         let mut tensor = Self::build(
             engines,
@@ -362,7 +354,7 @@ where
             } else {
                 sector
             };
-            Ok::<_, FacadeError<R>>(<R::Mode as TypedTensorModeDispatch<R>>::sector_order_key(
+            Ok::<_, Error>(<R::Mode as TypedTensorModeDispatch<R>>::sector_order_key(
                 EXEC, &provider, sector,
             ))
         })?;
@@ -398,7 +390,7 @@ where
         runtime: &Runtime,
         codomain: C,
         domain: M,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         C: IntoIterator<Item = &'a GradedSpace<R>>,
         M: IntoIterator<Item = &'a GradedSpace<R>>,
@@ -413,7 +405,7 @@ where
         runtime: &Runtime,
         codomain: C,
         domain: M,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         C: IntoIterator<Item = &'a GradedSpace<R>>,
         M: IntoIterator<Item = &'a GradedSpace<R>>,
@@ -452,7 +444,7 @@ where
         runtime: &Runtime,
         codomain: C,
         domain: M,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         C: IntoIterator<Item = &'a GradedSpace<R>>,
         M: IntoIterator<Item = &'a GradedSpace<R>>,
@@ -467,7 +459,7 @@ where
         runtime: &Runtime,
         codomain: C,
         domain: M,
-    ) -> Result<Self, FacadeError<R>>
+    ) -> Result<Self, Error>
     where
         C: IntoIterator<Item = &'a GradedSpace<R>>,
         M: IntoIterator<Item = &'a GradedSpace<R>>,
@@ -490,15 +482,15 @@ where
     /// Dense and compact payloads are freshly initialized to exact positive
     /// zero, independently of non-finite source values. A lazy adjoint zeros
     /// its canonical parent and stays a lazy adjoint.
-    pub fn zeros_like(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Self, FacadeError<R>> {
+    pub fn zeros_like(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.zeros_like_impl(engines)
     }
 
-    fn zeros_like_impl(&self, engines: &mut Engines<'_>) -> Result<Self, FacadeError<R>> {
+    fn zeros_like_impl(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
             let parent = self.parent_of(view).zeros_like(&mut *engines)?;
-            return Ok(parent.lazy_adjoint_on(&view.adjoint)?);
+            return parent.lazy_adjoint_on(&view.adjoint);
         }
         if let Some(spectrum) = self.spectrum() {
             admit_host_engine(engines)?;
@@ -512,6 +504,6 @@ where
                     .collect(),
             ));
         }
-        Ok(S::zeros(engines, EXEC, self)?)
+        S::zeros(engines, EXEC, self)
     }
 }

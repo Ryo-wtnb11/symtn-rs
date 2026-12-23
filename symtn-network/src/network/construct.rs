@@ -152,7 +152,7 @@ impl Network {
         &self,
         tensors: &[&TensorMap<R, D, S>],
         optimizer: &(impl DenseContractionOptimizer + ?Sized),
-    ) -> Result<PlannedNetwork, FacadeError<R>>
+    ) -> Result<PlannedNetwork, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -173,7 +173,7 @@ impl Network {
         &self,
         tensors: &[&TensorMap<R, D, S>],
         optimizer: &(impl DenseContractionOptimizer + ?Sized),
-    ) -> Result<PlannedNetwork, FacadeError<R>>
+    ) -> Result<PlannedNetwork, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -211,7 +211,7 @@ impl Network {
                             .collect()
                     })
                     .collect::<Vec<_>>();
-                let plan = lower_symmetric_sliced_plan::<FacadeError<R>>(
+                let plan = lower_symmetric_sliced_plan::<Error>(
                     &ir,
                     rule_identity,
                     &legs,
@@ -250,7 +250,7 @@ impl Network {
         &self,
         tensors: &[&TensorMap<R, D, S>],
         plan: ContractionPlan,
-    ) -> Result<PlannedNetwork, FacadeError<R>>
+    ) -> Result<PlannedNetwork, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -268,7 +268,7 @@ impl Network {
         &self,
         tensors: &[&TensorMap<R, D, S>],
         plan: SymmetricSlicedPlan,
-    ) -> std::result::Result<BoundSymmetricSlicedPlan<R>, SymmetricSliceLowerError<FacadeError<R>>>
+    ) -> std::result::Result<BoundSymmetricSlicedPlan<R>, SymmetricSliceLowerError<Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -379,7 +379,7 @@ impl Network {
         tensors: &[&TensorMap<R, D>],
         plan: &SymmetricSlicedPlan,
         measured_payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D>, SymmetricSliceStats), FacadeError<R>>
+    ) -> Result<(TensorMap<R, D>, SymmetricSliceStats), Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -396,8 +396,7 @@ impl Network {
             return Err(Error::Unsupported {
                 operation: "sliced network execution",
                 alternative: symtn::typed::Alternative::Materialize,
-            }
-            .into());
+            });
         }
         admit_network_braiding(tensors, self.inputs.len() > 1)?;
 
@@ -418,11 +417,11 @@ impl Network {
             domain,
         )?;
         let mut meter = PayloadMeter::new(measured_payload_ceiling, &accumulator)
-            .map_err(map_payload_error::<FacadeError<R>>)?;
+            .map_err(map_payload_error::<Error>)?;
         if bound.plan.slices().nslices() == 0 {
             meter
                 .observe::<R, D, Vec<D>>(&[], &[], &[])
-                .map_err(map_payload_error::<FacadeError<R>>)?;
+                .map_err(map_payload_error::<Error>)?;
             return Ok((accumulator, meter.stats()));
         }
 
@@ -475,7 +474,7 @@ impl Network {
             let payloads = intermediate_payloads(&workspace.intermediates);
             meter
                 .observe(&workspace.slots, &workspace.producers, &payloads)
-                .map_err(map_payload_error::<FacadeError<R>>)?;
+                .map_err(map_payload_error::<Error>)?;
 
             let refs = owned.iter().collect::<Vec<_>>();
             let partial = planned
@@ -498,15 +497,14 @@ impl Network {
             let payloads = intermediate_payloads(&workspace.intermediates);
             meter
                 .observe(&workspace.slots, &workspace.producers, &payloads)
-                .map_err(map_payload_error::<FacadeError<R>>)?;
+                .map_err(map_payload_error::<Error>)?;
 
             __network::network_scatter_add_assign(
                 engines,
                 &mut accumulator,
                 &partial,
                 &scatter_ranges,
-            )
-            .map_err(FacadeError::<R>::from)?;
+            )?;
         }
         Ok((accumulator, meter.stats()))
     }
@@ -516,7 +514,7 @@ impl Network {
         tensors: &[&TensorMap<R, D, S>],
         ir: NetworkIR,
         plan: ContractionPlan,
-    ) -> Result<PlannedNetwork, FacadeError<R>>
+    ) -> Result<PlannedNetwork, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -539,7 +537,6 @@ impl Network {
             })
             .collect::<Vec<_>>();
         self.finish_plan(input_codomain_ranks, lowered_codomain_ranks, ir, plan)
-            .map_err(Into::into)
     }
 
     fn finish_plan(
@@ -567,10 +564,7 @@ impl Network {
 
     /// The operand checks of every typed entry: count, then
     /// [`network_operand_preflight`].
-    pub(super) fn admit_typed<R, D, S>(
-        &self,
-        tensors: &[&TensorMap<R, D, S>],
-    ) -> Result<(), FacadeError<R>>
+    pub(super) fn admit_typed<R, D, S>(&self, tensors: &[&TensorMap<R, D, S>]) -> Result<(), Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -585,7 +579,7 @@ impl Network {
     fn lower_typed<R, D, S>(
         &self,
         tensors: &[&TensorMap<R, D, S>],
-    ) -> Result<LoweredTypedNetwork<R>, FacadeError<R>>
+    ) -> Result<LoweredTypedNetwork<R>, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -609,8 +603,7 @@ impl Network {
             }
             lowered_spaces.push(typed_effective_spaces(tensor, conj)?);
         }
-        let ir = NetworkIR::from_labels(lowered_labels, self.output.clone())
-            .map_err(|error| FacadeError::<R>::from(invalid(error)))?;
+        let ir = NetworkIR::from_labels(lowered_labels, self.output.clone()).map_err(invalid)?;
         Ok(LoweredTypedNetwork {
             ir,
             infos,

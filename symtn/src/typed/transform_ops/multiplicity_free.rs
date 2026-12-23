@@ -304,7 +304,7 @@ pub(in crate::typed) fn lazy_adjoint_of_transformed_parent<R, D, S>(
     engines: &mut Engines<'_>,
     tensor: &TensorMap<R, D, S>,
     operation: &TreeTransformOperation,
-) -> Result<Option<TensorMap<R, D, S>>, FacadeError<R>>
+) -> Result<Option<TensorMap<R, D, S>>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D> + TypedAdjointSpace<R>,

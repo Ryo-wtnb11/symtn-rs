@@ -134,7 +134,7 @@
 //!   subtraits `TypedTensorTransformDispatch`, `TypedTensorContractDispatch`,
 //!   `TypedTensorTraceDispatch`, `TypedTruncationDispatch`, and the other
 //!   `Typed*Dispatch` traits of `dispatch.rs`) supplies the mode-specific
-//!   admission, layout and error type (`FacadeError<R>`). The mode impls live
+//!   admission and layout. The mode impls live
 //!   in `mode_dispatch.rs`. Code generic over the rule names the one public
 //!   bound [`TensorRule`], which implies all of them.
 //! - **Storage**, from the third parameter of [`TensorMap`]: `S` is `Vec<D>`
@@ -267,7 +267,7 @@ use crate::sector::{
     MultiplicityFreeRigidSymbols, PhysicalFusionBasis, ProductSectorCodec, SectorCodec,
     TypedSectorAdmission,
 };
-/// Causes carried by [`Error`] and [`GenericTensorError`] variants.
+/// Causes carried by [`Error`] variants.
 pub use symtn_core::{CheckedGenericStructureError, CoreError, FusionAlgebraError};
 /// Flat f64 CUDA storage used by explicit typed ownership transfer.
 #[cfg(feature = "cuda")]
@@ -346,7 +346,7 @@ pub use symtn_matrixalgebra::{Truncation, TruncationError, TruncationSpace};
 /// expansion and projection name it as a bound.
 pub use symtn_tensors::RecouplingCoefficientAction;
 
-use symtn_matrixalgebra::seam::{rescaled_power_norm, CheckedGenericFactorPlanError};
+use symtn_matrixalgebra::seam::rescaled_power_norm;
 use symtn_matrixalgebra::BoundDynFactor;
 
 use crate::runtime::RuntimeIdentity;
@@ -422,13 +422,11 @@ use cuda_factor::{
 };
 #[cfg(feature = "cuda")]
 use symtn_matrixalgebra::seam::{compact_factor_routes, CompactFactorPlan, CompactFactorRoute};
-mod generic_error;
-pub use generic_error::GenericTensorError;
 mod dispatch;
 #[cfg(feature = "autodiff")]
 use dispatch::PayloadOperand;
 pub use dispatch::{
-    BondOutput, BondTransform, FacadeError, TensorRule, TypedAdjointSpace, TypedSpaceModeDispatch,
+    BondOutput, BondTransform, TensorRule, TypedAdjointSpace, TypedSpaceModeDispatch,
     TypedTensorConstructionDispatch, TypedTensorContractDispatch, TypedTensorFlipDispatch,
     TypedTensorModeDispatch, TypedTensorProductDispatch, TypedTensorRootDispatch,
     TypedTensorTraceDispatch, TypedTensorTransformDispatch, TypedTensorTwistDispatch,

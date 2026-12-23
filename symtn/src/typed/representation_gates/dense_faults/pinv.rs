@@ -47,9 +47,7 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
     provider.invalid_style.store(true, Ordering::Relaxed);
     assert!(matches!(
         input.pinv(engine, &[0], &[1], f64::NAN),
-        Err(GenericTensorError::Facade(
-            symtn::typed::Error::InvalidArgument(_)
-        ))
+        Err(symtn::typed::Error::InvalidArgument(_))
     ));
     // The compact output keeps the input space, so a style-changing provider
     // is never asked and cannot fail it.
@@ -178,12 +176,7 @@ fn checked_generic_pinv_stages_svd_and_gemm_failures_without_publication() {
         let before = source.dense_data().unwrap().to_vec();
         let result = source.pinv(engine, &[0], &[1], 0.0);
         if fail_svd.is_some() || fail_gemm.is_some() {
-            assert!(matches!(
-                result,
-                Err(GenericTensorError::Facade(symtn::typed::Error::Operation(
-                    _
-                )))
-            ));
+            assert!(matches!(result, Err(symtn::typed::Error::Operation(_))));
         } else {
             assert!(result.is_ok());
         }

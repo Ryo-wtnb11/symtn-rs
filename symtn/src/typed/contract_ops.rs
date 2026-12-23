@@ -65,7 +65,7 @@ where
     ///
     /// [`Error::RuntimeMismatch`] is reported before provider work. Checked
     /// Generic providers preserve algebra and malformed-F failures in
-    /// [`GenericTensorError::TensorProduct`].
+    /// [`Error::CheckedGenericTensorProduct`].
     ///
     /// ```compile_fail
     /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
@@ -79,7 +79,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.otimes_impl(engines, other)
     }
@@ -88,9 +88,9 @@ where
         &self,
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         if !self.runtime.same_runtime(&other.runtime) {
-            return Err(Error::RuntimeMismatch.into());
+            return Err(Error::RuntimeMismatch);
         }
         let lhs_body = self.materialized_body_uncached(engines)?;
         let rhs_body = other.materialized_body_uncached(engines)?;
@@ -407,7 +407,7 @@ where
     ///
     /// Both admission modes take these arms. The reordering permute is the
     /// mode's own tree transform, so in checked Generic mode a provider
-    /// failure there is reported as [`GenericTensorError::Plan`] from that
+    /// failure there is reported as [`Error::CheckedGenericPlan`] from that
     /// permute staging, in place of the contraction planning the dense route
     /// would have run. A symmetric rule with complex symbols takes both
     /// routes, like a real-symbol one.
@@ -474,7 +474,7 @@ where
     /// - [`Error::Operation`] with
     ///   [`crate::typed::OperationError::UnsupportedContractionBraiding`] for
     ///   non-symmetric (anyonic or `NoBraiding`) providers, whatever the axes
-    ///   (checked Generic wraps it in [`GenericTensorError::Facade`]), before any other check on `other`.
+    ///   (checked Generic alike), before any other check on `other`.
     /// - [`Error::Operation`] with
     ///   [`crate::typed::OperationError::InvalidAxisSet`] (`tensor` `"lhs"` /
     ///   `"rhs"`) for a malformed contracted-axis list, and with
@@ -486,7 +486,7 @@ where
     ///   the expert layer, which owns the rules; re-checking them here would
     ///   be a second copy free to drift.
     ///   Checked Generic providers preserve provider and replay failures in
-    ///   [`GenericTensorError::Plan`] and currently accept direct-owned inputs.
+    ///   [`Error::CheckedGenericPlan`] and currently accept direct-owned inputs.
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
@@ -517,7 +517,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D, S>,
         spec: ContractSpec<'_>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.contract_impl(engines, other, spec)
     }
@@ -527,13 +527,13 @@ where
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
         spec: ContractSpec<'_>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         // The one check the expert layer cannot make: it never sees the two
         // runtimes, and mixing execution state across them is a trust-boundary
         // violation rather than an algebra error. Scalar type and placement
         // need no arm here — `D` and `S` are type parameters.
         if !self.runtime.same_runtime(&other.runtime) {
-            return Err(Error::RuntimeMismatch.into());
+            return Err(Error::RuntimeMismatch);
         }
         self.admit_braiding(BraidingOp::Contraction)?;
         #[cfg(feature = "autodiff")]
@@ -555,7 +555,7 @@ where
                     &spec.output_axes(),
                     spec.codomain.len(),
                 )? {
-                    return Ok(S::from_host(EXEC, compact)?);
+                    return S::from_host(EXEC, compact);
                 }
             }
         }
@@ -618,8 +618,8 @@ where
     /// space or layout; [`Error::DestinationShared`] when `destination` shares its
     /// storage with a clone; on CUDA storage, [`Error::PlacementMismatch`]
     /// last. Runtime-context leasing counts as validation.
-    /// Checked Generic reports these in [`GenericTensorError::Facade`] and
-    /// staging failures in [`GenericTensorError::Plan`], as for
+    /// Checked Generic reports these alike and staging failures in
+    /// [`Error::CheckedGenericPlan`], as for
     /// [`Self::contract`].
     ///
     /// Host execution scratch is kept in the caller's CPU engine as for
@@ -648,7 +648,7 @@ where
         other: &TensorMap<R, D, S>,
         spec: ContractSpec<'_>,
         destination: Dest<'_, Self, D>,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         let (destination, alpha, beta) = destination.into_parts();
         let engines = &mut cx.engines();
         self.contract_into_impl(engines, other, spec, destination, alpha, beta)
@@ -683,11 +683,11 @@ where
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         if !self.runtime.same_runtime(&other.runtime)
             || !self.runtime.same_runtime(&destination.runtime)
         {
-            return Err(Error::RuntimeMismatch.into());
+            return Err(Error::RuntimeMismatch);
         }
         self.admit_braiding(BraidingOp::Contraction)?;
         self.admit_destination(other, destination)?;
@@ -858,7 +858,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D, S>,
         spec: ContractSpec<'_>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.planar_contract_impl(engines, other, spec)
     }
@@ -868,9 +868,9 @@ where
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
         spec: ContractSpec<'_>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         if !self.runtime.same_runtime(&other.runtime) {
-            return Err(Error::RuntimeMismatch.into());
+            return Err(Error::RuntimeMismatch);
         }
         #[cfg(feature = "autodiff")]
         if let Some(recorded) = S::record_contract(engines, EXEC, self, other, Contraction::Planar)
@@ -927,7 +927,7 @@ where
         other: &TensorMap<R, D, S>,
         spec: ContractSpec<'_>,
         destination: Dest<'_, Self, D>,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         let (destination, alpha, beta) = destination.into_parts();
         let engines = &mut cx.engines();
         self.planar_contract_into_impl(engines, other, spec, destination, alpha, beta)
@@ -942,11 +942,11 @@ where
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<(), FacadeError<R>> {
+    ) -> Result<(), Error> {
         if !self.runtime.same_runtime(&other.runtime)
             || !self.runtime.same_runtime(&destination.runtime)
         {
-            return Err(Error::RuntimeMismatch.into());
+            return Err(Error::RuntimeMismatch);
         }
         #[cfg(feature = "autodiff")]
         if let Some(refused) = S::record_contract(engines, EXEC, self, other, Contraction::Planar) {
@@ -1166,7 +1166,7 @@ where
     ///   when the two are not composable — mismatched ranks, legs that are not
     ///   mutually dual, or providers reporting different rule identities.
     ///   Those come back from the expert layer, which owns the rules.
-    ///   Checked Generic failures use [`GenericTensorError::Plan`].
+    ///   Checked Generic failures use [`Error::CheckedGenericPlan`].
     ///
     /// On CUDA storage [`Error::PlacementMismatch`] comes last, as for
     /// [`Self::contract`].
@@ -1184,7 +1184,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D, S>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.compose_impl(engines, other)
     }
@@ -1193,12 +1193,12 @@ where
         &self,
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
-    ) -> Result<Self, FacadeError<R>> {
+    ) -> Result<Self, Error> {
         // Runtime first, exactly as `contract`: crossing runtimes is a
         // trust-boundary violation rather than an algebra error, and the
         // expert layer never sees the two runtimes.
         if !self.runtime.same_runtime(&other.runtime) {
-            return Err(Error::RuntimeMismatch.into());
+            return Err(Error::RuntimeMismatch);
         }
         #[cfg(feature = "autodiff")]
         if let Some(recorded) = S::record_contract(engines, EXEC, self, other, Contraction::Compose)
@@ -1209,7 +1209,7 @@ where
             if lhs.spectrum().is_some() || rhs.spectrum().is_some() {
                 admit_host_engine(engines)?;
                 if let Some(compact) = lhs.compose_compact(rhs)? {
-                    return Ok(S::from_host(EXEC, compact)?);
+                    return S::from_host(EXEC, compact);
                 }
             }
         }
@@ -1405,7 +1405,7 @@ pub trait ContractExec<R, D>: TypedStorage<R, D> {
         _lhs: &TensorMap<R, D, Self>,
         _rhs: &TensorMap<R, D, Self>,
         _contraction: Contraction<'_>,
-    ) -> Option<Result<TensorMap<R, D, Self>, FacadeError<R>>>
+    ) -> Option<Result<TensorMap<R, D, Self>, Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorContractDispatch<R, D>,

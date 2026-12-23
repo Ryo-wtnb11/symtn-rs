@@ -147,7 +147,7 @@ where
     let result = diagonal.trace_pairs(engine, &[(0, 1)]);
     assert!(matches!(
         result,
-        Err(GenericTensorError::Plan(CheckedGenericPlanError::Provider(
+        Err(error) if matches!(crate::test_errors::plan_cause(&error), Some(CheckedGenericPlanError::Provider(
             LieGroupFusionRuleError::Provider(fusion_symbols::lie::LieError::Unsupported {
                 requires: "synthetic trace twist"
             })

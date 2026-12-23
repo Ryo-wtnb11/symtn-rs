@@ -105,7 +105,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
     provider.fail_decode.store(true, Ordering::Relaxed);
     assert!(matches!(
         symtn::expert::diagonal_spectrum(engine, &compact),
-        Err(GenericTensorError::Structure(
+        Err(error) if matches!(crate::common::structure_cause(&error), Some(
             CheckedGenericStructureError::Provider(ToyError::Decode)
         ))
     ));
@@ -121,7 +121,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
                 (Label::Invalid, vec![2.0]),
             ],
         ),
-        Err(GenericTensorError::Facade(symtn::typed::Error::InvalidArgument(message)))
+        Err(symtn::typed::Error::InvalidArgument(message))
             if message.contains("more than once")
     ));
     assert_no_provider_queries(&provider);
@@ -133,7 +133,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
             &bond,
             [(Label::X, vec![1.0, 2.0]), (Label::Invalid, vec![3.0]),],
         ),
-        Err(GenericTensorError::Structure(
+        Err(error) if matches!(crate::common::structure_cause(&error), Some(
             CheckedGenericStructureError::Provider(ToyError::InvalidSector)
         ))
     ));
@@ -146,7 +146,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
                 (Label::AliasX, vec![3.0, 4.0]),
             ],
         ),
-        Err(GenericTensorError::Facade(symtn::typed::Error::InvalidArgument(message)))
+        Err(symtn::typed::Error::InvalidArgument(message))
             if message.contains("both encode")
     ));
 
@@ -172,7 +172,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
     ] {
         assert!(matches!(
             TensorMap::<_, f64>::diagonal(engine, &runtime, &bond, spectra),
-            Err(GenericTensorError::Facade(symtn::typed::Error::InvalidArgument(message)))
+            Err(symtn::typed::Error::InvalidArgument(message))
                 if message.contains(expected)
         ));
     }
@@ -184,7 +184,7 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
             &bond,
             [(Label::Vacuum, vec![1.0]), (Label::X, vec![2.0, 3.0]),],
         ),
-        Err(GenericTensorError::Structure(
+        Err(error) if matches!(crate::common::structure_cause::<ToyError>(&error), Some(
             CheckedGenericStructureError::Core(symtn_core::CoreError::UnsupportedFusionStyle {
                 actual: symtn::sector::FusionStyleKind::Unique,
                 ..
@@ -262,15 +262,11 @@ fn checked_generic_space_algebra_keeps_multiplicity_dimensions_and_failures_type
         + foreign_provider.algebra_queries.load(Ordering::Relaxed);
     assert!(matches!(
         left.oplus(&foreign),
-        Err(GenericTensorError::Facade(
-            symtn::typed::Error::RuleMismatch
-        ))
+        Err(symtn::typed::Error::RuleMismatch)
     ));
     assert!(matches!(
         left.fuse(&foreign),
-        Err(GenericTensorError::Facade(
-            symtn::typed::Error::RuleMismatch
-        ))
+        Err(symtn::typed::Error::RuleMismatch)
     ));
     assert_eq!(
         provider.algebra_queries.load(Ordering::Relaxed)
@@ -281,7 +277,7 @@ fn checked_generic_space_algebra_keeps_multiplicity_dimensions_and_failures_type
     provider.fail_algebra.store(true, Ordering::Relaxed);
     assert!(matches!(
         left.fuse(&right),
-        Err(GenericTensorError::Structure(
+        Err(error) if matches!(crate::common::structure_cause(&error), Some(
             CheckedGenericStructureError::Provider(ToyError::Algebra)
         ))
     ));
@@ -386,8 +382,8 @@ fn checked_generic_subblocks_decode_transactionally_and_keep_outer_multiplicity(
         .err()
         .unwrap_or_else(|| panic!("late decode must fail; observed {queries} queries"));
     assert!(matches!(
-        error,
-        GenericTensorError::Structure(CheckedGenericStructureError::Provider(ToyError::Decode))
+        crate::common::structure_cause(&error),
+        Some(CheckedGenericStructureError::Provider(ToyError::Decode))
     ));
     assert_eq!(provider.queries_since_reset.load(Ordering::Relaxed), 11);
     provider.fail_decode_on_query.store(0, Ordering::Relaxed);
@@ -507,8 +503,8 @@ fn checked_errors_stay_typed_and_callback_waits_for_all_decodes() {
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let error = GradedSpace::new(Arc::clone(&provider), [(Label::Invalid, 1)]).unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::Structure(CheckedGenericStructureError::Provider(
+        crate::common::structure_cause(&error),
+        Some(CheckedGenericStructureError::Provider(
             ToyError::InvalidSector
         ))
     ));
@@ -523,8 +519,8 @@ fn checked_errors_stay_typed_and_callback_waits_for_all_decodes() {
         })
         .unwrap_err();
     assert!(matches!(
-        error,
-        GenericTensorError::Structure(CheckedGenericStructureError::Provider(ToyError::Decode))
+        crate::common::structure_cause(&error),
+        Some(CheckedGenericStructureError::Provider(ToyError::Decode))
     ));
     assert_eq!(callbacks.load(Ordering::Relaxed), 0);
 }
@@ -539,10 +535,7 @@ fn identity_mismatch_precedes_algebra_queries() {
     let left = GradedSpace::new(Arc::clone(&first), [(Label::X, 1)]).unwrap();
     let right = GradedSpace::new(Arc::clone(&other), [(Label::X, 1)]).unwrap();
     let error = TensorMap::<_, f64>::zeros(engine, &runtime, [&left], [&right]).unwrap_err();
-    assert!(matches!(
-        error,
-        GenericTensorError::Facade(symtn::typed::Error::RuleMismatch)
-    ));
+    assert!(matches!(error, symtn::typed::Error::RuleMismatch));
     assert_eq!(first.algebra_queries.load(Ordering::Relaxed), 0);
     assert_eq!(other.algebra_queries.load(Ordering::Relaxed), 0);
 }
@@ -561,7 +554,7 @@ fn failed_checked_admission_leaves_the_provider_usable() {
     provider.fail_algebra.store(true, Ordering::Relaxed);
     assert!(matches!(
         TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg], 7),
-        Err(GenericTensorError::Structure(
+        Err(error) if matches!(crate::common::structure_cause(&error), Some(
             CheckedGenericStructureError::Provider(ToyError::Algebra)
         ))
     ));
@@ -688,7 +681,7 @@ fn check_generic_structural_constructors<R>(
     assert!(
         matches!(
             &error,
-            GenericTensorError::Facade(symtn::typed::Error::Operation(operation))
+            symtn::typed::Error::Operation(operation)
                 if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. })
         ),
         "{error}"
@@ -697,7 +690,7 @@ fn check_generic_structural_constructors<R>(
     assert!(
         matches!(
             &error,
-            GenericTensorError::Facade(symtn::typed::Error::Operation(operation))
+            symtn::typed::Error::Operation(operation)
                 if matches!(**operation, symtn::typed::OperationError::SpaceMismatch { .. })
         ),
         "{error}"
@@ -814,10 +807,10 @@ fn checked_generic_structural_overflow_is_a_structure_error() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let leg = GradedSpace::new(CheckedOnlyToy::new(0), [(Label::X, 1usize << 33)]).unwrap();
-    let overflow = |result: Result<TensorMap<CheckedOnlyToy, f64>, _>| {
+    let overflow = |result: Result<TensorMap<CheckedOnlyToy, f64>, symtn::typed::Error>| {
         matches!(
             result,
-            Err(GenericTensorError::Structure(
+            Err(error) if matches!(crate::common::structure_cause::<ToyError>(&error), Some(
                 CheckedGenericStructureError::Core(symtn::typed::CoreError::ElementCountOverflow)
             ))
         )

@@ -3,13 +3,17 @@
 use std::fmt;
 use std::sync::Arc;
 
+use symtn_core::CheckedGenericStructureError;
 use symtn_core::{
     CU1Error, CategoryAdmissionError, CoreError, Device, FusionAlgebraError, GroupError,
     HalfIntError, LieError, LieGroupFusionRuleError, ProductFusionRuleError, TableError, U1Error,
     ZNError,
 };
+use symtn_matrixalgebra::seam::CheckedGenericFactorPlanError;
 use symtn_matrixalgebra::TruncationError;
-use symtn_tensors::{OperationError, PhysicalConversionError};
+use symtn_tensors::{CheckedGenericPlanError, OperationError, PhysicalConversionError};
+
+use crate::tensor_product::CheckedGenericTensorProductError;
 
 use crate::typed::{PayloadRepresentation, SignatureField};
 
@@ -152,6 +156,19 @@ pub enum Error {
         /// The bytes still available there.
         available: usize,
     },
+    /// A checked Generic provider or structural admission failed. The source
+    /// is the [`CheckedGenericStructureError`]
+    /// of the rule's provider error type; recover it with `downcast_ref`.
+    CheckedGenericStructure(ExternalError),
+    /// A checked Generic operation plan failed to build or replay. The source
+    /// is the [`CheckedGenericPlanError`]
+    /// of the rule's provider error type; recover it with `downcast_ref`.
+    CheckedGenericPlan(ExternalError),
+    /// A checked Generic tensor product failed to prepare or execute. The
+    /// source is the
+    /// [`CheckedGenericTensorProductError`]
+    /// of the rule's provider error type; recover it with `downcast_ref`.
+    CheckedGenericTensorProduct(ExternalError),
     /// A step outside the tensor operations failed: building a sector label,
     /// group or fusion rule, a physical-basis conversion, serialization, a
     /// batched factorization's member or solver, building a thread pool,
@@ -278,6 +295,13 @@ impl fmt::Display for Error {
                 f,
                 "placing needs {needed} bytes on {device:?}, {available} are available"
             ),
+            Self::CheckedGenericStructure(_) => {
+                f.write_str("checked Generic structure admission failed")
+            }
+            Self::CheckedGenericPlan(_) => f.write_str("checked Generic operation plan failed"),
+            Self::CheckedGenericTensorProduct(_) => {
+                f.write_str("checked Generic tensor product failed")
+            }
             Self::External(_) => f.write_str("a step outside the tensor operations failed"),
         }
     }
@@ -297,7 +321,10 @@ impl std::error::Error for Error {
             Self::Core(err) => Some(err.as_ref()),
             Self::Operation(err) => Some(err.as_ref()),
             Self::FusionAlgebra(err) => Some(err.as_ref()),
-            Self::External(err) => Some(&*err.0),
+            Self::CheckedGenericStructure(err)
+            | Self::CheckedGenericPlan(err)
+            | Self::CheckedGenericTensorProduct(err)
+            | Self::External(err) => Some(&*err.0),
             _ => None,
         }
     }
@@ -397,6 +424,74 @@ impl<E: std::error::Error + Send + Sync + 'static> From<PhysicalConversionError<
             PhysicalConversionError::Operation(err) => err.into(),
             err @ PhysicalConversionError::Provider(_) => Self::External(err.into()),
         }
+    }
+}
+
+/// Whether an error is an axis misuse, a braiding-style refusal or a broken
+/// internal invariant, which a checked Generic operation reports exactly as
+/// the multiplicity-free mode does: the first is an argument error, the
+/// second a capability boundary of the request and the third a symtn bug
+/// ([`Error::Internal`]), none a plan failure. Below the facade each has one
+/// variant per kind.
+fn reported_at_facade(error: &OperationError) -> bool {
+    matches!(
+        error,
+        OperationError::InvalidPermutation { .. }
+            | OperationError::InvalidAxisSet { .. }
+            | OperationError::UnsupportedBraidingStyle { .. }
+            | OperationError::UnsupportedContractionBraiding { .. }
+            | OperationError::Internal { .. }
+            | OperationError::StructureMismatch { .. }
+    )
+}
+
+/// A provider failure stays [`Error::CheckedGenericStructure`]; a core axis
+/// rejection is the facade's own axis error, as in the multiplicity-free mode.
+impl<E: std::error::Error + Send + Sync + 'static> From<CheckedGenericStructureError<E>> for Error {
+    fn from(error: CheckedGenericStructureError<E>) -> Self {
+        match error {
+            CheckedGenericStructureError::Core(core) => match OperationError::from(core) {
+                OperationError::Core(core) => Self::CheckedGenericStructure(
+                    CheckedGenericStructureError::<E>::Core(core).into(),
+                ),
+                axis => Self::from(axis),
+            },
+            provider => Self::CheckedGenericStructure(provider.into()),
+        }
+    }
+}
+
+impl<E: std::error::Error + Send + Sync + 'static> From<CheckedGenericPlanError<E>> for Error {
+    fn from(error: CheckedGenericPlanError<E>) -> Self {
+        match error {
+            CheckedGenericPlanError::Operation(operation) if reported_at_facade(&operation) => {
+                Self::from(operation)
+            }
+            other => Self::CheckedGenericPlan(other.into()),
+        }
+    }
+}
+
+impl<E: std::error::Error + Send + Sync + 'static> From<CheckedGenericFactorPlanError<E>>
+    for Error
+{
+    fn from(error: CheckedGenericFactorPlanError<E>) -> Self {
+        match error {
+            CheckedGenericFactorPlanError::Provider(error) => {
+                Self::CheckedGenericPlan(CheckedGenericPlanError::Provider(error).into())
+            }
+            CheckedGenericFactorPlanError::Operation(error) => {
+                Self::from(CheckedGenericPlanError::<E>::Operation(error))
+            }
+        }
+    }
+}
+
+impl<E: std::error::Error + Send + Sync + 'static> From<CheckedGenericTensorProductError<E>>
+    for Error
+{
+    fn from(error: CheckedGenericTensorProductError<E>) -> Self {
+        Self::CheckedGenericTensorProduct(error.into())
     }
 }
 

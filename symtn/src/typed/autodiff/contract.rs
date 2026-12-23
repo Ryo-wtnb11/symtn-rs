@@ -49,7 +49,7 @@ where
         lhs: &TensorMap<R, D, Self>,
         rhs: &TensorMap<R, D, Self>,
         contraction: Contraction<'_>,
-    ) -> Option<Result<TensorMap<R, D, Self>, FacadeError<R>>>
+    ) -> Option<Result<TensorMap<R, D, Self>, Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorContractDispatch<R, D>,
@@ -61,9 +61,7 @@ where
             // No TensorKit rule: its ChainRules extension has none for
             // `planarcontract!`.
             Contraction::Planar => {
-                return Some(Err(
-                    unsupported("planar_contract and planar_contract_into").into()
-                ))
+                return Some(Err(unsupported("planar_contract and planar_contract_into")))
             }
         };
         Some(record_contraction(engines, lhs, rhs, kind))
@@ -79,7 +77,7 @@ fn record_contraction<R, D>(
     lhs: &TensorMap<R, D, Tracked>,
     rhs: &TensorMap<R, D, Tracked>,
     kind: ContractKind,
-) -> Result<TensorMap<R, D, Tracked>, FacadeError<R>>
+) -> Result<TensorMap<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: TypedTensorContractDispatch<R, D>,
@@ -394,7 +392,7 @@ where
         &self,
         slot: usize,
         spec: ContractSpec<'_>,
-    ) -> Result<Arc<dyn PayloadContract>, FacadeError<R>> {
+    ) -> Result<Arc<dyn PayloadContract>, Error> {
         let [a, b] = [&self.operands[0].space, &self.operands[1].space];
         let open = |rank: usize, contracted: &[usize]| -> Vec<usize> {
             (0..rank)
@@ -463,7 +461,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &TensorRead<'_>,
         rhs: &TensorRead<'_>,
-    ) -> Result<Vec<D>, FacadeError<R>> {
+    ) -> Result<Vec<D>, Error> {
         let [lhs, rhs] = [lhs, rhs].map(|input| input.as_slice::<D>().map_err(ad_error));
         let (lhs, rhs) = (lhs?, rhs?);
         let [a, b] = &self.operands;
@@ -605,7 +603,7 @@ where
         slot: usize,
         delta: ProgramValue,
         other: ProgramValue,
-    ) -> Result<ContractPullback, FacadeError<R>> {
+    ) -> Result<ContractPullback, Error> {
         match self.kind.spec() {
             Some(spec) => {
                 let inputs = if slot == 0 {
@@ -639,8 +637,8 @@ where
     }
 
     /// Each operand's [`Prepared`] form.
-    fn prepared(&self) -> Result<[Prepared<R>; 2], FacadeError<R>> {
-        let prepare = |operand: &ContractOperand<R>| -> Result<Prepared<R>, FacadeError<R>> {
+    fn prepared(&self) -> Result<[Prepared<R>; 2], Error> {
+        let prepare = |operand: &ContractOperand<R>| -> Result<Prepared<R>, Error> {
             let twist = operand.twist.clone();
             let adjoint = if operand.adjoint {
                 Some(<R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(
