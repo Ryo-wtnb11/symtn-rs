@@ -24,7 +24,7 @@ scratch lives in that engine. The structure caches are process-wide
 process-wide store in `symtn-network`; the idle network workspaces live in the
 engine that ran them. Storage selects Host or CUDA kernels through sealed
 operation-family traits, independently of the provider's multiplicity-free or
-checked Generic admission mode. See [`symtn::typed`](../symtn/src/typed.rs)
+checked Generic admission mode. See [`symtn/src/typed.rs`](../symtn/src/typed.rs)
 for dispatch and per-operation bounds.
 
 ## One operation's path

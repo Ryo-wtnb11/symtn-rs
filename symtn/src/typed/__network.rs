@@ -9,11 +9,12 @@
 use super::*;
 use crate::sector::RuleIdentity;
 
-pub use super::{
-    ContractExec, TransformExec, TypedAdjointSpace, TypedSpaceModeDispatch,
-    TypedTensorContractDispatch, TypedTensorModeDispatch, TypedTensorRootDispatch,
-    TypedTensorTransformDispatch,
+pub use super::contract_ops::ContractExec;
+pub use super::dispatch::{
+    TypedAdjointSpace, TypedSpaceModeDispatch, TypedTensorContractDispatch,
+    TypedTensorModeDispatch, TypedTensorRootDispatch, TypedTensorTransformDispatch,
 };
+pub use super::transform_ops::TransformExec;
 pub use symtn_tensors::admit_braiding;
 
 pub use super::network_seam::NetworkDegeneracyRestriction;

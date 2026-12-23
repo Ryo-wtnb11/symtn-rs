@@ -1,12 +1,16 @@
 pub mod symtn_sectors
+pub use symtn_sectors::BraidingStyle
 pub use symtn_sectors::CU1Error
 pub use symtn_sectors::CU1Irrep
 pub use symtn_sectors::FermionParityIrrep
+pub use symtn_sectors::FusionCategory
+pub use symtn_sectors::FusionStyle
 pub use symtn_sectors::GroupError
 pub use symtn_sectors::GroupId
 pub use symtn_sectors::HalfInt
 pub use symtn_sectors::HalfIntError
 pub use symtn_sectors::LieError
+pub use symtn_sectors::LieGroup
 pub use symtn_sectors::LieIrrep
 pub use symtn_sectors::TableCategory
 pub use symtn_sectors::TableError

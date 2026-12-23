@@ -122,10 +122,11 @@ use num_complex::{Complex32, Complex64};
 
 use crate::sector::TypedSectorAdmission;
 // `Error` is not imported: it would shadow the re-exported `krylov::Error`.
+use crate::typed::reduction_ops::ReduceExec;
 use crate::typed::{
-    Dest, ElementwiseExec, ExecContext, ReduceExec, TensorMap, TypedAdjointSpace,
-    TypedSpaceModeDispatch, TypedTensorModeDispatch,
+    ElementwiseExec, TypedAdjointSpace, TypedSpaceModeDispatch, TypedTensorModeDispatch,
 };
+use crate::{Dest, ExecContext, TensorMap};
 
 // One impl per payload dtype: krylov's `Real<D>` comes from a sealed trait,
 // which the payload's norm dtype matches only per concrete dtype.
@@ -138,14 +139,14 @@ macro_rules! vector {
             S: ElementwiseExec<R, $d> + ReduceExec<R, $d, Norm = $real, Inner = $d>,
         {
             type Scalar = $d;
-            type Error = crate::typed::Error;
+            type Error = crate::Error;
             type Context = dyn ExecContext;
 
             fn similar(&self, engine: &mut Self::Context) -> Result<Self, Self::Error> {
                 if !self.is_owned_dense() {
-                    return Err(crate::typed::Error::Unsupported {
+                    return Err(crate::Error::Unsupported {
                         operation: "Vector::similar",
-                        alternative: crate::typed::Alternative::Materialize,
+                        alternative: crate::error::Alternative::Materialize,
                     }
                     .into());
                 }
@@ -184,8 +185,8 @@ macro_rules! vector {
 /// `?` from a solver: a failed vector operation is already the facade's
 /// error and comes back as itself; any other solver failure is kept as the
 /// source of [`crate::Error::External`].
-impl From<Error<crate::typed::Error>> for crate::typed::Error {
-    fn from(err: Error<crate::typed::Error>) -> Self {
+impl From<Error<crate::Error>> for crate::Error {
+    fn from(err: Error<crate::Error>) -> Self {
         match err {
             Error::Vector(err) => err,
             err => Self::External(err.into()),

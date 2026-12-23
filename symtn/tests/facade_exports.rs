@@ -123,12 +123,13 @@ fn module_exports(file: &str) -> (BTreeSet<String>, Vec<(String, String)>) {
 fn each_name_has_one_path() {
     let modules = [
         ("symtn", "lib.rs"),
-        ("typed", "typed.rs"),
+        ("bounds", "bounds.rs"),
+        ("error", "error.rs"),
         ("sector", "sector.rs"),
         ("expert", "expert.rs"),
         ("cache", "cache.rs"),
         ("scratch", "scratch.rs"),
-        ("typed::__network", "typed/__network.rs"),
+        ("__network", "typed/__network.rs"),
     ]
     .map(|(module, file)| (module, module_exports(file).0));
     for (index, (left, left_names)) in modules.iter().enumerate() {

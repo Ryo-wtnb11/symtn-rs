@@ -40,10 +40,15 @@ use tenferro_runtime::extension::{
 use tenferro_runtime::program::{CoreSemanticOp, ProgramValue, SemanticProgramBuilder};
 use tenferro_runtime::{DType, DimExpr, EngineId, ExecutionEngine, SymDim, Tensor, TensorRead};
 
-use super::linear_ops::host_combine;
+use super::linear_ops::{host_combine, ScaleFactor};
 use super::numeric::{for_each_trace_diagonal, weighted_trace};
-use super::reduction_ops::{host_dense_norm, host_weighted_inner, rank0_value, run_cached_dim};
+use super::reduction_ops::{
+    host_dense_norm, host_weighted_inner, rank0_value, run_cached_dim, ReduceExec, ScalarExec,
+    ScaleByInverse,
+};
 use super::storage::sealed;
+use super::transform_ops::TransformIntoSource;
+use super::twist_flip::{FlipExec, TwistExec};
 use super::*;
 
 const COMBINE_FAMILY: &str = "symtn.combine.v1";

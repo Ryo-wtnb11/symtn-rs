@@ -1,4 +1,5 @@
 use super::cuda_storage::CudaAdmission;
+use super::place::PlaceExec;
 use super::*;
 
 /// Placing for a `CudaEngine` uploads a Host payload of every base-family

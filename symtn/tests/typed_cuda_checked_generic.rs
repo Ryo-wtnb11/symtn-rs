@@ -40,9 +40,8 @@ use symtn::error::CheckedGenericPlanError;
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, GroupId, LieGroupFusionRule, LieIrrep,
-    ProductFusionRule, ProductSector, TypedSectorAdmission,
+    ProductFusionRule, ProductSector,
 };
-use symtn::typed::TypedTensorModeDispatch;
 use symtn::{
     ContractSpec, CudaStorage, Dest, Direction, Eigh, Engine, GradedSpace, HermitianTol, Qr, Svd,
     TensorMap, Truncation,
@@ -63,8 +62,7 @@ fn rank4<D: Payload>(cpu: &mut dyn Engine, v: &GradedSpace<Lie>, seed: u64) -> H
 
 fn assert_has_second_vertex<R, D>(t: &TensorMap<R, D>, what: &str)
 where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorModeDispatch<R>,
+    R: symtn::bounds::TensorRule<D>,
     D: TensorScalar,
 {
     let found = (0..t.subblock_count()).any(|index| {

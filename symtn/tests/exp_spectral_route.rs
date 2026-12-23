@@ -89,8 +89,7 @@ fn taylor_exp(a: &[Complex64]) -> Vec<Complex64> {
 /// Every stored block of `image`, column-major, widened.
 fn blocks<R, D>(image: &TensorMap<R, D>) -> Vec<Vec<Complex64>>
 where
-    R: symtn::sector::TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
+    R: symtn::bounds::TensorRule<D>,
     D: symtn::bounds::TensorScalar + Scalar,
 {
     image

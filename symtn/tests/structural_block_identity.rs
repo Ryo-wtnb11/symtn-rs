@@ -22,9 +22,7 @@ use symtn::sector::charge;
 use crate::common::su_irrep;
 use symtn::bounds::TensorScalar;
 use symtn::error::{CoreError, OperationError};
-use symtn::sector::{
-    ProductFusionRule, ProductSector, TypedSectorAdmission, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{ProductFusionRule, ProductSector, U1FusionRule, U1Irrep};
 use symtn::{Complex64, Error, GradedSpace, PhysicalDense, TensorMap};
 
 /// Asserts that `dense` has `shape` and is zero except at the 1-based
@@ -63,8 +61,7 @@ fn assert_identity_blocks<R, D>(
     t: &TensorMap<R, D>,
     expected: &[(R::Sector, usize, usize)],
 ) where
-    R: TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
+    R: symtn::bounds::TensorRule<D>,
     R::Sector: PartialEq + Debug,
     D: TensorScalar + PartialEq + Debug,
 {

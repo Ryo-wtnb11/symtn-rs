@@ -531,7 +531,7 @@ fn fibonacci_checked_construction_failures_publish_nothing() {
             [&tau],
             0x9E37_79B9_7F4A_7C15,
         ),
-        Err(crate::typed::Error::FusionAlgebra(error))
+        Err(crate::Error::FusionAlgebra(error))
             if matches!(*error, FusionAlgebraError::InvalidSector { .. })
     ));
     assert_eq!(crate::test_cache::completed(), cache_before);
@@ -624,7 +624,7 @@ fn unique_planning_scratch_is_charged_and_released() {
     // (planning bytes, the whole lease's ledger)
     let ledger = |engine: &mut symtn_dense::CpuEngine| {
         crate::typed::with_context_lease::<Vec<f64>, _>(
-            &mut crate::typed::Engines::single(engine),
+            &mut crate::Engines::single(engine),
             |_, lease| {
                 let planning = lease
                     .context()
@@ -644,7 +644,7 @@ fn unique_planning_scratch_is_charged_and_released() {
         let b: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&leg], [&leg], 2).unwrap();
         (a, b)
     };
-    let spec = crate::typed::ContractSpec::new(&[0], &[1], &[0, 1, 2], &[3, 4, 5]);
+    let spec = crate::ContractSpec::new(&[0], &[1], &[0, 1, 2], &[3, 4, 5]);
     let run = |engine: &mut symtn_dense::CpuEngine,
                (a, b): &(TensorMap<_, f64>, TensorMap<_, f64>)| {
         drop(a.contract(engine, b, spec).unwrap());

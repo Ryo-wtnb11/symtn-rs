@@ -114,7 +114,7 @@
 //! store out and restores it before entering numerical execution; taking a
 //! store that is already lent out violates the engine's borrow contract.
 
-use crate::typed::Engine;
+use crate::Engine;
 
 /// What [`engine_stats`] reports for one engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

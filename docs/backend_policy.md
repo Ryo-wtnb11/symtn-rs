@@ -573,7 +573,7 @@ The other dense problems still run block after block on the whole engine.
 Callers can still give each GEMM the whole pool with
 `CpuEngine::new(pool).with_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Inner))`
 (or `CpuEngine::set_batch_policy`; `CpuBatchPolicy` and `CpuBatchStrategy`
-are in `symtn::typed`), or force lanes with `Outer` or `Split`. A backend-free Host region (plan compile, strided
+are at the `symtn` root), or force lanes with `Outer` or `Split`. A backend-free Host region (plan compile, strided
 moves) takes the engine's placement token; a serial engine never forks.
 A Host vector operation on a dense payload (`axpby_into` and copy,
 `scale`, `scale_in_place`, `axpby`, `inner`, `norm`) decides its width

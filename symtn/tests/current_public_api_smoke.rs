@@ -1,20 +1,17 @@
 //! Independent smoke program for the canonical typed public API.
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use symtn::bounds::TensorScalar;
+use symtn::bounds::{TensorRule, TensorScalar};
 use symtn::sector::{
-    charge, FermionParityFusionRule, FermionParityIrrep, ProductSector, TypedSectorAdmission,
-    U1FusionRule, U1Irrep,
+    charge, FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
-use symtn::typed::{TypedTensorConstructionDispatch, TypedTensorRootDispatch};
 use symtn::{ContractSpec, GradedSpace, Svd, TensorMap, Truncation};
 
 use crate::numerics;
 
-fn inspect_with_the_existing_root_bound<R, D>(tensor: &TensorMap<R, D>)
+fn inspect_generically<R, D>(tensor: &TensorMap<R, D>)
 where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorRootDispatch<R>,
+    R: TensorRule<D>,
     D: TensorScalar,
 {
     assert_eq!(tensor.subblocks().unwrap().count(), tensor.subblock_count());
@@ -23,12 +20,9 @@ where
     }
 }
 
-fn zeros_with_the_construction_bound<'a, R, D>(
-    space: &'a GradedSpace<R>,
-) -> Result<TensorMap<R, D>, symtn::Error>
+fn zeros_generically<'a, R, D>(space: &'a GradedSpace<R>) -> Result<TensorMap<R, D>, symtn::Error>
 where
-    R: TypedSectorAdmission + 'a,
-    R::Mode: TypedTensorConstructionDispatch<R, D>,
+    R: TensorRule<D> + 'a,
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -41,8 +35,8 @@ fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
 
     let u1 = GradedSpace::new(U1FusionRule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
     let u1_tensor = TensorMap::<U1FusionRule, f64>::zeros(engine, [&u1], [&u1]).unwrap();
-    inspect_with_the_existing_root_bound(&u1_tensor);
-    let generic_u1: TensorMap<U1FusionRule, f64> = zeros_with_the_construction_bound(&u1).unwrap();
+    inspect_generically(&u1_tensor);
+    let generic_u1: TensorMap<U1FusionRule, f64> = zeros_generically(&u1).unwrap();
     assert_eq!(generic_u1.subblock_count(), u1_tensor.subblock_count());
     let coupled: Vec<_> = (0..u1_tensor.subblock_count())
         .map(|block| *u1_tensor.subblock_fusion_trees(block).unwrap().coupled())

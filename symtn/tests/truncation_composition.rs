@@ -1298,7 +1298,7 @@ fn a_selection_from_another_leg_is_rejected_by_both_appliers() {
 }
 
 /// A caller generic over the payload can name every bound `find_truncated`
-/// needs: `SpectrumMagnitude` is re-exported from `symtn::typed`, so the
+/// needs: `SpectrumMagnitude` is in `symtn::bounds`, so the
 /// device recipe does not have to map the spectrum to `f64` magnitudes first
 /// (the type is exported for exactly this use).
 fn find_truncated_generically<R, D>(

@@ -35,6 +35,6 @@ impl<T> ErrorKind for Result<T, Error> {
 /// error type inferred from the pattern it is matched against.
 pub(crate) fn plan_cause<E: std::error::Error + 'static>(
     error: &Error,
-) -> Option<&crate::typed::CheckedGenericPlanError<E>> {
+) -> Option<&crate::error::CheckedGenericPlanError<E>> {
     std::error::Error::source(error)?.downcast_ref()
 }

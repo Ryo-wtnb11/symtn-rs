@@ -243,9 +243,9 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 ///   [`TensorMap::real`], [`TensorMap::imag`].
 ///
 /// [`TensorMap::subblock`] is the engine-level view: the
-/// [`BlockRef`](crate::expert::BlockRef) it returns carries the raw
-/// [`BlockKey`](crate::expert::BlockKey). [`TensorMap::subblock_fusion_trees`]
-/// reads the same block with the rule's own labels.
+/// [`BlockRef`] it returns carries the raw [`BlockKey`].
+/// [`TensorMap::subblock_fusion_trees`] reads the same block with the rule's
+/// own labels.
 ///
 /// **Device execution** is a storage type, not a runtime switch:
 /// `TensorMap<R, D, CudaStorage<D>>` (feature `cuda`, created by an explicit
@@ -283,7 +283,7 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 ///
 /// [`GradedSpace::to_bytes`] and [`TensorMap::to_bytes`] write a versioned
 /// snapshot of a Host `Vec` space or tensor over a built-in rule (the
-/// [`PersistedRule`] implementors); `from_bytes` rebuilds the rule from the
+/// [`PersistedRule`](crate::sector::PersistedRule) implementors); `from_bytes` rebuilds the rule from the
 /// file and validates every label, layout and resource count against
 /// [`DecodeLimits`] before allocating. The snapshot stores semantic labels and
 /// reduced blocks, never a [`crate::sector::SectorId`]. A rule defined outside

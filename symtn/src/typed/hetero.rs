@@ -29,6 +29,7 @@
 use smallvec::SmallVec;
 use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
 
+use super::place::PlaceExec;
 use super::storage::sealed;
 use super::*;
 
@@ -121,6 +122,30 @@ impl HeteroEngine {
 
     /// This context placing each coupled-sector block where `rule` says:
     /// `tensor.place(&mut hx.by(rule))` (see [`By`]).
+    ///
+    /// The moves, and those back to a single engine:
+    ///
+    /// | stored as         | engine        | lands as          | move                                    |
+    /// |-------------------|---------------|-------------------|-----------------------------------------|
+    /// | `Vec<D>`          | `By`          | `Mixed<D>`        | one upload per device part; Host blocks copied into the Host part |
+    /// | `CudaStorage<D>`  | `By`          | `Mixed<D>`        | device copies of the blocks that stay; one download of the blocks that leave |
+    /// | `Mixed<D>`        | `By`          | `Mixed<D>`        | only blocks whose device changes; a part keeping its blocks and offsets is shared with the source, and the same residency shares the payload |
+    /// | `Mixed<D>`        | `CpuEngine`   | `Vec<D>`          | one download per device part, assembled in canonical layout |
+    /// | `Mixed<D>`        | `CudaEngine`  | `CudaStorage<D>`  | one upload of the Host part, device copies of the engine's part; a part on another device is [`Error::PlacementMismatch`] |
+    ///
+    /// Before any allocation, each CUDA device's peak bytes (a new part with the
+    /// upload of its arriving blocks, or the gather of its leaving blocks; a
+    /// shared part costs nothing) must fit what it has available, else
+    /// [`Error::DeviceMemory`] names the smallest such ordinal; a rule that
+    /// overfills a device is never adjusted.
+    /// A compact diagonal is placed dense. A device part must belong to the
+    /// engine of its ordinal (`PlacementMismatch` otherwise), checked before any
+    /// transfer; a rule that names an ordinal the [`HeteroEngine`] holds no
+    /// engine for is [`Error::InvalidArgument`], also before any transfer.
+    /// Stacks have no per-block residency: placing one for `By` is
+    /// [`Error::UnsupportedOnDevice`]. A part shared with the source makes the
+    /// result, like a clone, refused as an `axpby_into` destination
+    /// ([`Error::DestinationShared`]) while the source lives.
     pub fn by<F>(&mut self, rule: F) -> By<'_, F>
     where
         F: Fn(BlockShape) -> Device,
@@ -670,29 +695,6 @@ fn no_mixed_stack() -> Error {
     )
 }
 
-/// Every pair of the hetero placement:
-///
-/// | stored as         | engine        | lands as          | move                                    |
-/// |-------------------|---------------|-------------------|-----------------------------------------|
-/// | `Vec<D>`          | `By`          | `Mixed<D>`        | one upload per device part; Host blocks copied into the Host part |
-/// | `CudaStorage<D>`  | `By`          | `Mixed<D>`        | device copies of the blocks that stay; one download of the blocks that leave |
-/// | `Mixed<D>`        | `By`          | `Mixed<D>`        | only blocks whose device changes; a part keeping its blocks and offsets is shared with the source, and the same residency shares the payload |
-/// | `Mixed<D>`        | `CpuEngine`   | `Vec<D>`          | one download per device part, assembled in canonical layout |
-/// | `Mixed<D>`        | `CudaEngine`  | `CudaStorage<D>`  | one upload of the Host part, device copies of the engine's part; a part on another device is [`Error::PlacementMismatch`] |
-///
-/// Before any allocation, each CUDA device's peak bytes (a new part with the
-/// upload of its arriving blocks, or the gather of its leaving blocks; a
-/// shared part costs nothing) must fit what it has available, else
-/// [`Error::DeviceMemory`] names the smallest such ordinal; a rule that
-/// overfills a device is never adjusted.
-/// A compact diagonal is placed dense. A device part must belong to the
-/// engine of its ordinal (`PlacementMismatch` otherwise), checked before any
-/// transfer; a rule that names an ordinal the [`HeteroEngine`] holds no
-/// engine for is [`Error::InvalidArgument`], also before any transfer.
-/// Stacks have no per-block residency: placing one for `By` is
-/// [`Error::UnsupportedOnDevice`]. A part shared with the source makes the
-/// result, like a clone, refused as an `axpby_into` destination
-/// ([`Error::DestinationShared`]) while the source lives.
 impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Vec<D> {
     type Dest = Mixed<D>;
 

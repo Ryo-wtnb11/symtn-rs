@@ -554,8 +554,7 @@ fn failed_checked_admission_leaves_the_provider_usable() {
 /// and domain degeneracy indices agree.
 fn equal_tree_identity<R>(legs: &[&GradedSpace<R>]) -> TensorMap<R, f64>
 where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorConstructionDispatch<R, f64>,
+    R: TensorRule<f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rank = legs.len();
@@ -579,10 +578,12 @@ where
 /// operand; `isometry` satisfies `w† ∘ w = isomorphism(domain, domain)`.
 fn check_generic_structural_constructors<R>(leg: &GradedSpace<R>, operand: impl Fn(&[usize]) -> f64)
 where
-    R: TypedSectorAdmission<
+    R: TensorRule<
+            f64,
             Error = <R as CheckedGenericFusion>::Error,
             Mode = CheckedGenericAdmissionMode,
-        > + symtn::sector::CheckedGenericPivotal<Scalar = f64>
+        > + TensorRule<Complex64>
+        + symtn::sector::CheckedGenericPivotal<Scalar = f64>
         + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();

@@ -1,8 +1,8 @@
 //! Expert layer: how a [`crate::TensorMap`] is stored and executed,
 //! rather than what it is mathematically.
 //!
-//! This is the one module for representation queries, block views, storage
-//! and placement, and process-wide transfer observability; structure caches
+//! This is the one module for representation queries, block views and keys,
+//! storage, and process-wide transfer observability; structure caches
 //! are controlled through [`crate::cache`].
 //! Every tensor operation has its single public path on
 //! [`crate::TensorMap`]; nothing here is a second path to one.
@@ -15,11 +15,11 @@
 pub use symtn_core::{
     BlockKey, BlockKeyKind, FusionTreeGroupKey, FusionTreeKey, FusionTreePairKey, OpaqueBlockKey,
 };
-/// Block views returned by `TensorMap::subblock(s)`, and the placement and
-/// storage contracts of a tensor's buffer.
+/// Block views returned by `TensorMap::subblock(s)`, and the storage
+/// contracts of a tensor's buffer.
 pub use symtn_core::{
-    BlockLayout, BlockRef, BlockView, Device, HostReadableStorage, Placement, SectorLeg,
-    SectorLegConstructionError, TensorStorage,
+    BlockLayout, BlockRef, BlockView, HostReadableStorage, SectorLeg, SectorLegConstructionError,
+    TensorStorage,
 };
 /// Per-thread CUDA boundary counters.
 #[cfg(feature = "cuda")]
@@ -55,9 +55,8 @@ pub use symtn_tensors::{TreeTransformOperation, TreeTransformOperationKind};
 use crate::sector::{
     CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec, TypedSectorAdmission,
 };
-use crate::typed::Engines;
-use crate::typed::ExecContext;
-use crate::typed::{Error, SectorSpectrum, TensorMap, TensorScalar, TypedTensorRootDispatch};
+use crate::typed::{TensorScalar, TypedTensorRootDispatch};
+use crate::{Engines, Error, ExecContext, SectorSpectrum, TensorMap};
 
 /// Returns the compact diagonal spectrum without materializing dense data.
 ///

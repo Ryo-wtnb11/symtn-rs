@@ -14,9 +14,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use symtn::sector::{
-    BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
-    CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
-    SectorId, SectorVec, TypedSectorAdmission,
+    BraidingStyleKind, CheckedCanonicalUnitFusionRule, CheckedGenericAdmissionMode,
+    CheckedGenericFusion, CheckedGenericPivotal, CheckedGenericRigidSymbols, FusionStyleKind,
+    GenericFArray, GenericRMatrix, RuleIdentity, SectorId, SectorVec, TypedSectorAdmission,
 };
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -119,6 +119,10 @@ impl CheckedGenericFusion for GenericToy {
         Ok(Self::multiplicity(left, right, coupled))
     }
 }
+
+// The vacuum is self-dual, fuses with multiplicity one, and every F-symbol is
+// an identity matrix.
+impl CheckedCanonicalUnitFusionRule for GenericToy {}
 
 impl CheckedGenericRigidSymbols for GenericToy {
     type Scalar = f64;

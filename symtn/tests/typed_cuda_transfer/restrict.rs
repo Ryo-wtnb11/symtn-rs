@@ -19,8 +19,7 @@ use crate::stacked_fixtures as fixtures;
 /// dropped (an empty payload: no blocks, no moves).
 fn kinds<R>(parent: &GradedSpace<R>) -> Vec<LegSelection<R>>
 where
-    R: symtn::sector::TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedTruncationDispatch<R>,
+    R: symtn::bounds::TensorRule<f64>,
 {
     let prefix = LegSelection::new(
         parent,

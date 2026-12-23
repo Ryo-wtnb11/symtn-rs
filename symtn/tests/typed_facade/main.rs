@@ -1,4 +1,4 @@
-//! Gate suite for the provider-typed facade (`symtn::typed`).
+//! Gate suite for the provider-typed facade (the `symtn` crate root).
 //!
 //! Every external provider here is a `fusion_symbols` category with its own
 //! codec in `CategoryRule`, built from the public vocabulary alone — no
@@ -867,11 +867,11 @@ where
 }
 
 // ---------------------------------------------------------------------------
-// `symtn::typed` self-sufficiency.
+// Crate-root self-sufficiency.
 // ---------------------------------------------------------------------------
 
-/// Deliberately imports nothing but `symtn::typed` names and the provider
-/// this suite defines: if `Error` or `TensorMap` were missing from the module,
+/// Deliberately imports nothing but crate-root names and the provider
+/// this suite defines: if `Error` or `TensorMap` were missing from the root,
 /// this module would not compile. The provider itself must come from
 /// somewhere — a typed facade is parameterised by one — which is exactly the
 /// "self-sufficient apart from the provider" claim.

@@ -65,8 +65,7 @@ where
         + SectorCodec,
 {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let lhs_axes: Vec<_> = (lhs.codomain_rank()..lhs.rank()).collect();
     let rhs_axes: Vec<_> = (0..rhs.codomain_rank()).collect();
     let output_axes: Vec<_> = (0..lhs.codomain_rank() + rhs.domain_rank()).collect();
@@ -122,8 +121,7 @@ fn typed_cuda_owned_length_validation_names_the_payload_length() {
 #[ignore = "requires a CUDA device"]
 fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let densified = probe::record();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
@@ -347,8 +345,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_complex_payload_costs_the_same_device_calls_as_f64() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let provider = Arc::new(U1FusionRule);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let real: TensorMap<_, f64> = TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
@@ -427,8 +424,7 @@ fn typed_cuda_complex_payload_costs_the_same_device_calls_as_f64() {
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_lazy_adjoint_contract_and_compose_match_rectangular_host_oracles() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let provider = Arc::new(U1FusionRule);
     let leg =
         |degeneracy| GradedSpace::new(Arc::clone(&provider), [(charge(0), degeneracy)]).unwrap();
@@ -503,8 +499,7 @@ fn typed_cuda_lazy_adjoint_contract_and_compose_match_rectangular_host_oracles()
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_lazy_adjoint_preserves_fermionic_contract_sign() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let provider = Arc::new(FermionParityFusionRule);
     let odd = |is_dual| {
         GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)])
@@ -604,8 +599,7 @@ fn typed_cuda_lazy_adjoint_covers_su2_rank_five_and_simple_product() {
 #[ignore = "requires a real CUDA device"]
 fn device_and_host_operations_refuse_the_other_engine_kind() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 2)]).unwrap();
     let host = TensorMap::<_, f64>::rand_with_seed(cpu, [&leg], [&leg], 3).unwrap();
     let device = host.place(cuda).unwrap();
@@ -646,8 +640,7 @@ fn device_and_host_operations_refuse_the_other_engine_kind() {
 #[ignore = "requires a real CUDA device"]
 fn device_contraction_leaves_the_tree_transform_cache_unchanged() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     if crate::test_cache::run_isolated_or_return(
         "SYMTN_DEVICE_CONTRACTION_CACHE_ISOLATED",
         "typed::representation_gates::cuda::device_contraction_leaves_the_tree_transform_cache_unchanged",
@@ -683,10 +676,8 @@ fn device_contraction_leaves_the_tree_transform_cache_unchanged() {
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_into_rejects_another_engines_destination_untouched() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
-    let other =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
+    let other = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let v = GradedSpace::new(
         U1FusionRule,
         [(charge(0), 2), (charge(1), 1), (charge(-1), 2)],

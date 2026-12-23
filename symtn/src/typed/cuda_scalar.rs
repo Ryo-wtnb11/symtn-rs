@@ -1,4 +1,5 @@
 use super::cuda_storage::CudaAdmission;
+use super::reduction_ops::ReduceExec;
 use super::*;
 
 /// Device transfer, arithmetic, dtype conversion, reductions, and contraction over a

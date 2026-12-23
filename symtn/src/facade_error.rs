@@ -392,21 +392,21 @@ external! {
     impl for LieGroupFusionRuleError;
     impl<E> for CategoryAdmissionError<E>;
     impl<L, R> for ProductFusionRuleError<L, R>;
-    impl<C, P> for crate::typed::EncodeError<C, P>;
-    impl<C, F> for crate::typed::DecodeError<C, F>;
-    impl for crate::typed::PoolError;
+    impl<C, P> for crate::error::EncodeError<C, P>;
+    impl<C, F> for crate::error::DecodeError<C, F>;
+    impl for crate::error::PoolError;
 }
 #[cfg(feature = "cuda")]
 external! {
-    impl for crate::typed::CudaEngineError;
+    impl for crate::error::CudaEngineError;
 }
 
 /// A batched factorization: its eager operation error comes back as itself;
 /// a member rejection or a solver failure is kept as the source.
-impl From<crate::typed::BatchError> for Error {
-    fn from(err: crate::typed::BatchError) -> Self {
+impl From<crate::error::BatchError> for Error {
+    fn from(err: crate::error::BatchError) -> Self {
         match err {
-            crate::typed::BatchError::Operation(err) => err,
+            crate::error::BatchError::Operation(err) => err,
             err => Self::External(err.into()),
         }
     }

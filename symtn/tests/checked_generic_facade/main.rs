@@ -18,14 +18,14 @@ use crate::fixtures::codomain_axes;
 #[cfg(feature = "cgc-gen")]
 use crate::fixtures::domain_axes;
 use symtn::__network::NetworkReuseClass;
+#[cfg(feature = "cgc-gen")]
+use symtn::bounds::TensorRule;
 use symtn::error::{CheckedGenericStructureError, CheckedGenericTensorProductError};
 use symtn::sector::{
     BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion,
     CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
     SectorId, SectorVec, TypedSectorAdmission,
 };
-#[cfg(feature = "cgc-gen")]
-use symtn::typed::TypedTensorConstructionDispatch;
 use symtn::{
     Complex32, Complex64, Eig, Eigh, GradedSpace, LeftPolar, RightPolar, SectorSpectrum, Svd,
     TensorMap, Truncation,

@@ -21,11 +21,7 @@ use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
 
-use symtn::sector::TypedSectorAdmission;
-use symtn::typed::{
-    TypedTensorConstructionDispatch, TypedTensorContractDispatch, TypedTensorModeDispatch,
-    TypedTensorTransformDispatch,
-};
+use symtn::bounds::TensorRule;
 use symtn::{BlockFusionTrees, ContractSpec, CoupledBlock, GradedSpace, TensorMap};
 
 use crate::toy_rules;
@@ -33,23 +29,6 @@ use crate::toy_rules;
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use toy_rules::{GenericLabel, GenericToy};
-
-/// The dispatch a provider needs for the fixtures below.
-pub(crate) trait Mode<R: TypedSectorAdmission, D: symtn::bounds::TensorScalar = f64>:
-    TypedTensorModeDispatch<R>
-    + TypedTensorConstructionDispatch<R, D>
-    + TypedTensorContractDispatch<R, D>
-    + TypedTensorTransformDispatch<R, D>
-{
-}
-
-impl<R: TypedSectorAdmission, D: symtn::bounds::TensorScalar, M> Mode<R, D> for M where
-    M: TypedTensorModeDispatch<R>
-        + TypedTensorConstructionDispatch<R, D>
-        + TypedTensorContractDispatch<R, D>
-        + TypedTensorTransformDispatch<R, D>
-{
-}
 
 /// `A[a0, a1 | a2, a3] B[b0, b1 | b2, b3]` with `a2 = b1`, `a1 = b3`; the
 /// result is `C[b0, a0 | a3, b2]`, a non-identity transform on every stage.
@@ -85,14 +64,11 @@ fn label_value<S: Debug>(trees: &BlockFusionTrees<S>, index: &[usize], seed: u64
     hashed_value(&text, seed)
 }
 
-fn operands<R: TypedSectorAdmission, D: symtn::bounds::TensorScalar>(
+fn operands<R: TensorRule<D>, D: symtn::bounds::TensorScalar>(
     v: &GradedSpace<R>,
     w: &GradedSpace<R>,
     value: impl Fn(&BlockFusionTrees<R::Sector>, &[usize], u64) -> D,
-) -> (TensorMap<R, D>, TensorMap<R, D>)
-where
-    R::Mode: Mode<R, D>,
-{
+) -> (TensorMap<R, D>, TensorMap<R, D>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let a = TensorMap::from_subblock_fn(engine, [v, w], [v, w], |t, i| value(t, i, 1)).unwrap();
     let b = TensorMap::from_subblock_fn(engine, [w, v], [v, w], |t, i| value(t, i, 2)).unwrap();
@@ -132,8 +108,7 @@ fn block_product_case<R>(
     check_steps: bool,
 ) -> usize
 where
-    R: TypedSectorAdmission + std::fmt::Debug,
-    R::Mode: Mode<R>,
+    R: TensorRule<f64> + std::fmt::Debug,
     R::Sector: Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -262,13 +237,10 @@ mod racah {
         hashed_value(&format!("{:?}{index:?}", twice(trees, su2_spin)), seed)
     }
 
-    fn entries<R: TypedSectorAdmission>(
+    fn entries<R: TensorRule<f64>>(
         t: &TensorMap<R, f64>,
         spin: impl Fn(&R::Sector) -> usize + Copy,
-    ) -> BTreeMap<String, Vec<f64>>
-    where
-        R::Mode: TypedTensorModeDispatch<R>,
-    {
+    ) -> BTreeMap<String, Vec<f64>> {
         t.subblocks()
             .unwrap()
             .map(|(trees, view)| {
@@ -377,17 +349,7 @@ pub(crate) mod fermionic {
         CheckedGenericAdmissionMode, FermionParityFusionRule, FermionParityIrrep,
         LieGroupFusionRule, MultiplicityFreeAdmissionMode, ProductFusionRule, ProductSector,
     };
-    use symtn::typed::TypedTensorTwistDispatch;
     use symtn::{Complex64, Direction};
-
-    pub(crate) trait FermionMode<R: TypedSectorAdmission, D: TensorScalar>:
-        Mode<R, D> + TypedTensorTwistDispatch<R, D>
-    {
-    }
-    impl<R: TypedSectorAdmission, D: TensorScalar, M> FermionMode<R, D> for M where
-        M: Mode<R, D> + TypedTensorTwistDispatch<R, D>
-    {
-    }
 
     pub(crate) type Su3 =
         ProductFusionRule<LieGroupFusionRule<CheckedGenericAdmissionMode>, FermionParityFusionRule>;
@@ -431,8 +393,7 @@ pub(crate) mod fermionic {
         value: impl Fn(f64, f64) -> D,
     ) -> TensorMap<R, D>
     where
-        R: TypedSectorAdmission,
-        R::Mode: Mode<R, D>,
+        R: TensorRule<D>,
         D: TensorScalar,
     {
         TensorMap::from_subblock_fn(
@@ -451,8 +412,7 @@ pub(crate) mod fermionic {
         want: &TensorMap<R, D>,
         terms: usize,
     ) where
-        R: TypedSectorAdmission + std::fmt::Debug,
-        R::Mode: Mode<R, D>,
+        R: TensorRule<D> + std::fmt::Debug,
         D: TensorScalar + numerics::Numeric,
     {
         assert_eq!(got.codomain(), want.codomain(), "{what}: codomain");
@@ -553,8 +513,7 @@ pub(crate) mod fermionic {
         value: impl Fn(f64, f64) -> D + Copy,
     ) -> Vec<(TensorMap<R, D>, usize)>
     where
-        R: TypedSectorAdmission + std::fmt::Debug,
-        R::Mode: FermionMode<R, D> + symtn::typed::TypedAdjointSpace<R>,
+        R: TensorRule<D> + std::fmt::Debug,
         D: TensorScalar + numerics::Numeric,
     {
         let engine = &mut symtn_dense::CpuEngine::serial();
@@ -752,8 +711,7 @@ pub(crate) mod fermionic {
         tensor: &TensorMap<R, D>,
     ) -> std::collections::BTreeMap<String, Vec<D>>
     where
-        R: TypedSectorAdmission,
-        R::Mode: Mode<R, D>,
+        R: TensorRule<D>,
         D: TensorScalar,
     {
         tensor

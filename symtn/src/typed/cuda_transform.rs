@@ -1,4 +1,6 @@
 use super::cuda_storage::CudaAdmission;
+use super::transform_ops::TransformIntoSource;
+use super::twist_flip::TwistExec;
 use super::*;
 
 /// The device replay of the one tree-transform body

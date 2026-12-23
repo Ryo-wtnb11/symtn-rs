@@ -10,11 +10,7 @@
 #[cfg(feature = "cgc-gen")]
 use std::sync::Arc;
 
-use symtn::sector::TypedSectorAdmission;
-use symtn::typed::{
-    TypedTensorConstructionDispatch, TypedTensorContractDispatch, TypedTensorModeDispatch,
-    TypedTensorTransformDispatch,
-};
+use symtn::bounds::TensorRule;
 use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
@@ -25,27 +21,7 @@ use crate::toy_rules;
 use crate::common::su_irrep;
 use toy_rules::{GenericLabel, GenericToy};
 
-/// The dispatch a provider needs for the fixture below.
-trait Mode<R: TypedSectorAdmission>:
-    TypedTensorModeDispatch<R>
-    + TypedTensorConstructionDispatch<R, f64>
-    + TypedTensorContractDispatch<R, f64>
-    + TypedTensorTransformDispatch<R, f64>
-{
-}
-
-impl<R: TypedSectorAdmission, M> Mode<R> for M where
-    M: TypedTensorModeDispatch<R>
-        + TypedTensorConstructionDispatch<R, f64>
-        + TypedTensorContractDispatch<R, f64>
-        + TypedTensorTransformDispatch<R, f64>
-{
-}
-
-fn tensor<R: TypedSectorAdmission>(leg: &GradedSpace<R>, rank: usize) -> TensorMap<R, f64>
-where
-    R::Mode: Mode<R>,
-{
+fn tensor<R: TensorRule<f64>>(leg: &GradedSpace<R>, rank: usize) -> TensorMap<R, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let legs = vec![leg; rank / 2];
     TensorMap::from_subblock_fn(engine, legs.clone(), legs, |trees, indices| {
@@ -93,10 +69,7 @@ fn hits(kind: symtn::cache::StructureCacheKind) -> u64 {
         .unwrap()
 }
 
-fn warm<R: TypedSectorAdmission>(leg: &GradedSpace<R>, rank: usize) -> Warm
-where
-    R::Mode: Mode<R>,
-{
+fn warm<R: TensorRule<f64>>(leg: &GradedSpace<R>, rank: usize) -> Warm {
     let engine = &mut symtn_dense::CpuEngine::serial();
     symtn::cache::clear();
     let leg = leg.clone();

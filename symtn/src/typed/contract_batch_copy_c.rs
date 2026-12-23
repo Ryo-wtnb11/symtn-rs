@@ -57,8 +57,8 @@ mod tests {
     #[ignore = "requires a real CUDA device"]
     fn cuda_copy_c_inactive_temporary_stays_zero_without_refill() {
         let cpu = &mut crate::typed::CpuEngine::serial();
-        let cuda = &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0))
-            .unwrap();
+        let cuda =
+            &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
         let v = GradedSpace::new(
             U1FusionRule,
             [(charge(0), 1), (charge(1), 2), (charge(2), 1)],

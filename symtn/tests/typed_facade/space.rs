@@ -538,8 +538,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     let _serial = crate::counting_alloc::serial();
     fn generic_dim<R>(space: &GradedSpace<R>) -> f64
     where
-        R: symtn::sector::TypedSectorAdmission,
-        R::Mode: symtn::typed::TypedSpaceModeDispatch<R>,
+        R: symtn::bounds::TensorRule<f64>,
     {
         space.dim().ok().unwrap()
     }

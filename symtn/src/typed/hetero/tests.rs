@@ -459,7 +459,7 @@ fn host_part_inner() {
     let large = leg(24);
     let x = TensorMap::<_, f64>::rand_with_seed(cpu, [&large, &large], [&large], 5).unwrap();
     let y = TensorMap::<_, f64>::rand_with_seed(cpu, [&large, &large], [&large], 6).unwrap();
-    let pool = crate::typed::Pool::builder().threads(4).build().unwrap();
+    let pool = crate::Pool::builder().threads(4).build().unwrap();
     let mut team = HeteroEngine::new(CpuEngine::new(pool), []).unwrap();
     let (mx, my) = (on_host(&x, &mut team), on_host(&y, &mut team));
     let first = mx.inner(&mut team, &my).unwrap();
@@ -1537,7 +1537,7 @@ fn contractions_of_a_host_part() {
 
 /// A Host CPU engine beside device 0's engine.
 fn device_hx() -> HeteroEngine {
-    let cuda = crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     HeteroEngine::new(CpuEngine::serial(), [cuda]).unwrap()
 }
 

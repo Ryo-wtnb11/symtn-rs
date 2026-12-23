@@ -169,8 +169,7 @@ fn expected_blocks<R, D>(
     mut value: impl FnMut(&BlockFusionTrees<R::Sector>, &[usize]) -> Complex64,
 ) -> Vec<Expected<R::Sector>>
 where
-    R: TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
+    R: symtn::bounds::TensorRule<D>,
     D: Val,
 {
     let codomain = t.codomain();
@@ -307,8 +306,7 @@ where
 /// sector and in the same (storage) order.
 fn assert_blocks_equal<R, D>(what: &str, t: &TensorMap<R, D>, expected: &[Expected<R::Sector>])
 where
-    R: TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
+    R: symtn::bounds::TensorRule<D>,
     D: Val,
 {
     let blocks: Vec<_> = t.blocks().unwrap().collect();
@@ -350,8 +348,7 @@ fn subblock_value<'a, R, D>(
     t: &'a TensorMap<R, D>,
 ) -> impl FnMut(&BlockFusionTrees<R::Sector>, &[usize]) -> Complex64 + 'a
 where
-    R: TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
+    R: symtn::bounds::TensorRule<D>,
     D: Val,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -369,9 +366,7 @@ fn label_case<R, D>(
     domain: &[&GradedSpace<R>],
 ) -> TensorMap<R, D>
 where
-    R: TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R>
-        + symtn::typed::TypedTensorConstructionDispatch<R, D>,
+    R: symtn::bounds::TensorRule<D>,
     D: Val,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -398,8 +393,7 @@ where
 /// adjoint's subblocks.
 fn adjoint_case<R, D>(what: &str, t: &TensorMap<R, D>)
 where
-    R: TypedSectorAdmission + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>,
+    R: symtn::bounds::TensorRule<D> + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: Val,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -409,8 +403,7 @@ where
 
 fn lazy_adjoint_case<R, D>(what: &str, t: &TensorMap<R, D>, lazy: &TensorMap<R, D>)
 where
-    R: TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
+    R: symtn::bounds::TensorRule<D>,
     D: Val,
 {
     let parent = t.dense_data().unwrap().as_ptr();
@@ -442,9 +435,7 @@ where
 /// Returns whether some factor block was TensorKit's empty view.
 fn compose_case<R, D>(what: &str, a: &TensorMap<R, D>, b: &TensorMap<R, D>) -> bool
 where
-    R: TypedSectorAdmission,
-    R::Mode:
-        symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedTensorContractDispatch<R, D>,
+    R: symtn::bounds::TensorRule<D>,
     D: Val,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -762,8 +753,7 @@ mod cuda {
     /// parent's, for a lazy adjoint) without relayout.
     fn device_case<R, D>(cuda: &mut symtn::CudaEngine, what: &str, host: &TensorMap<R, D>)
     where
-        R: TypedSectorAdmission,
-        R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
+        R: symtn::bounds::TensorRule<D>,
         D: Val + symtn::bounds::CudaPayload + symtn::bounds::CudaScalar,
     {
         let device: TensorMap<R, D, CudaStorage<D>> = host.place(cuda).unwrap();
@@ -824,10 +814,7 @@ mod cuda {
         v: &GradedSpace<R>,
         w: &GradedSpace<R>,
     ) where
-        R: TypedSectorAdmission + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>,
-        R::Mode: symtn::typed::TypedTensorModeDispatch<R>
-            + symtn::typed::TypedTensorConstructionDispatch<R, D>
-            + symtn::typed::TypedAdjointSpace<R>,
+        R: symtn::bounds::TensorRule<D> + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>,
         D: Val + symtn::bounds::CudaPayload + symtn::bounds::CudaScalar,
     {
         let t = label_case::<R, D>(what, &[v, w], &[v]);

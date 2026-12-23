@@ -27,6 +27,7 @@ use symtn_operations::{
 use symtn_tensors::{tree_transform_contributions, tree_transform_subset, RegionDevices};
 
 use super::super::cuda_storage::CudaAdmission;
+use super::super::transform_ops::TransformIntoSource;
 use super::elementwise::{admit_operands, collect, owned, part_fault, poisoned, written, PartOut};
 use super::stage::{gather_cuda, gather_host};
 use super::*;

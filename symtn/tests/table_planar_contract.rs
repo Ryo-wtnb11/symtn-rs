@@ -679,19 +679,17 @@ fn fermionic_planar_contract_into_is_alpha_steps_plus_beta() {
 mod checked_fermionic {
     use super::*;
     use crate::checked_core_region_oracle::fermionic::{
-        compare, filled, label_entries, su2_spaces, su3_space, FermionMode,
+        compare, filled, label_entries, su2_spaces, su3_space,
     };
     use crate::numerics;
     use symtn::bounds::TensorScalar;
-    use symtn::sector::TypedSectorAdmission;
 
     fn rows<R, D>(
         v: &GradedSpace<R>,
         value: impl Fn(f64, f64) -> D + Copy,
     ) -> (TensorMap<R, D>, usize)
     where
-        R: TypedSectorAdmission + std::fmt::Debug,
-        R::Mode: FermionMode<R, D> + symtn::typed::TypedAdjointSpace<R>,
+        R: symtn::bounds::TensorRule<D> + std::fmt::Debug,
         D: TensorScalar + numerics::Numeric,
     {
         let engine = &mut symtn_dense::CpuEngine::serial();

@@ -1,4 +1,5 @@
 pub mod symtn_core
+pub use symtn_core::BraidingStyle
 pub use symtn_core::BraidingStyleKind
 pub use symtn_core::CU1Error
 pub use symtn_core::CU1FusionRule
@@ -26,7 +27,9 @@ pub use symtn_core::EnumeratedCodec
 pub use symtn_core::FermionParityFusionRule
 pub use symtn_core::FermionParityIrrep
 pub use symtn_core::FusionAlgebraError
+pub use symtn_core::FusionCategory
 pub use symtn_core::FusionRule
+pub use symtn_core::FusionStyle
 pub use symtn_core::FusionStyleKind
 pub use symtn_core::GenericFArray
 pub use symtn_core::GenericFusionSymbols
@@ -39,6 +42,7 @@ pub use symtn_core::HalfIntError
 pub use symtn_core::InfallibleGeneric
 pub use symtn_core::IntoSector
 pub use symtn_core::LieError
+pub use symtn_core::LieGroup
 pub use symtn_core::LieGroupFusionRule
 pub use symtn_core::LieGroupFusionRuleError
 pub use symtn_core::LieIrrep

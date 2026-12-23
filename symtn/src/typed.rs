@@ -84,96 +84,39 @@ use crate::sector::{
     MultiplicityFreeRigidSymbols, PhysicalFusionBasis, ProductSectorCodec, SectorCodec,
     TypedSectorAdmission,
 };
-/// Causes carried by [`Error`] variants.
-pub use symtn_core::{CheckedGenericStructureError, CoreError, FusionAlgebraError};
-/// Flat f64 CUDA storage used by explicit typed ownership transfer.
+// Names of other modules and crates the operations below use. Each has its
+// public path at the crate root, in `error` or in `expert`.
+pub(crate) use crate::error::{
+    Alternative, BraidingOp, CheckedGenericPlanError, CheckedGenericStructureError, CoreError,
+    FusionAlgebraError, OperationError, PhysicalDenseError,
+};
+pub(crate) use crate::expert::{BlockKey, FusionTreePairKey};
+pub(crate) use crate::facade_error::Error;
+pub(crate) use num_complex::{Complex32, Complex64};
+pub(crate) use symtn_core::MultiplicityIndex;
 #[cfg(feature = "cuda")]
-pub use symtn_tensors::cuda::CudaStorage;
-pub use symtn_tensors::CheckedGenericPlanError;
-pub use symtn_tensors::{BraidingOp, OperationError};
-
-pub use crate::error::PhysicalDenseError;
-
-/// Every fallible method here returns this error.
-pub use crate::error::{Alternative, ExternalError};
-pub use crate::facade_error::Error;
-/// The complex payload scalars.
-pub use num_complex::{Complex32, Complex64};
-/// Block and fusion-tree keys and vertex labels read from a [`TensorMap`],
-/// and the error of a checked fusion-space query.
-pub use symtn_core::{
-    BlockKey, BlockKeyKind, CheckedFusionSpaceError, FusionTreeGroupKey, FusionTreeKey,
-    FusionTreePairKey, MultiplicityIndex, OpaqueBlockKey,
+pub(crate) use symtn_dense::CudaEngine;
+pub(crate) use symtn_dense::{CpuEngine, Engine};
+pub(crate) use symtn_matrixalgebra::{
+    Eig, Eigh, FactorScalar, HermitianTol, LeftPolar, Lq, Qr, RightPolar, SpectrumMagnitude, Svd,
+    Truncation, TruncationSpace,
 };
-/// The caller-owned execution resources every numerical operation takes as
-/// its first argument (any [`ExecContext`], which every engine is):
-/// tenferro's engine trait, its CPU engine, the CPU engine's thread pool,
-/// the pool's thread placement and the engine's batch policy.
-///
-/// How grouped dense blocks (the recoupling and contraction GEMM batches and
-/// the sector-block factorizations) use a pooled `CpuEngine`'s threads is the
-/// engine's batch policy, an engine-owned setting symtn never overrides. The
-/// default (`CpuBatchStrategy::Auto`) starts from
-/// an equal-share placement, blocks largest first on the least loaded lane,
-/// with at most as many lanes as the engine's batch decision; another
-/// candidate placement replaces it only when it strictly improves the
-/// modeled score, and each block runs on its lane's whole thread share
-/// (the cost model and the candidates: `docs/backend_policy.md`, "Parallel
-/// execution"). A forced policy (`Inner`, `Outer`, `Split`, `Sequential`) is
-/// instead placed by the engine's batch decision, which is
-/// then authoritative. A caller can still give each GEMM the whole pool:
-/// `CpuEngine::new(pool).with_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Inner))`,
-/// or `set_batch_policy` on an existing engine.
-pub use symtn_dense::{
-    CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Engine, PinStrategy, Pool, PoolError,
-};
+#[cfg(feature = "cuda")]
+pub(crate) use symtn_tensors::cuda::CudaStorage;
+pub(crate) use symtn_tensors::RecouplingCoefficientAction;
 mod exec_context;
 pub use exec_context::{Engines, ExecContext};
-/// The caller-owned CUDA engine every device operation borrows, the device
-/// id it opens on, and the error of opening it.
-///
-/// Opening an engine compiles tenferro-gpu's device kernels with NVRTC, seconds
-/// per kernel module, so hold one long-lived engine per device (and thread)
-/// rather than one per task. `TENFERRO_CUDA_ARTIFACT_CACHE=<dir>` persists the
-/// compiled kernels in `<dir>` for later engines and processes.
-#[cfg(feature = "cuda")]
-pub use symtn_dense::{CudaDeviceId, CudaEngine, CudaEngineError};
-/// The device-scalar supertrait of [`CudaPayload`] and its real counterpart.
-#[cfg(feature = "cuda")]
-pub use symtn_dense::{CudaRealScalar, CudaScalar};
-/// The dense-scalar supertrait of the payload traits; its `Eig` is the
-/// payload of [`TensorMap::eig_full`].
-pub use symtn_matrixalgebra::FactorScalar;
-pub use symtn_matrixalgebra::HermitianTol;
-/// The spectrum-magnitude bound of [`GradedSpace::find_truncated`]. Concrete
-/// `f64`/`Complex64` callers never name it, but a caller generic over the
-/// payload must, so it is re-exported here rather than left unnameable
-/// outside the crate.
-pub use symtn_matrixalgebra::SpectrumMagnitude;
-/// Named factor sets returned by the factorization methods of [`TensorMap`].
-/// They are defined next to the expert factorizations in `symtn-matrixalgebra`,
-/// which return the same types, and re-exported here.
-pub use symtn_matrixalgebra::{Eig, Eigh, LeftPolar, Lq, Qr, RightPolar, Svd};
-/// [`GradedSpace::find_truncated`] and the truncated factorizations take
-/// these.
-pub use symtn_matrixalgebra::{Truncation, TruncationError, TruncationSpace};
-/// The coefficient action a payload scalar supports; physical-basis
-/// expansion and projection name it as a bound.
-pub use symtn_tensors::RecouplingCoefficientAction;
 
 use symtn_matrixalgebra::seam::{rescaled_power_norm, Float, Zero};
 use symtn_matrixalgebra::BoundDynFactor;
 
 use crate::engine_lease::{Ctx, Ctxs};
-pub use crate::tensor_product::CheckedGenericTensorProductError;
 use crate::tensor_product::{
     internal_layout_error, tensorproduct_owned_checked_generic,
     tensorproduct_owned_multiplicity_free,
 };
 
 mod batched;
-#[doc(hidden)]
-pub use batched::StackExec;
 pub use batched::{
     BatchError, ComposePlan, ContractPlan, ContractWorkspace, EighFullPlan, EighFullWorkspace,
     EighStackOutput, MemberFault, PayloadRepresentation, SignatureField, StackedTensorMap,
@@ -188,15 +131,13 @@ mod spectrum_match_tests;
 pub use serialization::{
     DecodeError, DecodeLimits, EncodeError, PersistedScalar, TypedPersistenceCodec,
 };
-pub use symtn_core::{PersistedRule, PersistedRuleError};
 
 mod scalar;
+pub use linear_ops::ElementwiseExec;
 use linear_ops::{
     axpby_into_checked, destination_precheck, destination_slice, destination_storage_mut,
     require_destination_space,
 };
-#[doc(hidden)]
-pub use linear_ops::{ElementwiseExec, ScaleFactor};
 pub use scalar::{AdvancedLinalgScalar, FactorizationScalar, TensorScalar};
 #[cfg(feature = "cuda")]
 pub use scalar::{CudaFactorizationPayload, CudaPayload};
@@ -241,8 +182,9 @@ use symtn_matrixalgebra::seam::{compact_factor_routes, CompactFactorPlan, Compac
 mod dispatch;
 #[cfg(feature = "autodiff")]
 use dispatch::PayloadOperand;
+pub use dispatch::TensorRule;
 pub use dispatch::{
-    BondOutput, BondTransform, TensorRule, TypedAdjointSpace, TypedSpaceModeDispatch,
+    BondOutput, BondTransform, TypedAdjointSpace, TypedSpaceModeDispatch,
     TypedTensorConstructionDispatch, TypedTensorContractDispatch, TypedTensorFlipDispatch,
     TypedTensorModeDispatch, TypedTensorProductDispatch, TypedTensorRootDispatch,
     TypedTensorTraceDispatch, TypedTensorTransformDispatch, TypedTensorTwistDispatch,
@@ -252,14 +194,10 @@ use dispatch::{
     MultiplicityFreeContractExecution, MultiplicityFreeTransformExecution, TwistCoefficient,
 };
 mod factorize;
-pub use factorize::FusionMode;
-#[doc(hidden)]
-pub use factorize::{FactorExec, LqExec, PolarExec};
+pub use factorize::{FactorExec, FusionMode, LqExec, PolarExec};
 mod checked_generic_contract;
 mod mode_dispatch;
 use checked_generic_contract::write_identity_blocks_generic;
-#[doc(hidden)]
-pub use symtn_tensors::admit_braiding;
 mod space;
 use space::{
     embedded_space, require_embedding_set, require_restriction_set, restricted_space,
@@ -282,7 +220,6 @@ pub use fusion_tree::{
 mod dest;
 pub use dest::Dest;
 mod tensor_repr;
-#[doc(hidden)]
 pub use tensor_repr::ConvertExec;
 use tensor_repr::{
     materialize_unsupported, owned_repr, TypedAdjointView, TypedTensorBody, TypedTensorRepr,
@@ -292,7 +229,6 @@ mod cat;
 mod compact_arms;
 mod construction;
 mod contract_ops;
-#[doc(hidden)]
 pub use checked_generic_contract::TraceExec;
 pub use contract_ops::ContractSpec;
 #[cfg(feature = "autodiff")]
@@ -301,8 +237,6 @@ pub use contract_ops::PlannedRoute;
 use contract_ops::{contract_or_compose_request, Contraction};
 use contract_ops::{contract_request, ContractInput};
 pub use contract_ops::{ContractExec, ContractReplay, PreparedExec};
-/// The seam `symtn-network` drives; not part of the facade.
-#[doc(hidden)]
 pub mod __network;
 #[cfg(feature = "cuda")]
 mod cuda_contract;
@@ -312,17 +246,14 @@ mod cuda_ops;
 mod cuda_scalar;
 #[cfg(feature = "cuda")]
 mod cuda_transfer;
-mod place;
-pub use place::PlaceExec;
 #[cfg(feature = "cuda")]
 mod cuda_transform;
 mod inspection;
-#[doc(hidden)]
+mod place;
 pub use inspection::MaterializeExec;
 #[cfg(feature = "autodiff")]
 mod autodiff;
 mod linear_ops;
-/// Tracked tensors and their automatic differentiation (feature `autodiff`).
 #[cfg(feature = "autodiff")]
 pub use autodiff::{
     AdOperand, AdRuntime, AdScalar, AdSession, AdTangent, AdTracked, Caution, DegeneracyPolicy,
@@ -331,18 +262,14 @@ pub use autodiff::{
 mod network_seam;
 #[cfg(test)]
 use network_seam::NetworkDegeneracyRestriction;
-mod reduction_ops;
-#[doc(hidden)]
-pub use reduction_ops::{ReduceExec, ScalarExec, ScaleByInverse};
+pub(crate) mod reduction_ops;
 mod restrict;
 #[cfg(feature = "autodiff")]
 use restrict::embed_payload;
 use restrict::restrict_payload;
-#[doc(hidden)]
 pub use restrict::RestrictExec;
 mod storage;
 pub(crate) use storage::sealed::{ExecToken, EXEC};
-#[doc(hidden)]
 pub use storage::TypedStorage;
 pub(crate) use storage::{admit_host_engine, host_engine, resolve_engine, with_context_lease};
 #[cfg(feature = "cuda")]
@@ -362,10 +289,7 @@ use transform_ops::{
     lazy_adjoint_of_transformed_parent, map_spectrum_dtype, scale_by_beta, transform_source_len,
     with_transform_into_source, CheckedGenericTreeLane, HostTreeLane, MultiplicityFreeTreeLane,
 };
-#[doc(hidden)]
-pub use transform_ops::{TransformExec, TransformExecError, TransformIntoSource, TreeReplay};
-#[doc(hidden)]
-pub use twist_flip::{FlipExec, TwistExec};
+pub use transform_ops::{TransformExec, TransformExecError, TreeReplay};
 
 /// In-module gates on the typed facade's private state.
 ///

@@ -126,8 +126,7 @@ macro_rules! for_each_symmetry {
 /// the others (two runs per such sector).
 pub fn selections<R>(leg: &symtn::GradedSpace<R>) -> Vec<symtn::LegSelection<R>>
 where
-    R: symtn::sector::TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
+    R: symtn::bounds::TensorRule<f64>,
 {
     let sectors = leg.sectors().unwrap();
     let degeneracies = leg.degeneracies();

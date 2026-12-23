@@ -224,7 +224,7 @@ pub mod sector;
 mod tensor_product;
 #[cfg(test)]
 mod test_cache;
-pub mod typed;
+mod typed;
 
 /// Formula-first explanation of symtn's tensor-map convention, duals,
 /// contractions, block layout, and weighted norms.

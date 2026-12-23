@@ -164,7 +164,7 @@ where
     }
 
     /// Returns `factor * self`: `factor` a payload scalar, or on tracked
-    /// storage a tracked scalar of the payload dtype ([`ScaleFactor`]); a
+    /// storage a tracked scalar of the payload dtype; a
     /// tracked scalar of another dtype goes through `AdScalar::convert` first.
     ///
     /// Compact diagonal storage stays compact. A dense lazy adjoint remains

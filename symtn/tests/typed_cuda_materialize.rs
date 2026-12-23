@@ -94,11 +94,8 @@ fn check<R, D>(
     R: symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec
-        + symtn::sector::TypedSectorAdmission<Mode = symtn::sector::MultiplicityFreeAdmissionMode>
+        + symtn::bounds::TensorRule<D, Mode = symtn::sector::MultiplicityFreeAdmissionMode>
         + std::fmt::Debug,
-    R::Mode: symtn::typed::TypedAdjointSpace<R>
-        + symtn::typed::TypedTensorConstructionDispatch<R, D>
-        + symtn::typed::TypedTensorTransformDispatch<R, D>,
     D: Bits + symtn::bounds::CudaPayload,
 {
     assert!(host.subblock_count() >= 2, "{what}: multi-block fixture");
@@ -249,11 +246,8 @@ fn fixtures<R, D>(
     R: symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec
-        + symtn::sector::TypedSectorAdmission<Mode = symtn::sector::MultiplicityFreeAdmissionMode>
+        + symtn::bounds::TensorRule<D, Mode = symtn::sector::MultiplicityFreeAdmissionMode>
         + std::fmt::Debug,
-    R::Mode: symtn::typed::TypedAdjointSpace<R>
-        + symtn::typed::TypedTensorConstructionDispatch<R, D>
-        + symtn::typed::TypedTensorTransformDispatch<R, D>,
     D: Bits + symtn::bounds::CudaPayload,
 {
     let dual = leg.dual().unwrap();
@@ -388,9 +382,6 @@ fn adjoint_upload<D>(
 ) -> u64
 where
     D: Bits + symtn::bounds::CudaPayload,
-    <U1FusionRule as symtn::sector::TypedSectorAdmission>::Mode:
-        symtn::typed::TypedTensorConstructionDispatch<U1FusionRule, D>
-            + symtn::typed::TypedTensorTransformDispatch<U1FusionRule, D>,
 {
     check(engine, cuda, host, what);
     let lazy = host.place(cuda).unwrap().adjoint(cuda).unwrap();

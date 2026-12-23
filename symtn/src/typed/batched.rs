@@ -174,8 +174,8 @@ where
     /// Builds no new structure: it clones the shared hom-space and block
     /// structure handles.
     ///
-    /// Why bounded on [`StackExec`]: a signature keys stacking and prepared
-    /// plans, which only stackable storages have; a `Mixed` payload's
+    /// Only stackable storages have one: a signature keys stacking and prepared
+    /// plans, and a `Mixed` payload's
     /// per-block residency is not part of the signature, so two of them
     /// differing only there would compare equal.
     pub fn structure_signature(&self) -> StructureSignature {
