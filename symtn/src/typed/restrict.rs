@@ -59,7 +59,7 @@ where
                         .collect(),
                 });
             }
-            return Ok(self.with_spectrum_on(destination, kept));
+            return Ok(TensorMap::with_spectrum_on(destination, kept));
         }
         let (source, source_data) = self.fusion_operand_and_data();
         let data = restrict_payload(
@@ -69,7 +69,6 @@ where
             &restriction_runs(self.rank(), legs),
         )?;
         Ok(Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(destination, data)),
         })
     }
@@ -100,7 +99,6 @@ where
             &restriction_runs(self.rank(), legs),
         )?;
         Ok(Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(destination, data)),
         })
     }

@@ -169,7 +169,6 @@ where
                     .rebind_validated(&body.space.validated_layout())
                     .map_err(Error::from)?;
                 Ok(Some(Self {
-                    runtime: self.runtime.clone(),
                     repr: owned_repr(TypedTensorBody::with_shared_payload(
                         space,
                         Arc::clone(&body.data),
@@ -536,7 +535,10 @@ where
             }
         })
         .collect();
-    Some(tensor.with_spectrum_on(tensor.logical_space().clone(), scaled))
+    Some(TensorMap::with_spectrum_on(
+        tensor.logical_space().clone(),
+        scaled,
+    ))
 }
 
 /// The compact rank-(1,1) transforms, one body for both modes; `None` for
@@ -586,7 +588,7 @@ where
     )?;
     let data = match (output, braid) {
         (BondOutput::Spectrum(spectrum), false) => {
-            return Ok(Some(tensor.with_spectrum_on(destination, spectrum)));
+            return Ok(Some(TensorMap::with_spectrum_on(destination, spectrum)));
         }
         // Why unreachable: rank-one trees compile to one `Single` term per
         // block, and a swap does not ask for representability.
@@ -600,7 +602,7 @@ where
         }
         (BondOutput::Dense(data), true) => data,
     };
-    Ok(Some(tensor.published(destination, data)))
+    Ok(Some(TensorMap::published(destination, data)))
 }
 
 /// The full trace of a rank-(1,1) compact diagonal over its only pair, read

@@ -18,15 +18,15 @@ use crate::tensor_product::CheckedGenericTensorProductError;
 use crate::typed::{PayloadRepresentation, SignatureField};
 
 /// Error produced by the user-layer [`crate::typed::TensorMap`] /
-/// [`crate::typed::GradedSpace`] / [`crate::typed::Runtime`] API.
+/// [`crate::typed::GradedSpace`] API.
 ///
 /// Lower-layer errors ([`CoreError`], [`OperationError`]) are passed through,
 /// except that a lower internal invariant ([`OperationError::Internal`],
 /// [`OperationError::StructureMismatch`]) becomes [`Error::Internal`] and a
 /// device tree-transform limit becomes [`Error::UnsupportedOnDevice`].
 /// [`Error::Internal`] reports a bug in symtn itself, whichever layer
-/// detects it; the remaining variants report user-level misuse (mixing rules
-/// or mixing runtimes).
+/// detects it; the remaining variants report user-level misuse (such as
+/// mixing rules).
 ///
 /// A wrapping variant's `Display` names only its own layer; the wrapped error
 /// is reached through [`std::error::Error::source`], so a chain printer shows
@@ -46,8 +46,6 @@ pub enum Error {
     FusionAlgebra(Box<FusionAlgebraError>),
     /// The operands carry different fusion rules (e.g. U1 vs Z2).
     RuleMismatch,
-    /// The operands belong to different [`crate::typed::Runtime`]s.
-    RuntimeMismatch,
     /// The operands live on different placements (host vs device, different
     /// devices, or different CUDA engines, which are separate allocation
     /// domains even on one device); transfer explicitly with `place` first.
@@ -225,7 +223,6 @@ impl fmt::Display for Error {
                 f.write_str("the fusion algebra cannot represent the requested dual or fusion output")
             }
             Self::RuleMismatch => write!(f, "operands use different fusion rules"),
-            Self::RuntimeMismatch => write!(f, "operands belong to different runtimes"),
             Self::PlacementMismatch => write!(
                 f,
                 "operands live on different placements (transfer explicitly first)"

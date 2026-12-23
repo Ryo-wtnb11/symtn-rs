@@ -29,9 +29,9 @@ where
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D, Self>, Error> {
-        let (op, restricted) = leg_op::<R, D>(&t.runtime, t.logical_space(), legs, false)?;
+        let (op, restricted) = leg_op::<R, D>(t.logical_space(), legs, false)?;
         let value = record(engines, Arc::new(op), &[payload(t)?])?;
-        Ok(t.published(restricted, Tracked { value }))
+        Ok(TensorMap::published(restricted, Tracked { value }))
     }
 
     fn embed_leg(
@@ -43,7 +43,6 @@ where
         require_embedding_set(t.logical_space(), legs)?;
         let parent = embedded_space(t.logical_space(), legs)?;
         let map = LegMap::<R, D> {
-            runtime: t.runtime.clone(),
             parent: parent.clone(),
             restricted: t.logical_space().clone(),
             legs: legs
@@ -54,7 +53,7 @@ where
             dtype: std::marker::PhantomData,
         };
         let value = record_map(engines, map, payload(t)?)?;
-        Ok(t.published(parent, Tracked { value }))
+        Ok(TensorMap::published(parent, Tracked { value }))
     }
 }
 
@@ -62,7 +61,6 @@ where
 /// `embed`, of the embedding of those legs back onto `parent`, for the
 /// rules that emit one; and the restricted space.
 pub(super) fn leg_op<R, D>(
-    runtime: &Runtime,
     parent: &BoundDynamicFusionMapSpace<R>,
     legs: &[(usize, &LegSelection<R>)],
     embed: bool,
@@ -75,7 +73,6 @@ where
     require_restriction_set(parent, legs)?;
     let restricted = restricted_space(parent, legs)?;
     let map = LegMap::<R, D> {
-        runtime: runtime.clone(),
         parent: parent.clone(),
         restricted: restricted.clone(),
         legs: legs
@@ -92,7 +89,6 @@ where
 /// `restricted`, or, when `embed`, the embedding of `legs` from
 /// `restricted` back onto `parent`.
 struct LegMap<R, D> {
-    runtime: Runtime,
     parent: BoundDynamicFusionMapSpace<R>,
     restricted: BoundDynamicFusionMapSpace<R>,
     legs: Vec<(usize, LegSelection<R>)>,
@@ -125,10 +121,6 @@ where
     type Family = Leg;
     type Rule = R;
     type Scalar = D;
-
-    fn runtime(&self) -> &Runtime {
-        &self.runtime
-    }
 
     fn input_space(&self) -> &BoundDynamicFusionMapSpace<R> {
         if self.embed {
@@ -195,7 +187,6 @@ where
     /// (`src/factorizations/pullbacks.jl:27-44`).
     fn adjoint(&self) -> Self {
         Self {
-            runtime: self.runtime.clone(),
             parent: self.parent.clone(),
             restricted: self.restricted.clone(),
             legs: self.legs.clone(),

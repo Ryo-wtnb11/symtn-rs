@@ -304,7 +304,6 @@ pub(super) fn collect<D: CudaPayload>(
 impl<R, D: CudaPayload> TensorMap<R, D, Mixed<D>> {
     pub(super) fn with_mixed(&self, mixed: Mixed<D>) -> Self {
         Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(self.logical_space().clone(), mixed)),
         }
     }
@@ -1228,6 +1227,9 @@ where
                 }
             },
         )?;
-        Ok(t.published(t.logical_space().clone(), collect(residency, outputs)))
+        Ok(TensorMap::published(
+            t.logical_space().clone(),
+            collect(residency, outputs),
+        ))
     }
 }

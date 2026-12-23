@@ -512,7 +512,7 @@ where
             }
             _ => (self.space(space), adjoint),
         };
-        ContractOp::compose::<R, D>(&self.map.runtime, operands.map(operand), self.space(target))
+        ContractOp::compose::<R, D>(operands.map(operand), self.space(target))
     }
 
     /// The solve on `A`'s space, adjoint or plain, with an addend on `Q`'s
@@ -524,7 +524,6 @@ where
         check: Check,
     ) -> Result<TriangularSolveOp, SemanticAdError> {
         TriangularSolveOp::new::<R, D>(
-            &self.map.runtime,
             [Space::Q, Space::A, Space::R].map(|space| self.space(space)),
             adjoint,
             addend,

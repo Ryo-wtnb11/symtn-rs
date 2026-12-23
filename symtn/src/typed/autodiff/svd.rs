@@ -145,7 +145,6 @@ where
             ));
         };
         let pullback = Pullback::<R, D> {
-            runtime: &map.runtime,
             source: &map.source,
             compact: [u_space, s_space, vh_space],
             kept: None,
@@ -342,7 +341,6 @@ where
         (true, Some(delta_u)) => {
             let phases = infinitesimal_phases::<R, D>(
                 builder,
-                &map.runtime,
                 [&map.outputs[0], &map.outputs[1]],
                 FactorOperation::SvdCompact.name(),
                 tol,
@@ -447,7 +445,6 @@ where
     /// flagged), published on `target`.
     fn compose(&self, operands: [(Space, bool); 2], target: Space) -> ContractOp {
         ContractOp::compose::<R, D>(
-            &self.map.runtime,
             operands.map(|(space, adjoint)| (self.space(space), adjoint)),
             self.space(target),
         )
@@ -495,7 +492,6 @@ where
     /// `spec` of a payload on `on` with the singular values as spectrum.
     fn spectral(&self, on: Space, spec: Spectral) -> Result<SpectralScaleOp, SemanticAdError> {
         SpectralScaleOp::new::<R, D>(
-            &self.map.runtime,
             self.space(on),
             self.space(Space::S),
             spec,
@@ -596,12 +592,7 @@ where
         );
     }
     let map = KeptMap::<R, D> {
-        compact: FactorMap::new(
-            t.runtime.clone(),
-            t.logical_space().clone(),
-            spaces.to_vec(),
-            SvdKind,
-        ),
+        compact: FactorMap::new(t.logical_space().clone(), spaces.to_vec(), SvdKind),
         kept: Kept {
             selection: selection.clone(),
             complement: complement(selection)?,
@@ -617,7 +608,7 @@ where
     let [u, s, vh]: [_; 3] = kept
         .into_iter()
         .zip(values)
-        .map(|(space, value)| t.published(space, Tracked { value }))
+        .map(|(space, value)| TensorMap::published(space, Tracked { value }))
         .collect::<Vec<_>>()
         .try_into()
         .map_err(|_| Error::Internal("the truncated SVD returns three kept factors"))?;
@@ -706,20 +697,15 @@ where
     /// embedding of its kept factor back.
     fn leg(&self, slot: usize, embed: bool) -> Result<LegOp, SemanticAdError> {
         let legs = svd_bond_legs(self.compact.outputs[0].space().nout(), &self.kept.selection);
-        leg_op::<R, D>(
-            &self.compact.runtime,
-            &self.compact.outputs[slot],
-            &legs[slot],
-            embed,
-        )
-        .map(|(op, _)| op)
-        .map_err(|error| {
-            invariant(
-                KEPT_SVD_FAMILY,
-                SemanticAdRuleRole::PrimalVjp,
-                &error.to_string(),
-            )
-        })
+        leg_op::<R, D>(&self.compact.outputs[slot], &legs[slot], embed)
+            .map(|(op, _)| op)
+            .map_err(|error| {
+                invariant(
+                    KEPT_SVD_FAMILY,
+                    SemanticAdRuleRole::PrimalVjp,
+                    &error.to_string(),
+                )
+            })
     }
 }
 
@@ -759,8 +745,7 @@ where
 
     fn same(&self, other: &dyn KeptPayload) -> bool {
         other.as_any().downcast_ref::<Self>().is_some_and(|other| {
-            self.compact.runtime.same_runtime(&other.compact.runtime)
-                && self.compact.source.space() == other.compact.source.space()
+            self.compact.source.space() == other.compact.source.space()
                 && self
                     .compact
                     .outputs
@@ -873,7 +858,6 @@ where
             .all(|cotangent| matches!(cotangent, AdValue::Absent))
         {
             let pullback = Pullback::<R, D> {
-                runtime: &self.compact.runtime,
                 source: &self.compact.source,
                 compact: [u_space, s_space, vh_space],
                 kept: Some(&self.kept),
@@ -995,7 +979,6 @@ impl SemanticPrimalVjpRule for KeptSvdRule {
 /// compact factors `U`, `S`, `Vᴴ`, and the kept set when it is not the
 /// whole bond.
 struct Pullback<'a, R, D> {
-    runtime: &'a Runtime,
     source: &'a BoundDynamicFusionMapSpace<R>,
     compact: [&'a BoundDynamicFusionMapSpace<R>; 3],
     kept: Option<&'a Kept<R>>,
@@ -1013,16 +996,6 @@ where
         invariant(FACTOR_FAMILY, SemanticAdRuleRole::PrimalVjp, message)
     }
 
-    /// `compose` of payloads on `operands` (each taken as its adjoint where
-    /// flagged), published on `target`.
-    fn compose(
-        &self,
-        operands: [(&BoundDynamicFusionMapSpace<R>, bool); 2],
-        target: &BoundDynamicFusionMapSpace<R>,
-    ) -> ContractOp {
-        ContractOp::compose::<R, D>(self.runtime, operands, target)
-    }
-
     /// `spec` of a payload on `on`, with the spectrum on `bond`.
     fn spectral(
         &self,
@@ -1030,15 +1003,8 @@ where
         bond: &BoundDynamicFusionMapSpace<R>,
         spec: Spectral,
     ) -> Result<SpectralScaleOp, SemanticAdError> {
-        SpectralScaleOp::new::<R, D>(
-            self.runtime,
-            on,
-            bond,
-            spec,
-            FactorOperation::SvdCompact.name(),
-            self.tol,
-        )
-        .map_err(|error| Self::fail(&error.to_string()))
+        SpectralScaleOp::new::<R, D>(on, bond, spec, FactorOperation::SvdCompact.name(), self.tol)
+            .map_err(|error| Self::fail(&error.to_string()))
     }
 
     /// The restriction of `legs` of a payload on `parent` (or, when
@@ -1049,8 +1015,7 @@ where
         legs: &[(usize, &LegSelection<R>)],
         embed: bool,
     ) -> Result<(LegOp, BoundDynamicFusionMapSpace<R>), SemanticAdError> {
-        leg_op::<R, D>(self.runtime, parent, legs, embed)
-            .map_err(|error| Self::fail(&error.to_string()))
+        leg_op::<R, D>(parent, legs, embed).map_err(|error| Self::fail(&error.to_string()))
     }
 
     /// MatrixAlgebraKit's `svd_pullback!(ΔA, A, USVᴴ, ΔUSVᴴ, ind)`
@@ -1174,12 +1139,14 @@ where
             };
             let mut blocks = Vec::new();
             if let Some(delta_u) = delta_u {
-                let product = self.compose([(u_space, true), (u_w_space, false)], &x_space);
+                let product =
+                    ContractOp::compose::<R, D>([(u_space, true), (u_w_space, false)], &x_space);
                 let x = emit(builder, product, &[u, delta_u])?;
                 blocks.push(onto_bond(builder, x, &into_x)?);
             }
             if let Some(delta_vh) = delta_vh {
-                let product = self.compose([(vh_w_space, false), (vh_space, true)], &y_space);
+                let product =
+                    ContractOp::compose::<R, D>([(vh_w_space, false), (vh_space, true)], &y_space);
                 let y = emit(builder, product, &[delta_vh, vh])?;
                 blocks.push(onto_bond(builder, y, &into_y)?);
             }
@@ -1241,7 +1208,6 @@ where
                 blocks.push(ds);
             }
             let middle = SpectralScaleOp::sum::<R, D>(
-                self.runtime,
                 s_space,
                 terms,
                 blocks.len(),
@@ -1255,7 +1221,8 @@ where
                 Some(w) => emit(builder, self.leg(s_space, &[(1, w)], false)?.0, &[n])?,
                 None => n,
             };
-            let product = self.compose([(u_space, false), (&x_space, false)], u_w_space);
+            let product =
+                ContractOp::compose::<R, D>([(u_space, false), (&x_space, false)], u_w_space);
             left.push(emit(builder, product, &[u, n_w])?);
             if let (Some(w), Some(complement)) =
                 (w, self.kept.and_then(|kept| kept.complement.as_ref()))
@@ -1264,14 +1231,17 @@ where
                 let n_cross = emit(builder, cross, &[n])?;
                 let (rest, rest_space) = self.leg(vh_space, &[(0, complement)], false)?;
                 let vh_rest = emit(builder, rest, &[vh])?;
-                let product =
-                    self.compose([(&cross_space, false), (&rest_space, false)], vh_w_space);
+                let product = ContractOp::compose::<R, D>(
+                    [(&cross_space, false), (&rest_space, false)],
+                    vh_w_space,
+                );
                 right.push(emit(builder, product, &[n_cross, vh_rest])?);
             }
         }
         left.extend(p_u.into_iter().chain(u_ds));
         right.extend(p_v);
-        let outer = self.compose([(u_w_space, false), (vh_w_space, false)], self.source);
+        let outer =
+            ContractOp::compose::<R, D>([(u_w_space, false), (vh_w_space, false)], self.source);
         let AdValue::Value(left) = sum(builder, left)? else {
             return Err(Self::fail(
                 "svd_compact pulls back from a present cotangent",

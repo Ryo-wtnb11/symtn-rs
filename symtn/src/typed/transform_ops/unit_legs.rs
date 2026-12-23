@@ -44,7 +44,6 @@ where
         .map_err(map_checked_unit_layout_error)?;
         let data = self.shareable_dense_payload(engines);
         Ok(Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::with_shared_payload(destination, data)),
         })
     }
@@ -104,7 +103,6 @@ where
         .map_err(map_checked_unit_layout_error)?;
         let data = self.shareable_dense_payload(engines);
         Ok(Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::with_shared_payload(destination, data)),
         })
     }
@@ -249,7 +247,6 @@ where
         .map_err(map_checked_unit_commit_error::<<R as CheckedGenericFusion>::Error>)?;
     let data = tensor.shareable_dense_payload(engines);
     Ok(TensorMap {
-        runtime: tensor.runtime.clone(),
         repr: owned_repr(TypedTensorBody::with_shared_payload(destination, data)),
     })
 }
@@ -320,7 +317,6 @@ where
         .map_err(map_checked_unit_commit_error::<<R as CheckedGenericFusion>::Error>)?;
     let data = tensor.shareable_dense_payload(engines);
     Ok(TensorMap {
-        runtime: tensor.runtime.clone(),
         repr: owned_repr(TypedTensorBody::with_shared_payload(destination, data)),
     })
 }

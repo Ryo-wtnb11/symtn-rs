@@ -490,12 +490,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, Svd, TensorMap, Truncation};
+    /// use symtn::typed::{GradedSpace, Svd, TensorMap, Truncation};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])?;
-    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v, &v], [&v], 6)?;
+    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &v], [&v], 6)?;
     ///
     /// let Svd { u, s, vh } = t.svd_compact(engine, &[0, 1], &[2])?;
     /// let found = s.domain()[0].find_truncated(&s.diagview(engine)?, &Truncation::rank(2))?;

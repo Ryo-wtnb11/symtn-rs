@@ -48,15 +48,14 @@ where
 /// ```no_run
 /// use symtn::sector::charge;
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{CpuEngine, CudaDeviceId, CudaEngine, Runtime, Svd, TensorMap, Truncation};
+/// use symtn::typed::{CpuEngine, CudaDeviceId, CudaEngine, Svd, TensorMap, Truncation};
 /// use symtn::typed::GradedSpace;
 ///
 /// # fn main() -> Result<(), symtn::typed::Error> {
 /// let engine = &mut CpuEngine::serial();
 /// let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0))?;
-/// let runtime = Runtime::new();
 /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 4)])?;
-/// let device = TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
+/// let device = TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
 ///     (index[0] + 2 * index[1]) as f64
 /// })?
 /// .place(cuda)?;
@@ -304,9 +303,9 @@ where
         };
 
         Ok(Svd {
-            u: self.published(left_space, left_data),
-            s: self.published(middle_space, middle_data),
-            vh: self.published(right_space, right_data),
+            u: TensorMap::published(left_space, left_data),
+            s: TensorMap::published(middle_space, middle_data),
+            vh: TensorMap::published(right_space, right_data),
         })
     }
 
@@ -373,8 +372,8 @@ where
         drop(lease);
 
         Ok(Eigh {
-            d: self.published(middle_space, diagonal_data),
-            v: self.published(left_space, vector_data),
+            d: TensorMap::published(middle_space, diagonal_data),
+            v: TensorMap::published(left_space, vector_data),
         })
     }
 }
@@ -452,11 +451,9 @@ where
 
         Ok(Qr {
             q: Self {
-                runtime: self.runtime.clone(),
                 repr: owned_repr(TypedTensorBody::dense(left_space, left_data)),
             },
             r: Self {
-                runtime: self.runtime.clone(),
                 repr: owned_repr(TypedTensorBody::dense(right_space, right_data)),
             },
         })

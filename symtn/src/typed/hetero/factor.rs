@@ -46,7 +46,7 @@ use super::super::cuda_ops::{
     cuda_svd_compact_regions, device_error, plan_error,
 };
 use super::super::cuda_storage::CudaAdmission;
-use super::super::factorize::RuntimeDense;
+use super::super::factorize::DenseStage;
 use super::elementwise::{admit_operands, collect, first_block, owned, PartOut};
 use super::*;
 use crate::typed::factorize::SpectrumMap;
@@ -252,7 +252,6 @@ fn host_diagonal<D: CudaPayload>(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn host_eigh_part<D: CudaPayload + FactorizationScalar>(
     engine: &mut dyn Engine,
-    runtime: &Runtime,
     data: &[D],
     plan: &CompactFactorPlan,
     middle: &[CoupledSectorRegion],
@@ -269,7 +268,7 @@ pub(super) fn host_eigh_part<D: CudaPayload + FactorizationScalar>(
         hermitian_tol,
     )
     .map_err(fault(HERMITIAN))?;
-    let (v, eigenvalues) = RuntimeDense(runtime)
+    let (v, eigenvalues) = DenseStage
         .run(|dense| symtn_matrixalgebra::seam::eigh_full_regions(engine, dense, data, plan))
         .map_err(fault(SOLVE))?;
     let d = host_diagonal(plan, middle, middle_len, &eigenvalues)
@@ -335,7 +334,6 @@ where
             (&*right, plan.right_regions()),
         ];
         let parts = factor_parts::<D, R>(x, &plan, factors, None)?;
-        let runtime = &t.runtime;
         let outputs = run_stage(engines.stage(), parts, |label, part, engine| {
             let at = first_block(&x.residency, label);
             let fault = |phase| move |error: Error| Fault::new(phase, at, error);
@@ -344,7 +342,7 @@ where
                 Part::Host(data) => {
                     symtn_matrixalgebra::seam::require_finite_factor_input(data, FactorFamily::Qr)
                         .map_err(|error| fault(FINITE)(error.into()))?;
-                    let (q, r) = RuntimeDense(runtime)
+                    let (q, r) = DenseStage
                         .run(|dense| {
                             symtn_matrixalgebra::seam::qr_compact_regions(engine, dense, data, plan)
                         })
@@ -364,8 +362,8 @@ where
         .map_err(device_error::<R>)?;
         let [q, r] = split(outputs);
         Ok(Qr {
-            q: t.published(left_space, collect(&left, q)),
-            r: t.published(right_space, collect(&right, r)),
+            q: TensorMap::published(left_space, collect(&left, q)),
+            r: TensorMap::published(right_space, collect(&right, r)),
         })
     }
 
@@ -406,7 +404,6 @@ where
             (&*right, plan.right_regions()),
         ];
         let parts = factor_parts::<D, R>(x, &plan, factors, Some(&bond))?;
-        let runtime = &t.runtime;
         let outputs = run_stage(engines.stage(), parts, |label, part, engine| {
             let at = first_block(&x.residency, label);
             let fault = |phase| move |error: Error| Fault::new(phase, at, error);
@@ -415,7 +412,7 @@ where
                 Part::Host(data) => {
                     symtn_matrixalgebra::seam::require_finite_factor_input(data, FactorFamily::Svd)
                         .map_err(|error| fault(FINITE)(error.into()))?;
-                    let (u, vh, spectra) = RuntimeDense(runtime)
+                    let (u, vh, spectra) = DenseStage
                         .run(|dense| {
                             symtn_matrixalgebra::seam::svd_compact_regions(
                                 engine, dense, data, plan,
@@ -447,9 +444,9 @@ where
         let [u, vh] = split(vectors);
         let (bond_space, _, bond_residency) = bond;
         Ok(Svd {
-            u: t.published(left_space, collect(&left, u)),
-            s: t.published(bond_space, collect(&bond_residency, s)),
-            vh: t.published(right_space, collect(&right, vh)),
+            u: TensorMap::published(left_space, collect(&left, u)),
+            s: TensorMap::published(bond_space, collect(&bond_residency, s)),
+            vh: TensorMap::published(right_space, collect(&right, vh)),
         })
     }
 
@@ -472,7 +469,6 @@ where
             (&*right, plan.right_regions()),
         ];
         let parts = factor_parts::<D, R>(x, &plan, factors, Some(&bond))?;
-        let runtime = &t.runtime;
         let outputs = run_stage(engines.stage(), parts, |label, part, engine| {
             let at = first_block(&x.residency, label);
             let fault = |phase| move |error: Error| Fault::new(phase, at, error);
@@ -481,7 +477,6 @@ where
                 Part::Host(data) => {
                     let (d, v) = host_eigh_part(
                         engine,
-                        runtime,
                         data,
                         plan,
                         &part.middle,
@@ -513,8 +508,8 @@ where
         let (d, v) = unzip(outputs);
         let (bond_space, _, bond_residency) = bond;
         Ok(Eigh {
-            d: t.published(bond_space, collect(&bond_residency, d)),
-            v: t.published(left_space, collect(&left, v)),
+            d: TensorMap::published(bond_space, collect(&bond_residency, d)),
+            v: TensorMap::published(left_space, collect(&left, v)),
         })
     }
 

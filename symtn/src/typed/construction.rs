@@ -47,28 +47,25 @@ where
     /// validates its final data length before publication.
     fn fill_space(
         engines: &mut Engines<'_>,
-        runtime: &Runtime,
         space: BoundDynamicFusionMapSpace<R>,
         fill: Fill<'_, D>,
     ) -> Result<Self, Error> {
         let data = apply_fill(engines, space.space(), fill)?;
         BoundDynamicTensorRef::try_new(&space, &data).map_err(Error::from)?;
         Ok(Self {
-            runtime: runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(space, data)),
         })
     }
 
     fn build(
         engines: &mut Engines<'_>,
-        runtime: &Runtime,
         provider: Arc<R>,
         codomain: &[&GradedSpace<R>],
         domain: &[&GradedSpace<R>],
         fill: Fill<'_, D>,
     ) -> Result<Self, Error> {
         let space = Self::build_space(provider, codomain, domain)?;
-        Self::fill_space(engines, runtime, space, fill)
+        Self::fill_space(engines, space, fill)
     }
 
     /// Zero tensor map on `codomain <- domain` (TensorKit `zeros(T, W <- V)`).
@@ -95,8 +92,7 @@ where
     ///     TableCategory,
     /// };
     /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
-    /// let runtime = Runtime::new();
+    /// use symtn::typed::{GradedSpace, TensorMap};
     /// # let engine = &mut symtn::typed::CpuEngine::serial();
     /// let category = TableCategory::fibonacci();
     /// let rule: Table =
@@ -108,11 +104,10 @@ where
     /// ).unwrap();
     /// // A complex categorical coefficient cannot act on a real payload.
     /// let _: TensorMap<Table, f64> =
-    ///     TensorMap::zeros(engine, &runtime, [&tau], [&tau]).unwrap();
+    ///     TensorMap::zeros(engine, [&tau], [&tau]).unwrap();
     /// ```
     pub fn zeros<'a, Codomain, Domain>(
         cx: &mut (impl ExecContext + ?Sized),
-        runtime: &Runtime,
         codomain: Codomain,
         domain: Domain,
     ) -> Result<Self, Error>
@@ -122,12 +117,11 @@ where
         R: 'a,
     {
         let engines = &mut cx.engines();
-        Self::zeros_impl(engines, runtime, codomain, domain)
+        Self::zeros_impl(engines, codomain, domain)
     }
 
     fn zeros_impl<'a, Codomain, Domain>(
         engines: &mut Engines<'_>,
-        runtime: &Runtime,
         codomain: Codomain,
         domain: Domain,
     ) -> Result<Self, Error>
@@ -141,7 +135,7 @@ where
         let domain: Vec<_> = domain.into_iter().collect();
         let legs: Vec<_> = codomain.iter().chain(&domain).copied().collect();
         let provider = Arc::clone(Self::authority(&legs)?);
-        Self::build(engines, runtime, provider, &codomain, &domain, Fill::Zeros)
+        Self::build(engines, provider, &codomain, &domain, Fill::Zeros)
     }
 
     /// Tensor map whose every symmetry-allowed element is produced by
@@ -163,7 +157,6 @@ where
     /// stored element.
     pub fn from_subblock_fn<'a, Codomain, Domain, F>(
         cx: &mut (impl ExecContext + ?Sized),
-        runtime: &Runtime,
         codomain: Codomain,
         domain: Domain,
         fill: F,
@@ -175,12 +168,11 @@ where
         R: 'a,
     {
         let engines = &mut cx.engines();
-        Self::from_subblock_fn_impl(engines, runtime, codomain, domain, fill)
+        Self::from_subblock_fn_impl(engines, codomain, domain, fill)
     }
 
     fn from_subblock_fn_impl<'a, Codomain, Domain, F>(
         engines: &mut Engines<'_>,
-        runtime: &Runtime,
         codomain: Codomain,
         domain: Domain,
         mut fill: F,
@@ -212,7 +204,7 @@ where
                 indices,
             )
         };
-        Self::fill_space(engines, runtime, space, Fill::BlockFn(&mut callback))
+        Self::fill_space(engines, space, Fill::BlockFn(&mut callback))
     }
 
     /// Random tensor map using an explicit deterministic splitmix64 seed.
@@ -235,7 +227,6 @@ where
     /// One layout admission and one `O(stored_len)` payload allocation/fill.
     pub fn rand_with_seed<'a, Codomain, Domain>(
         cx: &mut (impl ExecContext + ?Sized),
-        runtime: &Runtime,
         codomain: Codomain,
         domain: Domain,
         seed: u64,
@@ -246,12 +237,11 @@ where
         R: 'a,
     {
         let engines = &mut cx.engines();
-        Self::rand_with_seed_impl(engines, runtime, codomain, domain, seed)
+        Self::rand_with_seed_impl(engines, codomain, domain, seed)
     }
 
     fn rand_with_seed_impl<'a, Codomain, Domain>(
         engines: &mut Engines<'_>,
-        runtime: &Runtime,
         codomain: Codomain,
         domain: Domain,
         seed: u64,
@@ -266,14 +256,7 @@ where
         let domain: Vec<_> = domain.into_iter().collect();
         let legs: Vec<_> = codomain.iter().chain(&domain).copied().collect();
         let provider = Arc::clone(Self::authority(&legs)?);
-        Self::build(
-            engines,
-            runtime,
-            provider,
-            &codomain,
-            &domain,
-            Fill::Rand(seed),
-        )
+        Self::build(engines, provider, &codomain, &domain, Fill::Rand(seed))
     }
 }
 
@@ -301,7 +284,6 @@ where
     /// coupled-sector matrix.
     fn structural<'a, C, M>(
         engines: &mut Engines<'_>,
-        runtime: &Runtime,
         codomain: C,
         domain: M,
         embed: bool,
@@ -337,7 +319,6 @@ where
         }
         let mut tensor = Self::build(
             engines,
-            runtime,
             Arc::clone(&provider),
             &codomain,
             &domain,
@@ -387,7 +368,6 @@ where
     /// trees, plus one `O(stored_len)` payload.
     pub fn isomorphism<'a, C, M>(
         cx: &mut (impl ExecContext + ?Sized),
-        runtime: &Runtime,
         codomain: C,
         domain: M,
     ) -> Result<Self, Error>
@@ -397,12 +377,11 @@ where
         R: 'a,
     {
         let engines = &mut cx.engines();
-        Self::isomorphism_impl(engines, runtime, codomain, domain)
+        Self::isomorphism_impl(engines, codomain, domain)
     }
 
     fn isomorphism_impl<'a, C, M>(
         engines: &mut Engines<'_>,
-        runtime: &Runtime,
         codomain: C,
         domain: M,
     ) -> Result<Self, Error>
@@ -412,7 +391,7 @@ where
         R: 'a,
     {
         admit_host_engine(engines)?;
-        Self::structural(engines, runtime, codomain, domain, false)
+        Self::structural(engines, codomain, domain, false)
     }
 
     /// The canonical isometry `codomain <- domain` (TensorKit
@@ -441,7 +420,6 @@ where
     /// trees, plus one `O(stored_len)` payload.
     pub fn isometry<'a, C, M>(
         cx: &mut (impl ExecContext + ?Sized),
-        runtime: &Runtime,
         codomain: C,
         domain: M,
     ) -> Result<Self, Error>
@@ -451,12 +429,11 @@ where
         R: 'a,
     {
         let engines = &mut cx.engines();
-        Self::isometry_impl(engines, runtime, codomain, domain)
+        Self::isometry_impl(engines, codomain, domain)
     }
 
     fn isometry_impl<'a, C, M>(
         engines: &mut Engines<'_>,
-        runtime: &Runtime,
         codomain: C,
         domain: M,
     ) -> Result<Self, Error>
@@ -466,7 +443,7 @@ where
         R: 'a,
     {
         admit_host_engine(engines)?;
-        Self::structural(engines, runtime, codomain, domain, true)
+        Self::structural(engines, codomain, domain, true)
     }
 }
 

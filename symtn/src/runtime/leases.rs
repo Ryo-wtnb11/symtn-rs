@@ -127,7 +127,28 @@ impl ContextLease {
 pub(crate) struct DenseLease {
     pub(crate) executor: Option<Box<dyn symtn_dense::DenseExecutor + Send>>,
     #[cfg(test)]
-    pub(super) injected: bool,
+    injected: bool,
+}
+
+/// The dense executor of one factorization: descriptors and job scratch owned
+/// by this invocation, dropped when it returns. It owns no threads; the
+/// operation runs it on the caller's engine.
+pub(crate) fn lease_dense() -> DenseLease {
+    #[cfg(test)]
+    {
+        crate::typed::probe::hit(crate::typed::probe::Event::DenseLease);
+        if let Some(executor) = crate::typed::probe::take_injected_dense() {
+            return DenseLease {
+                executor: Some(executor),
+                injected: true,
+            };
+        }
+    }
+    DenseLease {
+        executor: Some(Box::new(symtn_dense::DefaultDenseExecutor::new())),
+        #[cfg(test)]
+        injected: false,
+    }
 }
 
 impl DenseLease {

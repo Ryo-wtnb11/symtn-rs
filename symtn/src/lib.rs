@@ -24,14 +24,14 @@
 //! Eager Host contractions and tree transforms keep their
 //! execution scratch in the caller's CPU engine between calls ([`scratch`]).
 //! The dense provider is Tenferro's faer-backed CPU stack
-//! (`cpu-faer`). A [`typed::Runtime`] holds prepared structural state only:
-//! the per-rule contraction/tree-transform contexts and reusable scratch.
+//! (`cpu-faer`). Prepared structural data is process-wide ([`cache`]).
 //! `symtn-network` keeps its contraction plans in one process-wide store and
 //! the idle step results of a network call in the engine that ran it.
 //!
 //! **Parallelism.** One engine runs one operation at a time; to run
 //! operations concurrently, hold one engine per thread and share the
-//! tensors and the `Runtime`. Pool checkout and return and plan-cache and
+//! tensors; the structure caches and the plan store are shared by every
+//! thread of the process. Pool checkout and return and plan-cache and
 //! structural-store access still synchronize briefly. A device operation
 //! borrows the caller's CUDA engine, which owns its stream and allocation
 //! domain; symtn takes no device lock and sets no process-wide device
@@ -44,8 +44,8 @@
 //!
 //! Every public item has exactly one path:
 //!
-//! - [`typed`]: the tensor API — [`typed::Runtime`], [`typed::GradedSpace`],
-//!   [`typed::TensorMap`], their options, results and errors, and
+//! - [`typed`]: the tensor API — [`typed::GradedSpace`], [`typed::TensorMap`],
+//!   their options, results and errors, and
 //!   [`typed::TensorRule`], the bound generic code over the rule names;
 //! - [`sector`]: the symmetry contract — the built-in fusion rules and their
 //!   labels, category adapters and codecs, and the sealed capability bounds
@@ -82,8 +82,7 @@
 //!
 //! symtn supplies composable operations on symmetric tensors. A
 //! [`typed::GradedSpace`] describes a leg; [`typed::TensorMap`] stores a map
-//! `codomain <- domain` as reduced blocks. A shared [`typed::Runtime`] holds
-//! prepared structural state and plan caches; the caller's engine executes.
+//! `codomain <- domain` as reduced blocks. The caller's engine executes.
 //! Host is the default; CUDA transfers are explicit.
 //!
 //! Each example covers one topic, prints its results and asserts its key

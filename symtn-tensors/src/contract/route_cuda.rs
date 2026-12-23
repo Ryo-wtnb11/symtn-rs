@@ -6,11 +6,11 @@
 //! member; a device part of a route replays eagerly only. What differs between the two is a provider ([`CudaRouteStage`])
 //! and only at the seams that are genuinely different:
 //!
-//! - admission and resources: eager replays through the runtime's tree
+//! - admission and resources: eager replays through the engine's tree
 //!   transform executor, contraction scratch and core GEMM tables (prepared
 //!   once per plan, dtype and engine); a member replay through the
 //!   caller-owned [`CudaContractMembersWorkspace`], prepared once per route
-//!   and member count, so a warm member call never depends on the runtime's
+//!   and member count, so a warm member call never depends on the engine's
 //!   bounded structure cache, and admitted once per plan
 //!   ([`StorageContractResolution::admit_cuda_members`]);
 //! - kernels: eager transforms admit Single/Multi, conjugation, alpha and
@@ -351,7 +351,7 @@ const EAGER_IS_ONE_MEMBER: OperationError = OperationError::Internal {
     message: "eager CUDA contraction replays exactly one member",
 };
 
-/// The eager provider: the runtime's tree transform executor and
+/// The eager provider: the engine's tree transform executor and
 /// contraction scratch.
 struct EagerCudaStage<'a> {
     transforms: &'a mut CudaTreeTransformExecutor,

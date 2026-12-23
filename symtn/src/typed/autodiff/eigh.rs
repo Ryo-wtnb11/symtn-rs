@@ -284,17 +284,12 @@ where
             [_, Space::VAdjoint] => &self.map.source,
             _ => &self.map.outputs[1],
         };
-        ContractOp::compose::<R, D>(
-            &self.map.runtime,
-            operands.map(|operand| self.space(operand)),
-            target,
-        )
+        ContractOp::compose::<R, D>(operands.map(|operand| self.space(operand)), target)
     }
 
     /// `spec` on the eigenvalue bond.
     fn spectral(&self, spec: Spectral) -> Result<SpectralScaleOp, SemanticAdError> {
         SpectralScaleOp::new::<R, D>(
-            &self.map.runtime,
             &self.map.outputs[0],
             &self.map.outputs[0],
             spec,
@@ -319,7 +314,6 @@ where
     ) -> Result<ProgramValue, SemanticAdError> {
         let phases = infinitesimal_phases::<R, D>(
             builder,
-            &self.map.runtime,
             [&self.map.outputs[1], &self.map.outputs[0]],
             FactorOperation::EighFull.name(),
             self.tol,

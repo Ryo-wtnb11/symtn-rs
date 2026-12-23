@@ -3,9 +3,9 @@
 //!
 //! Neither TensorKit nor QSpace has a batched path, so the signature is
 //! defined by what symtn's eager operations read from an operand: the rule
-//! authority, the logical hom space, the fusion-tree block structure, the
-//! payload placement and the Runtime. The payload dtype is the type parameter
-//! `D` of every consumer and is therefore checked by the compiler, not here.
+//! authority, the logical hom space, the fusion-tree block structure and the
+//! payload placement. The payload dtype is the type parameter `D` of every
+//! consumer and is therefore checked by the compiler, not here.
 //!
 //! # Failure rule of every batched plan
 //!
@@ -39,12 +39,10 @@ use super::{dense_err, CudaFactorizationPayload, CudaPayload, CudaStorage};
 use super::{
     owned_repr, require_restriction_set, restricted_space, restriction_runs,
     BoundDynamicFusionMapSpace, ExecToken, FactorExec, FactorizationScalar, FusionMode,
-    LegSelection, RealOf, Runtime, SectorSpectrum, TensorMap, TensorScalar, TypedData,
-    TypedSectorAdmission, TypedTensorBody, TypedTensorRepr, TypedTensorRootDispatch,
-    TypedTensorTransformDispatch, EXEC,
+    LegSelection, RealOf, SectorSpectrum, TensorMap, TensorScalar, TypedData, TypedSectorAdmission,
+    TypedTensorBody, TypedTensorRepr, TypedTensorRootDispatch, TypedTensorTransformDispatch, EXEC,
 };
 use crate::error::Error;
-use crate::runtime::RuntimeIdentity;
 use crate::tensor_product::internal_layout_error;
 
 #[path = "contract_batch.rs"]
@@ -58,15 +56,14 @@ pub use eigh::{EighFullPlan, EighFullWorkspace, EighStackOutput};
 #[cfg(test)]
 mod tests;
 
-/// Content identity of a tensor's structure, placement and Runtime.
+/// Content identity of a tensor's structure and placement.
 ///
 /// Two signatures are equal exactly when the fusion-rule identity, the hom
 /// space (every codomain and domain leg's sectors, degeneracies and dual
 /// flags), the block structure content (fusion-tree blocks, their order and
-/// dense offsets), the placement and the Runtime are all equal. Equality
-/// never depends on process-local intern ids, so it survives interner
-/// eviction, `symtn::cache::clear` and oversized structures that bypass
-/// the interner.
+/// dense offsets) and the placement are all equal. Equality never depends on
+/// process-local intern ids, so it survives interner eviction,
+/// `symtn::cache::clear` and oversized structures that bypass the interner.
 ///
 /// The signature describes the logical structure only. It does not record
 /// whether the payload is an owned dense buffer, a lazy adjoint or a compact
@@ -76,8 +73,7 @@ mod tests;
 /// Comparison is O(1) while the compared structures share their interned
 /// allocations, and O(blocks) otherwise. `Hash` covers only O(1) prehashes;
 /// signatures that differ only in block structure share a bucket and are
-/// separated by `Eq`. A signature holds a non-owning Runtime handle and does
-/// not keep the Runtime alive.
+/// separated by `Eq`.
 ///
 /// A rule whose identity is a category or group value (such as
 /// `CategoryRule` or `LieGroupFusionRule`) is compared by value, so a
@@ -93,7 +89,6 @@ pub struct StructureSignature {
     // different ids.
     structure: Arc<BlockStructureContent>,
     placement: Placement,
-    runtime: RuntimeIdentity,
 }
 
 impl PartialEq for StructureSignature {
@@ -109,7 +104,6 @@ impl Hash for StructureSignature {
         self.rule.hash(state);
         self.homspace.hash(state);
         self.placement.hash(state);
-        self.runtime.hash(state);
     }
 }
 
@@ -119,8 +113,6 @@ impl Hash for StructureSignature {
 pub enum SignatureField {
     /// Host or device ordinal.
     Placement,
-    /// The owning Runtime.
-    Runtime,
     /// The fusion-rule identity.
     Rule,
     /// A codomain or domain leg's sectors, degeneracies or dual flag.
@@ -145,8 +137,6 @@ impl StructureSignature {
     pub(crate) fn first_mismatch(&self, other: &Self) -> Option<SignatureField> {
         if self.placement != other.placement {
             Some(SignatureField::Placement)
-        } else if self.runtime != other.runtime {
-            Some(SignatureField::Runtime)
         } else if self.rule != other.rule {
             Some(SignatureField::Rule)
         } else if self.homspace != other.homspace {
@@ -170,7 +160,6 @@ impl std::fmt::Debug for StructureSignature {
             .field("rule", &self.rule)
             .field("content_id", &self.structure.id())
             .field("placement", &self.placement)
-            .field("runtime_alive", &self.runtime.is_alive())
             .finish_non_exhaustive()
     }
 }
@@ -183,23 +172,22 @@ where
     /// The [`StructureSignature`] of this tensor's logical structure.
     ///
     /// Builds no new structure: it clones the shared hom-space and block
-    /// structure handles and a weak Runtime handle.
+    /// structure handles.
     ///
     /// Why bounded on [`StackExec`]: a signature keys stacking and prepared
     /// plans, which only stackable storages have; a `Mixed` payload's
     /// per-block residency is not part of the signature, so two of them
     /// differing only there would compare equal.
     pub fn structure_signature(&self) -> StructureSignature {
-        StructureSignature::of_space(self.logical_space(), self.placement(), &self.runtime)
+        StructureSignature::of_space(self.logical_space(), self.placement())
     }
 }
 
 impl StructureSignature {
-    /// The signature of a tensor over `space` with `placement` on `runtime`.
+    /// The signature of a tensor over `space` with `placement`.
     fn of_space<R: TypedSectorAdmission>(
         space: &BoundDynamicFusionMapSpace<R>,
         placement: Placement,
-        runtime: &Runtime,
     ) -> Self {
         // Why the space's identity: it is the identity the layout was
         // validated against.
@@ -209,7 +197,6 @@ impl StructureSignature {
             homspace: space.space().homspace().id(),
             structure: space.space().structure().content_key(),
             placement,
-            runtime: runtime.identity(),
         }
     }
 }
@@ -248,7 +235,6 @@ impl StructureSignature {
 /// }
 /// ```
 pub struct StackedTensorMap<R, D, S = Vec<D>> {
-    runtime: Runtime,
     space: BoundDynamicFusionMapSpace<R>,
     signature: StructureSignature,
     pub(super) storage: S,
@@ -306,8 +292,8 @@ impl<R, D, S> StackedTensorMap<R, D, S> {
             .ok_or_else(|| Error::InvalidArgument("stacked payload length overflows usize".into()))
     }
 
-    /// A stack of this one's member count and Runtime over `space`, holding
-    /// `storage`; the placement is read from `storage`.
+    /// A stack of this one's member count over `space`, holding `storage`;
+    /// the placement is read from `storage`.
     fn with_space<T: TensorStorage<D>>(
         &self,
         space: BoundDynamicFusionMapSpace<R>,
@@ -317,8 +303,7 @@ impl<R, D, S> StackedTensorMap<R, D, S> {
         R: TypedSectorAdmission,
     {
         Ok(StackedTensorMap {
-            runtime: self.runtime.clone(),
-            signature: StructureSignature::of_space(&space, storage.placement(), &self.runtime),
+            signature: StructureSignature::of_space(&space, storage.placement()),
             member_len: space.space().required_len(),
             space,
             storage,
@@ -327,7 +312,7 @@ impl<R, D, S> StackedTensorMap<R, D, S> {
         })
     }
 
-    /// This stack's space, signature and Runtime over `storage` holding
+    /// This stack's space and signature over `storage` holding
     /// `members` members; the placement is read from `storage`.
     pub(super) fn with_storage<T: TensorStorage<D>>(
         &self,
@@ -335,7 +320,6 @@ impl<R, D, S> StackedTensorMap<R, D, S> {
         members: usize,
     ) -> StackedTensorMap<R, D, T> {
         StackedTensorMap {
-            runtime: self.runtime.clone(),
             space: self.space.clone(),
             signature: StructureSignature {
                 placement: storage.placement(),
@@ -401,7 +385,6 @@ where
             storage.extend_from_slice(payload);
         }
         Ok(Self {
-            runtime: first.runtime.clone(),
             space,
             signature,
             storage,
@@ -435,7 +418,6 @@ where
         let start = i * self.member_len;
         let data = self.storage[start..start + self.member_len].to_vec();
         Ok(TensorMap {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(self.space.clone(), data)),
         })
     }
@@ -443,7 +425,7 @@ where
 
 impl<R, D, S: StackExec<D>> StackedTensorMap<R, D, S> {
     /// A new stack whose member `j` is member `members[j]` of this one, with
-    /// the same signature, placement and Runtime.
+    /// the same signature and placement.
     ///
     /// Indices may appear in any order and may repeat (a repeated index
     /// replicates that member), so the result can be longer than this stack.

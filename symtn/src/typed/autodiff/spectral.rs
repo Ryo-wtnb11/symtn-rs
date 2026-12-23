@@ -493,7 +493,6 @@ struct Side {
 
 impl Side {
     fn new<R, D>(
-        runtime: &Runtime,
         space: &BoundDynamicFusionMapSpace<R>,
         bond: &BoundDynamicFusionMapSpace<R>,
         along: Along,
@@ -533,7 +532,7 @@ impl Side {
             })
             .collect::<Result<Arc<[Block]>, Error>>()?;
         let product = |operands: [&BoundDynamicFusionMapSpace<R>; 2]| {
-            ContractOp::compose::<R, D>(runtime, operands.map(|space| (space, false)), space)
+            ContractOp::compose::<R, D>(operands.map(|space| (space, false)), space)
         };
         Ok(Self {
             blocks,
@@ -642,13 +641,12 @@ fn admitted(spec: Spectral, on_bond: bool) -> Result<Spectral, Error> {
 }
 
 impl SpectralScaleOp {
-    /// `spec` on payloads `X` on `space` of `runtime`'s tensors with scalar
+    /// `spec` on payloads `X` on `space` of tensors with scalar
     /// `D` and the spectrum on the endomorphism `bond`, for the
     /// factorization `operation` under `tol`. `space` is `bond` but for the
     /// column (row) kernels, which take any block whose columns (rows) are
     /// the bond's.
     pub(super) fn new<R, D>(
-        runtime: &Runtime,
         space: &BoundDynamicFusionMapSpace<R>,
         bond: &BoundDynamicFusionMapSpace<R>,
         spec: Spectral,
@@ -666,8 +664,8 @@ impl SpectralScaleOp {
         }
         let spec = admitted(spec, space.space() == bond.space())?;
         Ok(Self {
-            x: Side::new::<R, D>(runtime, space, bond, spec.along())?,
-            bond: Side::new::<R, D>(runtime, bond, bond, Along::Both)?,
+            x: Side::new::<R, D>(space, bond, spec.along())?,
+            bond: Side::new::<R, D>(bond, bond, Along::Both)?,
             terms: Arc::new([Term {
                 spec,
                 operands: vec![(0, 1.0)],
@@ -682,7 +680,6 @@ impl SpectralScaleOp {
     /// The sum of `terms` over `inputs` blocks on the endomorphism `bond`,
     /// the spectrum on it too, in one pass; at most one term checks.
     pub(super) fn sum<R, D>(
-        runtime: &Runtime,
         bond: &BoundDynamicFusionMapSpace<R>,
         terms: Vec<Term>,
         inputs: usize,
@@ -739,7 +736,7 @@ impl SpectralScaleOp {
                 "a sum of spectral factors has a term and at most one check",
             ));
         }
-        let side = Side::new::<R, D>(runtime, bond, bond, Along::Both)?;
+        let side = Side::new::<R, D>(bond, bond, Along::Both)?;
         Ok(Self {
             x: side.clone(),
             bond: side,
@@ -754,7 +751,6 @@ impl SpectralScaleOp {
     /// `s^p` of the spectrum on the endomorphism `bond`: the
     /// [`Kernel::DiagPow`] term with no block, `X = 1`.
     fn power<R, D>(
-        runtime: &Runtime,
         bond: &BoundDynamicFusionMapSpace<R>,
         p: f64,
         tol: FactorizationAdTol,
@@ -764,7 +760,7 @@ impl SpectralScaleOp {
         R::Mode: TypedTensorContractDispatch<R, D>,
         D: TensorScalar,
     {
-        let side = Side::new::<R, D>(runtime, bond, bond, Along::Both)?;
+        let side = Side::new::<R, D>(bond, bond, Along::Both)?;
         Ok(Self {
             x: side.clone(),
             bond: side,
@@ -913,13 +909,13 @@ where
         ));
     }
     let bond = d.map_or(space, |d| d.logical_space());
-    let op = SpectralScaleOp::new::<R, D>(&x.runtime, space, bond, spec, operation, tol)?;
+    let op = SpectralScaleOp::new::<R, D>(space, bond, spec, operation, tol)?;
     let mut inputs = vec![payload(x)?];
     if let Some(d) = d {
         inputs.push(payload(d)?);
     }
     let value = record(engines, Arc::new(op), &inputs)?;
-    Ok(x.published(space.clone(), Tracked { value }))
+    Ok(TensorMap::published(space.clone(), Tracked { value }))
 }
 
 /// Records the sum of `terms` over the blocks `xs` of the bond `d`'s space.
@@ -938,14 +934,14 @@ where
     D: TensorScalar,
 {
     let bond = d.logical_space();
-    let op = SpectralScaleOp::sum::<R, D>(&d.runtime, bond, terms, xs.len(), operation, tol)?;
+    let op = SpectralScaleOp::sum::<R, D>(bond, terms, xs.len(), operation, tol)?;
     let mut inputs = xs
         .iter()
         .map(|x| payload(x))
         .collect::<Result<Vec<_>, _>>()?;
     inputs.push(payload(d)?);
     let value = record(engines, Arc::new(op), &inputs)?;
-    Ok(d.published(bond.clone(), Tracked { value }))
+    Ok(TensorMap::published(bond.clone(), Tracked { value }))
 }
 
 impl SymtnOp for SpectralScaleOp {
@@ -1647,8 +1643,8 @@ where
             }
             Ok(())
         })?;
-        let op = SpectralScaleOp::power::<R, D>(&self.runtime, space, p, tol)?;
+        let op = SpectralScaleOp::power::<R, D>(space, p, tol)?;
         let value = record(engines, Arc::new(op), &[payload(self)?])?;
-        Ok(self.published(space.clone(), Tracked { value }))
+        Ok(TensorMap::published(space.clone(), Tracked { value }))
     }
 }

@@ -103,15 +103,14 @@ where
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
 /// use symtn::typed::{
-///     EighFullPlan, GradedSpace, HermitianTol, Runtime, StackedTensorMap, TensorMap,
+///     EighFullPlan, GradedSpace, HermitianTol, StackedTensorMap, TensorMap,
 /// };
 ///
 /// # fn main() -> Result<(), symtn::typed::Error> {
 /// let engine = &mut symtn::typed::CpuEngine::serial();
-/// let runtime = Runtime::new();
 /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-/// let stack = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(engine,
-///     &runtime, [&leg], [&leg],
+/// let stack = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(
+///     engine, [&leg], [&leg],
 /// )?])?;
 /// let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT)?;
 /// let mut workspace = plan.workspace()?;
@@ -121,7 +120,6 @@ where
 /// ```
 pub struct EighFullPlan<R: SectorCodec, D, S = Vec<D>> {
     identity: Arc<()>,
-    runtime: Runtime,
     source: StructureSignature,
     member_len: usize,
     /// The source's coupled sectors in label order, as eager reports them.
@@ -311,7 +309,6 @@ where
         let routes = EighRoutePlan::new(source, &labels)?;
         Ok(Self {
             identity: Arc::new(()),
-            runtime: source.runtime.clone(),
             source: source.signature.clone(),
             member_len: source.member_len,
             labels,
@@ -424,7 +421,6 @@ where
         member_len: usize,
     ) -> StackedTensorMap<R, E, T> {
         StackedTensorMap {
-            runtime: self.runtime.clone(),
             space,
             signature,
             storage,
@@ -650,9 +646,8 @@ where
             diagonals,
             ..
         } = plan;
-        let runtime = self.runtime.clone();
         // Each member streams on the whole engine.
-        let mut dense = runtime.lease_dense();
+        let mut dense = crate::runtime::lease_dense();
         // One linear-algebra scope for the batch: eager opens one per member.
         let faults = symtn_matrixalgebra::seam::in_linalg_scope(
             crate::typed::host_engine(engines),
@@ -865,8 +860,8 @@ where
         }
         let diagonals = route_diagonals(&routes, &middle_space)?;
         let placement = source.signature.placement;
-        let d_signature = StructureSignature::of_space(&middle_space, placement, &source.runtime);
-        let v_signature = StructureSignature::of_space(&left_space, placement, &source.runtime);
+        let d_signature = StructureSignature::of_space(&middle_space, placement);
+        let v_signature = StructureSignature::of_space(&left_space, placement);
         let d_len = middle_space.space().required_len();
         let v_len = left_space.space().required_len();
         Ok(Self {

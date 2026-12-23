@@ -63,8 +63,7 @@ where
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`] is reported before provider work. Checked
-    /// Generic providers preserve algebra and malformed-F failures in
+    /// Checked Generic providers preserve algebra and malformed-F failures in
     /// [`Error::CheckedGenericTensorProduct`].
     ///
     /// ```compile_fail
@@ -89,9 +88,6 @@ where
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D>,
     ) -> Result<Self, Error> {
-        if !self.runtime.same_runtime(&other.runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
         let lhs_body = self.materialized_body_uncached(engines)?;
         let rhs_body = other.materialized_body_uncached(engines)?;
         let (space, data) = <R::Mode as TypedTensorProductDispatch<R, D>>::product(
@@ -101,7 +97,7 @@ where
             &rhs_body.space,
             rhs_body.materialized_dense_data().as_ref(),
         )?;
-        Ok(self.published(space, data))
+        Ok(TensorMap::published(space, data))
     }
 }
 
@@ -469,8 +465,6 @@ where
     ///
     /// # Errors
     ///
-    /// - [`Error::RuntimeMismatch`] when the operands belong to different
-    ///   runtimes.
     /// - [`Error::Operation`] with
     ///   [`crate::typed::OperationError::UnsupportedContractionBraiding`] for
     ///   non-symmetric (anyonic or `NoBraiding`) providers, whatever the axes
@@ -490,16 +484,15 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(
     ///     U1FusionRule,
     ///     [(charge(0), 2), (charge(1), 1)],
     /// )?;
-    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 8)?;
-    /// let id = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
+    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 8)?;
+    /// let id = TensorMap::isomorphism(engine, [&v], [&v])?;
     ///
     /// // Contracting the domain leg with the identity's codomain leg is a
     /// // no-op on the payload; `[0] ← [1]` keeps the open axes in place.
@@ -528,13 +521,6 @@ where
         other: &TensorMap<R, D, S>,
         spec: ContractSpec<'_>,
     ) -> Result<Self, Error> {
-        // The one check the expert layer cannot make: it never sees the two
-        // runtimes, and mixing execution state across them is a trust-boundary
-        // violation rather than an algebra error. Scalar type and placement
-        // need no arm here — `D` and `S` are type parameters.
-        if !self.runtime.same_runtime(&other.runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
         self.admit_braiding(BraidingOp::Contraction)?;
         #[cfg(feature = "autodiff")]
         if let Some(recorded) =
@@ -562,7 +548,7 @@ where
         let (space, data) = <R::Mode as TypedTensorContractDispatch<R, D>>::contract(
             EXEC, engines, self, other, spec, None,
         )?;
-        Ok(self.published(space, data))
+        Ok(TensorMap::published(space, data))
     }
 
     /// `destination = alpha * self.contract(other, spec) + beta * destination`,
@@ -607,7 +593,6 @@ where
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`]; then
     /// [`crate::typed::OperationError::UnsupportedContractionBraiding`] for
     /// non-symmetric (anyonic or `NoBraiding`) providers, as for
     /// [`Self::contract`]; [`Error::RuleMismatch`];
@@ -617,7 +602,7 @@ where
     /// [`Self::contract`]; `SpaceMismatch` for a destination of the wrong
     /// space or layout; [`Error::DestinationShared`] when `destination` shares its
     /// storage with a clone; on CUDA storage, [`Error::PlacementMismatch`]
-    /// last. Runtime-context leasing counts as validation.
+    /// last. Execution-context leasing counts as validation.
     /// Checked Generic reports these alike and staging failures in
     /// [`Error::CheckedGenericPlan`], as for
     /// [`Self::contract`].
@@ -684,11 +669,6 @@ where
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
-        if !self.runtime.same_runtime(&other.runtime)
-            || !self.runtime.same_runtime(&destination.runtime)
-        {
-            return Err(Error::RuntimeMismatch);
-        }
         self.admit_braiding(BraidingOp::Contraction)?;
         self.admit_destination(other, destination)?;
         if let (Some(lhs), Some(rhs), Some(dst)) = (
@@ -802,8 +782,6 @@ where
     ///
     /// # Errors
     ///
-    /// - [`Error::RuntimeMismatch`] when the operands belong to different
-    ///   runtimes.
     /// - [`Error::UnsupportedOnDevice`] for CUDA or `Mixed` storage.
     /// - [`Error::Operation`] with the malformed-spec errors of
     ///   [`Self::contract`]; then
@@ -824,10 +802,9 @@ where
     ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
     ///     TableCategory,
     /// };
-    /// use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{ContractSpec, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let category = TableCategory::fibonacci();
     /// let fib = Arc::new(
     ///     CategoryRule::try_new(category, EnumeratedCodec::<MultiplicityFreeAdmissionMode>::new())
@@ -838,9 +815,9 @@ where
     /// let v = GradedSpace::new(Arc::clone(&fib), [(tau, 1)])?;
     /// let b = GradedSpace::new(fib, [(one, 2), (tau, 3)])?;
     /// // Golden-chain two-site H_eff: θ′[l s1 s2; r] := H[s1 s2; t1 t2] θ[l t1 t2; r].
-    /// let h: TensorMap<_, Complex64> = TensorMap::rand_with_seed(engine, &runtime, [&v, &v], [&v, &v], 1)?;
+    /// let h: TensorMap<_, Complex64> = TensorMap::rand_with_seed(engine, [&v, &v], [&v, &v], 1)?;
     /// let theta: TensorMap<_, Complex64> =
-    ///     TensorMap::rand_with_seed(engine, &runtime, [&b, &v, &v], [&b], 2)?;
+    ///     TensorMap::rand_with_seed(engine, [&b, &v, &v], [&b], 2)?;
     /// // Open legs: s1 = 0, s2 = 1 (of h), l = 2, r = 3 (of θ).
     /// let spec = ContractSpec::new(&[2, 3], &[1, 2], &[2, 0, 1], &[3]);
     /// let out = h.planar_contract(engine, &theta, spec)?;
@@ -869,9 +846,6 @@ where
         other: &TensorMap<R, D, S>,
         spec: ContractSpec<'_>,
     ) -> Result<Self, Error> {
-        if !self.runtime.same_runtime(&other.runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
         #[cfg(feature = "autodiff")]
         if let Some(recorded) = S::record_contract(engines, EXEC, self, other, Contraction::Planar)
         {
@@ -889,7 +863,7 @@ where
             spec,
             Some(&orders),
         )?;
-        Ok(self.published(space, data))
+        Ok(TensorMap::published(space, data))
     }
 
     /// `destination = alpha * self.planar_contract(other, spec) + beta *
@@ -909,7 +883,7 @@ where
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`]; [`Error::RuleMismatch`];
+    /// [`Error::RuleMismatch`];
     /// [`Error::UnsupportedDestination`] for a lazy-adjoint or compact
     /// diagonal destination, and [`Error::DestinationShared`] for one that
     /// aliases an operand; [`Error::UnsupportedOnDevice`] for CUDA or
@@ -943,11 +917,6 @@ where
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
-        if !self.runtime.same_runtime(&other.runtime)
-            || !self.runtime.same_runtime(&destination.runtime)
-        {
-            return Err(Error::RuntimeMismatch);
-        }
         #[cfg(feature = "autodiff")]
         if let Some(refused) = S::record_contract(engines, EXEC, self, other, Contraction::Planar) {
             return refused.map(drop);
@@ -988,12 +957,12 @@ where
     /// because symtn stores no separate unitor data. Factor order and nested
     /// association are preserved exactly rather than reassociated or swapped.
     ///
-    /// Validation reports [`Error::RuntimeMismatch`] before component
-    /// [`Error::RuleMismatch`]. Both vacuum embeddings, codec decodes, and
-    /// source/target fusion-tree bijections are prepared before either
-    /// embedded `TensorMap` or layout is published. After that transaction
-    /// succeeds, the operation builds the two embedded tensors by copying
-    /// their dense data (materializing a compact operand when necessary).
+    /// Validation reports component [`Error::RuleMismatch`] first. Both vacuum
+    /// embeddings, codec decodes, and source/target fusion-tree bijections are
+    /// prepared before either embedded `TensorMap` or layout is published.
+    /// After that transaction succeeds, the operation builds the two embedded
+    /// tensors by copying their dense data (materializing a compact operand
+    /// when necessary).
     pub fn deligne_product<R2, C>(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -1066,9 +1035,6 @@ where
                 Mode = MultiplicityFreeAdmissionMode,
             >,
     {
-        if !self.runtime.same_runtime(&other.runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
         if product.left_rule().rule_identity() != self.logical_space().provider().rule_identity()
             || product.right_rule().rule_identity()
                 != other.logical_space().provider().rule_identity()
@@ -1132,12 +1098,12 @@ where
     ///
     /// The result is bound to `self`'s provider allocation — the same
     /// left-authority rule as [`Self::contract`] and [`Self::zeros`] — with one
-    /// exemption: the `D * t` compact arm below returns `t`'s own space and
-    /// runtime handle, because that space *is* the destination and rebuilding
-    /// it under the left allocation would be a copy for nothing. The two
-    /// allocations must already agree on
-    /// [`crate::sector::FusionRule::rule_identity`] for the composition to be
-    /// legal at all, so the choice is immaterial to the algebra.
+    /// exemption: the `D * t` compact arm below returns `t`'s own space,
+    /// because that space *is* the destination and rebuilding it under the left
+    /// allocation would be a copy for nothing. The two allocations must already
+    /// agree on [`crate::sector::FusionRule::rule_identity`] for the
+    /// composition to be legal at all, so the choice is immaterial to the
+    /// algebra.
     ///
     /// Host execution scratch is kept in the caller's CPU engine as for
     /// [`Self::contract`].
@@ -1160,8 +1126,6 @@ where
     ///
     /// # Errors
     ///
-    /// - [`Error::RuntimeMismatch`] when the operands belong to different
-    ///   runtimes, as for [`Self::contract`].
     /// - [`Error::Operation`] / [`Error::Core`] / [`Error::FusionAlgebra`]
     ///   when the two are not composable — mismatched ranks, legs that are not
     ///   mutually dual, or providers reporting different rule identities.
@@ -1194,12 +1158,6 @@ where
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
     ) -> Result<Self, Error> {
-        // Runtime first, exactly as `contract`: crossing runtimes is a
-        // trust-boundary violation rather than an algebra error, and the
-        // expert layer never sees the two runtimes.
-        if !self.runtime.same_runtime(&other.runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
         #[cfg(feature = "autodiff")]
         if let Some(recorded) = S::record_contract(engines, EXEC, self, other, Contraction::Compose)
         {
@@ -1215,7 +1173,7 @@ where
         }
         let (space, data) =
             <R::Mode as TypedTensorContractDispatch<R, D>>::compose(EXEC, engines, self, other)?;
-        Ok(self.published(space, data))
+        Ok(TensorMap::published(space, data))
     }
 }
 

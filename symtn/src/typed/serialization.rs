@@ -12,7 +12,7 @@ use symtn_core::{PersistedRule, PersistedRuleError};
 
 use super::{
     decode_block_fusion_trees, is_diagonal_bond_space, owned_repr, BlockFusionTrees, Error,
-    FusionProductSpace, FusionTreeHomSpace, GradedSpace, Runtime, TensorMap, TensorScalar,
+    FusionProductSpace, FusionTreeHomSpace, GradedSpace, TensorMap, TensorScalar,
     TypedAdjointSpace, TypedData, TypedTensorBody, TypedTensorModeDispatch, TypedTensorRepr,
     TypedTensorRootDispatch,
 };
@@ -1476,7 +1476,6 @@ fn copy_logical_values<D: Copy, C, F>(
 
 fn build_dense<R, D, C>(
     engines: &mut Engines<'_>,
-    runtime: &Runtime,
     provider: &Arc<R>,
     record: SpaceRecord<R::Sector>,
     blocks: Vec<BlockRecord<R::Sector, D>>,
@@ -1528,13 +1527,11 @@ where
         ));
     }
     Ok(TensorMap {
-        runtime: runtime.clone(),
         repr: owned_repr(TypedTensorBody::dense(space, data)),
     })
 }
 
 fn build_diagonal<R, D, C>(
-    runtime: &Runtime,
     provider: &Arc<R>,
     record: SpaceRecord<R::Sector>,
     entries: Vec<(R::Sector, Vec<D>)>,
@@ -1627,7 +1624,6 @@ where
         }
     }
     Ok(TensorMap {
-        runtime: runtime.clone(),
         repr: owned_repr(TypedTensorBody::diagonal(space, spectrum)),
     })
 }
@@ -1652,7 +1648,6 @@ where
 
 fn decode_tensor<R, D, C>(
     engines: &mut Engines<'_>,
-    runtime: &Runtime,
     bytes: &[u8],
     limits: DecodeLimits,
     codec: &C,
@@ -1670,10 +1665,10 @@ where
     reader.finish().map_err(DecodeError::InvalidFormat)?;
     match record {
         TensorRecord::Dense { space, blocks } => {
-            build_dense(engines, runtime, &provider, space, blocks, limits)
+            build_dense(engines, &provider, space, blocks, limits)
         }
         TensorRecord::Diagonal { space, spectrum } => {
-            build_diagonal(runtime, &provider, space, spectrum, limits)
+            build_diagonal(&provider, space, spectrum, limits)
         }
         TensorRecord::AdjointDense {
             parent_space,
@@ -1681,7 +1676,6 @@ where
         } => {
             let parent = build_dense(
                 &mut *engines,
-                runtime,
                 &provider,
                 parent_space,
                 parent_blocks,
@@ -1746,7 +1740,7 @@ where
     /// ```rust
     /// use std::{io, sync::Arc};
     /// use symtn::sector::{charge, U1FusionRule, U1Irrep};
-    /// use symtn::typed::{DecodeLimits, GradedSpace, Runtime, TensorMap, TypedPersistenceCodec};
+    /// use symtn::typed::{DecodeLimits, GradedSpace, TensorMap, TypedPersistenceCodec};
     ///
     /// struct U1Codec(Arc<U1FusionRule>);
     ///
@@ -1787,7 +1781,6 @@ where
     ///
     /// # fn main() -> Result<(), symtn::typed::Error> {
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let provider = Arc::new(U1FusionRule);
     /// let codec = U1Codec(Arc::clone(&provider));
     /// let space = GradedSpace::new(
@@ -1805,15 +1798,15 @@ where
     /// assert_eq!(restored_space.sectors()?, space.sectors()?);
     /// assert!(std::ptr::eq(restored_space.rule(), provider.as_ref()));
     ///
-    /// let tensor = TensorMap::<U1FusionRule, f64>::from_subblock_fn(engine,
-    ///     &runtime,
+    /// let tensor = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
+    ///     engine,
     ///     [&space],
     ///     [&space],
     ///     |_, indices| indices.iter().sum::<usize>() as f64,
     /// )?;
     /// let tensor_bytes = tensor.to_bytes_with(&codec)?;
-    /// let restored_tensor = TensorMap::<U1FusionRule, f64>::from_bytes_with(engine,
-    ///     &runtime,
+    /// let restored_tensor = TensorMap::<U1FusionRule, f64>::from_bytes_with(
+    ///     engine,
     ///     &tensor_bytes,
     ///     DecodeLimits::default(),
     ///     &codec,
@@ -1954,7 +1947,6 @@ macro_rules! tensor_persistence_impl {
             /// checks, resource limits, compatibility, and failure guarantees.
             pub fn from_bytes_with<C>(
                 cx: &mut (impl ExecContext + ?Sized),
-                runtime: &Runtime,
                 bytes: &[u8],
                 limits: DecodeLimits,
                 codec: &C,
@@ -1963,12 +1955,11 @@ macro_rules! tensor_persistence_impl {
                 C: TypedPersistenceCodec<R>,
             {
                 let engines = &mut cx.engines();
-                Self::from_bytes_with_impl(engines, runtime, bytes, limits, codec)
+                Self::from_bytes_with_impl(engines, bytes, limits, codec)
             }
 
             fn from_bytes_with_impl<C>(
                 engines: &mut Engines<'_>,
-                runtime: &Runtime,
                 bytes: &[u8],
                 limits: DecodeLimits,
                 codec: &C,
@@ -1976,7 +1967,7 @@ macro_rules! tensor_persistence_impl {
             where
                 C: TypedPersistenceCodec<R>,
             {
-                decode_tensor(engines, runtime, bytes, limits, codec)
+                decode_tensor(engines, bytes, limits, codec)
             }
         }
 
@@ -2011,15 +2002,13 @@ macro_rules! tensor_persistence_impl {
             ///
             /// ```rust
             /// use symtn::sector::{charge, U1FusionRule};
-            /// use symtn::typed::{DecodeLimits, GradedSpace, Runtime, TensorMap};
+            /// use symtn::typed::{DecodeLimits, GradedSpace, TensorMap};
             ///
             /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
             /// let engine = &mut symtn::typed::CpuEngine::serial();
-            /// let runtime = Runtime::new();
             /// let space = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
             /// let tensor = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
             ///     engine,
-            ///     &runtime,
             ///     [&space],
             ///     [&space],
             ///     |_, indices| indices.iter().sum::<usize>() as f64,
@@ -2028,7 +2017,6 @@ macro_rules! tensor_persistence_impl {
             /// let bytes = tensor.to_bytes()?;
             /// let restored = TensorMap::<U1FusionRule, f64>::from_bytes(
             ///     engine,
-            ///     &runtime,
             ///     &bytes,
             ///     DecodeLimits::default(),
             /// )?;
@@ -2038,11 +2026,10 @@ macro_rules! tensor_persistence_impl {
             /// ```
             pub fn from_bytes(
                 cx: &mut (impl ExecContext + ?Sized),
-                runtime: &Runtime,
                 bytes: &[u8],
                 limits: DecodeLimits,
             ) -> Result<Self, DecodeError<PersistedRuleError, Error>> {
-                Self::from_bytes_with(cx, runtime, bytes, limits, &BuiltinCodec)
+                Self::from_bytes_with(cx, bytes, limits, &BuiltinCodec)
             }
         }
     };

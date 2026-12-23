@@ -1,7 +1,7 @@
 use super::*;
 
-/// Runtime and rule identity of a network's operands, the first check of
-/// every preflight; the shared rule identity, `None` without operands.
+/// Rule identity of a network's operands, the first check of every
+/// preflight; the shared rule identity, `None` without operands.
 pub(super) fn typed_operand_identity<R, D, S>(
     tensors: &[&TensorMap<R, D, S>],
 ) -> Result<Option<RuleIdentity>, Error>
@@ -14,17 +14,15 @@ where
     let Some(first) = tensors.first() else {
         return Ok(None);
     };
-    let runtime = __network::runtime_identity(first.runtime());
     let identity = TypedSectorAdmission::typed_rule_identity(first.rule());
     for tensor in tensors.iter().skip(1) {
-        match_operand_identity(&runtime, &identity, tensor)?;
+        match_operand_identity(&identity, tensor)?;
     }
     Ok(Some(identity))
 }
 
-/// One operand against the runtime and rule identity of the first.
+/// One operand against the rule identity of the first.
 pub(super) fn match_operand_identity<R, D, S>(
-    runtime: &RuntimeIdentity,
     identity: &RuleIdentity,
     tensor: &TensorMap<R, D, S>,
 ) -> Result<(), Error>
@@ -33,9 +31,6 @@ where
     R::Mode: TypedTensorModeDispatch<R>,
     S: TensorStorage<D>,
 {
-    if !runtime.matches(tensor.runtime()) {
-        return Err(Error::RuntimeMismatch);
-    }
     if *identity != TypedSectorAdmission::typed_rule_identity(tensor.rule()) {
         return Err(Error::RuleMismatch);
     }

@@ -66,12 +66,11 @@ const SCALE_BLOCKS_FAMILY: &str = "symtn.scale_blocks.v1";
 ///
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{AdRuntime, Error, GradedSpace, Runtime, TensorMap};
+/// use symtn::typed::{AdRuntime, Error, GradedSpace, TensorMap};
 ///
 /// let engine = &mut symtn::typed::CpuEngine::serial();
-/// let runtime = Runtime::new();
 /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-/// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
+/// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
 /// let ad = AdRuntime::new()?;
 /// let s = &mut ad.session(engine)?;
 /// let tracked = s.variable(&x)?;
@@ -874,7 +873,10 @@ where
     };
     let op = ScaleByOp(Weighted::of(t.logical_space(), false)?);
     let value = record(engines, Arc::new(op), &[x, &factor])?;
-    Ok(t.published(t.logical_space().clone(), Tracked { value }))
+    Ok(TensorMap::published(
+        t.logical_space().clone(),
+        Tracked { value },
+    ))
 }
 
 impl<D> TensorStorage<D> for Tracked {
@@ -927,7 +929,6 @@ impl sealed::Sealed for Tracked {
         let op = AdjointOp::of(&lazy.adjoint);
         let value = record(engines, Arc::new(op), &[&parent.value])?;
         Ok(TensorMap {
-            runtime: view.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(
                 lazy.logical_space().clone(),
                 Tracked { value },
@@ -974,7 +975,10 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Tracked {
             Some((y, _)) => record(engines, Arc::new(op), &[payload(x)?, payload(y)?])?,
             None => record(engines, Arc::new(op), &[payload(x)?])?,
         };
-        Ok(x.published(x.logical_space().clone(), Tracked { value }))
+        Ok(TensorMap::published(
+            x.logical_space().clone(),
+            Tracked { value },
+        ))
     }
 
     fn axpby_into(
@@ -1019,7 +1023,10 @@ where
             payload(t)?,
             <To as tenferro_tensor::TensorScalar>::dtype(),
         )?;
-        Ok(t.published(t.logical_space().clone(), Tracked { value }))
+        Ok(TensorMap::published(
+            t.logical_space().clone(),
+            Tracked { value },
+        ))
     }
 }
 
@@ -1161,14 +1168,13 @@ where
         EXEC, engines, &source, operation,
     )?;
     let map = TreeTransformMap::<R, D> {
-        runtime: t.runtime.clone(),
         source,
         target: target.clone(),
         operation: operation.clone(),
         dtype: std::marker::PhantomData,
     };
     let value = record_map(engines, map, payload(t)?)?;
-    Ok(t.published(target, Tracked { value }))
+    Ok(TensorMap::published(target, Tracked { value }))
 }
 
 impl<R, D: TensorScalar> TwistExec<R, D> for Tracked {
@@ -1208,7 +1214,7 @@ fn record_scale_blocks<R, D: TensorScalar>(
 ) -> Result<TensorMap<R, D, Tracked>, Error> {
     let op = scale_blocks_op(t.logical_space().space(), space.space(), factor_of)?;
     let value = record(engines, Arc::new(op), &[payload(t)?])?;
-    Ok(t.published(space, Tracked { value }))
+    Ok(TensorMap::published(space, Tracked { value }))
 }
 
 /// The [`ScaleBlocksOp`] from `source` onto `target` applying
@@ -1328,7 +1334,6 @@ impl AdSession<'_> {
             })
             .map_err(ad_error)?;
         Ok(TensorMap {
-            runtime: t.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(
                 t.logical_space().clone(),
                 Tracked { value },
@@ -1396,10 +1401,9 @@ impl AdSession<'_> {
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`] or `SpaceMismatch` when a tensor
-    /// `cotangent` is not on `out`'s runtime and space; [`Error::Autodiff`]
-    /// when a scalar cotangent has another dtype than `out`; otherwise as
-    /// [`Self::grad`].
+    /// `SpaceMismatch` when a tensor `cotangent` is not on `out`'s space;
+    /// [`Error::Autodiff`] when a scalar cotangent has another dtype than
+    /// `out`; otherwise as [`Self::grad`].
     pub fn vjp<O: AdTracked + ?Sized, W: AdTracked>(
         &mut self,
         out: &O,
@@ -1423,11 +1427,10 @@ impl AdSession<'_> {
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`] or `SpaceMismatch` when a tensor `tangent`
-    /// is not on `wrt`'s runtime and space; [`Error::Autodiff`] when a
-    /// scalar tangent has
-    /// another dtype than `wrt`, or `wrt` is not a variable itself;
-    /// otherwise as [`Self::grad`].
+    /// `SpaceMismatch` when a tensor `tangent` is not on `wrt`'s space;
+    /// [`Error::Autodiff`] when a scalar tangent has another dtype than
+    /// `wrt`, or `wrt` is not a variable itself; otherwise as
+    /// [`Self::grad`].
     pub fn jvp<O: AdTracked, W: AdTracked + ?Sized>(
         &mut self,
         out: &O,
@@ -1466,15 +1469,12 @@ impl AdSession<'_> {
     }
 }
 
-/// `seed`'s payload, after the checks an elementwise operation makes against
-/// `on`: runtime first, then space.
+/// `seed`'s payload, after the space check an elementwise operation makes
+/// against `on`.
 fn seed<R, D: TensorScalar>(
     on: &TensorMap<R, D, Tracked>,
     seed: &TensorMap<R, D>,
 ) -> Result<Tensor, Error> {
-    if !on.runtime.same_runtime(&seed.runtime) {
-        return Err(Error::RuntimeMismatch);
-    }
     if on.logical_space().space() != seed.logical_space().space() {
         return Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
             message: "the seed lives on another space or block layout",
@@ -1511,7 +1511,7 @@ mod tracked {
         }
 
         fn with_eager(&self, value: EagerTensor) -> Self {
-            self.published(self.logical_space().clone(), Tracked { value })
+            TensorMap::published(self.logical_space().clone(), Tracked { value })
         }
 
         fn detach(&self) -> Result<<Self as super::AdTracked>::Value, Error> {
@@ -1661,19 +1661,14 @@ fn host_tensor<D: TensorScalar>(data: &[D]) -> Result<Tensor, Error> {
     Tensor::from_vec_col_major(vec![data.len()], data.to_vec()).map_err(ad_error)
 }
 
-/// The Host tensor on `runtime` and `space` holding `data`.
-fn host<R, D>(
-    runtime: &Runtime,
-    space: &BoundDynamicFusionMapSpace<R>,
-    data: Vec<D>,
-) -> TensorMap<R, D> {
+/// The Host tensor on `space` holding `data`.
+fn host<R, D>(space: &BoundDynamicFusionMapSpace<R>, data: Vec<D>) -> TensorMap<R, D> {
     TensorMap {
-        runtime: runtime.clone(),
         repr: owned_repr(TypedTensorBody::dense(space.clone(), data)),
     }
 }
 
-/// The Host tensor on `like`'s runtime and logical space holding `value`.
+/// The Host tensor on `like`'s logical space holding `value`.
 fn untracked<R, D: TensorScalar>(
     like: &TensorMap<R, D, Tracked>,
     value: &EagerTensor,
@@ -1683,7 +1678,7 @@ fn untracked<R, D: TensorScalar>(
     if data.len() != like.logical_space().space().required_len() {
         return Err(Error::Internal("a tracked payload has its space's length"));
     }
-    Ok(host(&like.runtime, like.logical_space(), data.to_vec()))
+    Ok(host(like.logical_space(), data.to_vec()))
 }
 
 /// The layout a weighted reduction reads: the block structure, its codomain
@@ -2002,8 +1997,6 @@ trait StructuralMap: std::fmt::Debug + Send + Sync + Sized + 'static {
     type Rule: TypedSectorAdmission<Mode: TypedTensorModeDispatch<Self::Rule>>;
     type Scalar: TensorScalar;
 
-    fn runtime(&self) -> &Runtime;
-
     fn input_space(&self) -> &BoundDynamicFusionMapSpace<Self::Rule>;
 
     fn output_space(&self) -> &BoundDynamicFusionMapSpace<Self::Rule>;
@@ -2018,7 +2011,6 @@ trait StructuralMap: std::fmt::Debug + Send + Sync + Sized + 'static {
 
     fn key(&self, hasher: &mut dyn Hasher);
 
-    /// Equality on every field but the runtime.
     fn same(&self, other: &Self) -> bool;
 
     fn adjoint(&self) -> Self;
@@ -2059,9 +2051,10 @@ impl<M: StructuralMap> PayloadTransform for M {
     }
 
     fn same(&self, other: &dyn PayloadTransform) -> bool {
-        other.as_any().downcast_ref::<Self>().is_some_and(|other| {
-            self.runtime().same_runtime(other.runtime()) && StructuralMap::same(self, other)
-        })
+        other
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|other| StructuralMap::same(self, other))
     }
 
     fn execute(
@@ -2087,7 +2080,6 @@ impl<M: StructuralMap> PayloadTransform for M {
 
 /// `operation` of a payload on `source`, publishing on `target`.
 struct TreeTransformMap<R, D> {
-    runtime: Runtime,
     source: BoundDynamicFusionMapSpace<R>,
     target: BoundDynamicFusionMapSpace<R>,
     operation: TreeTransformOperation,
@@ -2165,10 +2157,6 @@ where
     type Rule = R;
     type Scalar = D;
 
-    fn runtime(&self) -> &Runtime {
-        &self.runtime
-    }
-
     fn input_space(&self) -> &BoundDynamicFusionMapSpace<R> {
         &self.source
     }
@@ -2213,7 +2201,6 @@ where
     /// cache.
     fn adjoint(&self) -> Self {
         Self {
-            runtime: self.runtime.clone(),
             source: self.target.clone(),
             target: self.source.clone(),
             operation: inverse_operation(&self.operation, self.source.space().nout()),

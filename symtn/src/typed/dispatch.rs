@@ -26,7 +26,7 @@ use super::*;
 /// ```
 /// use symtn::sector::{charge, LieGroupFusionRule, U1FusionRule};
 /// use symtn::typed::{
-///     Error, ExecContext, FactorizationScalar, GradedSpace, Runtime, TensorMap, TensorRule,
+///     Error, ExecContext, FactorizationScalar, GradedSpace, TensorMap, TensorRule,
 /// };
 ///
 /// /// `‖t − U·S·V‖` for the compact SVD of `t` split after its first leg.
@@ -48,9 +48,8 @@ use super::*;
 /// }
 ///
 /// let engine = &mut symtn::typed::CpuEngine::serial();
-/// let runtime = Runtime::new();
 /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-/// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
+/// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
 /// assert!(svd_residual(engine, &t)? < 1e-12);
 ///
 /// // A checked Generic rule satisfies the same bound.

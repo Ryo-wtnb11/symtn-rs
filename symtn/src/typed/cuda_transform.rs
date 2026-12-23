@@ -188,7 +188,6 @@ where
         cuda_scale_regions_into(cuda, src, &blocks, &mut dst)?;
         drop(lease);
         Ok(TensorMap {
-            runtime: t.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(space, dst)),
         })
     }

@@ -161,7 +161,6 @@ where
         let (source, source_data) = self.fusion_operand_and_data();
         let data = restrict_payload(&destination, source, &source_data, &runs)?;
         Ok(Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(destination, data)),
         })
     }
@@ -209,7 +208,6 @@ where
         )?;
         let len = space.space().required_len();
         Ok(Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(space, vec![D::from_real(0.0); len])),
         })
     }
@@ -237,9 +235,6 @@ where
         source: &Self,
         ranges: &[Option<std::ops::Range<usize>>],
     ) -> Result<(), Error> {
-        if !self.runtime.same_runtime(&source.runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
         let destination_space = self.logical_space().space();
         let source_space = source.logical_space().space();
         if destination_space.nout() != source_space.nout()

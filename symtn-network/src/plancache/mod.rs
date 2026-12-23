@@ -303,7 +303,7 @@ impl CachedPlan {
         }
         if result.is_ok() {
             workspace.clear_slots();
-            workspace.park_runtime_owners();
+            workspace.park_provider_owners();
             let idle = IdleWorkspace {
                 plan,
                 bytes: workspace.retained_idle_bytes(),
@@ -410,7 +410,7 @@ fn network_alias_hash(network: &Network, optimizer: &Optimizer) -> u64 {
 ///
 /// Hits, misses, promotions and aliases record the lookup, not the
 /// execution, so the caller decides every metadata rejection of its operands
-/// first. A later execution failure is then a runtime fault of a plan
+/// first. A later execution failure is then a fault in running a plan
 /// that stays valid for these operands: the lookup stays counted, and only
 /// the workspace leased for that call is quarantined. Why not count a hit
 /// only after a successful execution: a miss publishes the fresh plan before

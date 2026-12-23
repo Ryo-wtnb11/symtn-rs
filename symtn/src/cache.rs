@@ -2,8 +2,8 @@
 //! retained structural data.
 //!
 //! Six caches, each a pure function of its key and each byte-bounded on its
-//! own budget (128 MiB by default), shared by every
-//! [`Runtime`](crate::typed::Runtime) of the process:
+//! own budget (128 MiB by default), shared by
+//! every thread and engine of the process:
 //!
 //! - fusion-tree keys and sector structure per HomSpace sector signature,
 //!   [`StructureCacheKind::SectorStructure`] (TensorKit `sectorstructure`);
@@ -47,7 +47,7 @@
 //! `global_cache_info` (`caches.jl:1-11` @cfaa073).
 //!
 //! The composed coefficients are one process-global cache, so several
-//! Runtimes working on disjoint transforms share its one budget. Its largest
+//! threads working on disjoint transforms share its one budget. Its largest
 //! admissible entry is [`StructureCacheInfo::max_entry_bytes`], half its
 //! budget: 67,108,864 B at the default budget. Raise its budget
 //! with [`configure_budgets`] when a workload needs more.
@@ -78,8 +78,7 @@ pub fn stats() -> Vec<StructureCacheInfo> {
 
 /// Clears every process-global structure cache (sector, degeneracy,
 /// completed tree transformer, composed coefficients, GEMM plans, lane
-/// allocations) for all
-/// Runtimes.
+/// allocations).
 /// Semantic data only: no device executor, scratch or fusion-symbols symbol cache is
 /// touched. Builds in flight across the clear return their result
 /// unpublished.

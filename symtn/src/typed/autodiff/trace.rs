@@ -118,7 +118,6 @@ where
         .copied()
         .collect();
     let map = TraceMap::<R, D> {
-        runtime: t.runtime.clone(),
         source,
         target: target.clone(),
         output_axes: axes.output_axes().to_vec(),
@@ -132,7 +131,7 @@ where
         dtype: std::marker::PhantomData,
     };
     let value = record_map(engines, map, payload(t)?)?;
-    Ok(t.published(target, Tracked { value }))
+    Ok(TensorMap::published(target, Tracked { value }))
 }
 
 /// The trace of a payload on `source` over the pairs
@@ -140,7 +139,6 @@ where
 /// in the codomain) and publishing on `target`, or, as its `adjoint`,
 /// TensorKit's pullback from `target` back onto `source`.
 struct TraceMap<R, D> {
-    runtime: Runtime,
     source: BoundDynamicFusionMapSpace<R>,
     target: BoundDynamicFusionMapSpace<R>,
     output_axes: Vec<usize>,
@@ -195,12 +193,8 @@ where
     /// pullback is its adjoint in TensorKit's metric for fermions too; a
     /// bosonic rule's is the identity and is skipped.
     fn embed(&self, engines: &mut Engines<'_>, delta: &[D]) -> Result<Vec<D>, Error> {
-        let mut identity = TensorMap::<R, D>::isomorphism(
-            &mut *engines,
-            &self.runtime,
-            &self.identity,
-            &self.identity,
-        )?;
+        let mut identity =
+            TensorMap::<R, D>::isomorphism(&mut *engines, &self.identity, &self.identity)?;
         if !self.twist.is_empty() {
             identity = identity.twist(&mut *engines, &self.twist, Direction::Forward)?;
         }
@@ -235,10 +229,6 @@ where
     type Family = Trace;
     type Rule = R;
     type Scalar = D;
-
-    fn runtime(&self) -> &Runtime {
-        &self.runtime
-    }
 
     fn input_space(&self) -> &BoundDynamicFusionMapSpace<R> {
         if self.adjoint {
@@ -292,7 +282,6 @@ where
     /// adjoint in TensorKit's metric.
     fn adjoint(&self) -> Self {
         Self {
-            runtime: self.runtime.clone(),
             source: self.source.clone(),
             target: self.target.clone(),
             output_axes: self.output_axes.clone(),

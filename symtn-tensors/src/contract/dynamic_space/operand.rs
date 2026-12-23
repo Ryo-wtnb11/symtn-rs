@@ -144,7 +144,7 @@ enum FusionOperandProjection {
     Adjoint {
         logical_keys: Arc<[FusionTreePairKey]>,
         /// Filled on first use. Why not in `prepare`: a warm call takes its
-        /// plans from the Runtime store and never reads this map, while the
+        /// plans from the plan store and never reads this map, while the
         /// per-block lookups and the Vec cost a Complete parent on every call.
         storage_indices: OnceLock<Result<Vec<usize>, OperationError>>,
     },

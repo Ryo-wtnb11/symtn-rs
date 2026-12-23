@@ -67,8 +67,7 @@ where
     ///
     /// # Errors
     ///
-    /// [`Error::RuleMismatch`] on differing admitted rule identities and
-    /// [`Error::RuntimeMismatch`] on differing runtimes, in that order; then
+    /// [`Error::RuleMismatch`] on differing admitted rule identities; then
     /// [`Error::InvalidArgument`] for more than one leg on `side`;
     /// `SpaceMismatch` for mismatched product spaces on the other side or
     /// concatenated legs of opposite duality. Checked-Generic output-admission failures retain their typed
@@ -93,9 +92,6 @@ where
         let rhs_space = other.logical_space().space();
         if lhs_space.rule_identity() != rhs_space.rule_identity() {
             return Err(Error::RuleMismatch);
-        }
-        if !self.runtime.same_runtime(&other.runtime) {
-            return Err(Error::RuntimeMismatch);
         }
         let lhs = lhs_space.homspace();
         let rhs = rhs_space.homspace();
@@ -122,7 +118,6 @@ where
         )
         .and_then(|plan| plan.execute(engines, [lhs_data, rhs_data]))?;
         Ok(Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(space, data)),
         })
     }

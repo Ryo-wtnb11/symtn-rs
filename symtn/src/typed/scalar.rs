@@ -59,15 +59,14 @@ use super::*;
 ///
 /// ```
 /// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+/// use symtn::typed::{GradedSpace, TensorMap};
 ///
 /// # fn main() -> Result<(), symtn::typed::Error> {
 /// let engine = &mut symtn::typed::CpuEngine::serial();
-/// let runtime = Runtime::new();
 /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
 /// // Annotated, so the literals have a type to be.
-/// let t: TensorMap<U1FusionRule, f64> = TensorMap::diagonal(engine,
-///     &runtime,
+/// let t: TensorMap<U1FusionRule, f64> = TensorMap::diagonal(
+///     engine,
 ///     &leg,
 ///     [(charge(0), vec![2.0, 3.0])],
 /// )?;
@@ -557,12 +556,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{Error, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let rt = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [-1, 0, 1].map(|q| (charge(q), 1)))?;
-    /// let id = TensorMap::<U1FusionRule, f64>::isomorphism(engine, &rt, [&v], [&v])?;
+    /// let id = TensorMap::<U1FusionRule, f64>::isomorphism(engine, [&v], [&v])?;
     ///
     /// // `V <- V`.
     /// let matrix = id.to_physical_dense(engine).expect("U(1) has a physical basis");
@@ -629,7 +627,7 @@ where
 
     /// Projects physical-basis data into this tensor's exact reduced schema.
     ///
-    /// `self` supplies the runtime, provider allocation, fusion-tree layout,
+    /// `self` supplies the provider allocation, fusion-tree layout,
     /// offsets, and strides. Its numeric payload is not read or modified. All
     /// validation and provider queries finish before the returned tensor is
     /// constructed.
@@ -654,7 +652,6 @@ where
             physical.data.as_slice(),
         )?;
         Ok(Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(self.logical_space().clone(), data)),
         })
     }

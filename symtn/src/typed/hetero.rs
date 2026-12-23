@@ -621,10 +621,7 @@ fn map_payloads<R, D, S, T>(
             TypedAdjointView::new(body(&view.parent)?, view.adjoint.clone()),
         )),
     };
-    Ok(TensorMap {
-        runtime: tensor.runtime.clone(),
-        repr,
-    })
+    Ok(TensorMap { repr })
 }
 
 impl<F: Fn(BlockShape) -> Device> By<'_, F> {

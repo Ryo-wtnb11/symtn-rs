@@ -95,7 +95,7 @@ where
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`], [`Error::RuleMismatch`], then
+    /// [`Error::RuleMismatch`], then
     /// [`Error::UnsupportedDestination`] for a lazy-adjoint or compact
     /// diagonal destination, and [`Error::DestinationShared`] for one that
     /// aliases the source (a lazy adjoint's parent included); then the operation's own errors, as for [`Self::permute`];
@@ -412,9 +412,6 @@ where
         operation: impl FnOnce() -> Result<TreeTransformOperation, Error>,
         exact_layout_probe: impl FnOnce(&mut dyn FnMut(symtn_tensors::TreeTransformOperationView<'_>)),
     ) -> Result<(), Error> {
-        if !self.runtime.same_runtime(&destination.runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
         // The held admitted identities: provider-free, and the provider's
         // own.
         if self.logical_space().space().rule_identity()
@@ -495,7 +492,7 @@ where
     /// what the destination held, which `*_into` with `beta = 0` relies on;
     /// removing it here would need a second replay mode for no transfer saving.
     ///
-    /// That warm contract holds only while this Runtime's Host transform store
+    /// That warm contract holds only while the process-wide transform store
     /// admits the structure: with a tree-transform cache byte budget of zero,
     /// or for a structure whose entry exceeds that budget, the store hands
     /// back a fresh allocation per call and the device therefore re-uploads
@@ -510,13 +507,12 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 2)])?;
     /// let w = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 1)])?;
-    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&w], 7)?;
+    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&w], 7)?;
     /// assert_eq!(t.leg_dims()?, [3, 2]);
     ///
     /// let swapped = t.permute(engine, &[1], &[0])?;
@@ -808,7 +804,6 @@ where
             EXEC, engines, self, operation,
         )?;
         Ok(Self {
-            runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(space, data)),
         })
     }
@@ -858,12 +853,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 2)?;
+    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 2)?;
     /// assert_eq!(t.adjoint(engine)?.adjoint(engine)?.dense_data()?, t.dense_data()?);
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
@@ -898,7 +892,6 @@ where
             TypedTensorRepr::Owned(parent) => {
                 let adjoint = <R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(EXEC, &parent.space)?;
                 Self {
-                    runtime: self.runtime.clone(),
                     repr: TypedTensorRepr::Adjoint(Arc::new(TypedAdjointView::new(
                         Arc::clone(parent),
                         adjoint,
@@ -906,7 +899,6 @@ where
                 }
             }
             TypedTensorRepr::Adjoint(view) => Self {
-                runtime: self.runtime.clone(),
                 repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
             },
         })

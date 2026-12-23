@@ -5,9 +5,8 @@ where
     D: TensorScalar,
     S: MaterializeExec<R, D>,
 {
-    /// An owned dense copy with this tensor's space, values, provider,
-    /// runtime and placement (TensorKit `copy`, or `TensorMap(d)` for a
-    /// diagonal).
+    /// An owned dense copy with this tensor's space, values, provider and
+    /// placement (TensorKit `copy`, or `TensorMap(d)` for a diagonal).
     ///
     /// The result is neither a lazy adjoint nor a compact diagonal, and its
     /// payload is freshly allocated, so writing to it never changes `self`.
@@ -27,15 +26,14 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(
     ///     U1FusionRule,
     ///     [(charge(0), 2), (charge(1), 1)],
     /// )?;
-    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 7)?;
+    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 7)?;
     /// let adjoint = t.adjoint(engine)?;
     /// let mut owned = adjoint.materialize(engine)?;
     /// assert_eq!(owned.dense_data()?, adjoint.materialize(engine)?.dense_data()?);
@@ -109,7 +107,6 @@ where
             TypedTensorRepr::Adjoint(view) => self.materialized_adjoint_body(engines, view)?,
         };
         Ok(Self {
-            runtime: self.runtime.clone(),
             repr: TypedTensorRepr::Owned(body),
         })
     }
@@ -212,7 +209,6 @@ where
         engines: &mut Engines<'_>,
     ) -> Result<Self, Error> {
         Ok(Self {
-            runtime: self.runtime.clone(),
             repr: TypedTensorRepr::Owned(self.materialized_body_uncached(engines)?),
         })
     }
@@ -244,12 +240,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{Error, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 1)?;
+    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
     /// assert_eq!(t.dense_data()?.len(), 4);
     /// let adjoint = t.adjoint(engine)?;
     /// assert!(matches!(adjoint.dense_data(), Err(Error::Unsupported { .. })));
@@ -337,7 +332,6 @@ where
     /// supplied dual flag is preserved.
     pub fn diagonal<L, M>(
         cx: &mut (impl ExecContext + ?Sized),
-        runtime: &Runtime,
         bond: &GradedSpace<R>,
         spectra: impl IntoIterator<Item = (L, Vec<D>)>,
     ) -> Result<Self, Error>
@@ -424,7 +418,6 @@ where
             homspace,
         )?;
         Ok(Self {
-            runtime: runtime.clone(),
             repr: owned_repr(TypedTensorBody::diagonal(space, spectrum)),
         })
     }

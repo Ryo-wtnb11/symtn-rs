@@ -474,7 +474,7 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
     }
 }
 
-/// The Host kernels: the strided partial-trace replay inside the Runtime's
+/// The Host kernels: the strided partial-trace replay inside the caller's
 /// Host pool, where a compact source other than the scalar arm is
 /// materialized.
 impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
@@ -550,7 +550,7 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
 
 /// The Host trace kernel on a borrowed payload stored on `source`:
 /// `alpha · trace(data)` into a fresh payload of `structure`'s destination
-/// (`dst_nout` its codomain rank), inside the Runtime's Host pool.
+/// (`dst_nout` its codomain rank), inside the caller's Host pool.
 fn host_trace_owned<R, D: TensorScalar>(
     engines: &mut Engines<'_>,
     structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
@@ -720,7 +720,7 @@ where
     /// in `O(Σ_c k_c)` without materializing, in both admission modes: the destination is the empty tree, so each source block
     /// contributes its compiled trace coefficient times its spectrum sum —
     /// the coefficients the dense route replays, equal to it within dtype
-    /// tolerance. Other compact cases materialize inside the runtime's Host
+    /// tolerance. Other compact cases materialize inside the caller's Host
     /// pool.
     ///
     /// # Errors
@@ -762,16 +762,15 @@ where
     /// is cuTENSOR's. Both scale each traced element by `alpha * c` before
     /// the sum and skip a zero coefficient, as TensorKit's `_trace_permute!`
     /// and TensorOperations' `tensortrace!` do. A rejected call
-    /// leaves the device and the Runtime unchanged.
+    /// leaves the device unchanged.
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
-    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    /// use symtn::typed::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
-    /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
+    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// assert_eq!(id.trace_pairs(engine, &[(0, 1)])?.scalar(engine)?, 2.0);
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
@@ -811,7 +810,7 @@ where
             source.spec(),
             source.axes.destination_codomain_rank,
         )?;
-        Ok(self.published(space, data))
+        Ok(TensorMap::published(space, data))
     }
 
     /// `destination = alpha * self.trace_pairs(pairs) + beta * destination`,
@@ -838,7 +837,7 @@ where
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`], [`Error::RuleMismatch`];
+    /// [`Error::RuleMismatch`];
     /// [`crate::typed::OperationError::UnsupportedContractionBraiding`] for a
     /// non-symmetric braiding, even with an empty `pairs`; the pair-list errors
     /// of [`Self::trace_pairs`]; [`Error::UnsupportedDestination`] for a
@@ -879,9 +878,6 @@ where
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
-        if !self.runtime.same_runtime(&destination.runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
         // The held admitted identities: provider-free, and the provider's
         // own.
         if self.logical_space().space().rule_identity()

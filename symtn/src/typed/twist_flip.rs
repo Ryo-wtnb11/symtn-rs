@@ -244,7 +244,7 @@ impl<R, D: TensorScalar> TwistExec<R, D> for Vec<D> {
             &mut data,
             |_, key| super::block_layout::non_identity(factor_of(key)),
         )?;
-        Ok(t.published(space.clone(), data))
+        Ok(TensorMap::published(space.clone(), data))
     }
 }
 
@@ -339,7 +339,6 @@ where
         }
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
             let parent = Self {
-                runtime: self.runtime.clone(),
                 repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
             };
             let axes = logical_adjoint_axes_to_parent(
@@ -358,7 +357,6 @@ where
                 return Err(internal_layout_error("a parent flip stays owned"));
             };
             return Ok(Self {
-                runtime: self.runtime.clone(),
                 repr: TypedTensorRepr::Adjoint(Arc::new(TypedAdjointView::new(
                     Arc::clone(parent),
                     adjoint,
@@ -467,6 +465,6 @@ impl<R, D: TensorScalar> FlipExec<R, D> for Vec<D> {
             &mut data,
             |_, key| factor_of(key),
         )?;
-        Ok(t.published(space, data))
+        Ok(TensorMap::published(space, data))
     }
 }

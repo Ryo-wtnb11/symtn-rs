@@ -1569,7 +1569,7 @@ where
 /// style, since composition has no braid-dependent step.
 ///
 /// Free function, not a context method: the core resolves entirely from
-/// the operands, so planning a composition takes no Runtime context lock.
+/// the operands, so planning a composition takes no execution context.
 #[doc(hidden)]
 pub fn plan_compose<R>(
     dst_space: &BoundDynamicFusionMapSpace<R>,
@@ -2029,7 +2029,7 @@ where
 ///
 /// Free function, not a context method: the storage-direct route resolves and
 /// replays entirely from the operands, so a device operation calling it needs
-/// no execution context and therefore no Runtime state lock.
+/// no execution context.
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
 pub fn tensorcontract_fusion_dyn_prelowered_direct_on_storage<R, G, D, DDst, DLhs, DRhs>(

@@ -95,16 +95,15 @@
 //! ```
 //! use symtn::krylov::{self, Lanczos, Which, Workspace};
 //! use symtn::sector::{charge, U1FusionRule};
-//! use symtn::typed::{Dest, ExecContext, GradedSpace, Runtime, TensorMap};
+//! use symtn::typed::{Dest, ExecContext, GradedSpace, TensorMap};
 //!
 //! let engine = &mut symtn::typed::CpuEngine::serial();
-//! let rt = Runtime::new();
 //! let v = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])?;
 //! // H = diag(1, 2, 3) on charge 0 and diag(1, 2) on charge 1.
-//! let h = TensorMap::<_, f64>::from_subblock_fn(engine, &rt, [&v], [&v], |_, i| {
+//! let h = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&v], |_, i| {
 //!     if i[0] == i[1] { (i[0] + 1) as f64 } else { 0.0 }
 //! })?;
-//! let x0 = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v], [], 1)?;
+//! let x0 = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [], 1)?;
 //! let mut op = |engine: &mut (dyn ExecContext + 'static),
 //!               x: &TensorMap<U1FusionRule, f64>,
 //!               y: &mut TensorMap<U1FusionRule, f64>| {

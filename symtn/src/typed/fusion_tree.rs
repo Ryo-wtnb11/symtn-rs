@@ -485,7 +485,6 @@ where
         let mut missing_block = false;
         let built = TensorMap::from_subblock_fn(
             &mut *engines,
-            source.runtime(),
             codomain.iter(),
             domain.iter(),
             |key, indices| {
@@ -663,7 +662,6 @@ pub(super) fn spectra_disagree() -> Error {
 /// `f32`, `Complex32` and `Complex64`.
 #[cfg(test)]
 pub(super) fn diagonal_factor_on<R, E, V>(
-    runtime: &Runtime,
     authority: &BoundDynamicFusionMapSpace<R>,
     spectrum: &mut [symtn_matrixalgebra::SectorSpectrum<V>],
     to_scalar: impl Fn(V) -> E,
@@ -675,13 +673,10 @@ where
     let space = symtn_matrixalgebra::seam::spectrum_bond::<MultiplicityFreeAdmissionMode, _, _>(
         authority, spectrum,
     )?;
-    Ok(diagonal_factor_on_bound(
-        runtime, space, spectrum, to_scalar,
-    ))
+    Ok(diagonal_factor_on_bound(space, spectrum, to_scalar))
 }
 
 pub(super) fn diagonal_factor_on_bound<R, E, V>(
-    runtime: &Runtime,
     space: BoundDynamicFusionMapSpace<R>,
     spectrum: &mut [symtn_matrixalgebra::SectorSpectrum<V>],
     to_scalar: impl Fn(V) -> E,
@@ -698,7 +693,6 @@ where
         })
         .collect();
     TensorMap {
-        runtime: runtime.clone(),
         repr: owned_repr(TypedTensorBody::diagonal(space, data)),
     }
 }
@@ -739,16 +733,12 @@ pub(super) fn full_svd_spectrum_matches_bonds<V>(
     row == col && row == &spectrum_leg && spectrum.len() == row.sectors().len()
 }
 
-/// Wraps one factor the matrix-algebra seam produced into a typed tensor map
-/// on `runtime`. `BoundDynFactor::into_parts` hands back exactly the pair
+/// Wraps one factor the matrix-algebra seam produced into a typed tensor map.
+/// `BoundDynFactor::into_parts` hands back exactly the pair
 /// [`TypedTensorBody`] stores, so the seam's own certification suffices.
-pub(super) fn wrap_factor_on<R, E>(
-    runtime: &Runtime,
-    factor: BoundDynFactor<R, E>,
-) -> TensorMap<R, E> {
+pub(super) fn wrap_factor<R, E>(factor: BoundDynFactor<R, E>) -> TensorMap<R, E> {
     let (space, data) = factor.into_parts();
     TensorMap {
-        runtime: runtime.clone(),
         repr: owned_repr(TypedTensorBody::dense(space, data)),
     }
 }

@@ -70,18 +70,18 @@ impl<D> sealed::Sealed for Vec<D> {
 ///
 /// ```
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{PreparedExec, Runtime};
+/// use symtn::typed::PreparedExec;
 ///
-/// fn call(_runtime: &Runtime) {
+/// fn call() {
 ///     let _kernel = <Vec<f64> as PreparedExec<U1FusionRule, f64>>::lease_members;
 /// }
 /// ```
 ///
 /// ```compile_fail,E0061
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{PreparedExec, Runtime};
+/// use symtn::typed::PreparedExec;
 ///
-/// fn call(engine: &mut dyn symtn::typed::Engine, _runtime: &Runtime) {
+/// fn call(engine: &mut dyn symtn::typed::Engine) {
 ///     let _lease = <Vec<f64> as PreparedExec<U1FusionRule, f64>>::lease_members(engine);
 /// }
 /// ```

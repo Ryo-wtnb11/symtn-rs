@@ -693,8 +693,8 @@ pub(crate) fn move_waves(
 /// Identity of device state prepared for one completed structure.
 ///
 /// The `Weak` is the replay core's identity marker, shared by every handle
-/// bound to that core, so all Runtimes replaying one process-global
-/// transformer reuse one preparation each. An entry whose core has been
+/// bound to that core, so every engine replaying one process-global
+/// transformer reuses one preparation. An entry whose core has been
 /// evicted from the completed-transformer cache and dropped by every holder
 /// is unreachable rather than stale: the key can never match a different
 /// core, and the dead entry is purged on the next miss.
