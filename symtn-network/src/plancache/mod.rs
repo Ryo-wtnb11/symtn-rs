@@ -82,15 +82,15 @@ struct CacheEntry {
 /// after it.
 ///
 /// The store's byte limit is the only byte bound: a check-in that does not
-/// fit sheds idle workspaces of any plan and payload type, least recently
-/// parked first, until it does. Why not first come, first kept: a workspace
-/// that parked first would then hold the bytes for as long as it is not
-/// leased, every other plan would reallocate its intermediates on every
-/// call, and a call's cost would depend on which caller happened to park
-/// first. The tradeoff: two workspaces that do not fit together and
+/// fit sheds idle workspaces of any plan and payload type until it does:
+/// first those that would not fit even alone, so that one of them does not
+/// evict the others for nothing, then the least recently parked. Why not
+/// first come, first kept: a workspace that parked first would then hold the
+/// bytes for as long as it is not leased, every other plan would reallocate
+/// its intermediates on every call, and a call's cost would depend on which
+/// caller happened to park first. The tradeoff: two workspaces that do not fit together and
 /// alternate call by call evict each other on every return; such a workload
-/// needs a larger store limit. A workspace that does not fit even alone is
-/// shed last, after every other.
+/// needs a larger store limit.
 #[derive(Default)]
 struct EngineWorkspaces {
     /// Least recently parked first. At most one per plan and payload type:
@@ -123,12 +123,21 @@ impl EngineWorkspaces {
     fn charge(&self) -> usize {
         self.retained
             .saturating_add(self.shells)
-            .saturating_add(self.idle.capacity() * std::mem::size_of::<IdleWorkspace>())
+            .saturating_add(self.list_bytes())
     }
 
-    /// The store-limit shed: evicts least recently parked workspaces until the
-    /// charge fits `budget`.
+    fn list_bytes(&self) -> usize {
+        self.idle.capacity() * std::mem::size_of::<IdleWorkspace>()
+    }
+
+    /// The store-limit shed: evicts every workspace that would not fit
+    /// `budget` even alone, then the least recently parked ones until the
+    /// charge fits.
     fn shed(&mut self, budget: usize) {
+        // An entry alone is still charged next to the list's own storage.
+        let entries = budget.saturating_sub(self.list_bytes());
+        self.stats.workspace_byte_evictions +=
+            self.drop_where(|idle| idle.bytes.saturating_add(idle.shell) > entries);
         while self.charge() > budget && !self.idle.is_empty() {
             self.evict_oldest();
         }
@@ -163,9 +172,16 @@ impl EngineWorkspaces {
     /// Drops the idle workspaces of plans no cache entry or running call
     /// holds any more. O(idle), paid only when a call creates a workspace.
     fn drop_dead_plans(&mut self) {
-        self.idle.retain(|idle| idle.plan.strong_count() > 0);
-        self.retained = self.idle.iter().map(|idle| idle.bytes).sum();
-        self.shells = self.idle.iter().map(|idle| idle.shell).sum();
+        self.drop_where(|idle| idle.plan.strong_count() == 0);
+    }
+
+    /// Drops the idle workspaces `matches` selects; how many it dropped.
+    fn drop_where(&mut self, matches: impl Fn(&IdleWorkspace) -> bool) -> u64 {
+        let dropped: Vec<_> = self.idle.extract_if(.., |idle| matches(idle)).collect();
+        for idle in &dropped {
+            self.release(idle);
+        }
+        dropped.len() as u64
     }
 
     /// Evicts least recently parked workspaces until at most `max_idle` are
@@ -572,7 +588,9 @@ pub fn config() -> PlanCacheConfig {
 /// getter is [`config()`]).
 ///
 /// Retention: compiled plans survive every transition that keeps the cache
-/// enabled, so re-tuning never forces a re-plan. Disabling drops all plans;
+/// enabled, so re-tuning never forces a re-plan. Disabling drops all plans
+/// and later calls keep nothing, but no engine is reached: what an engine
+/// already keeps stays until [`symtn::scratch::trim`] or its drop;
 /// lowering `capacity` evicts least-recently-used plans to fit, and each
 /// engine keeps at most `capacity` idle workspaces from its next call on.
 /// The idle workspaces' bytes are bounded by each engine's extension store

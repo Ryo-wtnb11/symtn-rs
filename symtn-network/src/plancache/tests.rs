@@ -554,10 +554,11 @@ fn take_matches_plan_and_payload_type() {
 }
 
 /// The entry bound and the engine store's shed evict the same way, least
-/// recently parked first, whatever the plan or payload type.
+/// recently parked first, whatever the plan or payload type; a workspace the
+/// shed's budget cannot hold even alone goes before any other.
 #[test]
 fn entry_bound_and_store_shed_evict_the_oldest() {
-    let [first, second, third] = plans();
+    let [first, second, third, oversized] = plans();
     let mut kept = EngineWorkspaces::default();
     kept.park(idle::<f64>(&first, 10));
     kept.park(idle::<Complex64>(&second, 10));
@@ -567,8 +568,17 @@ fn entry_bound_and_store_shed_evict_the_oldest() {
     assert_eq!(kept.stats().workspace_byte_evictions, 1);
 
     let charge = kept.charge();
+    kept.park(idle::<f64>(&oversized, charge));
+    kept.shed(charge);
+    let stats = kept.stats();
+    assert_eq!(
+        (stats.idle_workspaces, stats.retained_workspace_bytes),
+        (2, 20)
+    );
+    assert_eq!(stats.workspace_byte_evictions, 2);
+
     kept.shed(charge - 1);
     assert!(kept.take::<Workspace<Complex64>>(&second).is_none());
     assert!(kept.take::<Workspace<f64>>(&third).is_some());
-    assert_eq!(kept.stats().workspace_byte_evictions, 2);
+    assert_eq!(kept.stats().workspace_byte_evictions, 3);
 }

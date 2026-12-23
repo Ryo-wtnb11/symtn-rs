@@ -133,8 +133,8 @@ pub struct WorkspaceStats {
     pub idle_workspaces: usize,
     /// Current idle workspace storage the engine keeps.
     pub retained_workspace_bytes: usize,
-    /// Idle workspaces evicted, least recently parked first, to fit the
-    /// engine store's byte limit or [`PlanCacheConfig::capacity`]. Dropping
-    /// those of dead plans is not counted.
+    /// Idle workspaces evicted to fit the engine store's byte limit or
+    /// [`PlanCacheConfig::capacity`]. Dropping those of dead plans is not
+    /// counted.
     pub workspace_byte_evictions: u64,
 }

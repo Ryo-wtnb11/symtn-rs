@@ -116,10 +116,11 @@ pub use plancache::{
 ///
 /// The engine's extension store is the only byte bound: the idle workspaces
 /// share its limits with the engine's eager scratch (64 MiB in all by
-/// default), and a call whose workspaces do not fit sheds the least recently
-/// parked ones. There is no dedicated network budget, a tradeoff: a working
-/// set above the store's limit reallocates its step results on every call
-/// until the limit is raised, which tenferro's own procedure does:
+/// default), and a call whose workspaces do not fit sheds those too large to
+/// fit even alone, then the least recently parked ones. There is no dedicated
+/// network budget, a tradeoff: a working set above the store's limit
+/// reallocates its step results on every call until the limit is raised,
+/// which tenferro's own procedure does:
 ///
 /// ```
 /// use std::num::NonZeroUsize;
@@ -134,7 +135,8 @@ pub use plancache::{
 /// ```
 ///
 /// [`PlanCacheConfig::capacity`] also bounds how many idle workspaces an
-/// engine keeps. `enabled: false` makes calls keep nothing, and
+/// engine keeps. `enabled: false` drops the plans and makes later calls keep
+/// nothing, but leaves the workspaces engines already keep;
 /// [`symtn::scratch::trim`] releases an engine's workspaces at once.
 pub mod plan_cache {
     pub use crate::plancache::{clear, config, configure, load, save, stats, workspace_stats};

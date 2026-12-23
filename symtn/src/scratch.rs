@@ -78,6 +78,11 @@
 //! report grows later is governed by the store's own least-recently-used
 //! eviction, which may evict this scratch.
 //!
+//! A check-in sheds only its own slot, never another. When eager scratch and
+//! network workspaces together exceed the limit, whichever was kept first stays
+//! and the other is reallocated on every call: raise the limit for such a
+//! workload.
+//!
 //! A known larger working set is made eligible by raising the store's byte
 //! limit through tenferro's own procedure:
 //!
