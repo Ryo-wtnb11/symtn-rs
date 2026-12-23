@@ -1,7 +1,7 @@
 use super::cuda_storage::CudaAdmission;
 use super::*;
 
-/// Device transfer, arithmetic, reductions, and contraction over a
+/// Device transfer, arithmetic, dtype conversion, reductions, and contraction over a
 /// [`CudaStorage`] payload.
 ///
 /// The payload dtype is the only degree of freedom: structural coefficients
@@ -27,6 +27,7 @@ use super::*;
 ///     let _ = lhs.zeros_like(engine);
 ///     let _ = lhs.compose(engine, rhs);
 ///     let _ = lhs.trace_pairs(engine, &[(0, 1)]);
+///     let _ = lhs.convert::<f32>(engine);
 /// }
 /// ```
 impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {

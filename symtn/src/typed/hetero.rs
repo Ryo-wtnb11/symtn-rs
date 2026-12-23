@@ -326,7 +326,7 @@ impl Eq for Residency {}
 /// [`HeteroEngine::by`] and as the owned result of an operation on a
 /// [`Mixed`] tensor.
 ///
-/// The elementwise family, `twist`, `materialize`, the factorizations
+/// The elementwise family, `twist`, `materialize`, `convert`, the factorizations
 /// with a device route, the tree transforms, `trace_pairs` and the eager
 /// contractions run on it; an operation outside them does not compile:
 ///
@@ -341,6 +341,7 @@ impl Eq for Residency {}
 ///     let _ = t.inner(hx, t);
 ///     let _ = t.norm(hx);
 ///     let _ = t.materialize(hx);
+///     let _ = t.convert::<f32>(hx);
 ///     let _ = t.qr_compact(hx, &[0], &[1]);
 ///     let _ = t.svd_compact(hx, &[0], &[1]);
 ///     let _ = t.eigh_full(hx, &[0], &[1], symtn::typed::HermitianTol::DEFAULT);

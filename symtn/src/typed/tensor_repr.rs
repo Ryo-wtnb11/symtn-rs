@@ -631,8 +631,12 @@ impl<R, D, S> TensorMap<R, D, S> {
 impl<R, D, S> TensorMap<R, D, S> {
     /// An operation's fresh dense result on `space`, bound to this tensor's
     /// runtime.
-    pub(super) fn published(&self, space: BoundDynamicFusionMapSpace<R>, data: S) -> Self {
-        Self {
+    pub(super) fn published<E, T>(
+        &self,
+        space: BoundDynamicFusionMapSpace<R>,
+        data: T,
+    ) -> TensorMap<R, E, T> {
+        TensorMap {
             runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(space, data)),
         }
@@ -914,8 +918,7 @@ where
 // through the explicit `convert::<To>()`, whose sealed pair list marks the two
 // lossy narrowings. There are deliberately no `From` impls.
 //
-// Only the host `Vec<D>` storage has `convert`; a device tensor is
-// downloaded, converted and uploaded explicitly.
+// Every storage converts through `ConvertExec`; this is the Host body.
 impl<R, D> TensorMap<R, D>
 where
     D: TensorScalar + FactorScalar,
@@ -1016,10 +1019,7 @@ payload_conversion! {
     Complex64 => Complex32, |value| Complex32::new(value.re as f32, value.im as f32);
 }
 
-impl<R, D> TensorMap<R, D>
-where
-    D: TensorScalar + FactorScalar,
-{
+impl<R, D, S> TensorMap<R, D, S> {
     /// Converts the payload dtype elementwise (TensorKit
     /// `convert(TensorMap{T}, t)` and `complex(t)`). The accepted pairs, and
     /// which of them are lossy, are listed on [`PayloadConversion`].
@@ -1033,6 +1033,18 @@ where
     /// materialized in the source dtype and then converted, which is two
     /// payload-sized allocations (the operation-local materialization and the
     /// output).
+    ///
+    /// Every storage converts where its payload lives, into the same storage
+    /// holding `To`:
+    ///
+    /// * `CudaStorage`: one device cast (tenferro `cast_read`) into one new
+    ///   device buffer; nothing crosses the host boundary. A lazy adjoint is
+    ///   first materialized on the device.
+    /// * `Mixed`: each part where it lives (the Host part as above, each
+    ///   device part as on `CudaStorage`); the residency is kept.
+    /// * `Tracked`: one recorded tenferro `Convert`, whose derivative is the
+    ///   conversion's own (a real-to-complex conversion's cotangent is the
+    ///   real part of the complex one).
     ///
     /// ```
     /// use num_complex::Complex64;
@@ -1090,40 +1102,45 @@ where
     ///     a.convert::<f64>(engine)
     /// }
     /// ```
-    ///
-    /// The conversion is host-only: a tensor on another storage (such as
-    /// `CudaStorage`) is converted after an explicit download.
-    ///
-    /// ```compile_fail
-    /// use symtn::expert::{Placement, TensorStorage};
-    /// use symtn::sector::U1FusionRule;
-    /// use symtn::typed::TensorMap;
-    ///
-    /// struct DeviceStorage(usize);
-    /// impl TensorStorage<f32> for DeviceStorage {
-    ///     fn len(&self) -> usize { self.0 }
-    ///     fn placement(&self) -> Placement { Placement::Cuda(0) }
-    /// }
-    ///
-    /// fn device(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<U1FusionRule, f32, DeviceStorage>) {
-    ///     let _ = tensor.convert::<f64>(engine);
-    /// }
-    /// ```
+    #[allow(clippy::type_complexity)]
     pub fn convert<To>(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-    ) -> Result<TensorMap<R, To>, Error>
+    ) -> Result<TensorMap<R, To, <S as ConvertExec<R, D, To>>::Output>, Error>
     where
         D: PayloadConversion<To>,
+        S: ConvertExec<R, D, To>,
     {
-        let engines = &mut cx.engines();
-        self.convert_impl(engines)
+        S::convert(&mut cx.engines(), EXEC, self)
     }
+}
 
-    fn convert_impl<To>(&self, engines: &mut Engines<'_>) -> Result<TensorMap<R, To>, Error>
-    where
-        D: PayloadConversion<To>,
-    {
-        self.convert_payload(engines, |value| value.convert_value(EXEC))
+/// The [`TensorMap::convert`] kernel for one storage: the same pairs and
+/// elements on every storage, into the same storage holding `To`.
+#[doc(hidden)]
+pub trait ConvertExec<R, D, To>: TypedStorage<R, D> {
+    /// The storage of the converted tensor.
+    type Output: TypedStorage<R, To>;
+
+    /// `t` converted elementwise, owned, on `t`'s logical space.
+    fn convert(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+    ) -> Result<TensorMap<R, To, Self::Output>, Error>;
+}
+
+impl<R, D, To: 'static> ConvertExec<R, D, To> for Vec<D>
+where
+    D: TensorScalar + FactorScalar + PayloadConversion<To>,
+{
+    type Output = Vec<To>;
+
+    fn convert(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D>,
+    ) -> Result<TensorMap<R, To>, Error> {
+        t.convert_payload(engines, |value| value.convert_value(EXEC))
     }
 }

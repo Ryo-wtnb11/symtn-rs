@@ -923,9 +923,9 @@ pub fn symtn::typed::TensorMap<R, D, S>::runtime(&self) -> &symtn::typed::Runtim
 pub fn symtn::typed::TensorMap<R, D, S>::subblock(&self, usize) -> core::result::Result<symtn_core::block_structure::content::BlockRef<'_>, symtn::typed::Error>
 pub fn symtn::typed::TensorMap<R, D, S>::subblock_count(&self) -> usize
 impl<R, D, S> symtn::typed::TensorMap<R, D, S>
+pub fn symtn::typed::TensorMap<R, D, S>::convert<To>(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::TensorMap<R, To, <S as symtn::typed::ConvertExec<R, D, To>>::Output>, symtn::typed::Error> where D: symtn::typed::PayloadConversion<To>, S: symtn::typed::ConvertExec<R, D, To>
+impl<R, D, S> symtn::typed::TensorMap<R, D, S>
 pub fn symtn::typed::TensorMap<R, D, S>::place<E>(&self, &mut E) -> core::result::Result<symtn::typed::TensorMap<R, D, <S as symtn::typed::PlaceExec>::Dest>, symtn::typed::Error> where S: symtn::typed::PlaceExec<D, E>
-impl<R, D> symtn::typed::TensorMap<R, D> where D: symtn::typed::TensorScalar + symtn_matrixalgebra::factorize::scalar::FactorScalar
-pub fn symtn::typed::TensorMap<R, D>::convert<To>(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::TensorMap<R, To>, symtn::typed::Error> where D: symtn::typed::PayloadConversion<To>
 impl<R, D> symtn::typed::TensorMap<R, D> where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols + symtn_sectors::algebra::PhysicalFusionBasis<Scalar = <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar>, D: symtn::typed::TensorScalar + symtn_operations::scalar::RecouplingCoefficientAction<<R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar>
 pub fn symtn::typed::TensorMap<R, D>::project_physical_dense(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::PhysicalDense<D>) -> core::result::Result<Self, symtn::typed::PhysicalDenseError<<R as symtn_sectors::algebra::PhysicalFusionBasis>::Error>>
 pub fn symtn::typed::TensorMap<R, D>::to_physical_dense(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::PhysicalDense<D>, symtn::typed::PhysicalDenseError<<R as symtn_sectors::algebra::PhysicalFusionBasis>::Error>>
@@ -1048,6 +1048,12 @@ pub fn symtn::typed::ContractExec::contract_owned<C: symtn_operations::scalar::D
 impl<R, D: symtn::typed::TensorScalar> symtn::typed::ContractExec<R, D> for alloc::vec::Vec<D>
 pub fn alloc::vec::Vec<D>::contract_into<C: symtn_operations::scalar::DenseBlockScalar>(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, symtn::typed::ContractReplay<'_, D, C>, &symtn::typed::TensorMap<R, D>, &symtn::typed::TensorMap<R, D>, &mut Self, D, D) -> core::result::Result<(), symtn::typed::TransformExecError> where D: symtn_operations::scalar::RecouplingCoefficientAction<C>
 pub fn alloc::vec::Vec<D>::contract_owned<C: symtn_operations::scalar::DenseBlockScalar>(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, symtn::typed::ContractReplay<'_, D, C>, &symtn::typed::TensorMap<R, D>, &symtn::typed::TensorMap<R, D>) -> core::result::Result<Self, symtn::typed::TransformExecError> where D: symtn_operations::scalar::RecouplingCoefficientAction<C>
+pub trait symtn::typed::ConvertExec<R, D, To>: symtn::typed::TypedStorage<R, D>
+pub type symtn::typed::ConvertExec::Output: symtn::typed::TypedStorage<R, To>
+pub fn symtn::typed::ConvertExec::convert(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, To, Self::Output>, symtn::typed::Error>
+impl<R, D, To: 'static> symtn::typed::ConvertExec<R, D, To> for alloc::vec::Vec<D> where D: symtn::typed::TensorScalar + symtn_matrixalgebra::factorize::scalar::FactorScalar + symtn::typed::PayloadConversion<To>
+pub type alloc::vec::Vec<D>::Output = alloc::vec::Vec<To>
+pub fn alloc::vec::Vec<D>::convert(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D>) -> core::result::Result<symtn::typed::TensorMap<R, To>, symtn::typed::Error>
 pub trait symtn::typed::ElementwiseExec<R, D>: symtn::typed::TypedStorage<R, D>
 pub fn symtn::typed::ElementwiseExec::axpby_into(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &mut symtn::typed::TensorMap<R, D, Self>, D, D) -> core::result::Result<(), symtn::typed::Error>
 pub fn symtn::typed::ElementwiseExec::combine(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, D, core::option::Option<(&symtn::typed::TensorMap<R, D, Self>, D)>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>

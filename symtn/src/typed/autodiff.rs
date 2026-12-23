@@ -492,7 +492,8 @@ impl ExecContext for AdSession<'_> {
 /// [`TensorMap::norm`], [`TensorMap::tr`] and
 /// [`TensorMap::scalar`], which return an [`AdScalar`], and
 /// [`TensorMap::normalize`], the payload scaled by the tracked
-/// reciprocal of its norm. The tree transforms [`TensorMap::permute`],
+/// reciprocal of its norm. [`TensorMap::convert`] records tenferro's
+/// `Convert`, whose derivative is the conversion's own. The tree transforms [`TensorMap::permute`],
 /// [`TensorMap::braid`], [`TensorMap::transpose`] and
 /// [`TensorMap::repartition`] run the untracked transform and pull back
 /// through the inverse transform, TensorKit's rule, which is their adjoint
@@ -756,12 +757,11 @@ impl<D: TensorScalar> AdScalar<D> {
     where
         D: PayloadConversion<To>,
     {
-        let engines = &mut cx.engines();
-        let value = Arc::clone(self.value.runtime())
-            .with_eager_session(ad_engine(engines)?, |s| {
-                s.cast(&self.value, <To as tenferro_tensor::TensorScalar>::dtype())
-            })
-            .map_err(ad_error)?;
+        let value = cast(
+            &mut cx.engines(),
+            &self.value,
+            <To as tenferro_tensor::TensorScalar>::dtype(),
+        )?;
         Ok(AdScalar::new(value))
     }
 
@@ -870,9 +870,7 @@ where
     let factor = if factor.value.dtype() == x.dtype() {
         factor.value.clone()
     } else {
-        Arc::clone(factor.value.runtime())
-            .with_eager_session(ad_engine(engines)?, |s| s.cast(&factor.value, x.dtype()))
-            .map_err(ad_error)?
+        cast(engines, &factor.value, x.dtype())?
     };
     let op = ScaleByOp(Weighted::of(t.logical_space(), false)?);
     let value = record(engines, Arc::new(op), &[x, &factor])?;
@@ -988,6 +986,40 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Tracked {
         _: D,
     ) -> Result<(), Error> {
         Err(unsupported("axpby_into"))
+    }
+}
+
+/// `value` recorded as one tenferro `Convert` to `dtype`, the derivative
+/// being the conversion's own.
+fn cast(
+    engines: &mut Engines<'_>,
+    value: &EagerTensor,
+    dtype: DType,
+) -> Result<EagerTensor, Error> {
+    Arc::clone(value.runtime())
+        .with_eager_session(ad_engine(engines)?, |s| s.cast(value, dtype))
+        .map_err(ad_error)
+}
+
+/// The payload layout is dtype-independent, so the space is reused as is.
+impl<R, D, To> ConvertExec<R, D, To> for Tracked
+where
+    D: TensorScalar + PayloadConversion<To>,
+    To: TensorScalar,
+{
+    type Output = Tracked;
+
+    fn convert(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+    ) -> Result<TensorMap<R, To, Self>, Error> {
+        let value = cast(
+            engines,
+            payload(t)?,
+            <To as tenferro_tensor::TensorScalar>::dtype(),
+        )?;
+        Ok(t.published(t.logical_space().clone(), Tracked { value }))
     }
 }
 

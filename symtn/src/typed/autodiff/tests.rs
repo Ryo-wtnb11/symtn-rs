@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use num_complex::Complex64;
+use num_complex::{Complex32, Complex64};
 
 use super::*;
 use crate::legs::{fz2_u1_legs, su2_dim, su2_leg_2_2_1, u1_leg_2_3_2};
@@ -2292,6 +2292,106 @@ fn trace_derivatives() {
             check_trace(engine, &fixture);
         }
     }
+}
+
+/// Tracked `convert` holds the Host conversion's elements, on its space.
+fn check_tracked_convert<From, To>(engine: &mut CpuEngine, seed: u64)
+where
+    From: TensorScalar + FactorScalar + PayloadConversion<To>,
+    To: TensorScalar + PartialEq + std::fmt::Debug,
+    <crate::sector::U1FusionRule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<crate::sector::U1FusionRule, From>,
+{
+    let leg = u1_leg_2_3_2();
+    let x: TensorMap<crate::sector::U1FusionRule, From> =
+        TensorMap::rand_with_seed(engine, &Runtime::new(), [&leg, &leg], [&leg], seed).unwrap();
+    let want = x.convert::<To>(engine).unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let xt = s.variable(&x).unwrap();
+    let converted = xt.convert::<To>(s).unwrap();
+    let got = s.value(&converted).unwrap();
+    assert!(got.logical_space().space() == want.logical_space().space());
+    assert_eq!(got.dense_data().unwrap(), want.dense_data().unwrap());
+}
+
+/// Every `PayloadConversion` pair on tracked storage.
+#[test]
+fn convert_tracked_matches_host() {
+    let engine = &mut CpuEngine::serial();
+    check_tracked_convert::<f32, f64>(engine, 1);
+    check_tracked_convert::<f32, Complex32>(engine, 2);
+    check_tracked_convert::<f32, Complex64>(engine, 3);
+    check_tracked_convert::<f64, Complex64>(engine, 4);
+    check_tracked_convert::<Complex32, Complex64>(engine, 5);
+    check_tracked_convert::<f64, f32>(engine, 6);
+    check_tracked_convert::<Complex64, Complex32>(engine, 7);
+}
+
+/// `convert` of a real `x` to complex: for `L = inner(y, convert(x))`
+/// (`dim(c) = 1`), `Re L = Σ Re(y) x`, so the gradient is `Re(y)`; the
+/// imaginary part of the cotangent is dropped by the real embedding.
+#[test]
+fn convert_gradient_real_to_complex() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let c = fixture.cotangent.convert::<Complex64>(engine).unwrap();
+    let d = fixture.delta.convert::<Complex64>(engine).unwrap();
+    // `Re(y) = 0.3 c`; `Im(y) = 0.8 c + 1.1 δ`.
+    let y = c
+        .axpby(
+            engine,
+            Complex64::new(0.3, 0.8),
+            &d,
+            Complex64::new(0.0, 1.1),
+        )
+        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let x = s.variable(&fixture.x).unwrap();
+    let yt = s.constant(&y).unwrap();
+    let converted = x.convert::<Complex64>(s).unwrap();
+    let loss = yt.inner(s, &converted).unwrap();
+    let grad = s.grad(&loss, &x).unwrap();
+    let grad = s.value(&grad).unwrap();
+    let want: Vec<f64> = fixture
+        .cotangent
+        .dense_data()
+        .unwrap()
+        .iter()
+        .map(|&c| 0.3 * c)
+        .collect();
+    assert_slices_close_scaled("grad", grad.dense_data().unwrap(), &want, want.len(), 1.0);
+}
+
+/// `convert` narrowing `Complex64 -> Complex32`: for
+/// `L = inner(y, convert(z))` the gradient of `Re L` is `y`, widened back.
+#[test]
+fn convert_gradient_narrowing() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = case(
+        engine,
+        u1_leg_2_3_2(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        |_| 1.0,
+    );
+    let y = fixture.cotangent.convert::<Complex32>(engine).unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let z = s.variable(&fixture.x).unwrap();
+    let yt = s.constant(&y).unwrap();
+    let converted = z.convert::<Complex32>(s).unwrap();
+    let loss = yt.inner(s, &converted).unwrap();
+    let grad = s.grad(&loss, &z).unwrap();
+    let grad = s.value(&grad).unwrap();
+    let want: Vec<Complex64> = y
+        .dense_data()
+        .unwrap()
+        .iter()
+        .map(|c| Complex64::new(f64::from(c.re), f64::from(c.im)))
+        .collect();
+    assert_slices_close_scaled("grad", grad.dense_data().unwrap(), &want, want.len(), 1.0);
 }
 
 mod eigh;

@@ -64,3 +64,34 @@ where
         ))
     }
 }
+
+impl<R, D, To> ConvertExec<R, D, To> for CudaStorage<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: CudaAdmission<R>,
+    D: CudaPayload + PayloadConversion<To>,
+    To: CudaPayload,
+{
+    type Output = CudaStorage<To>;
+
+    fn convert(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+    ) -> Result<TensorMap<R, To, CudaStorage<To>>, Error> {
+        // Why materialize rather than convert the parent and keep the view:
+        // the Host conversion returns an owned tensor, and so does this one.
+        let owned;
+        let t = if matches!(t.repr, TypedTensorRepr::Adjoint(_)) {
+            owned = t.materialize(&mut *engines)?;
+            &owned
+        } else {
+            t
+        };
+        let source = t.direct_cuda_storage("convert")?;
+        let mut cuda = crate::runtime::cuda_context(cuda_engine(engines, source))?;
+        ensure_cuda_owns(&cuda, "convert", &[&source.0])?;
+        let output = source.cast::<To>(&mut cuda)?;
+        Ok(t.published(t.logical_space().clone(), output))
+    }
+}
