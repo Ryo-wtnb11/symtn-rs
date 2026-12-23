@@ -211,7 +211,7 @@ fn checked_generic_null_spaces_cover_shape_zero_disjoint_and_side_only_sectors()
         left_adjoint
             .compose(engine, &tall)
             .unwrap()
-            .norm(engine, 2.0)
+            .norm(engine)
             .unwrap()
             < 1e-12
     );
@@ -227,13 +227,7 @@ fn checked_generic_null_spaces_cover_shape_zero_disjoint_and_side_only_sectors()
     let right = wide.right_null(engine, &[0], &[1]).unwrap();
     assert_eq!(right.dense_data().unwrap().len(), 3);
     let operand = &owned(engine, &right);
-    assert!(
-        wide.compose(engine, operand)
-            .unwrap()
-            .norm(engine, 2.0)
-            .unwrap()
-            < 1e-12
-    );
+    assert!(wide.compose(engine, operand).unwrap().norm(engine).unwrap() < 1e-12);
 
     let zero: TensorMap<_, Complex64> = TensorMap::zeros(engine, &runtime, [&x], [&x]).unwrap();
     assert!(zero

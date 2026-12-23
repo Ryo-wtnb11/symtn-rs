@@ -490,9 +490,9 @@ impl ExecContext for AdSession<'_> {
 /// scalar or a tracked [`AdScalar`]),
 /// [`TensorMap::axpby`], [`TensorMap::adjoint`] (recorded materialized, not
 /// as a lazy view), and the scalar-valued [`TensorMap::inner`],
-/// [`TensorMap::norm`] (`p = 2`), [`TensorMap::tr`] and
+/// [`TensorMap::norm`], [`TensorMap::tr`] and
 /// [`TensorMap::scalar`], which return an [`AdScalar`], and
-/// [`TensorMap::normalize`] (`p = 2`), the payload scaled by the tracked
+/// [`TensorMap::normalize`], the payload scaled by the tracked
 /// reciprocal of its norm. The tree transforms [`TensorMap::permute`],
 /// [`TensorMap::braid`], [`TensorMap::transpose`] and
 /// [`TensorMap::repartition`] run the untracked transform and pull back
@@ -548,7 +548,7 @@ impl ExecContext for AdSession<'_> {
 /// through it is judged like a factorization's. Every other
 /// operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
-/// [`TensorMap::norm`] with `p != 2`, [`TensorMap::planar_contract`] (no
+/// [`TensorMap::norm_with`] with `p != 2`, [`TensorMap::planar_contract`] (no
 /// TensorKit rule), and [`TensorMap::axpby_into`], the transforms into a
 /// destination ([`TensorMap::permute_into`] and its twins),
 /// [`TensorMap::contract_into`] and [`TensorMap::trace_pairs_into`], whose

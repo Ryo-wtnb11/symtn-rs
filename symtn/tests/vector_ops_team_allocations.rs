@@ -66,7 +66,7 @@ macro_rules! op_calls {
             black_box(x.inner(e, &x).unwrap());
         });
         row("norm", &mut |e| {
-            black_box(x.norm(e, 2.0).unwrap());
+            black_box(x.norm(e).unwrap());
         });
         rows
     }};

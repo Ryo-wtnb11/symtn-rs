@@ -40,16 +40,16 @@ macro_rules! assert_null_space {
                 n.codomain(),
             )
         };
-        let residual = residual.norm($engine, 2.0).unwrap();
+        let residual = residual.norm($engine).unwrap();
         assert!(
-            residual <= TOL * (1.0 + a.norm($engine, 2.0).unwrap()),
+            residual <= TOL * (1.0 + a.norm($engine).unwrap()),
             "the null space does not annihilate the input: {residual}"
         );
         let identity = TensorMap::isomorphism($engine, &$runtime, &bond, &bond).unwrap();
         let defect = gram
             .axpby($engine, $one, &identity, -$one)
             .unwrap()
-            .norm($engine, 2.0)
+            .norm($engine)
             .unwrap();
         assert!(defect <= TOL, "the null basis is not orthonormal: {defect}");
     }};

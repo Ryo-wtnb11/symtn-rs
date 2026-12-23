@@ -68,14 +68,14 @@ macro_rules! assert_null_space {
             )
         };
         assert!(
-            residual.norm($engine, 2.0).unwrap() <= $tol * (1.0 + a.norm($engine, 2.0).unwrap()),
+            residual.norm($engine).unwrap() <= $tol * (1.0 + a.norm($engine).unwrap()),
             "the null space does not annihilate the input"
         );
         let identity = TensorMap::isomorphism($engine, &$runtime, &bond, &bond).unwrap();
         let defect = gram
             .axpby($engine, $one, &identity, -$one)
             .unwrap()
-            .norm($engine, 2.0)
+            .norm($engine)
             .unwrap();
         assert!(
             defect <= $tol,

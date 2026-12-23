@@ -458,7 +458,7 @@ fn assert_reductions_and_factorizations_hold<R>(
     assert_ne!(typed_inner, 0.0, "{what}: inner is vacuously zero");
     // `<t, t>` is the squared weighted norm, which is the identity that pins
     // this weighting to `norm`'s.
-    let norm = typed.0.norm(engine, 2.0).unwrap();
+    let norm = typed.0.norm(engine).unwrap();
     let self_inner = typed.0.inner(engine, typed.0).unwrap();
     assert!(
         (self_inner - norm * norm).abs() < 1e-9 * norm * norm,
@@ -666,7 +666,7 @@ fn generic_product_provider_drives_the_typed_facade_without_a_fixed_constructor(
         t.subblock_count() > 1,
         "a single block would make the identities below near-vacuous"
     );
-    let norm = t.norm(engine, 2.0).unwrap();
+    let norm = t.norm(engine).unwrap();
     assert!(norm > 0.0, "zero tensor: the assertions below are vacuous");
 
     // <t, t> = |t|^2 and tr(t† ∘ t) = |t|^2: three independent code paths

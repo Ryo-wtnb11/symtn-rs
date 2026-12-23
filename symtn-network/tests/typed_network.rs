@@ -683,7 +683,7 @@ fn single_scalar_split_and_heterogeneous_final_permutation() {
         .unwrap()
         .scalar(engine)
         .unwrap();
-    let norm = tensor.norm(engine, 2.0).unwrap();
+    let norm = tensor.norm(engine).unwrap();
     assert!((value - norm * norm).abs() <= 1e-12 * (1.0 + norm * norm));
     let other_provider = Arc::new(U1FusionRule);
     let other_v = GradedSpace::new(other_provider, [(charge(0), 2), (charge(1), 1)]).unwrap();

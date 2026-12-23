@@ -103,11 +103,11 @@ macro_rules! assert_factor {
         let by_sector: Vec<Device> = factor.residency().devices().to_vec();
         assert_eq!(by_sector, $devices);
         let back = factor.place($cpu).unwrap();
-        let scale = expected.norm($cpu, 2.0).unwrap().max(1.0);
+        let scale = expected.norm($cpu).unwrap().max(1.0);
         let error = back
             .axpby($cpu, <$scalar>::from(1.0), &expected, <$scalar>::from(-1.0))
             .unwrap()
-            .norm($cpu, 2.0)
+            .norm($cpu)
             .unwrap();
         assert!(error <= 1e-12 * scale, "{error}");
     }};

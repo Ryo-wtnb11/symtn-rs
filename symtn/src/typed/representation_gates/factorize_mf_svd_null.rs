@@ -76,7 +76,7 @@ fn compact_diagonal_svd_full_preserves_spaces_without_materialization_or_solver(
         assert!(
             gram.axpby(engine, 1.0, &identity, -1.0)
                 .unwrap()
-                .norm(engine, 2.0)
+                .norm(engine)
                 .unwrap()
                 < 1e-12
         );

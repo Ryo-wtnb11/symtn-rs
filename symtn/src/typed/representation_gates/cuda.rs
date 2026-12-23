@@ -176,11 +176,10 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     let TypedTensorRepr::Adjoint(device_view) = &lazy_device.repr else {
         unreachable!("transfer preserves the lazy view")
     };
-    let expected_norm = source.norm(cpu, 2.0).unwrap();
+    let expected_norm = source.norm(cpu).unwrap();
     let recording = probe::record();
     assert!(
-        (lazy_device.norm(cuda, 2.0).unwrap() - expected_norm).abs()
-            <= 1e-12 * (1.0 + expected_norm)
+        (lazy_device.norm(cuda).unwrap() - expected_norm).abs() <= 1e-12 * (1.0 + expected_norm)
     );
     // One download of per-block values for every coupled sector at once.
     assert_eq!(reduction(&recording), 1);
@@ -316,7 +315,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     // A CPU engine on device storage is refused before any device work.
     let recording = probe::record();
     assert!(matches!(
-        lazy_device.norm(cpu, 2.0),
+        lazy_device.norm(cpu),
         Err(error) if error_chain(&error).contains("CUDA engine")
     ));
     assert_eq!(reduction(&recording), 0);
@@ -638,7 +637,7 @@ fn device_and_host_operations_refuse_the_other_engine_kind() {
 
     let transfers = symtn_dense::cuda_transfer_stats();
     for error in [
-        device.norm(cpu, 2.0).map(|_| ()).unwrap_err(),
+        device.norm(cpu).map(|_| ()).unwrap_err(),
         device.scale(cpu, 2.0).map(|_| ()).unwrap_err(),
         device
             .axpby_into(cpu, Dest::scaled(&mut destination, 1.0, 0.5))

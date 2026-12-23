@@ -317,7 +317,7 @@ on_each_engine! {
             sorted_parts(permuted.dense_data().unwrap()),
             "the permute must apply coefficients other than 1"
         );
-        let norm = permuted.norm(engine, 2.0).unwrap();
+        let norm = permuted.norm(engine).unwrap();
         assert!(
             (norm - 40.741_733_994_626_32).abs() <= 1e-10 * 41.0,
             "TensorKit norm of the permuted tensor: got {norm}"

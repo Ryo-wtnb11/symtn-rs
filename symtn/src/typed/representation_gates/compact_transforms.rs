@@ -653,7 +653,7 @@ fn compact_arms_never_densify_their_spectrum_operand() {
     let _ = u.compose(engine, &d).unwrap();
     let _ = d.compose(engine, &vh).unwrap();
     for p in [2.0, f64::INFINITY, 3.0] {
-        let _ = d.norm(engine, p).unwrap();
+        let _ = d.norm_with(engine, p).unwrap();
     }
     let _ = d.tr(engine).unwrap();
     let _ = d.inner(engine, &d).unwrap();

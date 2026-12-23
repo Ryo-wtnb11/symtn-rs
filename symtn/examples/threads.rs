@@ -26,8 +26,8 @@ fn main() -> Result<(), Error> {
     let policy = CpuBatchPolicy::new(CpuBatchStrategy::Inner);
     let pooled = &mut CpuEngine::new(pool).with_batch_policy(policy);
     let got = a.compose(pooled, &b)?;
-    let err = got.axpby(pooled, 1.0, &want, -1.0)?.norm(pooled, 2.0)?;
-    assert!(err <= 1e-12 * want.norm(pooled, 2.0)?);
+    let err = got.axpby(pooled, 1.0, &want, -1.0)?.norm(pooled)?;
+    assert!(err <= 1e-12 * want.norm(pooled)?);
     pooled.set_batch_policy(CpuBatchPolicy::default()); // back to `Auto`
 
     // One engine per thread; the tensors and the Runtime are shared.
@@ -36,7 +36,7 @@ fn main() -> Result<(), Error> {
             .map(|_| {
                 scope.spawn(|| {
                     let engine = &mut CpuEngine::serial();
-                    a.compose(engine, &b)?.norm(engine, 2.0)
+                    a.compose(engine, &b)?.norm(engine)
                 })
             })
             .collect();

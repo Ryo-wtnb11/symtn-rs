@@ -65,11 +65,11 @@ fn assert_reduction_parity<R>(
         + SectorCodec,
 {
     let expected_inner = lhs.inner(engine, rhs).unwrap();
-    let expected_norm = lhs.norm(engine, 2.0).unwrap();
+    let expected_norm = lhs.norm(engine).unwrap();
     let lhs_device = lhs.place(cuda).unwrap();
     let rhs_device = rhs.place(cuda).unwrap();
     let inner = lhs_device.inner(cuda, &rhs_device).unwrap();
-    let norm = lhs_device.norm(cuda, 2.0).unwrap();
+    let norm = lhs_device.norm(cuda).unwrap();
     let tolerance = 1e-12 * (1.0 + expected_inner.abs().max(expected_norm));
 
     assert!((inner - expected_inner).abs() <= tolerance);
@@ -217,9 +217,9 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     assert_reduction_parity(engine, cuda, &u1_lhs, &u1_rhs);
 
     let u1_device = u1_lhs.place(cuda).unwrap();
-    let u1_norm = u1_device.norm(cuda, 2.0).unwrap();
+    let u1_norm = u1_device.norm(cuda).unwrap();
     let lazy = u1_device.adjoint(cuda).unwrap();
-    assert!((lazy.norm(cuda, 2.0).unwrap() - u1_norm).abs() < 1e-12);
+    assert!((lazy.norm(cuda).unwrap() - u1_norm).abs() < 1e-12);
     assert!(matches!(
         lazy.inner(cuda, &lazy),
         Err(symtn::typed::Error::UnsupportedOnDevice(_))
@@ -417,7 +417,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
         TensorMap::from_subblock_fn(engine, &runtime, [&charge0], [&charge1], |_, _| 1.0).unwrap();
     assert!(empty.dense_data().unwrap().is_empty());
     let empty_device = empty.place(cuda).unwrap();
-    assert_eq!(empty_device.norm(cuda, 2.0).unwrap(), 0.0);
+    assert_eq!(empty_device.norm(cuda).unwrap(), 0.0);
     assert_eq!(empty_device.inner(cuda, &empty_device).unwrap(), 0.0);
 }
 

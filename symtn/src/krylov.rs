@@ -37,7 +37,7 @@
 //! | `copy_from(x)` | `x.axpby_into(engine, Dest::overwrite(self))` | `scale!(ty, tx, 1)` |
 //! | `axpby(a, x, b)` | `x.axpby_into(engine, Dest::scaled(self, a, b))` | `add!(ty, tx, α, β)` |
 //! | `inner(y)` | [`TensorMap::inner`] | `inner` |
-//! | `norm` | [`TensorMap::norm`]`(2.0)` | `norm` |
+//! | `norm` | [`TensorMap::norm`] | `norm` |
 //!
 //! On a device or a `Mixed` payload each operation runs where the blocks
 //! lie. `similar` keeps `self`'s residency; `copy_from` and `axpby` keep the
@@ -167,7 +167,7 @@ macro_rules! vector {
             }
 
             fn norm(&self, engine: &mut Self::Context) -> Result<$real, Self::Error> {
-                Ok(TensorMap::norm(self, engine, 2.0)? as $real)
+                Ok(TensorMap::norm(self, engine)? as $real)
             }
 
             fn axpby(

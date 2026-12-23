@@ -155,7 +155,7 @@ fn fermionic_product_contract_otimes_and_reductions_keep_provider_and_signs() {
     assert!(std::ptr::eq(product.rule(), provider.as_ref()));
     assert_eq!(product.dense_data().unwrap(), &[6.0]);
     assert_eq!(lhs.inner(engine, &rhs).unwrap(), 6.0);
-    assert_eq!(lhs.norm(engine, 2.0).unwrap(), 2.0);
+    assert_eq!(lhs.norm(engine).unwrap(), 2.0);
     assert_eq!(lhs.tr(engine).unwrap(), 2.0);
 }
 
@@ -539,7 +539,7 @@ fn zn3_and_cu1_arithmetic_contraction_and_reductions_have_scalar_oracles() {
             }
             assert_eq!(sum.dense_data().unwrap(), &[-1.0]);
             assert_eq!(scaled.dense_data().unwrap(), &[8.0]);
-            assert!((a.norm($engine, 2.0).unwrap() - 2.0 * ($qdim as f64).sqrt()).abs() < 1e-12);
+            assert!((a.norm($engine).unwrap() - 2.0 * ($qdim as f64).sqrt()).abs() < 1e-12);
             assert!((a.inner($engine, &b).unwrap() - 6.0 * $qdim).abs() < 1e-12);
             assert!((a.tr($engine).unwrap() - 2.0 * $qdim).abs() < 1e-12);
             assert!(

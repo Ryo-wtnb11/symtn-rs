@@ -184,8 +184,8 @@ fn permute_composition_law() {
                     );
                     numerics::assert_close(
                         "permutation norm",
-                        step2.norm($engine, 2.0).unwrap(),
-                        t.norm($engine, 2.0).unwrap(),
+                        step2.norm($engine).unwrap(),
+                        t.norm($engine).unwrap(),
                         TERMS,
                     );
                 }
@@ -232,8 +232,8 @@ fn braid_inverse_roundtrip() {
                 );
                 numerics::assert_close(
                     "braid norm",
-                    braided.norm($engine, 2.0).unwrap(),
-                    t.norm($engine, 2.0).unwrap(),
+                    braided.norm($engine).unwrap(),
+                    t.norm($engine).unwrap(),
                     TERMS,
                 );
             }
@@ -581,7 +581,7 @@ fn norm_trace_and_singular_values_measure_the_same_weighted_square() {
             let b: TensorMap<_, f64> =
                 TensorMap::rand_with_seed($engine, &rt, [&v, &v], [&v, &v], 82).unwrap();
             let e = a.compose($engine, &b).unwrap();
-            let square = e.norm($engine, 2.0).unwrap().powi(2);
+            let square = e.norm($engine).unwrap().powi(2);
             let trace = e
                 .adjoint($engine)
                 .unwrap()
@@ -886,15 +886,15 @@ fn svd_qr_reconstruction_random_spaces() {
             let vb = build(&mut state);
             let t: TensorMap<_, f64> =
                 TensorMap::rand_with_seed($engine, &rt, [&va, &vb], [&vb, &va], 90 + draw).unwrap();
-            if t.norm($engine, 2.0).unwrap() == 0.0 {
+            if t.norm($engine).unwrap() == 0.0 {
                 continue;
             }
 
             let Svd { u, s, vh } = t.svd_compact($engine, &[0, 1], &[2, 3]).unwrap();
             let recon = u.compose($engine, &s).unwrap().compose($engine, &vh).unwrap();
-            let diff = recon.axpby($engine, 1.0, &t, -1.0).unwrap().norm($engine, 2.0).unwrap();
+            let diff = recon.axpby($engine, 1.0, &t, -1.0).unwrap().norm($engine).unwrap();
             assert!(
-                diff <= 1e-10 * (1.0 + t.norm($engine, 2.0).unwrap()),
+                diff <= 1e-10 * (1.0 + t.norm($engine).unwrap()),
                 "{} draw {draw}: svd reconstruction error {diff}",
                 $name,
             );
@@ -902,7 +902,7 @@ fn svd_qr_reconstruction_random_spaces() {
 
             let id: TensorMap<_, f64> = TensorMap::isomorphism($engine, &rt, mid.iter(), mid.iter()).unwrap();
             let utu = u.adjoint($engine).unwrap().compose($engine, &u).unwrap();
-            let iso_err = utu.axpby($engine, 1.0, &id, -1.0).unwrap().norm($engine, 2.0).unwrap();
+            let iso_err = utu.axpby($engine, 1.0, &id, -1.0).unwrap().norm($engine).unwrap();
             assert!(
                 iso_err <= 1e-10,
                 "{} draw {draw}: U†U != id ({iso_err})",
@@ -911,9 +911,9 @@ fn svd_qr_reconstruction_random_spaces() {
 
             let Qr { q, r } = t.qr_compact($engine, &[0, 1], &[2, 3]).unwrap();
             let recon = q.compose($engine, &r).unwrap();
-            let diff = recon.axpby($engine, 1.0, &t, -1.0).unwrap().norm($engine, 2.0).unwrap();
+            let diff = recon.axpby($engine, 1.0, &t, -1.0).unwrap().norm($engine).unwrap();
             assert!(
-                diff <= 1e-10 * (1.0 + t.norm($engine, 2.0).unwrap()),
+                diff <= 1e-10 * (1.0 + t.norm($engine).unwrap()),
                 "{} draw {draw}: qr reconstruction error {diff}",
                 $name,
             );
@@ -921,7 +921,7 @@ fn svd_qr_reconstruction_random_spaces() {
 
             let id: TensorMap<_, f64> = TensorMap::isomorphism($engine, &rt, mid.iter(), mid.iter()).unwrap();
             let qtq = q.adjoint($engine).unwrap().compose($engine, &q).unwrap();
-            let iso_err = qtq.axpby($engine, 1.0, &id, -1.0).unwrap().norm($engine, 2.0).unwrap();
+            let iso_err = qtq.axpby($engine, 1.0, &id, -1.0).unwrap().norm($engine).unwrap();
             assert!(
                 iso_err <= 1e-10,
                 "{} draw {draw}: Q†Q != id ({iso_err})",

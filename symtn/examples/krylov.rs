@@ -36,7 +36,7 @@ fn main() -> Result<(), Error> {
     let (values, vectors, _) =
         krylov::eigsolve(&mut op, &x0, 1, Which::SmallestReal, &alg, &mut ws, engine)?;
     assert!((values[0] - 2.0).abs() < 1e-10);
-    assert!((vectors[0].norm(engine, 2.0)? - 1.0).abs() < 1e-10);
+    assert!((vectors[0].norm(engine)? - 1.0).abs() < 1e-10);
 
     // h is positive definite, so CG solves (0 + 1 h) x = b.
     let b = x0;
@@ -45,7 +45,7 @@ fn main() -> Result<(), Error> {
     let (x, info) = krylov::linsolve(&mut op, &b, &b, &cg, 0.0, 1.0, &mut cg_ws, engine)?;
     assert_eq!(info.converged, 1);
     let hx = h.contract(engine, &x, spec)?;
-    assert!(hx.axpby(engine, 1.0, &b, -1.0)?.norm(engine, 2.0)? < 1e-10);
+    assert!(hx.axpby(engine, 1.0, &b, -1.0)?.norm(engine)? < 1e-10);
 
     println!("lowest eigenvalue {}, CG steps {}", values[0], info.numiter);
     println!("krylov: assertions passed");

@@ -1,4 +1,4 @@
-//! TensorKit `norm(t, p)` correspondence for `TensorMap::norm`.
+//! TensorKit `norm(t, p)` correspondence for `TensorMap::norm_with`.
 //!
 //! TensorKit 0.17 `src/tensors/linalg.jl:257-275`:
 //!
@@ -110,7 +110,7 @@ fn typed_norm_p_matches_tensorkit() {
     for (&p, &expected) in POWERS.iter().zip(&U1_F64) {
         numerics::assert_close(
             &format!("u1 f64 p={p}"),
-            u1_f64.norm(engine, p).unwrap(),
+            u1_f64.norm_with(engine, p).unwrap(),
             expected,
             TERMS,
         );
@@ -118,7 +118,7 @@ fn typed_norm_p_matches_tensorkit() {
     for (&p, &expected) in POWERS.iter().zip(&U1_C64) {
         numerics::assert_close(
             &format!("u1 c64 p={p}"),
-            u1_c64.norm(engine, p).unwrap(),
+            u1_c64.norm_with(engine, p).unwrap(),
             expected,
             TERMS,
         );
@@ -126,7 +126,7 @@ fn typed_norm_p_matches_tensorkit() {
     for (&p, &expected) in POWERS.iter().zip(&SU2_F64) {
         numerics::assert_close(
             &format!("su2 f64 p={p}"),
-            su2_f64.norm(engine, p).unwrap(),
+            su2_f64.norm_with(engine, p).unwrap(),
             expected,
             TERMS,
         );
@@ -134,7 +134,7 @@ fn typed_norm_p_matches_tensorkit() {
     for (&p, &expected) in POWERS.iter().zip(&SU2_C64) {
         numerics::assert_close(
             &format!("su2 c64 p={p}"),
-            su2_c64.norm(engine, p).unwrap(),
+            su2_c64.norm_with(engine, p).unwrap(),
             expected,
             TERMS,
         );
@@ -151,13 +151,13 @@ fn typed_norm_p_rejects_non_positive_and_non_finite_p() {
             .unwrap();
     for p in [f64::NAN, f64::NEG_INFINITY, 0.0, -1.0, -0.5] {
         assert!(
-            matches!(tensor.norm(engine, p), Err(Error::InvalidArgument(_))),
+            matches!(tensor.norm_with(engine, p), Err(Error::InvalidArgument(_))),
             "norm({p}) must be a typed error, not a panic and not a value"
         );
     }
 }
 
-/// `t ≈ normalize(t, p) · norm` entry by entry, `norm` TensorKit's value.
+/// `t ≈ normalize(t) · norm` entry by entry, `norm` TensorKit's 2-norm.
 fn assert_normalized<R, D>(
     engine: &mut symtn_dense::CpuEngine,
     what: &str,
@@ -167,25 +167,19 @@ fn assert_normalized<R, D>(
     R: symtn::typed::TensorRule<D>,
     D: symtn::typed::TensorScalar + numerics::Numeric + std::ops::Mul<f64, Output = D>,
 {
-    for (&p, &norm) in POWERS.iter().zip(norms) {
-        let unit = t.normalize(engine, p).unwrap();
-        let rescaled: Vec<D> = unit
-            .dense_data()
-            .unwrap()
-            .iter()
-            .map(|&value| value * norm)
-            .collect();
-        numerics::assert_slices_close(
-            &format!("{what} p={p}"),
-            &rescaled,
-            t.dense_data().unwrap(),
-            TERMS,
-        );
-    }
+    let norm = norms[1];
+    let unit = t.normalize(engine).unwrap();
+    let rescaled: Vec<D> = unit
+        .dense_data()
+        .unwrap()
+        .iter()
+        .map(|&value| value * norm)
+        .collect();
+    numerics::assert_slices_close(what, &rescaled, t.dense_data().unwrap(), TERMS);
 }
 
-/// `normalize(t, p)` is `t / norm(t, p)` with TensorKit's norms above, for
-/// every exponent, U(1) and SU(2), real and complex.
+/// `normalize(t)` is `t / norm(t)` with TensorKit's 2-norms above, U(1) and
+/// SU(2), real and complex.
 #[test]
 fn normalize_divides_by_tensorkit_norm() {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -207,7 +201,7 @@ fn normalize_divides_by_tensorkit_norm() {
     assert_normalized(engine, "su2 c64", &su2_c64, &SU2_C64);
 }
 
-/// On Fibonacci, where `dim(τ)` is the golden ratio, `normalize(t, 2)` has
+/// On Fibonacci, where `dim(τ)` is the golden ratio, `normalize(t)` has
 /// `Σ_c dim(c) Σ |t_c[i,j]|² = 1`, written out from the blocks; the owned and
 /// in-place forms agree.
 #[test]
@@ -219,7 +213,7 @@ fn normalize_fibonacci_unit_norm() {
             .unwrap();
     let t: TensorMap<_, Complex64> =
         TensorMap::rand_with_seed(engine, &host_runtime(), [&leg, &leg], [&leg], 7).unwrap();
-    let unit = t.normalize(engine, 2.0).unwrap();
+    let unit = t.normalize(engine).unwrap();
     let golden = (1.0 + 5.0_f64.sqrt()) / 2.0;
     let mut squared = 0.0;
     for (sector, block) in unit.blocks().unwrap() {
@@ -235,7 +229,7 @@ fn normalize_fibonacci_unit_norm() {
 
     let mut in_place = t.clone();
     drop(t);
-    in_place.normalize_in_place(engine, 2.0).unwrap();
+    in_place.normalize_in_place(engine).unwrap();
     numerics::assert_slices_close(
         "in place",
         in_place.dense_data().unwrap(),
@@ -252,15 +246,13 @@ fn normalize_zero_rejected() {
     let (v, w) = su2_norm_legs();
     let mut zero: TensorMap<Su2Rule, f64> =
         TensorMap::from_subblock_fn(engine, &host_runtime(), [&v], [&w], |_, _| 0.0).unwrap();
-    for p in POWERS {
-        assert!(matches!(
-            zero.normalize(engine, p),
-            Err(Error::InvalidArgument(reason)) if reason.contains("norm is zero")
-        ));
-        assert!(matches!(
-            zero.normalize_in_place(engine, p),
-            Err(Error::InvalidArgument(reason)) if reason.contains("norm is zero")
-        ));
-        assert!(zero.dense_data().unwrap().iter().all(|&x| x == 0.0));
-    }
+    assert!(matches!(
+        zero.normalize(engine),
+        Err(Error::InvalidArgument(reason)) if reason.contains("norm is zero")
+    ));
+    assert!(matches!(
+        zero.normalize_in_place(engine),
+        Err(Error::InvalidArgument(reason)) if reason.contains("norm is zero")
+    ));
+    assert!(zero.dense_data().unwrap().iter().all(|&x| x == 0.0));
 }

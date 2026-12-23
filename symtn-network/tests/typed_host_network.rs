@@ -312,7 +312,7 @@ where
     .unwrap()
     .scalar(engine)
     .unwrap();
-    let norm = tensor.norm(engine, 2.0).unwrap();
+    let norm = tensor.norm(engine).unwrap();
     assert!((actual - norm * norm).abs() <= 1e-10 * (1.0 + norm * norm));
 }
 

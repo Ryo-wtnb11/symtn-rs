@@ -2358,7 +2358,7 @@ macro_rules! run_provider {
                             _ => unreachable!("fixed tree-operation table"),
                         },
                     )?;
-                    assert!(cold.norm($engine, 2.0)?.is_finite());
+                    assert!(cold.norm($engine)?.is_finite());
                     let expected = match operation {
                         "permute" => source.permute($engine, &[1], &[2, 0])?,
                         "transpose" => source.transpose($engine, &[2], &[1, 0])?,
@@ -2433,7 +2433,7 @@ macro_rules! run_provider {
                 $min_time,
                 || logical_source.trace_pairs($engine, &[(1, 2)]),
             )?;
-            assert!(traced.norm($engine, 2.0)?.is_finite());
+            assert!(traced.norm($engine)?.is_finite());
             let expected = logical_source.trace_pairs($engine, &[(1, 2)])?;
             assert_same_tensor!($engine, traced, expected, logical_source);
         }
@@ -2468,8 +2468,8 @@ macro_rules! run_provider {
                     $min_time,
                     || Ok::<_, Error>(left.scale($engine, 0.5).unwrap()),
                 )?;
-                let error = (scaled.norm($engine, 2.0)? - 0.5 * left.norm($engine, 2.0)?).abs();
-                assert!(error <= 256.0 * f64::EPSILON * left.norm($engine, 2.0)?.max(1.0));
+                let error = (scaled.norm($engine)? - 0.5 * left.norm($engine)?).abs();
+                assert!(error <= 256.0 * f64::EPSILON * left.norm($engine)?.max(1.0));
             }
 
             let add_name = format!("add{suffix}");
@@ -2486,10 +2486,10 @@ macro_rules! run_provider {
                     $min_time,
                     || left.axpby($engine, alpha, right, beta),
                 )?;
-                let expected_norm_squared = alpha * alpha * left.norm($engine, 2.0)?.powi(2)
-                    + beta * beta * right.norm($engine, 2.0)?.powi(2)
+                let expected_norm_squared = alpha * alpha * left.norm($engine)?.powi(2)
+                    + beta * beta * right.norm($engine)?.powi(2)
                     + 2.0 * alpha * beta * left.inner($engine, right)?;
-                let error = (added.norm($engine, 2.0)?.powi(2) - expected_norm_squared).abs();
+                let error = (added.norm($engine)?.powi(2) - expected_norm_squared).abs();
                 assert!(error <= 1024.0 * f64::EPSILON * expected_norm_squared.abs().max(1.0));
             }
 
@@ -2503,7 +2503,7 @@ macro_rules! run_provider {
                     "cold",
                     "warm",
                     $min_time,
-                    || left.norm($engine, 2.0),
+                    || left.norm($engine),
                 )?;
                 assert!(value.is_finite());
             }
@@ -2614,7 +2614,7 @@ macro_rules! run_provider {
                         $min_time,
                         || lhs.contract($engine, &rhs, spec),
                     )?;
-                    assert!(cold.norm($engine, 2.0)?.is_finite());
+                    assert!(cold.norm($engine)?.is_finite());
                     let expected = lhs.contract($engine, &rhs, spec)?;
                     assert_same_tensor!($engine, cold, expected, lhs);
                 } else {
@@ -2826,7 +2826,7 @@ fn run_checked_sun(
                     "cold",
                     "warm",
                     min_time,
-                    || lhs.norm(engine, 2.0),
+                    || lhs.norm(engine),
                 )?;
                 let inner_self = lhs.inner(engine, &lhs)?;
                 assert!(

@@ -19,27 +19,27 @@ fn main() -> Result<(), Error> {
     let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
     let ab = a.contract(engine, &b, spec)?;
     let composed = a.compose(engine, &b)?;
-    assert!(ab.axpby(engine, 1.0, &composed, -1.0)?.norm(engine, 2.0)? < 1e-12);
+    assert!(ab.axpby(engine, 1.0, &composed, -1.0)?.norm(engine)? < 1e-12);
 
     // `_into` writes into an existing tensor: here twice, accumulating.
     let mut c = ab.zeros_like(engine)?;
     a.contract_into(engine, &b, spec, Dest::overwrite(&mut c))?;
     a.contract_into(engine, &b, spec, Dest::accumulate(&mut c))?;
     let twice = ab.scale(engine, 2.0)?;
-    assert!(c.axpby(engine, 1.0, &twice, -1.0)?.norm(engine, 2.0)? < 1e-12);
+    assert!(c.axpby(engine, 1.0, &twice, -1.0)?.norm(engine)? < 1e-12);
 
     // The tensor product multiplies norms.
-    let ab_norm = a.otimes(engine, &b)?.norm(engine, 2.0)?;
-    assert!((ab_norm - a.norm(engine, 2.0)? * b.norm(engine, 2.0)?).abs() < 1e-12);
+    let ab_norm = a.otimes(engine, &b)?.norm(engine)?;
+    assert!((ab_norm - a.norm(engine)? * b.norm(engine)?).abs() < 1e-12);
 
     // Trace and inner product of the identity on V both give dim V = 3.
     let id = TensorMap::<_, f64>::isomorphism(engine, &rt, [&v], [&v])?;
     let traced = id.trace_pairs(engine, &[(0, 1)])?.scalar(engine)?;
     assert!((traced - 3.0).abs() < 1e-12 && (id.tr(engine)? - 3.0).abs() < 1e-12);
     assert!((id.inner(engine, &id)? - 3.0).abs() < 1e-12);
-    assert!((a.norm(engine, 2.0)?.powi(2) - a.inner(engine, &a)?).abs() < 1e-12);
+    assert!((a.norm(engine)?.powi(2) - a.inner(engine, &a)?).abs() < 1e-12);
 
-    println!("|a b| = {}, tr(1_V) = {traced}", ab.norm(engine, 2.0)?);
+    println!("|a b| = {}, tr(1_V) = {traced}", ab.norm(engine)?);
     println!("contract: assertions passed");
     Ok(())
 }

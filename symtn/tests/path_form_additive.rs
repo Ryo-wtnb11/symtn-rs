@@ -22,7 +22,10 @@ fn unified_methods_resolve_in_path_form() {
     let t: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v]).unwrap();
 
     // L1 reductions.
-    assert_eq!(TensorMap::norm(&t, engine, f64::INFINITY).unwrap(), 1.0);
+    assert_eq!(
+        TensorMap::norm_with(&t, engine, f64::INFINITY).unwrap(),
+        1.0
+    );
     assert_eq!(TensorMap::inner(&t, engine, &t).unwrap(), 2.0);
 
     // L2 elementwise.
@@ -30,20 +33,20 @@ fn unified_methods_resolve_in_path_form() {
     let sum = TensorMap::axpby(&t, engine, 1.0, &t, 1.0).unwrap();
     assert_eq!(sum.dense_data().unwrap(), twice.dense_data().unwrap());
     let mut zero = TensorMap::zeros_like(&t, engine).unwrap();
-    assert_eq!(TensorMap::norm(&zero, engine, 2.0).unwrap(), 0.0);
+    assert_eq!(TensorMap::norm(&zero, engine).unwrap(), 0.0);
     TensorMap::axpby_into(&t, engine, Dest::scaled(&mut zero, 2.0, 0.0)).unwrap();
     assert_eq!(zero.dense_data().unwrap(), twice.dense_data().unwrap());
 
     // L3 compact factors.
     let Svd { s, .. } = TensorMap::svd_compact(&t, engine, &[0], &[1]).unwrap();
-    assert!((TensorMap::norm(&s, engine, 2.0).unwrap() - 2f64.sqrt()).abs() < 1e-12);
+    assert!((TensorMap::norm(&s, engine).unwrap() - 2f64.sqrt()).abs() < 1e-12);
     let Qr { r, .. } = TensorMap::qr_compact(&t, engine, &[1], &[0]).unwrap();
-    assert!((TensorMap::norm(&r, engine, 2.0).unwrap() - 2f64.sqrt()).abs() < 1e-12);
+    assert!((TensorMap::norm(&r, engine).unwrap() - 2f64.sqrt()).abs() < 1e-12);
 
     // L4 eigh_full.
     let Eigh { d, .. } =
         TensorMap::eigh_full(&t, engine, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    assert!((TensorMap::norm(&d, engine, 2.0).unwrap() - 2f64.sqrt()).abs() < 1e-12);
+    assert!((TensorMap::norm(&d, engine).unwrap() - 2f64.sqrt()).abs() < 1e-12);
 
     // L5 twist.
     let twisted = TensorMap::twist(&t, engine, &[0], Direction::Forward).unwrap();

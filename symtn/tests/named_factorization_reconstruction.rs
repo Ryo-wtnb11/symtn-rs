@@ -33,9 +33,9 @@ macro_rules! assert_close {
         let error = actual
             .axpby($engine, $one, expected, -$one)
             .unwrap()
-            .norm($engine, 2.0)
+            .norm($engine)
             .unwrap();
-        let scale = expected.norm($engine, 2.0).unwrap().max(1.0);
+        let scale = expected.norm($engine).unwrap().max(1.0);
         assert!(error <= TOL * scale, "{}: {error:e}", $what);
     }};
 }

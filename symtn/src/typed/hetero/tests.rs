@@ -181,7 +181,7 @@ fn host_part_elementwise() {
 
     let close = |a: f64, b: f64| assert!((a - b).abs() <= 1e-12 * b.abs().max(1.0), "{a} vs {b}");
     close(mx.inner(&mut hx, &my).unwrap(), x.inner(cpu, &y).unwrap());
-    close(mx.norm(&mut hx, 2.0).unwrap(), x.norm(cpu, 2.0).unwrap());
+    close(mx.norm(&mut hx).unwrap(), x.norm(cpu).unwrap());
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn missing_kernels_refused() {
     ));
     // Only `p = 2` exists, as on CUDA.
     assert!(matches!(
-        mx.norm(&mut hx, 1.0),
+        mx.norm_with(&mut hx, 1.0),
         Err(Error::UnsupportedOnDevice(_))
     ));
 }

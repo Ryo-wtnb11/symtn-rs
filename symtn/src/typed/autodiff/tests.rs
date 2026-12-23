@@ -356,8 +356,8 @@ where
     fn check_norm(&self, engine: &mut CpuEngine) {
         self.check_scalar(
             engine,
-            |s, x| x.norm(s, 2.0).unwrap(),
-            |e, x| Complex64::new(x.norm(e, 2.0).unwrap(), 0.0),
+            |s, x| x.norm(s).unwrap(),
+            |e, x| Complex64::new(x.norm(e).unwrap(), 0.0),
         );
     }
 
@@ -396,13 +396,13 @@ where
                 let a = x.adjoint(s).unwrap();
                 a.axpby(s, alpha, &c, D::from_real(-0.7))
                     .unwrap()
-                    .norm(s, 2.0)
+                    .norm(s)
                     .unwrap()
             },
             |e, x| {
                 let a = x.adjoint(e).unwrap().materialize(e).unwrap();
                 let y = a.axpby(e, alpha, &c, D::from_real(-0.7)).unwrap();
-                Complex64::new(y.norm(e, 2.0).unwrap(), 0.0)
+                Complex64::new(y.norm(e).unwrap(), 0.0)
             },
         );
     }
@@ -417,14 +417,14 @@ where
         self.check_map(
             engine,
             c,
-            |s, x| x.normalize(s, 2.0).unwrap(),
-            |e, x| x.normalize(e, 2.0).unwrap(),
+            |s, x| x.normalize(s).unwrap(),
+            |e, x| x.normalize(e).unwrap(),
         );
         let ad = AdRuntime::new().unwrap();
         let vjp = ad
             .session(engine, |s| {
                 let x = s.variable(&self.x)?;
-                let y = x.normalize(s, 2.0).unwrap();
+                let y = x.normalize(s).unwrap();
                 let vjp = s.vjp(&y, &x, c)?;
                 s.value(&vjp)
             })
@@ -464,15 +464,15 @@ where
             engine,
             |s, x| {
                 let c = s.constant(c).unwrap();
-                let n = x.norm(s, 2.0).unwrap();
+                let n = x.norm(s).unwrap();
                 c.inner(s, x).unwrap().div(s, &n).unwrap()
             },
-            |e, x| tk_inner(c, x, &self.dim) / x.norm(e, 2.0).unwrap(),
+            |e, x| tk_inner(c, x, &self.dim) / x.norm(e).unwrap(),
         );
         self.check_scalar(
             engine,
             |s, x| {
-                let n = x.norm(s, 2.0).unwrap();
+                let n = x.norm(s).unwrap();
                 let squared = x.inner(s, x).unwrap();
                 let shifted = n.add(s, 0.5).unwrap().recip(s).unwrap();
                 let product = squared.mul(s, &shifted).unwrap();
@@ -485,7 +485,7 @@ where
                     .unwrap()
             },
             |e, x| {
-                let n = x.norm(e, 2.0).unwrap();
+                let n = x.norm(e).unwrap();
                 let squared = tk_inner(x, x, &self.dim);
                 let shifted = 1.0 / (n + 0.5);
                 -(Complex64::new(3.0 * shifted, 0.0) - squared * shifted)
@@ -667,7 +667,10 @@ fn unsupported_refused() {
             let t = s.variable(&traced.x)?;
             let mut trace = t.trace_pairs(s, spec.pairs)?;
             Ok::<_, Error>([
-                (x.norm(s, f64::INFINITY).unwrap_err(), "norm with p != 2"),
+                (
+                    x.norm_with(s, f64::INFINITY).unwrap_err(),
+                    "norm with p != 2",
+                ),
                 (
                     x.axpby_into(s, Dest::scaled(&mut y, 1.0, 1.0)).unwrap_err(),
                     "axpby_into",
@@ -716,14 +719,14 @@ fn values_match_untracked() {
     let x = &fixture.x;
     let scaled = x.scale(engine, COMPLEX_ALPHA).unwrap();
     let adjoint = factor::adjoint(engine, x);
-    let norm = x.norm(engine, 2.0).unwrap();
+    let norm = x.norm(engine).unwrap();
     let ad = AdRuntime::new().unwrap();
     let (values, tracked_norm) = ad
         .session(engine, |s| {
             let x = s.variable(x).unwrap();
             let y = x.scale(s, COMPLEX_ALPHA).unwrap();
             let a = x.adjoint(s).unwrap();
-            let n = read_scalar(&x.norm(s, 2.0).unwrap().value).re;
+            let n = read_scalar(&x.norm(s).unwrap().value).re;
             Ok::<_, Error>(([s.value(&x)?, s.value(&y)?, s.value(&a)?], n))
         })
         .unwrap();
@@ -736,11 +739,11 @@ fn values_match_untracked() {
     assert_eq!(tracked_norm.to_bits(), norm.to_bits());
 
     let x = case(engine, su2_leg_2_2_1(), 1.7_f32, vec![1.0], su2_dim).x;
-    let untracked = x.normalize(engine, 2.0).unwrap();
+    let untracked = x.normalize(engine).unwrap();
     let tracked = ad
         .session(engine, |s| {
             let x = s.variable(&x)?;
-            let y = x.normalize(s, 2.0)?;
+            let y = x.normalize(s)?;
             s.value(&y)
         })
         .unwrap();
@@ -760,7 +763,7 @@ fn normalize_zero_refused() {
         .unwrap()
         .session(engine, |s| {
             let zero = s.variable(&zero)?;
-            Ok::<_, Error>(zero.normalize(s, 2.0).unwrap_err())
+            Ok::<_, Error>(zero.normalize(s).unwrap_err())
         })
         .unwrap();
     assert!(
@@ -906,7 +909,7 @@ fn norm_gradient_at_zero() {
     let grad = ad
         .session(engine, |s| {
             let x = s.variable(&zero).unwrap();
-            let loss = x.norm(s, 2.0).unwrap();
+            let loss = x.norm(s).unwrap();
             let grad = s.grad(&loss, &x)?;
             s.value(&grad)
         })
@@ -928,12 +931,12 @@ where
     let grad = ad
         .session(engine, |s| {
             let x = s.variable(x).unwrap();
-            let loss = x.norm(s, 2.0).unwrap();
+            let loss = x.norm(s).unwrap();
             let grad = s.grad(&loss, &x)?;
             s.value(&grad)
         })
         .unwrap();
-    let h = x.norm(engine, 2.0).unwrap().hypot(D::EPS);
+    let h = x.norm(engine).unwrap().hypot(D::EPS);
     let expected = x.scale(engine, D::from_real(1.0 / h)).unwrap();
     let data = expected.dense_data().unwrap();
     assert_slices_close_scaled("grad", grad.dense_data().unwrap(), data, data.len(), 1.0);
@@ -990,12 +993,12 @@ fn norm_value_out_of_range() {
     .x;
     for scale in [1e-170, 1e170] {
         let x = x.scale(engine, scale).unwrap();
-        let untracked = x.norm(engine, 2.0).unwrap();
+        let untracked = x.norm(engine).unwrap();
         let ad = AdRuntime::new().unwrap();
         let tracked = ad
             .session(engine, |s| {
                 let x = s.variable(&x).unwrap();
-                Ok::<_, Error>(read_scalar(&x.norm(s, 2.0)?.value).re)
+                Ok::<_, Error>(read_scalar(&x.norm(s)?.value).re)
             })
             .unwrap();
         assert_eq!(tracked.to_bits(), untracked.to_bits(), "scale {scale:e}");
@@ -1047,9 +1050,9 @@ fn composed_losses() {
     complex.check_composed_norm(engine);
     complex.check_scalar(
         engine,
-        |s, x| x.permute(s, &[2, 0], &[1]).unwrap().norm(s, 2.0).unwrap(),
+        |s, x| x.permute(s, &[2, 0], &[1]).unwrap().norm(s).unwrap(),
         |e, x| {
-            let norm = x.permute(e, &[2, 0], &[1]).unwrap().norm(e, 2.0).unwrap();
+            let norm = x.permute(e, &[2, 0], &[1]).unwrap().norm(e).unwrap();
             Complex64::new(norm, 0.0)
         },
     );
@@ -1761,11 +1764,11 @@ where
         |s, x| {
             let m = s.constant(m).unwrap();
             let xm = x.compose(s, &m).unwrap();
-            xm.contract(s, x, spec).unwrap().norm(s, 2.0).unwrap()
+            xm.contract(s, x, spec).unwrap().norm(s).unwrap()
         },
         |e, x| {
             let xm = x.compose(e, m).unwrap();
-            Complex64::new(xm.contract(e, x, spec).unwrap().norm(e, 2.0).unwrap(), 0.0)
+            Complex64::new(xm.contract(e, x, spec).unwrap().norm(e).unwrap(), 0.0)
         },
     );
 }

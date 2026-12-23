@@ -125,12 +125,9 @@ macro_rules! misuse {
                     <$dtype>::from_real(-1.0),
                 )
                 .unwrap()
-                .norm($engine, 2.0)
+                .norm($engine)
                 .unwrap();
-            assert!(
-                diff < 1e-12 * lu.norm($engine, 2.0).unwrap().max(1.0),
-                "{diff}"
-            );
+            assert!(diff < 1e-12 * lu.norm($engine).unwrap().max(1.0), "{diff}");
             copies
         });
 

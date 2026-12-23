@@ -359,8 +359,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         .unwrap();
     // SU(2) weights the norm by dim(c); the device reduction must too.
     assert!(
-        (su2.place(cuda).unwrap().norm(cuda, 2.0).unwrap() - su2.norm(engine, 2.0).unwrap()).abs()
-            < 1e-12
+        (su2.place(cuda).unwrap().norm(cuda).unwrap() - su2.norm(engine).unwrap()).abs() < 1e-12
     );
 
     let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());

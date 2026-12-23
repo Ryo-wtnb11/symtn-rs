@@ -75,9 +75,9 @@ macro_rules! assert_tensors_close {
         let error = got
             .axpby($cpu, 1.0.into(), want, (-1.0).into())
             .unwrap()
-            .norm($cpu, 2.0)
+            .norm($cpu)
             .unwrap();
-        let scale = want.norm($cpu, 2.0).unwrap().max(1.0);
+        let scale = want.norm($cpu).unwrap().max(1.0);
         assert!(error <= 1e-12 * scale, "{error}");
     }};
 }

@@ -176,10 +176,10 @@ macro_rules! vector_ops_fork_on_one_root_or_mint_none {
                         }),
                     ),
                     ("inner", roots_of(engine, |e| x.inner(e, &y).unwrap())),
-                    ("norm", roots_of(engine, |e| x.norm(e, 2.0).unwrap())),
+                    ("norm", roots_of(engine, |e| x.norm(e).unwrap())),
                     (
                         "norm inf",
-                        roots_of(engine, |e| x.norm(e, f64::INFINITY).unwrap()),
+                        roots_of(engine, |e| x.norm_with(e, f64::INFINITY).unwrap()),
                     ),
                     (
                         "scale_in_place",

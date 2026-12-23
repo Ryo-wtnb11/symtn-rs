@@ -86,9 +86,9 @@ macro_rules! assert_residual {
                 <$d as Scalar>::MINUS_ONE,
             )
             .unwrap()
-            .norm($engine, 2.0)
+            .norm($engine)
             .unwrap();
-        let bound = numerics::tolerance::<$d>($terms, $expected.norm($engine, 2.0).unwrap());
+        let bound = numerics::tolerance::<$d>($terms, $expected.norm($engine).unwrap());
         assert!(
             residual <= bound,
             "{}: residual {residual:e} exceeds {bound:e}",
@@ -235,7 +235,7 @@ mod checked_generic {
                     );
                 }
             }
-            let psd = numerics::tolerance::<$d>(terms, p.norm($engine, 2.0).unwrap());
+            let psd = numerics::tolerance::<$d>(terms, p.norm($engine).unwrap());
             let mut p_values = 0;
             for spectrum in p
                 .eigh_vals($engine, &[0], &[1], HermitianTol::DEFAULT)

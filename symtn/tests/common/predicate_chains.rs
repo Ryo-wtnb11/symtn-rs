@@ -25,9 +25,9 @@ macro_rules! is_hermitian {
                 ChainCoefficient::real(-1.0),
             )
             .unwrap()
-            .norm($engine, 2.0)
+            .norm($engine)
             .unwrap()
-                <= ($tol) * t.norm($engine, 2.0).unwrap().max(1.0)
+                <= ($tol) * t.norm($engine).unwrap().max(1.0)
         }
     }};
 }
@@ -45,9 +45,9 @@ macro_rules! is_antihermitian {
                 ChainCoefficient::real(1.0),
             )
             .unwrap()
-            .norm($engine, 2.0)
+            .norm($engine)
             .unwrap()
-                <= ($tol) * t.norm($engine, 2.0).unwrap().max(1.0)
+                <= ($tol) * t.norm($engine).unwrap().max(1.0)
         }
     }};
 }
@@ -65,9 +65,9 @@ macro_rules! is_isometric {
             ChainCoefficient::real(-1.0),
         )
         .unwrap()
-        .norm($engine, 2.0)
+        .norm($engine)
         .unwrap()
-            <= ($tol) * gram.norm($engine, 2.0).unwrap().max(1.0)
+            <= ($tol) * gram.norm($engine).unwrap().max(1.0)
     }};
 }
 
@@ -87,7 +87,7 @@ macro_rules! is_posdef {
     ($engine:ident, $tensor:expr, $tol:expr) => {{
         let t = &$tensor;
         is_hermitian!($engine, t, $tol) && {
-            let threshold = ($tol) * t.norm($engine, 2.0).unwrap().max(1.0);
+            let threshold = ($tol) * t.norm($engine).unwrap().max(1.0);
             t.eigh_vals($engine, &codomain_axes(&t), &domain_axes(&t), symtn::typed::HermitianTol::DEFAULT)
                 .unwrap()
                 .iter()
@@ -105,7 +105,7 @@ macro_rules! is_posdef_compact {
     ($engine:ident, $tensor:expr, $tol:expr, $re:expr) => {{
         let t = &$tensor;
         is_hermitian!($engine, t, $tol) && {
-            let threshold = ($tol) * t.norm($engine, 2.0).unwrap().max(1.0);
+            let threshold = ($tol) * t.norm($engine).unwrap().max(1.0);
             let re = $re;
             t.diagview($engine)
                 .unwrap()

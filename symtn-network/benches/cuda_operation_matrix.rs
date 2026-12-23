@@ -741,7 +741,7 @@ mod device {
             let source = &fixture.host[0];
             let uploaded = &fixture.device[0];
             let barrier = |engine: &mut _| {
-                let _ = uploaded.norm(engine, 2.0);
+                let _ = uploaded.norm(engine);
             };
             match bench(
                 config,
@@ -797,7 +797,7 @@ mod device {
             let (lhs, rhs) = (&fixture.host[0], &fixture.host[1]);
             let (lhs_device, rhs_device) = (&fixture.device[0], &fixture.device[1]);
             let barrier = |engine: &mut _| {
-                let _ = lhs_device.norm(engine, 2.0);
+                let _ = lhs_device.norm(engine);
             };
             match bench(
                 config,
@@ -856,7 +856,7 @@ mod device {
             let (lhs, rhs) = (&fixture.host[0], &fixture.host[1]);
             let (lhs_device, rhs_device) = (&fixture.device[0], &fixture.device[1]);
             let barrier = |engine: &mut _| {
-                let _ = lhs_device.norm(engine, 2.0);
+                let _ = lhs_device.norm(engine);
             };
             match lhs_device.adjoint(&mut cuda) {
                 Err(error) => skip_row(label("contract_lazy_adjoint_lhs"), &error.to_string()),
@@ -931,7 +931,7 @@ mod device {
             let (lhs, rhs) = (&fixture.host[0], &fixture.host[1]);
             let (lhs_device, rhs_device) = (&fixture.device[0], &fixture.device[1]);
             let barrier = |engine: &mut _| {
-                let _ = lhs_device.norm(engine, 2.0);
+                let _ = lhs_device.norm(engine);
             };
             match bench(
                 config,
@@ -979,7 +979,7 @@ mod device {
                 let host_source = &fixture.host[0];
                 let device_source = &fixture.device[0];
                 let barrier = |engine: &mut _| {
-                    let _ = device_source.norm(engine, 2.0);
+                    let _ = device_source.norm(engine);
                 };
                 match bench(
                     config,
@@ -1038,7 +1038,7 @@ mod device {
             let source = &fixture.host[0];
             let source_device = &fixture.device[0];
             let barrier = |engine: &mut _| {
-                let _ = source_device.norm(engine, 2.0);
+                let _ = source_device.norm(engine);
             };
             match bench(
                 config,
@@ -1081,7 +1081,7 @@ mod device {
             let (lhs, rhs) = (&fixture.host[0], &fixture.host[1]);
             let (lhs_device, rhs_device) = (&fixture.device[0], &fixture.device[1]);
             let barrier = |engine: &mut _| {
-                let _ = lhs_device.norm(engine, 2.0);
+                let _ = lhs_device.norm(engine);
             };
             match bench(
                 config,
@@ -1126,7 +1126,7 @@ mod device {
             let (lhs, rhs) = (&fixture.host[0], &fixture.host[1]);
             let (lhs_device, rhs_device) = (&fixture.device[0], &fixture.device[1]);
             let barrier = |engine: &mut _| {
-                let _ = lhs_device.norm(engine, 2.0);
+                let _ = lhs_device.norm(engine);
             };
             match (lhs_device.adjoint(&mut cuda), rhs_device.adjoint(&mut cuda)) {
                 (Err(error), _) | (_, Err(error)) => {
@@ -1193,7 +1193,7 @@ mod device {
                 config,
                 &mut cuda,
                 "cold",
-                |engine: &mut _| source_device.norm(engine, 2.0),
+                |engine: &mut _| source_device.norm(engine),
                 |_: &mut _| {},
             ) {
                 Err(reason) => skip_row(label("norm"), &reason),
@@ -1202,9 +1202,7 @@ mod device {
                         config,
                         &mut cpu,
                         "cold",
-                        |engine: &mut _| {
-                            Ok::<_, Never>(source.norm(engine, 2.0).expect("Host norm"))
-                        },
+                        |engine: &mut _| Ok::<_, Never>(source.norm(engine).expect("Host norm")),
                         |_: &mut _| {},
                     )
                     .expect("Host norm arm");
@@ -1259,7 +1257,7 @@ mod device {
             let source = &fixture.host[0];
             let source_device = &fixture.device[0];
             let barrier = |engine: &mut _| {
-                let _ = source_device.norm(engine, 2.0);
+                let _ = source_device.norm(engine);
             };
             match bench(
                 config,
@@ -1313,7 +1311,7 @@ mod device {
             let source_device = &fixture.device[0];
             let truncation = Truncation::rank(degeneracy.max(1));
             let barrier = |engine: &mut _| {
-                let _ = source_device.norm(engine, 2.0);
+                let _ = source_device.norm(engine);
             };
             let truncated = |engine: &mut _| -> Result<_, String> {
                 source_device
@@ -1378,7 +1376,7 @@ mod device {
             match (&fixture.hermitian_host, &fixture.hermitian_device) {
                 (Some(source), Some(source_device)) => {
                     let barrier = |engine: &mut _| {
-                        let _ = source_device.norm(engine, 2.0);
+                        let _ = source_device.norm(engine);
                     };
                     match bench(
                         config,
@@ -1455,7 +1453,7 @@ mod device {
             let (a, b, c) = (&fixture.host[0], &fixture.host[1], &fixture.host[2]);
             let (ad, bd, cd) = (&fixture.device[0], &fixture.device[1], &fixture.device[2]);
             let barrier = |engine: &mut _| {
-                let _ = ad.norm(engine, 2.0);
+                let _ = ad.norm(engine);
             };
             match bench(
                 config,
@@ -1530,7 +1528,7 @@ mod device {
         let source = &fixture.host[0];
         let source_device = &fixture.device[0];
         let barrier = |engine: &mut _| {
-            let _ = source_device.norm(engine, 2.0);
+            let _ = source_device.norm(engine);
         };
         match bench(
             config,

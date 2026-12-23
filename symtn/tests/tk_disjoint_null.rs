@@ -29,8 +29,8 @@ fn direct_and_lazy_adjoint_disjoint_null_spaces_match_tensorkit() {
 
         assert_eq!(left.dense_data().unwrap().len(), left_dim * left_dim);
         assert_eq!(right.dense_data().unwrap().len(), right_dim * right_dim);
-        assert!((left.norm(engine, 2.0).unwrap() - (left_dim as f64).sqrt()).abs() <= 1e-12);
-        assert!((right.norm(engine, 2.0).unwrap() - (right_dim as f64).sqrt()).abs() <= 1e-12);
+        assert!((left.norm(engine).unwrap() - (left_dim as f64).sqrt()).abs() <= 1e-12);
+        assert!((right.norm(engine).unwrap() - (right_dim as f64).sqrt()).abs() <= 1e-12);
         assert!(is_isometric!(engine, left, 1e-12));
         assert!(is_isometric!(engine, right.adjoint(engine).unwrap(), 1e-12));
         assert!(left

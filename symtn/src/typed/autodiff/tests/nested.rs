@@ -153,7 +153,7 @@ where
                 2.0 * case.norm2(&first) + 4.0 * tk_inner(&y, &curvature, &case.dim).re
             },
         );
-        self.check_second(engine, &|s, x| x.norm(s, 2.0).unwrap(), &|_, case| {
+        self.check_second(engine, &|s, x| x.norm(s).unwrap(), &|_, case| {
             let n = case.norm2(&case.x).sqrt();
             (case.norm2(&case.delta) - case.along().powi(2) / (n * n)) / n
         });
@@ -161,7 +161,7 @@ where
             engine,
             &|s, x| {
                 let c = s.constant(c).unwrap();
-                let y = x.normalize(s, 2.0).unwrap();
+                let y = x.normalize(s).unwrap();
                 c.inner(s, &y).unwrap()
             },
             &|_, case| {
@@ -346,14 +346,14 @@ fn inactive_factorization_nests() {
     let norm_d = EighOp::untracked(engine, &square.a)
         .unwrap()
         .d
-        .norm(engine, 2.0)
+        .norm(engine)
         .unwrap();
     let [forward, reverse] = AdRuntime::new()
         .unwrap()
         .session(engine, |s| {
             s.set_factorization_tol(STRICT)?;
             let (x, y) = (s.variable(&fixture.x)?, s.variable(&square.a)?);
-            let n = EighOp::tracked(s, &y).unwrap().d.norm(s, 2.0).unwrap();
+            let n = EighOp::tracked(s, &y).unwrap().d.norm(s).unwrap();
             let loss = x.inner(s, &x).unwrap().mul(s, &n)?;
             let g = s.grad(&loss, &x)?;
             let forward = s.jvp(&g, &x, &fixture.delta)?;

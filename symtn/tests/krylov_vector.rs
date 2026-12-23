@@ -407,11 +407,7 @@ macro_rules! eigsolve_case {
             let r = hx
                 .axpby(engine, Sample::real(1.0), x, Sample::real(-got))
                 .unwrap();
-            assert!(
-                r.norm(engine, 2.0).unwrap() < 10.0 * tol,
-                "{}: residual",
-                $what
-            );
+            assert!(r.norm(engine).unwrap() < 10.0 * tol, "{}: residual", $what);
         }
     }};
 }
@@ -957,7 +953,7 @@ fn mixed_davidson_finds_the_ground_state() {
         .unwrap()
         .axpby(engine, 1.0, &x, -theta)
         .unwrap()
-        .norm(engine, 2.0)
+        .norm(engine)
         .unwrap();
     assert!(residual < 1e-9, "{residual}");
 }

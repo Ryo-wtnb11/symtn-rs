@@ -92,7 +92,7 @@ fn truncated_svd_restores_dropped_sector_in_non_dual_closed_space() {
     let error = tensor
         .axpby(engine, 1.0, &recomposed, -1.0)
         .unwrap()
-        .norm(engine, 2.0)
+        .norm(engine)
         .unwrap();
     assert!((error - found.error).abs() < 1.0e-12);
 }

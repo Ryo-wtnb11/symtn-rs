@@ -69,7 +69,7 @@ fn checked_generic_lazy_transforms_do_not_materialize_uncached_input() {
             actual.logical_space().space(),
             expected.logical_space().space()
         );
-        assert!(actual.norm(engine, 2.0).unwrap().is_finite());
+        assert!(actual.norm(engine).unwrap().is_finite());
         assert!(actual.qr_compact(engine, &[0, 1], &[2]).is_ok());
         let actual = actual.materialize(engine).unwrap();
         assert_eq!(
@@ -1010,20 +1010,24 @@ fn assert_parent_native_elementwise<R, D>(
             "{what}"
         );
     }
-    assert!((lazy.norm(engine, 2.0).unwrap() - eager.norm(engine, 2.0).unwrap()).abs() < 1e-12);
+    assert!((lazy.norm(engine).unwrap() - eager.norm(engine).unwrap()).abs() < 1e-12);
     assert!(
-        (lazy.norm(engine, f64::INFINITY).unwrap() - eager.norm(engine, f64::INFINITY).unwrap())
-            .abs()
+        (lazy.norm_with(engine, f64::INFINITY).unwrap()
+            - eager.norm_with(engine, f64::INFINITY).unwrap())
+        .abs()
             < 1e-12
     );
-    assert!((lazy.norm(engine, 1.5).unwrap() - eager.norm(engine, 1.5).unwrap()).abs() < 1e-12);
-    let operand = D::from_real(1.0 / lazy.norm(engine, 2.0).unwrap());
+    assert!(
+        (lazy.norm_with(engine, 1.5).unwrap() - eager.norm_with(engine, 1.5).unwrap()).abs()
+            < 1e-12
+    );
+    let operand = D::from_real(1.0 / lazy.norm(engine).unwrap());
 
     let normalized = lazy.scale(engine, operand).unwrap();
     let TypedTensorRepr::Adjoint(_) = &normalized.repr else {
         panic!("normalizing a lazy adjoint must remain parent-backed");
     };
-    assert!((normalized.norm(engine, 2.0).unwrap() - 1.0).abs() < 1e-12);
+    assert!((normalized.norm(engine).unwrap() - 1.0).abs() < 1e-12);
 }
 
 #[test]

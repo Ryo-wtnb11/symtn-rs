@@ -408,9 +408,9 @@ macro_rules! order_arm {
         let error = got
             .axpby(&mut $ctx.cpu, 1.0, &want, -1.0)
             .unwrap()
-            .norm(&mut $ctx.cpu, 2.0)
+            .norm(&mut $ctx.cpu)
             .unwrap();
-        let scale = want.norm(&mut $ctx.cpu, 2.0).unwrap();
+        let scale = want.norm(&mut $ctx.cpu).unwrap();
         let terms = model_cost(check.plan().steps());
         let bound = 32.0 * (terms.max(1) as f64).sqrt() * f64::EPSILON * scale.max(1.0);
         assert!(

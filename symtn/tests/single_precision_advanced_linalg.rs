@@ -98,9 +98,9 @@ macro_rules! assert_residual {
         let residual = $actual
             .axpby($engine, one::<$d>(), expected, minus_one::<$d>())
             .unwrap()
-            .norm($engine, 2.0)
+            .norm($engine)
             .unwrap();
-        let bound = tolerance($terms, expected.norm($engine, 2.0).unwrap());
+        let bound = tolerance($terms, expected.norm($engine).unwrap());
         assert!(
             residual <= bound,
             "{}: residual {residual:e} exceeds tolerance {bound:e}",

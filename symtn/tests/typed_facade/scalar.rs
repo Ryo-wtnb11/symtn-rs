@@ -10,7 +10,7 @@ fn scaling_by_the_inverse_norm_divides_by_the_dimension_weighted_norm() {
     // Frobenius normalization would get wrong, and only a non-abelian fixture
     // can see it.
     let typed = su2_tensor(&runtime);
-    let norm = typed.norm(engine, 2.0).unwrap();
+    let norm = typed.norm(engine).unwrap();
     let unit = typed.scale(engine, 1.0 / norm).unwrap();
     for (&actual, &source) in unit
         .dense_data()
@@ -20,7 +20,7 @@ fn scaling_by_the_inverse_norm_divides_by_the_dimension_weighted_norm() {
     {
         assert!((actual - source / norm).abs() <= 1e-12 * source.abs().max(1.0));
     }
-    assert!((unit.norm(engine, 2.0).unwrap() - 1.0).abs() < 1e-12);
+    assert!((unit.norm(engine).unwrap() - 1.0).abs() < 1e-12);
 }
 
 #[test]
@@ -42,11 +42,11 @@ fn inner_uses_the_same_dimension_weight_as_norm() {
     };
     agree(
         z2_typed.inner(engine, &z2_typed).unwrap(),
-        z2_typed.norm(engine, 2.0).unwrap(),
+        z2_typed.norm(engine).unwrap(),
     );
     agree(
         su2_typed.inner(engine, &su2_typed).unwrap(),
-        su2_typed.norm(engine, 2.0).unwrap(),
+        su2_typed.norm(engine).unwrap(),
     );
 }
 
@@ -108,7 +108,7 @@ fn adjoint_carries_an_external_provider() {
         tensor.dense_data().unwrap()
     );
     // A dagger preserves the dimension-weighted norm.
-    assert!((adjoint.norm(engine, 2.0).unwrap() - tensor.norm(engine, 2.0).unwrap()).abs() < 1e-12);
+    assert!((adjoint.norm(engine).unwrap() - tensor.norm(engine).unwrap()).abs() < 1e-12);
 }
 
 #[test]

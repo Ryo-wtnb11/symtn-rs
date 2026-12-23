@@ -11,7 +11,7 @@ use symtn::typed::{GradedSpace, Runtime, Svd, TensorMap, Truncation};
 type T = TensorMap<U1FusionRule, f64>;
 
 fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
-    a.axpby(engine, 1.0, b, -1.0)?.norm(engine, 2.0)
+    a.axpby(engine, 1.0, b, -1.0)?.norm(engine)
 }
 
 fn main() -> Result<(), Error> {

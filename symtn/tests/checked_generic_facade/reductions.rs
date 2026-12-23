@@ -65,25 +65,25 @@ fn checked_generic_compact_reductions_read_only_the_spectrum() {
     );
     numerics::assert_close(
         "norm(2)",
-        compact.norm(engine, 2.0).unwrap(),
+        compact.norm(engine).unwrap(),
         self_inner.sqrt(),
         terms,
     );
     numerics::assert_close(
         "norm(1)",
-        compact.norm(engine, 1.0).unwrap(),
+        compact.norm_with(engine, 1.0).unwrap(),
         dim_x * (a[0].norm() + a[1].norm()),
         terms,
     );
     numerics::assert_close(
         "norm(3)",
-        compact.norm(engine, 3.0).unwrap(),
+        compact.norm_with(engine, 3.0).unwrap(),
         (dim_x * (a[0].norm().powi(3) + a[1].norm().powi(3))).cbrt(),
         terms,
     );
     numerics::assert_close(
         "norm(Inf)",
-        compact.norm(engine, f64::INFINITY).unwrap(),
+        compact.norm_with(engine, f64::INFINITY).unwrap(),
         a[0].norm(),
         terms,
     );
@@ -99,8 +99,8 @@ fn checked_generic_compact_reductions_read_only_the_spectrum() {
     for result in [
         compact.inner(engine, &compact).map(|_| ()),
         compact.inner(engine, &dense).map(|_| ()),
-        compact.norm(engine, 2.0).map(|_| ()),
-        compact.norm(engine, 1.0).map(|_| ()),
+        compact.norm(engine).map(|_| ()),
+        compact.norm_with(engine, 1.0).map(|_| ()),
         compact.tr(engine).map(|_| ()),
     ] {
         assert!(matches!(
@@ -128,14 +128,14 @@ fn checked_generic_reductions_do_not_requery_the_admitted_fusion_style() {
         })
         .unwrap();
     let inner = source.inner(engine, &source).unwrap();
-    let norm = source.norm(engine, 2.0).unwrap();
+    let norm = source.norm(engine).unwrap();
     provider.style_queries.store(0, Ordering::Relaxed);
     provider.invalid_style.store(true, Ordering::Relaxed);
     assert_eq!(
         source.inner(engine, &source).unwrap().to_bits(),
         inner.to_bits()
     );
-    assert_eq!(source.norm(engine, 2.0).unwrap().to_bits(), norm.to_bits());
+    assert_eq!(source.norm(engine).unwrap().to_bits(), norm.to_bits());
     assert_eq!(provider.style_queries.load(Ordering::Relaxed), 0);
 }
 
@@ -150,7 +150,7 @@ fn checked_generic_reduction_dimension_failure_is_typed_and_nonpublishing() {
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
     provider.fail_algebra.store(true, Ordering::Relaxed);
-    let error = source.norm(engine, 2.0).unwrap_err();
+    let error = source.norm(engine).unwrap_err();
     assert!(matches!(
         error,
         GenericTensorError::Structure(CheckedGenericStructureError::Provider(ToyError::Algebra))
@@ -179,9 +179,7 @@ fn sun_checked_generic_adjoint_and_reductions_preserve_provider_and_errors() {
 
         let dagger = source.adjoint(engine).unwrap();
         assert!(std::ptr::eq(dagger.rule(), provider.as_ref()));
-        assert!(
-            (dagger.norm(engine, 2.0).unwrap() - source.norm(engine, 2.0).unwrap()).abs() < 1.0e-12
-        );
+        assert!((dagger.norm(engine).unwrap() - source.norm(engine).unwrap()).abs() < 1.0e-12);
         assert!(
             (dagger.inner(engine, &dagger).unwrap() - source.inner(engine, &source).unwrap()).abs()
                 < 1.0e-12
@@ -389,7 +387,7 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
         expected.conj()
     ));
     assert!(lazy_close_f64(
-        lhs.norm(engine, 2.0).unwrap(),
+        lhs.norm(engine).unwrap(),
         literal_c64(engine, &lhs, &lhs).re.sqrt()
     ));
     let real_lhs = lhs.real(engine).unwrap();
@@ -399,7 +397,7 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
         literal_f64(engine, &real_lhs, &real_rhs)
     ));
     assert!(lazy_close_f64(
-        real_lhs.norm(engine, 2.0).unwrap(),
+        real_lhs.norm(engine).unwrap(),
         literal_f64(engine, &real_lhs, &real_lhs).sqrt()
     ));
     let mut unweighted = Complex64::new(0.0, 0.0);
@@ -431,8 +429,8 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
         expected_mixed.conj()
     ));
     assert!(lazy_close_f64(
-        lazy_lhs.norm(engine, 2.0).unwrap(),
-        lhs.norm(engine, 2.0).unwrap()
+        lazy_lhs.norm(engine).unwrap(),
+        lhs.norm(engine).unwrap()
     ));
     let real_lazy = real_lhs.adjoint(engine).unwrap();
     assert!(lazy_close_f64(
@@ -451,7 +449,7 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
         ),
         (
             "owned norm",
-            Box::new(|engine: &mut dyn Engine| lhs.norm(engine, 2.0).map(|_| ())),
+            Box::new(|engine: &mut dyn Engine| lhs.norm(engine).map(|_| ())),
         ),
         (
             "lazy-lazy inner",
@@ -467,7 +465,7 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
         ),
         (
             "lazy norm",
-            Box::new(|engine: &mut dyn Engine| lazy_lhs.norm(engine, 2.0).map(|_| ())),
+            Box::new(|engine: &mut dyn Engine| lazy_lhs.norm(engine).map(|_| ())),
         ),
     ] {
         provider.coefficient_queries.store(0, Ordering::Relaxed);
@@ -526,7 +524,7 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
         GenericTensorError::Structure(CheckedGenericStructureError::Provider(ToyError::Algebra))
     ));
     assert!(matches!(
-        diagonal.norm(engine, 2.0).unwrap_err(),
+        diagonal.norm(engine).unwrap_err(),
         GenericTensorError::Structure(CheckedGenericStructureError::Provider(ToyError::Algebra))
     ));
     for tensor in [&lhs, &lazy_lhs] {
@@ -537,7 +535,7 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
             ))
         ));
         assert!(matches!(
-            tensor.norm(engine, 2.0).unwrap_err(),
+            tensor.norm(engine).unwrap_err(),
             GenericTensorError::Structure(CheckedGenericStructureError::Provider(
                 ToyError::Algebra
             ))

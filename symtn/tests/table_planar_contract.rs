@@ -108,9 +108,9 @@ impl Case {
     fn assert_matches(&self, what: &str, c: &Table, (norm, inner): (f64, Complex64)) {
         let engine = &mut symtn_dense::CpuEngine::serial();
         assert!(
-            close(c.norm(engine, 2.0).unwrap(), norm),
+            close(c.norm(engine).unwrap(), norm),
             "{what} norm {} != {norm}",
-            c.norm(engine, 2.0).unwrap()
+            c.norm(engine).unwrap()
         );
         let probe = self.filled_like(&format!("p{what}"), c);
         assert_close(
@@ -483,7 +483,7 @@ fn fermionic_planar_contract_is_twist_free_and_matches_tensorkit() {
     let e = x.planar_contract(engine, &y, cyclic).unwrap();
 
     let norm = 5.503717993001285;
-    assert!(close(e.norm(engine, 2.0).unwrap(), norm), "fz2 planar norm");
+    assert!(close(e.norm(engine).unwrap(), norm), "fz2 planar norm");
     let probe = TensorMap::<_, Complex64>::from_subblock_fn(
         engine,
         &runtime,
@@ -519,13 +519,13 @@ fn fermionic_planar_contract_is_twist_free_and_matches_tensorkit() {
     let ordinary = x.contract(engine, &y, cyclic).unwrap();
     let tensor_norm = 5.87234692240772;
     assert!(
-        close(ordinary.norm(engine, 2.0).unwrap(), tensor_norm),
+        close(ordinary.norm(engine).unwrap(), tensor_norm),
         "fz2 contract norm"
     );
     let difference = e
         .axpby(engine, Complex64::ONE, &ordinary, -Complex64::ONE)
         .unwrap()
-        .norm(engine, 2.0)
+        .norm(engine)
         .unwrap();
     assert!(
         difference > 1e-3 * norm,
@@ -587,7 +587,7 @@ fn fermionic_u1_planar_contract_is_the_explicit_steps() {
         .unwrap()
         .transpose(engine, &[1, 3], &[0, 2])
         .unwrap();
-    let scale = planar.norm(engine, 2.0).unwrap();
+    let scale = planar.norm(engine).unwrap();
     let (got, want) = (planar.dense_data().unwrap(), steps.dense_data().unwrap());
     assert!(max_distance(got, want) <= 1e-12 * scale.max(1.0), "steps");
     let ordinary = x.contract(engine, &y, cyclic).unwrap();
@@ -609,7 +609,7 @@ fn fermionic_u1_planar_contract_is_the_explicit_steps() {
         .unwrap()
         .compose(engine, &materialized_transpose)
         .unwrap();
-    let scale = planar.norm(engine, 2.0).unwrap();
+    let scale = planar.norm(engine).unwrap();
     let got = planar.dense_data().unwrap();
     assert!(
         max_distance(got, explicit.dense_data().unwrap()) <= 1e-12 * scale.max(1.0),

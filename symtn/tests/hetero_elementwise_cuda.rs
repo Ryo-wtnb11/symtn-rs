@@ -133,8 +133,8 @@ fn split_elementwise() {
     let inner = mx.inner(&mut hx, &my).unwrap();
     let want = x.inner(cpu, &y).unwrap();
     assert!((inner - want).abs() <= 1e-12 * want.abs().max(1.0));
-    let norm = mx.norm(&mut hx, 2.0).unwrap();
-    let want = x.norm(cpu, 2.0).unwrap();
+    let norm = mx.norm(&mut hx).unwrap();
+    let want = x.norm(cpu).unwrap();
     assert!((norm - want).abs() <= 1e-12 * want);
 }
 

@@ -183,6 +183,25 @@ where
     D: TensorScalar,
     S: ReduceExec<R, D>,
 {
+    /// TensorKit `norm(t)`: the quantum-dimension-weighted Frobenius norm
+    /// `sqrt(sum_c dim(c) * sum_ij |self_c[i,j]|^2)`, [`Self::norm_with`] at
+    /// `p = 2`, with its storages, costs, rescaling and errors.
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
+    ///
+    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let runtime = Runtime::new();
+    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
+    /// assert!((id.norm(engine)? - 2.0_f64.sqrt()).abs() < 1e-12);
+    /// # Ok::<(), symtn::typed::Error>(())
+    /// ```
+    pub fn norm(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<S::Norm, FacadeError<R>> {
+        self.norm_with(cx, 2.0)
+    }
+
     /// TensorKit `norm(t, p)`: the entrywise `p`-norm of the reduced blocks,
     ///
     /// ```text
@@ -262,13 +281,13 @@ where
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
     /// let twice = id.axpby(engine, 1.0, &id, 1.0)?;
-    /// assert!((twice.norm(engine, 2.0)? - 2.0_f64.sqrt() * 2.0).abs() < 1e-12);
-    /// assert_eq!(twice.norm(engine, f64::INFINITY)?, 2.0);
+    /// assert!((twice.norm_with(engine, 2.0)? - 2.0_f64.sqrt() * 2.0).abs() < 1e-12);
+    /// assert_eq!(twice.norm_with(engine, f64::INFINITY)?, 2.0);
     /// assert_eq!(id.inner(engine, &id)?, 2.0);
     /// assert_eq!(id.tr(engine)?, 2.0);
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
-    pub fn norm(
+    pub fn norm_with(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         p: f64,
@@ -306,7 +325,7 @@ where
     /// `sum_c dim(c) * sum_ij conj(self_c[i,j]) * other_c[i,j]`.
     ///
     /// The product is conjugate-linear in `self`, and `self.inner(&self)` is
-    /// `self.norm(2.0)^2` up to floating-point error. Both tensors must share the
+    /// `self.norm()^2` up to floating-point error. Both tensors must share the
     /// same runtime, hom space, and block layout. A compact
     /// diagonal operand is reduced directly from its stored spectrum in
     /// `O(sum_c k_c)` payload reads, including against a dense lazy adjoint;
@@ -373,14 +392,14 @@ where
     S: ReduceExec<R, D> + ElementwiseExec<R, D>,
     S::Norm: ScaleByInverse<R, D, S>,
 {
-    /// TensorKit `normalize(t, p)`: `self` scaled by `1 / norm(self, p)`,
+    /// TensorKit `normalize(t)`: `self` scaled by `1 / norm(self)`,
     /// composed from [`Self::norm`] and [`Self::scale`], so it has their
-    /// storages, representations, costs and `p` domain. The result has unit
-    /// `p`-norm up to rounding.
+    /// storages, representations and costs. The result has unit 2-norm up
+    /// to rounding; another `p` is `scale` by `1 / norm_with(p)`.
     ///
     /// On tracked storage (feature `autodiff`) it is the tracked `scale` by
     /// the reciprocal of the tracked norm, so it differentiates through the
-    /// norm (`p = 2` only, as [`Self::norm`]).
+    /// norm.
     ///
     /// # Errors
     ///
@@ -398,19 +417,15 @@ where
     /// let runtime = Runtime::new();
     /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
-    /// let unit = id.normalize(engine, 2.0)?;
-    /// assert!((unit.norm(engine, 2.0)? - 1.0).abs() < 1e-12);
+    /// let unit = id.normalize(engine)?;
+    /// assert!((unit.norm(engine)? - 1.0).abs() < 1e-12);
     /// let zero = id.scale(engine, 0.0)?;
-    /// assert!(matches!(zero.normalize(engine, 2.0), Err(Error::InvalidArgument(_))));
+    /// assert!(matches!(zero.normalize(engine), Err(Error::InvalidArgument(_))));
     /// # Ok::<(), Error>(())
     /// ```
-    pub fn normalize(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-        p: f64,
-    ) -> Result<Self, FacadeError<R>> {
+    pub fn normalize(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Self, FacadeError<R>> {
         let engines = &mut cx.engines();
-        let norm = self.norm_impl(engines, p)?;
+        let norm = self.norm_impl(engines, 2.0)?;
         norm.scale_by_inverse(engines, EXEC, self)
     }
 }
@@ -421,7 +436,7 @@ where
     R::Mode: TypedSpaceModeDispatch<R> + TypedAdjointSpace<R>,
     D: TensorScalar,
 {
-    /// TensorKit `normalize!(t, p)`: [`Self::normalize`] in place, through
+    /// TensorKit `normalize!(t)`: [`Self::normalize`] in place, through
     /// [`Self::scale_in_place`], so nothing is allocated.
     ///
     /// # Errors
@@ -432,10 +447,9 @@ where
     pub fn normalize_in_place(
         &mut self,
         cx: &mut (impl ExecContext + ?Sized),
-        p: f64,
     ) -> Result<(), FacadeError<R>> {
         let engines = &mut cx.engines();
-        let factor = inverse_norm(self.norm_impl(engines, p)?)?;
+        let factor = inverse_norm(self.norm_impl(engines, 2.0)?)?;
         self.scale_in_place(engines, D::from_real(factor))
     }
 }
@@ -516,7 +530,7 @@ where
     )
 }
 
-/// The compact arm of [`TensorMap::norm`] over a validated `p`: the stored
+/// The compact arm of [`TensorMap::norm_with`] over a validated `p`: the stored
 /// diagonal of each coupled block, in `O(sum_c k_c)`.
 fn compact_norm<R, D>(
     spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],

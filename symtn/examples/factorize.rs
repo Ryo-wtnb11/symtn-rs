@@ -11,7 +11,7 @@ use symtn::typed::{LeftPolar, Lq, Qr, Runtime, Svd, TensorMap};
 type T = TensorMap<U1FusionRule, f64>;
 
 fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
-    a.axpby(engine, 1.0, b, -1.0)?.norm(engine, 2.0)
+    a.axpby(engine, 1.0, b, -1.0)?.norm(engine)
 }
 
 fn main() -> Result<(), Error> {
@@ -32,7 +32,7 @@ fn main() -> Result<(), Error> {
 
     // The left null space spans what `a`'s image misses: N^dagger a = 0.
     let n = a.left_null(engine, rows, cols)?;
-    assert!(n.adjoint(engine)?.compose(engine, &a)?.norm(engine, 2.0)? < 1e-12);
+    assert!(n.adjoint(engine)?.compose(engine, &a)?.norm(engine)? < 1e-12);
     assert_eq!(n.domain()[0].dim()? + a.domain()[0].dim()?, 9.0); // dim (V (x) V)
 
     // h = a^dagger a is Hermitian: h = V D V^dagger.
@@ -48,7 +48,7 @@ fn main() -> Result<(), Error> {
     let gv = g.convert::<Complex64>(engine)?.compose(engine, &vecs)?;
     let vd = vecs.compose(engine, &d)?;
     let residual = gv.axpby(engine, 1.0.into(), &vd, (-1.0).into())?;
-    assert!(residual.norm(engine, 2.0)? < 1e-12);
+    assert!(residual.norm(engine)? < 1e-12);
 
     for spectrum in h.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)? {
         println!(

@@ -25,10 +25,10 @@ macro_rules! assert_sun_polar_laws {
             let error = actual
                 .axpby($engine, 1.0.into(), expected, (-1.0).into())
                 .unwrap()
-                .norm($engine, 2.0)
+                .norm($engine)
                 .unwrap();
             assert!(
-                error < 1e-9 * (1.0 + expected.norm($engine, 2.0).unwrap()),
+                error < 1e-9 * (1.0 + expected.norm($engine).unwrap()),
                 "{what}: {error}"
             );
         };
@@ -89,7 +89,7 @@ macro_rules! assert_sun_polar_laws {
             // norm is the scalar identity (no leg names the provider).
             assert_eq!(gram.dense_data().unwrap().len(), 1);
             assert!(
-                (gram.norm($engine, 2.0).unwrap() - 1.0).abs() < 1e-9,
+                (gram.norm($engine).unwrap() - 1.0).abs() < 1e-9,
                 "W isometry"
             );
         } else {

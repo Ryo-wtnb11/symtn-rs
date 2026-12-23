@@ -35,10 +35,10 @@ macro_rules! assert_close {
         let error = actual
             .axpby($engine, 1.0.into(), expected, (-1.0).into())
             .unwrap()
-            .norm($engine, 2.0)
+            .norm($engine)
             .unwrap();
         assert!(
-            error <= 1e-10 * (1.0 + expected.norm($engine, 2.0).unwrap()),
+            error <= 1e-10 * (1.0 + expected.norm($engine).unwrap()),
             "residual {error}"
         );
     }};
@@ -101,7 +101,7 @@ macro_rules! side_only_case {
             null_adjoint
                 .compose($engine, &t)
                 .unwrap()
-                .norm($engine, 2.0)
+                .norm($engine)
                 .unwrap()
                 <= 1e-10
         );
@@ -126,7 +126,7 @@ macro_rules! side_only_case {
         assert!(
             t.compose($engine, &null_adjoint)
                 .unwrap()
-                .norm($engine, 2.0)
+                .norm($engine)
                 .unwrap()
                 <= 1e-10
         );
@@ -294,7 +294,7 @@ macro_rules! full_qr_lq_bond_case {
             n_adjoint
                 .compose($engine, &t)
                 .unwrap()
-                .norm($engine, 2.0)
+                .norm($engine)
                 .unwrap()
                 <= 1e-10
         );
@@ -307,7 +307,7 @@ macro_rules! full_qr_lq_bond_case {
         assert!(
             t.compose($engine, &n_adjoint)
                 .unwrap()
-                .norm($engine, 2.0)
+                .norm($engine)
                 .unwrap()
                 <= 1e-10
         );

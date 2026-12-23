@@ -82,7 +82,7 @@ fn bond_update(
         .restrict_leg(engine, &[(0, &found.selection), (1, &found.selection)])
         .unwrap();
     let vh = vh.restrict_leg(engine, &[(0, &found.selection)]).unwrap();
-    let inverse_norm = 1.0 / s.norm(engine, 2.0).unwrap();
+    let inverse_norm = 1.0 / s.norm(engine).unwrap();
     let l_new = s.scale(engine, inverse_norm).unwrap();
     let l_out_inv = l_out.pinv(engine, &[0], &[1], 1e-12).unwrap();
     let g1_new = net(
@@ -207,7 +207,7 @@ fn neel_product_state_contracts_with_the_full_gate() {
     )
     .contract(engine, &[&a, &b])
     .unwrap();
-    assert!((psi.norm(engine, 2.0).unwrap() - 1.0).abs() < 1e-12);
+    assert!((psi.norm(engine).unwrap() - 1.0).abs() < 1e-12);
 
     // theta = h |psi>: this contraction must not be rejected with a leg
     // dimension mismatch against the gate's full physical leg.
@@ -239,7 +239,7 @@ fn neel_product_state_contracts_with_the_full_gate() {
     .scalar(engine)
     .unwrap();
     assert!((energy - (-0.25)).abs() < 1e-12, "energy = {energy}");
-    let theta_norm = theta.norm(engine, 2.0).unwrap();
+    let theta_norm = theta.norm(engine).unwrap();
     assert!(
         (theta_norm - (5.0f64 / 16.0).sqrt()).abs() < 1e-12,
         "|h psi| = {theta_norm}"

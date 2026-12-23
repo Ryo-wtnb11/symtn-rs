@@ -850,7 +850,7 @@ where
     /// // The same as transposing θ by hand and composing, then transposing.
     /// let theta_t = theta.transpose(engine, &[1, 2], &[0, 3])?;
     /// let by_hand = h.compose(engine, &theta_t)?.transpose(engine, &[2, 0, 1], &[3])?;
-    /// let residual = out.axpby(engine, Complex64::ONE, &by_hand, -Complex64::ONE)?.norm(engine, 2.0)?;
+    /// let residual = out.axpby(engine, Complex64::ONE, &by_hand, -Complex64::ONE)?.norm(engine)?;
     /// assert!(residual < 1e-12);
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```

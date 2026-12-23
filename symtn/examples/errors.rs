@@ -24,7 +24,7 @@ fn main() -> Result<(), Error> {
 
     // Normalizing the zero tensor has no answer.
     let zero = a.zeros_like(engine)?;
-    let invalid = zero.normalize(engine, 2.0).unwrap_err();
+    let invalid = zero.normalize(engine).unwrap_err();
     println!("normalize: {invalid}");
     assert!(matches!(invalid, Error::InvalidArgument(_)));
 
