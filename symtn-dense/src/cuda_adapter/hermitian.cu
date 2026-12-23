@@ -12,12 +12,6 @@
 // Host; the sums of squares accumulate the widened lane values in f64.
 enum : int { TILE = 1024, PER_THREAD = TILE / THREADS, RESULT_WORDS = 6 };
 
-template <typename T> struct Lane;
-template <> struct Lane<float> { typedef float R; enum : int { MAX_EXP = 128 }; };
-template <> struct Lane<double> { typedef double R; enum : int { MAX_EXP = 1024 }; };
-template <> struct Lane<Cx<float>> { typedef float R; enum : int { MAX_EXP = 128 }; };
-template <> struct Lane<Cx<double>> { typedef double R; enum : int { MAX_EXP = 1024 }; };
-
 // |x| in the lane: the complex modulus by hypot, so a modulus past the lane's
 // range is infinite and rejects.
 __device__ inline double mag(float x) { return (double)fabsf(x); }

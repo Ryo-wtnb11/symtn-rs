@@ -13,6 +13,7 @@
 
 use num_complex::Complex64;
 
+use crate::cuda_hermitian::nan_max;
 use crate::DenseError;
 
 /// Elements of one block reduced by one 256-thread CTA, 16 per thread; the
@@ -117,6 +118,31 @@ impl DotTable {
         }
         values
     }
+
+    /// One `(sum, max)` per block from the norm entries' tile words (`[sum,
+    /// max]` per tile, in tile order): a block's tile sums added in
+    /// ascending tile order from zero, each partial sum passed through
+    /// `round` (the lane's rounding), and its tile maxima combined with a
+    /// NaN-propagating maximum; `(0, 0)` for a block without a job.
+    pub(crate) fn combine_norms(
+        &self,
+        results: &[f64],
+        blocks: usize,
+        round: impl Fn(f64) -> f64,
+    ) -> Vec<(f64, f64)> {
+        let mut values = vec![(0.0, 0.0); blocks];
+        let mut tiles = results.as_chunks::<TILE_WORDS>().0;
+        for &(block, count) in &self.jobs {
+            let (job, rest) = tiles.split_at(count);
+            tiles = rest;
+            values[block] = job
+                .iter()
+                .fold((0.0, 0.0), |(sum, peak), &[tile_sum, tile_max]| {
+                    (round(sum + tile_sum), nan_max(peak, tile_max))
+                });
+        }
+        values
+    }
 }
 
 #[cfg(test)]
@@ -157,6 +183,22 @@ mod tests {
                 Complex64::new(12.0, 0.75),
             ]
         );
+    }
+
+    /// Norm tiles combine per block: sums in tile order, each partial
+    /// rounded by the lane (`f32` here: `1 + 2⁻²⁴` rounds back to `1`),
+    /// maxima NaN-propagating; an empty block is `(0, 0)`.
+    #[test]
+    fn combine_norms_per_block() {
+        let table = DotTable::build(&[(0, 0, 0, 1), (1, 0, 1, 0), (1, 0, 1, 3 * TILE)]).unwrap();
+        let round = |value: f64| f64::from(value as f32);
+        let tiny = 2.0_f64.powi(-24);
+        let values =
+            table.combine_norms(&[4.0, 2.0, 1.0, 0.5, tiny, 3.0, tiny, f64::NAN], 3, round);
+        assert_eq!(values[0], (4.0, 2.0));
+        assert_eq!(values[1], (0.0, 0.0));
+        assert_eq!(values[2].0, 1.0);
+        assert!(values[2].1.is_nan());
     }
 
     /// An `offset + len` past `usize` and a piece past the launch's rhs

@@ -251,7 +251,8 @@ macro_rules! vector_matrix {
                     let value = wide(x.inner(engine, &y).unwrap());
                     let expected = wide(scalar((inner.re, inner.im)));
                     assert_eq!(value, expected);
-                    // The root of the exact sum, rounded once to the payload's precision.
+                    // Integer entries: every partial sum is exact in the real
+                    // dtype, so the norm is the correctly rounded root.
                     let rounded = wide(scalar((norm2.sqrt(), 0.0))).re;
                     assert_eq!(x.norm(engine).map(Into::<f64>::into).unwrap(), rounded);
                     let max = x
@@ -344,12 +345,15 @@ macro_rules! vector_matrix {
                     cubic.to_bits(),
                     x.norm_with(&mut forked(), 3.0).unwrap().to_bits()
                 );
-                // Each norm is narrowed once to the payload's real dtype:
-                // `$eps` relative between the two roundings.
+                // The norm is computed in the payload's real dtype, so the
+                // bound is `γ_N` and the `powf` ulps in that dtype's unit
+                // roundoff.
+                let u = f64::max($eps, f64::EPSILON) / 2.0;
+                let gamma = 2.0 * n * u / (1.0 - 2.0 * n * u);
                 let cubic: f64 = cubic.into();
                 let serial_cubic: f64 = x.norm_with(&mut CpuEngine::serial(), 3.0).unwrap().into();
                 assert!(
-                    (cubic - serial_cubic).abs() <= (gamma + 16.0 * u + $eps) * serial_cubic,
+                    (cubic - serial_cubic).abs() <= (gamma + 16.0 * u) * serial_cubic,
                     "{cubic} vs {serial_cubic}"
                 );
             }

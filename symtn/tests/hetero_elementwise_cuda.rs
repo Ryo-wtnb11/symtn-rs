@@ -138,6 +138,45 @@ fn split_elementwise() {
     assert!((norm - want).abs() <= 1e-12 * want);
 }
 
+/// A Mixed `f32` norm, computed in `f32` on each part, equals the Host norm
+/// within the `f32` rule, and rescales a sum that leaves the `f32` range to
+/// the hand value `|x| · sqrt(n)` of a constant tensor: entries of `1e20`
+/// square past `f32::MAX`, entries of `1e-25` square to `0`.
+#[test]
+#[ignore = "needs CUDA"]
+fn split_single_precision_norm() {
+    let cpu = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let mut hx = hetero();
+    let x = fixture(cpu, &runtime, 5).convert::<f32>(cpu).unwrap();
+    let n = x.dense_data().unwrap().len();
+    let mx = x.place(&mut hx.by(odd_on_device)).unwrap();
+    crate::numerics::assert_close(
+        "f32 norm",
+        mx.norm(&mut hx).unwrap(),
+        x.norm(cpu).unwrap(),
+        n,
+    );
+
+    let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
+    for value in [1e20f32, 1e-25] {
+        let constant: TensorMap<U1FusionRule, f32> =
+            TensorMap::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, _| value).unwrap();
+        let n = constant.dense_data().unwrap().len();
+        let norm = constant
+            .place(&mut hx.by(odd_on_device))
+            .unwrap()
+            .norm(&mut hx)
+            .unwrap();
+        let hand = f64::from(value) * (n as f64).sqrt();
+        let bound = 32.0 * (n as f64).sqrt() * f64::from(f32::EPSILON) * hand;
+        assert!(
+            (f64::from(norm) - hand).abs() <= bound,
+            "{value:e}: {norm:e} against {hand:e}"
+        );
+    }
+}
+
 #[test]
 #[ignore = "needs CUDA"]
 fn axpby_into_keeps_residency() {

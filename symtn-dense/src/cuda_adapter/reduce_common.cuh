@@ -8,6 +8,13 @@ typedef long long i64;
 template <typename R> struct Cx { R re, im; };
 enum : int { THREADS = 256 };
 
+// The real lane R of a payload T, and that lane's MAX_EXP.
+template <typename T> struct Lane;
+template <> struct Lane<float> { typedef float R; enum : int { MAX_EXP = 128 }; };
+template <> struct Lane<double> { typedef double R; enum : int { MAX_EXP = 1024 }; };
+template <> struct Lane<Cx<float>> { typedef float R; enum : int { MAX_EXP = 128 }; };
+template <> struct Lane<Cx<double>> { typedef double R; enum : int { MAX_EXP = 1024 }; };
+
 // The job of `tile`: the last one whose first tile is at or before it, by
 // binary search of the exclusive prefix `tprefix[0..=n_jobs]`.
 __device__ inline i64 tile_job(const i64* tprefix, i64 n_jobs, i64 tile) {
@@ -20,26 +27,27 @@ __device__ inline i64 tile_job(const i64* tprefix, i64 n_jobs, i64 tile) {
 }
 
 // The maximum of two magnitudes, NaN if either is.
-__device__ inline double nan_max(double a, double b) {
+template <typename V> __device__ inline V nan_max(V a, V b) {
   if (a != a) return a;
   if (b != b) return b;
   return a > b ? a : b;
 }
 
-struct SumOp { __device__ double operator()(double a, double b) const { return a + b; } };
-struct MaxOp { __device__ double operator()(double a, double b) const { return nan_max(a, b); } };
+struct SumOp { template <typename V> __device__ V operator()(V a, V b) const { return a + b; } };
+struct MaxOp { template <typename V> __device__ V operator()(V a, V b) const { return nan_max(a, b); } };
 
-// Combines one value per thread by adjacent pairs, eight levels, and returns
-// the total to every thread. `sh` holds THREADS doubles; every thread of the
-// CTA must call this (it contains barriers), and `sh` is free again on return.
-template <typename Op> __device__ inline double tree(double* sh, double v, Op op) {
+// Combines one value per thread by adjacent pairs, eight levels, in the type
+// of `v`, and returns the total to every thread. `sh` holds THREADS values;
+// every thread of the CTA must call this (it contains barriers), and `sh` is
+// free again on return.
+template <typename V, typename Op> __device__ inline V tree(V* sh, V v, Op op) {
   sh[threadIdx.x] = v;
   __syncthreads();
   for (int w = 1; w < THREADS; w *= 2) {
     if ((threadIdx.x & (2 * w - 1)) == 0) sh[threadIdx.x] = op(sh[threadIdx.x], sh[threadIdx.x + w]);
     __syncthreads();
   }
-  double total = sh[0];
+  V total = sh[0];
   __syncthreads();
   return total;
 }

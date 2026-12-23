@@ -25,8 +25,8 @@ template <typename R> __device__ inline void add_term(Cx<double>& sum, Cx<R> l, 
 
 // Field order and types match `BlockDotArgs` in block_dot.rs (repr(C)).
 // `rhs[p]` is rhs piece p (a job's second word); an unused slot repeats
-// piece 0 and is never read.
-template <typename T> struct Args { const T* lhs; const T* rhs[RHS_PIECES]; const i64* table; double* results; };
+// piece 0 and is never read. `scale` is read by the norm entries only.
+template <typename T> struct Args { const T* lhs; const T* rhs[RHS_PIECES]; const i64* table; double* results; double scale; };
 
 template <typename T> __device__ void block_dot_tile(const Args<T>& args) {
   __shared__ double sh[THREADS];
@@ -63,3 +63,67 @@ extern "C" __global__ void __launch_bounds__(256) symtn_block_dot_f32(Args<float
 extern "C" __global__ void __launch_bounds__(256) symtn_block_dot_f64(Args<double> a) { block_dot_tile<double>(a); }
 extern "C" __global__ void __launch_bounds__(256) symtn_block_dot_c32(Args<Cx<float>> a) { block_dot_tile<Cx<float>>(a); }
 extern "C" __global__ void __launch_bounds__(256) symtn_block_dot_c64(Args<Cx<double>> a) { block_dot_tile<Cx<double>>(a); }
+
+// Norm entries: per tile of a job's `lhs` block, the sum of |x / scale|^2
+// (|x|^2 when `scale` is 1) and the maximum of max(|re|, |im|), both in the
+// payload's real lane R, written widened (exactly) to the tile's two words.
+// The accumulation order is the dot's: thread t adds its terms t, t + 256,
+// ... in ascending order from zero, the 256 thread values combined by the
+// fixed pairwise tree, all in R. Components are divided before they are
+// squared, as BLAS nrm2 scales.
+__device__ inline float magnitude(float x) { return fabsf(x); }
+__device__ inline double magnitude(double x) { return fabs(x); }
+
+template <typename R> __device__ inline void add_norm_part(R& sum, R& peak, R x, R scale, bool scaled) {
+  peak = nan_max(peak, magnitude(x));
+  const R v = scaled ? x / scale : x;
+  sum += v * v;
+}
+__device__ inline void add_norm(float& sum, float& peak, float x, float scale, bool scaled) {
+  add_norm_part(sum, peak, x, scale, scaled);
+}
+__device__ inline void add_norm(double& sum, double& peak, double x, double scale, bool scaled) {
+  add_norm_part(sum, peak, x, scale, scaled);
+}
+template <typename R> __device__ inline void add_norm(R& sum, R& peak, Cx<R> x, R scale, bool scaled) {
+  add_norm_part(sum, peak, x.re, scale, scaled);
+  add_norm_part(sum, peak, x.im, scale, scaled);
+}
+
+template <typename T> __device__ void block_norm_tile(const Args<T>& args) {
+  typedef typename Lane<T>::R R;
+  __shared__ R sh[THREADS];
+  __shared__ i64 job_sh;
+  const i64* table = args.table;
+  const i64 n_jobs = table[0];
+  const i64* jobs = table + table[2];
+  const i64* tprefix = table + table[3];
+  const i64 tile = (i64)blockIdx.x;
+  if (threadIdx.x == 0) job_sh = tile_job(tprefix, n_jobs, tile);
+  __syncthreads();
+  const i64 job = job_sh;
+  const i64* word = jobs + 4 * job;
+  const T* x = args.lhs + word[0];
+  const i64 len = word[3];
+  const i64 first = (tile - tprefix[job]) * TILE;
+  const R scale = (R)args.scale;
+  const bool scaled = args.scale != 1.0;
+
+  R sum = 0, peak = 0;
+#pragma unroll
+  for (int k = 0; k < PER_THREAD; ++k) {
+    const i64 e = first + threadIdx.x + k * THREADS;
+    if (e < len) add_norm(sum, peak, x[e], scale, scaled);
+  }
+  sum = tree(sh, sum, SumOp());
+  peak = tree(sh, peak, MaxOp());
+  if (threadIdx.x == 0) {
+    args.results[2 * tile] = (double)sum;
+    args.results[2 * tile + 1] = (double)peak;
+  }
+}
+
+extern "C" __global__ void __launch_bounds__(256) symtn_block_norm_f32(Args<float> a) { block_norm_tile<float>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_block_norm_f64(Args<double> a) { block_norm_tile<double>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_block_norm_c32(Args<Cx<float>> a) { block_norm_tile<Cx<float>>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_block_norm_c64(Args<Cx<double>> a) { block_norm_tile<Cx<double>>(a); }

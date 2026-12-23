@@ -49,7 +49,7 @@ mod tests;
 // Re-exports so `crate::cuda_adapter::Item` (what `lib.rs`'s `pub use
 // cuda_adapter::{...}` and every other in-crate caller names) still resolves
 // once the item's *definition* moves into one of the child files above.
-pub use block_dot::{cuda_block_dots, CudaBlockDotTables};
+pub use block_dot::{cuda_block_dots, cuda_block_norms, CudaBlockDotTables};
 pub use context::{CudaDenseContext, CudaScalarOperands};
 pub use elementwise::{
     cuda_cast, cuda_copy_region_into, cuda_copy_strided_into, cuda_gather_members,
@@ -199,9 +199,11 @@ pub trait CudaRealScalar: TenferroScalar + cuda_scalar_sealed::Sealed {
     /// every `f32` is an `f64`.
     fn widen(self) -> f64;
 
-    /// Narrows a host scalar to this lane, for a device operand. The
-    /// only values narrowed here are powers of two inside this lane's range,
-    /// so the value round-trips.
+    /// Narrows a host scalar to this lane, rounding to nearest: a device
+    /// operand (a power of two inside the lane's range, which round-trips)
+    /// or a lane sum formed in `f64` (`f64` has more than twice the lane's
+    /// significand, so rounding the exact-operand `f64` sum gives the lane's
+    /// own correctly rounded sum).
     fn narrow(value: f64) -> Self;
 
     /// This lane's `MAX_EXP`: its largest normal power of two is

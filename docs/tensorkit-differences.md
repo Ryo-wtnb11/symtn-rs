@@ -55,12 +55,19 @@ this page records intentional differences.
   and `normalize_in_place` use the 2-norm only, and a `p`-normalization is
   `scale` by `1 / norm_with(p)`. Why: Rust has no default arguments, and
   every caller but the norm tests passes `p = 2`.
-- **Reduction accumulator.** `norm` returns TensorKit's
-  `real(scalartype(t))` and `inner` and `tr` the payload type, but for
-  `f32` and `Complex32` payloads all three sum in `f64` and round the
-  finished value once; TensorKit sums its block norms in `Float32`. Why: the
-  wide sum costs no extra pass, keeps `|t|²` out of the `f32` overflow and
-  subnormal range, and the Host and CUDA kernels share it.
+- **Reduction accumulator.** `inner` and `tr` return the payload type, but
+  for `f32` and `Complex32` payloads they sum in `f64` and round the
+  finished value once; TensorKit sums its block dots in `Float32`. Why: the
+  wide sum costs no extra pass, and the Host and CUDA kernels share it.
+  `norm` goes the other way: symtn computes it entirely in the real dtype,
+  in-block sums included, while TensorKit sums only the cross-block combine
+  in `Float32`. Its per-block `norm(b, p)` is Julia's `generic_norm2` /
+  `generic_normp`, which sum in `promote_type(Float64, T)` (Julia 1.12
+  `LinearAlgebra/src/generic.jl:563`, `:598`), for every `p ∉ {1, 2}` and
+  for a 2-norm of fewer than 32 entries; only longer blocks reach BLAS
+  `nrm2` (`dense.jl:107-108`). Why: an `f32` tensor is chosen for speed, and
+  an `f64` accumulator halves the SIMD width; the rescaled rescue keeps the
+  `f32` range.
 - **Nested products.** Provider order and association remain in the Rust type
   and nested `ProductSector` label. TensorKit flattens product association.
   Why: a product rule is itself a category-backed provider, so it is a valid

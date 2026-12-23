@@ -1032,7 +1032,7 @@ where
     type Norm = AdScalar<<D as FactorScalar>::Real>;
     type Inner = AdScalar<D>;
 
-    fn host_norm(_: ExecToken, _: f64) -> Result<Self::Norm, Error> {
+    fn host_norm(_: ExecToken, _: <D as FactorScalar>::Real) -> Result<Self::Norm, Error> {
         Err(Error::Internal("a tracked tensor has no compact arm"))
     }
 
@@ -1050,9 +1050,7 @@ where
         if p != 2.0 {
             return Err(unsupported("norm with p != 2"));
         }
-        // Every weight: the norm's out-of-range rescue pass reads `dim(c)`
-        // for unique fusion too, as the untracked norm does.
-        let op = NormOp(Weighted::of(t.logical_space(), true)?);
+        let op = NormOp(Weighted::of(t.logical_space(), false)?);
         let value = record(engines, Arc::new(op), &[payload(t)?])?;
         Ok(AdScalar::new(value))
     }
@@ -1696,8 +1694,8 @@ struct Weighted {
     nout: usize,
     unique: bool,
     /// `dim(c)` per coupled sector, sorted by sector; empty when `unique`
-    /// and the operation does not ask for them (`inner` never reads a
-    /// unique-fusion weight; `tr` and the rescue pass of `norm` do).
+    /// and the operation does not ask for them (`inner` and `norm` never
+    /// read a unique-fusion weight; `tr` does).
     weights: Arc<[(SectorId, f64)]>,
 }
 
@@ -2757,7 +2755,7 @@ fn execute_norm(
     let [input] = exact(NORM_FAMILY, inputs)?;
     with_dtype!(input.dtype(), NORM_FAMILY, |D| {
         let layout = &op.0;
-        scalar_output(<D as FactorScalar>::Real::from_real(
+        scalar_output(
             host_dense_norm(
                 engine,
                 layout.unique,
@@ -2768,7 +2766,7 @@ fn execute_norm(
                 2.0,
             )
             .map_err(failed(NORM_FAMILY))?,
-        ))
+        )
     })
 }
 

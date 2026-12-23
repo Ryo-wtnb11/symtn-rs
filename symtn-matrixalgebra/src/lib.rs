@@ -69,6 +69,7 @@ pub mod seam {
     };
     pub use crate::matrix_functions::{matrix_function, MatrixFunctionOp, MatrixFunctionSource};
     pub use crate::truncation::rescaled_power_norm;
+    pub use num_traits::{Float, Zero};
 }
 
 // The unit tests drive the typed wrappers, which have no consumer outside
