@@ -39,7 +39,7 @@ fn main() -> Result<(), Error> {
     assert_eq!(one.diagview(engine)?, s1.diagview(engine)?);
 
     // `embed_leg` puts the kept columns back on the full bond, zeros elsewhere.
-    let u_full = u1.embed_leg(engine, 1, pick)?;
+    let u_full = u1.embed_leg(engine, &[(1, pick)])?;
     assert_eq!(u_full.domain(), u.domain());
     assert!((u_full.norm(engine)? - 1.0).abs() < 1e-12);
 

@@ -38,18 +38,18 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-        axis: usize,
-        selection: &LegSelection<R>,
+        legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D, Self>, FacadeError<R>> {
-        require_selected_leg_of(t.logical_space(), axis, selection.subspace(), "embed_leg")?;
-        let parent = space_with_replaced_legs(t.logical_space(), |candidate| {
-            (candidate == axis).then_some(selection.parent().leg())
-        })?;
+        require_embedding_set(t.logical_space(), legs)?;
+        let parent = embedded_space(t.logical_space(), legs)?;
         let map = LegMap::<R, D> {
             runtime: t.runtime.clone(),
             parent: parent.clone(),
             restricted: t.logical_space().clone(),
-            legs: vec![(axis, selection.clone())],
+            legs: legs
+                .iter()
+                .map(|&(axis, selection)| (axis, selection.clone()))
+                .collect(),
             embed: true,
             dtype: std::marker::PhantomData,
         };

@@ -60,7 +60,7 @@ fn restrict_and_embed_preserve_su3_multiplicity_vertices() {
 
     // Embedding back writes the same rectangle into a zero payload and leaves
     // every vertex key in place.
-    let embedded = restricted.embed_leg(engine, 0, &selection).unwrap();
+    let embedded = restricted.embed_leg(engine, &[(0, &selection)]).unwrap();
     assert_eq!(embedded.codomain()[0], leg);
     let expected = literal_scatter(&restricted, &embedded, 0, &[1, 2]);
     assert_eq!(embedded.dense_data().unwrap(), expected);
@@ -236,7 +236,7 @@ fn noncontiguous_positions_are_the_literal_gather_with_su3_multiplicity_vertices
     );
 
     let single = source.restrict_leg(engine, &[(0, &ends)]).unwrap();
-    let embedded = single.embed_leg(engine, 0, &ends).unwrap();
+    let embedded = single.embed_leg(engine, &[(0, &ends)]).unwrap();
     assert_eq!(embedded.codomain()[0], wide);
     assert_eq!(
         embedded.dense_data().unwrap(),

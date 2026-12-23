@@ -448,8 +448,8 @@ use checked_generic_contract::write_identity_blocks_generic;
 pub use symtn_tensors::admit_braiding;
 mod space;
 use space::{
-    require_restriction_set, require_selected_leg_of, restricted_space, restriction_runs,
-    sector_of, space_with_replaced_legs,
+    embedded_space, require_embedding_set, require_restriction_set, restricted_space,
+    restriction_runs, sector_of,
 };
 pub use space::{GradedSpace, IntoRuleArc, LegSelection, TruncatedSelection};
 use symtn_core::IntoSector;

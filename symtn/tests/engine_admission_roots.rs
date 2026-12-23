@@ -353,7 +353,7 @@ macro_rules! non_forking_ops_create_no_root {
                     (
                         "embed_leg",
                         roots_of(&mut engine, |e| {
-                            restricted.embed_leg(e, 1, &selection).unwrap()
+                            restricted.embed_leg(e, &[(1, &selection)]).unwrap()
                         }),
                     ),
                     (

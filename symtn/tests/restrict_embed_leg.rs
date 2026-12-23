@@ -564,7 +564,7 @@ fn full_selection_is_the_identity_and_round_trips_are_exact() {
     // restrict ∘ embed = id, bitwise.
     let partial = LegSelection::new(&leg, [(su2_irrep(1), 1..2)]).unwrap();
     let small = source.restrict_leg(engine, &[(0, &partial)]).unwrap();
-    let embedded = small.embed_leg(engine, 0, &partial).unwrap();
+    let embedded = small.embed_leg(engine, &[(0, &partial)]).unwrap();
     assert_eq!(embedded.codomain()[0], leg);
     assert_eq!(
         embedded
@@ -594,7 +594,7 @@ fn embed_after_restrict_is_the_orthogonal_projector() {
     let projected = source
         .restrict_leg(engine, &[(0, &selection)])
         .unwrap()
-        .embed_leg(engine, 0, &selection)
+        .embed_leg(engine, &[(0, &selection)])
         .unwrap();
     assert_eq!(projected.codomain()[0], leg);
 
@@ -627,7 +627,7 @@ fn embed_after_restrict_is_the_orthogonal_projector() {
     let twice = projected
         .restrict_leg(engine, &[(0, &selection)])
         .unwrap()
-        .embed_leg(engine, 0, &selection)
+        .embed_leg(engine, &[(0, &selection)])
         .unwrap();
     assert_eq!(twice.dense_data().unwrap(), projected.dense_data().unwrap());
 }
@@ -648,7 +648,7 @@ fn a_valid_selection_with_no_admissible_block_returns_an_empty_tensor() {
     assert!(restricted.dense_data().unwrap().is_empty());
     assert_eq!(restricted.codomain()[0].degeneracies(), &[1]);
 
-    let embedded = restricted.embed_leg(engine, 0, &selection).unwrap();
+    let embedded = restricted.embed_leg(engine, &[(0, &selection)]).unwrap();
     assert_eq!(embedded.codomain()[0], charged);
     assert!(embedded.dense_data().unwrap().is_empty());
 
@@ -728,7 +728,7 @@ fn selections_are_validated_against_their_parent_leg_before_anything_is_built() 
         .contains("axis 1 is not the leg"));
     // `embed_leg` wants the subspace, not the parent.
     assert!(source
-        .embed_leg(engine, 0, &selection)
+        .embed_leg(engine, &[(0, &selection)])
         .err()
         .unwrap()
         .report()
@@ -740,7 +740,25 @@ fn selections_are_validated_against_their_parent_leg_before_anything_is_built() 
         .unwrap()
         .report()
         .contains("axis 0 is not the leg"));
-    assert!(small.embed_leg(engine, 0, &selection).is_ok());
+    assert!(small.embed_leg(engine, &[(0, &selection)]).is_ok());
+    assert!(small
+        .embed_leg(engine, &[(0, &selection), (0, &selection)])
+        .err()
+        .unwrap()
+        .report()
+        .contains("axis 0 appears twice"));
+    assert!(small
+        .embed_leg(engine, &[(2, &selection)])
+        .err()
+        .unwrap()
+        .report()
+        .contains("axis 2 is out of range"));
+    assert!(small
+        .embed_leg(engine, &[])
+        .err()
+        .unwrap()
+        .report()
+        .contains("needs at least one"));
 }
 
 #[test]
@@ -796,7 +814,7 @@ fn a_compact_diagonal_restriction_other_than_one_selection_on_both_legs_is_rejec
         )
     );
     assert!(diagonal
-        .embed_leg(engine, 1, &selection)
+        .embed_leg(engine, &[(1, &selection)])
         .is_invalid_argument("dense Host payload"));
 }
 
@@ -828,7 +846,7 @@ fn embed_scatters_a_complex_lazy_adjoint_dual_domain_leg_per_sector() {
     let lazy = parent.adjoint(engine).unwrap();
     assert_eq!(lazy.domain()[0], *selection.subspace());
 
-    let embedded = lazy.embed_leg(engine, 1, &selection).unwrap();
+    let embedded = lazy.embed_leg(engine, &[(1, &selection)]).unwrap();
     assert_eq!(embedded.domain()[0], leg);
     assert_eq!(embedded.domain()[1], spectator);
     assert_eq!(embedded.codomain()[0], columns);
@@ -965,7 +983,7 @@ fn restrict_and_embed_on_a_product_fz2_u1_leg_match_the_isometry_composition() {
         TERMS,
     );
 
-    let embedded = restricted.embed_leg(engine, 0, &selection).unwrap();
+    let embedded = restricted.embed_leg(engine, &[(0, &selection)]).unwrap();
     let expected = iota
         .otimes(engine, &spectator_id)
         .unwrap()
@@ -1063,7 +1081,7 @@ fn a_selection_built_on_another_rule_is_a_rule_mismatch() {
         "expected a rule mismatch, got {error:?}"
     );
     assert!(matches!(
-        source.embed_leg(engine, 0, &selection),
+        source.embed_leg(engine, &[(0, &selection)]),
         Err(symtn::typed::Error::RuleMismatch)
     ));
 }
@@ -1306,7 +1324,7 @@ macro_rules! assert_exact_restrict_embed {
         assert_eq!(restricted.domain(), expected.domain());
         assert_eq!(exact_bits(restricted.dense_data().unwrap()), exact_bits(expected.dense_data().unwrap()));
 
-        let embedded = restricted.embed_leg($engine, axis, &selection).unwrap();
+        let embedded = restricted.embed_leg($engine, &[(axis, &selection)]).unwrap();
         let projected = TensorMap::<_, $dtype>::from_subblock_fn($engine,
             &runtime,
             codomain.iter().copied(),
@@ -1501,6 +1519,16 @@ macro_rules! assert_exact_multi_restrict {
                 tensor.restrict_leg($engine, &[pair]).unwrap()
             });
             assert_eq!(exact_bits(sequential.dense_data().unwrap()), exact_bits(restricted.dense_data().unwrap()));
+        }
+        // The multi-leg embedding is the sequential one-leg embeddings, bit for bit.
+        let embedded = restricted.embed_leg($engine, &set).unwrap();
+        assert_eq!(embedded.codomain(), source.codomain());
+        assert_eq!(embedded.domain(), source.domain());
+        for order in [set.clone(), set.iter().rev().copied().collect()] {
+            let sequential = order.iter().fold(restricted.clone(), |tensor, &pair| {
+                tensor.embed_leg($engine, &[pair]).unwrap()
+            });
+            assert_eq!(exact_bits(sequential.dense_data().unwrap()), exact_bits(embedded.dense_data().unwrap()));
         }
     }};
 }
@@ -1808,7 +1836,7 @@ fn noncontiguous_positions_match_the_dense_gather_and_scatter_on_su2_and_a_lazy_
         assert_eq!(actual.shape, shape);
         numerics::assert_slices_close("restricted entries", &actual.data, &expected, TERMS);
 
-        let embedded = restricted.embed_leg(engine, axis, &selection).unwrap();
+        let embedded = restricted.embed_leg(engine, &[(axis, &selection)]).unwrap();
         let expected = scattered(&dense.shape, &actual.data, &maps, zero);
         let actual = embedded.to_physical_dense(engine).unwrap();
         assert_eq!(actual.shape, dense.shape);
@@ -1913,7 +1941,7 @@ fn embed_keeps_value_bits() {
                 for (choice, selection) in fixtures::selections(parent).iter().enumerate() {
                     let restricted = tensor.restrict_leg(engine, &[(axis, selection)]).unwrap();
                     let back = restricted
-                        .embed_leg(engine, axis, selection)
+                        .embed_leg(engine, &[(axis, selection)])
                         .unwrap()
                         .restrict_leg(engine, &[(axis, selection)])
                         .unwrap();

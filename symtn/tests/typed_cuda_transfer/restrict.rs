@@ -140,7 +140,7 @@ macro_rules! embed_round_trip {
                     for (choice, kind) in kinds(parent).iter().enumerate() {
                         let label = format!("{name} axis {axis} selection {choice}");
                         let restricted = device.restrict_leg($cuda, &[(axis, kind)]).unwrap();
-                        let embedded = restricted.embed_leg($cuda, axis, kind).unwrap();
+                        let embedded = restricted.embed_leg($cuda, &[(axis, kind)]).unwrap();
                         let back = embedded.restrict_leg($cuda, &[(axis, kind)]).unwrap();
                         fixtures::assert_bit_exact(
                             back.place(&mut CpuEngine::serial())
@@ -157,7 +157,7 @@ macro_rules! embed_round_trip {
                         let projected = host
                             .restrict_leg($engine, &[(axis, kind)])
                             .unwrap()
-                            .embed_leg($engine, axis, kind)
+                            .embed_leg($engine, &[(axis, kind)])
                             .unwrap();
                         let embedded = embedded.place(&mut CpuEngine::serial()).unwrap();
                         assert!(
@@ -217,7 +217,7 @@ fn device_restrict_downloads_nothing() {
 
     let before = cuda_transfer_stats();
     let restricted = device.restrict_leg(cuda, &[(0, kind)]).unwrap();
-    let embedded = restricted.embed_leg(cuda, 0, kind).unwrap();
+    let embedded = restricted.embed_leg(cuda, &[(0, kind)]).unwrap();
     let after = cuda_transfer_stats();
     assert_eq!(
         (
@@ -261,10 +261,10 @@ fn device_restrict_rejects_like_host() {
     let expected = host
         .restrict_leg(engine, &[(0, on_a)])
         .unwrap()
-        .embed_leg(engine, 1, on_dual)
+        .embed_leg(engine, &[(1, on_dual)])
         .err()
         .unwrap();
-    let actual = restricted.embed_leg(cuda, 1, on_dual).err().unwrap();
+    let actual = restricted.embed_leg(cuda, &[(1, on_dual)]).err().unwrap();
     assert_eq!(format!("{actual:?}"), format!("{expected:?}"), "embed axis");
 
     let lazy = device.adjoint(cuda).unwrap();
@@ -279,7 +279,7 @@ fn device_restrict_rejects_like_host() {
         .adjoint(cuda)
         .unwrap();
     assert!(matches!(
-        lazy.embed_leg(cuda, 0, on_a),
+        lazy.embed_leg(cuda, &[(0, on_a)]),
         Err(symtn::typed::Error::UnsupportedOnDevice(_))
     ));
 }

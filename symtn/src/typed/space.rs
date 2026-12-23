@@ -1078,9 +1078,9 @@ pub(super) fn restriction_runs<'a, R>(
     runs
 }
 
-/// Checks a `restrict_leg` set against `space`. Shared by the eager and the
-/// stacked restriction, so both reject with the same errors; each pair is
-/// checked exactly as a single-axis restriction is.
+/// Checks a `restrict_leg` set against `space`. Shared by the eager, the
+/// stacked and the tracked restriction, so all reject with the same errors;
+/// each pair is checked exactly as a single-axis restriction is.
 pub(super) fn require_restriction_set<R>(
     space: &BoundDynamicFusionMapSpace<R>,
     legs: &[(usize, &LegSelection<R>)],
@@ -1089,19 +1089,45 @@ where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
 {
+    require_leg_set(space, legs, LegSelection::parent, "restrict_leg")
+}
+
+/// Checks an `embed_leg` set against `space`: the [`require_restriction_set`]
+/// rules with each axis matched against its selection's subspace.
+pub(super) fn require_embedding_set<R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    legs: &[(usize, &LegSelection<R>)],
+) -> Result<(), FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R>,
+{
+    require_leg_set(space, legs, LegSelection::subspace, "embed_leg")
+}
+
+fn require_leg_set<R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    legs: &[(usize, &LegSelection<R>)],
+    expected: fn(&LegSelection<R>) -> &GradedSpace<R>,
+    operation: &str,
+) -> Result<(), FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R>,
+{
     // Why not accept an empty set as the identity: it would be a second
     // spelling of `materialize`.
     if legs.is_empty() {
-        return Err(Error::InvalidArgument(
-            "restrict_leg needs at least one (axis, selection) pair".to_string(),
-        )
+        return Err(Error::InvalidArgument(format!(
+            "{operation} needs at least one (axis, selection) pair"
+        ))
         .into());
     }
     for (index, &(axis, selection)) in legs.iter().enumerate() {
-        require_selected_leg_of(space, axis, selection.parent(), "restrict_leg")?;
+        require_selected_leg_of(space, axis, expected(selection), operation)?;
         if legs[..index].iter().any(|&(seen, _)| seen == axis) {
             return Err(
-                Error::InvalidArgument(format!("restrict_leg: axis {axis} appears twice")).into(),
+                Error::InvalidArgument(format!("{operation}: axis {axis} appears twice")).into(),
             );
         }
     }
@@ -1118,10 +1144,35 @@ where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
 {
+    replaced_space(space, legs, LegSelection::subspace)
+}
+
+/// `space` with every leg of a checked `embed_leg` set replaced by its
+/// selection's parent.
+pub(super) fn embedded_space<R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    legs: &[(usize, &LegSelection<R>)],
+) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R>,
+{
+    replaced_space(space, legs, LegSelection::parent)
+}
+
+fn replaced_space<R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    legs: &[(usize, &LegSelection<R>)],
+    replacement: fn(&LegSelection<R>) -> &GradedSpace<R>,
+) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R>,
+{
     space_with_replaced_legs(space, |axis| {
         legs.iter()
             .find(|&&(candidate, _)| candidate == axis)
-            .map(|&(_, selection)| selection.subspace().leg())
+            .map(|&(_, selection)| replacement(selection).leg())
     })
 }
 

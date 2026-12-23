@@ -333,7 +333,7 @@ where
 ///     selection: &LegSelection<U1FusionRule>,
 /// ) {
 ///     let _ = tensor.restrict_leg(engine, &[(0, selection)]);
-///     let _ = tensor.embed_leg(engine, 0, selection);
+///     let _ = tensor.embed_leg(engine, &[(0, selection)]);
 /// }
 /// ```
 impl<R, D> RestrictExec<R, D> for CudaStorage<D>
@@ -377,16 +377,12 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-        axis: usize,
-        selection: &LegSelection<R>,
+        legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D, Self>, FacadeError<R>> {
-        require_selected_leg_of(t.logical_space(), axis, selection.subspace(), "embed_leg")?;
+        require_embedding_set(t.logical_space(), legs)?;
         let source = t.direct_cuda_storage("embed_leg")?;
-        let destination = space_with_replaced_legs(t.logical_space(), |candidate| {
-            (candidate == axis).then_some(selection.parent().leg())
-        })?;
-        let mut runs: Vec<symtn_tensors::SectorRunTable<'_>> = vec![None; t.rank()];
-        runs[axis] = Some(selection.entries.as_slice());
+        let destination = embedded_space(t.logical_space(), legs)?;
+        let runs = restriction_runs(t.rank(), legs);
         // The embedding is the restriction of the parent-leg space onto this
         // tensor's space with every move's read and write sides exchanged.
         let items = restriction_moves(

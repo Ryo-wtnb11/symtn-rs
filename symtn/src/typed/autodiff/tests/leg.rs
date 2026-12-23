@@ -46,9 +46,9 @@ where
         |s, x| x.restrict_leg(s, &legs).unwrap(),
         |e, x| x.restrict_leg(e, &legs).unwrap(),
         |e, y| {
-            y.embed_leg(e, 0, &first)
+            y.embed_leg(e, &[(0, &first)])
                 .unwrap()
-                .embed_leg(e, 2, &last)
+                .embed_leg(e, &[(2, &last)])
                 .unwrap()
         },
     );
@@ -63,8 +63,8 @@ where
     }
     restricted.check_transform(
         engine,
-        |s, x| x.embed_leg(s, 2, &last).unwrap(),
-        |e, x| x.embed_leg(e, 2, &last).unwrap(),
+        |s, x| x.embed_leg(s, &[(2, &last)]).unwrap(),
+        |e, x| x.embed_leg(e, &[(2, &last)]).unwrap(),
         |e, y| y.restrict_leg(e, &[(2, &last)]).unwrap(),
     );
 }
