@@ -130,41 +130,30 @@ fn trg_specific_heat() {
         })
         .unwrap()
     });
+    let ad = AdRuntime::new().unwrap();
     for beta_value in [0.3, 0.6] {
-        let (first, seconds, kept) = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                s.set_factorization_tol(STRICT)?;
-                let beta = s.scalar_variable(beta_value)?;
-                let (ln_z, kept) = trg_ln_z(s, &beta, &weights)?;
-                let forward = s.jvp(&ln_z, &beta, &1.0)?;
-                assert_eq!(s.cautions(), [], "jvp at β = {beta_value}");
-                let reverse = s.grad(&ln_z, &beta)?;
-                let seconds = [
-                    s.jvp(&forward, &beta, &1.0)?,
-                    s.jvp(&reverse, &beta, &1.0)?,
-                    s.grad(&reverse, &beta)?,
-                ];
-                Ok::<_, Error>((
-                    [s.value(&forward)?.re, s.value(&reverse)?.re],
-                    seconds.map(|second| s.value(&second).unwrap().re),
-                    kept,
-                ))
-            })
-            .unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        s.set_factorization_tol(STRICT).unwrap();
+        let beta = s.scalar_variable(beta_value).unwrap();
+        let (ln_z, kept) = trg_ln_z(s, &beta, &weights).unwrap();
+        let forward = s.jvp(&ln_z, &beta, &1.0).unwrap();
+        assert_eq!(s.cautions(), [], "jvp at β = {beta_value}");
+        let reverse = s.grad(&ln_z, &beta).unwrap();
+        let seconds = [
+            s.jvp(&forward, &beta, &1.0).unwrap(),
+            s.jvp(&reverse, &beta, &1.0).unwrap(),
+            s.grad(&reverse, &beta).unwrap(),
+        ];
+        let first = [s.value(&forward).unwrap().re, s.value(&reverse).unwrap().re];
+        let seconds = seconds.map(|second| s.value(&second).unwrap().re);
         let oracle = Oracle::central(richardson_scaled(|h| {
-            let (derivative, displaced) = AdRuntime::new()
-                .unwrap()
-                .session(engine, |s| {
-                    s.set_factorization_tol(STRICT)?;
-                    let beta = s.scalar_variable(beta_value + h)?;
-                    let (ln_z, kept) = trg_ln_z(s, &beta, &weights)?;
-                    let forward = s.jvp(&ln_z, &beta, &1.0)?;
-                    Ok::<_, Error>((s.value(&forward)?, kept))
-                })
-                .unwrap();
+            let s = &mut ad.session(engine).unwrap();
+            s.set_factorization_tol(STRICT).unwrap();
+            let beta = s.scalar_variable(beta_value + h).unwrap();
+            let (ln_z, displaced) = trg_ln_z(s, &beta, &weights).unwrap();
             assert_eq!(displaced, kept, "kept set at β = {beta_value} + {h}");
-            derivative
+            let forward = s.jvp(&ln_z, &beta, &1.0).unwrap();
+            s.value(&forward).unwrap()
         }));
         for (what, got) in ["jvp(jvp)", "jvp(grad)", "grad(grad)"]
             .into_iter()

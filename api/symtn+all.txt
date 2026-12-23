@@ -658,7 +658,7 @@ pub fn symtn::typed::TransformIntoSource<'_, D, S, C>::fmt(&self, &mut core::fmt
 pub struct symtn::typed::AdRuntime
 impl symtn::typed::AdRuntime
 pub fn symtn::typed::AdRuntime::new() -> core::result::Result<Self, symtn::typed::Error>
-pub fn symtn::typed::AdRuntime::session<T, E: core::convert::From<symtn::typed::Error>>(&self, &mut tenferro_cpu::engine::CpuEngine, impl core::ops::function::FnOnce(&mut symtn::typed::AdSession<'_>) -> core::result::Result<T, E>) -> core::result::Result<T, E>
+pub fn symtn::typed::AdRuntime::session<'a>(&'a self, &'a mut tenferro_cpu::engine::CpuEngine) -> core::result::Result<symtn::typed::AdSession<'a>, symtn::typed::Error>
 impl core::fmt::Debug for symtn::typed::AdRuntime
 pub fn symtn::typed::AdRuntime::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::AdScalar

@@ -181,24 +181,20 @@ where
         reference: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> TensorMap<R, D>,
     ) {
         let ad = AdRuntime::new().unwrap();
-        let (vjp, jvps) = ad
-            .session(engine, |s| {
-                let x = s.variable(&self.x).unwrap();
-                let y = tracked(s, &x);
-                let vjp = s.vjp(&y, &x, cotangent).unwrap();
-                let vjp = s.value(&vjp).unwrap();
-                let jvps = self
-                    .phases
-                    .iter()
-                    .map(|&phase| {
-                        let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
-                        let jvp = s.jvp(&y, &x, &tangent).unwrap();
-                        s.value(&jvp).unwrap()
-                    })
-                    .collect::<Vec<_>>();
-                Ok::<_, Error>((vjp, jvps))
+        let s = &mut ad.session(engine).unwrap();
+        let x = s.variable(&self.x).unwrap();
+        let y = tracked(s, &x);
+        let vjp = s.vjp(&y, &x, cotangent).unwrap();
+        let vjp = s.value(&vjp).unwrap();
+        let jvps = self
+            .phases
+            .iter()
+            .map(|&phase| {
+                let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
+                let jvp = s.jvp(&y, &x, &tangent).unwrap();
+                s.value(&jvp).unwrap()
             })
-            .unwrap();
+            .collect::<Vec<_>>();
         let terms = self.x.dense_data().unwrap().len();
         for (&phase, jvp) in self.phases.iter().zip(&jvps) {
             let expected = self.derivative(engine, phase, |e, x| {
@@ -224,28 +220,24 @@ where
     ) {
         let seed = Complex64::new(0.4, -1.1);
         let ad = AdRuntime::new().unwrap();
-        let (grad, jvps, vjp) = ad
-            .session(engine, |s| {
-                let x = s.variable(&self.x).unwrap();
-                let loss = tracked(s, &x);
-                let grad = s.grad(&loss, &x).unwrap();
-                let grad = s.value(&grad).unwrap();
-                let jvps = self
-                    .phases
-                    .iter()
-                    .map(|&phase| {
-                        let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
-                        let jvp = s.jvp(&loss, &x, &tangent).unwrap();
-                        s.value(&jvp).unwrap()
-                    })
-                    .collect::<Vec<_>>();
-                let vjp = (loss.value.dtype() == DType::C64).then(|| {
-                    let vjp = s.vjp(&loss, &x, &seed).unwrap();
-                    s.value(&vjp).unwrap()
-                });
-                Ok::<_, Error>((grad, jvps, vjp))
+        let s = &mut ad.session(engine).unwrap();
+        let x = s.variable(&self.x).unwrap();
+        let loss = tracked(s, &x);
+        let grad = s.grad(&loss, &x).unwrap();
+        let grad = s.value(&grad).unwrap();
+        let jvps = self
+            .phases
+            .iter()
+            .map(|&phase| {
+                let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
+                let jvp = s.jvp(&loss, &x, &tangent).unwrap();
+                s.value(&jvp).unwrap()
             })
-            .unwrap();
+            .collect::<Vec<_>>();
+        let vjp = (loss.value.dtype() == DType::C64).then(|| {
+            let vjp = s.vjp(&loss, &x, &seed).unwrap();
+            s.value(&vjp).unwrap()
+        });
         let terms = self.x.dense_data().unwrap().len();
         for (&phase, &jvp) in self.phases.iter().zip(&jvps) {
             let expected = self.derivative(engine, phase, &reference);
@@ -421,14 +413,11 @@ where
             |e, x| x.normalize(e).unwrap(),
         );
         let ad = AdRuntime::new().unwrap();
-        let vjp = ad
-            .session(engine, |s| {
-                let x = s.variable(&self.x)?;
-                let y = x.normalize(s).unwrap();
-                let vjp = s.vjp(&y, &x, c)?;
-                s.value(&vjp)
-            })
-            .unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let x = s.variable(&self.x).unwrap();
+        let y = x.normalize(s).unwrap();
+        let vjp = s.vjp(&y, &x, c).unwrap();
+        let vjp = s.value(&vjp).unwrap();
         let n = tk_inner(&self.x, &self.x, &self.dim).re.sqrt();
         let unit = self.x.scale(engine, D::from_real(1.0 / n)).unwrap();
         let along = tk_inner(&unit, c, &self.dim).re;
@@ -656,47 +645,47 @@ fn unsupported_refused() {
     let fixture = contract_fixture(engine, &u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
     let [(traced, spec), _, _] =
         trace_cases(engine, &u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
-    let refusals = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let (x, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
-            let mut y = s.variable(&fixture.a.cotangent)?;
-            let mut permuted = x.permute(s, &[1, 0], &[2])?;
-            let mut c = x.contract(s, &b, SPEC_TWO)?;
-            let t = s.variable(&traced.x)?;
-            let mut trace = t.trace_pairs(s, spec.pairs)?;
-            Ok::<_, Error>([
-                (
-                    x.norm_with(s, f64::INFINITY).unwrap_err(),
-                    "norm with p != 2",
-                ),
-                (
-                    x.axpby_into(s, Dest::scaled(&mut y, 1.0, 1.0)).unwrap_err(),
-                    "axpby_into",
-                ),
-                (
-                    x.permute_into(s, &[1, 0], &[2], Dest::scaled(&mut permuted, 1.0, 0.0))
-                        .unwrap_err(),
-                    "permute_into, braid_into, transpose_into and repartition_into",
-                ),
-                (
-                    x.contract_into(s, &b, SPEC_TWO, Dest::scaled(&mut c, 1.0, 0.0))
-                        .unwrap_err(),
-                    "contract_into",
-                ),
-                (
-                    x.planar_contract(s, &b, SPEC_TWO).unwrap_err(),
-                    "planar_contract and planar_contract_into",
-                ),
-                (
-                    t.trace_pairs_into(s, spec.pairs, Dest::scaled(&mut trace, 1.0, 0.0))
-                        .unwrap_err(),
-                    "trace_pairs_into",
-                ),
-            ])
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let (x, b) = (
+        s.variable(&fixture.a.x).unwrap(),
+        s.constant(&fixture.b.x).unwrap(),
+    );
+    let mut y = s.variable(&fixture.a.cotangent).unwrap();
+    let mut permuted = x.permute(s, &[1, 0], &[2]).unwrap();
+    let mut c = x.contract(s, &b, SPEC_TWO).unwrap();
+    let t = s.variable(&traced.x).unwrap();
+    let mut trace = t.trace_pairs(s, spec.pairs).unwrap();
+    let refusals = [
+        (
+            x.norm_with(s, f64::INFINITY).unwrap_err(),
+            "norm with p != 2",
+        ),
+        (
+            x.axpby_into(s, Dest::scaled(&mut y, 1.0, 1.0)).unwrap_err(),
+            "axpby_into",
+        ),
+        (
+            x.permute_into(s, &[1, 0], &[2], Dest::scaled(&mut permuted, 1.0, 0.0))
+                .unwrap_err(),
+            "permute_into, braid_into, transpose_into and repartition_into",
+        ),
+        (
+            x.contract_into(s, &b, SPEC_TWO, Dest::scaled(&mut c, 1.0, 0.0))
+                .unwrap_err(),
+            "contract_into",
+        ),
+        (
+            x.planar_contract(s, &b, SPEC_TWO).unwrap_err(),
+            "planar_contract and planar_contract_into",
+        ),
+        (
+            t.trace_pairs_into(s, spec.pairs, Dest::scaled(&mut trace, 1.0, 0.0))
+                .unwrap_err(),
+            "trace_pairs_into",
+        ),
+    ];
     for (error, operation) in refusals {
         assert_eq!(error, Error::UnsupportedAutodiff { operation });
     }
@@ -721,15 +710,16 @@ fn values_match_untracked() {
     let adjoint = factor::adjoint(engine, x);
     let norm = x.norm(engine).unwrap();
     let ad = AdRuntime::new().unwrap();
-    let (values, tracked_norm) = ad
-        .session(engine, |s| {
-            let x = s.variable(x).unwrap();
-            let y = x.scale(s, COMPLEX_ALPHA).unwrap();
-            let a = x.adjoint(s).unwrap();
-            let n = read_scalar(&x.norm(s).unwrap().value).re;
-            Ok::<_, Error>(([s.value(&x)?, s.value(&y)?, s.value(&a)?], n))
-        })
-        .unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let xt = s.variable(x).unwrap();
+    let y = xt.scale(s, COMPLEX_ALPHA).unwrap();
+    let a = xt.adjoint(s).unwrap();
+    let tracked_norm = read_scalar(&xt.norm(s).unwrap().value).re;
+    let values = [
+        s.value(&xt).unwrap(),
+        s.value(&y).unwrap(),
+        s.value(&a).unwrap(),
+    ];
     for (tracked, untracked) in values.iter().zip([x, &scaled, &adjoint]) {
         assert_eq!(
             tracked.dense_data().unwrap(),
@@ -740,13 +730,10 @@ fn values_match_untracked() {
 
     let x = case(engine, su2_leg_2_2_1(), 1.7_f32, vec![1.0], su2_dim).x;
     let untracked = x.normalize(engine).unwrap();
-    let tracked = ad
-        .session(engine, |s| {
-            let x = s.variable(&x)?;
-            let y = x.normalize(s)?;
-            s.value(&y)
-        })
-        .unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let x = s.variable(&x).unwrap();
+    let y = x.normalize(s).unwrap();
+    let tracked = s.value(&y).unwrap();
     assert_eq!(
         tracked.dense_data().unwrap(),
         untracked.dense_data().unwrap()
@@ -759,13 +746,10 @@ fn normalize_zero_refused() {
     let engine = &mut CpuEngine::serial();
     let x = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim).x;
     let zero = x.scale(engine, 0.0).unwrap();
-    let refused = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            let zero = s.variable(&zero)?;
-            Ok::<_, Error>(zero.normalize(s).unwrap_err())
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let tracked = s.variable(&zero).unwrap();
+    let refused = tracked.normalize(s).unwrap_err();
     assert!(
         matches!(&refused, Error::InvalidArgument(reason) if reason.contains("norm is zero")),
         "{refused:?}"
@@ -782,20 +766,15 @@ fn wrt_refused() {
     let engine = &mut CpuEngine::serial();
     let fixture = case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
     let ad = AdRuntime::new().unwrap();
-    let [constant, computed, dtype] = ad
-        .session(engine, |s| {
-            let x = s.variable(&fixture.x).unwrap();
-            let c = s.constant(&fixture.cotangent).unwrap();
-            let loss = x.inner(s, &c).unwrap();
-            let computed = x.scale(s, 2.0).unwrap();
-            let beta = s.scalar_variable(0.5_f64)?;
-            Ok::<_, Error>([
-                s.grad(&loss, &c).unwrap_err(),
-                s.jvp(&loss, &computed, &fixture.delta).unwrap_err(),
-                s.jvp(&beta, &beta, &1.0_f32).unwrap_err(),
-            ])
-        })
-        .unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let x = s.variable(&fixture.x).unwrap();
+    let c = s.constant(&fixture.cotangent).unwrap();
+    let loss = x.inner(s, &c).unwrap();
+    let computed = x.scale(s, 2.0).unwrap();
+    let beta = s.scalar_variable(0.5_f64).unwrap();
+    let constant = s.grad(&loss, &c).unwrap_err();
+    let computed = s.jvp(&loss, &computed, &fixture.delta).unwrap_err();
+    let dtype = s.jvp(&beta, &beta, &1.0_f32).unwrap_err();
     assert!(
         matches!(constant, Error::InvalidArgument(_)),
         "{constant:?}"
@@ -813,17 +792,19 @@ fn wrt_refused() {
 fn scalar_domain() {
     let engine = &mut CpuEngine::serial();
     let x = case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0).x;
-    let (refused, zero, complex, factor) = AdRuntime::new()
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let refused = s.scalar_variable(-1.0_f64).unwrap().ln(s).unwrap_err();
+    let zero = s.scalar_variable(0.0_f64).unwrap().ln(s).unwrap();
+    let complex = s
+        .scalar_variable(Complex64::new(-1.0, 0.0))
         .unwrap()
-        .session(engine, |s| {
-            let refused = s.scalar_variable(-1.0_f64)?.ln(s).unwrap_err();
-            let zero = s.scalar_variable(0.0_f64)?.ln(s)?;
-            let complex = s.scalar_variable(Complex64::new(-1.0, 0.0))?.ln(s)?;
-            let z = s.scalar_variable(Complex64::new(2.0, 3.0))?;
-            let factor = s.variable(&x)?.scale(s, &z).unwrap_err();
-            Ok::<_, Error>((refused, s.value(&zero)?, s.value(&complex)?, factor))
-        })
+        .ln(s)
         .unwrap();
+    let z = s.scalar_variable(Complex64::new(2.0, 3.0)).unwrap();
+    let factor = s.variable(&x).unwrap().scale(s, &z).unwrap_err();
+    let zero = s.value(&zero).unwrap();
+    let complex = s.value(&complex).unwrap();
     for error in [&refused, &factor] {
         assert!(matches!(error, Error::InvalidArgument(_)), "{error:?}");
     }
@@ -842,11 +823,10 @@ fn scalar_domain() {
 #[test]
 fn second_engine_id_refused() {
     let ad = AdRuntime::new().unwrap();
-    ad.session(&mut CpuEngine::serial(), |_| Ok::<_, Error>(()))
-        .unwrap();
+    ad.session(&mut CpuEngine::serial()).unwrap();
     let id = EngineId::new("symtn.test-cpu.v1").unwrap();
     let other = &mut CpuEngine::serial().with_runtime_engine_id(id);
-    let error = ad.session(other, |_| Ok::<_, Error>(())).unwrap_err();
+    let error = ad.session(other).unwrap_err();
     assert!(matches!(error, Error::InvalidArgument(_)), "{error:?}");
 }
 
@@ -906,14 +886,11 @@ fn norm_gradient_at_zero() {
     let fixture = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
     let zero = fixture.x.scale(engine, 0.0).unwrap();
     let ad = AdRuntime::new().unwrap();
-    let grad = ad
-        .session(engine, |s| {
-            let x = s.variable(&zero).unwrap();
-            let loss = x.norm(s).unwrap();
-            let grad = s.grad(&loss, &x)?;
-            s.value(&grad)
-        })
-        .unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let x = s.variable(&zero).unwrap();
+    let loss = x.norm(s).unwrap();
+    let grad = s.grad(&loss, &x).unwrap();
+    let grad = s.value(&grad).unwrap();
     assert!(grad.dense_data().unwrap().iter().all(|&value| value == 0.0));
 }
 
@@ -928,14 +905,11 @@ where
     D: TensorScalar + Numeric,
 {
     let ad = AdRuntime::new().unwrap();
-    let grad = ad
-        .session(engine, |s| {
-            let x = s.variable(x).unwrap();
-            let loss = x.norm(s).unwrap();
-            let grad = s.grad(&loss, &x)?;
-            s.value(&grad)
-        })
-        .unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let xt = s.variable(x).unwrap();
+    let loss = xt.norm(s).unwrap();
+    let grad = s.grad(&loss, &xt).unwrap();
+    let grad = s.value(&grad).unwrap();
     let h = x.norm(engine).unwrap().hypot(D::EPS);
     let expected = x.scale(engine, D::from_real(1.0 / h)).unwrap();
     let data = expected.dense_data().unwrap();
@@ -995,12 +969,9 @@ fn norm_value_out_of_range() {
         let x = x.scale(engine, scale).unwrap();
         let untracked = x.norm(engine).unwrap();
         let ad = AdRuntime::new().unwrap();
-        let tracked = ad
-            .session(engine, |s| {
-                let x = s.variable(&x).unwrap();
-                Ok::<_, Error>(read_scalar(&x.norm(s)?.value).re)
-            })
-            .unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let x = s.variable(&x).unwrap();
+        let tracked = read_scalar(&x.norm(s).unwrap().value).re;
         assert_eq!(tracked.to_bits(), untracked.to_bits(), "scale {scale:e}");
     }
 }
@@ -1128,20 +1099,20 @@ fn check_single_precision_arithmetic<R, D>(
     D: TensorScalar + Numeric,
 {
     let ad = AdRuntime::new().unwrap();
-    let (dtype, grad) = ad
-        .session(engine, |s| {
-            let x = s.variable(x)?;
-            let loss = x
-                .inner(s, &x)
-                .unwrap()
-                .add(s, 0.5_f32)?
-                .recip(s)?
-                .mul(s, 2.0_f32)?;
-            let grad = s.grad(&loss, &x)?;
-            Ok::<_, Error>((loss.value.dtype(), s.value(&grad)?))
-        })
+    let s = &mut ad.session(engine).unwrap();
+    let xt = s.variable(x).unwrap();
+    let loss = xt
+        .inner(s, &xt)
+        .unwrap()
+        .add(s, 0.5_f32)
+        .unwrap()
+        .recip(s)
+        .unwrap()
+        .mul(s, 2.0_f32)
         .unwrap();
-    assert_eq!(dtype, payload_dtype::<D>());
+    let grad = s.grad(&loss, &xt).unwrap();
+    let grad = s.value(&grad).unwrap();
+    assert_eq!(loss.value.dtype(), payload_dtype::<D>());
     let shifted = tk_inner(x, x, &dim).re + 0.5;
     let expected = x
         .scale(engine, D::from_real(-4.0 / (shifted * shifted)))
@@ -1195,24 +1166,21 @@ where
         let y = reference(engine, &self.cotangent);
         self.check_map(engine, &y, &tracked, &reference);
         let ad = AdRuntime::new().unwrap();
-        let (value, vjp, jvps) = ad
-            .session(engine, |s| {
-                let x = s.variable(&self.x).unwrap();
-                let out = tracked(s, &x);
-                let vjp = s.vjp(&out, &x, &y).unwrap();
-                let vjp = s.value(&vjp).unwrap();
-                let jvps = self
-                    .phases
-                    .iter()
-                    .map(|&phase| {
-                        let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
-                        let jvp = s.jvp(&out, &x, &tangent).unwrap();
-                        (tangent, s.value(&jvp).unwrap())
-                    })
-                    .collect::<Vec<_>>();
-                Ok::<_, Error>((s.value(&out)?, vjp, jvps))
+        let s = &mut ad.session(engine).unwrap();
+        let x = s.variable(&self.x).unwrap();
+        let out = tracked(s, &x);
+        let vjp = s.vjp(&out, &x, &y).unwrap();
+        let vjp = s.value(&vjp).unwrap();
+        let jvps = self
+            .phases
+            .iter()
+            .map(|&phase| {
+                let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
+                let jvp = s.jvp(&out, &x, &tangent).unwrap();
+                (tangent, s.value(&jvp).unwrap())
             })
-            .unwrap();
+            .collect::<Vec<_>>();
+        let value = s.value(&out).unwrap();
         assert_eq!(
             value.dense_data().unwrap(),
             reference(engine, &self.x).dense_data().unwrap()
@@ -1454,24 +1422,24 @@ fn transform_one_seam_call() {
     let engine = &mut CpuEngine::serial();
     let fixture = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
     let ad = AdRuntime::new().unwrap();
-    ad.session(engine, |s| {
-        let x = s.variable(&fixture.x)?;
-        let calls = crate::typed::probe::record();
-        let y = x.permute(s, &[2, 0], &[1])?;
-        assert_eq!(
-            calls.get(crate::typed::probe::Event::TreeTransformSeamCall),
-            1
-        );
-        let cotangent = fixture.cotangent.permute(&mut *s.engine, &[2, 0], &[1])?;
-        let calls = crate::typed::probe::record();
-        s.vjp(&y, &x, &cotangent)?;
-        assert_eq!(
-            calls.get(crate::typed::probe::Event::TreeTransformSeamCall),
-            1
-        );
-        Ok::<_, Error>(())
-    })
-    .unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let x = s.variable(&fixture.x).unwrap();
+    let calls = crate::typed::probe::record();
+    let y = x.permute(s, &[2, 0], &[1]).unwrap();
+    assert_eq!(
+        calls.get(crate::typed::probe::Event::TreeTransformSeamCall),
+        1
+    );
+    let cotangent = fixture
+        .cotangent
+        .permute(&mut *s.engine, &[2, 0], &[1])
+        .unwrap();
+    let calls = crate::typed::probe::record();
+    s.vjp(&y, &x, &cotangent).unwrap();
+    assert_eq!(
+        calls.get(crate::typed::probe::Event::TreeTransformSeamCall),
+        1
+    );
 }
 
 /// A recorded transform's executor replays the transformer proved for its
@@ -1483,17 +1451,17 @@ fn warm_transform_executor_stages_nothing() {
     let engine = &mut CpuEngine::serial();
     let fixture = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
     let ad = AdRuntime::new().unwrap();
-    ad.session(engine, |s| {
-        let x = s.variable(&fixture.x)?;
-        let y = x.permute(s, &[2, 0], &[1])?;
-        let cotangent = fixture.cotangent.permute(&mut *s.engine, &[2, 0], &[1])?;
-        s.vjp(&y, &x, &cotangent)?;
-        let warm = record();
-        s.vjp(&y, &x, &cotangent)?;
-        assert_eq!(warm.get(Event::TreeTransformStaged), 0);
-        Ok::<_, Error>(())
-    })
-    .unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let x = s.variable(&fixture.x).unwrap();
+    let y = x.permute(s, &[2, 0], &[1]).unwrap();
+    let cotangent = fixture
+        .cotangent
+        .permute(&mut *s.engine, &[2, 0], &[1])
+        .unwrap();
+    s.vjp(&y, &x, &cotangent).unwrap();
+    let warm = record();
+    s.vjp(&y, &x, &cotangent).unwrap();
+    assert_eq!(warm.get(Event::TreeTransformStaged), 0);
 }
 
 /// [`case`] on the given codomain and domain legs of `runtime`, with
@@ -1840,12 +1808,12 @@ fn compose_derivatives_fibonacci() {
         .contract(engine, &fixture.b.x, SPEC_TWO)
         .unwrap_err();
     let ad = AdRuntime::new().unwrap();
-    let tracked = ad
-        .session(engine, |s| {
-            let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
-            Ok::<_, Error>(a.contract(s, &b, SPEC_TWO).unwrap_err())
-        })
-        .unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let (a, b) = (
+        s.variable(&fixture.a.x).unwrap(),
+        s.constant(&fixture.b.x).unwrap(),
+    );
+    let tracked = a.contract(s, &b, SPEC_TWO).unwrap_err();
     assert_eq!(tracked, untracked);
 }
 
@@ -1858,21 +1826,22 @@ fn contract_one_seam_call() {
     let engine = &mut CpuEngine::serial();
     let fixture = contract_fixture(engine, &su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
     let ad = AdRuntime::new().unwrap();
-    ad.session(engine, |s| {
-        let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
-        let calls = crate::typed::probe::record();
-        let c = a.contract(s, &b, SPEC_TWO)?;
-        assert_eq!(calls.get(crate::typed::probe::Event::ContractSeamCall), 1);
-        let cotangent = fixture
-            .a
-            .cotangent
-            .contract(&mut *s.engine, &fixture.b.x, SPEC_TWO)?;
-        let calls = crate::typed::probe::record();
-        s.vjp(&c, &a, &cotangent)?;
-        assert_eq!(calls.get(crate::typed::probe::Event::ContractSeamCall), 1);
-        Ok::<_, Error>(())
-    })
-    .unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let (a, b) = (
+        s.variable(&fixture.a.x).unwrap(),
+        s.constant(&fixture.b.x).unwrap(),
+    );
+    let calls = crate::typed::probe::record();
+    let c = a.contract(s, &b, SPEC_TWO).unwrap();
+    assert_eq!(calls.get(crate::typed::probe::Event::ContractSeamCall), 1);
+    let cotangent = fixture
+        .a
+        .cotangent
+        .contract(&mut *s.engine, &fixture.b.x, SPEC_TWO)
+        .unwrap();
+    let calls = crate::typed::probe::record();
+    s.vjp(&c, &a, &cotangent).unwrap();
+    assert_eq!(calls.get(crate::typed::probe::Event::ContractSeamCall), 1);
 }
 
 /// A recorded checked Generic contraction's executor replays the route the
@@ -1886,15 +1855,15 @@ fn recorded_checked_contract_stages_nothing() {
     let leg = su3_leg(&[([1, 1], 1), ([1, 0], 2), ([0, 1], 1)]);
     let fixture = contract_fixture(engine, &leg, REAL_ALPHA, vec![1.0], su3_dim);
     let ad = AdRuntime::new().unwrap();
-    ad.session(engine, |s| {
-        let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
-        let c = a.contract(s, &b, SPEC_TWO).unwrap();
-        let calls = record();
-        s.jvp(&c, &a, &fixture.a.delta)?;
-        assert_eq!(calls.get(Event::CheckedContractStaged), 0);
-        Ok::<_, Error>(())
-    })
-    .unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let (a, b) = (
+        s.variable(&fixture.a.x).unwrap(),
+        s.constant(&fixture.b.x).unwrap(),
+    );
+    let c = a.contract(s, &b, SPEC_TWO).unwrap();
+    let calls = record();
+    s.jvp(&c, &a, &fixture.a.delta).unwrap();
+    assert_eq!(calls.get(Event::CheckedContractStaged), 0);
 }
 
 /// The VJP toward `A` of `A·M` (`compose`, whose pullback `Δ·M†` reads a
@@ -1911,33 +1880,33 @@ where
     D: TensorScalar,
 {
     let other = if compose { &fixture.m.x } else { &fixture.b.x };
-    AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            let (a, b) = (s.variable(&fixture.a.x)?, s.constant(other)?);
-            let (c, cotangent) = if compose {
-                let cotangent = fixture.a.cotangent.compose(&mut *s.engine, other).unwrap();
-                (a.compose(s, &b).unwrap(), cotangent)
-            } else {
-                let cotangent = fixture
-                    .a
-                    .cotangent
-                    .contract(&mut *s.engine, other, SPEC_TWO)
-                    .unwrap();
-                (a.contract(s, &b, SPEC_TWO).unwrap(), cotangent)
-            };
-            let mut run = || {
-                let calls = crate::typed::probe::record();
-                let vjp = s.vjp(&c, &a, &cotangent)?;
-                let data = s.value(&vjp)?.dense_data()?.to_vec();
-                Ok::<_, Error>((
-                    data,
-                    calls.get(crate::typed::probe::Event::ContractRoutePlanned),
-                ))
-            };
-            Ok::<_, Error>([run()?, run()?])
-        })
-        .unwrap()
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let (a, b) = (
+        s.variable(&fixture.a.x).unwrap(),
+        s.constant(other).unwrap(),
+    );
+    let (c, cotangent) = if compose {
+        let cotangent = fixture.a.cotangent.compose(&mut *s.engine, other).unwrap();
+        (a.compose(s, &b).unwrap(), cotangent)
+    } else {
+        let cotangent = fixture
+            .a
+            .cotangent
+            .contract(&mut *s.engine, other, SPEC_TWO)
+            .unwrap();
+        (a.contract(s, &b, SPEC_TWO).unwrap(), cotangent)
+    };
+    let mut run = || {
+        let calls = crate::typed::probe::record();
+        let vjp = s.vjp(&c, &a, &cotangent).unwrap();
+        let data = s.value(&vjp).unwrap().dense_data().unwrap().to_vec();
+        (
+            data,
+            calls.get(crate::typed::probe::Event::ContractRoutePlanned),
+        )
+    };
+    [run(), run()]
 }
 
 /// A recorded contraction replays the route its first execution planned:
@@ -2236,15 +2205,12 @@ fn recorded_trace_stages_nothing() {
     let [(case, spec), _, _] =
         trace_cases(engine, &su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
     let ad = AdRuntime::new().unwrap();
-    ad.session(engine, |s| {
-        let x = s.variable(&case.x)?;
-        let y = x.trace_pairs(s, spec.pairs)?;
-        let calls = record();
-        s.jvp(&y, &x, &case.delta)?;
-        assert_eq!(calls.get(Event::TraceStaged), 0);
-        Ok::<_, Error>(())
-    })
-    .unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let x = s.variable(&case.x).unwrap();
+    let y = x.trace_pairs(s, spec.pairs).unwrap();
+    let calls = record();
+    s.jvp(&y, &x, &case.delta).unwrap();
+    assert_eq!(calls.get(Event::TraceStaged), 0);
 }
 
 /// [`recorded_trace_stages_nothing`] in checked Generic, whose compiled
@@ -2257,15 +2223,12 @@ fn recorded_checked_trace_stages_nothing() {
     let leg = su3_leg(&[([1, 1], 1), ([1, 0], 1), ([0, 1], 1)]);
     let [(case, spec), _, _] = trace_cases(engine, &leg, REAL_ALPHA, vec![1.0], su3_dim);
     let ad = AdRuntime::new().unwrap();
-    ad.session(engine, |s| {
-        let x = s.variable(&case.x)?;
-        let y = x.trace_pairs(s, spec.pairs).unwrap();
-        let calls = record();
-        s.jvp(&y, &x, &case.delta)?;
-        assert_eq!(calls.get(Event::TraceStaged), 0);
-        Ok::<_, Error>(())
-    })
-    .unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let x = s.variable(&case.x).unwrap();
+    let y = x.trace_pairs(s, spec.pairs).unwrap();
+    let calls = record();
+    s.jvp(&y, &x, &case.delta).unwrap();
+    assert_eq!(calls.get(Event::TraceStaged), 0);
 }
 
 /// `trace_pairs` on the [`trace_cases`] sources. SU(2): the trace weights

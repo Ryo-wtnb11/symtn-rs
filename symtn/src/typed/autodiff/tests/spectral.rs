@@ -246,14 +246,11 @@ where
 
     /// The tracked value equals the oracle's.
     fn check_values(&self, engine: &mut CpuEngine, spec: Spectral, tol: FactorizationAdTol) {
-        let got = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let (x, d) = (s.constant(&self.x)?, s.constant(&self.d)?);
-                let f = tracked(s, &x, &d, spec, tol)?;
-                s.value(&f)
-            })
-            .unwrap();
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let (x, d) = (s.constant(&self.x).unwrap(), s.constant(&self.d).unwrap());
+        let f = tracked(s, &x, &d, spec, tol).unwrap();
+        let got = s.value(&f).unwrap();
         let want = oracle(&self.x, &self.d, spec, tol);
         let what = format!("{spec:?} {tol:?}");
         assert_slices_close_scaled(
@@ -485,17 +482,16 @@ fn spectral_scale_negative_controls() {
     let terms = f.x.dense_data().unwrap().len();
     let gap = spec(Kernel::Diff, 0, Part::Hermitian);
     let [dx, dd] = &f.dirs[0];
-    let (along_d, along_x, back_x) = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            let (x, d) = (s.variable(&f.x)?, s.variable(&f.d)?);
-            let y = tracked(s, &x, &d, gap, STRICT)?;
-            let along_d = s.jvp(&y, &d, dd)?;
-            let along_x = s.jvp(&y, &x, dx)?;
-            let back_x = s.vjp(&y, &x, &f.c)?;
-            Ok::<_, Error>((s.value(&along_d)?, s.value(&along_x)?, s.value(&back_x)?))
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let (x, d) = (s.variable(&f.x).unwrap(), s.variable(&f.d).unwrap());
+    let y = tracked(s, &x, &d, gap, STRICT).unwrap();
+    let along_d = s.jvp(&y, &d, dd).unwrap();
+    let along_x = s.jvp(&y, &x, dx).unwrap();
+    let back_x = s.vjp(&y, &x, &f.c).unwrap();
+    let along_d = s.value(&along_d).unwrap();
+    let along_x = s.value(&along_x).unwrap();
+    let back_x = s.value(&back_x).unwrap();
 
     let central = richardson(|h| {
         let d =
@@ -680,18 +676,15 @@ where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar,
 {
-    AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            let (x, d) = (s.constant(&f.x)?, s.constant(&f.d)?);
-            let y = if active {
-                in_derivative_call(s, |s| tracked(s, &x, &d, spec, tol))
-            } else {
-                tracked(s, &x, &d, spec, tol)
-            };
-            Ok::<_, Error>(y.and_then(|y| s.value(&y)).map(|y| (y, s.cautions())))
-        })
-        .unwrap()
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let (x, d) = (s.constant(&f.x).unwrap(), s.constant(&f.d).unwrap());
+    let y = if active {
+        in_derivative_call(s, |s| tracked(s, &x, &d, spec, tol))
+    } else {
+        tracked(s, &x, &d, spec, tol)
+    };
+    y.and_then(|y| s.value(&y)).map(|y| (y, s.cautions()))
 }
 
 #[test]
@@ -921,35 +914,35 @@ where
     let (x0, x1, d) = (&f.x, &f.c, &f.d);
     let (dx0, dx1, dd) = (&f.dirs[0][0], &f.dirs[1][0], &f.dirs[0][1]);
     let terms_len = x0.dense_data().unwrap().len();
-    let (value, along, backs) = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            let (v0, v1, vd) = (s.variable(x0)?, s.variable(x1)?, s.variable(d)?);
-            let y = spectral_sum(
-                &mut s.engines(),
-                &[&v0, &v1],
-                &vd,
-                terms(),
-                "svd_compact",
-                RANKED,
-            )?;
-            let along = [
-                s.jvp(&y, &v0, dx0)?,
-                s.jvp(&y, &v1, dx1)?,
-                s.jvp(&y, &vd, dd)?,
-            ];
-            let backs = [
-                s.vjp(&y, &v0, &f.c)?,
-                s.vjp(&y, &v1, &f.c)?,
-                s.vjp(&y, &vd, &f.c)?,
-            ];
-            Ok::<_, Error>((
-                s.value(&y)?,
-                along.map(|t| s.value(&t).unwrap()),
-                backs.map(|t| s.value(&t).unwrap()),
-            ))
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let (v0, v1, vd) = (
+        s.variable(x0).unwrap(),
+        s.variable(x1).unwrap(),
+        s.variable(d).unwrap(),
+    );
+    let y = spectral_sum(
+        &mut s.engines(),
+        &[&v0, &v1],
+        &vd,
+        terms(),
+        "svd_compact",
+        RANKED,
+    )
+    .unwrap();
+    let along = [
+        s.jvp(&y, &v0, dx0).unwrap(),
+        s.jvp(&y, &v1, dx1).unwrap(),
+        s.jvp(&y, &vd, dd).unwrap(),
+    ];
+    let backs = [
+        s.vjp(&y, &v0, &f.c).unwrap(),
+        s.vjp(&y, &v1, &f.c).unwrap(),
+        s.vjp(&y, &vd, &f.c).unwrap(),
+    ];
+    let value = s.value(&y).unwrap();
+    let along = along.map(|t| s.value(&t).unwrap());
+    let backs = backs.map(|t| s.value(&t).unwrap());
     let want = oracle_sum(engine, [x0, x1], d);
     assert_slices_close_scaled(
         "value",
@@ -1008,17 +1001,12 @@ fn spectral_sum_other_terms_refused() {
         (ranked(Kernel::RankDiagRe, 0, Part::All), vec![(0, 1.0)]),
     ];
     for (spec, operands) in refused {
-        let error = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let (x, d) = (s.constant(&f.x)?, s.constant(&f.d)?);
-                let terms = vec![Term { spec, operands }];
-                Ok::<_, Error>(
-                    spectral_sum(&mut s.engines(), &[&x], &d, terms, "svd_compact", RANKED)
-                        .unwrap_err(),
-                )
-            })
-            .unwrap();
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let (x, d) = (s.constant(&f.x).unwrap(), s.constant(&f.d).unwrap());
+        let terms = vec![Term { spec, operands }];
+        let error =
+            spectral_sum(&mut s.engines(), &[&x], &d, terms, "svd_compact", RANKED).unwrap_err();
         assert!(matches!(error, Error::Internal(_)), "{spec:?}: {error:?}");
     }
 }
@@ -1068,31 +1056,31 @@ where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar,
 {
-    let (first, second, third, tensors, cautions) = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let v = s.variable(x)?;
-            let l = loss(s, &v);
-            let d1 = s.jvp(&l, &v, delta)?;
-            let d2 = s.jvp(&d1, &v, delta)?;
-            let d3 = s.jvp(&d2, &v, delta)?;
-            let g = s.grad(&l, &v)?;
-            let hd = s.jvp(&g, &v, delta)?;
-            let along = s.constant(delta)?;
-            let projected = along.inner(s, &g).unwrap();
-            let g2 = s.grad(&projected, &v)?;
-            let projected = along.inner(s, &g2).unwrap();
-            let g3 = s.grad(&projected, &v)?;
-            Ok::<_, Error>((
-                s.value(&d1)?.re,
-                s.value(&d2)?.re,
-                s.value(&d3)?.re,
-                [s.value(&g)?, s.value(&hd)?, s.value(&g2)?, s.value(&g3)?],
-                s.cautions(),
-            ))
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let v = s.variable(x).unwrap();
+    let l = loss(s, &v);
+    let d1 = s.jvp(&l, &v, delta).unwrap();
+    let d2 = s.jvp(&d1, &v, delta).unwrap();
+    let d3 = s.jvp(&d2, &v, delta).unwrap();
+    let g = s.grad(&l, &v).unwrap();
+    let hd = s.jvp(&g, &v, delta).unwrap();
+    let along = s.constant(delta).unwrap();
+    let projected = along.inner(s, &g).unwrap();
+    let g2 = s.grad(&projected, &v).unwrap();
+    let projected = along.inner(s, &g2).unwrap();
+    let g3 = s.grad(&projected, &v).unwrap();
+    let first = s.value(&d1).unwrap().re;
+    let second = s.value(&d2).unwrap().re;
+    let third = s.value(&d3).unwrap().re;
+    let tensors = [
+        s.value(&g).unwrap(),
+        s.value(&hd).unwrap(),
+        s.value(&g2).unwrap(),
+        s.value(&g3).unwrap(),
+    ];
+    let cautions = s.cautions();
     let [g, hd, g2, g3] = tensors.map(|t| tk_inner(&t, delta, &dim).re);
     ([first, g, second, hd, g2, third, g3], cautions)
 }
@@ -1162,15 +1150,12 @@ fn diagonal_pow_value() {
     {
         let [d, c, _] = power_fixture::<R, D>(engine, leg);
         for p in POWERS {
-            let got = AdRuntime::new()
-                .unwrap()
-                .session(engine, |s| {
-                    s.set_factorization_tol(STRICT)?;
-                    let v = s.constant(&d)?;
-                    let y = v.diagonal_pow(s, p)?;
-                    s.value(&y)
-                })
-                .unwrap();
+            let ad = AdRuntime::new().unwrap();
+            let s = &mut ad.session(engine).unwrap();
+            s.set_factorization_tol(STRICT).unwrap();
+            let v = s.constant(&d).unwrap();
+            let y = v.diagonal_pow(s, p).unwrap();
+            let got = s.value(&y).unwrap();
             assert!(got.logical_space().space() == d.logical_space().space());
             let want = on_diagonal(&d, &|x, _| derivs(p, x)[0]);
             let terms = c.dense_data().unwrap().len();
@@ -1198,15 +1183,12 @@ fn diagonal_pow_value() {
         .unwrap()
         .map_diagonal(engine, |x| x.powf(0.5))
         .unwrap();
-    let got = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let v = s.constant(&d)?;
-            let y = v.diagonal_pow(s, 0.5)?;
-            s.value(&y)
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let v = s.constant(&d).unwrap();
+    let y = v.diagonal_pow(s, 0.5).unwrap();
+    let got = s.value(&y).unwrap();
     let values = |spectra: Vec<SectorSpectrum<_, f64>>| -> Vec<f64> {
         spectra.into_iter().flat_map(|s| s.values).collect()
     };
@@ -1318,16 +1300,13 @@ fn diagonal_pow_through_svd() {
         let inverse = power(s, &f.s, -1.0);
         compose(s, &inverse, &f.s)
     };
-    let (value, identity) = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let a = s.constant(&x)?;
-            let y = unit(s, &a);
-            let value = s.value(&y)?;
-            Ok::<_, Error>((value.clone(), on_diagonal(&value, &|_, _| 1.0)))
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let a = s.constant(&x).unwrap();
+    let y = unit(s, &a);
+    let value = s.value(&y).unwrap();
+    let identity = on_diagonal(&value, &|_, _| 1.0);
     let bond = value.dense_data().unwrap().len();
     assert_slices_close_scaled(
         "s⁻¹ ∘ s",
@@ -1352,13 +1331,13 @@ fn in_session<T>(
     tol: Option<FactorizationAdTol>,
     f: impl FnOnce(&mut AdSession<'_>) -> Result<T, Error>,
 ) -> Result<(T, Vec<Caution>), Error> {
-    AdRuntime::new().unwrap().session(engine, |s| {
-        if let Some(tol) = tol {
-            s.set_factorization_tol(tol)?;
-        }
-        let t = f(s)?;
-        Ok((t, s.cautions()))
-    })
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine)?;
+    if let Some(tol) = tol {
+        s.set_factorization_tol(tol)?;
+    }
+    let t = f(s)?;
+    Ok((t, s.cautions()))
 }
 
 /// A dense `V ← V` on `runtime`, `V` one sector of dimension 2.

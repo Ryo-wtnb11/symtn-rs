@@ -1044,16 +1044,13 @@ where
         a.svd_compact(s, &rows, &cols).unwrap().s.tr(s).unwrap()
     };
     let grad = |engine: &mut CpuEngine, loss: LossOfA<'_, R, D>| {
-        AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                s.set_factorization_tol(STRICT)?;
-                let a = s.variable(&fixture.a)?;
-                let loss = loss(s, &a);
-                let grad = s.grad(&loss, &a)?;
-                s.value(&grad)
-            })
-            .unwrap()
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        s.set_factorization_tol(STRICT).unwrap();
+        let a = s.variable(&fixture.a).unwrap();
+        let loss = loss(s, &a);
+        let grad = s.grad(&loss, &a).unwrap();
+        s.value(&grad).unwrap()
     };
     let terms = fixture.a.dense_data().unwrap().len();
     let kept = grad(engine, &entry);
@@ -1167,17 +1164,14 @@ fn check_tangent_frame<R, D>(
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    let [delta_u, delta_vh] = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let a = s.variable(&fixture.a)?;
-            let f = SvdOp::tracked(s, &a).unwrap();
-            let delta_u = s.jvp(&f.u, &a, &fixture.delta)?;
-            let delta_vh = s.jvp(&f.vh, &a, &fixture.delta)?;
-            Ok::<_, Error>([s.value(&delta_u)?, s.value(&delta_vh)?])
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let a = s.variable(&fixture.a).unwrap();
+    let tracked = SvdOp::tracked(s, &a).unwrap();
+    let delta_u = s.jvp(&tracked.u, &a, &fixture.delta).unwrap();
+    let delta_vh = s.jvp(&tracked.vh, &a, &fixture.delta).unwrap();
+    let (delta_u, delta_vh) = (s.value(&delta_u).unwrap(), s.value(&delta_vh).unwrap());
     let delta_v = delta_vh.adjoint(engine).unwrap();
     for x in [
         f.u.adjoint(engine)
@@ -1305,23 +1299,20 @@ where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    let cautions = AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let a = s.variable(&fixture.a)?;
-            let (rows, cols) = (codomain_axes(&a), domain_axes(&a));
-            let (f, _) = a.svd_trunc(s, &rows, &cols, truncation).unwrap();
-            let y = rebuilt(s, &f);
-            let loss = against_c(s, &y);
-            let mut dl = s.jvp(&loss, &a, &fixture.delta)?;
-            if second {
-                dl = s.jvp(&dl, &a, &fixture.delta)?;
-            }
-            assert!(s.value(&dl)?.re.is_finite());
-            Ok::<_, Error>(s.cautions())
-        })
-        .unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let a = s.variable(&fixture.a).unwrap();
+    let (rows, cols) = (codomain_axes(&a), domain_axes(&a));
+    let (f, _) = a.svd_trunc(s, &rows, &cols, truncation).unwrap();
+    let y = rebuilt(s, &f);
+    let loss = against_c(s, &y);
+    let mut dl = s.jvp(&loss, &a, &fixture.delta).unwrap();
+    if second {
+        dl = s.jvp(&dl, &a, &fixture.delta).unwrap();
+    }
+    assert!(s.value(&dl).unwrap().re.is_finite());
+    let cautions = s.cautions();
     let mut sectors: Vec<_> = cautions.iter().map(|caution| caution.sector).collect();
     sectors.sort();
     sectors
@@ -1432,22 +1423,19 @@ where
 {
     let f = SvdOp::untracked(engine, &fixture.a).unwrap();
     let (cu, cs, cv) = (c_on(&f.u), c_on(&f.s), c_on(&f.vh));
-    AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let a = s.variable(&fixture.a)?;
-            let f = SvdOp::tracked(s, &a).unwrap();
-            let mut loss = s.constant(&cu)?.inner(s, &f.u).unwrap();
-            for (c, t) in [(&cs, &f.s), (&cv, &f.vh)] {
-                let term = s.constant(c)?.inner(s, t).unwrap();
-                loss = loss.add(s, &term)?;
-            }
-            let calls = crate::typed::probe::record();
-            s.jvp(&loss, &a, &fixture.delta)?;
-            Ok::<_, Error>(calls.get(crate::typed::probe::Event::ContractSeamCall))
-        })
-        .unwrap()
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let a = s.variable(&fixture.a).unwrap();
+    let f = SvdOp::tracked(s, &a).unwrap();
+    let mut loss = s.constant(&cu).unwrap().inner(s, &f.u).unwrap();
+    for (c, t) in [(&cs, &f.s), (&cv, &f.vh)] {
+        let term = s.constant(c).unwrap().inner(s, t).unwrap();
+        loss = loss.add(s, &term).unwrap();
+    }
+    let calls = crate::typed::probe::record();
+    s.jvp(&loss, &a, &fixture.delta).unwrap();
+    calls.get(crate::typed::probe::Event::ContractSeamCall)
 }
 
 /// The pushforward runs MatrixAlgebraKit's products and no more, each one
@@ -1490,31 +1478,28 @@ where
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));
-    AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(broadened(1e-12))?;
-            let a = s.variable(&fixture.a)?;
-            let f = match truncation {
-                Some(truncation) => a.svd_trunc(s, &rows, &cols, truncation).unwrap().0,
-                None => a.svd_compact(s, &rows, &cols).unwrap(),
-            };
-            let mut loss: Option<AdScalar> = None;
-            for (t, read) in [&f.u, &f.s, &f.vh].into_iter().zip(reads) {
-                if read {
-                    let term = against_c(s, t);
-                    loss = Some(match loss {
-                        Some(loss) => loss.add(s, &term)?,
-                        None => term,
-                    });
-                }
-            }
-            let loss = loss.expect("the loss reads a factor");
-            let calls = crate::typed::probe::record();
-            s.grad(&loss, &a)?;
-            Ok::<_, Error>(calls.get(crate::typed::probe::Event::ContractSeamCall))
-        })
-        .unwrap()
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(broadened(1e-12)).unwrap();
+    let a = s.variable(&fixture.a).unwrap();
+    let f = match truncation {
+        Some(truncation) => a.svd_trunc(s, &rows, &cols, truncation).unwrap().0,
+        None => a.svd_compact(s, &rows, &cols).unwrap(),
+    };
+    let mut loss: Option<AdScalar> = None;
+    for (t, read) in [&f.u, &f.s, &f.vh].into_iter().zip(reads) {
+        if read {
+            let term = against_c(s, t);
+            loss = Some(match loss {
+                Some(loss) => loss.add(s, &term).unwrap(),
+                None => term,
+            });
+        }
+    }
+    let loss = loss.expect("the loss reads a factor");
+    let calls = crate::typed::probe::record();
+    s.grad(&loss, &a).unwrap();
+    calls.get(crate::typed::probe::Event::ContractSeamCall)
 }
 
 /// The pullback runs its products and no more, each one contraction over

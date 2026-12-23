@@ -436,27 +436,24 @@ where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(tol)?;
-            let x = s.variable(a)?;
-            let factors = PolarOp::<RIGHT>::tracked(s, &x).unwrap();
-            let l = loss(s, &factors);
-            let first = s.jvp(&l, &x, &f.delta)?;
-            let second = s.jvp(&first, &x, &f.delta)?;
-            let third = s.jvp(&second, &x, &f.delta)?;
-            let reverse = s.grad(&first, &x)?;
-            Ok::<_, Error>((
-                [
-                    s.value(&second)?.re,
-                    tk_inner(&f.delta, &s.value(&reverse)?, &f.dim).re,
-                    s.value(&third)?.re,
-                ],
-                s.cautions(),
-            ))
-        })
-        .unwrap()
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(tol).unwrap();
+    let x = s.variable(a).unwrap();
+    let factors = PolarOp::<RIGHT>::tracked(s, &x).unwrap();
+    let l = loss(s, &factors);
+    let first = s.jvp(&l, &x, &f.delta).unwrap();
+    let second = s.jvp(&first, &x, &f.delta).unwrap();
+    let third = s.jvp(&second, &x, &f.delta).unwrap();
+    let reverse = s.grad(&first, &x).unwrap();
+    (
+        [
+            s.value(&second).unwrap().re,
+            tk_inner(&f.delta, &s.value(&reverse).unwrap(), &f.dim).re,
+            s.value(&third).unwrap().re,
+        ],
+        s.cautions(),
+    )
 }
 
 /// Along a rank-preserving `δ` that moves `P`'s kernel, `P`'s block on its
@@ -784,26 +781,23 @@ where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let a = s.variable(&fixture.a)?;
-            let f = PolarOp::<RIGHT>::tracked(s, &a).unwrap();
-            let mut loss = against_c(s, positive::<_, RIGHT>(&f));
-            if w {
-                let term = against_c(s, isometry::<_, RIGHT>(&f));
-                loss = loss.add(s, &term)?;
-            }
-            let calls = crate::typed::probe::record();
-            if forward {
-                s.jvp(&loss, &a, &fixture.delta)?;
-            } else {
-                s.grad(&loss, &a)?;
-            }
-            Ok::<_, Error>(calls.get(crate::typed::probe::Event::ContractSeamCall))
-        })
-        .unwrap()
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let a = s.variable(&fixture.a).unwrap();
+    let f = PolarOp::<RIGHT>::tracked(s, &a).unwrap();
+    let mut loss = against_c(s, positive::<_, RIGHT>(&f));
+    if w {
+        let term = against_c(s, isometry::<_, RIGHT>(&f));
+        loss = loss.add(s, &term).unwrap();
+    }
+    let calls = crate::typed::probe::record();
+    if forward {
+        s.jvp(&loss, &a, &fixture.delta).unwrap();
+    } else {
+        s.grad(&loss, &a).unwrap();
+    }
+    calls.get(crate::typed::probe::Event::ContractSeamCall)
 }
 
 /// The rules run their products and no more, each one contraction over
@@ -1049,14 +1043,11 @@ where
 
     /// The tracked value equals the oracle's.
     fn check_value(&self, engine: &mut CpuEngine) {
-        let got = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let (x, p) = (s.constant(&self.x)?, s.constant(&self.p)?);
-                let y = self.tracked(s, &x, &p)?;
-                s.value(&y)
-            })
-            .unwrap();
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let (x, p) = (s.constant(&self.x).unwrap(), s.constant(&self.p).unwrap());
+        let y = self.tracked(s, &x, &p).unwrap();
+        let got = s.value(&y).unwrap();
         let want = sylvester_oracle(self.solve, &self.x, &self.p);
         assert_slices_close_scaled(
             &format!("{:?}", self.solve),
@@ -1093,15 +1084,12 @@ where
     /// polar kernel.
     fn value_at(&self, engine: &mut CpuEngine, p: &TensorMap<R, D>) -> TensorMap<R, D> {
         let [_, _, vh, values] = p.polar_eigenbasis(&mut engine.engines(), false).unwrap();
-        AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let (x, p) = (s.constant(&self.x)?, s.constant(p)?);
-                let (vh, values) = (s.constant(&vh)?, s.constant(&values)?);
-                let y = sylvester(&mut s.engines(), [&x, &p, &vh, &values], self.solve, STRICT)?;
-                s.value(&y)
-            })
-            .unwrap()
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let (x, p) = (s.constant(&self.x).unwrap(), s.constant(p).unwrap());
+        let (vh, values) = (s.constant(&vh).unwrap(), s.constant(&values).unwrap());
+        let y = sylvester(&mut s.engines(), [&x, &p, &vh, &values], self.solve, STRICT).unwrap();
+        s.value(&y).unwrap()
     }
 
     /// On a rank-deficient `P`, the tangent toward `P` along `δP = Mᴴ P + P
@@ -1132,16 +1120,13 @@ where
             let right = self.p.compose(engine, m).unwrap();
             left.axpby(engine, one, &right, one).unwrap()
         };
-        let got = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let (x, p) = (s.constant(&self.x)?, s.variable(&self.p)?);
-                let y = self.tracked(s, &x, &p)?;
-                let l = s.constant(&self.c)?.inner(s, &y).unwrap();
-                let dl = s.jvp(&l, &p, &dp)?;
-                Ok::<_, Error>(s.value(&dl)?.re)
-            })
-            .unwrap();
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let (x, p) = (s.constant(&self.x).unwrap(), s.variable(&self.p).unwrap());
+        let y = self.tracked(s, &x, &p).unwrap();
+        let l = s.constant(&self.c).unwrap().inner(s, &y).unwrap();
+        let dl = s.jvp(&l, &p, &dp).unwrap();
+        let got = s.value(&dl).unwrap().re;
         let (want, scale) = richardson_scaled(|t| {
             let p = curve(engine, t);
             let y = self.value_at(engine, &p);
@@ -1160,17 +1145,14 @@ where
     /// A tangent of the eigenbasis is an invariant violation, returned as
     /// [`Error::Internal`].
     fn check_eigenbasis_refused(&self, engine: &mut CpuEngine) {
-        let refused = AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let (x, p) = (s.constant(&self.x)?, s.constant(&self.p)?);
-                let vh = s.variable(&self.vh)?;
-                let values = s.constant(&self.s)?;
-                let y = sylvester(&mut s.engines(), [&x, &p, &vh, &values], self.solve, STRICT)?;
-                let l = y.inner(s, &y).unwrap();
-                Ok::<_, Error>(s.jvp(&l, &vh, &self.vh).unwrap_err())
-            })
-            .unwrap();
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let (x, p) = (s.constant(&self.x).unwrap(), s.constant(&self.p).unwrap());
+        let vh = s.variable(&self.vh).unwrap();
+        let values = s.constant(&self.s).unwrap();
+        let y = sylvester(&mut s.engines(), [&x, &p, &vh, &values], self.solve, STRICT).unwrap();
+        let l = y.inner(s, &y).unwrap();
+        let refused = s.jvp(&l, &vh, &self.vh).unwrap_err();
         assert!(matches!(refused, Error::Internal(_)), "{refused:?}");
     }
 }

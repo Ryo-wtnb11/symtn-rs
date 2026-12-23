@@ -657,17 +657,15 @@ where
 
     /// The tracked solve's value at `inputs`.
     fn value(&self, engine: &mut CpuEngine, inputs: &[TensorMap<R, D>]) -> TensorMap<R, D> {
-        AdRuntime::new()
-            .unwrap()
-            .session(engine, |s| {
-                let inputs = inputs
-                    .iter()
-                    .map(|t| s.constant(t))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let y = self.tracked(s, &inputs)?;
-                s.value(&y)
-            })
-            .unwrap()
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine).unwrap();
+        let inputs = inputs
+            .iter()
+            .map(|t| s.constant(t))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let y = self.tracked(s, &inputs).unwrap();
+        s.value(&y).unwrap()
     }
 
     /// The solve written out per sector from the blocks at each sector's
@@ -809,24 +807,21 @@ where
 {
     let f = QrOp::<LQ>::untracked(engine, &fixture.a).unwrap();
     let constants = [c_on(&f[0]), c_on(&f[1])];
-    AdRuntime::new()
-        .unwrap()
-        .session(engine, |s| {
-            s.set_factorization_tol(STRICT)?;
-            let a = s.variable(&fixture.a)?;
-            let f = QrOp::<LQ>::tracked(s, &a).unwrap();
-            let mut loss = s.constant(&constants[0])?.inner(s, &f[0]).unwrap();
-            let term = s.constant(&constants[1])?.inner(s, &f[1]).unwrap();
-            loss = loss.add(s, &term)?;
-            let calls = crate::typed::probe::record();
-            s.jvp(&loss, &a, &fixture.delta)?;
-            let forward = calls.get(crate::typed::probe::Event::ContractSeamCall);
-            let calls = crate::typed::probe::record();
-            s.grad(&loss, &a)?;
-            let reverse = calls.get(crate::typed::probe::Event::ContractSeamCall);
-            Ok::<_, Error>([forward, reverse])
-        })
-        .unwrap()
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let a = s.variable(&fixture.a).unwrap();
+    let f = QrOp::<LQ>::tracked(s, &a).unwrap();
+    let mut loss = s.constant(&constants[0]).unwrap().inner(s, &f[0]).unwrap();
+    let term = s.constant(&constants[1]).unwrap().inner(s, &f[1]).unwrap();
+    loss = loss.add(s, &term).unwrap();
+    let calls = crate::typed::probe::record();
+    s.jvp(&loss, &a, &fixture.delta).unwrap();
+    let forward = calls.get(crate::typed::probe::Event::ContractSeamCall);
+    let calls = crate::typed::probe::record();
+    s.grad(&loss, &a).unwrap();
+    let reverse = calls.get(crate::typed::probe::Event::ContractSeamCall);
+    [forward, reverse]
 }
 
 /// Both rules run three products, each one contraction over every coupled
