@@ -84,7 +84,7 @@ macro_rules! positions {
 /// TensorKit's `truncerror(; atol)`, for a spectrum of weighted squared norm
 /// `norm_squared`.
 fn truncerror_atol(atol: f64, norm_squared: f64) -> Truncation {
-    Truncation::relative_error(atol / norm_squared.sqrt()).unwrap()
+    Truncation::relative_error(atol / norm_squared.sqrt())
 }
 
 fn u1(charge: i32) -> U1Irrep {
@@ -95,7 +95,7 @@ fn u1(charge: i32) -> U1Irrep {
 /// gives the fixture's budget `0.12^2`, TensorKit's `truncerror(; atol = 0.12)`.
 /// One `0.1` fits in it, two do not.
 fn one_small_value_budget() -> Truncation {
-    Truncation::relative_error(0.12 / 1.02_f64.sqrt()).unwrap()
+    Truncation::relative_error(0.12 / 1.02_f64.sqrt())
 }
 
 #[test]
@@ -350,7 +350,7 @@ fn truncspace_keeps_tensorkits_set_in_stored_order() {
     // returns `sortperm(d; by = abs, rev = true)[1:k]`: 0-based `[1, 3, 0]`
     // for charge 0 and `[1]` for charge 1, and so also permutes the kept
     // columns into magnitude order. symtn keeps the same set in stored order
-    // (`Truncation::Space`); sorting it by the keep order recovers
+    // (`Truncation::space`); sorting it by the keep order recovers
     // TensorKit's index vector exactly.
     let values = [vec![2.0, -3.0, 0.5, -2.5], vec![1.0, -1.5]];
     let target = GradedSpace::new(U1FusionRule, [(u1(0), 3), (u1(1), 1)]).unwrap();

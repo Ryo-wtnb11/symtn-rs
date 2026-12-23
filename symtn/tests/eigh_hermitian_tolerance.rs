@@ -88,7 +88,7 @@ fn the_default_admits_up_to_eps_three_quarters_relative() {
 fn an_explicit_tolerance_replaces_the_default() {
     let runtime = Runtime::new();
     for tol in [64.0 * f64::EPSILON, 1.0e-3] {
-        let explicit = HermitianTol::relative(tol).unwrap();
+        let explicit = HermitianTol::relative(tol);
         for (factor, admitted) in [(0.97, true), (1.03, false)] {
             let dense = dense(&runtime, factor * tol * 10.0_f64.sqrt());
             assert_eq!(admits(&dense, explicit), admitted, "dense {tol:e} {factor}");
@@ -109,14 +109,8 @@ fn a_prepared_plan_fixes_its_tolerance() {
     let tol = 1.0e-3;
     let near = dense(&runtime, 0.5 * tol * 10.0_f64.sqrt());
     let stack = StackedTensorMap::pack(&[near]).unwrap();
-    let explicit = EighFullPlan::new(
-        engine,
-        &stack,
-        &[0],
-        &[1],
-        HermitianTol::relative(tol).unwrap(),
-    )
-    .unwrap();
+    let explicit =
+        EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::relative(tol)).unwrap();
     let mut workspace = explicit.workspace().unwrap();
     assert!(explicit.execute(engine, &stack, &mut workspace).is_ok());
     let default = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
@@ -125,6 +119,42 @@ fn a_prepared_plan_fixes_its_tolerance() {
         default.execute(engine, &stack, &mut workspace),
         Err(BatchError::MemberRejected { members }) if members == [(0, MemberFault::NotHermitian)]
     ));
+}
+
+#[test]
+fn an_invalid_tolerance_is_rejected_by_every_entry_that_takes_it() {
+    // What: `HermitianTol::relative` takes any value; dense and diagonal
+    // eager eigh and the prepared plan reject an out-of-domain one, also on
+    // exactly Hermitian input.
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let runtime = Runtime::new();
+    let is_tol_error = |error: &symtn::typed::Error| {
+        matches!(
+            error,
+            symtn::typed::Error::Operation(operation) if matches!(
+                **operation,
+                symtn::typed::OperationError::InvalidArgument {
+                    message: "hermitian_tol must be finite and non-negative"
+                }
+            )
+        )
+    };
+    let hermitian = dense(&runtime, 0.0);
+    let compact = diagonal(&runtime, 0.0);
+    let stack = StackedTensorMap::pack(std::slice::from_ref(&hermitian)).unwrap();
+    for invalid in [-1.0e-12, f64::NAN, f64::INFINITY] {
+        let tol = HermitianTol::relative(invalid);
+        let error = hermitian.eigh_vals(engine, &[0], &[1], tol).unwrap_err();
+        assert!(is_tol_error(&error), "{error:?}");
+        let error = hermitian.eigh_full(engine, &[0], &[1], tol).unwrap_err();
+        assert!(is_tol_error(&error), "{error:?}");
+        let error = compact.eigh_full(engine, &[0], &[1], tol).unwrap_err();
+        assert!(is_tol_error(&error), "{error:?}");
+        let error = EighFullPlan::new(engine, &stack, &[0], &[1], tol)
+            .map(drop)
+            .unwrap_err();
+        assert!(is_tol_error(&error), "{error:?}");
+    }
 }
 
 /// exp's spectral-route predicate (64·eps) is looser than eigh's default

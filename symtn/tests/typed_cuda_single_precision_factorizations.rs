@@ -1259,7 +1259,7 @@ fn the_device_truncation_composition_matches_the_host_composition_at_every_paylo
     // `3` keeps every `8` and `6` keeps every `8` and `4`. The near-tie
     // near-tie behaviour is therefore out of scope here by
     // construction, not by tolerance.
-    for truncation in [Truncation::Full, Truncation::rank(3), Truncation::rank(6)] {
+    for truncation in [Truncation::full(), Truncation::rank(3), Truncation::rank(6)] {
         assert_truncation_composition::<_, f64>(engine, cuda, &runtime, &leg, &truncation);
         assert_truncation_composition::<_, Complex64>(engine, cuda, &runtime, &leg, &truncation);
         assert_truncation_composition::<_, f32>(engine, cuda, &runtime, &leg, &truncation);

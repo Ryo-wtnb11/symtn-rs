@@ -367,15 +367,15 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
     let same_identity_space =
         GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 1)]).unwrap();
     let policies = [
-        Truncation::Full,
+        Truncation::full(),
         Truncation::rank(0),
         Truncation::rank(2),
         Truncation::rank(usize::MAX),
-        Truncation::absolute_cutoff(0.25).unwrap(),
-        Truncation::relative_inf_cutoff(0.2).unwrap(),
-        Truncation::relative_error(0.1).unwrap(),
+        Truncation::absolute_cutoff(0.25),
+        Truncation::relative_inf_cutoff(0.2),
+        Truncation::relative_error(0.1),
         Truncation::space(same_identity_space.truncspace()),
-        Truncation::rank(3).and(Truncation::absolute_cutoff(0.1).unwrap()),
+        Truncation::rank(3).and(Truncation::absolute_cutoff(0.1)),
     ];
     for policy in &policies {
         assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &mixed, policy);
@@ -411,7 +411,7 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
         engine,
         cuda,
         &all_zero,
-        &Truncation::relative_error(0.0).unwrap(),
+        &Truncation::relative_error(0.0),
     );
 
     let no_intersection_rows = GradedSpace::new(Arc::clone(&provider), [(charge(4), 2)]).unwrap();
@@ -424,7 +424,7 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
     )
     .unwrap();
     assert!(no_intersection.dense_data().unwrap().is_empty());
-    assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &no_intersection, &Truncation::Full);
+    assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &no_intersection, &Truncation::full());
 
     let su2 = Arc::new(su2_rule());
     let su2_leg =
@@ -623,15 +623,15 @@ fn typed_cuda_c64_svd_matches_host_spectra_and_truncation_policies() {
     let unmatched_space = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 1)]).unwrap();
     let policies = [
         // Full, discard-all, and mixed keep/drop decisions.
-        Truncation::Full,
+        Truncation::full(),
         Truncation::rank(0),
         Truncation::rank(2),
         Truncation::rank(usize::MAX),
-        Truncation::absolute_cutoff(0.25).unwrap(),
-        Truncation::relative_inf_cutoff(0.2).unwrap(),
-        Truncation::relative_error(0.1).unwrap(),
+        Truncation::absolute_cutoff(0.25),
+        Truncation::relative_inf_cutoff(0.2),
+        Truncation::relative_error(0.1),
         Truncation::space(unmatched_space.truncspace()),
-        Truncation::rank(3).and(Truncation::absolute_cutoff(0.1).unwrap()),
+        Truncation::rank(3).and(Truncation::absolute_cutoff(0.1)),
     ];
     for policy in &policies {
         assert_c64_svd_trunc_matches_host(engine, cuda, &rectangular, policy);

@@ -471,13 +471,13 @@ fn eigh_explicit_hermitian_tol_moves_the_threshold() {
     // What: an explicit tolerance replaces the default in both directions;
     // a 64·eps rule is one such tolerance.
     for tol in [64.0 * f64::EPSILON, 1.0e-6] {
-        let hermitian_tol = HermitianTol::relative(tol).unwrap();
+        let hermitian_tol = HermitianTol::relative(tol);
         let [within, outside] = hermitian_threshold_pair::<f64>(tol, 1.0);
         assert_eigh_preflight_at(&within, true, hermitian_tol);
         assert_eigh_preflight_at(&outside, false, hermitian_tol);
     }
     // Zero admits only exactly Hermitian blocks.
-    let exact = HermitianTol::relative(0.0).unwrap();
+    let exact = HermitianTol::relative(0.0);
     assert_eigh_preflight_at(
         &one_sector_matrix(vec![1.0_f64, 0.5, 0.5, 2.0]),
         true,
@@ -485,13 +485,27 @@ fn eigh_explicit_hermitian_tol_moves_the_threshold() {
     );
     let [nearly, _] = hermitian_threshold_pair::<f64>(f64::EPSILON, 1.0);
     assert_eigh_preflight_at(&nearly, false, exact);
+    // An out-of-domain tolerance is rejected by the eigendecomposition that
+    // uses it, before any dense call, even on an exactly Hermitian block.
+    let hermitian = one_sector_matrix(vec![1.0_f64, 0.5, 0.5, 2.0]);
     for invalid in [-1.0e-12, f64::NAN, f64::INFINITY] {
-        assert!(matches!(
+        let engine = &mut symtn_dense::CpuEngine::serial();
+        let mut dense = ScriptedExecutor::<EighCallSpy>::default();
+        let error = eigh_full_dyn(
+            engine,
+            &mut dense,
+            &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), &hermitian).dynamic(),
             HermitianTol::relative(invalid),
-            Err(OperationError::InvalidArgument {
+        )
+        .map(drop)
+        .unwrap_err();
+        assert_eq!(
+            error,
+            OperationError::InvalidArgument {
                 message: "hermitian_tol must be finite and non-negative"
-            })
-        ));
+            }
+        );
+        assert_eq!(dense.counts().of(EIGH_ENTRIES), 0);
     }
 }
 

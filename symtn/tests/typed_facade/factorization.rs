@@ -117,7 +117,7 @@ fn decompositions_carry_an_external_provider_with_its_own_labels() {
     assert!(spectrum.iter().all(|entry| entry.sector.0 < 3));
     assert!(spectrum.windows(2).all(|w| w[0].sector < w[1].sector));
 
-    let (_, s, _, error) = truncated_svd!(engine, tensor, symtn::typed::Truncation::Full);
+    let (_, s, _, error) = truncated_svd!(engine, tensor, symtn::typed::Truncation::full());
     assert_eq!(error, 0.0);
     assert_eq!(
         s.diagview(engine)

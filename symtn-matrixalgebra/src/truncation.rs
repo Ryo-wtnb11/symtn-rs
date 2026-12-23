@@ -15,8 +15,8 @@
 //! and contributes `(2j + 1) * value^2` to the 2-norm.
 //!
 //! An exact tie between sectors goes to the sector TensorKit's `isless`
-//! puts first: [`Truncation::Rank`] keeps it first and
-//! [`Truncation::DiscardWeight`] discards it first, as TensorKit's stable
+//! puts first: [`Truncation::rank`] keeps it first and
+//! [`Truncation::relative_error`] discards it first, as TensorKit's stable
 //! `sortperm` over its sorted `SectorVector` does. The order comes from the
 //! provider's `sector_order_key`; `docs/sector_id_compatibility.md` records it
 //! for every built-in provider.
@@ -72,13 +72,13 @@ impl TruncationSpace {
 
 /// Truncation policy over per-sector spectra of magnitudes in stored order.
 ///
-/// Ordering policies ([`Truncation::Rank`], [`Truncation::DiscardWeight`],
-/// [`Truncation::Space`]) follow TensorKit's flat stable `sortperm` over its
+/// Ordering policies ([`Truncation::rank`], [`Truncation::relative_error`],
+/// [`Truncation::space`]) follow TensorKit's flat stable `sortperm` over its
 /// `SectorVector`: the keep order is `|v|` descending, then sector order, then
 /// position ascending; the discard order is `|v|` ascending, then sector
 /// order, then position ascending. So at an exact tie within a sector,
-/// `Rank` keeps the earlier position and `DiscardWeight` discards the earlier
-/// position.
+/// `rank` keeps the earlier position and `relative_error` discards the
+/// earlier position.
 ///
 /// # Tolerances and the payload's precision
 ///
@@ -95,9 +95,9 @@ impl TruncationSpace {
 /// handed — a kept value is at or above that run's threshold, the reported
 /// error is the weighted 2-norm of what that run discarded — at every payload
 /// dtype. Comparing two *runs* is what single precision can break, and by how
-/// much depends on the policy: [`Truncation::Rank`] at a tie swaps two
+/// much depends on the policy: [`Truncation::rank`] at a tie swaps two
 /// interchangeable states, so the kept count and the discarded weight survive;
-/// [`Truncation::Tolerance`] and [`Truncation::DiscardWeight`] have a
+/// [`Truncation::relative_cutoff`] and [`Truncation::relative_error`] have a
 /// boundary, and a value within noise of the threshold, or a tail whose
 /// cumulative weight is within noise of the budget, is kept by one run and
 /// dropped by the other — a whole state's difference in both the count and the
@@ -105,103 +105,23 @@ impl TruncationSpace {
 /// (`src/common/defaults.jl` `defaulttol(x) = eps(real(float(one(eltype(x)))))^(2/3)`);
 /// symtn has no defaults, so the scaling is the caller's.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Truncation {
-    /// Keep everything.
+pub struct Truncation(Policy);
+
+/// The forms a [`Truncation`] takes. Private so that a policy is only ever
+/// built by the builders and checked once, by the operation that uses it
+/// (`validate_truncation`), rather than at each construction site.
+#[derive(Clone, Debug, PartialEq)]
+enum Policy {
     Full,
-    /// Keep the largest values while the quantum-dimension-weighted total
-    /// dimension stays at or below the bound.
     Rank(usize),
-    /// Discard values below `max(atol, rtol * norm)`, where `norm` is the
-    /// weighted 2-norm of the full spectrum.
-    #[non_exhaustive]
     Tolerance { atol: f64, rtol: f64 },
-    /// Discard values below `max(atol, rtol * normInf)`, where `normInf` is the
-    /// unweighted maximum value. This matches TensorKit `trunctol(..., p=Inf)`.
-    #[non_exhaustive]
     ToleranceInf { atol: f64, rtol: f64 },
-    /// Keep the values at or below `max(atol, rtol * norm)`, `norm` the
-    /// weighted 2-norm of the full spectrum: MatrixAlgebraKit
-    /// `trunctol(; atol, rtol, keep_below = true)`, the complement side of
-    /// [`Truncation::Tolerance`] with the threshold itself kept.
-    #[non_exhaustive]
     ToleranceBelow { atol: f64, rtol: f64 },
-    /// Discard the smallest values while the weighted 2-norm of everything
-    /// discarded stays at or below `rtol * norm`.
-    #[non_exhaustive]
     DiscardWeight { rtol: f64 },
-    /// Keep the smallest values while the quantum-dimension-weighted total
-    /// dimension stays at or below the bound: MatrixAlgebraKit
-    /// `truncrank(rank; rev = false)`, [`Truncation::Rank`] in the discard
-    /// order.
     RankSmallest(usize),
-    /// Keep, in every coupled sector `c`, the `r_c` largest magnitudes, with
-    /// the counts chosen to maximise the quantum-dimension-weighted retained
-    /// weight `Σ_c d_c Σ_{k ≤ r_c} σ_{c,k}²` subject to the same budget as
-    /// [`Truncation::Rank`], `Σ_c d_c r_c ≤ bound`: the Eckart–Young optimum
-    /// under the symmetry constraint, a multiple-choice knapsack.
-    ///
-    /// A symtn extension: TensorKit has only the greedy `truncrank`
-    /// ([`Truncation::Rank`]), which stops at the first value whose `d_c`
-    /// overflows the budget. Both keep the same set when every `d_c` is
-    /// equal; otherwise, with `rtol = 0`, this policy's retained weight is
-    /// never smaller, and is larger when a large-`d_c` multiplet outweighs
-    /// the smaller-`d_c` values `Rank` keeps first (budget 5 over
-    /// `d = 1, σ = 1.0`, `d = 5, σ = 0.9` keeps only the `d = 5` value:
-    /// weight 4.05 against `Rank`'s 1.0). The budget test is the `f64`
-    /// comparison `Σ_j d_j k_j ≤ bound` of per-dimension products, `k_j` the
-    /// values kept at the `j`-th distinct dimension; "never smaller" assumes
-    /// it agrees with `Rank`'s running sum in flat order, which it does
-    /// exactly for integer dimensions. With `rtol > 0` the floors are
-    /// `(1 - rtol)` times the optimum and the weight of the greedy solution
-    /// described below, which breaks exact ties between values of different
-    /// dimensions in dimension order and so can retain less than `Rank` when
-    /// such ties exist.
-    ///
-    /// Ties: the values of one quantum dimension are taken in their merged
-    /// keep order, an exact tie going to the earlier sector as in `Rank`.
-    /// Among optima of exactly equal computed weight, the per-dimension
-    /// counts are the lexicographically largest, dimensions ordered by their
-    /// first sector that offers a value. Weights are
-    /// compared as computed `f64` sums of the spectrum rescaled by the power
-    /// of two at or below its maximum, so the decision is invariant under a
-    /// power-of-two rescaling and never overflows; two count vectors whose
-    /// exact weights differ by less than that rounding are not ordered
-    /// reliably.
-    ///
-    /// `rtol` trades exactness for a bounded cost: the retained weight is at
-    /// least `(1 - rtol)` times the exact optimum under the same `f64`
-    /// budget test (up to the rounding above). It is relative to the
-    /// *retained* weight, not to the discarded one: the discarded weight can
-    /// grow by up to `rtol` times the retained optimum. At every `rtol` the
-    /// result also retains at least the weight of the greedy solution that
-    /// walks the values by magnitude and skips what does not fit.
-    ///
-    /// `rtol = 0` is exact, and exact mode can take time and memory
-    /// exponential in the number `D` of distinct non-integer dimensions on a
-    /// flat or near-flat spectrum (the knapsack is then a subset sum over
-    /// irrational weights). For `rtol > 0` the cost grows like `D / rtol`:
-    /// on a flat spectrum over ten irrational dimensions, `rtol = 1e-3`
-    /// retains within about `1e-5` of the optimum in tens of milliseconds,
-    /// while `rtol = 1e-6` takes seconds. Integer dimensions stay bounded by
-    /// `rank + 1` states per dimension at every `rtol`, and with a single
-    /// dimension the result is `Rank`'s at every `rtol`. The cross-dimension
-    /// tie rule above is that of `rtol = 0`.
-    #[non_exhaustive]
     RankMaxWeight { rank: usize, rtol: f64 },
-    /// Keep the requested number of largest magnitudes in every coupled
-    /// sector, clamped to what the spectrum offers. TensorKit
-    /// `TruncationSpace`.
-    ///
-    /// Deviation: the kept states stay in stored order. TensorKit returns
-    /// `sortperm(d; by=abs, rev=true)[1:k]` here and so also permutes the kept
-    /// columns into magnitude order; a mask names the same set without an
-    /// order. TensorKit is itself not uniform here: its `truncrank`, and
-    /// `truncspace & truncrank`, return a mask in stored order. For a
-    /// descending (SVD) spectrum both are the leading `k` states.
     Space(TruncationSpace),
-    /// Keep a value only if every component keeps it: the per-sector
-    /// intersection of the kept sets.
-    All(Vec<Truncation>),
+    All(Vec<Policy>),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -212,7 +132,7 @@ pub enum TruncationError {
     InvalidSpectrum {
         message: &'static str,
     },
-    /// A [`Truncation::Space`] profile was built against a different fusion
+    /// A [`Truncation::space`] profile was built against a different fusion
     /// rule than the tensor being factorized, so its [`SectorId`] keys name
     /// different sectors than the spectra do.
     RuleMismatch,
@@ -250,32 +170,42 @@ impl From<TruncationError> for symtn_tensors::OperationError {
     }
 }
 
+/// Builders. They do not check their arguments: the operation that takes the
+/// policy (`find_truncated`, every `*_trunc`) rejects a non-finite or
+/// out-of-range tolerance with [`TruncationError::InvalidPolicy`], as
+/// MatrixAlgebraKit's `trunctol`/`truncerror` construct unchecked
+/// (`src/interface/truncation.jl`).
 impl Truncation {
-    /// Keep at most `rank` weighted dimensions.
+    /// Keep everything (TensorKit `notrunc`).
+    pub fn full() -> Self {
+        Self(Policy::Full)
+    }
+
+    /// Keep the largest values while the quantum-dimension-weighted total
+    /// dimension stays at or below `rank`.
     pub fn rank(rank: usize) -> Self {
-        Self::Rank(rank)
+        Self(Policy::Rank(rank))
     }
 
-    /// Discard values below the absolute cutoff.
-    pub fn absolute_cutoff(atol: f64) -> Result<Self, TruncationError> {
-        validate_nonnegative_finite(
-            atol,
-            "tolerance absolute cutoff must be finite and non-negative",
-        )?;
-        Ok(Self::Tolerance { atol, rtol: 0.0 })
+    /// Discard values below the absolute cutoff `atol`.
+    ///
+    /// The operation rejects an `atol` that is negative or not finite.
+    pub fn absolute_cutoff(atol: f64) -> Self {
+        Self(Policy::Tolerance { atol, rtol: 0.0 })
     }
 
-    /// Discard values below `rtol` times the weighted 2-norm.
-    pub fn relative_cutoff(rtol: f64) -> Result<Self, TruncationError> {
-        validate_nonnegative_finite(
-            rtol,
-            "tolerance relative cutoff must be finite and non-negative",
-        )?;
-        Ok(Self::Tolerance { atol: 0.0, rtol })
+    /// Discard values below `rtol` times the weighted 2-norm of the full
+    /// spectrum.
+    ///
+    /// The operation rejects an `rtol` that is negative or not finite.
+    pub fn relative_cutoff(rtol: f64) -> Self {
+        Self(Policy::Tolerance { atol: 0.0, rtol })
     }
 
     /// Keep values at or below `max(atol, rtol * norm)`, `norm` the weighted
-    /// 2-norm (MatrixAlgebraKit `trunctol(; atol, rtol, keep_below = true)`).
+    /// 2-norm (MatrixAlgebraKit `trunctol(; atol, rtol, keep_below = true)`):
+    /// the complement side of [`Self::absolute_cutoff`] and
+    /// [`Self::relative_cutoff`] with the threshold itself kept.
     ///
     /// Why one constructor for both tolerances, unlike
     /// [`Self::absolute_cutoff`]/[`Self::relative_cutoff`]: kept-below sets
@@ -288,43 +218,89 @@ impl Truncation {
     /// zeros (TensorKit `src/factorizations/truncation.jl`
     /// `MAK.truncate(::typeof(left_null!), ...)`). MatrixAlgebraKit's default
     /// for that use is `rtol = eps(real(T))^(2/3)` (`defaulttol`).
-    pub fn below(atol: f64, rtol: f64) -> Result<Self, TruncationError> {
-        validate_nonnegative_finite(
-            atol,
-            "keep-below absolute cutoff must be finite and non-negative",
-        )?;
-        validate_nonnegative_finite(
-            rtol,
-            "keep-below relative cutoff must be finite and non-negative",
-        )?;
-        Ok(Self::ToleranceBelow { atol, rtol })
+    ///
+    /// The operation rejects an `atol` or `rtol` that is negative or not
+    /// finite.
+    pub fn below(atol: f64, rtol: f64) -> Self {
+        Self(Policy::ToleranceBelow { atol, rtol })
     }
 
-    /// Keep at most `rank` weighted dimensions of the smallest values
-    /// (MatrixAlgebraKit `truncrank(rank; rev = false)`).
+    /// Keep the smallest values while the quantum-dimension-weighted total
+    /// dimension stays at or below `rank`: MatrixAlgebraKit
+    /// `truncrank(rank; rev = false)`, [`Self::rank`] in the discard order.
     pub fn rank_smallest(rank: usize) -> Self {
-        Self::RankSmallest(rank)
+        Self(Policy::RankSmallest(rank))
     }
 
-    /// Keep at most `rank` weighted dimensions, chosen to retain at least
-    /// `1 - rtol` of the largest weighted 2-norm squared that fits
-    /// ([`Self::RankMaxWeight`]; `rtol = 0` is exact).
-    pub fn rank_max_weight(rank: usize, rtol: f64) -> Result<Self, TruncationError> {
-        validate_max_weight_rtol(rtol)?;
-        Ok(Self::RankMaxWeight { rank, rtol })
+    /// Keep, in every coupled sector `c`, the `r_c` largest magnitudes, with
+    /// the counts chosen to maximise the quantum-dimension-weighted retained
+    /// weight `Σ_c d_c Σ_{k ≤ r_c} σ_{c,k}²` subject to the same budget as
+    /// [`Self::rank`], `Σ_c d_c r_c ≤ rank`: the Eckart–Young optimum
+    /// under the symmetry constraint, a multiple-choice knapsack.
+    ///
+    /// A symtn extension: TensorKit has only the greedy `truncrank`
+    /// ([`Self::rank`]), which stops at the first value whose `d_c`
+    /// overflows the budget. Both keep the same set when every `d_c` is
+    /// equal; otherwise, with `rtol = 0`, this policy's retained weight is
+    /// never smaller, and is larger when a large-`d_c` multiplet outweighs
+    /// the smaller-`d_c` values `rank` keeps first (budget 5 over
+    /// `d = 1, σ = 1.0`, `d = 5, σ = 0.9` keeps only the `d = 5` value:
+    /// weight 4.05 against `rank`'s 1.0). The budget test is the `f64`
+    /// comparison `Σ_j d_j k_j ≤ bound` of per-dimension products, `k_j` the
+    /// values kept at the `j`-th distinct dimension; "never smaller" assumes
+    /// it agrees with `rank`'s running sum in flat order, which it does
+    /// exactly for integer dimensions. With `rtol > 0` the floors are
+    /// `(1 - rtol)` times the optimum and the weight of the greedy solution
+    /// described below, which breaks exact ties between values of different
+    /// dimensions in dimension order and so can retain less than `rank` when
+    /// such ties exist.
+    ///
+    /// Ties: the values of one quantum dimension are taken in their merged
+    /// keep order, an exact tie going to the earlier sector as in `rank`.
+    /// Among optima of exactly equal computed weight, the per-dimension
+    /// counts are the lexicographically largest, dimensions ordered by their
+    /// first sector that offers a value. Weights are
+    /// compared as computed `f64` sums of the spectrum rescaled by the power
+    /// of two at or below its maximum, so the decision is invariant under a
+    /// power-of-two rescaling and never overflows; two count vectors whose
+    /// exact weights differ by less than that rounding are not ordered
+    /// reliably.
+    ///
+    /// `rtol` trades exactness for a bounded cost: the retained weight is at
+    /// least `(1 - rtol)` times the exact optimum under the same `f64`
+    /// budget test (up to the rounding above). It is relative to the
+    /// *retained* weight, not to the discarded one: the discarded weight can
+    /// grow by up to `rtol` times the retained optimum. At every `rtol` the
+    /// result also retains at least the weight of the greedy solution that
+    /// walks the values by magnitude and skips what does not fit.
+    ///
+    /// `rtol = 0` is exact, and exact mode can take time and memory
+    /// exponential in the number `D` of distinct non-integer dimensions on a
+    /// flat or near-flat spectrum (the knapsack is then a subset sum over
+    /// irrational weights). For `rtol > 0` the cost grows like `D / rtol`:
+    /// on a flat spectrum over ten irrational dimensions, `rtol = 1e-3`
+    /// retains within about `1e-5` of the optimum in tens of milliseconds,
+    /// while `rtol = 1e-6` takes seconds. Integer dimensions stay bounded by
+    /// `rank + 1` states per dimension at every `rtol`, and with a single
+    /// dimension the result is `rank`'s at every `rtol`. The cross-dimension
+    /// tie rule above is that of `rtol = 0`.
+    ///
+    /// The operation rejects an `rtol` outside `[0, 1)`.
+    pub fn rank_max_weight(rank: usize, rtol: f64) -> Self {
+        Self(Policy::RankMaxWeight { rank, rtol })
     }
 
-    /// Discard values below `rtol` times the largest value.
-    pub fn relative_inf_cutoff(rtol: f64) -> Result<Self, TruncationError> {
-        validate_nonnegative_finite(
-            rtol,
-            "infinity-norm relative cutoff must be finite and non-negative",
-        )?;
-        Ok(Self::ToleranceInf { atol: 0.0, rtol })
+    /// Discard values below `rtol` times the largest value, the unweighted
+    /// maximum. This matches TensorKit `trunctol(..., p=Inf)`.
+    ///
+    /// The operation rejects an `rtol` that is negative or not finite.
+    pub fn relative_inf_cutoff(rtol: f64) -> Self {
+        Self(Policy::ToleranceInf { atol: 0.0, rtol })
     }
 
-    /// Bound the relative truncation error (weighted 2-norm of the discarded
-    /// tail) by `rtol`: `error <= rtol * norm` up to a rounding slack of
+    /// Discard the smallest values while the weighted 2-norm of everything
+    /// discarded stays at or below `rtol` times the weighted 2-norm of the
+    /// full spectrum: `error <= rtol * norm` up to a rounding slack of
     /// `(n + 5) * f64::EPSILON` relative to the budget (`n` the total number
     /// of values).
     ///
@@ -333,38 +309,46 @@ impl Truncation {
     /// breaks on `> budget`; MatrixAlgebraKit's strict `>=` would keep it).
     /// `rtol = 0` therefore discards exactly the zero values and nothing
     /// else.
-    pub fn relative_error(rtol: f64) -> Result<Self, TruncationError> {
-        validate_nonnegative_finite(
-            rtol,
-            "discard-weight tolerance must be finite and non-negative",
-        )?;
-        Ok(Self::DiscardWeight { rtol })
+    ///
+    /// The operation rejects an `rtol` that is negative or not finite.
+    pub fn relative_error(rtol: f64) -> Self {
+        Self(Policy::DiscardWeight { rtol })
     }
 
-    /// Keep the per-sector ranks `profile` names (TensorKit `truncspace`).
+    /// Keep, in every coupled sector, the number of largest magnitudes that
+    /// `profile` names, clamped to what the spectrum offers (TensorKit
+    /// `truncspace`).
+    ///
+    /// Deviation: the kept states stay in stored order. TensorKit returns
+    /// `sortperm(d; by=abs, rev=true)[1:k]` here and so also permutes the kept
+    /// columns into magnitude order; a mask names the same set without an
+    /// order. TensorKit is itself not uniform here: its `truncrank`, and
+    /// `truncspace & truncrank`, return a mask in stored order. For a
+    /// descending (SVD) spectrum both are the leading `k` states.
     pub fn space(profile: TruncationSpace) -> Self {
-        Self::Space(profile)
+        Self(Policy::Space(profile))
     }
 
-    /// Intersects two policies (both must keep a value).
+    /// Intersects two policies: keep a value only if both keep it, the
+    /// per-sector intersection of the kept sets.
     pub fn and(self, other: Truncation) -> Self {
-        match (self, other) {
-            (Truncation::Full, other) => other,
-            (this, Truncation::Full) => this,
-            (Truncation::All(mut components), Truncation::All(others)) => {
+        Self(match (self.0, other.0) {
+            (Policy::Full, other) => other,
+            (this, Policy::Full) => this,
+            (Policy::All(mut components), Policy::All(others)) => {
                 components.extend(others);
-                Truncation::All(components)
+                Policy::All(components)
             }
-            (Truncation::All(mut components), other) => {
+            (Policy::All(mut components), other) => {
                 components.push(other);
-                Truncation::All(components)
+                Policy::All(components)
             }
-            (this, Truncation::All(mut components)) => {
+            (this, Policy::All(mut components)) => {
                 components.insert(0, this);
-                Truncation::All(components)
+                Policy::All(components)
             }
-            (this, other) => Truncation::All(vec![this, other]),
-        }
+            (this, other) => Policy::All(vec![this, other]),
+        })
     }
 }
 
@@ -372,7 +356,7 @@ impl Truncation {
 /// quantum dimension and its non-negative magnitudes, in the order the
 /// factorization stored them.
 ///
-/// `sector` is only read by [`Truncation::Space`], the one policy whose
+/// `sector` is only read by [`Truncation::space`], the one policy whose
 /// decision is per-sector rather than magnitude-driven; every other policy
 /// stays identity-blind.
 #[derive(Clone, Copy, Debug)]
@@ -401,7 +385,7 @@ pub struct TruncationDecision {
 /// tensors, so the decision never needs to touch device data.
 ///
 /// `rule` is the fusion rule the caller's [`WeightedSpectrum::sector`] ids
-/// belong to. It is checked against every [`Truncation::Space`] profile in
+/// belong to. It is checked against every [`Truncation::space`] profile in
 /// `truncation` *before* any selection runs, so a profile built from another
 /// rule's space is rejected rather than silently reading its sector ids as
 /// this rule's — which would truncate to rank zero at random.
@@ -439,8 +423,8 @@ pub struct TruncationDecision {
 /// The decision does not depend on the order of `spectra`: it is taken in
 /// ascending `order_key(sector)` order and `kept` is reported in the
 /// caller's order. That order breaks exact cross-sector ties: the earlier
-/// sector is kept first by [`Truncation::Rank`] and discarded first by
-/// [`Truncation::DiscardWeight`], as TensorKit's stable `sortperm` over its
+/// sector is kept first by [`Truncation::rank`] and discarded first by
+/// [`Truncation::relative_error`], as TensorKit's stable `sortperm` over its
 /// `SectorVector` does. Callers pass the rule's
 /// [`FusionRule::sector_order_key`](symtn_core::FusionRule::sector_order_key),
 /// so a tie keeps the sector TensorKit keeps.
@@ -450,6 +434,7 @@ pub fn select_truncation(
     rule: &RuleIdentity,
     order_key: impl Fn(SectorId) -> SectorOrderKey,
 ) -> Result<TruncationDecision, TruncationError> {
+    let truncation = &truncation.0;
     validate_rule(truncation, rule)?;
     validate_truncation(truncation)?;
     validate_spectra(spectra)?;
@@ -486,25 +471,25 @@ pub fn select_truncation(
     })
 }
 
-fn decide(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> TruncationDecision {
+fn decide(spectra: &[WeightedSpectrum<'_>], truncation: &Policy) -> TruncationDecision {
     let kept = kept_masks(spectra, truncation);
     let error = discarded_norm(spectra, &kept);
     TruncationDecision { kept, error }
 }
 
-/// Rejects every [`Truncation::Space`] profile in `truncation` that was built
-/// against a rule other than `rule`. Recurses through [`Truncation::All`]
+/// Rejects every [`Truncation::space`] profile in `truncation` that was built
+/// against a rule other than `rule`. Recurses through [`Truncation::and`]
 /// because [`Truncation::and`] can bury a profile inside a composite.
-fn validate_rule(truncation: &Truncation, rule: &RuleIdentity) -> Result<(), TruncationError> {
+fn validate_rule(truncation: &Policy, rule: &RuleIdentity) -> Result<(), TruncationError> {
     match truncation {
-        Truncation::Space(profile) => {
+        Policy::Space(profile) => {
             if profile.rule == *rule {
                 Ok(())
             } else {
                 Err(TruncationError::RuleMismatch)
             }
         }
-        Truncation::All(components) => components
+        Policy::All(components) => components
             .iter()
             .try_for_each(|component| validate_rule(component, rule)),
         _ => Ok(()),
@@ -529,16 +514,13 @@ fn validate_max_weight_rtol(rtol: f64) -> Result<(), TruncationError> {
     }
 }
 
-fn validate_truncation(truncation: &Truncation) -> Result<(), TruncationError> {
+fn validate_truncation(truncation: &Policy) -> Result<(), TruncationError> {
     match truncation {
         // A `Space` profile carries only `usize` ranks and a rule identity;
         // the rule is checked by `validate_rule` and there is no numeric
         // domain left to reject here.
-        Truncation::Full
-        | Truncation::Rank(_)
-        | Truncation::RankSmallest(_)
-        | Truncation::Space(_) => Ok(()),
-        Truncation::ToleranceBelow { atol, rtol } => {
+        Policy::Full | Policy::Rank(_) | Policy::RankSmallest(_) | Policy::Space(_) => Ok(()),
+        Policy::ToleranceBelow { atol, rtol } => {
             validate_nonnegative_finite(
                 *atol,
                 "keep-below absolute cutoff must be finite and non-negative",
@@ -548,7 +530,7 @@ fn validate_truncation(truncation: &Truncation) -> Result<(), TruncationError> {
                 "keep-below relative cutoff must be finite and non-negative",
             )
         }
-        Truncation::Tolerance { atol, rtol } => {
+        Policy::Tolerance { atol, rtol } => {
             validate_nonnegative_finite(
                 *atol,
                 "tolerance absolute cutoff must be finite and non-negative",
@@ -558,7 +540,7 @@ fn validate_truncation(truncation: &Truncation) -> Result<(), TruncationError> {
                 "tolerance relative cutoff must be finite and non-negative",
             )
         }
-        Truncation::ToleranceInf { atol, rtol } => {
+        Policy::ToleranceInf { atol, rtol } => {
             validate_nonnegative_finite(
                 *atol,
                 "infinity-norm absolute cutoff must be finite and non-negative",
@@ -568,12 +550,12 @@ fn validate_truncation(truncation: &Truncation) -> Result<(), TruncationError> {
                 "infinity-norm relative cutoff must be finite and non-negative",
             )
         }
-        Truncation::RankMaxWeight { rtol, .. } => validate_max_weight_rtol(*rtol),
-        Truncation::DiscardWeight { rtol } => validate_nonnegative_finite(
+        Policy::RankMaxWeight { rtol, .. } => validate_max_weight_rtol(*rtol),
+        Policy::DiscardWeight { rtol } => validate_nonnegative_finite(
             *rtol,
             "discard-weight tolerance must be finite and non-negative",
         ),
-        Truncation::All(components) => {
+        Policy::All(components) => {
             for component in components {
                 validate_truncation(component)?;
             }
@@ -600,28 +582,28 @@ fn validate_spectra(spectra: &[WeightedSpectrum<'_>]) -> Result<(), TruncationEr
     Ok(())
 }
 
-fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec<Vec<bool>> {
+fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Policy) -> Vec<Vec<bool>> {
     match truncation {
-        Truncation::Full => uniform_masks(spectra, true),
+        Policy::Full => uniform_masks(spectra, true),
         // TensorKit 0.17.0 (cfaa073) `findtruncated(::SectorVector, ::TruncationByOrder)`
         // (`truncation.jl:171-203`): walk the flat keep order and mark until the
         // running `dim(c)` sum overflows. Here each sector's keep order is
         // merged by a heap whose head ties go to the lower sector, which is
         // the same flat order.
-        Truncation::Rank(rank) => rank_masks(spectra, *rank, KEEP),
+        Policy::Rank(rank) => rank_masks(spectra, *rank, KEEP),
         // The same walk in TensorKit's `rev = false` order.
-        Truncation::RankSmallest(rank) => rank_masks(spectra, *rank, DISCARD),
-        Truncation::RankMaxWeight { rank, rtol } => max_weight_masks(spectra, *rank, *rtol),
+        Policy::RankSmallest(rank) => rank_masks(spectra, *rank, DISCARD),
+        Policy::RankMaxWeight { rank, rtol } => max_weight_masks(spectra, *rank, *rtol),
         // MatrixAlgebraKit `findtruncated(::AbstractVector, ::TruncationByValue)`
         // is `findall(>=(atol) ∘ abs, d)`: a filter, whatever the order.
-        Truncation::Tolerance { atol, rtol } => {
+        Policy::Tolerance { atol, rtol } => {
             threshold_masks(spectra, atol.max(rtol * full_norm(spectra)))
         }
-        Truncation::ToleranceInf { atol, rtol } => {
+        Policy::ToleranceInf { atol, rtol } => {
             threshold_masks(spectra, atol.max(rtol * full_norm_inf(spectra)))
         }
         // MatrixAlgebraKit's `keep_below` filter is `≤(atol)`.
-        Truncation::ToleranceBelow { atol, rtol } => {
+        Policy::ToleranceBelow { atol, rtol } => {
             let threshold = atol.max(rtol * full_norm(spectra));
             spectra
                 .iter()
@@ -647,7 +629,7 @@ fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec<
         // (value asc, sector asc): O(G + D log G) selection after the
         // per-sector sorts, with O(G) heap workspace instead of rescanning G
         // sectors per discard (O(D * G)).
-        Truncation::DiscardWeight { rtol } => {
+        Policy::DiscardWeight { rtol } => {
             let norm = full_norm(spectra);
             let bound = rtol * norm;
             let budget = bound * bound;
@@ -745,8 +727,8 @@ fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec<
         // for more than exists is not an error there either. TensorKit returns
         // those positions in magnitude order and so also permutes the kept
         // columns; a mask cannot, and keeps them in stored order (see
-        // `Truncation::Space`).
-        Truncation::Space(profile) => spectra
+        // `Policy::Space`).
+        Policy::Space(profile) => spectra
             .iter()
             .map(|spectrum| {
                 let mut mask = vec![false; spectrum.values.len()];
@@ -758,7 +740,7 @@ fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec<
             })
             .collect(),
         // MatrixAlgebraKit `_ind_intersect`: per-sector set intersection.
-        Truncation::All(components) => {
+        Policy::All(components) => {
             let mut kept = uniform_masks(spectra, true);
             for component in components {
                 for (mask, other) in kept.iter_mut().zip(kept_masks(spectra, component)) {
@@ -816,7 +798,7 @@ fn rank_masks(spectra: &[WeightedSpectrum<'_>], rank: usize, direction: bool) ->
     kept
 }
 
-/// [`Truncation::RankMaxWeight`]: per sector the prefix of its keep order
+/// [`Truncation::rank_max_weight`]: per sector the prefix of its keep order
 /// (ties by position, as for `Rank`) whose length the exact multiple-choice
 /// knapsack picks; `B = rank`, `K` values, `G` sectors, `D` distinct
 /// quantum dimensions.

@@ -485,7 +485,7 @@ pub(crate) fn cuda_require_hermitian<D: CudaFactorizationPayload>(
         .iter()
         .map(|region| (region.range().start, region.rows()))
         .collect();
-    let tol = hermitian_tol.resolve(<D as FactorScalar>::epsilon());
+    let tol = hermitian_tol.resolve(<D as FactorScalar>::epsilon())?;
     if cuda_hermitian_regions::<D>(cuda, &source.0, &regions, tol)?.contains(&false) {
         return Err(symtn_tensors::OperationError::InvalidArgument {
             message: symtn_matrixalgebra::seam::EIGH_NOT_HERMITIAN,

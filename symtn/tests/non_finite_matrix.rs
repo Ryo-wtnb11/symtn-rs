@@ -343,12 +343,12 @@ fn compact_pinv_of_a_finite_diagonal_inverts_above_the_cutoff() {
 
 fn policies() -> Vec<Truncation> {
     vec![
-        Truncation::Full,
+        Truncation::full(),
         Truncation::rank(2),
-        Truncation::relative_cutoff(0.1).unwrap(),
-        Truncation::relative_inf_cutoff(0.1).unwrap(),
-        Truncation::relative_error(0.1).unwrap(),
-        Truncation::rank(3).and(Truncation::relative_inf_cutoff(0.1).unwrap()),
+        Truncation::relative_cutoff(0.1),
+        Truncation::relative_inf_cutoff(0.1),
+        Truncation::relative_error(0.1),
+        Truncation::rank(3).and(Truncation::relative_inf_cutoff(0.1)),
     ]
 }
 

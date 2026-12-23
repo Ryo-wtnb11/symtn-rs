@@ -28,14 +28,15 @@ fn main() -> Result<(), Error> {
     println!("normalize: {invalid}");
     assert!(matches!(invalid, Error::InvalidArgument(_)));
 
-    // Option constructors validate too; their errors convert into `Error`.
-    let negative = Truncation::relative_error(-1.0)
-        .map_err(Error::from)
+    // An option value is plain data; the operation that uses it rejects it.
+    let negative = a
+        .svd_trunc(engine, &[0], &[1], &Truncation::relative_error(-1.0))
+        .map(drop)
         .unwrap_err();
     let Error::Operation(cause) = &negative else {
         panic!("expected Operation, got {negative:?}")
     };
-    println!("relative_error(-1): {cause}");
+    println!("svd_trunc with relative_error(-1): {cause}");
 
     // An adjoint is a lazy view: its entries are not stored densely, and the
     // error says which call stores them.

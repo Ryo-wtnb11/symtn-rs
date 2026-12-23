@@ -215,7 +215,7 @@ in_both_modes! {
         assert!(expected > 0.0, "the fixture must discard a nonzero value");
 
         let found = s.domain()[0]
-            .find_truncated(&spectrum, &Truncation::absolute_cutoff(cutoff).unwrap())
+            .find_truncated(&spectrum, &Truncation::absolute_cutoff(cutoff))
             .unwrap();
         numerics::assert_close("reported error", found.error, expected, 4);
         let u = u.restrict_leg(engine, &[(2, &found.selection)]).unwrap();
@@ -238,7 +238,7 @@ in_both_modes! {
         numerics::assert_close("residual", residual, expected, 16);
 
         let none = s.domain()[0]
-            .find_truncated(&s.diagview(engine).unwrap(), &Truncation::Rank(0))
+            .find_truncated(&s.diagview(engine).unwrap(), &Truncation::rank(0))
             .unwrap();
         let empty = s
             .restrict_leg(engine, &[(0, &none.selection), (1, &none.selection)])
@@ -462,7 +462,7 @@ in_both_modes! {
         let found = d.domain()[0]
             .find_truncated(
                 &d.diagview(engine).unwrap(),
-                &Truncation::absolute_cutoff(1.5).unwrap(),
+                &Truncation::absolute_cutoff(1.5),
             )
             .unwrap();
         let truncated = d
@@ -555,7 +555,7 @@ in_both_modes! {
         let found = d.domain()[0]
             .find_truncated(
                 &d.diagview(engine).unwrap(),
-                &Truncation::absolute_cutoff(1.5).unwrap(),
+                &Truncation::absolute_cutoff(1.5),
             )
             .unwrap();
         numerics::assert_close("eig truncation error", found.error, M::dim(M::charged()).sqrt(), 4);

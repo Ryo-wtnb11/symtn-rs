@@ -206,7 +206,7 @@ fn a_truncated_s_stays_compact_too() {
         let found = s.domain()[0]
             .find_truncated(
                 &s.diagview(engine).unwrap(),
-                &symtn::typed::Truncation::Full,
+                &symtn::typed::Truncation::full(),
             )
             .unwrap();
         s.restrict_leg(engine, &[(0, &found.selection), (1, &found.selection)])

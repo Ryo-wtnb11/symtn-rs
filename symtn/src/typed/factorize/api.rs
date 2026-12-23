@@ -1357,7 +1357,7 @@ where
     /// let bond = &u.domain()[0];
     /// let spectrum = bond.extend_spectrum(&s.diagview(engine)?)?;
     /// let rtol = f64::EPSILON.powf(2.0 / 3.0);
-    /// let null = bond.find_truncated(&spectrum, &Truncation::below(0.0, rtol)?)?;
+    /// let null = bond.find_truncated(&spectrum, &Truncation::below(0.0, rtol))?;
     /// let n = u.restrict_leg(engine, &[(u.codomain_rank(), &null.selection)])?;
     /// assert_eq!(n.domain()[0].degeneracy(charge(0))?, 2);
     /// assert!(n.adjoint(engine)?.compose(engine, &a)?.norm(engine, 2.0)? < 1e-12);
@@ -1450,7 +1450,7 @@ where
     /// let bond = &vh.codomain()[0];
     /// let spectrum = bond.extend_spectrum(&s.diagview(engine)?)?;
     /// let rtol = f64::EPSILON.powf(2.0 / 3.0);
-    /// let null = bond.find_truncated(&spectrum, &Truncation::below(0.0, rtol)?)?;
+    /// let null = bond.find_truncated(&spectrum, &Truncation::below(0.0, rtol))?;
     /// let n = vh.restrict_leg(engine, &[(0, &null.selection)])?;
     /// assert_eq!(n.codomain()[0].degeneracy(charge(0))?, 2);
     /// let n_adjoint = n.adjoint(engine)?;

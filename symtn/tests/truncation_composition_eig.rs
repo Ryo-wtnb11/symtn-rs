@@ -326,7 +326,7 @@ fn a_whole_sector_is_dropped_from_the_eig_bond() {
         engine,
         source,
         source.convert::<Complex64>(engine).unwrap(),
-        symtn::typed::Truncation::relative_cutoff(1e-3).unwrap(),
+        symtn::typed::Truncation::relative_cutoff(1e-3),
         truncation_oracle::Policy::RelativeCutoff(1e-3),
         "drop"
     );

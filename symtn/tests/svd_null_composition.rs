@@ -119,7 +119,7 @@ macro_rules! check_u1 {
         let runtime = host_runtime();
         let value = $value;
         let a = u1_rank_deficient!($engine, runtime, $scalar, value);
-        let below = Truncation::below(0.0, default_rtol($epsilon)).unwrap();
+        let below = Truncation::below(0.0, default_rtol($epsilon));
         let expected = [(0, 3), (1, 1), (2, 2)];
 
         let left = composed_left_null!($engine, a, below);
@@ -156,7 +156,7 @@ macro_rules! check_u1 {
         assert_eq!(left.domain()[0].degeneracies().iter().sum::<usize>(), 4);
 
         // An `atol` above every singular value keeps the whole bond.
-        let everything = Truncation::below(1.0e6, 0.0).unwrap();
+        let everything = Truncation::below(1.0e6, 0.0);
         let left = composed_left_null!($engine, a, everything);
         assert_eq!(
             left.domain()[0].degeneracies(),
@@ -210,7 +210,7 @@ fn su2_composed_null_space_counts_reduced_rank_deficits() {
             ((i[0] + 1) * (i[1] + 2)) as f64
         })
         .unwrap();
-    let below = Truncation::below(0.0, default_rtol(f64::EPSILON)).unwrap();
+    let below = Truncation::below(0.0, default_rtol(f64::EPSILON));
     let left = composed_left_null!(engine, a, below);
     assert_null_space!(engine, runtime, a, left, true, 1e-12, 1.0);
     assert_eq!(left.domain()[0].degeneracy(&spin0).unwrap(), 2);
