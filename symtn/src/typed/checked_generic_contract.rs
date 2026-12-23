@@ -5,7 +5,6 @@ use super::*;
 /// error. The provided methods are the body itself, which each mode's
 /// [`TypedTensorTraceDispatch`] forwards to.
 trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
-    #[cfg(feature = "autodiff")]
     fn trace_exec_error(error: TransformExecError) -> Self::FacadeError;
 
     /// The compiled trace resident for `axes` of `source` onto `target`.
@@ -156,7 +155,6 @@ where
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra,
 {
-    #[cfg(feature = "autodiff")]
     fn trace_exec_error(error: TransformExecError) -> Error {
         Error::from(error)
     }
@@ -185,7 +183,10 @@ where
         symtn_tensors::tensortrace_multiplicity_free_with(
             stage,
             read,
-            |structure, compact, nout| kernel(structure, compact, nout).map_err(Error::from),
+            |structure, compact, nout| {
+                kernel(structure, compact, nout)
+                    .map_err(<Self as TraceStaging<R>>::trace_exec_error)
+            },
         )
     }
 
@@ -210,7 +211,8 @@ where
             destination,
             admit,
             |structure, compact, admitted| {
-                kernel(structure, compact, admitted).map_err(Error::from)
+                kernel(structure, compact, admitted)
+                    .map_err(<Self as TraceStaging<R>>::trace_exec_error)
             },
         )
     }
@@ -223,7 +225,6 @@ where
             Mode = CheckedGenericAdmissionMode,
         > + CheckedGenericPivotal<Scalar = f64>,
 {
-    #[cfg(feature = "autodiff")]
     fn trace_exec_error(error: TransformExecError) -> Self::FacadeError {
         checked_generic_exec_error(error)
     }
@@ -250,7 +251,7 @@ where
     ) -> Result<(BoundDynamicFusionMapSpace<R>, T), Self::FacadeError> {
         let stage = symtn_tensors::tensortrace_stage_checked_generic(space, axes, dst_nout)?;
         symtn_tensors::tensortrace_checked_generic_with(stage, read, |structure, compact, nout| {
-            kernel(structure, compact, nout).map_err(checked_generic_exec_error)
+            kernel(structure, compact, nout).map_err(<Self as TraceStaging<R>>::trace_exec_error)
         })
     }
 
@@ -275,7 +276,8 @@ where
             destination,
             || admit().map_err(Self::FacadeError::from),
             |structure, compact, admitted| {
-                kernel(structure, compact, admitted).map_err(checked_generic_exec_error)
+                kernel(structure, compact, admitted)
+                    .map_err(<Self as TraceStaging<R>>::trace_exec_error)
             },
         )
     }
