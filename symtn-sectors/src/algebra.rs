@@ -157,6 +157,7 @@ impl CoupledSectorFoldBuilder {
     }
 }
 
+/// A provider's fusion algebra: its styles, vacuum, duals and fusion channels.
 pub trait FusionRule: crate::seal::Provider + 'static {
     /// Stable semantic identity of this provider.
     ///
@@ -615,8 +616,10 @@ pub trait PhysicalFusionBasis: crate::seal::Provider {
     ) -> Result<Self::Scalar, Self::Error>;
 }
 
+/// Marks a [`FusionRule`] whose fusion multiplicities are all zero or one.
 pub trait MultiplicityFreeFusionRule: FusionRule {}
 
+/// The F- and R-symbols of a multiplicity-free rule, as scalars.
 pub trait MultiplicityFreeFusionSymbols: MultiplicityFreeFusionRule {
     // Send + Sync because cached recoupling coefficients are shared across
     // tree-transform replay workers (TensorKit sectorscalartype parity: the
@@ -706,6 +709,7 @@ pub trait MultiplicityFreeFusionSymbols: MultiplicityFreeFusionRule {
 // for independent source trees in parallel, sharing the rule across workers
 // (TensorKit threaded transformer construction parity: sector types are
 // plain shareable data). All rule implementations are plain data.
+/// The quantum dimensions, twists and bending symbols of a multiplicity-free rule.
 pub trait MultiplicityFreeRigidSymbols: MultiplicityFreeFusionSymbols + Sync {
     fn dim_scalar(&self, sector: SectorId) -> Self::Scalar;
 
@@ -783,6 +787,7 @@ pub struct GenericFArray<Scalar> {
     shape: (usize, usize, usize, usize),
 }
 
+/// Symbol data whose length does not match its shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SymbolShapeError {
     pub actual_len: usize,
@@ -1465,12 +1470,14 @@ pub trait ProductSectorCodec {
     }
 }
 
+/// The factor of a product a sector belongs to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProductSectorComponent {
     Left,
     Right,
 }
 
+/// A [`ProductSectorCodec`] rejected a value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProductSectorCodecError {
     CodecRejected,

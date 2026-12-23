@@ -44,7 +44,7 @@
 //! | For | Items |
 //! |---|---|
 //! | Spaces and tensors | [`GradedSpace`], [`TensorMap`], [`PhysicalDense`] |
-//! | Engines | [`CpuEngine`] over a [`Pool`] placed by a [`PinStrategy`], its [`CpuBatchPolicy`] and [`CpuBatchStrategy`]; [`Engine`], [`ExecContext`] and [`Engines`] in a function that takes any engine; [`Device`] and [`Placement`] |
+//! | Engines | [`CpuEngine`] over a [`Pool`] placed by a [`PinStrategy`], its [`CpuBatchPolicy`] and [`CpuBatchStrategy`]; [`Engine`], [`ExecContext`] and [`Engines`] in a function that takes any engine; [`Placement`], where a tensor's payload lies, and [`Device`], where one of its blocks lies |
 //! | Scalars | [`Complex32`], [`Complex64`] beside `f32` and `f64` |
 //! | Call arguments | [`ContractSpec`], [`Dest`], [`Side`], [`Duality`], [`Direction`], [`Truncation`], [`TruncationSpace`], [`LegSelection`], [`HermitianTol`], [`DecodeLimits`] |
 //! | Factorization results | [`Svd`], [`Qr`], [`Lq`], [`LeftPolar`], [`RightPolar`], [`Eigh`], [`Eig`], [`SectorSpectrum`], [`TruncatedSelection`] |
@@ -64,16 +64,16 @@
 //! workspace enters through [`sector::CategoryRule`] and uses the same tensor
 //! API as the built-in rules, where it satisfies the operation's bounds.
 //!
-//! **Execution.** Every numerical operation takes the caller's execution
-//! context as its first argument ([`ExecContext`]): an engine
-//! ([`Engine`]), a [`CpuEngine`] (serial, or over a
-//! [`Pool`] of threads) for Host tensors. The caller owns the engine; symtn stores none.
-//! Eager Host contractions and tree transforms keep their
-//! execution scratch in the caller's CPU engine between calls ([`scratch`]).
-//! The dense provider is Tenferro's faer-backed CPU stack
-//! (`cpu-faer`). Prepared structural data is process-wide ([`cache`]).
-//! `symtn-network` keeps its contraction plans in one process-wide store and
-//! the idle step results of a network call in the engine that ran it.
+//! **Execution.** Every numerical operation takes the caller's engine as its
+//! first argument: a [`CpuEngine`] (serial, or over a [`Pool`] of threads) for
+//! Host tensors. A function that forwards one takes `&mut impl ExecContext`,
+//! which every [`Engine`] is. The caller owns the engine; symtn stores none.
+//! Eager Host contractions and tree transforms keep their execution scratch in
+//! the caller's CPU engine between calls ([`scratch`]). The dense provider is
+//! Tenferro's faer-backed CPU stack (`cpu-faer`). Prepared structural data is
+//! process-wide ([`cache`]). `symtn-network` keeps its contraction plans in one
+//! process-wide store and the idle step results of a network call in the engine
+//! that ran it.
 //!
 //! **Parallelism.** One engine runs one operation at a time; to run
 //! operations concurrently, hold one engine per thread and share the
@@ -108,18 +108,13 @@
 //! - [symtn-network contract](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn-network/examples/contract.rs): an MPS environment update with `contract!`, `network!` and `Network::plan`.
 
 pub use facade_error::Error;
-/// The complex payload scalars.
 pub use num_complex::{Complex32, Complex64};
-/// The vertex label [`BlockFusionTrees`] reports, and where a payload lies.
 pub use symtn_core::{Device, MultiplicityIndex, Placement};
-/// The caller-owned execution resources every numerical operation takes as
-/// its first argument (any [`ExecContext`], which every engine is):
-/// tenferro's engine trait, its CPU engine, the CPU engine's thread pool,
-/// the pool's thread placement and the engine's batch policy.
+/// How a pooled [`CpuEngine`] spreads grouped dense blocks (the recoupling and
+/// contraction GEMM batches and the sector-block factorizations) over its
+/// threads.
 ///
-/// How grouped dense blocks (the recoupling and contraction GEMM batches and
-/// the sector-block factorizations) use a pooled `CpuEngine`'s threads is the
-/// engine's batch policy, an engine-owned setting symtn never overrides. The
+/// The policy is an engine-owned setting symtn never overrides. The
 /// default (`CpuBatchStrategy::Auto`) starts from
 /// an equal-share placement, blocks largest first on the least loaded lane,
 /// with at most as many lanes as the engine's batch decision; another
@@ -131,22 +126,26 @@ pub use symtn_core::{Device, MultiplicityIndex, Placement};
 /// then authoritative. A caller can still give each GEMM the whole pool:
 /// `CpuEngine::new(pool).with_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Inner))`,
 /// or `set_batch_policy` on an existing engine.
-pub use symtn_dense::{CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Engine, PinStrategy, Pool};
-/// The caller-owned CUDA engine every device operation borrows, and the
-/// device id it opens on.
+///
+pub use symtn_dense::CpuBatchPolicy;
+#[cfg(feature = "cuda")]
+pub use symtn_dense::CudaDeviceId;
+/// The caller-owned engine every device operation borrows, opened by
+/// `CudaEngine::open(CudaDeviceId::from_ordinal(0))`.
 ///
 /// Opening an engine compiles tenferro-gpu's device kernels with NVRTC, seconds
 /// per kernel module, so hold one long-lived engine per device (and thread)
 /// rather than one per task. `TENFERRO_CUDA_ARTIFACT_CACHE=<dir>` persists the
 /// compiled kernels in `<dir>` for later engines and processes.
+///
 #[cfg(feature = "cuda")]
-pub use symtn_dense::{CudaDeviceId, CudaEngine};
-/// The truncation policies and tolerances factorizations take, and the named
-/// factor sets they return.
+pub use symtn_dense::CudaEngine;
+pub use symtn_dense::{CpuBatchStrategy, CpuEngine, Engine, PinStrategy, Pool};
 pub use symtn_matrixalgebra::{
     Eig, Eigh, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, Truncation, TruncationSpace,
 };
 /// The payload storage of a tensor on a CUDA device.
+///
 #[cfg(feature = "cuda")]
 pub use symtn_tensors::cuda::CudaStorage;
 /// The seam `symtn-network` drives; not part of the facade.
@@ -208,7 +207,7 @@ struct ReadmeDoctests;
     not(feature = "cuda"),
     doc = "```compile_fail\nuse symtn::TensorMap;\nfn no_cuda<R>(tensor: &TensorMap<R, f64>, engine: &mut symtn::CudaEngine) { let _ = tensor.place(engine); }\n```"
 )]
-#[doc = "```compile_fail\nfn leak<D: symtn::bounds::FactorScalar>(_: Vec<D>) { let _ = D::dense_into_vec(todo!()); }\n```"]
+#[doc = "```compile_fail,E0061\nfn leak<D: symtn::bounds::FactorScalar>(_: Vec<D>) { let _ = D::dense_into_vec(todo!()); }\n```"]
 #[cfg(doctest)]
 struct CapabilityGuards;
 #[cfg(test)]

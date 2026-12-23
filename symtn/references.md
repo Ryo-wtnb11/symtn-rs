@@ -6,9 +6,9 @@ MatrixAlgebraKit API name and the behavioral claim); the exact `file:line`
 provenance lives here, against the pinned revisions below, so the docs never
 carry coordinates that can silently rot.
 
-Scope: public items of `symtn` (defined in `src/typed.rs` and its modules) whose
-rustdoc carries an upstream semantic claim. Private and `pub(crate)` rustdoc
-keeps its inline coordinates (implementation-facing, reviewed with the code).
+Scope: public items of `symtn` whose rustdoc carries an upstream semantic
+claim. Private and `pub(crate)` rustdoc keeps its inline
+coordinates (implementation-facing, reviewed with the code).
 
 ## Pinned upstream revisions
 
@@ -82,16 +82,16 @@ upstream location (the note says why).
 | --- | --- | --- | --- | --- |
 | `TensorMap::axpby` | TensorKit | 0.17.0 | `tensors/vectorinterface.jl:67-99` | divergence: TK computes `β*ty + α*tx` (first coefficient on the *second* argument); symtn's `alpha` belongs to `self`; named `axpby`, not `add`, so a ported call fails to compile |
 | `TensorMap::adjoint` | TensorKit | 0.17.0 | `tensors/adjoint.jl:19` | `Base.adjoint` returns the lazy `AdjointTensorMap` wrapper (struct at 9-12) |
-| `TensorMap::braid` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:331-342` | typed facade |
+| `TensorMap::braid` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:331-342` | |
 | `TensorMap::compose` | TensorKit | 0.17.0 | `tensors/tensoroperations.jl:388-420` | fermionic supertrace twist applied only in `blas_contract!`, never in `mul!` |
 | `TensorMap::compose` | TensorKit | 0.17.0 | `tensors/linalg.jl:38-42` | categorical composition `compose` behind `A * B` |
 | `TensorMap::contract` | TensorKit | 0.17.0 | `tensors/tensoroperations.jl:119-146` | `TO.tensorcontract!` and its explicit `pAB` output permutation |
 | `TensorMap::dense_data` | TensorKit | 0.17.0 | `tensors/tensor.jl:10-35` | `TensorMap`'s flat `data` vector — the coupled-sector matrix layout symtn's storage claims equivalence with |
 | `TensorMap::inner` | TensorKit | 0.17.0 | `tensors/linalg.jl:255` | TensorKit exposes the same inner product as `LinearAlgebra.dot` |
-| `TensorMap::eig_full` | MatrixAlgebraKit | 0.6.9 | `interface/eig.jl:12-33` | typed facade |
-| `TensorMap::eig_vals` | MatrixAlgebraKit | 0.6.9 | `interface/eig.jl:140-158` | typed facade |
-| `TensorMap::eigh_full` | MatrixAlgebraKit | 0.6.9 | `interface/eigh.jl:14-37` | typed facade |
-| `TensorMap::eigh_vals` | MatrixAlgebraKit | 0.6.9 | `interface/eigh.jl:144-162` | typed facade |
+| `TensorMap::eig_full` | MatrixAlgebraKit | 0.6.9 | `interface/eig.jl:12-33` | |
+| `TensorMap::eig_vals` | MatrixAlgebraKit | 0.6.9 | `interface/eig.jl:140-158` | |
+| `TensorMap::eigh_full` | MatrixAlgebraKit | 0.6.9 | `interface/eigh.jl:14-37` | |
+| `TensorMap::eigh_vals` | MatrixAlgebraKit | 0.6.9 | `interface/eigh.jl:144-162` | |
 | `TensorMap::exp` | TensorKit | 0.17.0 | `tensors/linalg.jl:44` | `exp` copies, then calls `exp!` |
 | `TensorMap::exp` | TensorKit | 0.17.0 | `tensors/linalg.jl:420-427` | `exp!`: `domain == codomain` check, per-block dense exponential |
 | `TensorMap::exp` | TensorKit | 0.17.0 | `tensors/diagonal.jl:383-390` | compact arm: `exp(::DiagonalTensorMap)` is unconditionally elementwise |
@@ -100,33 +100,33 @@ upstream location (the note says why).
 | `TensorMap::flip` | TensorKit | 0.17.0 | `fusiontrees/braiding_manipulations.jl:384-413` | per-leg Z-isomorphism phase (χ, θ) of the fusion-tree `flip` |
 | `TensorMap::from_subblock_fn` | TensorKit | 0.17.0 | `tensors/tensor.jl` | divergence: no TK counterpart (name-only row — no single defensible range); TK's constructor surface is `undef`/`zeros`/`ones` (283-318) and the rand family (320-408) |
 | `TensorMap::inner` | TensorKit | 0.17.0 | `tensors/vectorinterface.jl:114-123` | `VectorInterface.inner`, quantum-dimension weighted; TK `dot` alias at `tensors/linalg.jl:255` |
-| `TensorMap::inv` | TensorKit | 0.17.0 | `tensors/linalg.jl:375-387` | typed facade |
+| `TensorMap::inv` | TensorKit | 0.17.0 | `tensors/linalg.jl:375-387` | |
 | `TensorMap::inv` | TensorKit | 0.17.0 | `tensors/diagonal.jl:357` | compact arm, every fusion mode: `inv(::DiagonalTensorMap)` is `inv.(d.data)` on the same bond |
 | `TensorMap::solve` | TensorKit | 0.17.0 | `tensors/diagonal.jl:358-361`, `tensors/linalg.jl:397-407` | compact divisor, every fusion mode: `D1 \ D2` stays diagonal; `D \ t` is blockwise `Diagonal \ Matrix` (bond-axis scaling) |
 | `TensorMap::isometry` | TensorKit | 0.17.0 | `tensors/linalg.jl:149-158` | |
 | `TensorMap::isomorphism` | TensorKit | 0.17.0 | `tensors/linalg.jl:102-109` | also TK `id(V)` (75-82) as `isomorphism(V, V)` and `unitary` (129-132), whose extra Euclidean check every symtn provider satisfies |
-| `TensorMap::left_null` | MatrixAlgebraKit | 0.6.9 | `interface/orthnull.jl:167-244` | typed facade |
-| `TensorMap::left_polar` | MatrixAlgebraKit | 0.6.9 | `interface/polar.jl:3-20` | typed facade; TK factor-space glue on the typed `left_polar` rows |
+| `TensorMap::left_null` | MatrixAlgebraKit | 0.6.9 | `interface/orthnull.jl:167-244` | |
+| `TensorMap::left_polar` | MatrixAlgebraKit | 0.6.9 | `interface/polar.jl:3-20` | TK factor-space glue on the TensorKit `left_polar` rows below |
 | `TensorMap::left_polar` | MatrixAlgebraKit | 0.6.9 | `implementations/polar.jl:59-70`, `:87-95` | per-block `PolarViaSVD`: `svd_compact!`, `W = U Vᴴ`, `sqrt(S)` scaling of `Vᴴ`, `P = _mul_herm!(√S Vᴴ)'` (`herk`/`syrk` for BLAS scalars; symtn a full product, projected Hermitian); symtn's SVD phase gauge is not applied, as it cancels in both factors |
-| `TensorMap::lq_compact` | MatrixAlgebraKit | 0.6.9 | `interface/lq.jl:22-43` | typed facade; TK diagonal fast-path divergence on the typed `lq_compact` row |
-| `TensorMap::lq_full` | MatrixAlgebraKit | 0.6.9 | `interface/lq.jl:3-20` | typed facade |
+| `TensorMap::lq_compact` | MatrixAlgebraKit | 0.6.9 | `interface/lq.jl:22-43` | TK diagonal fast-path divergence on the TensorKit `lq_compact` row below |
+| `TensorMap::lq_full` | MatrixAlgebraKit | 0.6.9 | `interface/lq.jl:3-20` | |
 | `TensorMap::map_diagonal` | TensorKit | 0.17.0 | `tensors/diagonal.jl:384-390` | `DiagonalTensorMap($f.(d.data), d.domain)` with the caller's `f`; compact diagonals only |
 | `TensorMap::diagonal_pow` | TensorKit | 0.17.5 (`~/.julia/packages/TensorKit/rw92F`) | `tensors/diagonal.jl:362` (`inv`), `:376` (`pinv`'s elementwise rule; its `atol`/`rtol`/`tol` at `:373-375`), `:391-397` (the matrix-function loop whose `@eval` at `:396` defines `sqrt`); `ext/TensorKitChainRulesCoreExt/linalg.jl:184-203` (their `rrule`) | `x^p` of each stored diagonal value; a negative power of `\|x\| < rank_atol` is zero by `pinv(d; atol = rank_atol)`'s elementwise rule `abs(x) < tol ? zero(x) : pinv(x)`, whose `atol > 0` sets `rtol = 0` and so `tol = rank_atol`; derivatives are the scalar derivative on the projected diagonal, as the `rrule`; a general real `p` has no TensorKit entry; `Tracked` on a dense payload checked diagonal; Host on a compact diagonal with no cut, a negative power of an exact zero being IEEE as `inv(d)` for a real scalar type, while a complex zero gives `+∞ + 0i` where Julia's `inv(0.0 + 0.0im)` is `NaN + NaN·im`; QSpace has no diagonal-power entry (`Class/@QSpace/sqrt.m` is `p = 0.5` alone) |
 | `TensorMap::norm`, `TensorMap::norm_with` | TensorKit | 0.17.0 | `tensors/linalg.jl:257-275` | `norm(t)` and `norm(t, p)` and the `_norm` block reduction: `p = 2` is the quantum-dimension-weighted Frobenius norm, `p == Inf` (`linalg.jl:262-265`) the unweighted maximum absolute stored entry |
-| `TensorMap::permute` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:242-259` | typed facade |
-| `TensorMap::pinv` | TensorKit | 0.17.0 | `tensors/linalg.jl:388-396` | typed facade |
-| `TensorMap::qr_compact` | MatrixAlgebraKit | 0.6.9 | `interface/qr.jl:22-44` | typed facade; TK diagonal fast-path divergence on the typed `qr_compact` row |
-| `TensorMap::qr_full` | MatrixAlgebraKit | 0.6.9 | `interface/qr.jl:3-20` | typed facade; see also the typed `qr_full` row |
-| `TensorMap::repartition` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:464-474` | typed facade |
-| `TensorMap::right_null` | MatrixAlgebraKit | 0.6.9 | `interface/orthnull.jl:246-323` | typed facade |
-| `TensorMap::right_polar` | MatrixAlgebraKit | 0.6.9 | `interface/polar.jl:22-40` | typed facade; TK factor-space glue on the typed `right_polar` row |
+| `TensorMap::permute` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:242-259` | |
+| `TensorMap::pinv` | TensorKit | 0.17.0 | `tensors/linalg.jl:388-396` | |
+| `TensorMap::qr_compact` | MatrixAlgebraKit | 0.6.9 | `interface/qr.jl:22-44` | TK diagonal fast-path divergence on the TensorKit `qr_compact` row below |
+| `TensorMap::qr_full` | MatrixAlgebraKit | 0.6.9 | `interface/qr.jl:3-20` | see also the TensorKit `qr_full` row below |
+| `TensorMap::repartition` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:464-474` | |
+| `TensorMap::right_null` | MatrixAlgebraKit | 0.6.9 | `interface/orthnull.jl:246-323` | |
+| `TensorMap::right_polar` | MatrixAlgebraKit | 0.6.9 | `interface/polar.jl:22-40` | TK factor-space glue on the TensorKit `right_polar` row below |
 | `TensorMap::right_polar` | MatrixAlgebraKit | 0.6.9 | `implementations/polar.jl:71-82`, `:87-95` | per-block `PolarViaSVD` mirrored: `Wᴴ = U Vᴴ`, `sqrt(S)` scaling of `U`, `P = _mul_herm!(U √S)` |
 | `TensorMap::scale` | TensorKit | 0.17.0 | `tensors/vectorinterface.jl:24-27` | `VectorInterface.scale`, behind `α * t` |
 | `TensorMap::space` | TensorKit | 0.17.0 | `tensors/abstracttensor.jl:196-201` | `space(t, i)` flat-leg convention (domain legs dualized) |
-| `TensorMap::svd_compact` | MatrixAlgebraKit | 0.6.9 | `interface/svd.jl:23-42` | typed facade |
-| `TensorMap::svd_full` | MatrixAlgebraKit | 0.6.9 | `interface/svd.jl:3-21` | typed facade |
-| `TensorMap::svd_vals` | MatrixAlgebraKit | 0.6.9 | `interface/svd.jl:144-156` | typed facade |
-| `TensorMap::tr` | TensorKit | 0.17.0 | `tensors/linalg.jl:319-327` | typed facade |
+| `TensorMap::svd_compact` | MatrixAlgebraKit | 0.6.9 | `interface/svd.jl:23-42` | |
+| `TensorMap::svd_full` | MatrixAlgebraKit | 0.6.9 | `interface/svd.jl:3-21` | |
+| `TensorMap::svd_vals` | MatrixAlgebraKit | 0.6.9 | `interface/svd.jl:144-156` | |
+| `TensorMap::tr` | TensorKit | 0.17.0 | `tensors/linalg.jl:319-327` | |
 | `TensorMap::trace_pairs` | TensorKit | 0.17.0 | `tensors/tensoroperations.jl:72-87` | `TO.tensortrace!` |
 | `TensorMap::transpose` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:401-411` | TK `transpose` with its cyclic `Index2Tuple` always explicit; TK's argument-free default is the full rotation |
 | `TensorMap::twist` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:62-97` | `twist!` (62-78) and `twist` (90-97) |

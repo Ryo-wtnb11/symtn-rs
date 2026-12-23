@@ -9,6 +9,7 @@ use smallvec::SmallVec;
 
 const INVALID_RAW_AXIS_POSITION: usize = usize::MAX - 1;
 
+/// Which tree transform a [`TreeTransformOperation`] is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum TreeTransformOperationKind {
     /// Planar transpose, including codomain/domain repartitioning.

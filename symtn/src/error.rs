@@ -1,6 +1,6 @@
 //! The types that describe a failure.
 //!
-//! Every tensor operation returns [`crate::Error`]. A program names a type of
+//! Every tensor operation returns [`Error`](crate::Error). A program names a type of
 //! this module only where it matches a cause: the payload of an `Error`
 //! variant, or its [`source`](std::error::Error::source), recovered with
 //! `downcast_ref`. A checked Generic rule keeps its provider's own error in
@@ -21,9 +21,9 @@
 //! }
 //! ```
 //!
-//! The errors of a label, a group or a rule are in [`crate::sector`], beside
+//! The errors of a label, a group or a rule are in [`sector`](crate::sector), beside
 //! the type each rejects; the dense-kernel and storage errors are in
-//! [`crate::expert`].
+//! [`expert`](crate::expert).
 
 pub use crate::facade_error::{Alternative, ExternalError};
 pub use crate::tensor_product::CheckedGenericTensorProductError;

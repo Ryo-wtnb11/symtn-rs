@@ -1,5 +1,6 @@
 use super::*;
 
+/// The shape, strides and offset of one block in a payload of `len` elements.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BlockLayout<'a> {
     pub(crate) len: usize,
@@ -56,6 +57,8 @@ impl<'a> BlockLayout<'a> {
     }
 }
 
+/// One stored block of a tensor, borrowed: the payload and the block's
+/// [`BlockLayout`] in it.
 #[derive(Debug)]
 pub struct BlockView<'a, T> {
     data: &'a [T],

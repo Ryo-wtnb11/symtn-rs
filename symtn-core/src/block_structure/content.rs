@@ -1,5 +1,6 @@
 use super::*;
 
+/// One block of a block structure: its [`BlockKey`], shape, strides and offset.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BlockRef<'a> {
     pub(super) key: &'a BlockKey,

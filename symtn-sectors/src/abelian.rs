@@ -55,6 +55,7 @@ impl From<U1Irrep> for SectorId {
     }
 }
 
+/// TensorKit's `U1Irrep` fusion rule, with integer charges as [`U1Irrep`] labels.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub struct U1FusionRule;
 
