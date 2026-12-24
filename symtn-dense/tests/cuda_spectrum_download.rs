@@ -110,14 +110,18 @@ fn case<D: Payload>(ctx: &mut CudaDenseContext, name: &str) {
         let singular: Vec<_> = regions
             .iter()
             .map(|&(offset, n)| {
-                cuda_svd_region::<D>(ctx, &src, offset, n, n)
+                cuda_svd_region::<D>(ctx, &src, offset, n, n, 1, 0)
                     .expect("svd")
                     .1
             })
             .collect();
         let eigen: Vec<_> = regions
             .iter()
-            .map(|&(offset, n)| cuda_eigh_region::<D>(ctx, &src, offset, n).expect("eigh").0)
+            .map(|&(offset, n)| {
+                cuda_eigh_region::<D>(ctx, &src, offset, n, 1, 0)
+                    .expect("eigh")
+                    .0
+            })
             .collect();
 
         let label = format!("{name} x{copies}");

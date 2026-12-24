@@ -52,9 +52,10 @@ pub(super) fn ensure_spectra_device(
     }
 }
 /// Downloads `spectra` (all from factorizations of payload `D`, so in its real
-/// lane) with at most one transfer: two or more nonempty spectra are first concatenated on
-/// device. Returns each spectrum's values in input order; they are the
-/// solver's own, since concatenation only moves them.
+/// lane, and all of one member count) with at most one transfer: two or more
+/// nonempty spectra are first concatenated on device. Returns each spectrum's
+/// values in input order, the members of a stacked one after the other; they
+/// are the solver's own, since concatenation only moves them.
 pub fn cuda_download_spectra<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     spectra: &[CudaSpectrum],
@@ -66,6 +67,11 @@ pub fn cuda_download_spectra<D: CudaScalar>(
         .filter(|spectrum| !spectrum.is_empty())
         .map(|spectrum| &spectrum.tensor)
         .collect();
+    let members = parts.first().map_or(&[][..], |part| &part.shape()[1..]);
+    if parts.iter().any(|part| &part.shape()[1..] != members) {
+        return Err(cuda_error(OP, "the spectra have different member counts"));
+    }
+    let members: usize = members.iter().product();
     let values = match parts.as_slice() {
         [] => Vec::new(),
         [single] => download_scalars::<D::Real>(ctx, single)?,
@@ -93,30 +99,39 @@ pub fn cuda_download_spectra<D: CudaScalar>(
             ),
         ));
     }
-    let mut rest = values.as_slice();
+    // Column-major `[total / members, members]`: a member's spectra are one
+    // column.
+    let column = total / members;
+    let mut start = 0;
     Ok(spectra
         .iter()
         .map(|spectrum| {
-            let (head, tail) = rest.split_at(spectrum.len());
-            rest = tail;
-            head.to_vec()
+            let n = spectrum.len() / members;
+            let own = (0..members)
+                .flat_map(|member| &values[member * column + start..][..n])
+                .copied()
+                .collect();
+            start += n;
+            own
         })
         .collect())
 }
 /// Writes `spectrum`, whose real lane is `D`, into `dst` as
-/// `dst[dst_offset + j * dst_stride] = spectrum[j]`, entirely on the device:
-/// with `dst_stride = k + 1` it is the diagonal of a packed `k x k` block.
+/// `dst[dst_offset + j * dst_stride + b * dst_member_stride] = spectrum[j, b]`
+/// for every member `b`, entirely on the device: with `dst_stride = k + 1` it
+/// is the diagonal of a packed `k x k` block. `dst_member_stride` is not read
+/// for the spectrum of a single region.
 ///
-/// One [`cuda_copy_region_into`] of a `1 x len` region of the spectrum's own
-/// buffer with leading dimension `dst_stride`, with its value contract: no
-/// allocation, and nothing crosses the host boundary. An empty spectrum is a no-op
-/// once `spectrum` and `dst` are proven to be on the context's device.
+/// One [`cuda_copy_strided_into`]: no allocation, and nothing crosses the
+/// host boundary. An empty spectrum is a no-op once `spectrum` and `dst` are
+/// proven to be on the context's device.
 pub fn cuda_copy_spectrum_into<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     spectrum: CudaSpectrum,
     dst: &mut CudaDenseStorage,
     dst_offset: usize,
     dst_stride: usize,
+    dst_member_stride: usize,
 ) -> Result<(), DenseError> {
     const OP: &str = "cuda_copy_spectrum";
     ensure_cuda_device(
@@ -131,6 +146,10 @@ pub fn cuda_copy_spectrum_into<D: CudaScalar>(
     if D::typed(&spectrum.tensor).is_none() {
         return Err(dtype_mismatch::<D>(OP, &spectrum.tensor));
     }
+    let dims = spectrum.tensor.shape().to_vec();
+    let strides = [dst_stride, dst_member_stride][..dims.len()].to_vec();
+    let src_region = CudaRegion::packed(&dims, 0)?;
+    let dst_region = CudaRegion::new(dims, strides, dst_offset)?;
     // Wraps the solver's buffer without an allocation, so none is counted.
     let src = CudaDenseStorage {
         tensor: spectrum.tensor,
@@ -139,48 +158,104 @@ pub fn cuda_copy_spectrum_into<D: CudaScalar>(
         device: spectrum.device,
         runtime: ctx.runtime.clone(),
     };
-    cuda_copy_region_into::<D>(ctx, dst, dst_offset, dst_stride, &src, 1, len)
+    cuda_copy_strided_into::<D>(ctx, &src, &src_region, dst, &dst_region)
+}
+/// The solver's operand: the packed column-major `rows x cols` region at
+/// `offset`, stacked `members` times `member_stride` elements apart as
+/// `[rows, cols, members]`. A single region stays the plain matrix.
+fn stacked_view<D: CudaScalar>(
+    src: &CudaDenseStorage,
+    offset: usize,
+    [rows, cols]: [usize; 2],
+    members: usize,
+    member_stride: usize,
+) -> Result<TensorView<'_>, DenseError> {
+    if members == 1 {
+        return src.region_view::<D>(rows, cols, rows, offset);
+    }
+    let region = CudaRegion::new(
+        vec![rows, cols, members],
+        vec![1, rows, member_stride],
+        offset,
+    )?;
+    validate_region(&region, src.len)?;
+    src.region_view_nd::<D>(
+        region.dims(),
+        &isize_strides(region.strides())?,
+        region.offset_isize()?,
+    )
+}
+/// The shape of a factor that is `dims` for one region, over the member axis
+/// of [`stacked_view`].
+fn stacked_shape(dims: &[usize], members: usize) -> Vec<usize> {
+    let mut shape = dims.to_vec();
+    if members != 1 {
+        shape.push(members);
+    }
+    shape
+}
+/// A failed solver call: the solver's own status (cuSOLVER `info > 0`) is a
+/// numerical failure of some member, everything else the call's.
+fn solver_error(op: &'static str, err: tenferro_tensor::Error) -> DenseError {
+    if err.kind() == tenferro_tensor::ErrorKind::NumericalFailure {
+        DenseError::NumericalFailure {
+            backend: DenseBackend::Cuda,
+            op,
+            message: err.to_string(),
+        }
+    } else {
+        cuda_error(op, err)
+    }
 }
 /// cuSOLVER SVD of one packed column-major `rows x cols` region:
 /// `region = U * diag(s) * Vt` with `k = min(rows, cols)`. `U` (`rows x k`),
 /// the singular values `s` (descending) and `Vt` (`k x cols`) all stay
 /// device-resident; read `s` with [`cuda_download_spectra`].
+///
+/// `members` regions, member `b` at `offset + b * member_stride`, are one
+/// backend call and one `solver_calls` count; every factor then has a trailing
+/// member axis when `members != 1`. Tenferro reads the solver status of the
+/// whole batch once and reports the first failure without its member, as
+/// [`DenseError::NumericalFailure`].
 pub fn cuda_svd_region<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     src: &CudaDenseStorage,
     offset: usize,
     rows: usize,
     cols: usize,
+    members: usize,
+    member_stride: usize,
 ) -> Result<(CudaDenseStorage, CudaSpectrum, CudaDenseStorage), DenseError> {
     ensure_cuda_device(ctx.device, "cuda_svd", &[("src", src.device)])?;
-    let view = src.region_view::<D>(rows, cols, rows, offset)?;
+    let view = stacked_view::<D>(src, offset, [rows, cols], members, member_stride)?;
     record(|stats| stats.solver_calls += 1);
     let tenferro_linalg::Svd { u, s, vh: vt } = TensorRead::from_view(view)
         .svd(&mut *ctx.backend)
-        .map_err(|err| cuda_error("cuda_svd", err))?;
+        .map_err(|err| solver_error("cuda_svd", err))?;
     let vt = CudaDenseStorage::from_tensor::<D>("cuda_svd", vt, ctx)?;
     let s = CudaSpectrum {
         tensor: s,
         device: ctx.device,
     };
     let u = CudaDenseStorage::from_tensor::<D>("cuda_svd", u, ctx)?;
-    validate_svd_factor_shapes(u.tensor.shape(), s.len(), vt.tensor.shape(), rows, cols)?;
+    validate_svd_factor_shapes(
+        [u.tensor.shape(), s.tensor.shape(), vt.tensor.shape()],
+        [rows, cols],
+        members,
+    )?;
     Ok((u, s, vt))
 }
 pub(super) fn validate_svd_factor_shapes(
-    u_shape: &[usize],
-    s_len: usize,
-    vt_shape: &[usize],
-    rows: usize,
-    cols: usize,
+    [u, s, vt]: [&[usize]; 3],
+    [rows, cols]: [usize; 2],
+    members: usize,
 ) -> Result<(), DenseError> {
     let k = rows.min(cols);
-    if u_shape != [rows, k] || s_len != k || vt_shape != [k, cols] {
+    let expected = [&[rows, k][..], &[k], &[k, cols]].map(|dims| stacked_shape(dims, members));
+    if [u, s, vt] != expected.each_ref().map(Vec::as_slice) {
         return Err(cuda_error(
             "cuda_svd",
-            format!(
-                "device SVD returned U={u_shape:?}, len(S)={s_len}, Vt={vt_shape:?}; expected U=[{rows}, {k}], len(S)={k}, Vt=[{k}, {cols}]"
-            ),
+            format!("device SVD returned U={u:?}, S={s:?}, Vt={vt:?}; expected {expected:?}"),
         ));
     }
     Ok(())
@@ -195,38 +270,44 @@ pub(super) fn validate_svd_factor_shapes(
 /// symtn-side re-gauging selector exists.
 ///
 /// Every [`CudaScalar`] payload is admitted.
+///
+/// `members` regions, member `b` at `offset + b * member_stride`, are one
+/// backend call and one `solver_calls` count; every factor then has a trailing
+/// member axis when `members != 1`. Tenferro reads the solver status of the
+/// whole batch once and reports the first failure without its member, as
+/// [`DenseError::NumericalFailure`].
 pub fn cuda_qr_region<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     src: &CudaDenseStorage,
     offset: usize,
     rows: usize,
     cols: usize,
+    members: usize,
+    member_stride: usize,
 ) -> Result<(CudaDenseStorage, CudaDenseStorage), DenseError> {
     ensure_cuda_device(ctx.device, "cuda_qr", &[("src", src.device)])?;
-    let view = src.region_view::<D>(rows, cols, rows, offset)?;
+    let view = stacked_view::<D>(src, offset, [rows, cols], members, member_stride)?;
     let options = QrOptions::default().gauge(QrGauge::PositiveDiagonal);
     record(|stats| stats.solver_calls += 1);
     let tenferro_linalg::Qr { q, r } = TensorRead::from_view(view)
         .qr_with(&options, &mut *ctx.backend)
-        .map_err(|err| cuda_error("cuda_qr", err))?;
+        .map_err(|err| solver_error("cuda_qr", err))?;
     let r = CudaDenseStorage::from_tensor::<D>("cuda_qr", r, ctx)?;
     let q = CudaDenseStorage::from_tensor::<D>("cuda_qr", q, ctx)?;
-    validate_qr_factor_shapes(q.tensor.shape(), r.tensor.shape(), rows, cols)?;
+    validate_qr_factor_shapes([q.tensor.shape(), r.tensor.shape()], [rows, cols], members)?;
     Ok((q, r))
 }
 pub(super) fn validate_qr_factor_shapes(
-    q_shape: &[usize],
-    r_shape: &[usize],
-    rows: usize,
-    cols: usize,
+    [q, r]: [&[usize]; 2],
+    [rows, cols]: [usize; 2],
+    members: usize,
 ) -> Result<(), DenseError> {
     let k = rows.min(cols);
-    if q_shape != [rows, k] || r_shape != [k, cols] {
+    let expected = [[rows, k], [k, cols]].map(|dims| stacked_shape(&dims, members));
+    if [q, r] != expected.each_ref().map(Vec::as_slice) {
         return Err(cuda_error(
             "cuda_qr",
-            format!(
-                "device QR returned shapes Q={q_shape:?}, R={r_shape:?}; expected Q=[{rows}, {k}], R=[{k}, {cols}]"
-            ),
+            format!("device QR returned Q={q:?}, R={r:?}; expected {expected:?}"),
         ));
     }
     Ok(())
@@ -236,46 +317,19 @@ pub(super) fn validate_qr_factor_shapes(
 /// eigenvector per column, in the same order) stay device-resident; read the
 /// eigenvalues with [`cuda_download_spectra`] for host ordering and
 /// truncation decisions.
-pub fn cuda_eigh_region<D: CudaScalar>(
-    ctx: &mut CudaDenseContext,
-    src: &CudaDenseStorage,
-    offset: usize,
-    n: usize,
-) -> Result<(CudaSpectrum, CudaDenseStorage), DenseError> {
-    ensure_cuda_device(ctx.device, "cuda_eigh", &[("src", src.device)])?;
-    let view = src.region_view::<D>(n, n, n, offset)?;
-    record(|stats| stats.solver_calls += 1);
-    let tenferro_linalg::Eigh { values, vectors } = TensorRead::from_view(view)
-        .eigh(&mut *ctx.backend)
-        .map_err(|err| cuda_error("cuda_eigh", err))?;
-    let vectors = CudaDenseStorage::from_tensor::<D>("cuda_eigh", vectors, ctx)?;
-    let values = CudaSpectrum {
-        tensor: values,
-        device: ctx.device,
-    };
-    validate_eigh_factor_shapes(values.len(), vectors.tensor.shape(), n)?;
-    Ok((values, vectors))
-}
-/// [`cuda_eigh_region`] of `members` stacked `n x n` regions, member `b` at
-/// `offset + b * member_stride`, as one backend call on the `[n, n, members]`
-/// view. Tenferro's `Auto` driver solves a single matrix with `syevd`, exactly
-/// as [`cuda_eigh_region`] does, and a batch of more than one matrix with one
-/// `XsyevBatched` launch when cuSOLVER is 11.7.1 or newer; with an older
-/// library it launches one `syevd` per matrix inside this one backend call.
-/// This entry keeps the `Auto` routing; Tenferro exposes the capability as
-/// `tenferro_linalg::cuda_batched_eigh_available()` and the strict route as
-/// `EighBatchPolicy::RequireBatched`, neither used here. The batched routine
-/// may differ from the per-matrix one in the last ULPs.
 ///
-/// Returns the eigenvalues as one `[n, members]` spectrum (ascending per
-/// member) and the eigenvectors as a compact `[n, n, members]` buffer. One
-/// `solver_calls` count (one backend call) whatever `members` is, not one
-/// per vendor launch. Tenferro reads the solver
-/// status of the whole batch once and reports the first failure, without its
-/// member: a positive status is [`DenseError::NumericalFailure`]; argument,
-/// bounds and backend failures keep their own variants.
-#[doc(hidden)]
-pub fn cuda_eigh_region_batched<D: CudaScalar>(
+/// `members` regions, member `b` at `offset + b * member_stride`, are one
+/// backend call and one `solver_calls` count; every factor then has a trailing
+/// member axis when `members != 1`. Tenferro reads the solver status of the
+/// whole batch once and reports the first failure without its member, as
+/// [`DenseError::NumericalFailure`].
+///
+/// Tenferro's `Auto` driver solves a single matrix with `syevd` and a batch
+/// of more than one with one `XsyevBatched` launch when cuSOLVER is 11.7.1 or
+/// newer; with an older library it launches one `syevd` per matrix inside
+/// this one backend call. The batched routine may differ from the per-matrix
+/// one in the last ULPs.
+pub fn cuda_eigh_region<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     src: &CudaDenseStorage,
     offset: usize,
@@ -283,106 +337,24 @@ pub fn cuda_eigh_region_batched<D: CudaScalar>(
     members: usize,
     member_stride: usize,
 ) -> Result<(CudaSpectrum, CudaDenseStorage), DenseError> {
-    const OP: &str = "cuda_eigh_batched";
-    ensure_cuda_device(ctx.device, OP, &[("src", src.device)])?;
-    let region = CudaRegion::new(vec![n, n, members], vec![1, n, member_stride], offset)?;
-    validate_region(&region, src.len)?;
-    let view = src.region_view_nd::<D>(
-        region.dims(),
-        &isize_strides(region.strides())?,
-        region.offset_isize()?,
-    )?;
+    ensure_cuda_device(ctx.device, "cuda_eigh", &[("src", src.device)])?;
+    let view = stacked_view::<D>(src, offset, [n, n], members, member_stride)?;
     record(|stats| stats.solver_calls += 1);
     let tenferro_linalg::Eigh { values, vectors } = TensorRead::from_view(view)
         .eigh(&mut *ctx.backend)
-        .map_err(|err| {
-            // The solver's own status (cuSOLVER `info > 0`) is a numerical
-            // failure of some member; everything else is the call's.
-            if err.kind() == tenferro_tensor::ErrorKind::NumericalFailure {
-                DenseError::NumericalFailure {
-                    backend: DenseBackend::Cuda,
-                    op: OP,
-                    message: err.to_string(),
-                }
-            } else {
-                cuda_error(OP, err)
-            }
-        })?;
-    if values.shape() != [n, members] || vectors.shape() != [n, n, members] {
-        return Err(cuda_error(
-            OP,
-            format!(
-                "device EIGH returned values={:?}, vectors={:?}; expected [{n}, {members}] and [{n}, {n}, {members}]",
-                values.shape(),
-                vectors.shape()
-            ),
-        ));
-    }
-    let vectors = CudaDenseStorage::from_tensor::<D>(OP, vectors, ctx)?;
-    Ok((
-        CudaSpectrum {
-            tensor: values,
-            device: ctx.device,
-        },
-        vectors,
-    ))
-}
-/// Downloads the `[n_r, members]` spectra of [`cuda_eigh_region_batched`]
-/// with at most one transfer, as one column-major `[N, members]` table,
-/// `N = Σ_r n_r`: value `i` of spectrum `r` for member `b` is at
-/// `(Σ_{r' < r} n_r') + i + N * b`.
-#[doc(hidden)]
-pub fn cuda_download_batched_spectra<D: CudaScalar>(
-    ctx: &mut CudaDenseContext,
-    spectra: &[CudaSpectrum],
-    members: usize,
-) -> Result<Vec<D::Real>, DenseError> {
-    const OP: &str = "cuda_download_spectra";
-    ensure_spectra_device(ctx.device, OP, spectra)?;
-    let parts: Vec<&Tensor> = spectra
-        .iter()
-        .filter(|spectrum| !spectrum.is_empty())
-        .map(|spectrum| &spectrum.tensor)
-        .collect();
-    if parts
-        .iter()
-        .any(|tensor| tensor.shape().get(1) != Some(&members))
-    {
-        return Err(cuda_error(OP, "a batched spectrum is not [n, members]"));
-    }
-    let values = match parts.as_slice() {
-        [] => Vec::new(),
-        [single] => download_scalars::<D::Real>(ctx, single)?,
-        _ => {
-            let gathered = ctx
-                .backend
-                .concatenate_read(
-                    &parts
-                        .iter()
-                        .map(|&part| TensorRead::from_tensor(part))
-                        .collect::<Vec<_>>(),
-                    0,
-                )
-                .map_err(|err| cuda_error(OP, err))?;
-            download_scalars::<D::Real>(ctx, &gathered)?
-        }
+        .map_err(|err| solver_error("cuda_eigh", err))?;
+    let vectors = CudaDenseStorage::from_tensor::<D>("cuda_eigh", vectors, ctx)?;
+    let values = CudaSpectrum {
+        tensor: values,
+        device: ctx.device,
     };
-    let total: usize = spectra.iter().map(CudaSpectrum::len).sum();
-    if values.len() != total {
-        return Err(cuda_error(
-            OP,
-            format!(
-                "downloaded {} spectrum values; expected {total}",
-                values.len()
-            ),
-        ));
-    }
-    Ok(values)
+    validate_eigh_factor_shapes([values.tensor.shape(), vectors.tensor.shape()], n, members)?;
+    Ok((values, vectors))
 }
 /// Writes selected eigenvector columns of every member into a stacked
 /// destination: for member `b` and output column `c`, column
-/// `columns[b * kept + c]` of member `b` of `src`, a compact `[n, n,
-/// members]` buffer (as [`cuda_eigh_region_batched`] returns it).
+/// `columns[b * kept + c]` of member `b` of `src`, a compact buffer of
+/// `members` `n x n` matrices (as [`cuda_eigh_region`] returns it).
 ///
 /// The destination is the `dst_ld x kept` region at `dst_offset` of each
 /// member (leading dimension `dst_ld`, member stride `dst_member_stride`).
@@ -397,7 +369,7 @@ pub fn cuda_download_batched_spectra<D: CudaScalar>(
 /// destination region inside `dst` and injective. A rejected call writes
 /// nothing.
 ///
-/// Why not a selector GEMM, as eager's rank-2 assembly uses: over a member
+/// Why not a selector GEMM: over a member
 /// axis the selector is `members · n · kept` values uploaded per call and
 /// `2 n² kept` FLOPs per member, against `2 · members · kept` indices and
 /// `n · kept` moves here; on an A100 the GEMM measured up to
@@ -429,7 +401,7 @@ pub fn cuda_gather_columns_batched_into<D: CudaScalar>(
     let kept = columns.len() / members;
     if kept * members != columns.len()
         || columns.iter().any(|&column| column >= n)
-        || src.tensor.shape() != [n, n, members]
+        || src.len != n * n * members
     {
         return Err(cuda_error(
             OP,
@@ -467,11 +439,12 @@ pub fn cuda_gather_columns_batched_into<D: CudaScalar>(
         index_vector_dim: 1,
         slice_sizes: vec![n, 1, 1],
     };
+    let vectors = src.region_view_nd::<D>(&[n, n, members], &isize_strides(&[1, n, n * n])?, 0)?;
     record(|stats| stats.copy_calls += 1);
     let gathered = ctx
         .backend
         .gather_read(
-            TensorRead::from_tensor(&src.tensor),
+            TensorRead::from_view(vectors),
             TensorRead::from_tensor(&indices),
             &config,
         )
@@ -497,15 +470,16 @@ pub fn cuda_gather_columns_batched_into<D: CudaScalar>(
     Ok(())
 }
 pub(super) fn validate_eigh_factor_shapes(
-    values_len: usize,
-    vectors_shape: &[usize],
+    [values, vectors]: [&[usize]; 2],
     n: usize,
+    members: usize,
 ) -> Result<(), DenseError> {
-    if values_len != n || vectors_shape != [n, n] {
+    let expected = [&[n][..], &[n, n]].map(|dims| stacked_shape(dims, members));
+    if [values, vectors] != expected.each_ref().map(Vec::as_slice) {
         return Err(cuda_error(
             "cuda_eigh",
             format!(
-                "device EIGH returned len(values)={values_len}, vectors={vectors_shape:?}; expected len(values)={n}, vectors=[{n}, {n}]"
+                "device EIGH returned values={values:?}, vectors={vectors:?}; expected {expected:?}"
             ),
         ));
     }

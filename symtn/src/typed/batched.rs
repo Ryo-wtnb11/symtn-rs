@@ -40,6 +40,8 @@ pub(in crate::typed) use contract_batch::{stacked_len, StackContractExec};
 
 mod eigh;
 mod factor;
+#[cfg(feature = "cuda")]
+mod factor_cuda;
 mod qr;
 mod routes;
 mod svd;
@@ -700,11 +702,11 @@ pub enum BatchError {
     /// The device solver failed on coupled-sector block `block` (the index of
     /// the block among the source's coupled sectors, in layout order).
     ///
-    /// The failing member is not known: Tenferro reads the solver
-    /// status of a whole batch and reports its first failure without the
-    /// member index.
+    /// The member is named only in the text of `source`, and only for a block
+    /// symtn's own kernel solved: Tenferro reads the solver status of a whole
+    /// batch and reports its first failure without the member index.
     Solver {
-        /// The coupled-sector block whose batched solve failed.
+        /// The coupled-sector block whose solve failed.
         block: usize,
         /// The backend's error.
         source: Error,

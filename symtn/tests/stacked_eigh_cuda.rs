@@ -9,10 +9,7 @@
 //! eigenbasis is backend-dependent, so eigenvectors are checked through
 //! gauge-invariant quantities: real members against device
 //! eager, the Host eager decomposition and the Jacobi oracle, complex members
-//! against a hand-made `U diag(λ) Uᴴ` and the Host stack. At `B = 1`
-//! each member agrees with device eager within `eigh_full`'s contract
-//! (eigenvalues and eigenvector projectors, to rounding): eager's small
-//! sectors take the Jacobi kernel, so the bits differ.
+//! against a hand-made `U diag(λ) Uᴴ` and the Host stack.
 
 #![cfg(feature = "cuda")]
 
@@ -29,6 +26,7 @@ use num_complex::{Complex32, Complex64};
 use symtn::error::{BatchError, MemberFault};
 use symtn::expert::cuda_transfer_stats;
 use symtn::{Eigh, GradedSpace, StackedTensorMap, TensorMap};
+use symtn_dense::cost::CudaSmallFactorCosts;
 
 use crate::prepared_complex_eigh::{
     check_spectral, complex_hermitian_members, spectral_members, spectral_reference,
@@ -199,27 +197,57 @@ fn plus_minus_lambda_and_degenerate_groups_compare_by_value() {
     }
 }
 
-/// Per call, whatever `B`: one solver call, one gauge launch, one gather and
-/// two strided copies per coupled sector (every route of this fixture is
-/// layout-aligned), two downloads (admission, spectra), and the same uploads
-/// and device allocations, on a cold engine as on a warm one. The uploads
-/// are at most the `B · Σ n` eigenvalues, the index tables and the admission
-/// table, so `d` is never uploaded dense. Reading the eigenvalues afterwards
-/// is one more download.
+/// A sector too large for one thread block, in `f64`, between two that fit, so
+/// with every fitting block in the kernel one call mixes both routes.
+fn mixed_route_leg() -> GradedSpace<symtn::sector::U1FusionRule> {
+    crate::legs::u1_leg(&[(0, 2), (1, 130), (2, 5)])
+}
+
+/// A CUDA engine whose factorizations split their blocks with `costs`.
+fn cuda_engine_on(costs: CudaSmallFactorCosts) -> symtn::CudaEngine {
+    let mut cuda = crate::common::cuda_engine();
+    symtn_dense::set_cuda_small_factor_costs(&mut cuda, Some(costs));
+    cuda
+}
+
+/// Per call, whatever `B`: for each coupled sector the provider solves, one
+/// solver call, one gauge launch and two copies (values and eigenvectors),
+/// and for them together one spectra download and one upload of the ordered
+/// values; for the kernel's sectors together, one launch, one table upload
+/// and one status download; and the admission's upload and download. A cold
+/// engine transfers as a warm one, and `d` is never uploaded dense. Reading
+/// the eigenvalues afterwards is one more download.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn submissions_and_transfers_do_not_depend_on_b() {
+    submissions_do_not_depend_on_b(&[&su2_legs().0, &su2_legs().0], false);
+    submissions_do_not_depend_on_b(&[&mixed_route_leg()], true);
+}
+
+/// `mixed`: the kernel takes all blocks but [`mixed_route_leg`]'s one over
+/// the cap; otherwise the provider solves every block.
+fn submissions_do_not_depend_on_b<R>(legs: &[&GradedSpace<R>], mixed: bool)
+where
+    R: DeviceRule,
+    <R as symtn::sector::SectorCodec>::Sector: Debug,
+{
     let engine = &mut symtn::CpuEngine::serial();
-    let (leg, _) = su2_legs();
+    let costs = if mixed {
+        CudaSmallFactorCosts::ALL_KERNEL
+    } else {
+        CudaSmallFactorCosts::ALL_PER_BLOCK
+    };
     let mut per_b = BTreeSet::new();
     for count in [1, 2, 17] {
-        let cuda = &mut crate::common::cuda_engine();
-        let inputs = hermitian_members(&[&leg, &leg], count, 7);
+        let cuda = &mut cuda_engine_on(costs);
+        let inputs = hermitian_members(legs, count, 7);
+        let (rows, cols) = (codomain_axes(&inputs[0]), domain_axes(&inputs[0]));
         let sizes: Vec<usize> = sector_matrices(&inputs[0])
             .values()
             .map(|m| m.rows)
             .collect();
-        let sectors = sizes.len() as u64;
+        let provider = if mixed { 1 } else { sizes.len() as u64 };
+        let kernel = u64::from(mixed);
         let sum_n: usize = sizes.iter().sum();
         let stack = StackedTensorMap::pack(&inputs)
             .unwrap()
@@ -228,7 +256,7 @@ fn submissions_and_transfers_do_not_depend_on_b() {
         let mut measured = || {
             let before = cuda_transfer_stats();
             let output = stack
-                .eigh_full(cuda, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
+                .eigh_full(cuda, &rows, &cols, HermitianTol::DEFAULT)
                 .unwrap();
             let eigh = delta(cuda_transfer_stats(), before);
             let before = cuda_transfer_stats();
@@ -263,22 +291,29 @@ fn submissions_and_transfers_do_not_depend_on_b() {
                 }
             }
         }
-        assert_eq!(warm.solver_calls, sectors, "B={count}: solver calls");
-        assert_eq!(warm.gemm_calls, 0, "B={count}: no GEMM");
         assert_eq!(
-            warm.copy_calls,
-            3 * sectors,
-            "B={count}: gathers and copies"
+            (
+                (
+                    warm.small_factor_launches,
+                    warm.solver_calls,
+                    warm.gauge_ops
+                ),
+                (warm.copy_calls, warm.gemm_calls),
+                (warm.h2d_calls, warm.d2h_calls),
+            ),
+            (
+                (kernel, provider, provider),
+                (2 * provider, 0),
+                (2 + kernel, 2 + kernel),
+            ),
+            "B={count}"
         );
-        assert_eq!(warm.d2h_calls, 2, "B={count}: downloads");
-        assert_eq!(warm.gauge_ops, sectors, "B={count}: gauge launches");
+        // The ordered eigenvalues, the admission's table (`5 + 3J` words) and
+        // the kernel's (`4 + 10J`), one job per member and sector.
         let values = count * sum_n * std::mem::size_of::<f64>();
-        let indices = 2 * count * sum_n * std::mem::size_of::<i64>();
-        // The admission's job table: `5 + 3J` words, one job per member and
-        // sector.
-        let table = (5 + 3 * sizes.len() * count) * std::mem::size_of::<i64>();
+        let words = 9 + 13 * sizes.len() * count;
         assert!(
-            warm.h2d_bytes as usize <= values + indices + table,
+            warm.h2d_bytes as usize <= values + words * std::mem::size_of::<i64>(),
             "B={count}: H2D {} bytes",
             warm.h2d_bytes
         );
@@ -297,6 +332,20 @@ fn submissions_and_transfers_do_not_depend_on_b() {
         1,
         "per-call counts independent of B: {per_b:?}"
     );
+}
+
+/// One call whose small blocks the kernel solves and whose other block the
+/// provider: every member is still that of eager and of the oracles, for a
+/// real and a complex payload.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn members_solved_on_both_routes_in_one_call_equal_eager_and_the_oracle() {
+    let engine = &mut symtn::CpuEngine::serial();
+    let cuda = &mut cuda_engine_on(CudaSmallFactorCosts::ALL_KERNEL);
+    let leg = mixed_route_leg();
+    check_device_batch(engine, cuda, "mixed", &hermitian_members(&[&leg], 3, 2));
+    let (inputs, oracles) = spectral_members::<_, Complex64>(&leg, 3, 2);
+    check_complex_device_batch(engine, cuda, "mixed", &inputs, Some(&oracles));
 }
 
 fn rejected<T>(result: Result<T, BatchError>) -> Vec<(usize, MemberFault)> {
@@ -328,8 +377,11 @@ fn non_hermitian_members_are_named_before_any_solver_launch() {
         let counts = delta(cuda_transfer_stats(), before);
         let fault = MemberFault::NotHermitian;
         assert_eq!(got, vec![(1, fault), (count - 1, fault)]);
-        assert_eq!(counts.solver_calls, 0, "no solver launch");
-        assert_eq!(counts.gemm_calls, 0, "no assembly");
+        assert_eq!(
+            (counts.solver_calls, counts.small_factor_launches),
+            (0, 0),
+            "no solver launch"
+        );
         assert_eq!(counts.d2h_calls, 1, "one admission download at B={count}");
     }
 }
@@ -445,6 +497,36 @@ fn non_finite_entries_and_eigenvalues_reject_their_members() {
         rejected(stack.eigh_full(cuda, &[0], &[1], HermitianTol::DEFAULT)),
         vec![(0, fault), (3, fault)]
     );
+
+    // Member 1 overflows only in a sector the kernel solves, member 3 only
+    // in the one the provider solves.
+    let cuda = &mut cuda_engine_on(CudaSmallFactorCosts::ALL_KERNEL);
+    let leg = mixed_route_leg();
+    let inputs: Vec<_> = (0..5)
+        .map(|member| {
+            TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
+                let overflows = match member {
+                    1 => *trees.coupled() == symtn::sector::U1Irrep::new(0).unwrap(),
+                    3 => *trees.coupled() == symtn::sector::U1Irrep::new(1).unwrap(),
+                    _ => false,
+                };
+                if overflows {
+                    huge
+                } else {
+                    f64::from(u8::from(index[0] == index[1]))
+                }
+            })
+            .unwrap()
+        })
+        .collect();
+    let stack = StackedTensorMap::pack(&inputs)
+        .unwrap()
+        .place(cuda)
+        .unwrap();
+    assert_eq!(
+        rejected(stack.eigh_full(cuda, &[0], &[1], HermitianTol::DEFAULT)),
+        vec![(1, fault), (3, fault)]
+    );
 }
 
 /// One device call on `inputs`, every member checked gauge-free
@@ -519,9 +601,8 @@ fn check_complex_device_batch<R, D>(
     }
 }
 
-/// For two different single-member inputs (a complex device stack holds one
-/// member), the member passes
-/// [`check_complex_device_batch`] against the hand-made spectral oracle.
+/// Stacks of one and of three members pass [`check_complex_device_batch`]
+/// against the hand-made spectral oracle.
 fn complex_device_case<R, D>(label: &str, leg: GradedSpace<R>)
 where
     R: DeviceRule,
@@ -530,15 +611,9 @@ where
 {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    for salt in [0, 1] {
-        let (inputs, oracles) = spectral_members::<R, D>(&leg, 1, salt);
-        check_complex_device_batch(
-            engine,
-            cuda,
-            &format!("{label} input {salt}"),
-            &inputs,
-            Some(&oracles),
-        );
+    for count in [1, 3] {
+        let (inputs, oracles) = spectral_members::<R, D>(&leg, count, 0);
+        check_complex_device_batch(engine, cuda, label, &inputs, Some(&oracles));
     }
 }
 
@@ -566,17 +641,9 @@ where
 {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    for salt in [3, 4] {
-        let inputs = complex_hermitian_members::<R, D>(codomain, 1, salt);
-        assert!(inputs[0].subblock_count() > 3, "{label}: several blocks");
-        check_complex_device_batch(
-            engine,
-            cuda,
-            &format!("{label} input {salt}"),
-            &inputs,
-            None,
-        );
-    }
+    let inputs = complex_hermitian_members::<R, D>(codomain, 2, 3);
+    assert!(inputs[0].subblock_count() > 3, "{label}: several blocks");
+    check_complex_device_batch(engine, cuda, label, &inputs, None);
 }
 
 #[test]
@@ -600,13 +667,13 @@ where
     let (leg, _) = u1_legs();
     // `Sᵀ = S` with imaginary off-diagonal entries: equal to its transpose,
     // not to its conjugate transpose.
-    let inputs = [
-        TensorMap::<_, D>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
-            let (lo, hi) = (index[0].min(index[1]), index[0].max(index[1]));
-            D::entry(1.0 + lo as f64, (hi - lo) as f64 / 2.0)
-        })
-        .unwrap(),
-    ];
+    let symmetric = TensorMap::<_, D>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        let (lo, hi) = (index[0].min(index[1]), index[0].max(index[1]));
+        D::entry(1.0 + lo as f64, (hi - lo) as f64 / 2.0)
+    })
+    .unwrap();
+    let (mut inputs, _) = spectral_members::<_, D>(&leg, 3, 0);
+    inputs[1] = symmetric;
     let stack = StackedTensorMap::pack(&inputs)
         .unwrap()
         .place(cuda)
@@ -614,8 +681,13 @@ where
     let before = cuda_transfer_stats();
     let got = rejected(stack.eigh_full(cuda, &[0], &[1], HermitianTol::DEFAULT));
     let counts = delta(cuda_transfer_stats(), before);
-    assert_eq!(got, vec![(0, MemberFault::NotHermitian)], "{}", D::NAME);
-    assert_eq!(counts.solver_calls, 0, "{}: no solver launch", D::NAME);
+    assert_eq!(got, vec![(1, MemberFault::NotHermitian)], "{}", D::NAME);
+    assert_eq!(
+        (counts.solver_calls, counts.small_factor_launches),
+        (0, 0),
+        "{}: no solver launch",
+        D::NAME
+    );
 }
 
 #[test]
@@ -623,59 +695,6 @@ where
 fn a_complex_symmetric_device_member_is_rejected_before_any_solver_launch() {
     complex_symmetric_device_member_is_rejected::<Complex64>();
     complex_symmetric_device_member_is_rejected::<Complex32>();
-}
-
-/// Complex stacks of `B = 2` and `17` are refused as unsupported with no
-/// device work, and the single-member stack of the same signature (the
-/// control) succeeds.
-fn complex_device_batches_are_refused<D>()
-where
-    D: ComplexPayload + symtn::bounds::CudaFactorizationPayload,
-{
-    let cuda = &mut crate::common::cuda_engine();
-    let (leg, _) = u1_legs();
-    let stack = |cuda: &mut symtn::CudaEngine, count| {
-        let (inputs, _) = spectral_members::<_, D>(&leg, count, 0);
-        StackedTensorMap::pack(&inputs)
-            .unwrap()
-            .place(cuda)
-            .unwrap()
-    };
-    for count in [2, 17] {
-        let batch = stack(cuda, count);
-        let before = cuda_transfer_stats();
-        let result = batch
-            .eigh_full(cuda, &[0], &[1], HermitianTol::DEFAULT)
-            .map(|_| ());
-        let counts = delta(cuda_transfer_stats(), before);
-        assert!(
-            matches!(
-                &result,
-                Err(BatchError::Operation(symtn::Error::Operation(error))) if matches!(
-                    **error,
-                    symtn::error::OperationError::Dense(symtn_dense::DenseError::Unsupported { .. })
-                )
-            ),
-            "{} B={count}: {result:?}",
-            D::NAME
-        );
-        assert_eq!(
-            counts,
-            Default::default(),
-            "{} B={count}: no device work",
-            D::NAME
-        );
-    }
-    stack(cuda, 1)
-        .eigh_full(cuda, &[0], &[1], HermitianTol::DEFAULT)
-        .unwrap();
-}
-
-#[test]
-#[ignore = "requires a real CUDA device"]
-fn complex_device_stacks_of_more_than_one_member_are_unsupported() {
-    complex_device_batches_are_refused::<Complex64>();
-    complex_device_batches_are_refused::<Complex32>();
 }
 
 /// The eigenvalue stack of a payload `D`.

@@ -83,7 +83,7 @@ fn eigh_assembly_gemms_and_uploads_do_not_depend_on_the_tree_count() {
         let after = cuda_transfer_stats();
         let gemms = after.gemm_calls - before.gemm_calls;
         // cuSOLVER's ascending order is the published one: the
-        // eigenvectors are copied, with no selector GEMM.
+        // eigenvectors are copied, not multiplied.
         assert_eq!(gemms, 0);
         counts.push((
             after.h2d_calls - before.h2d_calls,
@@ -109,8 +109,8 @@ fn eigh_assembly_gemms_and_uploads_do_not_depend_on_the_tree_count() {
         close(engine, &lhs, &rhs);
     }
     // The same sectors and sizes, so every upload is independent of the tree
-    // count. The selector-free copy counts and the selector path are asserted
-    // in-crate (`typed_cuda_eigh_ascending_order_assembles_by_one_copy_per_sector`,
-    // `typed_cuda_eigh_selector_assembly_applies_a_non_identity_order`).
+    // count. The copy counts and another solver order are asserted in-crate
+    // (`typed_cuda_eigh_ascending_order_assembles_by_one_copy_per_sector`,
+    // `a_solver_order_that_is_not_ascending_is_reordered_per_member`).
     assert_eq!(counts[0], counts[1], "uploads do not depend on the trees");
 }

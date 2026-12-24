@@ -1,6 +1,8 @@
+use super::cuda_factor::{cuda_factor, missing_factor, CudaFactors, FactorJobs};
 use super::cuda_storage::CudaAdmission;
 use super::*;
 use crate::typed::factorize::SpectrumMap;
+use symtn_dense::CudaSmallFactorOp;
 
 /// A factor-plan failure of the rule's fusion mode, as the facade reports it
 /// on the Host.
@@ -490,15 +492,13 @@ pub(crate) fn cuda_require_hermitian<D: CudaFactorizationPayload>(
 }
 
 /// The device compute step of EIGH, after the finite-input and Hermitian
-/// admissions: every nonzero-order sector of `plan` from `source` into fresh
-/// zeroed `d` (of `middle_len`, the eigenvalues on the diagonals of
-/// `middle_regions`) and `v` buffers, the small blocks in one kernel launch
-/// first and every other block by its own cuSOLVER `syevd`.
+/// admissions: `d` (of `middle_len`, the eigenvalues on the diagonals of
+/// `middle_regions`) and `v` of every nonzero-order sector of `plan`.
 ///
-/// The one device body of a whole payload (the plan itself) and of a part
-/// of a mixed-residency payload ([`CompactFactorPlan::restrict`], with its
-/// part of the bond's regions); the small-factor rule then sees only that
-/// part's blocks.
+/// This and its two siblings are [`cuda_factor()`] on the jobs of one plan: a
+/// whole payload's, or that of a part of a mixed-residency payload
+/// ([`CompactFactorPlan::restrict`], with its part of the bond's regions),
+/// where the small-factor rule sees only that part's blocks.
 pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
     cuda: &mut CudaDenseContext,
     source: &CudaStorage<D>,
@@ -506,233 +506,15 @@ pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
     middle_regions: &[CoupledSectorRegion],
     middle_len: usize,
 ) -> Result<(CudaStorage<RealOf<D>>, CudaStorage<D>), RegionError> {
-    let mut diagonal_data = CudaStorage::zeros(cuda, middle_len)?;
-    let mut vector_data = CudaStorage::zeros(cuda, plan.left_len())?;
-    // The small blocks in one launch first, then every other block by
-    // its own cuSOLVER `syevd`.
-    let (kernel, launch) = small_eigh_routes::<D>(
-        cuda,
-        plan,
-        middle_regions,
-        &source.0,
-        &mut vector_data,
-        &mut diagonal_data,
-    )?;
-    let kernel_statuses = |cuda: &CudaDenseContext| -> Result<Vec<(usize, i64)>, Error> {
-        launch
-            .as_ref()
-            .map_or(Ok(Vec::new()), |launch| launch.statuses(cuda))
-    };
-
-    let (spectra, mut raw_vectors, orders, permuted) = {
-        let mut device_spectra = Vec::with_capacity(plan.source_regions().len());
-        let mut vectors = Vec::with_capacity(plan.source_regions().len());
-        for (index, region) in plan.source_regions().iter().enumerate() {
-            let n = region.rows();
-            if n == 0 || kernel[index] {
-                vectors.push(None);
-                continue;
-            }
-            let solved = typed_cuda_eigh_region::<D>(cuda, &source.0, region.range().start, n);
-            #[cfg(test)]
-            let solved = solved.and_then(|solved| {
-                inject_cuda_eigh_failure("decomposition")?;
-                Ok(solved)
-            });
-            let (values, vector) = match solved {
-                Ok(solved) => solved,
-                // A kernel sector below this one that failed its solve
-                // is the call's error, as on the per-block route.
-                Err(error) => {
-                    return Err(first_status(
-                        &kernel_statuses(cuda)?,
-                        symtn_dense::STATUS_SWEEP_CAP,
-                        index,
-                    )
-                    .map_or(RegionError::at(plan, index, error), |region| {
-                        RegionError::at(
-                            plan,
-                            region,
-                            sweep_cap_error(
-                                symtn_dense::CudaSmallFactorOp::Eigh,
-                                plan.global_region(region),
-                            ),
-                        )
-                    }))
-                }
-            };
-            device_spectra.push(values);
-            vectors.push(Some(vector));
-        }
-        let mut downloaded = cuda_download_spectra::<D>(cuda, &device_spectra)?.into_iter();
-        let statuses = kernel_statuses(cuda)?;
-        if let Some(region) = first_status(
-            &statuses,
-            symtn_dense::STATUS_SWEEP_CAP,
-            plan.source_regions().len(),
-        ) {
-            return Err(RegionError::at(
-                plan,
-                region,
-                sweep_cap_error(
-                    symtn_dense::CudaSmallFactorOp::Eigh,
-                    plan.global_region(region),
-                ),
-            ));
-        }
-        let nonfinite = || {
-            OperationError::Dense(symtn_dense::DenseError::NumericalFailure {
-                backend: symtn_dense::DenseBackend::Cuda,
-                op: symtn_matrixalgebra::seam::EIGH_EIGENVALUE_CHECK,
-                message: "eigenvalues must be finite".to_string(),
-            })
-        };
-        let mut spectra = Vec::with_capacity(plan.source_regions().len());
-        let mut orders = Vec::with_capacity(plan.source_regions().len());
-        let mut permuted = false;
-        for (index, region) in plan.source_regions().iter().enumerate() {
-            let n = region.rows();
-            if kernel[index] {
-                // The kernel wrote this sector sorted; only its verdict
-                // on finite eigenvalues is checked here, in sector order.
-                if first_status(&statuses, symtn_dense::STATUS_NONFINITE, index + 1) == Some(index)
-                {
-                    return Err(RegionError::at(plan, index, nonfinite()));
-                }
-                orders.push(Vec::new());
-                continue;
-            }
-            let values = if n == 0 {
-                Vec::new()
-            } else {
-                downloaded.next().ok_or_else(|| {
-                    internal_layout_error("CUDA EIGH spectrum count does not match its blocks")
-                })?
-            };
-            if values.iter().any(|&value| !value.into().is_finite()) {
-                return Err(RegionError::at(plan, index, nonfinite()));
-            }
-            let mut order = vec![0; n];
-            let reorder = symtn_matrixalgebra::seam::ascending_eigh_order(&values, &mut order);
-            let sorted = if reorder {
-                permuted = true;
-                order.iter().map(|&index| values[index]).collect()
-            } else {
-                values
-            };
-            spectra.push(symtn_matrixalgebra::SectorSpectrum {
-                sector: region.coupled(),
-                values: sorted,
-            });
-            orders.push(order);
-        }
-        (spectra, vectors, orders, permuted)
-    };
-
-    let kernel_sectors: HashSet<SectorId> = plan
-        .source_regions()
-        .iter()
-        .zip(&kernel)
-        .filter(|(_, kernel)| **kernel)
-        .map(|(region, _)| region.coupled())
-        .collect();
-    write_diagonal_values(
-        cuda,
-        middle_regions,
-        &mut diagonal_data,
-        &spectra,
-        &kernel_sectors,
-    )?;
-    let per_block = || executed_routes(plan).filter(|(route, _, _)| !kernel[route.source_region()]);
-    // Every per-block route's `full_rank x kept` column selector, packed
-    // back to back so the call makes one upload whatever its route count.
-    let mut selector_offsets = Vec::with_capacity(plan.routes().len());
-    let mut selector_len = 0usize;
-    for (route, _, _) in per_block() {
-        if route.rank() > orders[route.source_region()].len() {
-            return Err(
-                internal_layout_error("CUDA EIGH rank exceeds its eigenvector order").into(),
-            );
-        }
-        selector_offsets.push(selector_len);
-        selector_len += route.rank() * route.rank();
-    }
-    // cuSOLVER `syevd` is ascending, so every order is normally the
-    // identity: then each route is a plain column copy and no selector is
-    // uploaded or multiplied.
-    let selector = if selector_len == 0 || !permuted {
-        None
-    } else {
-        Some(upload_selector(
-            cuda,
-            selector_len,
-            1,
-            per_block()
-                .zip(&selector_offsets)
-                .flat_map(|((route, _, _), &offset)| {
-                    let n = route.rank();
-                    orders[route.source_region()][..n]
-                        .iter()
-                        .enumerate()
-                        .map(move |(column, &row)| (offset + row + n * column, 0, D::ONE))
-                }),
-        )?)
-    };
-    for ((route, left, _), &selector_offset) in per_block().zip(&selector_offsets) {
-        #[cfg(test)]
-        inject_cuda_eigh_failure("assembly")?;
-        let mut raw = raw_vectors[route.source_region()]
-            .take()
-            .ok_or_else(|| internal_layout_error("CUDA EIGH route has no eigenvectors"))?;
-        // The Host gauge: the first largest-|v| entry of each
-        // eigenvector real and non-negative. Per column, so it commutes
-        // with the ascending reorder below.
-        cuda_column_gauge::<D>(cuda, &mut raw, None).map_err(dense_err)?;
-        let left_region = &plan.left_regions()[left];
-        if !plan.left_preserves_trees(route) {
-            return Err(internal_layout_error(
-                "a CUDA EIGH eigenvector region does not reproduce its source tree layout",
-            )
-            .into());
-        }
-        let n = route.rank();
-        match selector.as_ref() {
-            None => copy_whole_factor(cuda, &mut vector_data, left_region, &raw)?,
-            Some(selector) => assemble_aligned_left_factor(
-                cuda,
-                &mut vector_data,
-                left_region,
-                &raw,
-                n,
-                selector,
-                selector_offset,
-                n,
-            )?,
-        }
-    }
-    Ok((diagonal_data, vector_data))
-}
-
-#[cfg(test)]
-fn inject_cuda_eigh_failure(stage: &'static str) -> Result<(), Error> {
-    if probe::fires(probe::Fault::CudaEigh(stage)) {
-        return Err(Error::InvalidArgument(format!(
-            "injected CUDA EIGH {stage} failure"
-        )));
-    }
-    Ok(())
+    let middle = Some((middle_regions, middle_len));
+    let jobs = FactorJobs::of_plan(CudaSmallFactorOp::Eigh, plan, source.len(), middle)?;
+    let CudaFactors { left, middle, .. } = cuda_factor(cuda, source, &jobs)?;
+    Ok((middle.ok_or_else(missing_factor)?, left))
 }
 
 /// The device compute step of compact SVD, after the finite-input check:
-/// every nonzero-rank route of `plan` from `source` into fresh zeroed `u`,
-/// `s` and `vh` buffers (`s` of `middle_len`, the singular values on the
-/// diagonals of `middle_regions`), the small blocks in one kernel launch
-/// first and every other block by its own cuSOLVER SVD.
-///
-/// The one device body of a whole payload (the plan itself) and of a part
-/// of a mixed-residency payload ([`CompactFactorPlan::restrict`], with its
-/// part of the bond's regions); the small-factor rule then sees only that
-/// part's blocks.
+/// `u`, `s` (of `middle_len`, the singular values on the diagonals of
+/// `middle_regions`) and `vh` of every nonzero-rank route of `plan`.
 #[allow(clippy::type_complexity)]
 pub(crate) fn cuda_svd_compact_regions<D: CudaFactorizationPayload>(
     cuda: &mut CudaDenseContext,
@@ -741,169 +523,30 @@ pub(crate) fn cuda_svd_compact_regions<D: CudaFactorizationPayload>(
     middle_regions: &[CoupledSectorRegion],
     middle_len: usize,
 ) -> Result<(CudaStorage<D>, CudaStorage<RealOf<D>>, CudaStorage<D>), RegionError> {
-    let diagonals = validate_cuda_svd_middle_regions(plan, middle_regions)?;
-    let mut left_data = CudaStorage::zeros(cuda, plan.left_len())?;
-    #[cfg(test)]
-    probe::hit(probe::Event::CudaSvdZeroOutput);
-    let mut right_data = CudaStorage::zeros(cuda, plan.right_len())?;
-    #[cfg(test)]
-    probe::hit(probe::Event::CudaSvdZeroOutput);
-    // Every value of the zeroed outputs then arrives by a device copy.
-    let mut middle_data = CudaStorage::zeros(cuda, middle_len)?;
-    #[cfg(test)]
-    probe::hit(probe::Event::CudaSvdZeroOutput);
-
-    let routes: Vec<_> = executed_routes(plan).collect();
-    for &(route, _, _) in &routes {
-        require_aligned_route(plan, route)?;
-    }
-    // The small blocks in one launch first, then every other block
-    // by its own cuSOLVER SVD.
-    let (kernel, launch) = small_svd_routes::<D>(
-        cuda,
-        plan,
-        &routes,
-        &diagonals,
-        &source.0,
-        [&mut left_data, &mut right_data],
-        &mut middle_data,
-    )?;
-    // A kernel job below `below` that reached its sweep cap.
-    let capped = |cuda: &CudaDenseContext, below: usize| -> Result<Option<RegionError>, Error> {
-        let Some(launch) = &launch else {
-            return Ok(None);
-        };
-        Ok(first_status(
-            &launch.statuses(cuda)?,
-            symtn_dense::STATUS_SWEEP_CAP,
-            below,
-        )
-        .map(|region| {
-            RegionError::at(
-                plan,
-                region,
-                sweep_cap_error(
-                    symtn_dense::CudaSmallFactorOp::Svd,
-                    plan.global_region(region),
-                ),
-            )
-        }))
-    };
-    for ((&(route, left, right), &diagonal), _) in routes
-        .iter()
-        .zip(&diagonals)
-        .zip(&kernel)
-        .filter(|(_, kernel)| !**kernel)
-    {
-        let rank = route.rank();
-        let source_region = &plan.source_regions()[route.source_region()];
-        let left_region = &plan.left_regions()[left];
-        let right_region = &plan.right_regions()[right];
-        let solved = cuda_svd_region::<D>(
-            cuda,
-            &source.0,
-            source_region.range().start,
-            source_region.rows(),
-            source_region.cols(),
-        );
-        #[cfg(test)]
-        let solved = solved.and_then(|solved| {
-            if probe::fires(probe::Fault::CudaSvd) {
-                return Err(Error::InvalidArgument(
-                    "injected CUDA SVD decomposition failure".into(),
-                ));
-            }
-            Ok(solved)
-        });
-        // A kernel sector below this one that failed its solve is
-        // the call's error, as on the per-block route.
-        let (mut u, spectrum, mut vh) = match solved {
-            Ok(solved) => solved,
-            Err(error) => {
-                return Err(capped(cuda, route.source_region())?
-                    .unwrap_or_else(|| RegionError::at(plan, route.source_region(), error)))
-            }
-        };
-        if spectrum.len() != rank {
-            return Err(internal_layout_error(
-                "compact SVD spectrum length does not match its source route",
-            )
-            .into());
-        }
-        // The Host gauge: the first largest-|U| entry of each column
-        // real and non-negative.
-        cuda_column_gauge::<D>(cuda, &mut u, Some(&mut vh)).map_err(dense_err)?;
-        // The scratch owns all route-local allocations. It is dropped
-        // at the end of this iteration, bounding peak raw-factor
-        // storage independently of the number of sectors.
-        let scratch = TypedCudaSvdScratch::<D>::new(u, vh);
-        // Compact SVD keeps the full rank by construction, so the same
-        // proved layout identity applies as for QR.
-        copy_whole_factor(cuda, &mut left_data, left_region, &scratch.left)?;
-        copy_whole_factor(cuda, &mut right_data, right_region, &scratch.right)?;
-        symtn_dense::cuda_copy_spectrum_into::<RealOf<D>>(
-            cuda,
-            spectrum,
-            &mut middle_data.0,
-            diagonal,
-            rank + 1,
-        )
-        .map_err(dense_err)?;
-    }
-    if let Some(error) = capped(cuda, plan.source_regions().len())? {
-        return Err(error);
-    }
-    Ok((left_data, middle_data, right_data))
+    let middle = Some((middle_regions, middle_len));
+    let jobs = FactorJobs::of_plan(CudaSmallFactorOp::Svd, plan, source.len(), middle)?;
+    let CudaFactors {
+        left,
+        right,
+        middle,
+    } = cuda_factor(cuda, source, &jobs)?;
+    Ok((
+        left,
+        middle.ok_or_else(missing_factor)?,
+        right.ok_or_else(missing_factor)?,
+    ))
 }
 
-/// The device compute step of compact QR, after the finite-input check:
-/// every nonzero-rank route of `plan` from `source` into fresh zeroed `q`
-/// and `r` buffers of the plan's factor lengths, the small blocks in one
-/// kernel launch first and every other block by its own cuSOLVER QR.
-///
-/// The one device body of a whole payload (the plan itself) and of a part
-/// of a mixed-residency payload ([`CompactFactorPlan::restrict`]); the
-/// small-factor rule then sees only that part's blocks.
+/// The device compute step of compact QR, after the finite-input check: `q`
+/// and `r` of every nonzero-rank route of `plan`.
 pub(crate) fn cuda_qr_compact_regions<D: CudaFactorizationPayload>(
     cuda: &mut CudaDenseContext,
     source: &CudaStorage<D>,
     plan: &CompactFactorPlan,
 ) -> Result<(CudaStorage<D>, CudaStorage<D>), RegionError> {
-    let mut left_data = CudaStorage::zeros(cuda, plan.left_len())?;
-    #[cfg(test)]
-    probe::hit(probe::Event::CudaQrZeroOutput);
-    let mut right_data = CudaStorage::zeros(cuda, plan.right_len())?;
-    #[cfg(test)]
-    probe::hit(probe::Event::CudaQrZeroOutput);
-    let routes: Vec<_> = executed_routes(plan).collect();
-    for &(route, _, _) in &routes {
-        require_aligned_route(plan, route)?;
-    }
-    let kernel = small_qr_routes::<D>(
-        cuda,
-        plan,
-        &routes,
-        &source.0,
-        &mut left_data,
-        &mut right_data,
-    )?;
-    for (&(route, left, right), _) in routes.iter().zip(&kernel).filter(|(_, kernel)| !**kernel) {
-        let source_region = &plan.source_regions()[route.source_region()];
-        let left_region = &plan.left_regions()[left];
-        let right_region = &plan.right_regions()[right];
-        let (raw_left, raw_right) = cuda_qr_region::<D>(
-            cuda,
-            &source.0,
-            source_region.range().start,
-            source_region.rows(),
-            source_region.cols(),
-        )
-        .map_err(|error| RegionError::at(plan, route.source_region(), error))?;
-        let scratch = TypedCudaQrScratch::new(raw_left, raw_right);
-        copy_whole_factor(cuda, &mut left_data, left_region, &scratch.left)?;
-        copy_whole_factor(cuda, &mut right_data, right_region, &scratch.right)?;
-    }
-    Ok((left_data, right_data))
+    let jobs = FactorJobs::of_plan(CudaSmallFactorOp::Qr, plan, source.len(), None)?;
+    let CudaFactors { left, right, .. } = cuda_factor(cuda, source, &jobs)?;
+    Ok((left, right.ok_or_else(missing_factor)?))
 }
 
 /// Per entry of `diagonals`, that diagonal of each of the `members` members

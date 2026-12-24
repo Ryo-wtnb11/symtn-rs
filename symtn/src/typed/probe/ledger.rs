@@ -47,48 +47,30 @@ pub(crate) enum Event {
     /// A device arithmetic kernel ran on a non-empty region.
     #[cfg(feature = "cuda")]
     CudaArithmeticKernel,
-    /// A device QR decomposition ran on one region.
+    /// A provider call of a device factorization returned on one block.
     #[cfg(feature = "cuda")]
-    CudaQrDecomposition,
-    /// A whole-factor copy on a device assembly route.
+    CudaFactorDecomposition,
+    /// One block's raw factor was copied into a device factorization output.
     #[cfg(feature = "cuda")]
     CudaFactorCopy,
-    /// A host-built assembly selector was uploaded.
+    /// A device factorization output was allocated zeroed on the device.
     #[cfg(feature = "cuda")]
-    CudaSelectorUpload,
-    /// A device QR output was allocated zeroed on the device.
-    #[cfg(feature = "cuda")]
-    CudaQrZeroOutput,
-    /// A device factor assembly GEMM ran.
-    #[cfg(feature = "cuda")]
-    CudaAssemblyGemm,
-    /// A device SVD decomposition returned on one region.
-    #[cfg(feature = "cuda")]
-    CudaSvdDecomposition,
-    /// Singular values those decompositions returned.
-    #[cfg(feature = "cuda")]
-    CudaSvdSpectrumScalar,
-    /// A device SVD output was allocated zeroed on the device.
-    #[cfg(feature = "cuda")]
-    CudaSvdZeroOutput,
+    CudaFactorZeroOutput,
 }
 
 const EVENTS: usize = 32;
 #[cfg(not(feature = "cuda"))]
 const _: () = assert!((Event::DiagonalMaterialization as usize) < EVENTS);
 #[cfg(feature = "cuda")]
-const _: () = assert!((Event::CudaSvdZeroOutput as usize) < EVENTS);
+const _: () = assert!((Event::CudaFactorZeroOutput as usize) < EVENTS);
 
 /// Objects alive at once, whose peak a test bounds.
 #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Gauge {
-    /// Device QR route scratch.
+    /// The raw factors of one block of a device QR or SVD.
     #[cfg(feature = "cuda")]
-    CudaQrScratch,
-    /// Device SVD route scratch.
-    #[cfg(feature = "cuda")]
-    CudaSvdScratch,
+    CudaFactorScratch,
 }
 
 const GAUGES: usize = 3;
@@ -99,12 +81,10 @@ pub(crate) enum Fault {
     /// The checked tensor product fails after its provider work, before
     /// scattering its payload.
     TensorProductScatter,
-    /// Device `eigh_full` fails at one check of the named stage.
+    /// A device factorization fails at one block of the named stage: its
+    /// provider "decomposition", or the "assembly" of an EIGH.
     #[cfg(feature = "cuda")]
-    CudaEigh(&'static str),
-    /// Device `svd_compact`'s per-block solve fails.
-    #[cfg(feature = "cuda")]
-    CudaSvd,
+    CudaFactor(&'static str),
 }
 
 pub(super) struct Probe {

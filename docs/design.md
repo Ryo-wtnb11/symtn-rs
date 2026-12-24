@@ -147,7 +147,9 @@ eigenvalues, one flat buffer per sector. Host stacks also have `qr_compact`,
 `qr_full`, `lq_compact`, `lq_full`, `left_null`, `right_null`, `svd_compact`,
 `svd_full`, `left_polar` and `right_polar`; a CUDA stack has no such method,
 which is a compile error. The products of a polar decomposition are part of
-its solver job, so they run on the solver's lanes.
+its solver job, so they run on the solver's lanes. On CUDA an eager
+factorization is the stacked one of a single member: both run one device core
+over a list of (coupled sector, member) jobs.
 
 There is no general public work graph or symtn-owned second CPU scheduler.
 
