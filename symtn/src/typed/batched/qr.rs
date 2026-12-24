@@ -1,15 +1,15 @@
-//! Stacked QR, LQ and shape-based null spaces: every factor lies on one side
-//! of the source, so one route builder serves all of them.
+//! Stacked QR, LQ and shape-based null spaces.
 
-use super::factor::{StackFactorExec, StackFactors, StackOp, StackOutput, StackRoutes};
+use super::factor::{StackFactorExec, StackFactors, StackOp, StackRoutes};
+use super::routes::{factor_routes, stack_op, Read};
 use super::*;
 use crate::typed::{ExecContext, Lq, Qr};
 use symtn_core::MultiplicityFreeAdmissionMode;
-use symtn_dense::{destination_outputs, DenseFactorization, DestinationOutput, FactorGauge};
+use symtn_dense::{DenseFactorization, FactorGauge};
 use symtn_matrixalgebra::seam::{
     compact_factor_routes, full_factor_spaces, null_factor_space,
     op::{LeftNull, LqCompact, LqFull, QrCompact, QrFull, RightNull},
-    FactorFamily, MemberBlock,
+    FactorFamily,
 };
 
 impl<R, D, S> StackedTensorMap<R, D, S>
@@ -194,116 +194,6 @@ fn factor(
     }
 }
 
-/// Whether the kernel factors each source block or its transpose. The
-/// kernel's first factor is the left one of the block it factors, so a
-/// transposed operation lists its right factor first and lands both factors
-/// transposed.
-#[derive(Clone, Copy, PartialEq)]
-enum Read {
-    Block,
-    Transposed,
-}
-
-/// The routes of an operation whose factors, in `kernel`'s output order, have
-/// the spaces `factors`. A source block is solved when the first factor has
-/// its sector; a block of a factor that no solve writes is an identity.
-fn one_sided_routes<R>(
-    source: &BoundDynamicFusionMapSpace<R>,
-    kernel: DenseFactorization,
-    read: Read,
-    factors: impl IntoIterator<Item = BoundDynamicFusionMapSpace<R>>,
-) -> Result<StackRoutes<R>, Error> {
-    let regions_of = |space: &BoundDynamicFusionMapSpace<R>| {
-        let space = space.space();
-        space
-            .structure()
-            .coupled_sector_regions(space.nout())?
-            .filter(|regions| regions.is_sorted_by_key(CoupledSectorRegion::coupled))
-            .ok_or_else(|| {
-                internal_layout_error(
-                    "a stacked factorization needs packed coupled-sector regions in sector order",
-                )
-            })
-    };
-    let placed = |[rows, cols]: [usize; 2]| match read {
-        Read::Block => [rows, cols],
-        Read::Transposed => [cols, rows],
-    };
-    let source_regions = regions_of(source)?;
-    // Each source region's place among the solved blocks, given by the first
-    // factor.
-    let mut solved = vec![None; source_regions.len()];
-    let mut shapes = Vec::with_capacity(source_regions.len());
-    let mut sources = Vec::with_capacity(source_regions.len());
-    let mut payload = Vec::with_capacity(2);
-    for (index, space) in factors.into_iter().enumerate() {
-        let regions = regions_of(&space)?;
-        let is_left = (index == 0) == (read == Read::Block);
-        let mut blocks = Vec::with_capacity(regions.len());
-        let mut identities = Vec::new();
-        for region in regions.iter() {
-            let offset = region.range().start;
-            let from = source_regions
-                .binary_search_by_key(&region.coupled(), CoupledSectorRegion::coupled)
-                .ok()
-                .filter(|&at| !source_regions[at].range().is_empty());
-            if let (0, Some(at)) = (index, from) {
-                let from = &source_regions[at];
-                solved[at] = Some(shapes.len());
-                shapes.push(placed([from.rows(), from.cols()]));
-                sources.push(MemberBlock {
-                    offset: from.range().start,
-                    strides: placed([1, from.rows()]),
-                });
-            }
-            let Some((from, block)) = from.and_then(|at| Some((&source_regions[at], solved[at]?)))
-            else {
-                if region.rows() != region.cols() {
-                    return Err(internal_layout_error(
-                        "a factor block without a solve is not square",
-                    ));
-                }
-                identities.push((offset, region.rows()));
-                continue;
-            };
-            let extents = [region.rows(), region.cols()];
-            let written =
-                destination_outputs(kernel, shapes[block]).map_err(OperationError::Dense)?[index];
-            let same_trees = if is_left {
-                region.row_trees() == from.row_trees()
-            } else {
-                region.col_trees() == from.col_trees()
-            };
-            if written != Some(DestinationOutput::Factor(placed(extents))) || !same_trees {
-                return Err(internal_layout_error(
-                    "a factor block does not reproduce its source layout",
-                ));
-            }
-            blocks.push(MemberBlock {
-                offset,
-                strides: placed([1, region.rows()]),
-            });
-        }
-        // Both region lists are in sector order, so an equal count puts
-        // `blocks` in the order of `shapes`.
-        if blocks.len() != shapes.len() {
-            return Err(internal_layout_error("a solved block has no factor block"));
-        }
-        payload.push(StackOutput {
-            space,
-            blocks,
-            identities,
-        });
-    }
-    Ok(StackRoutes {
-        source_regions,
-        shapes,
-        sources,
-        payload,
-        real: None,
-    })
-}
-
 /// The spaces of the compact factors, left then right.
 fn compact_spaces<R>(
     source: &BoundDynamicFusionMapSpace<R>,
@@ -315,94 +205,52 @@ where
     Ok([plan.left_space(source)?, plan.right_space(source)?])
 }
 
-/// One operation: its kernel and gauge, how it reads a block, the spaces of
-/// the kernel's factors, and the result from them.
-macro_rules! one_sided_op {
-    (
-        $op:ident, $name:literal, $family:ident, $kernel:ident, $gauge:ident, $read:ident,
-        |$source:ident| $spaces:expr,
-        $output:ident, |$factors:ident| $finish:expr $(,)?
-    ) => {
-        impl<R, D> StackOp<R, D> for $op
-        where
-            R: TypedSectorAdmission<
-                    Sector = <R as SectorCodec>::Sector,
-                    Error = symtn_core::FusionAlgebraError,
-                    Mode = MultiplicityFreeAdmissionMode,
-                > + MultiplicityFreeRigidSymbols
-                + CheckedFusionAlgebra
-                + SectorCodec,
-            D: FactorScalar,
-        {
-            const NAME: &'static str = $name;
-            const KERNEL: (DenseFactorization, FactorGauge) =
-                (DenseFactorization::$kernel, FactorGauge::$gauge);
-            const FAMILY: FactorFamily = FactorFamily::$family;
-            type Output<S: FactorExec<R, D>> = $output<StackedTensorMap<R, D, S>>;
-
-            fn routes(
-                &self,
-                $source: &BoundDynamicFusionMapSpace<R>,
-            ) -> Result<StackRoutes<R>, Error> {
-                let kernel = DenseFactorization::$kernel;
-                one_sided_routes($source, kernel, Read::$read, $spaces)
-            }
-
-            fn finish<S: FactorExec<R, D>>(
-                &self,
-                mut $factors: StackFactors<'_, R, D, S>,
-            ) -> Result<Self::Output<S>, Error> {
-                Ok($finish)
-            }
-        }
-    };
-}
-
-type Basis<T> = T;
-
-one_sided_op!(
+stack_op!(
     QrCompact,
     "a stacked qr_compact",
     Qr,
     Qr,
     PositiveDiagonal,
     Block,
-    |source| compact_spaces(source)?,
-    Qr,
+    |source| (compact_spaces(source)?, None),
+    Qr<StackedTensorMap<R, D, S>>,
     |factors| Qr {
         q: factors.payload()?,
         r: factors.payload()?
     },
 );
-one_sided_op!(
+stack_op!(
     QrFull,
     "a stacked qr_full",
     Qr,
     QrFull,
     PositiveDiagonal,
     Block,
-    |source| full_factor_spaces::<MultiplicityFreeAdmissionMode, R>(source, false)?,
-    Qr,
+    |source| (
+        full_factor_spaces::<MultiplicityFreeAdmissionMode, R>(source, false)?,
+        None
+    ),
+    Qr<StackedTensorMap<R, D, S>>,
     |factors| Qr {
         q: factors.payload()?,
         r: factors.payload()?
     },
 );
-one_sided_op!(
+stack_op!(
     LqCompact,
     "a stacked lq_compact",
     Lq,
     Lq,
     PositiveDiagonal,
     Block,
-    |source| compact_spaces(source)?,
-    Lq,
+    |source| (compact_spaces(source)?, None),
+    Lq<StackedTensorMap<R, D, S>>,
     |factors| Lq {
         l: factors.payload()?,
         q: factors.payload()?
     },
 );
-one_sided_op!(
+stack_op!(
     LqFull,
     "a stacked lq_full",
     Lq,
@@ -411,37 +259,33 @@ one_sided_op!(
     Transposed,
     |source| {
         let [l, q] = full_factor_spaces::<MultiplicityFreeAdmissionMode, R>(source, true)?;
-        [q, l]
+        ([q, l], None)
     },
-    Lq,
+    Lq<StackedTensorMap<R, D, S>>,
     |factors| Lq {
         q: factors.payload()?,
         l: factors.payload()?
     },
 );
-one_sided_op!(
+stack_op!(
     LeftNull,
     "a stacked left_null",
     Null,
     QrNull,
     AsSolved,
     Block,
-    |source| [null_factor_space::<MultiplicityFreeAdmissionMode, R>(
-        source, false
-    )?],
-    Basis,
+    |source| ([null_factor_space::<MultiplicityFreeAdmissionMode, R>(source, false)?], None),
+    StackedTensorMap<R, D, S>,
     |factors| factors.payload()?,
 );
-one_sided_op!(
+stack_op!(
     RightNull,
     "a stacked right_null",
     Null,
     QrNull,
     AsSolved,
     Transposed,
-    |source| [null_factor_space::<MultiplicityFreeAdmissionMode, R>(
-        source, true
-    )?],
-    Basis,
+    |source| ([null_factor_space::<MultiplicityFreeAdmissionMode, R>(source, true)?], None),
+    StackedTensorMap<R, D, S>,
     |factors| factors.payload()?,
 );

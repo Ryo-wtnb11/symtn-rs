@@ -8,13 +8,14 @@ use crate::prepared::{fz2u1_legs, su2_legs, u1_legs};
 use num_complex::Complex64;
 use std::cmp::Ordering;
 use symtn::bounds::{FactorScalar, FactorizationScalar};
-use symtn::error::{BatchError, FusionAlgebraError};
+use symtn::error::{BatchError, FusionAlgebraError, OperationError};
 use symtn::sector::{
     charge, CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols,
     SectorCodec, TypedSectorAdmission, U1FusionRule,
 };
 use symtn::{
-    CpuEngine, Eigh, Error, GradedSpace, HermitianTol, Lq, Qr, StackedTensorMap, TensorMap,
+    CpuEngine, Eigh, Error, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar,
+    StackedTensorMap, Svd, TensorMap,
 };
 
 trait Rule:
@@ -63,10 +64,19 @@ scalar!(f64, Complex64);
 type Factors<R, D> = Vec<TensorMap<R, D>>;
 type Split<'a> = (&'a [usize], &'a [usize]);
 
+/// The tensors an operation is defined on.
+#[derive(Clone, Copy, PartialEq)]
+enum Domain {
+    Any,
+    Hermitian,
+    /// At least as many rows as columns in every coupled sector.
+    Tall,
+    Wide,
+}
+
 struct Row<R: Rule, D: Scalar> {
     name: &'static str,
-    /// Defined on Hermitian tensors only.
-    hermitian: bool,
+    on: Domain,
     #[allow(clippy::type_complexity)]
     tensor: Option<fn(&mut CpuEngine, &TensorMap<R, D>, Split) -> Result<Factors<R, D>, Error>>,
     /// The factors of every member.
@@ -95,10 +105,10 @@ macro_rules! dense {
 /// `$method` returning `$result` with the factors `$factor`, on a tensor and
 /// on a stack.
 macro_rules! row {
-    ($method:ident($($arg:expr)?), $result:pat => [$($factor:ident $($spectrum:ident)?),+], $hermitian:expr, $law:expr) => {
+    ($method:ident($($arg:expr)?), $result:pat => [$($factor:ident $($spectrum:ident)?),+], $on:ident, $law:expr) => {
         Row {
             name: stringify!($method),
-            hermitian: $hermitian,
+            on: Domain::$on,
             tensor: Some(|engine, t, (rows, cols)| {
                 let $result = t.$method(engine, rows, cols $(, $arg)?)?;
                 Ok(vec![$(dense!(engine, $factor $(, $spectrum)?)),+])
@@ -116,35 +126,57 @@ macro_rules! row {
 
 fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
     let rows = vec![
-        row!(qr_compact(), Qr { q, r } => [q, r], false, |engine, what, t, f| {
+        row!(qr_compact(), Qr { q, r } => [q, r], Any, |engine, what, t, f| {
             product(engine, what, &f[0], &f[1], t);
             isometry(engine, what, &f[0]);
             triangular(engine, what, &f[1]);
         }),
-        row!(qr_full(), Qr { q, r } => [q, r], false, |engine, what, t, f| {
+        row!(qr_full(), Qr { q, r } => [q, r], Any, |engine, what, t, f| {
             product(engine, what, &f[0], &f[1], t);
             unitary(engine, what, &f[0]);
             triangular(engine, what, &f[1]);
         }),
-        row!(lq_compact(), Lq { l, q } => [l, q], false, |engine, what, t, f| {
+        row!(lq_compact(), Lq { l, q } => [l, q], Any, |engine, what, t, f| {
             product(engine, what, &f[0], &f[1], t);
             let q_dagger = dagger(engine, &f[1]);
             isometry(engine, what, &q_dagger);
             let l_dagger = dagger(engine, &f[0]);
             triangular(engine, what, &l_dagger);
         }),
-        row!(lq_full(), Lq { l, q } => [l, q], false, |engine, what, t, f| {
+        row!(lq_full(), Lq { l, q } => [l, q], Any, |engine, what, t, f| {
             product(engine, what, &f[0], &f[1], t);
             unitary(engine, what, &f[1]);
             let l_dagger = dagger(engine, &f[0]);
             triangular(engine, what, &l_dagger);
         }),
-        row!(left_null(), n => [n], false, |engine, what, t, f| null(engine, what, t, &f[0])),
-        row!(right_null(), n => [n], false, |engine, what, t, f| {
+        row!(left_null(), n => [n], Any, |engine, what, t, f| null(engine, what, t, &f[0])),
+        row!(right_null(), n => [n], Any, |engine, what, t, f| {
             let (t_dagger, n_dagger) = (dagger(engine, t), dagger(engine, &f[0]));
             null(engine, what, &t_dagger, &n_dagger);
         }),
-        row!(eigh_full(HermitianTol::DEFAULT), Eigh { d, v } => [d spectrum, v], true, |engine, what, t, f| {
+        row!(svd_compact(), Svd { u, s, vh } => [u, s spectrum, vh], Any, |engine, what, t, f| {
+            singular_values(engine, what, t, f);
+            isometry(engine, what, &f[0]);
+            let vh_dagger = dagger(engine, &f[2]);
+            isometry(engine, what, &vh_dagger);
+        }),
+        row!(svd_full(), Svd { u, s, vh } => [u, s spectrum, vh], Any, |engine, what, t, f| {
+            singular_values(engine, what, t, f);
+            unitary(engine, what, &f[0]);
+            unitary(engine, what, &f[2]);
+        }),
+        row!(left_polar(), LeftPolar { w, p } => [w, p], Tall, |engine, what, t, f| {
+            product(engine, what, &f[0], &f[1], t);
+            isometry(engine, what, &f[0]);
+            positive(engine, what, &f[1]);
+        }),
+        row!(right_polar(), RightPolar { p, wh } => [p, wh], Wide, |engine, what, t, f| {
+            product(engine, what, &f[0], &f[1], t);
+            let w = dagger(engine, &f[1]);
+            isometry(engine, what, &w);
+            positive(engine, what, &f[0]);
+        }),
+        row!(eigh_full(HermitianTol::DEFAULT), Eigh { d, v } => [d spectrum, v], Hermitian, |engine, what, t, f| {
             let (d, v): (&TensorMap<R, D>, _) = (&f[0], &f[1]);
             unitary(engine, what, v);
             let tv = t.compose(engine, v).unwrap();
@@ -161,7 +193,7 @@ fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
     ];
     assert_eq!(
         forms,
-        [7, 7],
+        [11, 11],
         "operations with a Host tensor and stack form"
     );
     rows
@@ -204,6 +236,51 @@ fn unitary<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, x: &TensorMap
     isometry(engine, what, x);
     let x_dagger = dagger(engine, x);
     isometry(engine, what, &x_dagger);
+}
+
+/// `u s vh` is `t`, and every sector matrix of `s` is diagonal with
+/// descending non-negative entries.
+fn singular_values<R: Rule, D: Scalar>(
+    engine: &mut CpuEngine,
+    what: &str,
+    t: &TensorMap<R, D>,
+    f: &[TensorMap<R, D>],
+) {
+    let us = f[0].compose(engine, &f[1]).unwrap();
+    product(engine, what, &us, &f[2], t);
+    for (sector, s) in sector_matrices!(engine, &f[1]) {
+        let mut last = f64::INFINITY;
+        for i in 0..s.rows {
+            for j in 0..s.cols {
+                let value = s.at(i, j);
+                let holds = value.im == 0.0
+                    && if i == j {
+                        let holds = (0.0..=last).contains(&value.re);
+                        last = value.re;
+                        holds
+                    } else {
+                        value.re == 0.0
+                    };
+                assert!(holds, "{what} {sector:?}: ({i}, {j}) = {value}");
+            }
+        }
+    }
+}
+
+/// `p` is Hermitian with no negative eigenvalue.
+fn positive<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, p: &TensorMap<R, D>) {
+    let p_dagger = dagger(engine, p);
+    close(engine, &format!("{what} Hermitian"), &p_dagger, p);
+    let (rows, cols) = split(p);
+    let spectra = p
+        .eigh_vals(engine, &rows, &cols, HermitianTol::DEFAULT)
+        .unwrap();
+    let scale = p.norm(engine).unwrap();
+    for spectrum in spectra {
+        for value in spectrum.values {
+            assert!(value >= -1e-12 * scale, "{what}: eigenvalue {value:e}");
+        }
+    }
 }
 
 /// Every sector matrix of `r : W <- domain` is upper triangular with a real
@@ -344,13 +421,39 @@ fn split<R: Rule, D: Scalar>(t: &TensorMap<R, D>) -> (Vec<usize>, Vec<usize>) {
     )
 }
 
+/// Whether `on` holds `t`, one of the members of a group that is or is not
+/// `hermitian`.
+fn defined<R: Rule, D: Scalar>(on: Domain, hermitian: bool, t: &TensorMap<R, D>) -> bool {
+    let engine = &mut CpuEngine::serial();
+    let mut orders = |space: &[GradedSpace<R>]| {
+        let one: TensorMap<R, D> = TensorMap::isomorphism(engine, space, space).unwrap();
+        let blocks = sector_matrices!(engine, &one).into_iter();
+        blocks
+            .map(|(sector, m)| (sector, m.rows))
+            .collect::<Vec<_>>()
+    };
+    let (rows, cols) = (orders(&t.codomain()), orders(&t.domain()));
+    let covers = |large: &[_], small: &[_]| {
+        small
+            .iter()
+            .all(|(sector, n)| large.iter().any(|(s, m)| s == sector && m >= n))
+    };
+    match on {
+        Domain::Any => true,
+        Domain::Hermitian => hermitian,
+        Domain::Tall => covers(&rows, &cols),
+        Domain::Wide => covers(&cols, &rows),
+    }
+}
+
 fn check_laws<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[TensorMap<R, D>]) {
     let engine = &mut CpuEngine::serial();
     let (rows, cols) = split(&members[0]);
     for row in table::<R, D>() {
-        let Some(tensor) = row.tensor.filter(|_| hermitian || !row.hermitian) else {
+        let Some(tensor) = row.tensor else { continue };
+        if !defined(row.on, hermitian, &members[0]) {
             continue;
-        };
+        }
         for t in &members[..3] {
             let factors = tensor(engine, t, (&rows, &cols)).unwrap();
             (row.law)(engine, &format!("{} {what}", row.name), t, &factors);
@@ -371,7 +474,7 @@ fn check_members<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Ten
         let (Some(tensor), Some(stack)) = (row.tensor, row.stack) else {
             continue;
         };
-        if row.hermitian && !hermitian {
+        if !defined(row.on, hermitian, &members[0]) {
             continue;
         }
         for count in [1, members.len(), 3] {
@@ -423,15 +526,44 @@ fn stack_refuses_another_split() {
 #[test]
 fn stack_with_a_non_finite_member_fails_as_that_member() {
     let engine = &mut CpuEngine::serial();
-    let (v, w) = u1_legs();
-    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&w], 1).unwrap();
+    let (v, _) = u1_legs();
+    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1).unwrap();
     let bad = t.scale(engine, f64::NAN).unwrap();
     let stack = StackedTensorMap::pack(&[t, bad.clone()]).unwrap();
     let split: Split = (&[0], &[1]);
-    for row in table().into_iter().filter(|row| !row.hermitian) {
+    for row in table()
+        .into_iter()
+        .filter(|row| row.on != Domain::Hermitian)
+    {
         let expected = row.tensor.unwrap()(engine, &bad, split).err().unwrap();
         assert!(matches!(expected, Error::Operation(_)), "{}", row.name);
         let actual = row.stack.unwrap()(engine, &stack, split).err().unwrap();
         assert_eq!(actual, BatchError::Operation(expected), "{}", row.name);
+    }
+}
+
+/// The refusal of the tensor form, from the spaces alone.
+#[test]
+fn stacked_polar_refuses_the_other_direction() {
+    let engine = &mut CpuEngine::serial();
+    let leg = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+    let (split_rows, split_cols) = (&[0], &[1]);
+    let mut stack = |rows, cols| {
+        let t: TensorMap<_, f64> =
+            TensorMap::rand_with_seed(engine, [&leg(rows)], [&leg(cols)], 1).unwrap();
+        StackedTensorMap::pack(&[t]).unwrap()
+    };
+    let (wide, tall) = (stack(2, 3), stack(3, 2));
+    let left = wide.left_polar(engine, split_rows, split_cols).err();
+    let right = tall.right_polar(engine, split_rows, split_cols).err();
+    for error in [left, right] {
+        assert!(
+            matches!(
+                error,
+                Some(BatchError::Operation(Error::Operation(ref error)))
+                    if matches!(**error, OperationError::InvalidArgument { .. })
+            ),
+            "{error:?}"
+        );
     }
 }

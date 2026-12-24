@@ -156,9 +156,10 @@ pub use typed::__network;
 #[doc(hidden)]
 pub mod __stack_op {
     pub use symtn_matrixalgebra::seam::op::{
-        EighFull, LeftNull, LqCompact, LqFull, QrCompact, QrFull, RightNull,
+        EighFull, LeftNull, LeftPolar, LqCompact, LqFull, QrCompact, QrFull, RightNull, RightPolar,
+        SvdCompact, SvdFull,
     };
-    pub use symtn_matrixalgebra::seam::EighFullDyn;
+    pub use symtn_matrixalgebra::seam::{EighFullDyn, SvdFullFactorsDyn};
     pub use symtn_matrixalgebra::BoundDynFactor;
 }
 #[cfg(feature = "autodiff")]

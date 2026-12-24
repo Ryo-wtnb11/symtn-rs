@@ -1,12 +1,15 @@
 #[cfg(feature = "cuda")]
 use super::factor::{CudaStackOp, StackPayloads};
-use super::factor::{StackFactorExec, StackFactors, StackOp, StackOutput, StackRoutes};
+use super::factor::{StackFactorExec, StackFactors, StackOp, StackRoutes};
+use super::routes::{factor_routes, Read};
 use super::*;
 #[cfg(feature = "cuda")]
 use crate::typed::ensure_cuda_owns;
 use crate::typed::{Eigh, ExecContext};
 use symtn_dense::{DenseFactorization, FactorGauge};
-use symtn_matrixalgebra::seam::{op::EighFull, EighScratch, FactorFamily, MemberBlock, Solved};
+#[cfg(feature = "cuda")]
+use symtn_matrixalgebra::seam::MemberBlock;
+use symtn_matrixalgebra::seam::{op::EighFull, EighScratch, FactorFamily, Solved};
 
 impl<R, D, S> StackedTensorMap<R, D, S>
 where
@@ -169,56 +172,9 @@ where
             R,
         >(source)?;
         let middle = plan.bond_space::<symtn_core::MultiplicityFreeAdmissionMode, R>(source)?;
-        let bond = crate::typed::inspection::dense_diagonals(&middle, "eigh_full")?;
-        let count = plan.executed_routes().count();
-        let mut shapes = Vec::with_capacity(count);
-        let mut sources = Vec::with_capacity(count);
-        let mut vectors = Vec::with_capacity(count);
-        let mut diagonals = Vec::with_capacity(count);
-        for (route, left, _) in plan.executed_routes() {
-            // Owned facade storage is canonical, so an eigenvector region
-            // is the solver's block as it is, on both placements.
-            if !plan.left_preserves_trees(route) {
-                return Err(internal_layout_error(
-                    "an EIGH eigenvector region does not reproduce its source tree layout",
-                ));
-            }
-            let n = route.rank();
-            let diagonal = bond
-                .binary_search_by_key(&route.sector(), |diagonal| diagonal.sector)
-                .ok()
-                .map(|at| &bond[at])
-                .filter(|diagonal| diagonal.count == n)
-                .ok_or_else(|| {
-                    internal_layout_error("an EIGH route has no matching diagonal block")
-                })?;
-            let block = |offset| MemberBlock {
-                offset,
-                strides: [1, n],
-            };
-            shapes.push([n, n]);
-            sources.push(block(regions[route.source_region()].range().start));
-            vectors.push(block(plan.left_regions()[left].range().start));
-            diagonals.push(MemberBlock {
-                offset: diagonal.offset,
-                strides: [diagonal.step, 0],
-            });
-        }
-        Ok(StackRoutes {
-            shapes,
-            sources,
-            payload: vec![StackOutput {
-                space: plan.left_space(source)?,
-                blocks: vectors,
-                identities: Vec::new(),
-            }],
-            real: Some(StackOutput {
-                space: middle,
-                blocks: diagonals,
-                identities: Vec::new(),
-            }),
-            source_regions: regions,
-        })
+        let kernel = DenseFactorization::Eigh;
+        let vectors = [plan.left_space(source)?];
+        factor_routes(source, kernel, Read::Block, vectors, Some(middle))
     }
 
     /// The Hermitian rule also rejects every non-finite entry, so there is no
