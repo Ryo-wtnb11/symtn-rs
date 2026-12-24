@@ -190,6 +190,8 @@ impl<D: Scalar> Rank2Gemm<D> for OpGemm {
         rhs: &[D],
         jobs: &[Rank2GemmBatchJob],
         _runs: &[usize],
+        _members: usize,
+        _strides: [usize; 3],
         [lhs_op, rhs_op]: [MatrixOp; 2],
         alpha: D,
         beta: D,

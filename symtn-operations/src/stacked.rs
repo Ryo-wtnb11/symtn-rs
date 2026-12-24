@@ -3,17 +3,21 @@
 //!
 //! The member axis exists only here, as a dense stride: the plan's jobs
 //! address one member, and a member `i` of an operand sits `i` strides later.
-//! No categorical decision is made in this module.
+//! The dense kernel runs the jobs over the members; nothing here lists them
+//! per member. No categorical decision is made in this module.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use num_traits::{One, Zero};
 use symtn_core::{HostReadableStorage, HostWritableStorage, Placement, TensorStorage};
 use symtn_dense::{strided_batch_runs, Engine, MatrixOp};
 
-use crate::fusion_replay::{FusionBlockContractPlan, Rank2Gemm, Rank2GemmBatchJob};
+use crate::fusion_replay::{
+    FusionBlockContractPlan, FusionScaleBlockLayout, Rank2Gemm, Rank2GemmBatchJob,
+};
+use crate::OperationError;
 use crate::RecouplingCoefficientAction;
-use crate::{HostKernelAdapter, OperationError};
 
 fn check_extent(
     storage_len: usize,
@@ -147,21 +151,61 @@ impl<D, S: TensorStorage<D>> TensorStorage<D> for StackedStorageViewMut<'_, S> {
     }
 }
 
-/// A fully-direct, identity-orientation, unit- or signed-coefficient plan expanded over
-/// `B` unpadded members: every plan job repeated at `i · L` of each operand,
-/// job-major, so the `B` copies of one job are one affine run.
+/// A fully-direct, identity-orientation, unit- or signed-coefficient plan replayed
+/// over `B` unpadded members: the plan's own jobs, by coefficient sign, each
+/// sign one submission of one member's jobs and the member count.
 #[doc(hidden)]
 pub struct StackedDirectReplay<C = f64> {
     plan: Arc<FusionBlockContractPlan<C>>,
     members: usize,
     /// `[dst, lhs, rhs]` member lengths, which are also the member strides.
     member_lens: [usize; 3],
+    positive: SignClass,
+    negative: SignClass,
+}
+
+/// The jobs of one coefficient sign, then the inactive destination ranges
+/// this class writes, each a job without a contracted extent: `beta · dst`.
+/// The runs partition each part on its own, so either prefix is a batch.
+#[derive(Default)]
+struct SignClass {
     jobs: Vec<Rank2GemmBatchJob>,
     runs: Vec<usize>,
-    negative_jobs: Vec<Rank2GemmBatchJob>,
-    negative_runs: Vec<usize>,
-    /// Each inactive destination layout with a trailing member axis.
-    inactive: Vec<(Vec<usize>, Vec<isize>, isize)>,
+    /// The products: the lengths of `jobs` and `runs` without the ranges.
+    products: [usize; 2],
+}
+
+impl SignClass {
+    fn new(
+        products: impl Iterator<Item = Rank2GemmBatchJob> + Clone,
+        inactive: &[Rank2GemmBatchJob],
+    ) -> Self {
+        let mut jobs = Vec::with_capacity(products.clone().count() + inactive.len());
+        jobs.extend(products);
+        let mut runs = strided_batch_runs(&jobs);
+        let products = [jobs.len(), runs.len()];
+        jobs.extend_from_slice(inactive);
+        runs.extend(strided_batch_runs(inactive));
+        Self {
+            jobs,
+            runs,
+            products,
+        }
+    }
+
+    /// The jobs and runs to submit, with or without the inactive ranges.
+    fn batch(&self, inactive: bool) -> (&[Rank2GemmBatchJob], &[usize]) {
+        if inactive {
+            return (&self.jobs, &self.runs);
+        }
+        let [jobs, runs] = self.products;
+        (&self.jobs[..jobs], &self.runs[..runs])
+    }
+
+    fn retained_bytes(&self) -> usize {
+        self.jobs.capacity() * std::mem::size_of::<Rank2GemmBatchJob>()
+            + self.runs.capacity() * std::mem::size_of::<usize>()
+    }
 }
 
 impl<C> StackedDirectReplay<C>
@@ -197,67 +241,31 @@ where
             });
         }
         let member_lens = plan.member_lens();
-        let [dst_len, lhs_len, rhs_len] = member_lens;
-        let shift = |offset: usize, len: usize, member: usize| {
-            member
-                .checked_mul(len)
-                .and_then(|start| start.checked_add(offset))
-                .ok_or(OperationError::ElementCountOverflow)
-        };
-        let positive_count = plan
-            .direct_batch_alphas()
-            .iter()
-            .filter(|&&alpha| alpha == C::one())
-            .count();
-        let negative_count = plan.direct_batch().len() - positive_count;
-        let capacity = |count: usize| {
-            count
-                .checked_mul(members)
-                .ok_or(OperationError::ElementCountOverflow)
-        };
-        let mut jobs = Vec::with_capacity(capacity(positive_count)?);
-        let mut negative_jobs = Vec::with_capacity(capacity(negative_count)?);
         // Compilation validates active/inactive destinations as a disjoint
         // tiling. Stable sign partitioning cannot reorder writes to one block.
-        for (job, &alpha) in plan.direct_batch().iter().zip(plan.direct_batch_alphas()) {
-            let class = if alpha == C::one() {
-                &mut jobs
-            } else {
-                &mut negative_jobs
-            };
-            for member in 0..members {
-                class.push(Rank2GemmBatchJob {
-                    dst_offset: shift(job.dst_offset, dst_len, member)?,
-                    lhs_offset: shift(job.lhs_offset, lhs_len, member)?,
-                    rhs_offset: shift(job.rhs_offset, rhs_len, member)?,
-                    ..*job
-                });
-            }
-        }
-        let runs = strided_batch_runs(&jobs);
-        let negative_runs = strided_batch_runs(&negative_jobs);
-        let member_stride =
-            isize::try_from(dst_len).map_err(|_| OperationError::ElementCountOverflow)?;
-        let inactive = plan
-            .inactive_destination_regions()
-            .iter()
-            .map(|layout| {
-                let mut shape = layout.block.shape.clone();
-                shape.push(members);
-                let mut strides = layout.block.strides.clone();
-                strides.push(member_stride);
-                (shape, strides, layout.block.offset)
+        let batch = plan.direct_batch().iter().zip(plan.direct_batch_alphas());
+        let class = |positive: bool| {
+            let of_class = batch.clone();
+            let of_class = of_class.filter(move |(_, &alpha)| (alpha == C::one()) == positive);
+            of_class.map(|(job, _)| *job)
+        };
+        let inactive: Vec<_> = contiguous_ranges(plan.inactive_destination_regions())?
+            .into_iter()
+            .map(|range| Rank2GemmBatchJob {
+                dst_offset: range.start,
+                lhs_offset: 0,
+                rhs_offset: 0,
+                rows: range.len(),
+                contracted: 0,
+                cols: 1,
             })
-            .collect::<Vec<_>>();
+            .collect();
         Ok(Self {
+            positive: SignClass::new(class(true), &inactive),
+            negative: SignClass::new(class(false), &[]),
             plan,
             members,
             member_lens,
-            jobs,
-            runs,
-            negative_jobs,
-            negative_runs,
-            inactive,
         })
     }
 
@@ -276,32 +284,18 @@ where
 
     /// Host bytes this replay holds beyond the shared plan.
     pub fn retained_bytes(&self) -> usize {
-        self.jobs.capacity() * std::mem::size_of::<Rank2GemmBatchJob>()
-            + self.runs.capacity() * std::mem::size_of::<usize>()
-            + self.negative_jobs.capacity() * std::mem::size_of::<Rank2GemmBatchJob>()
-            + self.negative_runs.capacity() * std::mem::size_of::<usize>()
-            + self.inactive.capacity() * std::mem::size_of::<(Vec<usize>, Vec<isize>, isize)>()
-            + self
-                .inactive
-                .iter()
-                .map(|(shape, strides, _)| {
-                    shape.capacity() * std::mem::size_of::<usize>()
-                        + strides.capacity() * std::mem::size_of::<isize>()
-                })
-                .sum::<usize>()
+        self.positive.retained_bytes() + self.negative.retained_bytes()
     }
 
     /// `dst[i] = lhs[i] · rhs[i]` for every member, as one batch submission.
     ///
-    /// With `zero_inactive`, each inactive destination layout is first
-    /// zero-filled over all members in one strided fill, so the result does
-    /// not depend on what `dst` held; without it the caller guarantees those
-    /// layouts are already zero. Active blocks are overwritten (`beta = 0`).
-    #[allow(clippy::too_many_arguments)]
-    pub fn execute_host<A, G, D, SD, SL, SR>(
+    /// With `zero_inactive`, the same submission zero-fills each inactive
+    /// destination layout, so the result does not depend on what `dst` held;
+    /// without it the caller guarantees those layouts are already zero.
+    /// Active blocks are overwritten (`beta = 0`).
+    pub fn execute_host<G, D, SD, SL, SR>(
         &self,
         engine: &mut dyn Engine,
-        kernels: &mut A,
         gemm: &mut G,
         dst: &mut StackedStorageViewMut<'_, SD>,
         lhs: &StackedStorageView<'_, SL>,
@@ -309,21 +303,19 @@ where
         zero_inactive: bool,
     ) -> Result<(), OperationError>
     where
-        A: HostKernelAdapter<D>,
         G: Rank2Gemm<D>,
-        D: Copy + Zero + One,
+        D: Copy + Zero + One + PartialEq,
         SD: HostWritableStorage<D>,
         SL: HostReadableStorage<D>,
         SR: HostReadableStorage<D>,
     {
         self.execute_host_with_alpha(
             engine,
-            kernels,
             gemm,
             dst,
             lhs,
             rhs,
-            Inactive::zeroed(zero_inactive),
+            zero_inactive,
             None,
             D::one(),
             D::zero(),
@@ -332,16 +324,15 @@ where
 
     /// Replays exact +1 and -1 classes in at most two batch submissions:
     /// `dst[i] = alpha · lhs[i] · rhs[i] + beta · dst[i]`. The GEMMs carry
-    /// `alpha` and `beta`; with `scale_inactive` each inactive layout becomes
-    /// `beta · dst` in one strided pass over all members (a zero fill for
+    /// `alpha` and `beta`; with `scale_inactive` the first submission also
+    /// leaves `beta · dst` in each inactive layout (a zero fill for
     /// `beta = 0`, nothing for `beta = 1`), else the caller proves them zero.
     /// `beta = 0` never reads `dst`.
     #[doc(hidden)]
     #[allow(clippy::too_many_arguments)]
-    pub fn execute_signed_host<A, G, D, SD, SL, SR>(
+    pub fn execute_signed_host<G, D, SD, SL, SR>(
         &self,
         engine: &mut dyn Engine,
-        kernels: &mut A,
         gemm: &mut G,
         dst: &mut StackedStorageViewMut<'_, SD>,
         lhs: &StackedStorageView<'_, SL>,
@@ -351,7 +342,6 @@ where
         beta: D,
     ) -> Result<(), OperationError>
     where
-        A: HostKernelAdapter<D>,
         G: Rank2Gemm<D>,
         D: Copy + Zero + One + PartialEq + RecouplingCoefficientAction<C>,
         C: std::ops::Neg<Output = C>,
@@ -361,17 +351,11 @@ where
     {
         self.execute_host_with_alpha(
             engine,
-            kernels,
             gemm,
             dst,
             lhs,
             rhs,
-            match (scale_inactive, beta) {
-                (false, _) => Inactive::Kept,
-                (true, beta) if beta.is_zero() => Inactive::Zeroed,
-                (true, beta) if beta == D::one() => Inactive::Kept,
-                (true, beta) => Inactive::Scaled(beta),
-            },
+            scale_inactive,
             Some(D::coefficient_as_data(-C::one())),
             alpha,
             beta,
@@ -379,28 +363,26 @@ where
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn execute_host_with_alpha<A, G, D, SD, SL, SR>(
+    fn execute_host_with_alpha<G, D, SD, SL, SR>(
         &self,
         engine: &mut dyn Engine,
-        kernels: &mut A,
         gemm: &mut G,
         dst: &mut StackedStorageViewMut<'_, SD>,
         lhs: &StackedStorageView<'_, SL>,
         rhs: &StackedStorageView<'_, SR>,
-        inactive: Inactive<D>,
+        scale_inactive: bool,
         negative_alpha: Option<D>,
         alpha: D,
         beta: D,
     ) -> Result<(), OperationError>
     where
-        A: HostKernelAdapter<D>,
         G: Rank2Gemm<D>,
-        D: Copy + Zero + One,
+        D: Copy + Zero + One + PartialEq,
         SD: HostWritableStorage<D>,
         SL: HostReadableStorage<D>,
         SR: HostReadableStorage<D>,
     {
-        if !self.negative_jobs.is_empty() && negative_alpha.is_none() {
+        if !self.negative.jobs.is_empty() && negative_alpha.is_none() {
             return Err(OperationError::Internal {
                 message: "signed stacked replay requires signed Host execution",
             });
@@ -417,47 +399,27 @@ where
                 });
             }
         }
-        let dst_data = dst.storage.as_mut_slice();
-        // The fill and scale kernels never fork, so the engine is only
-        // admitted, with the entry's own refusals (a replay with no GEMM job
-        // must still refuse a broken or foreign engine), and the inactive
-        // layouts are filled on a serial token rather than one taken from it.
+        // A replay without a job must still refuse a broken or foreign engine.
         crate::host_pool::admit(engine)?;
-        let scale = match inactive {
-            Inactive::Kept => None,
-            // A zero beta of either sign assigns +0.0, as the B = 1 replay does.
-            Inactive::Zeroed => Some(D::zero()),
-            Inactive::Scaled(beta) => Some(beta),
-        };
-        if let Some(scale) = scale {
-            let mut exec = crate::host_pool::Exec::serial();
-            for (shape, strides, offset) in &self.inactive {
-                kernels.scale_strided(exec.reborrow(), dst_data, shape, strides, *offset, scale)?;
-            }
-        }
-        if !self.jobs.is_empty() {
+        let dst_data = dst.storage.as_mut_slice();
+        // `beta = 1` keeps the inactive layouts as they are.
+        let positive = self.positive.batch(scale_inactive && beta != D::one());
+        let negative = self.negative.batch(true);
+        for ((jobs, runs), sign) in [(positive, Some(D::one())), (negative, negative_alpha)] {
+            let Some(sign) = sign.filter(|_| !jobs.is_empty()) else {
+                continue;
+            };
             gemm.matmul_rank2_batch_axpby_into(
                 engine,
                 dst_data,
                 lhs.storage.as_slice(),
                 rhs.storage.as_slice(),
-                &self.jobs,
-                &self.runs,
+                jobs,
+                runs,
+                self.members,
+                self.member_lens,
                 [MatrixOp::Identity; 2],
-                alpha,
-                beta,
-            )?;
-        }
-        if let Some(negative) = negative_alpha.filter(|_| !self.negative_jobs.is_empty()) {
-            gemm.matmul_rank2_batch_axpby_into(
-                engine,
-                dst_data,
-                lhs.storage.as_slice(),
-                rhs.storage.as_slice(),
-                &self.negative_jobs,
-                &self.negative_runs,
-                [MatrixOp::Identity; 2],
-                negative * alpha,
+                sign * alpha,
                 beta,
             )?;
         }
@@ -465,25 +427,50 @@ where
     }
 }
 
-/// What a stacked replay writes into the inactive destination layouts.
-#[derive(Clone, Copy)]
-enum Inactive<D> {
-    /// The caller guarantees them zero, or `beta = 1` keeps them.
-    Kept,
-    /// Zero-filled, so the result does not depend on `dst`.
-    Zeroed,
-    /// `beta · dst`.
-    Scaled(D),
-}
-
-impl<D> Inactive<D> {
-    fn zeroed(zero: bool) -> Self {
-        if zero {
-            Self::Zeroed
-        } else {
-            Self::Kept
+/// The elements of `layouts` as maximal contiguous ranges, ascending. The
+/// layouts are disjoint, as the plan that lists them has checked.
+///
+/// Why merge: a plan over fusion-tree blocks lists an inactive sector block by
+/// block, each strided by the sector's matrix; together they tile the sector.
+fn contiguous_ranges(
+    layouts: &[FusionScaleBlockLayout],
+) -> Result<Vec<Range<usize>>, OperationError> {
+    let overflow = |_| OperationError::OffsetOverflow { value: usize::MAX };
+    let mut pieces: Vec<Range<usize>> = Vec::with_capacity(layouts.len());
+    for FusionScaleBlockLayout { block } in layouts {
+        if block.shape.contains(&0) {
+            continue;
+        }
+        let first = pieces.len();
+        let start = usize::try_from(block.offset).map_err(overflow)?;
+        pieces.push(start..start + 1);
+        for (&dim, &stride) in block.shape.iter().zip(&block.strides) {
+            let stride = usize::try_from(stride).map_err(overflow)?;
+            let len = pieces[first].len();
+            if stride == len {
+                for piece in &mut pieces[first..] {
+                    piece.end = piece.start + len * dim;
+                }
+                continue;
+            }
+            let repeated = first..pieces.len();
+            for step in (1..dim).map(|i| i * stride) {
+                for at in repeated.clone() {
+                    let Range { start, end } = pieces[at];
+                    pieces.push(start + step..end + step);
+                }
+            }
         }
     }
+    pieces.sort_unstable_by_key(|piece| piece.start);
+    pieces.dedup_by(|next, last| {
+        let adjacent = last.end == next.start;
+        if adjacent {
+            last.end = next.end;
+        }
+        adjacent
+    });
+    Ok(pieces)
 }
 
 #[cfg(test)]

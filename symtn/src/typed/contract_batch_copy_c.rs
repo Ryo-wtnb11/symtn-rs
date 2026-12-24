@@ -1,5 +1,5 @@
 //! CopyC member tests: the direct core into the temporary (one
-//! member-expanded batch), then one completed output transform over every
+//! submission of one member's jobs), then one completed output transform over every
 //! member.
 
 #[cfg(test)]
@@ -22,6 +22,7 @@ mod tests {
     struct CoreCount {
         calls: usize,
         jobs: usize,
+        members: usize,
     }
 
     impl Rank2Gemm<f64> for CoreCount {
@@ -33,12 +34,15 @@ mod tests {
             _: &[f64],
             jobs: &[symtn_operations::fusion_replay::Rank2GemmBatchJob],
             _: &[usize],
+            members: usize,
+            _: [usize; 3],
             _: [MatrixOp; 2],
             alpha: f64,
             beta: f64,
         ) -> Result<(), OperationError> {
             assert_eq!((alpha, beta), (1.0, 0.0));
             self.calls += 1;
+            self.members = members;
             self.jobs += jobs.len();
             Ok(())
         }
@@ -157,7 +161,7 @@ mod tests {
     /// are pinned against the base sequence and a dense oracle in
     /// `symtn-tensors` (`route_host_core_tests`).
     #[test]
-    fn copy_c_core_and_transform_primitives_submit_member_expanded_batches() {
+    fn copy_c_core_and_transform_submit_once() {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let v = GradedSpace::new(
             su2_rule(),
@@ -180,7 +184,7 @@ mod tests {
                 }),
                 "this selected SU2 CopyC route must contain a scaled Single move"
             );
-            // The member expansion the executor replays at B > 1.
+            // The replay the executor runs at B > 1.
             let core = Arc::clone(route.direct_core().unwrap().0);
             let replay = StackedDirectReplay::new_signed(core, members).unwrap();
             let [dst_len, left_len, right_len] = replay.member_lens();
@@ -191,7 +195,6 @@ mod tests {
             replay
                 .execute_host(
                     engine,
-                    &mut StridedHostKernelAdapter::default(),
                     &mut core,
                     &mut StackedStorageViewMut::new::<f64>(
                         &mut core_output,
@@ -210,7 +213,7 @@ mod tests {
                 core_jobs_per_member = core.jobs;
             }
             assert!(core_jobs_per_member > 0);
-            assert_eq!(core.jobs, core_jobs_per_member * members);
+            assert_eq!((core.jobs, core.members), (core_jobs_per_member, members));
 
             let mut output = vec![f64::NAN; space.space().required_len() * members];
             let transform_counts = Arc::new(SpyCounts::default());

@@ -29,6 +29,7 @@ type FermionU1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 struct CountBatchCalls {
     calls: usize,
     jobs: usize,
+    members: usize,
 }
 
 impl Rank2Gemm<f64> for CountBatchCalls {
@@ -40,12 +41,15 @@ impl Rank2Gemm<f64> for CountBatchCalls {
         _: &[f64],
         jobs: &[Rank2GemmBatchJob],
         _: &[usize],
+        members: usize,
+        _: [usize; 3],
         _: [MatrixOp; 2],
         alpha: f64,
         beta: f64,
     ) -> Result<(), crate::OperationError> {
         assert_eq!((alpha, beta), (1.0, 0.0));
         self.calls += 1;
+        self.members = members;
         self.jobs += jobs.len();
         Ok(())
     }
@@ -80,21 +84,16 @@ fn assert_one_batch_submission(
             StackedStorageViewMut::new::<f64>(&mut dst, dst_len, members, dst_len).unwrap();
         let mut gemm = CountBatchCalls::default();
         replay
-            .execute_host(
-                engine,
-                &mut crate::StridedHostKernelAdapter::default(),
-                &mut gemm,
-                &mut dst,
-                &left,
-                &right,
-                true,
-            )
+            .execute_host(engine, &mut gemm, &mut dst, &left, &right, true)
             .unwrap();
         if members == 1 {
             jobs_per_member = gemm.jobs;
             assert!(jobs_per_member > 0);
         }
-        assert_eq!((gemm.calls, gemm.jobs), (1, jobs_per_member * members));
+        assert_eq!(
+            (gemm.calls, gemm.jobs, gemm.members),
+            (1, jobs_per_member, members)
+        );
     }
     jobs_per_member
 }

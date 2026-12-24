@@ -27,7 +27,23 @@ block GEMM kernel: one `tcontract::Plan` per distinct block geometry (scalar
 type, extents, effective strides, conjugation). The plans live in the
 process-global structure cache `StructureCacheKind::GemmPlans`, shared by
 every call and engine: a warm call, of one tensor or of a stack of any
-member count, looks each geometry up once and prepares no plan. The call's staging (O(J) job records, the geometry index, plan
+member count, looks each geometry up once per member axis and prepares no
+plan. A stack submits one member's J jobs once, with the member count B and
+the three member strides; a tensor is the case of one member. The kernel cuts
+the members into chunks whose three operands fit one cache window (the lane
+products' tile, tcontract's cache hierarchy), and runs each job as one
+provider call with the chunk's members as its batch axis, so a plan's key
+also carries that axis (its length and strides, at most two lengths a call).
+A member made of r equal parts, as equal sectors make it, is planned as r
+members. The lanes take contiguous chunks of near-equal member counts, on the
+lane count of the batch rule below. Where whole members do
+not balance the lanes (the longest lane more than one part in L above the
+mean, as with fewer members than lanes; at most L^2 members), every block of
+every member is placed on its own, as a tensor's blocks are. An output block without a source is a job without a contracted
+extent in the same batch, so the lane that owns a member also writes its
+`beta * D` (zero for an overwrite, nothing for `beta = 1`).
+
+The call's staging (O(J) job records, independent of B, the geometry index, plan
 handles, costs and the lane table) belongs to the dense executor that runs
 it. A contraction, of tensors or stacks, takes its executor from the
 engine's kept scratch, so a warm `contract_into` on a serial engine allocates
@@ -438,8 +454,9 @@ with the same placement. A forced batch policy (`Inner`, `Outer`,
 `Split`, `Sequential`) reserves its batch decision's threads, the blocks
 placed by the same largest-first baseline over its lanes and each block run
 on its lane's whole share (`Inner`: every block on the whole engine). A
-stacked `contract`, `contract_into` or `compose` of any member count runs its
-grouped core batches the same way. A stacked Host `eigh_full` call is one
+stacked `contract`, `contract_into` or `compose` runs its core batches on the
+same lane count, whole members per lane, and places its blocks the same way
+where whole members do not balance the lanes. A stacked Host `eigh_full` call is one
 batch of one block per coupled sector, each the strided `[n, n, B]` input of
 all `B` members.
 

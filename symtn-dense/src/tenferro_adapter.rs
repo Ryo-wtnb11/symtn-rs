@@ -113,78 +113,58 @@ impl DefaultDenseExecutor {
         self.grouped_route_jobs
     }
 
+    /// The one route of both batch entries: `jobs` over `members` members at
+    /// the `[dst, lhs, rhs]` strides `strides`, a plain batch being the case
+    /// of one member.
     #[allow(clippy::too_many_arguments)]
     fn matmul_batch_axpby_dispatch(
         &mut self,
         engine: &mut dyn Engine,
+        op: &'static str,
         output: DenseWrite<'_>,
         lhs: DenseRead<'_>,
         rhs: DenseRead<'_>,
         jobs: &[DenseGemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
-        let op = "matmul_batch_axpby_into";
         let (out_dtype, lhs_dtype, rhs_dtype) = (output.dtype(), lhs.dtype(), rhs.dtype());
+        macro_rules! route {
+            ($cpu:ident, $out:ident, $lhs:ident, $rhs:ident, $variant:ident) => {
+                self.matmul_batch_axpby_route_typed(
+                    $cpu,
+                    &mut $out,
+                    $lhs,
+                    $rhs,
+                    jobs,
+                    runs,
+                    members,
+                    strides,
+                    ops,
+                    alpha,
+                    beta,
+                    |view: DenseViewMut<'_, _>| DenseWrite::$variant(view),
+                    |view: DenseView<'_, _>| DenseRead::$variant(view),
+                )
+            };
+        }
         host_cpu(engine, op, |cpu| match (output, lhs, rhs) {
-            (DenseWrite::F32(mut out), DenseRead::F32(lhs), DenseRead::F32(rhs)) => self
-                .matmul_batch_axpby_route_typed(
-                    cpu,
-                    &mut out,
-                    lhs,
-                    rhs,
-                    jobs,
-                    runs,
-                    ops,
-                    alpha,
-                    beta,
-                    |view: DenseViewMut<'_, f32>| DenseWrite::F32(view),
-                    |view: DenseView<'_, f32>| DenseRead::F32(view),
-                ),
-            (DenseWrite::F64(mut out), DenseRead::F64(lhs), DenseRead::F64(rhs)) => self
-                .matmul_batch_axpby_route_typed(
-                    cpu,
-                    &mut out,
-                    lhs,
-                    rhs,
-                    jobs,
-                    runs,
-                    ops,
-                    alpha,
-                    beta,
-                    |view: DenseViewMut<'_, f64>| DenseWrite::F64(view),
-                    |view: DenseView<'_, f64>| DenseRead::F64(view),
-                ),
-            (DenseWrite::C32(mut out), DenseRead::C32(lhs), DenseRead::C32(rhs)) => self
-                .matmul_batch_axpby_route_typed(
-                    cpu,
-                    &mut out,
-                    lhs,
-                    rhs,
-                    jobs,
-                    runs,
-                    ops,
-                    alpha,
-                    beta,
-                    |view: DenseViewMut<'_, Complex32>| DenseWrite::C32(view),
-                    |view: DenseView<'_, Complex32>| DenseRead::C32(view),
-                ),
-            (DenseWrite::C64(mut out), DenseRead::C64(lhs), DenseRead::C64(rhs)) => self
-                .matmul_batch_axpby_route_typed(
-                    cpu,
-                    &mut out,
-                    lhs,
-                    rhs,
-                    jobs,
-                    runs,
-                    ops,
-                    alpha,
-                    beta,
-                    |view: DenseViewMut<'_, Complex64>| DenseWrite::C64(view),
-                    |view: DenseView<'_, Complex64>| DenseRead::C64(view),
-                ),
+            (DenseWrite::F32(mut out), DenseRead::F32(lhs), DenseRead::F32(rhs)) => {
+                route!(cpu, out, lhs, rhs, F32)
+            }
+            (DenseWrite::F64(mut out), DenseRead::F64(lhs), DenseRead::F64(rhs)) => {
+                route!(cpu, out, lhs, rhs, F64)
+            }
+            (DenseWrite::C32(mut out), DenseRead::C32(lhs), DenseRead::C32(rhs)) => {
+                route!(cpu, out, lhs, rhs, C32)
+            }
+            (DenseWrite::C64(mut out), DenseRead::C64(lhs), DenseRead::C64(rhs)) => {
+                route!(cpu, out, lhs, rhs, C64)
+            }
             _ => Err(crate::executor::batch_operand_error(
                 op, out_dtype, lhs_dtype, rhs_dtype,
             )),
@@ -192,7 +172,9 @@ impl DefaultDenseExecutor {
     }
 
     /// Routes one typed batch by what the strided entry and the grouped
-    /// kernel can represent, not by a run-length cutoff. The strided entry is one rank-3
+    /// kernel can represent, not by a run-length cutoff. Several members are
+    /// the kernel's, which owns their order and lanes; the rest of this
+    /// comment is about one member. The strided entry is one rank-3
     /// contraction, so it can carry a batch iff the batch is one job (batch
     /// extent one; TensorKit's per-block `mul!`) or ONE affine run:
     /// `runs == [jobs.len()]`, at least two jobs (a step needs two offsets),
@@ -239,6 +221,8 @@ impl DefaultDenseExecutor {
         rhs: DenseView<'_, T>,
         jobs: &[DenseGemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
@@ -250,7 +234,7 @@ impl DefaultDenseExecutor {
         W: for<'x> Fn(DenseViewMut<'x, T>) -> DenseWrite<'x> + Copy,
         R: for<'x> Fn(DenseView<'x, T>) -> DenseRead<'x> + Copy,
     {
-        if jobs.is_empty() {
+        if jobs.is_empty() || members == 0 {
             return Ok(());
         }
         let identity = ops == [MatrixOp::Identity; 2];
@@ -259,7 +243,8 @@ impl DefaultDenseExecutor {
         // while the grouped kernel represents every such batch. The extents
         // are compared one by one, not multiplied: they are unvalidated here,
         // and the checked layout and range helpers own size overflow.
-        let strided = crate::executor::single_strided_batch(jobs, runs)
+        let strided = members == 1
+            && crate::executor::single_strided_batch(jobs, runs)
             && (identity
                 || jobs[0].rows != 0
                     && jobs[0].contracted != 0
@@ -312,6 +297,8 @@ impl DefaultDenseExecutor {
             lhs,
             rhs,
             jobs,
+            members,
+            strides,
             ops,
             alpha,
             beta,
@@ -667,7 +654,49 @@ impl DenseExecutor for DefaultDenseExecutor {
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
-        self.matmul_batch_axpby_dispatch(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
+        self.matmul_batch_axpby_dispatch(
+            engine,
+            "matmul_batch_axpby_into",
+            output,
+            lhs,
+            rhs,
+            jobs,
+            runs,
+            1,
+            [0; 3],
+            ops,
+            alpha,
+            beta,
+        )
+    }
+
+    fn matmul_members_axpby_into(
+        &mut self,
+        engine: &mut dyn Engine,
+        output: DenseWrite<'_>,
+        lhs: DenseRead<'_>,
+        rhs: DenseRead<'_>,
+        jobs: &[DenseGemmBatchJob],
+        members: usize,
+        strides: [usize; 3],
+        ops: [MatrixOp; 2],
+        alpha: DenseScalar,
+        beta: DenseScalar,
+    ) -> Result<(), DenseError> {
+        self.matmul_batch_axpby_dispatch(
+            engine,
+            "matmul_members_axpby_into",
+            output,
+            lhs,
+            rhs,
+            jobs,
+            &[],
+            members,
+            strides,
+            ops,
+            alpha,
+            beta,
+        )
     }
 
     fn matmul_batch_fresh<'a>(
@@ -907,26 +936,20 @@ fn grouped_span(shape: &[usize], strides: &[usize], role: &str) -> Result<usize,
     Ok(len)
 }
 
-/// Checks every job's lhs/rhs/output range in job-index order, so the first
-/// out-of-range job reported is the lowest-indexed one (`GroupedPlan` checks
-/// in its sorted output order instead). Output overlap is left to the
-/// caller (the block kernel), which rejects it before any write.
-pub(crate) fn grouped_validate<T>(
+/// The `[dst, lhs, rhs]` extents of a grouped batch's flat operands.
+pub(crate) fn grouped_lens<T>(
     output: &DenseViewMut<'_, T>,
     lhs: DenseView<'_, T>,
     rhs: DenseView<'_, T>,
-    jobs: &[DenseGemmBatchJob],
 ) -> Result<[usize; 3], DenseError> {
-    let lens = [
+    Ok([
+        grouped_span(output.shape(), output.strides(), "output")?,
         grouped_span(lhs.shape(), lhs.strides(), "lhs")?,
         grouped_span(rhs.shape(), rhs.strides(), "rhs")?,
-        grouped_span(output.shape(), output.strides(), "output")?,
-    ];
-    grouped_validate_jobs(lens, jobs)?;
-    Ok(lens)
+    ])
 }
 
-/// [`grouped_validate`]'s operand checks for a fresh destination, whose job
+/// The operand extents and job checks for a fresh destination, whose job
 /// placement the fresh segment split checks instead.
 pub(crate) fn grouped_operand_lens<T>(
     lhs: DenseView<'_, T>,
@@ -937,16 +960,24 @@ pub(crate) fn grouped_operand_lens<T>(
         grouped_span(lhs.shape(), lhs.strides(), "lhs")?,
         grouped_span(rhs.shape(), rhs.strides(), "rhs")?,
     ];
-    grouped_validate_jobs([lens[0], lens[1], usize::MAX], jobs)?;
+    grouped_validate_jobs([usize::MAX, lens[0], lens[1]], jobs)?;
     Ok(lens)
 }
 
-fn grouped_validate_jobs(lens: [usize; 3], jobs: &[DenseGemmBatchJob]) -> Result<(), DenseError> {
+/// Checks every job's lhs/rhs/output range against the `[dst, lhs, rhs]`
+/// extents `lens` in job-index order, so the first out-of-range job reported
+/// is the lowest-indexed one (`GroupedPlan` checks in its sorted output order
+/// instead). Output overlap is left to the caller (the block kernel), which
+/// rejects it before any write.
+pub(crate) fn grouped_validate_jobs(
+    [dst_len, lhs_len, rhs_len]: [usize; 3],
+    jobs: &[DenseGemmBatchJob],
+) -> Result<(), DenseError> {
     for (index, job) in jobs.iter().enumerate() {
         for (role, offset, rows, cols, len) in [
-            ("lhs", job.lhs_offset, job.rows, job.contracted, lens[0]),
-            ("rhs", job.rhs_offset, job.contracted, job.cols, lens[1]),
-            ("output", job.dst_offset, job.rows, job.cols, lens[2]),
+            ("lhs", job.lhs_offset, job.rows, job.contracted, lhs_len),
+            ("rhs", job.rhs_offset, job.contracted, job.cols, rhs_len),
+            ("output", job.dst_offset, job.rows, job.cols, dst_len),
         ] {
             let size = rows
                 .checked_mul(cols)

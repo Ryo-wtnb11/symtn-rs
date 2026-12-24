@@ -9,8 +9,8 @@ use super::route_host::HostRouteScratch;
 /// Host scratch workspace of the contraction routes, of one tensor or a
 /// stack: the owned source copies, the one core destination, which a CopyC
 /// temporary and a `DynamicTree` core destination share (one route per call),
-/// and the last member expansion of a stacked core. The expansion belongs to
-/// one core plan and member count; another stacked core replaces it.
+/// and the last replay of a stacked core, which lists one member's jobs. It
+/// belongs to one core plan and member count; another stacked core replaces it.
 ///
 /// The route artifact is the single structure authority of each buffer, so
 /// the buffers carry no space tag. Device lowering uses a separate device
@@ -56,18 +56,12 @@ impl<T, C: Copy + PartialEq + One> DynamicFusionScratchWorkspace<T, C> {
         )
     }
 
-    /// Offers the operand copies, the core destination
-    /// ([`HostScratchBuffer::shed_if`]) and the member expansion, which grows
-    /// with the member count as they do, to `shed`.
+    /// Offers the operand copies and the core destination
+    /// ([`HostScratchBuffer::shed_if`]) to `shed`. The stacked replay is as
+    /// large as one member's structure, not a payload, and stays.
     pub(crate) fn shed_payload_buffers(&mut self, shed: &mut dyn FnMut(usize) -> bool) {
         for buffer in [&mut self.lhs, &mut self.rhs, &mut self.dst] {
             buffer.shed_if(shed);
-        }
-        if let Some(replay) = &self.stacked {
-            let bytes = replay.retained_bytes();
-            if bytes > 0 && shed(bytes) {
-                self.stacked = None;
-            }
         }
     }
 

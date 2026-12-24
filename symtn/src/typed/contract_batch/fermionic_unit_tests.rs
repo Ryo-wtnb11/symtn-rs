@@ -9,12 +9,13 @@ use crate::su2::{su2_irrep, su2_rule};
 use crate::typed::GradedSpace;
 use symtn_dense::Engine;
 use symtn_dense::MatrixOp;
-use symtn_operations::{fusion_replay::Rank2GemmBatchJob, Rank2Gemm, StridedHostKernelAdapter};
+use symtn_operations::{fusion_replay::Rank2GemmBatchJob, Rank2Gemm};
 
 #[derive(Default)]
 struct Count {
     calls: usize,
     jobs: usize,
+    members: usize,
     classes: Vec<(f64, usize)>,
     fail_negative: bool,
 }
@@ -28,12 +29,15 @@ impl Rank2Gemm<f64> for Count {
         _: &[f64],
         jobs: &[Rank2GemmBatchJob],
         _: &[usize],
+        members: usize,
+        _: [usize; 3],
         _: [MatrixOp; 2],
         alpha: f64,
         beta: f64,
     ) -> Result<(), OperationError> {
         assert_eq!(beta, 0.0);
         self.calls += 1;
+        self.members = members;
         self.jobs += jobs.len();
         self.classes.push((alpha, jobs.len()));
         if self.fail_negative && alpha < 0.0 {
@@ -46,7 +50,7 @@ impl Rank2Gemm<f64> for Count {
 }
 
 #[test]
-fn fermionic_unit_routes_submit_one_member_expanded_core_batch() {
+fn fermionic_unit_routes_submit_one_core_batch() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let u1 = GradedSpace::new(
         ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
@@ -125,7 +129,6 @@ where
             replay
                 .execute_host(
                     engine,
-                    &mut StridedHostKernelAdapter::default(),
                     &mut count,
                     &mut StackedStorageViewMut::new::<f64>(&mut dst, dst_len, members, dst_len)
                         .unwrap(),
@@ -139,11 +142,11 @@ where
                 assert!(jobs_per_member > 0, "{name}");
             }
             assert_eq!(
-                (count.calls, count.jobs),
-                (1, jobs_per_member * members),
+                (count.calls, count.jobs, count.members),
+                (1, jobs_per_member, members),
                 "{name}"
             );
-            assert_eq!(count.classes, [(1.0, jobs_per_member * members)]);
+            assert_eq!(count.classes, [(1.0, jobs_per_member)]);
         }
     }
 }
@@ -453,7 +456,6 @@ fn check_signed_classes<R>(
             assert!(matches!(
                 replay.execute_host(
                     engine,
-                    &mut StridedHostKernelAdapter::default(),
                     &mut count,
                     &mut StackedStorageViewMut::new::<f64>(&mut dst, dst_len, members, dst_len)
                         .unwrap(),
@@ -469,7 +471,6 @@ fn check_signed_classes<R>(
         replay
             .execute_signed_host(
                 engine,
-                &mut StridedHostKernelAdapter::default(),
                 &mut count,
                 &mut StackedStorageViewMut::new::<f64>(&mut dst, dst_len, members, dst_len)
                     .unwrap(),
@@ -480,23 +481,20 @@ fn check_signed_classes<R>(
                 0.0,
             )
             .unwrap();
+        // The first class also zero-fills the inactive destination ranges.
+        let positive = positive + core.inactive_destination_regions().len();
         let expected: Vec<_> = [(1.0, positive), (-1.0, negative)]
             .into_iter()
             .filter(|(_, jobs)| *jobs > 0)
-            .map(|(alpha, jobs)| (alpha, jobs * members))
             .collect();
         assert_eq!(count.classes, expected);
-        assert_eq!(
-            count.calls,
-            usize::from(positive > 0) + usize::from(negative > 0)
-        );
-        assert_eq!(count.jobs, (positive + negative) * members);
+        assert_eq!(count.calls, expected.len());
+        assert_eq!((count.jobs, count.members), (positive + negative, members));
         if negative > 0 && members == 1 {
             count.fail_negative = true;
             let error = replay
                 .execute_signed_host(
                     engine,
-                    &mut StridedHostKernelAdapter::default(),
                     &mut count,
                     &mut StackedStorageViewMut::new::<f64>(&mut dst, dst_len, members, dst_len)
                         .unwrap(),

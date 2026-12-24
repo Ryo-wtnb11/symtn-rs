@@ -119,7 +119,8 @@ fn su2_case() -> Case<Su2Rule> {
 #[derive(Default)]
 struct CountingDense {
     inner: symtn_dense::DefaultDenseExecutor,
-    submissions: Vec<usize>,
+    /// The jobs and the members of each batch submission.
+    submissions: Vec<(usize, usize)>,
 }
 
 impl symtn_dense::DenseExecutor for CountingDense {
@@ -152,7 +153,7 @@ impl symtn_dense::DenseExecutor for CountingDense {
         alpha: symtn_dense::DenseScalar,
         beta: symtn_dense::DenseScalar,
     ) -> Result<(), symtn_dense::DenseError> {
-        self.submissions.push(jobs.len());
+        self.submissions.push((jobs.len(), 1));
         symtn_dense::DenseExecutor::matmul_batch_axpby_into(
             &mut self.inner,
             engine,
@@ -164,6 +165,24 @@ impl symtn_dense::DenseExecutor for CountingDense {
             ops,
             alpha,
             beta,
+        )
+    }
+    fn matmul_members_axpby_into(
+        &mut self,
+        engine: &mut dyn Engine,
+        output: symtn_dense::DenseWrite<'_>,
+        lhs: symtn_dense::DenseRead<'_>,
+        rhs: symtn_dense::DenseRead<'_>,
+        jobs: &[symtn_dense::DenseGemmBatchJob],
+        members: usize,
+        strides: [usize; 3],
+        ops: [symtn_dense::MatrixOp; 2],
+        alpha: symtn_dense::DenseScalar,
+        beta: symtn_dense::DenseScalar,
+    ) -> Result<(), symtn_dense::DenseError> {
+        self.submissions.push((jobs.len(), members));
+        self.inner.matmul_members_axpby_into(
+            engine, output, lhs, rhs, jobs, members, strides, ops, alpha, beta,
         )
     }
 }
@@ -380,12 +399,9 @@ fn dynamic_artifact_replays_host_members() {
                 .dense()
                 .submissions
                 .iter()
-                .any(|&jobs| jobs >= members));
-            assert!(backend
-                .dense_mut()
-                .submissions
-                .iter()
-                .any(|&jobs| jobs >= members));
+                .any(|&(jobs, _)| jobs >= members));
+            let core = &backend.dense_mut().submissions;
+            assert!(!core.is_empty() && core.iter().all(|&(_, count)| count == members));
         }
         assert!(actual.iter().all(|x| x.is_finite()));
         for member in 0..members {
@@ -1467,7 +1483,7 @@ where
     )
     .unwrap();
     assert_eq!(first_backend.dense_mut().submissions.len(), 1);
-    let jobs_per_member = first_backend.dense_mut().submissions[0];
+    let (jobs_per_member, _) = first_backend.dense_mut().submissions[0];
     let mut member_workspace = super::route_host::MemberScratch::default();
     let mut dense = DenseTreeTransformOperations::new(CountingDense::default());
     let mut backend = DenseTreeTransformOperations::new(CountingDense::default());
@@ -1491,7 +1507,12 @@ where
     )
     .unwrap();
     assert!(artifact.requires_source_twist());
-    assert_eq!(backend.dense_mut().submissions, [2 * jobs_per_member]);
+    // The stacked submission also fills the inactive destination ranges.
+    let fills = artifact.block_plan().inactive_destination_regions().len();
+    assert_eq!(
+        backend.dense_mut().submissions,
+        [(jobs_per_member + fills, 2)]
+    );
     for (actual, expected) in member_result.iter().zip(eager.iter().cycle()) {
         assert!((actual - expected).abs() <= 1e-12 * (1.0 + scale), "{what}");
     }

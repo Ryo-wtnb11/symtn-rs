@@ -1,7 +1,7 @@
 //! The native block GEMM kernel through the public batch entries: values
 //! against an independent column-major triple loop for every scalar, op
 //! lowering, engine width and batch policy; one plan lookup per distinct
-//! geometry; rejections before any write; zero-depth jobs that only scale
+//! geometry; members of a stack against the same oracle; rejections before any write; zero-depth jobs that only scale
 //! their destination; and the geometry-plan cache (a hit is the rebuilt plan, every key
 //! field separates entries, a disabled or rejecting cache builds per lookup,
 //! concurrent misses build once).
@@ -214,6 +214,312 @@ fn check<T: Scalar>(engine: &mut CpuEngine, ops: [MatrixOp; 2], beta: Complex64,
             (found - want).norm() <= T::TOL * (1.0 + want.norm()),
             "{label}: element {index}: {found} vs {want}"
         );
+    }
+}
+
+/// One stacked fixture: a member's jobs, the member lengths and the operands
+/// of `members` members, with every destination element NaN when `poisoned`.
+struct Stack<T> {
+    jobs: Vec<DenseGemmBatchJob>,
+    members: usize,
+    strides: [usize; 3],
+    out: Vec<T>,
+    lhs: Vec<T>,
+    rhs: Vec<T>,
+}
+
+impl<T: Scalar> Stack<T> {
+    fn new(
+        (jobs, strides): (Vec<DenseGemmBatchJob>, [usize; 3]),
+        members: usize,
+        poisoned: bool,
+    ) -> Self {
+        let fill = |stride: usize, salt: f64| -> Vec<T> {
+            // A member past the last one stays untouched.
+            (0..stride * (members + 1))
+                .map(|i| T::make(value(i, salt)))
+                .collect()
+        };
+        let mut out = fill(strides[0], 3.0);
+        if poisoned {
+            out.fill(T::make(c64(f64::NAN, f64::NAN)));
+        }
+        Self {
+            jobs,
+            members,
+            strides,
+            out,
+            lhs: fill(strides[1], 0.5),
+            rhs: fill(strides[2], 7.0),
+        }
+    }
+
+    fn submit(
+        &mut self,
+        executor: &mut dyn DenseExecutor,
+        engine: &mut CpuEngine,
+        ops: [MatrixOp; 2],
+        [alpha, beta]: [Complex64; 2],
+    ) -> Result<(), DenseError> {
+        let lens = [self.out.len(), self.lhs.len(), self.rhs.len()];
+        executor.matmul_members_axpby_into(
+            engine,
+            T::write(DenseViewMut::new(&mut self.out, &lens[..1], &[1], 0).unwrap()),
+            T::read(DenseView::new(&self.lhs, &lens[1..2], &[1], 0).unwrap()),
+            T::read(DenseView::new(&self.rhs, &lens[2..], &[1], 0).unwrap()),
+            &self.jobs,
+            self.members,
+            self.strides,
+            ops,
+            T::dense(alpha),
+            T::dense(beta),
+        )
+    }
+
+    /// Runs the stack and compares every element with [`oracle`] over the
+    /// jobs written out per member.
+    fn check(
+        mut self,
+        executor: &mut dyn DenseExecutor,
+        engine: &mut CpuEngine,
+        ops: [MatrixOp; 2],
+        scales: [Complex64; 2],
+        label: &str,
+    ) {
+        let wide = |v: &[T]| v.iter().map(|x| x.wide()).collect::<Vec<_>>();
+        let scales = scales.map(|scale| T::make(scale).wide());
+        let listed: Vec<_> = (0..self.members)
+            .flat_map(|i| {
+                let [dst, lhs, rhs] = self.strides.map(|stride| i * stride);
+                self.jobs.iter().map(move |job| DenseGemmBatchJob {
+                    dst_offset: job.dst_offset + dst,
+                    lhs_offset: job.lhs_offset + lhs,
+                    rhs_offset: job.rhs_offset + rhs,
+                    ..*job
+                })
+            })
+            .collect();
+        let (out, lhs, rhs) = (wide(&self.out), wide(&self.lhs), wide(&self.rhs));
+        let want = oracle(&listed, [0; 3], &out, &lhs, &rhs, ops, scales[0], scales[1]);
+        self.submit(executor, engine, ops, scales).unwrap();
+        for (index, (found, want)) in wide(&self.out).iter().zip(&want).enumerate() {
+            assert!(
+                (found.is_nan() && want.is_nan())
+                    || (found - want).norm() <= T::TOL * (1.0 + want.norm()),
+                "{label}: element {index}: {found} vs {want}"
+            );
+        }
+        // A block without a product, overwritten, is +0.0.
+        let out = wide(&self.out);
+        for job in listed.iter().filter(|job| job.contracted == 0) {
+            let block = &out[job.dst_offset..][..job.rows * job.cols];
+            let positive = |x: &Complex64| x.re.is_sign_positive() && x.im.is_sign_positive();
+            assert!(
+                scales[1] != c64(0.0, 0.0) || block.iter().all(positive),
+                "{label}: {block:?}"
+            );
+        }
+    }
+}
+
+/// `r` equal 2x3x2 blocks `steps` apart as `[dst, lhs, rhs]`, a zero-depth
+/// block after each destination, and `slack` elements after the last block.
+fn repeated_jobs(
+    r: usize,
+    steps: [usize; 3],
+    slack: usize,
+) -> (Vec<DenseGemmBatchJob>, [usize; 3]) {
+    let at = |i: usize| (i * steps[0], i * steps[1], i * steps[2]);
+    let products = (0..r).map(|i| batch_job((2, 3, 2), at(i)));
+    let scaled = (0..r).map(|i| batch_job((3, 0, 1), (4 + i * steps[0], 0, 0)));
+    let strides = steps.map(|step| r * step + slack);
+    (products.chain(scaled).collect(), strides)
+}
+
+/// The executor every wrapper without an entry of its own is: the trait's
+/// default member loop over the native batch entry.
+struct MemberLoop(DefaultDenseExecutor);
+
+impl DenseExecutor for MemberLoop {
+    fn dot_general_into(
+        &mut self,
+        _: &mut dyn Engine,
+        _: DenseWrite<'_>,
+        _: DenseRead<'_>,
+        _: DenseRead<'_>,
+        _: &DenseDotConfig,
+    ) -> Result<(), DenseError> {
+        unreachable!("the batch entry is overridden")
+    }
+    fn matmul_batch_axpby_into(
+        &mut self,
+        engine: &mut dyn Engine,
+        output: DenseWrite<'_>,
+        lhs: DenseRead<'_>,
+        rhs: DenseRead<'_>,
+        jobs: &[DenseGemmBatchJob],
+        runs: &[usize],
+        ops: [MatrixOp; 2],
+        alpha: DenseScalar,
+        beta: DenseScalar,
+    ) -> Result<(), DenseError> {
+        self.0
+            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
+    }
+}
+
+/// What: a member batch is every member's own batch, whatever the kernel
+/// chooses: unequal blocks with gaps, zero extents and out-of-order
+/// destinations; equal blocks filling the member (the kernel's longer batch
+/// axis) and equal blocks that do not; order-1 blocks; more, as many and fewer
+/// members than lanes; every scalar, policy and `beta`, a zero of either sign
+/// overwriting NaN. Elements outside the blocks and members keep their value.
+#[test]
+fn members_match_the_dense_oracle() {
+    let (jobs, _) = mixed_jobs();
+    let mixed = (jobs, [64, 77, 75]);
+    let tiny = (0..3).map(|i| batch_job((1, 1, 1), (i, 2 - i, i)));
+    let fixtures = [
+        ("unequal", mixed),
+        ("equal parts", repeated_jobs(3, [8, 7, 6], 0)),
+        // Divisible strides, but the next member does not continue the run.
+        ("member slack", repeated_jobs(3, [8, 7, 6], 3)),
+        ("order 1", (tiny.collect(), [3, 3, 3])),
+    ];
+    fn check<T: Scalar>(
+        engine: &mut CpuEngine,
+        fixture: &(Vec<DenseGemmBatchJob>, [usize; 3]),
+        members: usize,
+        label: &str,
+    ) {
+        let zero = c64(0.0, 0.0);
+        let adjoint = [MatrixOp::Adjoint, MatrixOp::Transpose];
+        for (ops, beta) in [
+            ([MatrixOp::Identity; 2], zero),
+            ([MatrixOp::Identity; 2], -zero),
+            ([MatrixOp::Identity; 2], c64(1.0, 0.0)),
+            (adjoint, zero),
+            (adjoint, c64(-0.25, 0.125)),
+        ] {
+            let label = format!("{label} {members} members {ops:?} beta={beta}");
+            let scales = [c64(0.75, -0.5), beta];
+            let stack = || Stack::<T>::new(fixture.clone(), members, beta == zero);
+            stack().check(
+                &mut DefaultDenseExecutor::new(),
+                engine,
+                ops,
+                scales,
+                &label,
+            );
+            let mut by_member = MemberLoop(DefaultDenseExecutor::new());
+            stack().check(&mut by_member, engine, ops, scales, &label);
+        }
+    }
+    // More lanes than two members have equal parts.
+    let wide = crate::Pool::builder().threads(8).build().unwrap();
+    let wide = CpuEngine::new(wide).with_batch_policy(BatchPolicy::new(BatchStrategy::Outer));
+    let wide = ("8 threads Outer".to_string(), wide);
+    for (name, mut engine) in engines().into_iter().chain([wide]) {
+        for (fixture, jobs) in &fixtures {
+            let label = format!("{name} {fixture}");
+            for members in [0, 1, 2, 17] {
+                check::<f32>(&mut engine, jobs, members, &label);
+                check::<f64>(&mut engine, jobs, members, &label);
+                check::<Complex32>(&mut engine, jobs, members, &label);
+                check::<Complex64>(&mut engine, jobs, members, &label);
+            }
+            // Several cache windows of members.
+            Stack::<f64>::new(jobs.clone(), 6007, true).check(
+                &mut DefaultDenseExecutor::new(),
+                &mut engine,
+                [MatrixOp::Identity; 2],
+                [c64(1.0, 0.0), c64(0.0, 0.0)],
+                &label,
+            );
+        }
+    }
+}
+
+/// What: a serial member batch inside one cache window (at most 30 kB here)
+/// is one provider call per job, a larger one batches members all the same,
+/// and at most two member axes are looked up per geometry.
+#[test]
+fn a_member_batch_is_one_provider_call_per_job_and_window() {
+    let (jobs, geometries) = mixed_jobs();
+    for members in [2, 17, 6007] {
+        let mut stack = Stack::<f64>::new((jobs.clone(), [64, 77, 75]), members, false);
+        let recording = crate::probe::record();
+        stack
+            .submit(
+                &mut DefaultDenseExecutor::new(),
+                &mut CpuEngine::serial(),
+                [MatrixOp::Identity; 2],
+                [c64(1.0, 0.0), c64(0.0, 0.0)],
+            )
+            .unwrap();
+        let looked_up = recording.get(crate::probe::Event::GemmPlanLookup);
+        assert!(
+            [geometries, 2 * geometries].contains(&looked_up),
+            "{members}"
+        );
+        let calls = recording.get(crate::probe::Event::GemmCall);
+        if members < 100 {
+            assert_eq!(calls, jobs.len(), "{members}");
+        } else {
+            assert!(calls * 10 < members * jobs.len(), "{members}: {calls}");
+        }
+    }
+}
+
+/// What: on 4 lanes, 5 members of several blocks leave a lane of whole
+/// members 60 % above the mean, so the blocks are placed one by one (one plan
+/// per geometry); 17 leave it 18 % above, within the quarter the lanes allow,
+/// so they run in batches of 4 and 5 members (two plans per geometry).
+#[test]
+fn members_share_a_lane_only_where_whole_members_balance() {
+    let (jobs, geometries) = mixed_jobs();
+    let pool = crate::Pool::builder().threads(4).build().unwrap();
+    let mut engine = CpuEngine::new(pool).with_batch_policy(BatchPolicy::new(BatchStrategy::Outer));
+    for (members, axes) in [(5, 1), (17, 2)] {
+        let mut stack = Stack::<f64>::new((jobs.clone(), [64, 77, 75]), members, false);
+        let recording = crate::probe::record();
+        let scales = [c64(1.0, 0.0), c64(0.0, 0.0)];
+        stack
+            .submit(
+                &mut DefaultDenseExecutor::new(),
+                &mut engine,
+                [MatrixOp::Identity; 2],
+                scales,
+            )
+            .unwrap();
+        let looked_up = recording.get(crate::probe::Event::GemmPlanLookup);
+        assert_eq!(looked_up, axes * geometries, "{members}");
+    }
+}
+
+/// What: a job reaching past its member, members past a buffer and an
+/// overlap within a member are refused before any write.
+#[test]
+fn malformed_member_batches_write_nothing() {
+    let block = |dst| batch_job((2, 1, 2), (dst, 0, 0));
+    for (what, jobs, members, strides) in [
+        ("lhs past its member", vec![block(0)], 3, [4, 1, 2]),
+        ("output past its member", vec![block(1)], 3, [4, 2, 2]),
+        ("5 members of 4", vec![block(0)], 5, [4, 2, 2]),
+        ("overlap", vec![block(0), block(3)], 2, [8, 2, 2]),
+        ("overflow", vec![block(0)], usize::MAX, [4, 2, 2]),
+    ] {
+        let mut stack = Stack::<f64>::new((jobs, [4, 2, 2]), 3, false);
+        (stack.members, stack.strides) = (members, strides);
+        let before = stack.out.clone();
+        let refused = stack.submit(
+            &mut DefaultDenseExecutor::new(),
+            &mut CpuEngine::serial(),
+            [MatrixOp::Identity; 2],
+            [c64(1.0, 0.0), c64(0.0, 0.0)],
+        );
+        assert!(refused.is_err(), "{what}");
+        assert_eq!(stack.out, before, "{what}");
     }
 }
 
@@ -505,7 +811,7 @@ fn zero_depth_jobs_scale_their_destinations() {
 mod plan_cache {
     use super::*;
     use crate::block_kernel::gemm::{
-        cached_plan, GemmPlanCache, GemmPlanKey, Geometry, ENTRY_OVERHEAD_BYTES,
+        cached_plan, GemmPlanCache, GemmPlanKey, Geometry, MemberAxis, ENTRY_OVERHEAD_BYTES,
     };
     use std::sync::Arc;
     use symtn_core::{ErasedStructureCacheControl, StructureCache, StructureCacheKind};
@@ -565,11 +871,11 @@ mod plan_cache {
     fn hit_equals_rebuild<T: Scalar + PlanScalar + Default>() {
         let cache = cache(1 << 26);
         for at in cases() {
-            let cold = cached_plan::<T>(&cache, at).unwrap();
-            let (hit, built) = builds(|| cached_plan::<T>(&cache, at).unwrap());
+            let cold = cached_plan::<T>(&cache, at, MemberAxis::ONE).unwrap();
+            let (hit, built) = builds(|| cached_plan::<T>(&cache, at, MemberAxis::ONE).unwrap());
             assert_eq!(built, 0, "{at:?}: a repeat is a hit");
             assert!(Arc::ptr_eq(&cold, &hit), "{at:?}");
-            let rebuilt = at.plan::<T>().unwrap();
+            let rebuilt = at.plan::<T>(MemberAxis::ONE).unwrap();
             assert_eq!(hit.report().algorithm, rebuilt.report().algorithm);
             assert_eq!(execute(&hit, &at), execute(&rebuilt, &at), "{at:?}");
         }
@@ -588,7 +894,12 @@ mod plan_cache {
         // What: the lowered GEMM always has nonempty m, n and k roles, so
         // tcontract never plans it Elementwise (all-batch); small geometries
         // plan Faer, and `Complex64` above the Faer volume limit Packed.
-        let algorithm = |at: Geometry| at.plan::<Complex64>().unwrap().report().algorithm;
+        let algorithm = |at: Geometry| {
+            at.plan::<Complex64>(MemberAxis::ONE)
+                .unwrap()
+                .report()
+                .algorithm
+        };
         for at in cases() {
             let want = if at.mkn == [64, 64, 64] {
                 Algorithm::Packed
@@ -597,7 +908,7 @@ mod plan_cache {
             };
             assert_eq!(algorithm(at), want, "{at:?}");
             assert_eq!(
-                at.plan::<f64>().unwrap().report().algorithm,
+                at.plan::<f64>(MemberAxis::ONE).unwrap().report().algorithm,
                 Algorithm::Faer
             );
         }
@@ -611,7 +922,7 @@ mod plan_cache {
     fn every_key_field_separates_entries() {
         let cache = cache(1 << 24);
         let base = geometry((3, 4, 2), [MatrixOp::Identity; 2]);
-        let first = cached_plan::<f64>(&cache, base).unwrap();
+        let first = cached_plan::<f64>(&cache, base, MemberAxis::ONE).unwrap();
         let mut padded_d = base;
         padded_d.strides[2] = [1, 4];
         let variants = [
@@ -645,14 +956,29 @@ mod plan_cache {
         };
         for (what, at) in variants {
             check(what, &|| {
-                !Arc::ptr_eq(&cached_plan::<f64>(&cache, at).unwrap(), &first)
+                !Arc::ptr_eq(
+                    &cached_plan::<f64>(&cache, at, MemberAxis::ONE).unwrap(),
+                    &first,
+                )
             });
         }
-        check("dtype", &|| cached_plan::<f32>(&cache, base).is_ok());
+        for (what, members, strides) in [
+            ("members", 2, [6, 12, 8]),
+            ("member count", 3, [6, 12, 8]),
+            ("D step", 2, [7, 12, 8]),
+            ("A step", 2, [6, 13, 8]),
+            ("B step", 2, [6, 12, 9]),
+        ] {
+            let axis = MemberAxis::new(members, strides).unwrap();
+            check(what, &|| cached_plan::<f64>(&cache, base, axis).is_ok());
+        }
+        check("dtype", &|| {
+            cached_plan::<f32>(&cache, base, MemberAxis::ONE).is_ok()
+        });
         // Adjoint and Transpose lower to the same strides; only the
         // conjugation flag tells the plans apart.
         let transposed = geometry((3, 4, 2), [MatrixOp::Transpose, MatrixOp::Transpose]);
-        let plain = cached_plan::<Complex64>(&cache, transposed).unwrap();
+        let plain = cached_plan::<Complex64>(&cache, transposed, MemberAxis::ONE).unwrap();
         misses.set(misses.get() + 1);
         charged.set(cache.info().charged_bytes());
         for (what, ops) in [
@@ -662,7 +988,10 @@ mod plan_cache {
             let at = geometry((3, 4, 2), ops);
             assert_eq!(at.strides, transposed.strides, "{what}: premise");
             check(what, &|| {
-                !Arc::ptr_eq(&cached_plan::<Complex64>(&cache, at).unwrap(), &plain)
+                !Arc::ptr_eq(
+                    &cached_plan::<Complex64>(&cache, at, MemberAxis::ONE).unwrap(),
+                    &plain,
+                )
             });
         }
         let info = cache.info();
@@ -675,14 +1004,15 @@ mod plan_cache {
     #[test]
     fn a_disabled_or_rejecting_cache_builds_every_lookup_with_the_same_result() {
         let at = geometry((64, 64, 64), [MatrixOp::Adjoint, MatrixOp::Identity]);
-        let resident = cached_plan::<Complex64>(&cache(1 << 26), at).unwrap();
+        let resident = cached_plan::<Complex64>(&cache(1 << 26), at, MemberAxis::ONE).unwrap();
         let want = execute(&resident, &at);
         // Budget 0 admits nothing; 4 KiB admits at most 2 KiB, below one
         // plan's charge.
         for budget in [0, 4096] {
             let cache = cache(budget);
             for lookup in 1..=2 {
-                let (plan, built) = builds(|| cached_plan::<Complex64>(&cache, at).unwrap());
+                let (plan, built) =
+                    builds(|| cached_plan::<Complex64>(&cache, at, MemberAxis::ONE).unwrap());
                 assert_eq!(built, 1, "budget {budget}: lookup {lookup} builds");
                 assert_eq!(execute(&plan, &at), want, "budget {budget}");
             }
@@ -711,7 +1041,7 @@ mod plan_cache {
                 .map(|_| {
                     scope.spawn(|| {
                         start.wait();
-                        builds(|| cached_plan::<Complex64>(&cache, at).unwrap())
+                        builds(|| cached_plan::<Complex64>(&cache, at, MemberAxis::ONE).unwrap())
                     })
                 })
                 .collect();
@@ -734,14 +1064,15 @@ mod plan_cache {
     fn a_cleared_cache_rebuilds_the_same_plan() {
         let cache = cache(1 << 26);
         let at = geometry((5, 3, 4), [MatrixOp::Adjoint, MatrixOp::Transpose]);
-        let before = cached_plan::<Complex32>(&cache, at).unwrap();
+        let before = cached_plan::<Complex32>(&cache, at, MemberAxis::ONE).unwrap();
         ErasedStructureCacheControl::clear(&cache);
         let info = cache.info();
         assert_eq!(
             (info.entries(), info.charged_bytes(), info.misses()),
             (0, 0, 0)
         );
-        let (after, built) = builds(|| cached_plan::<Complex32>(&cache, at).unwrap());
+        let (after, built) =
+            builds(|| cached_plan::<Complex32>(&cache, at, MemberAxis::ONE).unwrap());
         // What: the clear dropped the entry (a held plan stays valid), and
         // the rebuild computes the same values.
         assert_eq!(built, 1);
@@ -763,7 +1094,7 @@ mod plan_cache {
         ] {
             let cache = cache(1 << 26);
             let at = geometry(mkn, [MatrixOp::Adjoint, MatrixOp::Identity]);
-            let plan = cached_plan::<Complex64>(&cache, at).unwrap();
+            let plan = cached_plan::<Complex64>(&cache, at, MemberAxis::ONE).unwrap();
             assert_eq!(plan.report().algorithm, want, "{mkn:?}: premise");
             assert_eq!(
                 cache.info().charged_bytes(),
@@ -779,7 +1110,7 @@ mod plan_cache {
 /// decides none (an inner product, a zero alpha).
 #[test]
 fn a_gemm_grant_is_the_plans_execution_width() {
-    use crate::block_kernel::gemm::{grant, Geometry};
+    use crate::block_kernel::gemm::{grant, Geometry, MemberAxis};
     use tcontract::api::Scalar as PlanScalar;
     use tcontract::{OutputContract, Plan};
     use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
@@ -790,7 +1121,7 @@ fn a_gemm_grant_is_the_plans_execution_width() {
         alpha: T,
     ) -> Vec<Option<usize>> {
         let at = Geometry::new(&batch_job(mkn, (0, 0, 0)), [MatrixOp::Identity; 2]).unwrap();
-        let plan: Plan<T> = at.plan().unwrap();
+        let plan: Plan<T> = at.plan(MemberAxis::ONE).unwrap();
         let mut seen = Vec::new();
         for output in [OutputContract::Initialized, OutputContract::Fresh] {
             for budget in 1..=exec.budget() {

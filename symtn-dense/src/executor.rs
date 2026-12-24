@@ -370,6 +370,58 @@ pub trait DenseExecutor: sealed::AsDynDenseExecutor {
         beta: DenseScalar,
     ) -> Result<(), DenseError>;
 
+    /// [`Self::matmul_batch_axpby_into`] for each of `members` stacked
+    /// members: `jobs` address member 0, and member `i` of the destination,
+    /// the left and the right operand lies `i * strides[0]`, `i * strides[1]`
+    /// and `i * strides[2]` elements later. Every job stays inside one member
+    /// (its end is at most the stride), so members are disjoint. The operands
+    /// are flat, and the executor chooses the order and the lanes.
+    ///
+    /// The default submits one member at a time.
+    #[doc(hidden)]
+    #[allow(clippy::too_many_arguments)]
+    fn matmul_members_axpby_into(
+        &mut self,
+        engine: &mut dyn Engine,
+        mut output: DenseWrite<'_>,
+        lhs: DenseRead<'_>,
+        rhs: DenseRead<'_>,
+        jobs: &[DenseGemmBatchJob],
+        members: usize,
+        strides: [usize; 3],
+        ops: [MatrixOp; 2],
+        alpha: DenseScalar,
+        beta: DenseScalar,
+    ) -> Result<(), DenseError> {
+        let runs = strided_batch_runs(jobs);
+        let mut member_jobs = jobs.to_vec();
+        for member in 0..members {
+            let shift = |offset: usize, stride: usize| {
+                member
+                    .checked_mul(stride)
+                    .and_then(|start| start.checked_add(offset))
+                    .ok_or(DenseError::OffsetOverflow { value: offset })
+            };
+            for (at, job) in member_jobs.iter_mut().zip(jobs) {
+                at.dst_offset = shift(job.dst_offset, strides[0])?;
+                at.lhs_offset = shift(job.lhs_offset, strides[1])?;
+                at.rhs_offset = shift(job.rhs_offset, strides[2])?;
+            }
+            self.matmul_batch_axpby_into(
+                engine,
+                output.reborrow(),
+                lhs,
+                rhs,
+                &member_jobs,
+                &runs,
+                ops,
+                alpha,
+                beta,
+            )?;
+        }
+        Ok(())
+    }
+
     /// Batched overwrite matmul into uninitialized destination memory: each
     /// job's column-major `rows x cols` output becomes
     /// `alpha * op(lhs_block) op(rhs_block)` with `op = ops[0], ops[1]`

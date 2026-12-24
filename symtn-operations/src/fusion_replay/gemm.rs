@@ -8,15 +8,20 @@ pub trait Rank2Gemm<D> {
     /// buffers: for each job, the column-major `rows x cols` destination
     /// matrix at `dst[job.dst_offset..]` receives
     /// `alpha * ops[0](lhs_part) * ops[1](rhs_part) + beta * dst_part` (BLAS
-    /// gemm semantics). One GEMM is a one-job batch. The plan layer
-    /// guarantees the destination ranges of a batch are pairwise disjoint, so
-    /// implementations may run jobs in any order or concurrently.
+    /// gemm semantics), for each of `members` stacked members: `jobs` address
+    /// member 0, and member `i` of `dst`, `lhs` and `rhs` lies
+    /// `i * strides[0]`, `i * strides[1]` and `i * strides[2]` elements later
+    /// (`strides` is not read for one member, the case of a tensor). One GEMM
+    /// is a one-job batch of one member. The plan layer guarantees that every
+    /// job stays inside one member and the destination ranges of a member are
+    /// pairwise disjoint, so implementations may run jobs and members in any
+    /// order or concurrently.
     ///
     /// `runs` is the batch's plan-time run partition, a routing hint for
     /// backends that route runs.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the replay backend boundary keeps shared buffers, jobs, run partition, operand ops and alpha/beta explicit"
+        reason = "the replay backend boundary keeps shared buffers, jobs, run partition, members, operand ops and alpha/beta explicit"
     )]
     fn matmul_rank2_batch_axpby_into(
         &mut self,
@@ -26,6 +31,8 @@ pub trait Rank2Gemm<D> {
         rhs: &[D],
         jobs: &[Rank2GemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: D,
         beta: D,
@@ -78,6 +85,8 @@ pub trait Rank2Gemm<D> {
                         ..*job
                     }],
                     &[1],
+                    1,
+                    [0; 3],
                     ops,
                     alpha,
                     D::zero(),
