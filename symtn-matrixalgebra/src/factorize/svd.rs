@@ -1663,21 +1663,15 @@ fn adjoint_col_major_in_place<D: FactorScalar>(data: &mut [D], rows: usize, cols
     }
 }
 
-/// Rectangular diagonal `W_row <- W_col` bond factor (the `S` of the full
-/// SVD): per sector shape `[rows, cols]` with the spectrum on the diagonal.
-/// One body for both modes; `authority` owns the output space, so the mode
-/// shows only in that space's derivation and in the error type.
-#[doc(hidden)]
-pub fn rectangular_diagonal_bond_tensor<A, R, D>(
+/// The space `W_row <- W_col` of the `S` of a full SVD.
+fn rectangular_bond_space<A, R>(
     authority: &A,
-    spectra: &[SectorSpectrum<D>],
     row_dimensions: &BTreeMap<SectorId, usize>,
     col_dimensions: &BTreeMap<SectorId, usize>,
-) -> Result<BoundDynFactor<R, D>, A::Error>
+) -> Result<BoundDynamicFusionMapSpace<R>, A::Error>
 where
     A: FactorSpaceAuthority<R>,
     A::Error: From<A::RootError>,
-    D: FactorScalar,
 {
     let row_leg = SectorLeg::new(
         row_dimensions
@@ -1695,7 +1689,46 @@ where
         FusionProductSpace::new([row_leg]),
         FusionProductSpace::new([col_leg]),
     );
-    let space = authority.output_space(homspace)?;
+    Ok(authority.output_space(homspace)?)
+}
+
+/// The spaces `[u, vh, s]` of the full SVD of a payload on `space` in fusion
+/// mode `M`: the bonds have the codomain's and the domain's coupled-sector
+/// dimensions, whichever sectors the payload has a block in.
+pub fn full_svd_spaces<M, R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+) -> Result<[BoundDynamicFusionMapSpace<R>; 3], M::Error>
+where
+    M: FactorMode<R>,
+{
+    let homspace = space.space().homspace();
+    let authority = M::authority(space);
+    let rows = authority.coupled_dimensions(homspace.codomain())?;
+    let cols = authority.coupled_dimensions(homspace.domain())?;
+    Ok([
+        one_sided_factor_space(&authority, homspace, &rows, FactorSide::Left)?,
+        one_sided_factor_space(&authority, homspace, &cols, FactorSide::Right)?,
+        rectangular_bond_space(&authority, &rows, &cols)?,
+    ])
+}
+
+/// Rectangular diagonal `W_row <- W_col` bond factor (the `S` of the full
+/// SVD): per sector shape `[rows, cols]` with the spectrum on the diagonal.
+/// One body for both modes; `authority` owns the output space, so the mode
+/// shows only in that space's derivation and in the error type.
+#[doc(hidden)]
+pub fn rectangular_diagonal_bond_tensor<A, R, D>(
+    authority: &A,
+    spectra: &[SectorSpectrum<D>],
+    row_dimensions: &BTreeMap<SectorId, usize>,
+    col_dimensions: &BTreeMap<SectorId, usize>,
+) -> Result<BoundDynFactor<R, D>, A::Error>
+where
+    A: FactorSpaceAuthority<R>,
+    A::Error: From<A::RootError>,
+    D: FactorScalar,
+{
+    let space = rectangular_bond_space(authority, row_dimensions, col_dimensions)?;
     let data = diagonal_bond_data(space.space(), spectra, &|value| value)?;
     Ok(BoundDynFactor::from_bound(space, data, 1, 1)?)
 }

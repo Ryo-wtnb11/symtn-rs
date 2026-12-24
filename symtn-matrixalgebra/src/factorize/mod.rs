@@ -192,7 +192,7 @@ pub(crate) use scalar::{DenseIo, DENSE_IO};
 pub use scalar::{FactorScalar, SectorSpectrum, SpectrumMagnitude};
 pub use stack::{factor_stack_into, MemberBlock, Solved};
 pub use svd::{
-    axpby_axis_by_spectrum_into, decide_bond_truncation, diagonal_bond_data,
+    axpby_axis_by_spectrum_into, decide_bond_truncation, diagonal_bond_data, full_svd_spaces,
     rectangular_diagonal_bond_tensor, scale_axis_by_spectrum_mapped, SvdFactorsDyn,
     SvdFullFactorsDyn,
 };

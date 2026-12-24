@@ -41,6 +41,8 @@ pub(in crate::typed) use contract_batch::{stacked_len, StackContractExec};
 mod eigh;
 mod factor;
 mod qr;
+mod routes;
+mod svd;
 
 #[cfg(test)]
 mod tests;

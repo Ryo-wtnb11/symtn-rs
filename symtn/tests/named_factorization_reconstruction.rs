@@ -5,7 +5,7 @@
 //! space). Owned and lazy-adjoint inputs, of a rank-3 `[v, v] ← [v]`
 //! fixture with random data, over U(1), SU(2) and fZ2×U(1), f64 and c64.
 //! A lazy-adjoint input is reconstructed against its materialized adjoint.
-//! QR, LQ and eigh run on the lazy adjoints only: `factorization_laws` has
+//! All but `eig_full` run on the lazy adjoints only: `factorization_laws` has
 //! their owned inputs.
 //!
 //! The isometry and reconstruction laws hold in every valid gauge, so no
@@ -59,9 +59,9 @@ macro_rules! assert_coisometry {
 }
 
 /// Every factorization of `tall: [v, v] ← [v]`, `wide = [v] ← [v, v]`, a
-/// Hermitian endomorphism and a general endomorphism, owned and through a
-/// lazy adjoint. `eig` returns complex factors, so it is checked on complex
-/// input only (`$eig`), where `t∘v` stays in one dtype.
+/// Hermitian endomorphism, each through a lazy adjoint, and a general
+/// endomorphism, also owned. `eig` returns complex factors, so it is checked
+/// on complex input only (`$eig`), where `t∘v` stays in one dtype.
 macro_rules! check_all {
     ($engine:ident, $label:expr, $v:expr, $d:ty, $one:expr $(, $eig:ident)?) => {{
         let (v, one) = ($v, $one);
@@ -77,64 +77,54 @@ macro_rules! check_all {
             <$d>::from(1.0 / (1.0 + i + j) + if ij[0] == ij[1] { 0.37 * (1.0 + i) } else { 0.0 })
         })
         .unwrap();
-        // `(input, its materialized value, lazy)`: an owned tensor, then the
-        // lazy adjoint of the opposite shape, which has the same leg counts.
-        let inputs = [
-            (tall.clone(), wide.clone(), herm.clone(), false),
-            (
-                wide.adjoint($engine).unwrap(),
-                tall.adjoint($engine).unwrap(),
-                herm.adjoint($engine).unwrap(),
-                true,
-            ),
-        ];
-        for (tall, wide, herm, lazy) in inputs {
-            let (tall_m, wide_m) = (tall.materialize($engine).unwrap(), wide.materialize($engine).unwrap());
-            let herm_m = herm.materialize($engine).unwrap();
+        // The lazy adjoint of the opposite shape has the same leg counts.
+        let (tall, wide) = (wide.adjoint($engine).unwrap(), tall.adjoint($engine).unwrap());
+        let herm = herm.adjoint($engine).unwrap();
+        let (tall_m, wide_m) = (tall.materialize($engine).unwrap(), wide.materialize($engine).unwrap());
+        let herm_m = herm.materialize($engine).unwrap();
 
-            for (name, Svd { u, s, vh }) in [
-                ("svd_compact", tall.svd_compact($engine, &[0, 1], &[2]).unwrap()),
-                ("svd_full", tall.svd_full($engine, &[0, 1], &[2]).unwrap()),
-            ] {
-                let s_payload = s.convert($engine).unwrap();
-                let product = u.compose($engine, &s_payload).unwrap().compose($engine, &vh).unwrap();
-                assert_close!($engine, what(name, lazy), product, tall_m, one);
-                assert_isometry!($engine, what(name, lazy) + " u", u, one);
-                assert_coisometry!($engine, what(name, lazy) + " vh", vh, one);
-            }
-            let LeftPolar { w, p } = tall.left_polar($engine, &[0, 1], &[2]).unwrap();
-            assert_close!($engine, what("left_polar", lazy), w.compose($engine, &p).unwrap(), tall_m, one);
-            assert_isometry!($engine, what("left_polar", lazy) + " w", w, one);
-            let RightPolar { p, wh } = wide.right_polar($engine, &[0], &[1, 2]).unwrap();
-            assert_close!($engine, what("right_polar", lazy), p.compose($engine, &wh).unwrap(), wide_m, one);
-            assert_coisometry!($engine, what("right_polar", lazy) + " wh", wh, one);
+        for (name, Svd { u, s, vh }) in [
+            ("svd_compact", tall.svd_compact($engine, &[0, 1], &[2]).unwrap()),
+            ("svd_full", tall.svd_full($engine, &[0, 1], &[2]).unwrap()),
+        ] {
+            let s_payload = s.convert($engine).unwrap();
+            let product = u.compose($engine, &s_payload).unwrap().compose($engine, &vh).unwrap();
+            assert_close!($engine, what(name, true), product, tall_m, one);
+            assert_isometry!($engine, what(name, true) + " u", u, one);
+            assert_coisometry!($engine, what(name, true) + " vh", vh, one);
+        }
+        let LeftPolar { w, p } = tall.left_polar($engine, &[0, 1], &[2]).unwrap();
+        assert_close!($engine, what("left_polar", true), w.compose($engine, &p).unwrap(), tall_m, one);
+        assert_isometry!($engine, what("left_polar", true) + " w", w, one);
+        let RightPolar { p, wh } = wide.right_polar($engine, &[0], &[1, 2]).unwrap();
+        assert_close!($engine, what("right_polar", true), p.compose($engine, &wh).unwrap(), wide_m, one);
+        assert_coisometry!($engine, what("right_polar", true) + " wh", wh, one);
 
-            if lazy {
-                for (name, Qr { q, r }) in [
-                    ("qr_compact", tall.qr_compact($engine, &[0, 1], &[2]).unwrap()),
-                    ("qr_full", tall.qr_full($engine, &[0, 1], &[2]).unwrap()),
-                ] {
-                    assert_close!($engine, what(name, lazy), q.compose($engine, &r).unwrap(), tall_m, one);
-                    assert_isometry!($engine, what(name, lazy) + " q", q, one);
-                }
-                for (name, Lq { l, q }) in [
-                    ("lq_compact", wide.lq_compact($engine, &[0], &[1, 2]).unwrap()),
-                    ("lq_full", wide.lq_full($engine, &[0], &[1, 2]).unwrap()),
-                ] {
-                    assert_close!($engine, what(name, lazy), l.compose($engine, &q).unwrap(), wide_m, one);
-                    assert_coisometry!($engine, what(name, lazy) + " q", q, one);
-                }
-                let Eigh { d, v: vectors } = herm.eigh_full($engine, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-                let d_payload = d.convert($engine).unwrap();
-                assert_close!($engine,
-                    what("eigh_full", lazy),
-                    herm_m.compose($engine, &vectors).unwrap(),
-                    vectors.compose($engine, &d_payload).unwrap(),
-                    one
-                );
-                assert_isometry!($engine, what("eigh_full", lazy) + " v", vectors, one);
-            }
-            $(
+        for (name, Qr { q, r }) in [
+            ("qr_compact", tall.qr_compact($engine, &[0, 1], &[2]).unwrap()),
+            ("qr_full", tall.qr_full($engine, &[0, 1], &[2]).unwrap()),
+        ] {
+            assert_close!($engine, what(name, true), q.compose($engine, &r).unwrap(), tall_m, one);
+            assert_isometry!($engine, what(name, true) + " q", q, one);
+        }
+        for (name, Lq { l, q }) in [
+            ("lq_compact", wide.lq_compact($engine, &[0], &[1, 2]).unwrap()),
+            ("lq_full", wide.lq_full($engine, &[0], &[1, 2]).unwrap()),
+        ] {
+            assert_close!($engine, what(name, true), l.compose($engine, &q).unwrap(), wide_m, one);
+            assert_coisometry!($engine, what(name, true) + " q", q, one);
+        }
+        let Eigh { d, v: vectors } = herm.eigh_full($engine, &[0], &[1], HermitianTol::DEFAULT).unwrap();
+        let d_payload = d.convert($engine).unwrap();
+        assert_close!($engine,
+            what("eigh_full", true),
+            herm_m.compose($engine, &vectors).unwrap(),
+            vectors.compose($engine, &d_payload).unwrap(),
+            one
+        );
+        assert_isometry!($engine, what("eigh_full", true) + " v", vectors, one);
+        $(
+            for lazy in [false, true] {
                 let endo = TensorMap::<_, $d>::rand_with_seed($engine, [v], [v], 2314).unwrap();
                 let endo = if lazy { endo.adjoint($engine).unwrap() } else { endo };
                 let $eig = endo.eig_full($engine, &[0], &[1]).unwrap();
@@ -146,8 +136,8 @@ macro_rules! check_all {
                     vectors.compose($engine, &d).unwrap(),
                     one
                 );
-            )?
-        }
+            }
+        )?
     }};
 }
 
