@@ -109,6 +109,7 @@ pub symtn_matrixalgebra::seam::FactorFamily::Eig
 pub symtn_matrixalgebra::seam::FactorFamily::Eigh
 pub symtn_matrixalgebra::seam::FactorFamily::Lq
 pub symtn_matrixalgebra::seam::FactorFamily::Null
+pub symtn_matrixalgebra::seam::FactorFamily::Pinv
 pub symtn_matrixalgebra::seam::FactorFamily::Polar
 pub symtn_matrixalgebra::seam::FactorFamily::Qr
 pub symtn_matrixalgebra::seam::FactorFamily::Svd
@@ -145,6 +146,17 @@ pub symtn_matrixalgebra::seam::MatrixFunctionSource::Dense::output_space: symtn_
 pub symtn_matrixalgebra::seam::MatrixFunctionSource::Diagonal
 pub symtn_matrixalgebra::seam::MatrixFunctionSource::Diagonal::space: &'a symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>
 pub symtn_matrixalgebra::seam::MatrixFunctionSource::Diagonal::spectrum: &'a [symtn_matrixalgebra::SectorSpectrum<D>]
+pub struct symtn_matrixalgebra::seam::BondTruncation
+pub symtn_matrixalgebra::seam::BondTruncation::errors: alloc::vec::Vec<f64>
+pub symtn_matrixalgebra::seam::BondTruncation::kept: alloc::vec::Vec<alloc::vec::Vec<bool>>
+pub symtn_matrixalgebra::seam::BondTruncation::members: alloc::vec::Vec<alloc::vec::Vec<alloc::vec::Vec<bool>>>
+impl core::clone::Clone for symtn_matrixalgebra::seam::BondTruncation
+pub fn symtn_matrixalgebra::seam::BondTruncation::clone(&self) -> symtn_matrixalgebra::seam::BondTruncation
+impl core::cmp::PartialEq for symtn_matrixalgebra::seam::BondTruncation
+pub fn symtn_matrixalgebra::seam::BondTruncation::eq(&self, &symtn_matrixalgebra::seam::BondTruncation) -> bool
+impl core::fmt::Debug for symtn_matrixalgebra::seam::BondTruncation
+pub fn symtn_matrixalgebra::seam::BondTruncation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_matrixalgebra::seam::BondTruncation
 pub struct symtn_matrixalgebra::seam::CompactFactorPlan
 impl symtn_matrixalgebra::seam::CompactFactorPlan
 pub fn symtn_matrixalgebra::seam::CompactFactorPlan::bond_space<M, R>(&self, &symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>) -> core::result::Result<symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
@@ -297,11 +309,12 @@ pub type symtn_matrixalgebra::seam::op::Inv::Output = symtn_matrixalgebra::Bound
 impl<R, D: symtn_matrixalgebra::FactorScalar> symtn_matrixalgebra::seam::MatrixFunctionOp<R, D> for symtn_matrixalgebra::seam::op::Solve<'_, R, D>
 pub type symtn_matrixalgebra::seam::op::Solve<'_, R, D>::Output = symtn_matrixalgebra::BoundDynFactor<R, D>
 pub fn symtn_matrixalgebra::seam::admit_compact_diagonal<M, R, D>(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, &[symtn_matrixalgebra::SectorSpectrum<D>]) -> core::result::Result<(), <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
+pub fn symtn_matrixalgebra::seam::apply_pinv_spectrum<D: symtn_matrixalgebra::FactorScalar>(&mut [D], &[<D as symtn_matrixalgebra::FactorScalar>::Real], f64)
 pub fn symtn_matrixalgebra::seam::ascending_eigh_order<V: core::marker::Copy + core::convert::Into<f64>>(&[V], &mut [usize]) -> bool
 pub fn symtn_matrixalgebra::seam::axpby_axis_by_spectrum_into<D, V>(&symtn_tensors::contract::dynamic_space::DynamicFusionMapSpace, &mut [D], &[D], core::option::Option<usize>, &[symtn_matrixalgebra::SectorSpectrum<V>], impl core::ops::function::Fn(V) -> D, D, D) -> core::result::Result<(), symtn_operations::error::OperationError> where D: symtn_matrixalgebra::FactorScalar, V: core::marker::Copy
 pub fn symtn_matrixalgebra::seam::compact_factor_routes<M, R>(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>) -> core::result::Result<symtn_matrixalgebra::seam::CompactFactorPlan, <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
 pub fn symtn_matrixalgebra::seam::coupled_sector_block_dimensions_generic_checked<R>(&symtn_core::fusion_space::product_space::FusionProductSpace, &R) -> core::result::Result<alloc::collections::btree::map::BTreeMap<symtn_sectors::SectorId, usize>, symtn_matrixalgebra::seam::CheckedGenericFactorPlanError<<R as symtn_sectors::algebra::CheckedGenericFusion>::Error>> where R: symtn_sectors::algebra::CheckedGenericFusion
-pub fn symtn_matrixalgebra::seam::decide_bond_truncation<M, R, V>(&R, &[symtn_matrixalgebra::SectorSpectrum<V>], &symtn_matrixalgebra::truncation::Truncation, &symtn_sectors::rule_identity::RuleIdentity, impl core::ops::function::Fn(symtn_sectors::SectorId) -> symtn_sectors::algebra::SectorOrderKey) -> core::result::Result<symtn_matrixalgebra::truncation::TruncationDecision, <M as symtn_tensors::mode::CoefficientAlgebra>::Error> where M: symtn_tensors::mode::RigidCoefficientAlgebra<R>, V: symtn_matrixalgebra::SpectrumMagnitude
+pub fn symtn_matrixalgebra::seam::decide_bond_truncation<M, R, V>(&R, &[symtn_matrixalgebra::SectorSpectrum<V>], usize, &symtn_matrixalgebra::truncation::Truncation, &symtn_sectors::rule_identity::RuleIdentity, impl core::ops::function::Fn(symtn_sectors::SectorId) -> symtn_sectors::algebra::SectorOrderKey) -> core::result::Result<symtn_matrixalgebra::seam::BondTruncation, <M as symtn_tensors::mode::CoefficientAlgebra>::Error> where M: symtn_tensors::mode::RigidCoefficientAlgebra<R>, V: symtn_matrixalgebra::SpectrumMagnitude
 pub fn symtn_matrixalgebra::seam::diagonal_bond_data<D, V>(&symtn_tensors::contract::dynamic_space::DynamicFusionMapSpace, &[symtn_matrixalgebra::SectorSpectrum<V>], &dyn core::ops::function::Fn(V) -> D) -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::error::OperationError> where D: symtn_matrixalgebra::FactorScalar, V: core::marker::Copy
 pub fn symtn_matrixalgebra::seam::eigh_full_regions<E, D>(&mut dyn tenferro_tensor::backend::Engine, &mut E, &[D], &symtn_matrixalgebra::seam::CompactFactorPlan) -> core::result::Result<(alloc::vec::Vec<D>, alloc::vec::Vec<symtn_matrixalgebra::SectorSpectrum<<D as symtn_matrixalgebra::FactorScalar>::Real>>), symtn_operations::error::OperationError> where E: symtn_dense::executor::DenseExecutor + ?core::marker::Sized, D: symtn_matrixalgebra::FactorScalar
 pub fn symtn_matrixalgebra::seam::factor<M, O, L, R, D>(&mut dyn tenferro_tensor::backend::Engine, L, O, symtn_matrixalgebra::seam::FactorSource<'_, R, D>) -> core::result::Result<<O as symtn_matrixalgebra::seam::FactorOp>::Output, <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>, O: symtn_matrixalgebra::seam::FactorOp<R, D>, L: symtn_matrixalgebra::seam::ExecutorLease, D: symtn_matrixalgebra::FactorScalar
@@ -313,6 +326,7 @@ pub fn symtn_matrixalgebra::seam::matrix_function<O, L, R, D>(&mut dyn tenferro_
 pub fn symtn_matrixalgebra::seam::nonfinite_factor_input(symtn_matrixalgebra::seam::FactorFamily) -> symtn_operations::error::OperationError
 pub fn symtn_matrixalgebra::seam::null_factor_space<M, R>(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, bool) -> core::result::Result<symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
 pub fn symtn_matrixalgebra::seam::order_eigh_sector<D: symtn_matrixalgebra::FactorScalar>(&mut [<D as symtn_matrixalgebra::FactorScalar>::Real], &mut [D], usize, &mut symtn_matrixalgebra::seam::EighScratch<D>) -> core::result::Result<(), symtn_operations::error::OperationError>
+pub fn symtn_matrixalgebra::seam::pinv_cutoff(impl core::iter::traits::collect::IntoIterator<Item = f64>, f64) -> core::result::Result<f64, symtn_operations::error::OperationError>
 pub fn symtn_matrixalgebra::seam::polar_factor_spaces<M, R>(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, bool) -> core::result::Result<[symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>; 2], <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
 pub fn symtn_matrixalgebra::seam::qr_compact_regions<E, D>(&mut dyn tenferro_tensor::backend::Engine, &mut E, &[D], &symtn_matrixalgebra::seam::CompactFactorPlan) -> core::result::Result<(alloc::vec::Vec<D>, alloc::vec::Vec<D>), symtn_operations::error::OperationError> where E: symtn_dense::executor::DenseExecutor + ?core::marker::Sized, D: symtn_matrixalgebra::FactorScalar
 pub fn symtn_matrixalgebra::seam::rectangular_diagonal_bond_tensor<A, R, D>(&A, &[symtn_matrixalgebra::SectorSpectrum<D>], &alloc::collections::btree::map::BTreeMap<symtn_sectors::SectorId, usize>, &alloc::collections::btree::map::BTreeMap<symtn_sectors::SectorId, usize>) -> core::result::Result<symtn_matrixalgebra::BoundDynFactor<R, D>, <A as symtn_matrixalgebra::seam::FactorSpaceAuthority>::Error> where A: symtn_matrixalgebra::seam::FactorSpaceAuthority<R>, <A as symtn_matrixalgebra::seam::FactorSpaceAuthority>::Error: core::convert::From<<A as symtn_matrixalgebra::seam::FactorSpaceAuthority>::RootError>, D: symtn_matrixalgebra::FactorScalar

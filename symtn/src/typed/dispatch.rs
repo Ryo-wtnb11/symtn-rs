@@ -712,7 +712,8 @@ where
 ///
 /// Both arms call `symtn_matrixalgebra::seam::decide_bond_truncation`, the one
 /// adapter over `select_truncation` that supplies the quantum-dimension weight
-/// and TensorKit's sector order.
+/// and TensorKit's sector order. `spectra` holds the values of `members`
+/// members one after another in every sector.
 #[doc(hidden)]
 pub trait TypedTruncationDispatch<R>: TypedTensorModeDispatch<R>
 where
@@ -722,8 +723,9 @@ where
         _: ExecToken,
         provider: &R,
         spectra: &[symtn_matrixalgebra::SectorSpectrum<V>],
+        members: usize,
         truncation: &Truncation,
-    ) -> Result<symtn_matrixalgebra::TruncationDecision, Error>
+    ) -> Result<symtn_matrixalgebra::seam::BondTruncation, Error>
     where
         V: SpectrumMagnitude;
 }

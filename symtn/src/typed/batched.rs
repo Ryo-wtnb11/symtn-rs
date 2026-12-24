@@ -26,9 +26,9 @@ use symtn_tensors::{FusionOperand, OperationError};
 use super::{dense_err, CudaFactorizationPayload, CudaPayload, CudaStorage};
 use super::{
     owned_repr, require_restriction_set, restricted_space, restriction_runs,
-    BoundDynamicFusionMapSpace, FactorExec, FactorizationScalar, FusionMode, LegSelection, RealOf,
-    SectorSpectrum, TensorMap, TensorScalar, TypedData, TypedSectorAdmission, TypedTensorBody,
-    TypedTensorRepr, TypedTensorRootDispatch,
+    BoundDynamicFusionMapSpace, FactorExec, FactorizationScalar, FusionMode, GradedSpace,
+    LegSelection, RealOf, SectorSpectrum, TensorMap, TensorScalar, TypedData, TypedSectorAdmission,
+    TypedTensorBody, TypedTensorRepr, TypedTensorRootDispatch,
 };
 use crate::tensor_product::internal_layout_error;
 use crate::Error;
@@ -42,6 +42,7 @@ mod eigh;
 mod factor;
 #[cfg(feature = "cuda")]
 mod factor_cuda;
+mod pinv;
 mod qr;
 mod routes;
 mod svd;
@@ -50,6 +51,7 @@ pub(in crate::typed) use factor_cuda::factor_routed;
 #[cfg(feature = "cuda")]
 pub(in crate::typed) use routes::routes;
 pub use routes::RoutedOp;
+pub use svd::StackTruncation;
 
 #[cfg(test)]
 mod tests;
@@ -526,7 +528,8 @@ where
 {
     /// The diagonal of every member of a stack of one-leg maps
     /// `W_out <- W_in`, on the host: [`TensorMap::diagview`] of all members.
-    /// It is how the eigenvalues of a stacked [`Self::eigh_full`] are read.
+    /// It is how the eigenvalues of a stacked [`Self::eigh_full`] and the
+    /// singular values of a stacked [`Self::svd_compact`] are read.
     ///
     /// One entry per coupled sector, in the order of `TensorMap::diagview`.
     /// Its `values` hold that sector's diagonal of every member in member

@@ -92,7 +92,7 @@ where
     }
 }
 
-fn missing_factor() -> Error {
+pub(super) fn missing_factor() -> Error {
     internal_layout_error("a stacked factorization takes a factor its routes do not have")
 }
 
@@ -238,23 +238,50 @@ where
     where
         S: StackFactorExec<R, D, O>,
     {
-        let nout = self.space.space().nout();
-        if !rows.iter().copied().eq(0..nout) || !cols.iter().copied().eq(nout..self.rank()) {
-            return Err(Error::InvalidArgument(format!(
-                "a stacked {} supports only the members' current split; \
-                 permute the members before pack",
-                O::NAME
-            ))
-            .into());
-        }
-        let routes = op.routes(&self.space)?;
-        let StackPayloads { payload, real } =
-            S::factor_stack(EXEC, &mut cx.engines(), self, &routes, op)?;
+        let (routes, StackPayloads { payload, real }) = self.solve(cx, rows, cols, op)?;
         Ok(op.finish(StackFactors {
             source: self,
             payload: routes.payload.into_iter().zip(payload),
             real: routes.real.zip(real),
         })?)
+    }
+
+    /// The payloads [`Self::factor`] builds its result from, with their
+    /// routes, for an operation that has more to do with them.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn solve<O: StackOp<R, D>>(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rows: &[usize],
+        cols: &[usize],
+        op: &O,
+    ) -> Result<(StackRoutes<R>, StackPayloads<S, S::Spectrum>), BatchError>
+    where
+        S: StackFactorExec<R, D, O>,
+    {
+        self.admit_split(O::NAME, rows, cols)?;
+        let routes = op.routes(&self.space)?;
+        let payloads = S::factor_stack(EXEC, &mut cx.engines(), self, &routes, op)?;
+        Ok((routes, payloads))
+    }
+
+    /// Refuses leg roles of the method `name` other than the current split.
+    /// Every solve checks it; a method calls it first where the error of the
+    /// solve would come after another one or name another method.
+    pub(super) fn admit_split(
+        &self,
+        name: &str,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<(), Error> {
+        let nout = self.space.space().nout();
+        if rows.iter().copied().eq(0..nout) && cols.iter().copied().eq(nout..self.rank()) {
+            return Ok(());
+        }
+        Err(Error::InvalidArgument(format!(
+            "a stacked {name} supports only the members' current split; \
+             permute the members before pack"
+        )))
     }
 }
 

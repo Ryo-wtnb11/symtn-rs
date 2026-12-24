@@ -93,7 +93,8 @@ where
 /// zeroes every value under a NaN tolerance — so the only answer that does not
 /// hide the NaN is a typed failure, matching `select_truncation`'s
 /// `InvalidSpectrum`.
-pub(crate) fn pinv_cutoff(
+#[doc(hidden)]
+pub fn pinv_cutoff(
     singular_values: impl IntoIterator<Item = f64>,
     rcond: f64,
 ) -> Result<f64, OperationError> {
@@ -102,10 +103,27 @@ pub(crate) fn pinv_cutoff(
         .try_fold(0.0_f64, |largest, sigma| {
             sigma.is_finite().then(|| largest.max(sigma))
         })
-        .ok_or(OperationError::InvalidArgument {
-            message: "pinv singular values must be finite",
-        })?;
+        .ok_or(nonfinite_factor_input(FactorFamily::Pinv))?;
     Ok(rcond * sigma_max)
+}
+
+/// `S⁺ Vh` in place of the compact column-major factor `vh`, whose row `i`
+/// has the singular value `singular_values[i]`: a value above `cutoff`
+/// ([`pinv_cutoff`]) divides its row, any other clears it.
+#[doc(hidden)]
+pub fn apply_pinv_spectrum<D: FactorScalar>(
+    vh: &mut [D],
+    singular_values: &[D::Real],
+    cutoff: f64,
+) {
+    let rank = singular_values.len();
+    for (row, &sigma) in singular_values.iter().enumerate() {
+        let sigma: f64 = sigma.into();
+        let reciprocal = D::from_real(if sigma > cutoff { 1.0 / sigma } else { 0.0 });
+        for value in vh[row..].iter_mut().step_by(rank) {
+            *value = *value * reciprocal;
+        }
+    }
 }
 
 /// The compact pseudo-inverse of an admitted diagonal: every value whose
@@ -290,11 +308,7 @@ where
     // The one finite-input stage, before the provider: a provider's SVD
     // may refuse a nonfinite input or return NaN singular values, so only this
     // check gives every provider the compact route's kind.
-    require_finite_factor_input(input.data(), FactorFamily::Svd).map_err(|_| {
-        OperationError::InvalidArgument {
-            message: "pinv singular values must be finite",
-        }
-    })?;
+    require_finite_factor_input(input.data(), FactorFamily::Pinv)?;
     let matrices =
         input_matricizations(source_space.structure(), input.data(), source_space.nout())?;
     // `A^+` is `domain <- codomain`: its rows are the input's column trees.
@@ -348,13 +362,7 @@ where
             }
             let (u, vt) = factors.sector_mut(position, u_range.clone(), vt_range.clone());
             let u = &*u;
-            for (row, &sigma) in singular_values.iter().enumerate() {
-                let sigma: f64 = sigma.into();
-                let reciprocal = D::from_real(if sigma > cutoff { 1.0 / sigma } else { 0.0 });
-                for column in 0..cols {
-                    vt[row + rank * column] = vt[row + rank * column] * reciprocal;
-                }
-            }
+            apply_pinv_spectrum(vt, singular_values, cutoff);
             let vt = &*vt;
             // `A^+ = V S^+ U^H` reads `S^+ Vh` and `U` conjugated and
             // transposed; `(A^H)^+ = U S^+ Vh` reads them as stored.

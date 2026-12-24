@@ -1238,6 +1238,9 @@ where
 /// because the multiplicity-free and checked providers expose them through
 /// different traits (`FusionRule` and `CheckedGenericFusion`).
 ///
+/// `values` of a spectrum holds the values of `members >= 1` members one after
+/// another, as many of each; a single tensor is one member.
+///
 /// Public and `doc(hidden)` only because the typed facade's
 /// `GradedSpace::find_truncated`, in the `symtn` crate, is its caller; it is
 /// not an API of its own.
@@ -1245,10 +1248,11 @@ where
 pub fn decide_bond_truncation<M, R, V>(
     rule: &R,
     spectra: &[SectorSpectrum<V>],
+    members: usize,
     truncation: &Truncation,
     rule_identity: &RuleIdentity,
     sector_order_key: impl Fn(SectorId) -> SectorOrderKey,
-) -> Result<crate::truncation::TruncationDecision, M::Error>
+) -> Result<BondTruncation, M::Error>
 where
     M: RigidCoefficientAlgebra<R>,
     V: SpectrumMagnitude,
@@ -1265,8 +1269,65 @@ where
             values,
         });
     }
-    select_truncation(&weighted, truncation, rule_identity, sector_order_key)
-        .map_err(|error| M::Error::from(OperationError::from(error)))
+    let mut own = Vec::with_capacity(members);
+    let mut errors = Vec::with_capacity(members);
+    for member in 0..members {
+        read_member(&mut weighted, &magnitudes, member, members);
+        let decision = select_truncation(&weighted, truncation, rule_identity, &sector_order_key)
+            .map_err(|error| M::Error::from(OperationError::from(error)))?;
+        own.push(decision.kept);
+        errors.push(decision.error);
+    }
+    // The mask of a single member is the union.
+    let mut kept = match members {
+        1 => own.swap_remove(0),
+        _ => own[0].clone(),
+    };
+    for own in &own {
+        for (kept, own) in kept.iter_mut().flatten().zip(own.iter().flatten()) {
+            *kept |= own;
+        }
+    }
+    for (member, (own, error)) in own.iter().zip(&mut errors).enumerate() {
+        if *own != kept {
+            read_member(&mut weighted, &magnitudes, member, members);
+            *error = discarded_weight(&weighted, &kept, &sector_order_key);
+        }
+    }
+    Ok(BondTruncation {
+        kept,
+        members: own,
+        errors,
+    })
+}
+
+/// Points `weighted` at the values of `member`, one of `members`.
+fn read_member<'a>(
+    weighted: &mut [WeightedSpectrum<'a>],
+    magnitudes: &'a [Vec<f64>],
+    member: usize,
+    members: usize,
+) {
+    for (entry, values) in weighted.iter_mut().zip(magnitudes) {
+        let len = values.len() / members;
+        entry.values = &values[member * len..][..len];
+    }
+}
+
+/// The truncation of one bond that every member of a stack has, with one
+/// mask over the stored values per sector (see
+/// [`TruncationDecision::kept`](crate::TruncationDecision)).
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct BondTruncation {
+    /// The states that at least one member keeps when it is decided alone.
+    pub kept: Vec<Vec<bool>>,
+    /// The states each member keeps when it is decided alone. Empty for a
+    /// single member, whose states are `kept`.
+    pub members: Vec<Vec<Vec<bool>>>,
+    /// Each member's [`TruncationDecision::error`](crate::TruncationDecision)
+    /// with the states `kept`.
+    pub errors: Vec<f64>,
 }
 
 #[cfg(test)]

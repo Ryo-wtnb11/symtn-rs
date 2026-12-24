@@ -20,9 +20,10 @@ use symtn_matrixalgebra::seam::ExecutorLease;
 use symtn_operations::DenseBlockScalar;
 
 use super::contract::ContractOp;
-use super::factor::{checked_log, hash_tol, judge, products, regions, ByCoupled, Finding};
+use super::factor::{checked_log, hash_tol, judge, regions, ByCoupled, Finding};
 use super::spectral::Check;
 use super::*;
+use crate::typed::factorize::products;
 
 pub(super) const TRIANGULAR_SOLVE_FAMILY: &str = "symtn.triangular_solve.v1";
 pub(super) const RANK_MASK_FAMILY: &str = "symtn.rank_mask.v1";
@@ -392,7 +393,15 @@ fn wide_products<D: TensorScalar + DenseBlockScalar>(
     ];
     let mut out = vec![<D as FactorScalar>::from_complex64(Complex64::ZERO); len];
     let r = gathered.as_deref().unwrap_or(r);
-    products(engine, executor, (lhs, r), ops, &jobs, &mut out)?;
+    products(
+        engine,
+        executor,
+        (lhs, r),
+        ops,
+        &jobs,
+        (1, [0; 3]),
+        &mut out,
+    )?;
     Ok(out)
 }
 

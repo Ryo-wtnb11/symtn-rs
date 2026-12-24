@@ -31,7 +31,7 @@ use symtn_tensors::{
 #[cfg(test)]
 use crate::results::Svd;
 use crate::results::{LeftPolar, Lq, Qr, RightPolar};
-use crate::truncation::{select_truncation, Truncation, WeightedSpectrum};
+use crate::truncation::{discarded_weight, select_truncation, Truncation, WeightedSpectrum};
 use symtn_tensors::OperationError;
 
 mod authority;
@@ -85,6 +85,7 @@ pub use diagonal::admit_compact_diagonal;
 use diagonal::*;
 pub(crate) use eig::*;
 pub(crate) use inverse::*;
+pub use inverse::{apply_pinv_spectrum, pinv_cutoff};
 use landing::*;
 pub(crate) use matricize::*;
 use publish_checked::*;
@@ -193,6 +194,6 @@ pub use scalar::{FactorScalar, SectorSpectrum, SpectrumMagnitude};
 pub use stack::{factor_stack_into, MemberBlock, Solved};
 pub use svd::{
     axpby_axis_by_spectrum_into, decide_bond_truncation, diagonal_bond_data, full_svd_spaces,
-    rectangular_diagonal_bond_tensor, scale_axis_by_spectrum_mapped, SvdFactorsDyn,
+    rectangular_diagonal_bond_tensor, scale_axis_by_spectrum_mapped, BondTruncation, SvdFactorsDyn,
     SvdFullFactorsDyn,
 };
