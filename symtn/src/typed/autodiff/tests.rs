@@ -1795,11 +1795,7 @@ fn contract_derivatives() {
     for check in [check_contract, check_compose, check_contract_network] {
         check(engine, &complex);
     }
-    let trivial = GradedSpace::new(
-        crate::sector::TrivialFusionRule,
-        [(crate::sector::TrivialIrrep, 3)],
-    )
-    .unwrap();
+    let trivial = GradedSpace::new(crate::sector::TrivialFusionRule, 3).unwrap();
     let fixture = contract_fixture(engine, &trivial, REAL_ALPHA, vec![1.0], |_| 1.0);
     check_contract(engine, &fixture);
     #[cfg(feature = "cgc-gen")]

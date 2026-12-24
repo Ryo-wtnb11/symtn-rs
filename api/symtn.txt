@@ -172,6 +172,12 @@ pub trait symtn::bounds::FactorizationScalar: symtn::bounds::TensorScalar
 impl symtn::bounds::FactorizationScalar for num_complex::Complex32
 impl symtn::bounds::FactorizationScalar for num_complex::Complex64
 impl<T: RealScalar> symtn::bounds::FactorizationScalar for T
+pub trait symtn::bounds::IntoDegeneracies<R: symtn_sectors::algebra::TypedSectorAdmission, M>
+pub fn symtn::bounds::IntoDegeneracies::into_degeneracies(self, &R) -> core::result::Result<alloc::vec::Vec<(<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector, usize)>, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>
+impl symtn::bounds::IntoDegeneracies<symtn_sectors::abelian::TrivialFusionRule, ()> for usize
+pub fn usize::into_degeneracies(self, &symtn_sectors::abelian::TrivialFusionRule) -> core::result::Result<alloc::vec::Vec<(symtn_sectors::abelian::TrivialIrrep, usize)>, <symtn_sectors::abelian::TrivialFusionRule as symtn_sectors::algebra::TypedSectorAdmission>::Error>
+impl<R, I, L, M> symtn::bounds::IntoDegeneracies<R, (M)> for I where R: symtn_sectors::algebra::TypedSectorAdmission, I: core::iter::traits::collect::IntoIterator<Item = (L, usize)>, L: symtn_sectors::into_sector::IntoSector<R, M>
+pub fn I::into_degeneracies(self, &R) -> core::result::Result<alloc::vec::Vec<(<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector, usize)>, <R as symtn_sectors::algebra::TypedSectorAdmission>::Error>
 pub trait symtn::bounds::IntoRuleArc<R>
 pub fn symtn::bounds::IntoRuleArc::into_rule_arc(self) -> alloc::sync::Arc<R>
 impl<R: symtn_sectors::algebra::TypedSectorAdmission> symtn::bounds::IntoRuleArc<R> for R
@@ -795,7 +801,7 @@ pub fn symtn::GradedSpace<R>::unitspace(&self) -> core::result::Result<Self, sym
 impl<R> symtn::GradedSpace<R> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::__network::TypedTensorModeDispatch<R>
 pub fn symtn::GradedSpace<R>::degeneracy<M>(&self, impl symtn_sectors::into_sector::IntoSector<R, M>) -> core::result::Result<usize, symtn::Error>
 pub fn symtn::GradedSpace<R>::dual(&self) -> core::result::Result<Self, symtn::Error>
-pub fn symtn::GradedSpace<R>::new<L, M>(impl symtn::bounds::IntoRuleArc<R>, impl core::iter::traits::collect::IntoIterator<Item = (L, usize)>) -> core::result::Result<Self, symtn::Error> where L: symtn_sectors::into_sector::IntoSector<R, M>
+pub fn symtn::GradedSpace<R>::new<M>(impl symtn::bounds::IntoRuleArc<R>, impl symtn::bounds::IntoDegeneracies<R, M>) -> core::result::Result<Self, symtn::Error>
 pub fn symtn::GradedSpace<R>::sectors(&self) -> core::result::Result<alloc::vec::Vec<<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector>, symtn::Error>
 pub fn symtn::GradedSpace<R>::truncspace(&self) -> symtn_matrixalgebra::truncation::TruncationSpace
 impl<R> symtn::GradedSpace<R> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::__network::TypedTensorModeDispatch<R>

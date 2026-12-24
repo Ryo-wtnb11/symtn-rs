@@ -111,7 +111,8 @@ label (`U1Irrep::new(charge)`, `SectorId::from(label)`); a U(1) sum outside
 `0`, for `N`. `TrivialFusionRule` is the rule of tensors without
 symmetry: one sector, `TrivialIrrep`, id `0`, every symbol `1`, so a tensor
 is one dense block and its spaces are TensorKit's `ℂ^n`
-(`GradedSpace::new(rule, [(TrivialIrrep, n)])`). Space and tensor entries
+(`GradedSpace::new(TrivialFusionRule, n)`; no other rule accepts a dimension
+without labels). Space and tensor entries
 that take a label (`GradedSpace::new`, `degeneracy`, `LegSelection::new`,
 `positions`, `TensorMap::block`, `TensorMap::diagonal`) accept any
 `IntoSector` value and convert it through the rule, as TensorKit's

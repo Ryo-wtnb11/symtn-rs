@@ -15,8 +15,8 @@
 #[cfg(feature = "autodiff")]
 pub use crate::typed::{AdOperand, AdTangent, AdTracked};
 pub use crate::typed::{
-    AdvancedLinalgScalar, FactorizationScalar, IntoRuleArc, PayloadConversion, TensorRule,
-    TensorScalar, TensorStore, TypedPersistenceCodec,
+    AdvancedLinalgScalar, FactorizationScalar, IntoDegeneracies, IntoRuleArc, PayloadConversion,
+    TensorRule, TensorScalar, TensorStore, TypedPersistenceCodec,
 };
 #[cfg(feature = "cuda")]
 pub use crate::typed::{CudaFactorizationPayload, CudaPayload};
