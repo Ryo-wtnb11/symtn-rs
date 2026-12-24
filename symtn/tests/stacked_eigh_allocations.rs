@@ -7,8 +7,10 @@
 use std::hint::black_box;
 use std::num::NonZeroUsize;
 
-use symtn::sector::U1FusionRule;
-use symtn::{CpuEngine, Eigh, HermitianTol, StackedTensorMap};
+use symtn::error::BatchError;
+use symtn::sector::{charge, U1FusionRule};
+use symtn::{CpuEngine, Eigh, GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
+use tenferro_runtime::ExecutionEngine;
 
 use crate::counting_alloc;
 use crate::prepared::eigh::hermitian_members;
@@ -82,4 +84,33 @@ fn an_engine_limit_below_the_scratch_sheds_it() {
         assert!(stats.retained_bytes <= limit, "call {call}: {stats:?}");
         assert_eq!(stats.shed_checkins, call + 1, "{stats:?}");
     }
+}
+
+/// Both members `x [[1, 1], [1, 1]]`; at `x = f64::MAX / 1.5` the eigenvalue
+/// `2 x` overflows, which rejects the member after the solve, with the
+/// scratch in use.
+#[test]
+fn a_rejected_call_keeps_the_scratch() {
+    let engine = &mut CpuEngine::serial();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let mut stack = |x: f64| {
+        let member =
+            TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |_, _| x).unwrap();
+        StackedTensorMap::pack(&[member.clone(), member]).unwrap()
+    };
+    let (good, bad) = (stack(1.0), stack(f64::MAX / 1.5));
+    let solve = |engine: &mut CpuEngine, stack: &Stack| {
+        stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
+    };
+    let kept = |engine: &mut CpuEngine| {
+        let stats = symtn::scratch::engine_stats(engine);
+        (stats.retained_bytes, stats.cold_checkouts)
+    };
+    solve(engine, &good).unwrap();
+    let before = kept(engine);
+    assert!(matches!(
+        solve(engine, &bad),
+        Err(BatchError::MemberRejected { .. })
+    ));
+    assert_eq!(kept(engine), before, "(retained bytes, cold checkouts)");
 }

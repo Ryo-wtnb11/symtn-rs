@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use symtn_core::{
     BlockStructureContent, CheckedFusionAlgebra, CoupledSectorRegion, HomSpaceId,
-    MultiplicityFreeRigidSymbols, Placement, RuleIdentity, SectorCodec, SectorId, TensorStorage,
+    MultiplicityFreeRigidSymbols, Placement, RuleIdentity, SectorCodec, TensorStorage,
 };
 use symtn_matrixalgebra::{FactorScalar, HermitianTol};
 #[cfg(test)]

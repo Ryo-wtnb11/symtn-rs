@@ -88,7 +88,10 @@
 //! A check-in sheds only its own slot, never another. When eager scratch and
 //! network workspaces together exceed the limit, whichever was kept first stays
 //! and the other is reallocated on every call: raise the limit for such a
-//! workload.
+//! workload. A large stacked eigendecomposition can displace contraction
+//! scratch in the same way: once its scratch is kept, a contraction that no
+//! longer fits sheds its buffers on every call until [`trim`] or a higher
+//! limit restores the room.
 //!
 //! A known larger working set is made eligible by raising the store's byte
 //! limit through tenferro's own procedure:

@@ -149,30 +149,6 @@ where
     }
 }
 
-/// Every diagonal fusion-tree block of a `bond <- bond` structure as
-/// `(coupled sector, offset, step, count)`, read as eager
-/// `diagonal_bond_data` reads it.
-fn sector_diagonals(
-    structure: &symtn_core::BlockStructure,
-) -> Result<Vec<(SectorId, usize, usize, usize)>, Error> {
-    let mut diagonals = Vec::with_capacity(structure.block_count());
-    for index in 0..structure.block_count() {
-        let block = structure.block(index)?;
-        let symtn_core::BlockKey::FusionTree(tree) = block.key() else {
-            continue;
-        };
-        let strides = block.strides();
-        let shape = block.shape();
-        diagonals.push((
-            tree.codomain_tree().coupled(),
-            block.offset(),
-            strides[0] + strides[1],
-            shape[0].min(shape[1]),
-        ));
-    }
-    Ok(diagonals)
-}
-
 impl<R> EighRoutes<R>
 where
     R: TypedSectorAdmission<
@@ -225,7 +201,7 @@ where
         let left_space = plan.left_space(&source.space)?;
         let middle_space =
             plan.bond_space::<symtn_core::MultiplicityFreeAdmissionMode, R>(&source.space)?;
-        let bond = sector_diagonals(middle_space.space().structure())?;
+        let bond = crate::typed::inspection::dense_diagonals(&middle_space, "eigh_full")?;
         let count = plan.executed_routes().count();
         #[cfg(feature = "cuda")]
         let mut region_of = Vec::with_capacity(count);
@@ -242,19 +218,19 @@ where
                 ));
             }
             let n = route.rank();
-            let diagonal = match bond.iter().find(|entry| entry.0 == route.sector()) {
-                Some(&(_, offset, step, count)) if count == n => (offset, step),
-                _ => {
-                    return Err(internal_layout_error(
-                        "an EIGH route has no matching diagonal block",
-                    ))
-                }
-            };
+            let diagonal = bond
+                .binary_search_by_key(&route.sector(), |diagonal| diagonal.sector)
+                .ok()
+                .map(|at| &bond[at])
+                .filter(|diagonal| diagonal.count == n)
+                .ok_or_else(|| {
+                    internal_layout_error("an EIGH route has no matching diagonal block")
+                })?;
             #[cfg(feature = "cuda")]
             region_of.push(route.source_region());
             sectors.push((regions[route.source_region()].range().start, n));
             targets.push(plan.left_regions()[left].range().start);
-            diagonals.push(diagonal);
+            diagonals.push((diagonal.offset, diagonal.step));
             spectrum_len += n;
         }
         Ok(Self {
@@ -315,6 +291,8 @@ where
     crate::typed::admit_host_engine(engines)?;
     let members = source.members;
     let len = source.member_len;
+    // The Hermitian rule also rejects every non-finite entry, so no separate
+    // finite-input scan follows.
     let rejected = source
         .storage
         .chunks_exact(len.max(1))
@@ -363,9 +341,6 @@ where
             // One linear-algebra scope for the batch: eager opens one per
             // member.
             symtn_matrixalgebra::seam::in_linalg_scope(engine, dense.dense(), |dense, engine| {
-                for data in storage.chunks_exact(len.max(1)) {
-                    symtn_matrixalgebra::seam::require_finite_eigh_input(data)?;
-                }
                 let mut failures = Vec::new();
                 symtn_matrixalgebra::seam::eigh_stack_into(
                     engine,

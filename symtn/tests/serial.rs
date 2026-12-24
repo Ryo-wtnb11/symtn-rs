@@ -72,6 +72,7 @@ mod precision_conversions;
 mod repartition_allocations;
 mod restrict_leg_allocations;
 mod single_precision_allocations;
+mod stacked_eigh_allocations;
 mod structure_signature;
 mod trace_compiled_cache;
 mod trace_warm_allocations;
