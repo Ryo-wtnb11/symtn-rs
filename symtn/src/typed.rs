@@ -27,7 +27,7 @@
 //!   (Host), `CudaStorage<D>`, or `Tracked` (feature `autodiff`: a Host
 //!   payload recorded for automatic differentiation), and the sealed family traits
 //!   `TransformExec`, `ContractExec`, `TraceExec`,
-//!   `TwistExec`, `FlipExec`, `FactorExec`, `OneSidedExec`, `PolarExec`, `RestrictExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
+//!   `TwistExec`, `FlipExec`, `FactorExec`, `RoutedExec`, `RestrictExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
 //!   `MaterializeExec` and `StackExec` (all subtraits of `TypedStorage`
 //!   except `StackExec`, which is payload-only) supply only the storage kernels
 //!   the shared body calls. `StackContractExec`, a subtrait of `ContractExec`,
@@ -176,6 +176,8 @@ pub(crate) use block_layout::{
 pub use block_layout::{Direction, Duality, Side};
 #[cfg(feature = "cuda")]
 mod cuda_factor;
+#[cfg(feature = "cuda")]
+mod cuda_polar;
 #[cfg(all(feature = "cuda", test))]
 pub(crate) use cuda_factor::fill_diagonal_values;
 #[cfg(feature = "cuda")]
@@ -199,7 +201,7 @@ use dispatch::{
     MultiplicityFreeContractExecution, MultiplicityFreeTransformExecution, TwistCoefficient,
 };
 mod factorize;
-pub use factorize::{FactorExec, FusionMode, PolarExec};
+pub use factorize::{FactorExec, FusionMode};
 mod checked_generic_contract;
 mod mode_dispatch;
 use checked_generic_contract::write_identity_blocks_generic;

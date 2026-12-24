@@ -99,8 +99,8 @@ pub use cuda_move_table::{
 #[doc(hidden)]
 pub use cuda_small_factor_table::{
     CudaQrColumns, CudaQrForm, CudaSmallFactorBounds, CudaSmallFactorJob, CudaSmallFactorOp,
-    CudaSmallFactorTableError, CudaSmallFactorTableHost, STATUS_CONVERGED, STATUS_NONFINITE,
-    STATUS_SWEEP_CAP,
+    CudaSmallFactorTableError, CudaSmallFactorTableHost, CudaSvdForm, STATUS_CONVERGED,
+    STATUS_NONFINITE, STATUS_SWEEP_CAP,
 };
 pub use dot::DenseDotConfig;
 pub use dtype::{DenseBackend, DenseDType};

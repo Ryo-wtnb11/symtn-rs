@@ -463,11 +463,11 @@ fn profile_entry_prices_split() {
     machine_profile::set_machine_profile(&mut engine, Some(profile));
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     assert_eq!(
-        cuda_small_factor_costs::<f64>(&mut ctx, CudaSmallFactorOp::Svd),
+        cuda_small_factor_costs::<f64>(&mut ctx, CudaSmallFactorOp::Svd(CudaSvdForm::Compact)),
         fitted
     );
     assert_eq!(
-        cuda_small_factor_costs::<f32>(&mut ctx, CudaSmallFactorOp::Svd),
+        cuda_small_factor_costs::<f32>(&mut ctx, CudaSmallFactorOp::Svd(CudaSvdForm::Compact)),
         CudaSmallFactorCosts::SM80_SVD[0]
     );
 }

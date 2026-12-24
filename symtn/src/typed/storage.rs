@@ -256,7 +256,7 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 /// | [`tr`](TensorMap::tr) | `CudaStorage`, `Mixed` | `id.inner(cx, t)`, with the identity `id` on `t`'s codomain a parameter on storage `S` |
 /// | [`scalar`](TensorMap::scalar) | `CudaStorage`, `Mixed` | [`inner`](TensorMap::inner) of the last two factors, instead of contracting them to rank 0 |
 /// | [`lq_compact`](TensorMap::lq_compact) | `Mixed` | [`svd_compact`](TensorMap::svd_compact), whose `vh` is the right isometry and `u · s` the rest |
-/// | [`left_polar`](TensorMap::left_polar), [`right_polar`](TensorMap::right_polar) | `CudaStorage`, `Mixed` | [`svd_compact`](TensorMap::svd_compact): the isometry is `u · vh`, the positive factor `vh† · s · vh` or `u · s · u†` |
+/// | [`left_polar`](TensorMap::left_polar), [`right_polar`](TensorMap::right_polar) | `Mixed` | [`svd_compact`](TensorMap::svd_compact): the isometry is `u · vh`, the positive factor `vh† · s · vh` or `u · s · u†` |
 /// | [`restrict_leg`](TensorMap::restrict_leg), [`embed_leg`](TensorMap::embed_leg) | `Mixed` | [`svd_trunc`](TensorMap::svd_trunc) to cut a bond; else a function over the concrete storage |
 /// | [`flip`](TensorMap::flip) | `CudaStorage`, `Mixed` | a function over the concrete storage |
 /// | [`materialize`](TensorMap::materialize) | `Tracked`, whose [`adjoint`](TensorMap::adjoint) is already materialized | a function over the concrete storage |

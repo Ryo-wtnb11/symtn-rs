@@ -1,4 +1,4 @@
-//! The small SVD kernel against the compact SVD contract, on ragged tables
+//! The small SVD kernel against the contract of both its forms, on ragged tables
 //! in every payload dtype: hand-computed factors, the reconstruction bound,
 //! orthonormal `U` and `Vh` at every rank, descending singular values, the
 //! Host gauge on every column of `U`, the device's shared-memory limit,
@@ -12,6 +12,8 @@ use crate::factor_gauge::first_largest;
 
 use super::tests::{epsilon, Lane};
 use crate::tests::cuda_engine as engine;
+
+const COMPACT: CudaSvdForm = CudaSvdForm::Compact;
 
 /// One `m×n` block, column-major.
 #[derive(Clone)]
@@ -93,8 +95,8 @@ fn low_rank(m: usize, n: usize, rank: usize, seed: u64) -> Block {
     Block::new(m, n, data)
 }
 
-/// Per block, `U` (`m×k`), the singular values from the diagonal of `s` and
-/// `Vh` (`k×n`), widened; and the status words.
+/// Per block, `U`, the singular values from the diagonal of `s` and `Vh`,
+/// widened; and the status words.
 type Factors = (Vec<Complex64>, Vec<f64>, Vec<Complex64>);
 type Solved = (Vec<Factors>, Vec<i64>);
 
@@ -103,6 +105,7 @@ type Solved = (Vec<Factors>, Vec<i64>);
 /// upload, the statuses' one download, no solver call.
 fn solve<D: Lane>(
     ctx: &mut CudaDenseContext,
+    form: CudaSvdForm,
     blocks: &[Block],
     job_order: &[usize],
     max_sweeps: Option<u8>,
@@ -111,7 +114,7 @@ fn solve<D: Lane>(
     let (mut left, mut right, mut middle) = (0, 0, 0);
     let mut jobs = Vec::new();
     for block in blocks {
-        let k = block.m.min(block.n);
+        let [u, vh] = form.bonds(block.m, block.n);
         jobs.push(CudaSmallFactorJob {
             src_offset: src.len(),
             rows: block.m,
@@ -121,14 +124,14 @@ fn solve<D: Lane>(
             diagonal_offset: middle,
         });
         src.extend(block.data.iter().map(|&value| D::narrow(value)));
-        left += block.m * k;
-        right += k * block.n;
-        middle += k * k;
+        left += block.m * u;
+        right += vh * block.n;
+        middle += u * vh;
     }
     let listed: Vec<_> = job_order.iter().map(|&job| jobs[job]).collect();
     let limit = cuda_small_factor_device(ctx).unwrap().shared_limit;
     let mut host = CudaSmallFactorTableHost::build(
-        CudaSmallFactorOp::Svd,
+        CudaSmallFactorOp::Svd(form),
         &listed,
         std::mem::size_of::<D>(),
         std::mem::size_of::<<D as TenferroScalar>::Real>(),
@@ -171,13 +174,13 @@ fn solve<D: Lane>(
         .iter()
         .map(|job| {
             let (m, n) = (job.rows, job.cols);
-            let k = m.min(n);
+            let [left, right] = form.bonds(m, n);
             (
-                widen(&u[job.left_offset..][..m * k]),
-                (0..k)
-                    .map(|j| s[job.diagonal_offset + j * (k + 1)].into())
+                widen(&u[job.left_offset..][..m * left]),
+                (0..m.min(n))
+                    .map(|j| s[job.diagonal_offset + j * (left + 1)].into())
                     .collect(),
-                widen(&vh[job.right_offset..][..k * n]),
+                widen(&vh[job.right_offset..][..right * n]),
             )
         })
         .collect();
@@ -200,19 +203,20 @@ fn frobenius(values: impl Iterator<Item = Complex64> + Clone) -> f64 {
 
 /// The contract on one block: `‖A − UΣVh‖_F ≤ c·ε·(√k + 1)·‖A‖_F`,
 /// `‖UᴴU − I‖` and `‖VhVhᴴ − I‖` entrywise at most `c·ε·√k`, singular
-/// values non-negative and descending by total order, and every column of
-/// `U`'s first-largest pivot real non-negative to rounding, as the Host
+/// values non-negative and descending by total order, and each of the first
+/// `k` columns of `U`'s first-largest pivot real non-negative to rounding, as the Host
 /// gauge leaves it (`c = 1e3`).
-fn assert_svd<D: Lane>(block: &Block, (u, values, vh): &Factors) {
+fn assert_svd<D: Lane>(form: CudaSvdForm, block: &Block, (u, values, vh): &Factors) {
     let (m, n) = (block.m, block.n);
     let k = m.min(n);
-    let what = format!("{:?} {m}×{n}", D::DTYPE);
+    let [left, right] = form.bonds(m, n);
+    let what = format!("{:?} {form:?} {m}×{n}", D::DTYPE);
     let a = narrowed::<D>(block);
     let norm = frobenius(a.iter().copied());
     let c = 1e3 * epsilon::<D>();
     let rebuilt = |i: usize, j: usize| -> Complex64 {
         (0..k)
-            .map(|r| u[i + m * r] * values[r] * vh[r + k * j])
+            .map(|r| u[i + m * r] * values[r] * vh[r + right * j])
             .sum()
     };
     let residual = frobenius(
@@ -225,21 +229,26 @@ fn assert_svd<D: Lane>(block: &Block, (u, values, vh): &Factors) {
         residual <= c * ((k as f64).sqrt() + 1.0) * norm,
         "{what}: ‖A − UΣVh‖ = {residual:e}, ‖A‖ = {norm:e}"
     );
-    for i in 0..k {
-        for j in 0..k {
-            let expected = if i == j { 1.0 } else { 0.0 };
-            let uu: Complex64 = (0..m).map(|r| u[r + m * i].conj() * u[r + m * j]).sum();
-            let vv: Complex64 = (0..n).map(|r| vh[i + k * r] * vh[j + k * r].conj()).sum();
-            assert!(
-                (uu - expected).norm() <= c * (k as f64).sqrt(),
-                "{what}: (UᴴU − I)[{i},{j}] = {uu}"
-            );
-            assert!(
-                (vv - expected).norm() <= c * (k as f64).sqrt(),
-                "{what}: (VhVhᴴ − I)[{i},{j}] = {vv}"
-            );
+    let orthonormal = |name: &str, vectors: usize, gram: &dyn Fn(usize, usize) -> Complex64| {
+        for i in 0..vectors {
+            for j in 0..vectors {
+                let expected = if i == j { 1.0 } else { 0.0 };
+                assert!(
+                    (gram(i, j) - expected).norm() <= c * (vectors as f64).sqrt(),
+                    "{what}: ({name} − I)[{i},{j}] = {}",
+                    gram(i, j)
+                );
+            }
         }
-    }
+    };
+    orthonormal("UᴴU", left, &|i, j| {
+        (0..m).map(|r| u[r + m * i].conj() * u[r + m * j]).sum()
+    });
+    orthonormal("VhVhᴴ", right, &|i, j| {
+        (0..n)
+            .map(|r| vh[i + right * r] * vh[j + right * r].conj())
+            .sum()
+    });
     assert!(
         values.iter().all(|&x| x >= 0.0)
             && values
@@ -282,7 +291,7 @@ fn hand_computed<D: Lane>(ctx: &mut CudaDenseContext) {
         Block::new(0, 2, vec![]),
     ];
     let order: Vec<usize> = (0..blocks.len()).collect();
-    let (solved, statuses) = solve::<D>(ctx, &blocks, &order, None);
+    let (solved, statuses) = solve::<D>(ctx, COMPACT, &blocks, &order, None);
     let tol = 1e2 * epsilon::<D>();
     let close = |got: &[Complex64], want: &[Complex64], what: &str| {
         assert_eq!(got.len(), want.len());
@@ -313,7 +322,7 @@ fn hand_computed<D: Lane>(ctx: &mut CudaDenseContext) {
         &[c(r, 0.0), c(r, 0.0)],
         "[[1,1],[0,0]] vh₀",
     );
-    assert_svd::<D>(&blocks[0], &solved[0]);
+    assert_svd::<D>(COMPACT, &blocks[0], &solved[0]);
     // [[1, −1], [−1, 1]]: σ = (2, 0), u₀ = (1, −1)/√2 (an exact tie of
     // magnitudes goes to the first row), u₁ = (1, 1)/√2 (equal weights, the
     // first row), vh₀ = u₀ᵀ.
@@ -442,32 +451,39 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
     ];
     // The largest square block the device's limit admits.
     let limit = cuda_small_factor_device(ctx).unwrap().shared_limit;
-    let side = (1..)
-        .take_while(|&n| {
-            CudaSmallFactorOp::Svd
-                .footprint(
-                    n,
-                    n,
-                    std::mem::size_of::<D>(),
-                    std::mem::size_of::<<D as TenferroScalar>::Real>(),
-                )
-                .is_some_and(|bytes| bytes <= limit)
-        })
+    let fits = |form, m, n| {
+        CudaSmallFactorOp::Svd(form)
+            .footprint(
+                m,
+                n,
+                std::mem::size_of::<D>(),
+                std::mem::size_of::<<D as TenferroScalar>::Real>(),
+            )
+            .is_some_and(|bytes| bytes <= limit)
+    };
+    let side = (1..).take_while(|&n| fits(COMPACT, n, n)).last().unwrap();
+    blocks.push(random(side, side, 1.0, 16));
+    // The largest n×4 block whose square U fits.
+    let long = (4..)
+        .take_while(|&m| fits(CudaSvdForm::Full, m, 4))
         .last()
         .unwrap();
-    blocks.push(random(side, side, 1.0, 16));
-    let order: Vec<usize> = (0..blocks.len()).collect();
-    let (solved, statuses) = solve::<D>(ctx, &blocks, &order, None);
-    for ((block, factors), status) in blocks.iter().zip(&solved).zip(statuses) {
-        assert_eq!(
-            status & 0xff,
-            STATUS_CONVERGED,
-            "{:?} {}×{}",
-            D::DTYPE,
-            block.m,
-            block.n
-        );
-        assert_svd::<D>(block, factors);
+    blocks.push(random(long, 4, 1.0, 17));
+    for form in [COMPACT, CudaSvdForm::Full] {
+        blocks.retain(|block| fits(form, block.m, block.n));
+        let order: Vec<usize> = (0..blocks.len()).collect();
+        let (solved, statuses) = solve::<D>(ctx, form, &blocks, &order, None);
+        for ((block, factors), status) in blocks.iter().zip(&solved).zip(statuses) {
+            assert_eq!(
+                status & 0xff,
+                STATUS_CONVERGED,
+                "{:?} {form:?} {}×{}",
+                D::DTYPE,
+                block.m,
+                block.n
+            );
+            assert_svd::<D>(form, block, factors);
+        }
     }
 }
 
@@ -494,15 +510,15 @@ fn replays_bitwise<D: Lane>(ctx: &mut CudaDenseContext) {
             .collect();
         (bits, statuses)
     };
-    let first = bits(solve::<D>(ctx, &blocks, &[0, 1, 2, 3], None));
+    let first = bits(solve::<D>(ctx, COMPACT, &blocks, &[0, 1, 2, 3], None));
     assert_eq!(
-        bits(solve::<D>(ctx, &blocks, &[0, 1, 2, 3], None)),
+        bits(solve::<D>(ctx, COMPACT, &blocks, &[0, 1, 2, 3], None)),
         first,
         "{:?}",
         D::DTYPE
     );
     assert_eq!(
-        bits(solve::<D>(ctx, &blocks, &[3, 2, 1, 0], None)),
+        bits(solve::<D>(ctx, COMPACT, &blocks, &[3, 2, 1, 0], None)),
         first,
         "{:?}",
         D::DTYPE
@@ -562,11 +578,12 @@ fn an_svd_that_needs_more_sweeps_than_the_cap_reports_it() {
         random(6, 4, 1.0, 30),
         Block::new(2, 1, vec![Complex64::new(1.0, 0.0); 2]),
     ];
-    let (_, statuses) = solve::<f64>(&mut ctx, &blocks, &[0, 1], Some(1));
+    let (_, statuses) = solve::<f64>(&mut ctx, COMPACT, &blocks, &[0, 1], Some(1));
     assert_eq!(statuses[0] & 0xff, STATUS_SWEEP_CAP);
     assert_eq!(statuses[1] & 0xff, STATUS_CONVERGED);
-    let (solved, statuses) = solve::<f64>(&mut ctx, std::slice::from_ref(&near), &[0], None);
+    let (solved, statuses) =
+        solve::<f64>(&mut ctx, COMPACT, std::slice::from_ref(&near), &[0], None);
     assert_eq!(statuses[0] & 0xff, STATUS_CONVERGED);
     assert!(statuses[0] >> 8 > 2, "sweeps {}", statuses[0] >> 8);
-    assert_svd::<f64>(&near, &solved[0]);
+    assert_svd::<f64>(COMPACT, &near, &solved[0]);
 }

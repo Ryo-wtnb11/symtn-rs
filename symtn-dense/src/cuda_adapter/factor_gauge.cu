@@ -1,5 +1,5 @@
-// symtn column gauge (FactorGauge::LargestInLeft): one CTA per column `j` of
-// member `b` of a compact column-major left factor makes the column's first
+// symtn column gauge (FactorGauge::LargestInLeft): one CTA per column `j < k`
+// of member `b` of a compact column-major left factor makes the column's first
 // largest-|.|^2 entry real non-negative, and scales row `j` of the matching
 // right factor by the same phase. Every operation is the one the Host
 // (symtn-dense/src/factor_gauge.rs, gauge_left_column and the second sweep)
@@ -16,7 +16,7 @@ template <typename R> __device__ inline bool nonzero(Cx<R> x) { return !(x.re ==
 template <typename T> struct Args {
   T* left; T* right;
   i64 rows; i64 k; i64 left_member_stride;
-  i64 cols; i64 right_member_stride;
+  i64 cols; i64 right_rows; i64 right_member_stride;
 };
 
 template <typename T>
@@ -67,7 +67,7 @@ __device__ void gauge(const Args<T>& a) {
   for (i64 i = t; i < a.rows; i += 256) col[i] = mul(col[i], left_scale);
   if (a.right == nullptr || !nonzero(p)) return;
   T* r = a.right + b * a.right_member_stride + j;
-  for (i64 c = t; c < a.cols; c += 256) r[c * a.k] = mul(r[c * a.k], p);
+  for (i64 c = t; c < a.cols; c += 256) r[c * a.right_rows] = mul(r[c * a.right_rows], p);
 }
 
 extern "C" __global__ void __launch_bounds__(256) symtn_gauge_f32(Args<float> a) { gauge<float>(a); }

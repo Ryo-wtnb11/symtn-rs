@@ -42,7 +42,7 @@ fn runtime_error(message: String) -> tenferro_tensor::Error {
 }
 
 /// The kernel parameter block; field order and layout match `Args<T>` in
-/// `factor_gauge.cu` (two pointers as `u64`, then five `i64`).
+/// `factor_gauge.cu` (two pointers as `u64`, then six `i64`).
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct GaugeArgs {
@@ -52,6 +52,7 @@ struct GaugeArgs {
     k: i64,
     left_member_stride: i64,
     cols: i64,
+    right_rows: i64,
     right_member_stride: i64,
 }
 
@@ -66,11 +67,12 @@ struct GaugeArgs {
 /// with the Host's tie rule (first row in column order), which a reduction
 /// tree alone does not fix.
 ///
-/// `left` is `[rows, k, members..]`: every axis after the second indexes a
-/// member, so a stacked `[n, n, members]` eigenvector buffer is one launch.
-/// `right`, when present, is `[k, cols, members..]` with the same member
-/// axes (a compact SVD's `Vh`). Members are `rows * k` (and `k * cols`)
-/// elements apart.
+/// `left` is `[rows, columns, members..]`: every axis after the second indexes
+/// a member, so a stacked `[n, n, members]` eigenvector buffer is one launch.
+/// `right`, when present, is `[right_rows, cols, members..]` with the same
+/// member axes (an SVD's `Vh`). Only the first `min(columns, right_rows)`
+/// columns, each with its row, are gauged: a full SVD's other vectors have no
+/// partner. Members are compact, one after the other.
 ///
 /// Cost: one kernel launch (one `gauge_ops`), no transfer and no allocation;
 /// nothing when an extent of `left` is zero. Each element of `left` is read
@@ -94,7 +96,7 @@ pub fn cuda_column_gauge<D: CudaScalar>(
     ensure_payload_dtype::<D>(OP, left)?;
     ctx.ensure_owns(OP, &[&*left])?;
     let shape = left.tensor.shape();
-    let &[rows, k, ref members @ ..] = shape else {
+    let &[rows, columns, ref members @ ..] = shape else {
         return Err(DenseError::ShapeMismatch {
             op: OP,
             expected: vec![2],
@@ -102,29 +104,28 @@ pub fn cuda_column_gauge<D: CudaScalar>(
         });
     };
     let members: usize = members.iter().product();
-    let cols = match right.as_deref() {
-        None => 0,
+    let (right_rows, cols) = match right.as_deref() {
+        None => (columns, 0),
         Some(right) => {
             ensure_payload_dtype::<D>(OP, right)?;
             ctx.ensure_owns(OP, &[right])?;
             let right_shape = right.tensor.shape();
             match right_shape {
-                &[right_rows, cols, ref members @ ..]
-                    if right_rows == k && members == &shape[2..] =>
-                {
-                    cols
+                &[right_rows, cols, ref members @ ..] if members == &shape[2..] => {
+                    (right_rows, cols)
                 }
                 _ => {
-                    let cols = right_shape.get(1).copied().unwrap_or(0);
+                    let own = right_shape.iter().take(2);
                     return Err(DenseError::ShapeMismatch {
                         op: OP,
-                        expected: [k, cols].iter().chain(&shape[2..]).copied().collect(),
+                        expected: own.chain(&shape[2..]).copied().collect(),
                         actual: right_shape.to_vec(),
                     });
                 }
             }
         }
     };
+    let k = columns.min(right_rows);
     if rows == 0 || k == 0 || members == 0 {
         return Ok(());
     }
@@ -143,9 +144,10 @@ pub fn cuda_column_gauge<D: CudaScalar>(
         right: 0,
         rows: word(rows)?,
         k: word(k)?,
-        left_member_stride: word(rows * k)?,
+        left_member_stride: word(rows * columns)?,
         cols: word(cols)?,
-        right_member_stride: word(k * cols)?,
+        right_rows: word(right_rows)?,
+        right_member_stride: word(right_rows * cols)?,
     };
     let capability = capability(ctx);
     let (left, right) = (&*left, right.as_deref());
@@ -180,9 +182,10 @@ pub fn cuda_column_gauge<D: CudaScalar>(
         // (`Session::tensor_mut`) of at least their shape's elements, checked
         // above, and distinct; `right` is null when absent and the kernel then
         // never touches it. CTA `j + k * b` reads and writes only column `j`
-        // of member `b` of `left` (`rows` elements at `b * rows * k + j *
-        // rows`) and row `j` of member `b` of `right` (`cols` elements at
-        // stride `k`), all inside the shapes; distinct CTAs touch disjoint
+        // of member `b` of `left` (`rows` elements at `b * rows * columns + j
+        // * rows`) and row `j` of member `b` of `right` (`cols` elements at
+        // stride `right_rows`), all inside the shapes, since `k` exceeds
+        // neither `columns` nor `right_rows`; distinct CTAs touch disjoint
         // elements, and within a CTA every element is one thread's, written
         // only after the barrier that ends every read of the column. The
         // stream is the session's own, so both factors outlive the work

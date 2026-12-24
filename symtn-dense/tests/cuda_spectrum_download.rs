@@ -13,7 +13,7 @@
 use num_complex::{Complex32, Complex64};
 use symtn_dense::{
     cuda_download_spectra, cuda_eigh_region, cuda_svd_region, cuda_transfer_stats,
-    CudaDenseContext, CudaDenseStorage, CudaScalar, CudaSpectrum,
+    CudaDenseContext, CudaDenseStorage, CudaScalar, CudaSpectrum, CudaSvdForm,
 };
 
 trait Payload: CudaScalar<Real: Into<f64>> + Copy {
@@ -110,7 +110,7 @@ fn case<D: Payload>(ctx: &mut CudaDenseContext, name: &str) {
         let singular: Vec<_> = regions
             .iter()
             .map(|&(offset, n)| {
-                cuda_svd_region::<D>(ctx, &src, offset, n, n, 1, 0)
+                cuda_svd_region::<D>(ctx, &src, offset, n, n, 1, 0, CudaSvdForm::Compact)
                     .expect("svd")
                     .1
             })

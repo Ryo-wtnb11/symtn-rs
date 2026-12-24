@@ -11,7 +11,7 @@ use symtn_operations::DenseBlockScalar;
 
 use super::spectral::Check;
 use super::*;
-use crate::typed::factorize::{OneSidedExec, SpectrumMap};
+use crate::typed::factorize::{RoutedExec, RoutedOutput, SpectrumMap};
 
 pub(super) const FACTOR_FAMILY: &str = "symtn.factorization.v1";
 
@@ -105,60 +105,39 @@ where
     }
 }
 
-impl<R, D> OneSidedExec<R, D, op::LqCompact> for Tracked
-where
-    R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R>
-        + TypedAdjointSpace<R>
-        + TypedTensorTransformDispatch<R, D>
-        + TypedTensorContractDispatch<R, D>,
-    D: FactorizationScalar,
-{
-    fn factor(
-        engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<Lq<TensorMap<R, D, Self>>, Error> {
-        t.with_leg_roles(engines, rows, cols, |t, engines| {
-            let [l, q] = super::qr::record_qr(engines, t, true)?;
-            Ok(Lq { l, q })
-        })
-    }
+/// The recorded kernels: each records the untracked factorization of `t`'s
+/// matrix view with its derivative rules.
+macro_rules! tracked_routed {
+    ($($op:ident => $output:ident { $first:ident, $second:ident }: $record:path, $right:literal),+ $(,)?) => {$(
+        impl<R, D> RoutedExec<R, D, op::$op> for Tracked
+        where
+            R: TypedSectorAdmission + Send + Sync,
+            R::Mode: FusionMode<R>
+                + TypedAdjointSpace<R>
+                + TypedTensorTransformDispatch<R, D>
+                + TypedTensorContractDispatch<R, D>,
+            D: FactorizationScalar,
+        {
+            type Spectrum = Tracked;
+
+            fn factor(
+                engines: &mut Engines<'_>,
+                t: &TensorMap<R, D, Self>,
+                rows: &[usize],
+                cols: &[usize],
+            ) -> Result<RoutedOutput<R, D, Self, op::$op>, Error> {
+                t.with_leg_roles(engines, rows, cols, |t, engines| {
+                    let [$first, $second] = $record(engines, t, $right)?;
+                    Ok($output { $first, $second })
+                })
+            }
+        }
+    )+};
 }
-
-impl<R, D> PolarExec<R, D> for Tracked
-where
-    R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R>
-        + TypedAdjointSpace<R>
-        + TypedTensorTransformDispatch<R, D>
-        + TypedTensorContractDispatch<R, D>,
-    D: FactorizationScalar,
-{
-    fn left_polar(
-        engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<LeftPolar<TensorMap<R, D, Self>>, Error> {
-        t.with_leg_roles(engines, rows, cols, |t, engines| {
-            let [w, p] = super::polar::record_polar(engines, t, false)?;
-            Ok(LeftPolar { w, p })
-        })
-    }
-
-    fn right_polar(
-        engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<RightPolar<TensorMap<R, D, Self>>, Error> {
-        t.with_leg_roles(engines, rows, cols, |t, engines| {
-            let [p, wh] = super::polar::record_polar(engines, t, true)?;
-            Ok(RightPolar { p, wh })
-        })
-    }
+tracked_routed! {
+    LqCompact => Lq { l, q }: super::qr::record_qr, true,
+    LeftPolar => LeftPolar { w, p }: super::polar::record_polar, false,
+    RightPolar => RightPolar { p, wh }: super::polar::record_polar, true,
 }
 
 /// The tolerances of the session `engines` came from, which a tracked

@@ -7,7 +7,9 @@ use crate::typed::cuda_factor::{
     CudaFactors, FactorFault, FactorJobs, KernelBlocks,
 };
 use crate::typed::probe::{Fault, Gauge};
-use symtn_dense::{CudaSmallFactorJob, CudaSmallFactorOp};
+use symtn_dense::{CudaSmallFactorJob, CudaSmallFactorOp, CudaSvdForm};
+
+const COMPACT: CudaSvdForm = CudaSvdForm::Compact;
 
 /// A CUDA engine on device 0 whose factorizations split their blocks with
 /// `route` (`ALL_KERNEL` or `ALL_PER_BLOCK`).
@@ -483,7 +485,8 @@ fn a_solver_order_that_is_not_ascending_is_reordered_per_member() {
     }
     let uploaded = CudaDenseStorage::upload::<f64>(ctx, &source).unwrap();
     let (vectors, spectrum, _) =
-        symtn_dense::cuda_svd_region::<f64>(ctx, &uploaded, 0, n, n, members, n * n).unwrap();
+        symtn_dense::cuda_svd_region::<f64>(ctx, &uploaded, 0, n, n, members, n * n, COMPACT)
+            .unwrap();
     let block = CudaSmallFactorJob {
         src_offset: 0,
         rows: n,
@@ -500,7 +503,7 @@ fn a_solver_order_that_is_not_ascending_is_reordered_per_member() {
         left_len: n * n,
         right_len: 0,
         middle_len: n * n,
-        identities: Vec::new(),
+        identities: Default::default(),
     };
     let kernel = KernelBlocks {
         routed: vec![false],
@@ -945,7 +948,7 @@ fn svd_side_over_the_cap<D: CudaFactorizationPayload>() -> usize {
         std::mem::size_of::<D>() / (1 + usize::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX));
     (1..)
         .find(|&n| {
-            symtn_dense::CudaSmallFactorOp::Svd
+            symtn_dense::CudaSmallFactorOp::Svd(COMPACT)
                 .footprint(n, n, std::mem::size_of::<D>(), real)
                 .is_none_or(|bytes| bytes > limit)
         })
@@ -1068,7 +1071,7 @@ fn a_kernel_job_at_its_sweep_cap_is_the_per_block_solvers_failure() {
     // as a numerical failure of the real block, naming the member.
     let cap = symtn_dense::STATUS_SWEEP_CAP;
     for (op, label) in [
-        (CudaSmallFactorOp::Svd, "cuda_svd"),
+        (CudaSmallFactorOp::Svd(COMPACT), "cuda_svd"),
         (CudaSmallFactorOp::Eigh, "cuda_eigh"),
     ] {
         let fault = |members, member| {
@@ -2054,6 +2057,7 @@ where
             region.cols(),
             1,
             0,
+            COMPACT,
         )
         .unwrap();
         sectors.push(region.coupled());

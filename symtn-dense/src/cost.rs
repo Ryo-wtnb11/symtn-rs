@@ -949,7 +949,7 @@ impl CudaSmallFactorCosts {
         match op {
             crate::CudaSmallFactorOp::Qr(_) => Self::SM80_QR[slot],
             crate::CudaSmallFactorOp::Eigh => Self::SM80_EIGH[slot],
-            crate::CudaSmallFactorOp::Svd => Self::SM80_SVD[slot],
+            crate::CudaSmallFactorOp::Svd(_) => Self::SM80_SVD[slot],
         }
     }
 
@@ -991,7 +991,7 @@ impl CudaSmallFactorCosts {
                     * (self.step_ns + self.task_ns * rounds + self.chunk_ns * rounds * chunks)
                     + self.tail_ns * n as f64
             }
-            crate::CudaSmallFactorOp::Svd => {
+            crate::CudaSmallFactorOp::Svd(form) => {
                 // Per sweep k'-1 steps of one barrier; per step ⌈k'/16⌉
                 // rounds of 8 warp pair tasks, each over the 32-row chunks
                 // of W (L rows) and of V (k rows); the output per column
@@ -1002,8 +1002,16 @@ impl CudaSmallFactorCosts {
                 let rounds = padded.div_ceil(16) as f64;
                 let chunks = (long.div_ceil(32) + k.div_ceil(32)) as f64;
                 let sweeps = self.sweeps + self.sweeps_per_doubling * (k.max(1) as f64).log2();
+                // A full form's columns past k: each reads W's columns before
+                // it once over the CTA's 8 warps. Not fitted, and priced on
+                // the kernel's side only, so the rule errs to the provider.
+                let [u, vh] = form.bonds(m, n);
+                let columns = u.max(vh);
+                let read = (k..columns).sum::<usize>() * long.div_ceil(32);
                 sweeps * steps * (self.step_ns + rounds * (self.task_ns + self.chunk_ns * chunks))
-                    + self.tail_ns * (k * long.div_ceil(32)) as f64
+                    + self.tail_ns * (columns * long.div_ceil(32)) as f64
+                    + self.step_ns * (columns - k) as f64
+                    + self.chunk_ns * read as f64 / 8.0
             }
         }
     }
@@ -1031,7 +1039,7 @@ impl CudaSmallFactorCosts {
                 let n = n as f64;
                 self.block_ns + self.column_ns * n + self.flop_ns * n * n * n
             }
-            crate::CudaSmallFactorOp::Svd => {
+            crate::CudaSmallFactorOp::Svd(_) => {
                 // gesvdj's own sweeps are in flop_ns: its work per sweep is
                 // O(L·k²).
                 let (long, k) = (m.max(n) as f64, m.min(n) as f64);
@@ -1243,7 +1251,7 @@ mod small_factor_tests {
         // 4×9 (wide) and 9×4 (tall): k = 4, 3 steps a sweep, 1 round,
         // 1 + 1 chunks; 2 + 1·log2(4) = 4 expected sweeps. A tail per
         // column and chunk of the long side.
-        let svd = crate::CudaSmallFactorOp::Svd;
+        let svd = crate::CudaSmallFactorOp::Svd(crate::CudaSvdForm::Compact);
         let costs = CudaSmallFactorCosts {
             step_ns: 1.0,
             task_ns: 10.0,
@@ -1265,7 +1273,7 @@ mod small_factor_tests {
 
     #[test]
     fn a_rectangular_per_block_svd_pays_its_extra_stage_per_column() {
-        let svd = crate::CudaSmallFactorOp::Svd;
+        let svd = crate::CudaSmallFactorOp::Svd(crate::CudaSvdForm::Compact);
         let costs = CudaSmallFactorCosts {
             rect_column_ns: 10.0,
             ..CudaSmallFactorCosts::FREE
@@ -1282,7 +1290,7 @@ mod small_factor_tests {
         // What the A100 sweep measured for random inputs: a lone 16×16 and
         // 64 blocks of 32×32 are faster in the kernel, a lone 96×96 per
         // block.
-        let svd = crate::CudaSmallFactorOp::Svd;
+        let svd = crate::CudaSmallFactorOp::Svd(crate::CudaSvdForm::Compact);
         for (slot, costs) in CudaSmallFactorCosts::SM80_SVD.iter().enumerate() {
             let (bytes, real) = [(4, 4), (8, 8), (8, 4), (16, 8)][slot];
             let route = |shapes: &[[usize; 2]]| costs.kernel_jobs(svd, shapes, bytes, real, A100);

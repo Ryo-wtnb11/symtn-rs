@@ -23,7 +23,7 @@ use super::raw_session::{self, in_session, TfResult};
 use super::*;
 use crate::cost::{CudaSmallFactorCosts, CudaSmallFactorDevice};
 use crate::cuda_small_factor_table::{
-    CudaQrForm, CudaSmallFactorBounds, CudaSmallFactorOp, CudaSmallFactorTableHost,
+    CudaQrForm, CudaSmallFactorBounds, CudaSmallFactorOp, CudaSmallFactorTableHost, CudaSvdForm,
 };
 use crate::machine_profile::{
     self, MachineProfileStatus, MachineProfileTable, SmallFactorOp, SmallFactorProfile,
@@ -76,7 +76,7 @@ impl KernelSource for SmallEighKernel {
 
 const SVD_OP: &str = "cuda_svd";
 
-/// The small compact SVD kernel's source; entries as [`SmallQrKernel`]'s.
+/// The small SVD kernel's source; entries as [`SmallQrKernel`]'s.
 pub(super) struct SmallSvdKernel;
 
 impl KernelSource for SmallSvdKernel {
@@ -101,7 +101,7 @@ fn op_label(op: CudaSmallFactorOp) -> &'static str {
     match op {
         CudaSmallFactorOp::Qr(_) => OP,
         CudaSmallFactorOp::Eigh => EIGH_OP,
-        CudaSmallFactorOp::Svd => SVD_OP,
+        CudaSmallFactorOp::Svd(_) => SVD_OP,
     }
 }
 
@@ -390,15 +390,17 @@ pub fn cuda_small_eigh_launch<D: CudaScalar>(
 }
 
 /// Every job of `table` (a [`CudaSmallFactorOp::Svd`] table) in one launch:
-/// the compact SVD of the `m×n` block at `src_offset` of `source`, `U`
-/// (`m×k`, `ld = m`) written at `left_offset` of `u`, `Vh` (`k×n`, `ld = k`)
-/// at `right_offset` of `vh` and the singular values, descending by
-/// `total_cmp` (stable), onto the diagonal of `s` from `diagonal_offset`
-/// with stride `k + 1`, in the real lane `D::Real`. Each column of `U`
-/// carries the Host gauge (its first entry of largest `norm_sqr` real
-/// non-negative) and the matching row of `Vh` the inverse phase. The rest of
-/// `s` is not written: the caller passes zeroed outputs. `source` must be
-/// finite, the input contract checked before.
+/// the SVD of the `m×n` block at `src_offset` of `source` in the table's
+/// [`CudaSvdForm`], `U` (`m×u`, `ld = m`) written at `left_offset` of `u`,
+/// `Vh` (`v×n`, `ld = v`) at `right_offset` of `vh` and the `k` singular
+/// values, descending by `total_cmp` (stable), onto the diagonal of `s` from
+/// `diagonal_offset` with stride `u + 1`, in the real lane `D::Real`. Each of
+/// the first `k` columns of `U` carries the Host gauge (its first entry of
+/// largest `norm_sqr` real non-negative) and the matching row of `Vh` the
+/// inverse phase; the vectors a full form adds past `k` complete the others
+/// orthonormally, in no fixed gauge. The rest of `s` is not written: the
+/// caller passes zeroed outputs; a block with no element writes nothing.
+/// `source` must be finite, the input contract checked before.
 ///
 /// One-sided Jacobi on the shorter side (`A`, or `Aᴴ` for a wide block) in
 /// the payload's lane, on the block scaled by an exact power of two: a pair
@@ -424,7 +426,7 @@ pub fn cuda_small_svd_launch<D: CudaScalar>(
     launch::<D, SmallSvdKernel>(
         ctx,
         table,
-        CudaSmallFactorOp::Svd,
+        CudaSmallFactorOp::Svd(CudaSvdForm::Compact),
         source,
         [Some(&*u), Some(&*vh), Some(&*s)],
     )

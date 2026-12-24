@@ -700,11 +700,12 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
+    S: RoutedExec<R, D, op::SvdFull>,
 {
     /// Returns the full SVD `self = u * s * vh` with square outer factors.
     ///
@@ -761,23 +762,26 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # CUDA storage
+    ///
+    /// Admission, finite-input check, order, routes, the dense `s` and the
+    /// refusal of a lazy adjoint are [`Self::svd_compact`]'s *CUDA storage*.
+    /// So is the gauge of the first `min(m_c, n_c)` columns of `u` and rows of
+    /// `vh`; the rest are any orthonormal basis of the complement, which the
+    /// Host gauges and the device does not. The small-block kernel completes
+    /// them in its one launch; every other sector is one full SVD of the
+    /// device's solver. The identities of sectors only one side has are
+    /// written by one launch for each of `u` and `vh`.
+    #[allow(clippy::type_complexity)]
     pub fn svd_full(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Svd<Self, TensorMap<R, RealOf<D>>>, Error> {
+    ) -> Result<Svd<Self, TensorMap<R, RealOf<D>, S::Spectrum>>, Error> {
         let engines = &mut cx.engines();
-        self.svd_full_impl(engines, rows, cols)
-    }
-
-    fn svd_full_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<Svd<Self, TensorMap<R, RealOf<D>>>, Error> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_svd_full(engines))
+        S::factor(engines, self, rows, cols)
     }
 }
 
@@ -786,7 +790,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
-    S: OneSidedExec<R, D, op::LqCompact>,
+    S: RoutedExec<R, D, op::LqCompact>,
 {
     /// Returns the compact LQ factorization `self = l * q` as an [`Lq`].
     ///
@@ -1012,7 +1016,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
-    S: OneSidedExec<R, D, op::QrFull>,
+    S: RoutedExec<R, D, op::QrFull>,
 {
     /// Returns the full QR factorization `self = q * r` as a [`Qr`].
     ///
@@ -1062,7 +1066,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
-    S: OneSidedExec<R, D, op::LqFull>,
+    S: RoutedExec<R, D, op::LqFull>,
 {
     /// Returns the full LQ factorization `self = l * q` as an [`Lq`].
     ///
@@ -1456,7 +1460,7 @@ where
         cols: &[usize],
     ) -> Result<Self, Error>
     where
-        S: OneSidedExec<R, D, op::LeftNull>,
+        S: RoutedExec<R, D, op::LeftNull>,
     {
         let engines = &mut cx.engines();
         S::factor(engines, self, rows, cols)
@@ -1527,7 +1531,7 @@ where
         cols: &[usize],
     ) -> Result<Self, Error>
     where
-        S: OneSidedExec<R, D, op::RightNull>,
+        S: RoutedExec<R, D, op::RightNull>,
     {
         let engines = &mut cx.engines();
         S::factor(engines, self, rows, cols)
@@ -1539,7 +1543,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
-    S: PolarExec<R, D>,
+    S: RoutedExec<R, D, op::LeftPolar> + RoutedExec<R, D, op::RightPolar>,
 {
     /// Returns the left polar decomposition `self = w * p` as a [`LeftPolar`].
     ///
@@ -1597,6 +1601,15 @@ where
     /// with `w` and `4 n_c^3` in the solves. A cotangent on `w`'s columns or
     /// `p`'s block past a sector's rank is refused under
     /// `DegeneracyPolicy::Strict`; a tangent there is cautioned.
+    ///
+    /// # CUDA storage
+    ///
+    /// The device [`Self::svd_compact`], with its admission, finite-input
+    /// check, routes and refusal of a lazy adjoint, then the products on the
+    /// device: `w`, `s vh` and `p` are one grouped GEMM launch each over every
+    /// sector, and `(p + p^H)/2`, which makes `p` exactly Hermitian, is two
+    /// launches of the move kernel. A sector wider than tall is refused before
+    /// any launch.
     pub fn left_polar(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -1604,7 +1617,7 @@ where
         cols: &[usize],
     ) -> Result<LeftPolar<Self>, Error> {
         let engines = &mut cx.engines();
-        S::left_polar(engines, self, rows, cols)
+        <S as RoutedExec<R, D, op::LeftPolar>>::factor(engines, self, rows, cols)
     }
 
     /// Returns the right polar decomposition `self = p * wh` as a
@@ -1627,6 +1640,10 @@ where
     ///
     /// As [`Self::left_polar`], the left rule applied to the adjoint
     /// problem `selfᴴ = wh^H p`.
+    ///
+    /// # CUDA storage
+    ///
+    /// As [`Self::left_polar`], with the products `wh`, `s u^H` and `p`.
     pub fn right_polar(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -1634,7 +1651,7 @@ where
         cols: &[usize],
     ) -> Result<RightPolar<Self>, Error> {
         let engines = &mut cx.engines();
-        S::right_polar(engines, self, rows, cols)
+        <S as RoutedExec<R, D, op::RightPolar>>::factor(engines, self, rows, cols)
     }
 }
 

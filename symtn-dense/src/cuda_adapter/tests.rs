@@ -1,4 +1,5 @@
 use super::*;
+use crate::CudaSvdForm;
 
 /// Tests one packed CUDA matrix region with the host EIGH rule; the
 /// one-region case of [`cuda_hermitian_regions`]. Test support only: no
@@ -345,7 +346,8 @@ fn a_spectrum_from_another_device_is_rejected_by_every_consumer() {
             .0
     };
     let (values, copied) = (eigh(), eigh());
-    let (_, singular, _) = cuda_svd_region::<f64>(&mut producer, &src, 0, 2, 2, 1, 0).unwrap();
+    let (_, singular, _) =
+        cuda_svd_region::<f64>(&mut producer, &src, 0, 2, 2, 1, 0, CudaSvdForm::Compact).unwrap();
     assert_eq!(
         (values.device, copied.device, singular.device),
         (producer.device, producer.device, producer.device)
@@ -387,7 +389,7 @@ fn a_spectrum_from_another_device_is_rejected_by_every_consumer() {
 #[test]
 fn svd_factor_shape_contract_covers_rectangular_and_bad_backend_results() {
     let check = |u: &[usize], s: &[usize], vt: &[usize], shape, members| {
-        validate_svd_factor_shapes([u, s, vt], shape, members).is_ok()
+        validate_svd_factor_shapes([u, s, vt], shape, members, CudaSvdForm::Compact).is_ok()
     };
     assert!(check(&[4, 3], &[3], &[3, 3], [4, 3], 1));
     assert!(check(&[3, 3], &[3], &[3, 4], [3, 4], 1));

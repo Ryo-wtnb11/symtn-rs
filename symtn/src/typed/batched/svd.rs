@@ -86,22 +86,14 @@ where
     ///
     /// # CUDA storage
     ///
-    /// A device stack has no SVD or polar decomposition, so the call does not
-    /// compile.
-    #[cfg_attr(
-        feature = "cuda",
-        doc = "
-```compile_fail,E0277
-use symtn::sector::U1FusionRule;
-use symtn::{CudaEngine, CudaStorage, StackedTensorMap};
-fn factor(
-    cx: &mut CudaEngine,
-    stack: &StackedTensorMap<U1FusionRule, f64, CudaStorage<f64>>,
-) {
-    let _ = stack.svd_compact(cx, &[0], &[1]);
-}
-```"
-    )]
+    /// Each member is the device tensor's factorization, by one body with it:
+    /// see [`TensorMap::svd_compact`], [`TensorMap::svd_full`] and
+    /// [`TensorMap::left_polar`]. The member count changes no launch, transfer
+    /// or solver call: the finite-input scan is one device pass and one
+    /// download for the whole stack, the small-block kernel one job-table
+    /// upload, one launch and one status download, and every other block one
+    /// solver call, one gauge launch and one copy per factor. Inside its one
+    /// call the solver factors such a block member by member.
     pub fn svd_compact(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -139,7 +131,9 @@ fn factor(
     ///
     /// Leg roles, bits, cost, errors and storages are
     /// [`Self::svd_compact`]'s. The solver job of a block also forms the
-    /// products `w = u vh` and `p = vh† s vh`, on the lane that solved it.
+    /// products `w = u vh` and `p = vh† s vh`, on the lane that solved it; a
+    /// device stack forms them after the solves, in as many launches as the
+    /// device tensor.
     pub fn left_polar(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

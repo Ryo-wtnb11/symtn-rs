@@ -638,111 +638,68 @@ where
     Ok((kept, found))
 }
 
-/// The kernel of the factorization `O` on one storage, for `qr_full`, the
-/// LQs and the null spaces, which have no spectrum. A storage without an
-/// implementation does not have the method, and the error names `O`.
+/// The kernel of the factorization `O` on one storage, for the operations
+/// that are nothing but their routes: `svd_full`, `qr_full`, the LQs, the null
+/// spaces and the polar decompositions. A storage without an implementation
+/// does not have the method, and the error names `O`.
 #[doc(hidden)]
-pub trait OneSidedExec<R, D, O>: TypedStorage<R, D>
+pub trait RoutedExec<R, D, O>: TypedStorage<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
+    D: FactorScalar,
     O: RoutedOp,
 {
+    /// The storage of a real spectrum factor, which only an SVD has.
+    type Spectrum: TypedStorage<R, D::Real>;
+
     /// `O` of `t`'s matrix view `rows <- cols`.
-    #[allow(clippy::type_complexity)]
     fn factor(
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<O::Output<TensorMap<R, D, Self>, ()>, Error>;
+    ) -> Result<RoutedOutput<R, D, Self, O>, Error>;
 }
 
+/// The result of [`RoutedExec::factor`] on storage `S`.
+#[doc(hidden)]
+pub type RoutedOutput<R, D, S, O> = <O as RoutedOp>::Output<
+    TensorMap<R, D, S>,
+    TensorMap<R, RealOf<D>, <S as RoutedExec<R, D, O>>::Spectrum>,
+>;
+
 /// The Host kernels: the payload is factored by the matrix-algebra seam.
-macro_rules! host_one_sided {
+macro_rules! host_routed {
     ($($op:ident: |$t:ident, $engines:ident| $factor:expr),+ $(,)?) => {$(
-        impl<R, D> OneSidedExec<R, D, symtn_matrixalgebra::seam::op::$op> for Vec<D>
+        impl<R, D> RoutedExec<R, D, op::$op> for Vec<D>
         where
             R: TypedSectorAdmission,
-            R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
+            R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
             D: FactorizationScalar,
         {
+            type Spectrum = Vec<RealOf<D>>;
+
             fn factor(
                 engines: &mut Engines<'_>,
                 t: &TensorMap<R, D>,
                 rows: &[usize],
                 cols: &[usize],
-            ) -> Result<
-                <symtn_matrixalgebra::seam::op::$op as RoutedOp>::Output<TensorMap<R, D>, ()>,
-                Error,
-            > {
+            ) -> Result<RoutedOutput<R, D, Self, op::$op>, Error> {
                 t.with_leg_roles(engines, rows, cols, |$t, $engines| $factor)
             }
         }
     )+};
 }
-host_one_sided! {
+host_routed! {
+    SvdFull: |t, engines| t.factor_svd_full(engines),
     QrFull: |t, engines| t.factor_qr(engines, FactorOp::QrFull, op::QrFull),
     LqCompact: |t, engines| t.factor_lq(engines, FactorOp::LqCompact, op::LqCompact),
     LqFull: |t, engines| t.factor_lq(engines, FactorOp::LqFull, op::LqFull),
     LeftNull: |t, engines| t.factor_null(engines, false),
     RightNull: |t, engines| t.factor_null(engines, true),
-}
-
-/// The polar kernels of one storage: the Host payload is factored by the
-/// matrix-algebra seam, and a tracked one records the same factorization for
-/// differentiation. Polar has no device route, so device storage does not
-/// implement it.
-#[doc(hidden)]
-pub trait PolarExec<R, D>: TypedStorage<R, D>
-where
-    R: TypedSectorAdmission,
-    R::Mode: FusionMode<R>,
-{
-    /// [`TensorMap::left_polar`] of `t`'s matrix view `rows <- cols`.
-    fn left_polar(
-        engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<LeftPolar<TensorMap<R, D, Self>>, Error>;
-
-    /// [`TensorMap::right_polar`] of `t`'s matrix view `rows <- cols`.
-    fn right_polar(
-        engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<RightPolar<TensorMap<R, D, Self>>, Error>;
-}
-
-impl<R, D> PolarExec<R, D> for Vec<D>
-where
-    R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
-    D: FactorizationScalar,
-{
-    fn left_polar(
-        engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<LeftPolar<TensorMap<R, D>>, Error> {
-        t.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_left_polar(engines)
-        })
-    }
-
-    fn right_polar(
-        engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<RightPolar<TensorMap<R, D>>, Error> {
-        t.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_right_polar(engines)
-        })
-    }
+    LeftPolar: |t, engines| t.factor_left_polar(engines),
+    RightPolar: |t, engines| t.factor_right_polar(engines),
 }
 
 impl<R, D> FactorExec<R, D> for Vec<D>
