@@ -874,12 +874,17 @@ fn large_output_cases() -> Vec<Case<symtn::sector::U1FusionRule, f64>> {
 /// - `X2` `A[3,2]·Q'[1,0]`, `Q: v⊗v ← w⊗w`;
 /// - `X3` `P'[3,2]·B[1,0]`, `P: w⊗w ← v⊗v`;
 /// - `X4` the core form `A[2]·B[0] → [2,3,0,1]` with
-///   `A: v⊗v ← u`, `B: u ← v⊗v`, `u = u1{0:500}`.
+///   `A: v⊗v ← u`, `B: u ← v⊗v`, `u = u1{0:250}`.
+///
+/// `u` keeps `dim(A) + dim(B)` (224,000) above the GEMM-active part of `C`,
+/// and is no larger so that the GEMM provider's pack buffer, which some hosts
+/// allocate per call and which is not part of the contract, stays below
+/// `dim(C)`.
 fn inactive_output_cases() -> Vec<Case<symtn::sector::U1FusionRule, f64>> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = u1(&[(-3, 8), (-2, 8), (-1, 8), (0, 8), (1, 8), (2, 8), (3, 8)]);
     let w = u1(&[(0, 20)]);
-    let u = u1(&[(0, 500)]);
+    let u = u1(&[(0, 250)]);
     let tensor = |engine: &mut dyn Engine,
                   codomain: &[&GradedSpace<_>],
                   domain: &[&GradedSpace<_>],
