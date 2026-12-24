@@ -60,28 +60,11 @@ fn sorted() {
 }
 
 /// Whether an allocation of jobs with serial times `times` and mean work
-/// `mean_work` on `exec` can search: Auto, at least two jobs, a batch
-/// decision of at least two lanes and at least two slots (the lane cap and
-/// slot count [`allocate`] derives). Otherwise it returns the baseline,
-/// whatever the grant.
+/// `mean_work` on `exec` can search: Auto on two or more lanes. Otherwise it
+/// returns the baseline, whatever the grant.
 pub(crate) fn searchable(exec: &Exec<'_>, times: &[Duration], mean_work: f64) -> bool {
-    exec.batch_policy().strategy == BatchStrategy::Auto
-        && exec.budget() >= 2
-        && times.len() >= 2
-        && exec
-            .batch_decision(&BatchQuery::new(times.len(), mean_work))
-            .lanes
-            >= 2
-        && exec
-            .token_ref()
-            .width_for(
-                times
-                    .iter()
-                    .fold(Duration::ZERO, |sum, &t| sum.saturating_add(t)),
-                1,
-            )
-            .get()
-            >= 2
+    let query = || BatchQuery::new(times.len(), mean_work);
+    exec.batch_policy().strategy == BatchStrategy::Auto && capacity(exec, times, query).1 >= 2
 }
 
 /// Lane allocation of jobs with serial times `times` (canonical order) and

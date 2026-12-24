@@ -272,7 +272,8 @@ pub(crate) fn place<B: BlockOp>(
     let mean_work = total_work / jobs.len().max(1) as f64;
     // Admission is read only where the allocation can search, so a serial or
     // forced allocation computes no grant input for its blocks.
-    let modeled = lanes::searchable(exec, &times, mean_work)
+    let modeled = staged
+        && lanes::searchable(exec, &times, mean_work)
         && jobs
             .iter()
             .enumerate()
@@ -302,11 +303,18 @@ pub(crate) fn place<B: BlockOp>(
 ///
 /// The lane count L is the one the placement would take were every part a
 /// block of its own ([`lanes::capacity`]), so it is known before the lanes
-/// are filled and one-lane batches ask nothing of their blocks. Whole blocks
-/// balance when no lane exceeds the mean load by more than one part in L,
-/// about what a cut could still leave; every piece costs a registration, so
-/// they are kept then. Otherwise every block is cut into L pieces, or its
-/// parts if fewer, which gives each lane a piece of every block.
+/// are filled and one-lane batches ask nothing of their blocks. A cut block
+/// becomes L pieces, or its parts if fewer, which gives each lane a piece of
+/// every block. The lanes then differ by at most one part per block, so none
+/// exceeds the mean load by more than `(L - 1) / L` of one part of every
+/// block. Whole blocks within that bound are kept: a cut might not shorten
+/// the longest lane, and every piece costs a registration.
+///
+/// Why whole blocks more than `1 / L` above the mean are cut all the same:
+/// the bound is loose where blocks have few parts, and counts a block of one
+/// part in full. If such a block fills a lane alone, a cut gains nothing by
+/// the estimates, but those are not comparable between orders (see below):
+/// a needless cut costs a few percent, a missed one multiples.
 ///
 /// Why not cut only the blocks above the mean load: the providers' estimates
 /// are far too small for small orders, so the blocks they call negligible
@@ -337,11 +345,13 @@ fn cuts<B: BlockOp>(
     if lanes < 2 || parts == jobs.len() {
         return None;
     }
-    let total = times.iter().map(Duration::as_nanos).sum::<u128>();
+    let total: u128 = times.iter().map(Duration::as_nanos).sum();
+    // One part of every block, rounded up to the estimates' nanoseconds.
+    let part: u128 = (times.iter().zip(jobs))
+        .map(|(time, job)| time.as_nanos().div_ceil(op.parts(job) as u128))
+        .sum();
     let wide = lanes as u128;
-    // `longest <= (1 + 1 / L) * total / L`; blocks without a time estimate
-    // are not known to balance.
-    if total > 0 && longest().as_nanos() * wide * wide <= total * (wide + 1) {
+    if longest().as_nanos() * wide <= total + (total / wide).min((wide - 1) * part) {
         return None;
     }
     let pieces: Vec<usize> = jobs.iter().map(|job| op.parts(job).min(lanes)).collect();
@@ -460,11 +470,6 @@ pub(crate) fn on_lanes<B: BlockOp>(
             .max()
             .unwrap_or_default()
     };
-    // One slot whatever the blocks are cut into: nothing to divide.
-    let slots: usize = (0..placement.lanes())
-        .map(|lane| placement.share(lane))
-        .sum();
-    let divide = divide && slots > 1;
     let pieces = divide.then(|| cuts(exec, op, jobs, &times, total_work, longest));
     tables.keep_times(times);
     if let Some(pieces) = pieces.flatten() {
