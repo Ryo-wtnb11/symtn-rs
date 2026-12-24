@@ -5,6 +5,8 @@
 //! space). Owned and lazy-adjoint inputs, of a rank-3 `[v, v] ← [v]`
 //! fixture with random data, over U(1), SU(2) and fZ2×U(1), f64 and c64.
 //! A lazy-adjoint input is reconstructed against its materialized adjoint.
+//! QR, LQ and eigh run on the lazy adjoints only: `factorization_laws` has
+//! their owned inputs.
 //!
 //! The isometry and reconstruction laws hold in every valid gauge, so no
 //! factor values are pinned.
@@ -100,20 +102,6 @@ macro_rules! check_all {
                 assert_isometry!($engine, what(name, lazy) + " u", u, one);
                 assert_coisometry!($engine, what(name, lazy) + " vh", vh, one);
             }
-            for (name, Qr { q, r }) in [
-                ("qr_compact", tall.qr_compact($engine, &[0, 1], &[2]).unwrap()),
-                ("qr_full", tall.qr_full($engine, &[0, 1], &[2]).unwrap()),
-            ] {
-                assert_close!($engine, what(name, lazy), q.compose($engine, &r).unwrap(), tall_m, one);
-                assert_isometry!($engine, what(name, lazy) + " q", q, one);
-            }
-            for (name, Lq { l, q }) in [
-                ("lq_compact", wide.lq_compact($engine, &[0], &[1, 2]).unwrap()),
-                ("lq_full", wide.lq_full($engine, &[0], &[1, 2]).unwrap()),
-            ] {
-                assert_close!($engine, what(name, lazy), l.compose($engine, &q).unwrap(), wide_m, one);
-                assert_coisometry!($engine, what(name, lazy) + " q", q, one);
-            }
             let LeftPolar { w, p } = tall.left_polar($engine, &[0, 1], &[2]).unwrap();
             assert_close!($engine, what("left_polar", lazy), w.compose($engine, &p).unwrap(), tall_m, one);
             assert_isometry!($engine, what("left_polar", lazy) + " w", w, one);
@@ -121,15 +109,31 @@ macro_rules! check_all {
             assert_close!($engine, what("right_polar", lazy), p.compose($engine, &wh).unwrap(), wide_m, one);
             assert_coisometry!($engine, what("right_polar", lazy) + " wh", wh, one);
 
-            let Eigh { d, v: vectors } = herm.eigh_full($engine, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-            let d_payload = d.convert($engine).unwrap();
-            assert_close!($engine,
-                what("eigh_full", lazy),
-                herm_m.compose($engine, &vectors).unwrap(),
-                vectors.compose($engine, &d_payload).unwrap(),
-                one
-            );
-            assert_isometry!($engine, what("eigh_full", lazy) + " v", vectors, one);
+            if lazy {
+                for (name, Qr { q, r }) in [
+                    ("qr_compact", tall.qr_compact($engine, &[0, 1], &[2]).unwrap()),
+                    ("qr_full", tall.qr_full($engine, &[0, 1], &[2]).unwrap()),
+                ] {
+                    assert_close!($engine, what(name, lazy), q.compose($engine, &r).unwrap(), tall_m, one);
+                    assert_isometry!($engine, what(name, lazy) + " q", q, one);
+                }
+                for (name, Lq { l, q }) in [
+                    ("lq_compact", wide.lq_compact($engine, &[0], &[1, 2]).unwrap()),
+                    ("lq_full", wide.lq_full($engine, &[0], &[1, 2]).unwrap()),
+                ] {
+                    assert_close!($engine, what(name, lazy), l.compose($engine, &q).unwrap(), wide_m, one);
+                    assert_coisometry!($engine, what(name, lazy) + " q", q, one);
+                }
+                let Eigh { d, v: vectors } = herm.eigh_full($engine, &[0], &[1], HermitianTol::DEFAULT).unwrap();
+                let d_payload = d.convert($engine).unwrap();
+                assert_close!($engine,
+                    what("eigh_full", lazy),
+                    herm_m.compose($engine, &vectors).unwrap(),
+                    vectors.compose($engine, &d_payload).unwrap(),
+                    one
+                );
+                assert_isometry!($engine, what("eigh_full", lazy) + " v", vectors, one);
+            }
             $(
                 let endo = TensorMap::<_, $d>::rand_with_seed($engine, [v], [v], 2314).unwrap();
                 let endo = if lazy { endo.adjoint($engine).unwrap() } else { endo };

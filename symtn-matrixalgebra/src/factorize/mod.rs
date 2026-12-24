@@ -93,8 +93,8 @@ use publish_checked::*;
 pub(crate) use publish_mf::*;
 #[cfg(not(test))]
 use publish_mf::*;
-pub use qr_lq::qr_compact_regions;
 pub(crate) use qr_lq::*;
+pub use qr_lq::{full_factor_spaces, qr_compact_regions};
 pub use source::{factor, ExecutorLease, FactorOp, FactorOutput, FactorSource};
 use source::{factor_from_source, no_adjoint};
 pub use svd::svd_compact_regions;
@@ -173,6 +173,7 @@ pub use matricize::{
     coupled_sector_block_dimensions_generic_checked, validate_endomorphism_region_stacking,
     EndomorphismFamily, EIGH_NOT_HERMITIAN, EIGH_NOT_SQUARE,
 };
+pub use null_space::null_factor_space;
 #[cfg(test)]
 pub(crate) use null_space::{
     left_null, left_null_dyn_checked_generic, right_null, right_null_dyn_checked_generic,

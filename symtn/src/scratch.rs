@@ -17,9 +17,9 @@
 //! coefficients, dense staging and movement widths. A repeated transform on a
 //! warm engine therefore allocates none of that scratch.
 //!
-//! A stacked Host eigendecomposition
-//! ([`StackedTensorMap::eigh_full`](crate::StackedTensorMap::eigh_full)) keeps
-//! the solver's eigenvectors and eigenvalues, one buffer each, in a slot of
+//! A stacked Host factorization (such as
+//! [`StackedTensorMap::qr_compact`](crate::StackedTensorMap::qr_compact))
+//! keeps the solver's factors and its spectra, one buffer each, in a slot of
 //! its own per payload type. Every other factorization builds its scratch per
 //! call.
 //!
@@ -94,7 +94,7 @@
 //! A check-in sheds only its own slot, never another. When eager scratch and
 //! network workspaces together exceed the limit, whichever was kept first stays
 //! and the other is reallocated on every call: raise the limit for such a
-//! workload. A large stacked eigendecomposition can displace contraction
+//! workload. A large stacked factorization can displace contraction
 //! scratch in the same way: once its scratch is kept, a contraction that no
 //! longer fits sheds its buffers on every call until [`trim`] or a higher
 //! limit restores the room.

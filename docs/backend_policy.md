@@ -288,12 +288,12 @@ mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,
 twist, contraction, trace, elementwise operations, inner/norm, materialize,
 `restrict_leg`/`embed_leg` and the compact factorizations (`qr_compact`, `svd_compact`, `eigh_full`), and
 network contraction; `planar_contract` is Host-only for them, and a stack of
-them neither contracts nor has `eigh_full` on either backend.
+them neither contracts nor has a factorization on either backend.
 Complex-symbol table operations are Host-only. Uploading a table payload does not enable device
 operations. Per-method bounds remain authoritative; see the
 [provider interface](provider_interface.md#current-typed-api-boundaries).
 
-A stacked `eigh_full` solves each coupled sector of all members with one
+On the device, a stacked `eigh_full` solves each coupled sector of all members with one
 Tenferro `eigh` call. Tenferro launches cuSOLVER `XsyevBatched` for it
 only on cuSOLVER 11.7.1 or newer; on an older library it loops one `syevd`
 per member, and exposes no way to require or detect the batched routine.
@@ -456,8 +456,8 @@ placed by the same largest-first baseline over its lanes and each block run
 on its lane's whole share (`Inner`: every block on the whole engine). A
 stacked `contract`, `contract_into` or `compose` runs its core batches on the
 same lane count, whole members per lane, and places its blocks the same way
-where whole members do not balance the lanes. A stacked Host `eigh_full` call is one
-batch of one block per coupled sector, each the strided `[n, n, B]` input of
+where whole members do not balance the lanes. A stacked Host factorization
+is one batch of one block per coupled sector, each the strided `[m, n, B]` input of
 all `B` members.
 
 A block of a destination batch whose input has a batch axis is divisible. Its
@@ -974,7 +974,7 @@ reduce in another order at another width (faer's matrix-vector route splits
 the contraction over its threads), so results agree within rounding.
 
 Factorizations build execution scratch for the call and drop it on return; a
-stacked Host `eigh_full` alone keeps the solver's output buffers in an entry of
+stacked Host factorization alone keeps the solver's output buffers in an entry of
 its own of the store described next. Eager Host contractions
 (`contract`, `contract_into`, `compose` of tensors and of stacks, the planar
 contractions and every network step) and eager Host tree transforms (`permute`, `braid`, `transpose`,

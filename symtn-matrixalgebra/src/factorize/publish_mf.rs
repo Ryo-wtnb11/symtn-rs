@@ -119,6 +119,40 @@ where
     )
 }
 
+/// The hom-space of a factor `codomain <- W` (left) or `W <- domain` (right)
+/// with bond `W` sized by `dimensions`.
+fn one_sided_factor_homspace(
+    homspace: &FusionTreeHomSpace,
+    dimensions: &BTreeMap<SectorId, usize>,
+    side: FactorSide,
+) -> FusionTreeHomSpace {
+    let bond = FusionProductSpace::new([SectorLeg::new(
+        dimensions
+            .iter()
+            .map(|(&sector, &dimension)| (sector, dimension)),
+        false,
+    )]);
+    match side {
+        FactorSide::Left => FusionTreeHomSpace::new(homspace.codomain().clone(), bond),
+        FactorSide::Right => FusionTreeHomSpace::new(bond, homspace.domain().clone()),
+    }
+}
+
+/// The space of the factor [`publish_one_sided_factor`] publishes for these
+/// arguments, without its payload.
+pub(super) fn one_sided_factor_space<A, R>(
+    authority: &A,
+    homspace: &FusionTreeHomSpace,
+    dimensions: &BTreeMap<SectorId, usize>,
+    side: FactorSide,
+) -> Result<BoundDynamicFusionMapSpace<R>, A::Error>
+where
+    A: FactorSpaceAuthority<R>,
+{
+    let homspace = one_sided_factor_homspace(homspace, dimensions, side);
+    authority.commit(authority.stage(homspace)?, |_| Ok(()))
+}
+
 /// Publishes one factor `codomain <- W` (left) or `W <- domain` (right) with
 /// bond `W` sized by `dimensions`: the per-sector factor columns of `pairs`
 /// where the source has the sector, identity completion where it does not.
@@ -138,16 +172,7 @@ where
     M: SectorGeometry,
     P: SidedFactors<D> + ?Sized,
 {
-    let bond = FusionProductSpace::new([SectorLeg::new(
-        dimensions
-            .iter()
-            .map(|(&sector, &dimension)| (sector, dimension)),
-        false,
-    )]);
-    let output_hom = match side {
-        FactorSide::Left => FusionTreeHomSpace::new(homspace.codomain().clone(), bond),
-        FactorSide::Right => FusionTreeHomSpace::new(bond, homspace.domain().clone()),
-    };
+    let output_hom = one_sided_factor_homspace(homspace, dimensions, side);
     let source_trees = match (side, placement) {
         (FactorSide::Left, FactorPlacement::AsComputed)
         | (FactorSide::Right, FactorPlacement::Adjoint) => FactorSide::Left,

@@ -21,14 +21,21 @@ pub struct MemberBlock {
 #[doc(hidden)]
 pub struct Solved<'a, D: FactorScalar> {
     pub payload: [&'a mut [D]; 2],
-    /// The row count of each factor.
-    pub rows: [usize; 2],
+    /// The `[rows, cols]` of one member's factors, zero for an absent one.
+    pub shapes: [[usize; 2]; 2],
     pub real: &'a mut [D::Real],
+    /// The length of one member's spectrum.
+    pub spectrum: usize,
 }
 
 impl<'a, D: FactorScalar> Solved<'a, D> {
     /// The `outputs` of one block of `members` members, cut off the front of
     /// the slabs `payload` and `real`.
+    ///
+    /// # Panics
+    ///
+    /// If a slab is shorter than the block's outputs: the caller sizes both
+    /// from the same `outputs`.
     #[inline]
     pub fn cut(
         outputs: &[Option<DestinationOutput>; 3],
@@ -43,17 +50,21 @@ impl<'a, D: FactorScalar> Solved<'a, D> {
         }
         let mut solved = Self {
             payload: [&mut [], &mut []],
-            rows: [0; 2],
+            shapes: [[0; 2]; 2],
             real: &mut [],
+            spectrum: 0,
         };
-        let mut factors = solved.payload.iter_mut().zip(&mut solved.rows);
+        let mut factors = solved.payload.iter_mut().zip(&mut solved.shapes);
         for output in outputs.iter().flatten() {
             match *output {
-                DestinationOutput::Spectrum(len) => solved.real = front(real, len * members),
-                DestinationOutput::Factor([rows, cols]) => {
-                    if let Some(factor) = factors.next() {
-                        *factor.0 = front(payload, rows * cols * members);
-                        *factor.1 = rows;
+                DestinationOutput::Spectrum(len) => {
+                    solved.real = front(real, len * members);
+                    solved.spectrum = len;
+                }
+                DestinationOutput::Factor(shape) => {
+                    if let Some((slab, slot)) = factors.next() {
+                        *slab = front(payload, shape[0] * shape[1] * members);
+                        *slot = shape;
                     }
                 }
             }
@@ -61,20 +72,26 @@ impl<'a, D: FactorScalar> Solved<'a, D> {
         solved
     }
 
-    /// The outputs of member `member` of `members`.
+    /// The outputs of member `member`.
+    ///
+    /// # Panics
+    ///
+    /// If the block has no such member.
     #[inline]
-    pub fn member(&mut self, member: usize, members: usize) -> Solved<'_, D> {
-        fn part<T>(slab: &mut [T], member: usize, members: usize) -> &mut [T] {
-            let len = slab.len() / members;
+    pub fn member(&mut self, member: usize) -> Solved<'_, D> {
+        fn part<T>(slab: &mut [T], member: usize, len: usize) -> &mut [T] {
             &mut slab[member * len..][..len]
         }
+        let [first, second] = &mut self.payload;
+        let [a, b] = self.shapes;
         Solved {
-            payload: self
-                .payload
-                .each_mut()
-                .map(|slab| part(slab, member, members)),
-            rows: self.rows,
-            real: part(self.real, member, members),
+            payload: [
+                part(first, member, a[0] * a[1]),
+                part(second, member, b[0] * b[1]),
+            ],
+            shapes: self.shapes,
+            real: part(self.real, member, self.spectrum),
+            spectrum: self.spectrum,
         }
     }
 }
@@ -85,6 +102,9 @@ impl<'a, D: FactorScalar> Solved<'a, D> {
 /// stride is `member_len`, solved into item `i` of `solved` and brought to `gauge`
 /// where it was solved. `outputs[i]` is [`destination_outputs`] of block `i`.
 /// The input must already be admitted.
+///
+/// `sources`, `outputs` and `solved` must have one entry per shape, else the
+/// call is an [`OperationError::ElementCountMismatch`] before any solve.
 ///
 /// `failed` receives each failing block's index and error, in block order,
 /// and stops the batch by returning an error. The solver reports one status
@@ -104,67 +124,77 @@ pub fn factor_stack_into<'a, E, D>(
     shapes: &[[usize; 2]],
     sources: &[MemberBlock],
     outputs: &[[Option<DestinationOutput>; 3]],
-    solved: impl Iterator<Item = Solved<'a, D>>,
+    mut solved: impl Iterator<Item = Solved<'a, D>>,
     mut failed: impl FnMut(usize, OperationError) -> Result<(), OperationError>,
 ) -> Result<(), OperationError>
 where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
 {
-    // Shape and strides of each view, the member axis last. A spectrum's
-    // third extent is unused.
-    let layouts = shapes
-        .iter()
-        .zip(sources)
-        .zip(outputs)
-        .map(|((&[rows, cols], source), outputs)| {
-            let [row, column] = source.strides;
-            let read = ([rows, cols, members], [row, column, member_len]);
-            let writes = outputs.map(|output| match output {
-                None => ([0; 3], [0; 3]),
-                Some(DestinationOutput::Spectrum(len)) => ([len, members, 0], [1, len, 0]),
-                Some(DestinationOutput::Factor([rows, cols])) => {
-                    ([rows, cols, members], [1, rows, rows * cols])
-                }
-            });
-            (read, writes)
+    let same_count = |actual: usize| {
+        if actual == shapes.len() {
+            return Ok(());
+        }
+        Err(OperationError::ElementCountMismatch {
+            expected: shapes.len(),
+            actual,
         })
-        .collect::<Vec<_>>();
-    let inputs = sources
-        .iter()
-        .zip(&layouts)
-        .map(|(source, ((shape, strides), _))| {
-            DenseView::new(storage, shape, strides, source.offset).map(D::dense_read)
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(OperationError::Dense)?;
-    let mut dests = solved
-        .zip(outputs)
-        .zip(&layouts)
-        .map(|((solved, outputs), (_, writes))| {
-            let mut factors = solved.payload.into_iter();
-            let mut spectrum = Some(solved.real);
-            let mut views = [None, None, None];
-            for ((view, output), (shape, strides)) in views.iter_mut().zip(outputs).zip(writes) {
-                *view = match output {
-                    Some(DestinationOutput::Spectrum(_)) => spectrum
-                        .take()
-                        .map(|slab| {
-                            DenseViewMut::new(slab, &shape[..2], &strides[..2], 0)
-                                .map(<D::Real as DenseBlockScalar>::dense_write)
-                        })
-                        .transpose()?,
-                    Some(DestinationOutput::Factor(_)) => factors
-                        .next()
-                        .map(|slab| DenseViewMut::new(slab, shape, strides, 0).map(D::dense_write))
-                        .transpose()?,
-                    None => None,
-                };
+    };
+    same_count(sources.len())?;
+    same_count(outputs.len())?;
+    // Shape and strides of each view, the member axis last: per block its
+    // input, then its outputs, of which every block has as many. A spectrum
+    // uses two of the three axes.
+    let arity = outputs
+        .first()
+        .map_or(0, |outputs| outputs.iter().flatten().count());
+    let mut layouts = Vec::with_capacity(shapes.len() * (1 + arity));
+    for ((&[rows, cols], source), outputs) in shapes.iter().zip(sources).zip(outputs) {
+        let [row, column] = source.strides;
+        layouts.push(([rows, cols, members], [row, column, member_len]));
+        layouts.extend(outputs.iter().flatten().map(|output| match *output {
+            DestinationOutput::Spectrum(len) => ([len, members, 0], [1, len, 0]),
+            DestinationOutput::Factor([rows, cols]) => {
+                ([rows, cols, members], [1, rows, rows * cols])
             }
-            Ok(FactorDest::new(views, FactorPlacement::AsComputed).with_gauge(gauge))
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(OperationError::Dense)?;
+        }));
+    }
+    let mut views = layouts.iter();
+    let mut inputs = Vec::with_capacity(shapes.len());
+    let mut dests = Vec::with_capacity(shapes.len());
+    for ((source, outputs), solved) in sources.iter().zip(outputs).zip(solved.by_ref()) {
+        let mut next = || {
+            views.next().ok_or(OperationError::Internal {
+                message: "a stacked factorization block has a view without a layout",
+            })
+        };
+        let (shape, strides) = next()?;
+        inputs.push(
+            DenseView::new(storage, shape, strides, source.offset)
+                .map(D::dense_read)
+                .map_err(OperationError::Dense)?,
+        );
+        let mut factors = solved.payload.into_iter();
+        let mut spectrum = Some(solved.real);
+        let mut writes = [None, None, None];
+        for (write, output) in writes.iter_mut().zip(outputs) {
+            let Some(output) = output else { continue };
+            let (shape, strides) = next()?;
+            *write = match output {
+                DestinationOutput::Spectrum(_) => spectrum.take().map(|slab| {
+                    DenseViewMut::new(slab, &shape[..2], &strides[..2], 0)
+                        .map(<D::Real as DenseBlockScalar>::dense_write)
+                }),
+                DestinationOutput::Factor(_) => factors
+                    .next()
+                    .map(|slab| DenseViewMut::new(slab, shape, strides, 0).map(D::dense_write)),
+            }
+            .transpose()
+            .map_err(OperationError::Dense)?;
+        }
+        dests.push(FactorDest::new(writes, FactorPlacement::AsComputed).with_gauge(gauge));
+    }
+    same_count(dests.len() + solved.count())?;
     factorize_batch_into_staged(
         engine,
         dense,

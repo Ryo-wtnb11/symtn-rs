@@ -94,6 +94,7 @@ mod exp_spectral_route;
 #[path = "../../tests/support/export_scan.rs"]
 mod export_scan;
 mod facade_exports;
+mod factorization_laws;
 mod hetero_contract_cuda;
 mod hetero_elementwise_cuda;
 mod hetero_families_cuda;

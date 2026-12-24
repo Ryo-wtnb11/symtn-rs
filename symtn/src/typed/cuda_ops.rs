@@ -1062,14 +1062,4 @@ where
     ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         t.eigh_full_matrix(engines, hermitian_tol)
     }
-
-    fn factor_stack<O: super::batched::StackOp<R, D>>(
-        _: ExecToken,
-        engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
-        routes: &super::batched::StackRoutes<R>,
-        op: &O,
-    ) -> Result<super::batched::StackPayloads<Self, Self::Spectrum>, BatchError> {
-        op.factor_cuda(engines, source, routes)
-    }
 }

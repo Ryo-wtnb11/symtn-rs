@@ -239,6 +239,58 @@ where
     )
 }
 
+/// The space of the null space of a dense payload on `space` in fusion mode
+/// `M`: what [`op::RightNull`] (`right`) or [`op::LeftNull`] publishes.
+pub fn null_factor_space<M, R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    right: bool,
+) -> Result<BoundDynamicFusionMapSpace<R>, M::Error>
+where
+    M: FactorMode<R>,
+{
+    let homspace = space.space().homspace();
+    let (side, legs) = if right {
+        (FactorSide::Right, homspace.domain())
+    } else {
+        (FactorSide::Left, homspace.codomain())
+    };
+    let authority = M::authority(space);
+    let mut dimensions = authority.coupled_dimensions(legs)?;
+    for region in input_regions(space.space().structure(), space.space().nout())?.iter() {
+        size_null_sector(
+            &mut dimensions,
+            region_sector(region),
+            null_extents(side, region.rows(), region.cols()),
+        );
+    }
+    one_sided_factor_space(&authority, homspace, &dimensions, side)
+}
+
+/// `(long, short)`: the extent of a `rows x cols` block on the null `side`
+/// and the other one.
+fn null_extents(side: FactorSide, rows: usize, cols: usize) -> (usize, usize) {
+    match side {
+        FactorSide::Left => (rows, cols),
+        FactorSide::Right => (cols, rows),
+    }
+}
+
+/// Sizes the null bond of a sector with a tensor block; whether it has null
+/// directions, that is, whether it is solved and stays in the bond.
+fn size_null_sector(
+    dimensions: &mut BTreeMap<SectorId, usize>,
+    sector: SectorId,
+    (long, short): (usize, usize),
+) -> bool {
+    let null = long.saturating_sub(short);
+    if null > 0 {
+        dimensions.insert(sector, null);
+    } else {
+        dimensions.remove(&sector);
+    }
+    null > 0
+}
+
 /// Shape-based null space of every coupled sector of `input`, published
 /// through `authority`.
 ///
@@ -306,25 +358,12 @@ where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
 {
-    // `(long, short)`: the extent on the null side and the other one.
-    let extents = |&(_, rows, cols): &(&[D], usize, usize)| match side {
-        FactorSide::Left => (rows, cols),
-        FactorSide::Right => (cols, rows),
-    };
+    let extents = |&(_, rows, cols): &(&[D], usize, usize)| null_extents(side, rows, cols);
     let (sectors, blocks) = sector_blocks(matrices)?;
     let (sectors, blocks): (Vec<_>, Vec<_>) = sectors
         .into_iter()
         .zip(blocks)
-        .filter(|(sector, block)| {
-            let (long, short) = extents(block);
-            if long > short {
-                null_dimensions.insert(*sector, long - short);
-                true
-            } else {
-                null_dimensions.remove(sector);
-                false
-            }
-        })
+        .filter(|(sector, block)| size_null_sector(null_dimensions, *sector, extents(block)))
         .unzip();
     let ranges = packed_ranges(blocks.iter().map(|block| {
         let (long, short) = extents(block);

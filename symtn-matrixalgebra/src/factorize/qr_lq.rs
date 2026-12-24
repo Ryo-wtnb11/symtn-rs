@@ -520,6 +520,28 @@ where
     Ok(PackedFactorPairs { pairs, left, right })
 }
 
+/// The spaces `[left, right]` of the factors of a full QR (`lq`: full LQ) of
+/// a payload on `space` in fusion mode `M`: the bond has the codomain's
+/// (`lq`: the domain's) coupled-sector dimensions, whichever sectors the
+/// payload has a block in.
+pub fn full_factor_spaces<M, R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    lq: bool,
+) -> Result<[BoundDynamicFusionMapSpace<R>; 2], M::Error>
+where
+    M: FactorMode<R>,
+{
+    let homspace = space.space().homspace();
+    let authority = M::authority(space);
+    let dimensions = authority.coupled_dimensions(if lq {
+        homspace.domain()
+    } else {
+        homspace.codomain()
+    })?;
+    let factor = |side| one_sided_factor_space(&authority, homspace, &dimensions, side);
+    Ok([factor(FactorSide::Left)?, factor(FactorSide::Right)?])
+}
+
 /// Compact LQ `X = L Q` of each column-major `(data, rows, cols)` block into
 /// its destination slices `l` (`X` rows `x k`) and `q` (`k x` `X` cols),
 /// `k = min(rows, cols)`, as one solver-first executor batch inside one

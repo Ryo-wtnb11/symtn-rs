@@ -103,16 +103,6 @@ where
     ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         super::eigh::record_eigh(engines, t, hermitian_tol)
     }
-
-    fn factor_stack<O: super::super::batched::StackOp<R, D>>(
-        _: ExecToken,
-        _: &mut Engines<'_>,
-        _: &StackedTensorMap<R, D, Self>,
-        _: &super::super::batched::StackRoutes<R>,
-        _: &O,
-    ) -> Result<super::super::batched::StackPayloads<Self, Self::Spectrum>, BatchError> {
-        Err(unsupported(O::NAME).into())
-    }
 }
 
 impl<R, D> LqExec<R, D> for Tracked
