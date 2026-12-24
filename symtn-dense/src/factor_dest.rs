@@ -225,6 +225,7 @@ const ENTRY: &str = "factorize_batch_into";
 
 /// The outputs `op` delivers into a destination, or `Unsupported` for an op
 /// without a destination form.
+#[inline]
 fn arity(op: DenseFactorization) -> Result<usize, DenseError> {
     match op {
         DenseFactorization::QrNull | DenseFactorization::ExpViaEigh | DenseFactorization::Inv => {
@@ -256,6 +257,7 @@ fn real_of(dtype: DenseDType) -> Option<DenseDType> {
 /// Output `index`'s leading extents (before the batch dimensions) of `op`
 /// on an `m x n` input, as the destination stores it, and how many of the
 /// two are used (one for a spectrum).
+#[inline]
 fn head(
     op: DenseFactorization,
     placement: FactorPlacement,
@@ -288,7 +290,40 @@ fn head(
     }
 }
 
+/// One output of a [`FactorDest`], per batch item.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DestinationOutput {
+    /// A real spectrum of this length.
+    Spectrum(usize),
+    /// A `[rows, cols]` factor of the input's dtype.
+    Factor([usize; 2]),
+}
+
+/// The outputs `op` writes into an `AsComputed` [`FactorDest`] for an input
+/// of extents `shape`, in the destination's order, or `Unsupported` for an
+/// op without a destination form.
+#[doc(hidden)]
+#[inline]
+pub fn destination_outputs(
+    op: DenseFactorization,
+    shape: [usize; 2],
+) -> Result<[Option<DestinationOutput>; 3], DenseError> {
+    let arity = arity(op)?;
+    Ok(std::array::from_fn(|index| {
+        (index < arity).then(|| {
+            let (extents, _) = head(op, FactorPlacement::AsComputed, shape, index);
+            if is_spectrum(op, index) {
+                DestinationOutput::Spectrum(extents[0])
+            } else {
+                DestinationOutput::Factor(extents)
+            }
+        })
+    }))
+}
+
 /// Whether output `index` of `op` is a spectrum (real counterpart dtype).
+#[inline]
 fn is_spectrum(op: DenseFactorization, index: usize) -> bool {
     matches!(
         (op, index),

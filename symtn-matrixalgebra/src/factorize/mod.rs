@@ -17,7 +17,7 @@ use symtn_core::{
 use symtn_dense::{
     arity_mismatch, check_contiguous_output, DenseBackend, DenseDotConfig, DenseError,
     DenseExecutor, DenseFactorization, DenseRead, DenseTensor, DenseView, DenseViewMut, DenseWrite,
-    FactorDest, FactorFailure, FactorGauge, FactorPlacement,
+    DestinationOutput, FactorDest, FactorFailure, FactorGauge, FactorPlacement,
 };
 
 use symtn_core::{CheckedGenericAdmissionMode, MultiplicityFreeAdmissionMode};
@@ -51,6 +51,7 @@ mod publish_mf;
 mod qr_lq;
 mod scalar;
 mod source;
+mod stack;
 mod svd;
 
 #[cfg(test)]
@@ -164,7 +165,7 @@ pub use bound::BoundDynFactor;
 pub use compact_plan::CheckedGenericFactorPlanError;
 pub use dense_stage::in_linalg_scope;
 pub use eig::{
-    ascending_eigh_order, eig_full_dyn, eigh_full_regions, eigh_stack_into, order_eigh_sector_into,
+    ascending_eigh_order, eig_full_dyn, eigh_full_regions, order_eigh_sector,
     require_finite_eigh_input, validate_hermitian_regions, EigFullDyn, EighFullDyn, EighScratch,
     HermitianTol, EIGH_EIGENVALUE_CHECK,
 };
@@ -188,6 +189,7 @@ pub use scalar::require_finite_factor_input;
 pub use scalar::{nonfinite_factor_input, FactorFamily};
 pub(crate) use scalar::{DenseIo, DENSE_IO};
 pub use scalar::{FactorScalar, SectorSpectrum, SpectrumMagnitude};
+pub use stack::{factor_stack_into, MemberBlock, Solved};
 pub use svd::{
     axpby_axis_by_spectrum_into, decide_bond_truncation, diagonal_bond_data,
     rectangular_diagonal_bond_tensor, scale_axis_by_spectrum_mapped, SvdFactorsDyn,

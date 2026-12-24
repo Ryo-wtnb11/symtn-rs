@@ -869,13 +869,14 @@ where
     eig_vals_spectra(engine, dense, &matricizations)
 }
 
-/// Reorder scratch for [`eigh_sectors_staged`] and [`order_eigh_sector_into`], sized
-/// for the largest sector.
+/// Reorder scratch of [`order_eigh_sector`], sized for the largest sector.
 #[doc(hidden)]
 pub struct EighScratch<D: FactorScalar> {
     order: Vec<usize>,
     visited: Vec<bool>,
     column: Vec<D>,
+    /// Grows only when a solver returns an unordered spectrum.
+    values: Vec<D::Real>,
 }
 
 impl<D: FactorScalar> EighScratch<D> {
@@ -884,39 +885,44 @@ impl<D: FactorScalar> EighScratch<D> {
             order: Vec::with_capacity(max_n),
             visited: vec![false; max_n],
             column: vec![D::zero(); max_n],
+            values: Vec::new(),
         }
     }
 }
 
-/// Orders one solved sector: validates the solver's `real_values` and
-/// reorders the `n x n` eigenvectors to [`ascending_eigh_order`] (only when
-/// the solver's order is not already ascending: tlinalg's and every
-/// LAPACK-family solver's is, so this is an O(n) check). Returns whether
-/// `scratch.order` holds a reordering.
+/// Orders one solved sector in place: validates the solver's `values` and
+/// reorders them and the `n x n` eigenvectors to [`ascending_eigh_order`]
+/// (only when the solver's order is not already ascending: tlinalg's and
+/// every LAPACK-family solver's is, so this is an O(n) check). Its only
+/// error is a non-finite eigenvalue ([`EIGH_EIGENVALUE_CHECK`]).
 ///
 /// The phase gauge is not applied here: each column's phase depends only on
 /// that column, so it commutes with the reorder and runs where the sector was
 /// solved ([`FactorGauge::LargestInLeft`]).
+#[doc(hidden)]
 #[inline]
-fn order_eigh_sector<D: FactorScalar>(
-    real_values: &[D::Real],
+pub fn order_eigh_sector<D: FactorScalar>(
+    values: &mut [D::Real],
     vectors: &mut [D],
     n: usize,
     scratch: &mut EighScratch<D>,
-) -> Result<bool, OperationError> {
-    validate_real_eigenvalues(real_values)?;
+) -> Result<(), OperationError> {
+    validate_real_eigenvalues(values)?;
     let EighScratch {
         order,
         visited,
         column,
+        values: sorted,
     } = scratch;
     order.clear();
     order.resize(n, 0);
-    let reordered = ascending_eigh_order(real_values, order);
-    if reordered {
+    if ascending_eigh_order(values, order) {
         reorder_columns_in_place(vectors, n, order, visited, column);
+        sorted.clear();
+        sorted.extend(order.iter().map(|&index| values[index]));
+        values.copy_from_slice(sorted);
     }
-    Ok(reordered)
+    Ok(())
 }
 
 /// Hermitian eigendecompositions of the `n x n` column-major sectors
@@ -975,126 +981,10 @@ where
             let [values, vectors, _] = dest.outputs_mut();
             let real_values = dest_data::<D::Real>(values, "eigh_into")?;
             let vectors = dest_data::<D>(vectors, "eigh_into")?;
-            let sorted_values = if order_eigh_sector(real_values, vectors, n, scratch)? {
-                scratch
-                    .order
-                    .iter()
-                    .map(|&index| real_values[index])
-                    .collect()
-            } else {
-                real_values.to_vec()
-            };
-            stage(index, sorted_values, vectors)
+            order_eigh_sector(real_values, vectors, n, scratch)?;
+            stage(index, real_values.to_vec(), vectors)
         },
     )
-}
-
-/// Hermitian eigendecompositions of a member-major stack as one executor
-/// batch of one input per sector: sector `(offset, n)` of all `members` is
-/// the strided batch input `[n, n, members]` with batch stride `member_len`,
-/// solved into the compact slabs `vectors` (`[n, n, members]`) and `values`
-/// (`[n, members]`), each packed in sector order. The eigenvectors are
-/// phase-gauged as eager's; [`order_eigh_sector_into`] validates and orders
-/// each member's block. The input must already be admitted (endomorphism
-/// stacking, finite, Hermitian).
-///
-/// `failed` receives each failing sector's index and error, in sector order,
-/// and stops the batch by returning an error. The solver reports one status
-/// per batch input, so a failure names no member, and that sector's slab
-/// contents are unspecified.
-///
-/// Why slabs, not destinations in a member-major output: there the sectors'
-/// blocks interleave, which disjoint mutable views cannot express.
-#[doc(hidden)]
-#[allow(clippy::too_many_arguments)]
-pub fn eigh_stack_into<E, D>(
-    engine: &mut dyn Engine,
-    dense: &mut E,
-    storage: &[D],
-    member_len: usize,
-    members: usize,
-    sectors: &[(usize, usize)],
-    vectors: &mut [D],
-    values: &mut [D::Real],
-    mut failed: impl FnMut(usize, OperationError) -> Result<(), OperationError>,
-) -> Result<(), OperationError>
-where
-    E: DenseExecutor + ?Sized,
-    D: FactorScalar,
-{
-    // Per sector: the block shape, its source and slab strides, and the
-    // values' shape and strides.
-    let layouts = sectors
-        .iter()
-        .map(|&(_, n)| {
-            (
-                [n, n, members],
-                [1, n, member_len],
-                [1, n, n * n],
-                [n, members],
-                [1, n],
-            )
-        })
-        .collect::<Vec<_>>();
-    let inputs = sectors
-        .iter()
-        .zip(&layouts)
-        .map(|(&(offset, _), (shape, strides, ..))| {
-            DenseView::new(storage, shape, strides, offset).map(D::dense_read)
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(OperationError::Dense)?;
-    let vector_ranges = packed_ranges(sectors.iter().map(|&(_, n)| n * n * members));
-    let value_ranges = packed_ranges(sectors.iter().map(|&(_, n)| n * members));
-    let mut dests = split_ranges(values, &value_ranges)?
-        .into_iter()
-        .zip(split_ranges(vectors, &vector_ranges)?)
-        .zip(&layouts)
-        .map(
-            |((values, vectors), (shape, _, strides, value_shape, value_strides))| {
-                let values = DenseViewMut::new(values, value_shape, value_strides, 0)
-                    .map(<D::Real as DenseBlockScalar>::dense_write)?;
-                let vectors = DenseViewMut::new(vectors, shape, strides, 0).map(D::dense_write)?;
-                Ok(FactorDest::new(
-                    [Some(values), Some(vectors), None],
-                    FactorPlacement::AsComputed,
-                )
-                .with_gauge(FactorGauge::LargestInLeft))
-            },
-        )
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(OperationError::Dense)?;
-    factorize_batch_into_staged(
-        engine,
-        dense,
-        DenseFactorization::Eigh,
-        &inputs,
-        &mut dests,
-        |sector, _, outcome| {
-            outcome.or_else(|failure| failed(sector, OperationError::Dense(failure.into_error())))
-        },
-    )
-}
-
-/// Orders one solved `n x n` block of [`eigh_stack_into`] as eager does:
-/// `vectors` in place, `solved` ascending into `sorted`. Its only error is a
-/// non-finite eigenvalue ([`EIGH_EIGENVALUE_CHECK`]).
-#[doc(hidden)]
-pub fn order_eigh_sector_into<D: FactorScalar>(
-    solved: &[D::Real],
-    vectors: &mut [D],
-    n: usize,
-    scratch: &mut EighScratch<D>,
-    sorted: &mut [D::Real],
-) -> Result<(), OperationError> {
-    if order_eigh_sector(solved, vectors, n, scratch)? {
-        for (slot, &index) in sorted.iter_mut().zip(&scratch.order) {
-            *slot = solved[index];
-        }
-    } else {
-        sorted.copy_from_slice(solved);
-    }
-    Ok(())
 }
 
 /// The finite-input admission of [`op::EighFull`](super::op::EighFull), for a caller
