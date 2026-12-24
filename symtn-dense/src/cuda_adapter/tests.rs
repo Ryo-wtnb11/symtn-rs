@@ -401,9 +401,9 @@ fn svd_factor_shape_contract_covers_rectangular_and_bad_backend_results() {
 
 #[test]
 fn qr_factor_shapes_must_match_the_requested_compact_problem() {
-    assert!(validate_qr_factor_shapes([&[4, 3], &[3, 3]], [4, 3], 1).is_ok());
-    assert!(validate_qr_factor_shapes([&[4, 4], &[3, 3]], [4, 3], 1).is_err());
-    assert!(validate_qr_factor_shapes([&[4, 3], &[4, 3]], [4, 3], 1).is_err());
+    assert!(validate_qr_factor_shapes(&[4, 3], Some(&[3, 3]), [4, 3], 3, 1).is_ok());
+    assert!(validate_qr_factor_shapes(&[4, 4], Some(&[3, 3]), [4, 3], 3, 1).is_err());
+    assert!(validate_qr_factor_shapes(&[4, 3], Some(&[4, 3]), [4, 3], 3, 1).is_err());
 }
 
 #[test]

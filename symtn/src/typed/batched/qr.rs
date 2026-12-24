@@ -1,7 +1,9 @@
 //! Stacked QR, LQ and shape-based null spaces.
 
-use super::factor::{StackFactorExec, StackFactors, StackOp, StackRoutes};
-use super::routes::{factor_routes, stack_op, Read};
+#[cfg(feature = "cuda")]
+use super::factor::CudaStackOp;
+use super::factor::StackFactorExec;
+use super::routes::{routed_op, FactorSpaces, ModeError, Read, RoutedOp};
 use super::*;
 use crate::typed::{ExecContext, Lq, Qr};
 use symtn_core::MultiplicityFreeAdmissionMode;
@@ -74,22 +76,16 @@ where
     ///
     /// # CUDA storage
     ///
-    /// A device stack has no QR, LQ or null space, so the call does not
-    /// compile.
-    #[cfg_attr(
-        feature = "cuda",
-        doc = "
-```compile_fail,E0277
-use symtn::sector::U1FusionRule;
-use symtn::{CudaEngine, CudaStorage, StackedTensorMap};
-fn factor(
-    cx: &mut CudaEngine,
-    stack: &StackedTensorMap<U1FusionRule, f64, CudaStorage<f64>>,
-) {
-    let _ = stack.qr_compact(cx, &[0], &[1]);
-}
-```"
-    )]
+    /// Each member is the device tensor's factorization, by one body with it:
+    /// see [`TensorMap::qr_compact`]'s *CUDA storage* for the solvers. The
+    /// member count changes neither launches nor transfers of the blocks the
+    /// small-block kernel takes, nor of a compact factorization: the
+    /// finite-input scan is one device pass and one download for the whole
+    /// stack, the kernel one job-table upload and one launch, and another
+    /// block of a compact factorization one solver call and one copy per
+    /// factor. The columns of a square `q` or of a null basis, on a block
+    /// too large for the kernel, are solved and copied once per member. The
+    /// identities of absent sectors are one launch.
     pub fn qr_compact(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -197,95 +193,114 @@ fn factor(
 /// The spaces of the compact factors, left then right.
 fn compact_spaces<R>(
     source: &BoundDynamicFusionMapSpace<R>,
-) -> Result<[BoundDynamicFusionMapSpace<R>; 2], Error>
+) -> Result<FactorSpaces<R>, ModeError<R>>
 where
-    R: MultiplicityFreeRigidSymbols,
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
 {
-    let plan = compact_factor_routes::<MultiplicityFreeAdmissionMode, R>(source)?;
-    Ok([plan.left_space(source)?, plan.right_space(source)?])
+    let plan = compact_factor_routes::<R::Mode, R>(source)?;
+    Ok((
+        vec![plan.left_space(source)?, plan.right_space(source)?],
+        None,
+    ))
 }
 
-stack_op!(
+routed_op!(
     QrCompact,
-    "a stacked qr_compact",
+    "qr_compact",
     Qr,
     Qr,
     PositiveDiagonal,
     Block,
-    |source| (compact_spaces(source)?, None),
-    Qr<StackedTensorMap<R, D, S>>,
-    |factors| Qr {
-        q: factors.payload()?,
-        r: factors.payload()?
+    |source| compact_spaces(source)?,
+    Qr<T>,
+    |next, _| Qr {
+        q: next()?,
+        r: next()?
     },
 );
-stack_op!(
+routed_op!(
     QrFull,
-    "a stacked qr_full",
+    "qr_full",
     Qr,
     QrFull,
     PositiveDiagonal,
     Block,
     |source| (
-        full_factor_spaces::<MultiplicityFreeAdmissionMode, R>(source, false)?,
+        full_factor_spaces::<R::Mode, R>(source, false)?.into(),
         None
     ),
-    Qr<StackedTensorMap<R, D, S>>,
-    |factors| Qr {
-        q: factors.payload()?,
-        r: factors.payload()?
+    Qr<T>,
+    |next, _| Qr {
+        q: next()?,
+        r: next()?
     },
 );
-stack_op!(
+routed_op!(
     LqCompact,
-    "a stacked lq_compact",
+    "lq_compact",
     Lq,
     Lq,
     PositiveDiagonal,
     Block,
-    |source| (compact_spaces(source)?, None),
-    Lq<StackedTensorMap<R, D, S>>,
-    |factors| Lq {
-        l: factors.payload()?,
-        q: factors.payload()?
+    |source| compact_spaces(source)?,
+    Lq<T>,
+    |next, _| Lq {
+        l: next()?,
+        q: next()?
     },
 );
-stack_op!(
+routed_op!(
     LqFull,
-    "a stacked lq_full",
+    "lq_full",
     Lq,
     QrFull,
     PositiveDiagonal,
     Transposed,
     |source| {
-        let [l, q] = full_factor_spaces::<MultiplicityFreeAdmissionMode, R>(source, true)?;
-        ([q, l], None)
+        let [l, q] = full_factor_spaces::<R::Mode, R>(source, true)?;
+        (vec![q, l], None)
     },
-    Lq<StackedTensorMap<R, D, S>>,
-    |factors| Lq {
-        q: factors.payload()?,
-        l: factors.payload()?
+    Lq<T>,
+    |next, _| Lq {
+        q: next()?,
+        l: next()?
     },
 );
-stack_op!(
+routed_op!(
     LeftNull,
-    "a stacked left_null",
+    "left_null",
     Null,
     QrNull,
     AsSolved,
     Block,
-    |source| ([null_factor_space::<MultiplicityFreeAdmissionMode, R>(source, false)?], None),
-    StackedTensorMap<R, D, S>,
-    |factors| factors.payload()?,
+    |source| (vec![null_factor_space::<R::Mode, R>(source, false)?], None),
+    T,
+    |next, _| next()?,
 );
-stack_op!(
+routed_op!(
     RightNull,
-    "a stacked right_null",
+    "right_null",
     Null,
     QrNull,
     AsSolved,
     Transposed,
-    |source| ([null_factor_space::<MultiplicityFreeAdmissionMode, R>(source, true)?], None),
-    StackedTensorMap<R, D, S>,
-    |factors| factors.payload()?,
+    |source| (vec![null_factor_space::<R::Mode, R>(source, true)?], None),
+    T,
+    |next, _| next()?,
 );
+
+#[cfg(feature = "cuda")]
+macro_rules! on_cuda {
+    ($($op:ident),+) => {$(
+        impl<R, D> CudaStackOp<R, D> for $op
+        where
+            R: TypedSectorAdmission,
+            R::Mode: FusionMode<R>,
+            D: FactorScalar,
+        {
+        }
+    )+};
+}
+#[cfg(feature = "cuda")]
+on_cuda!(QrCompact, QrFull, LqCompact, LqFull, LeftNull, RightNull);

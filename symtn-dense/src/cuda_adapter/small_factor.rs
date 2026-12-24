@@ -23,7 +23,7 @@ use super::raw_session::{self, in_session, TfResult};
 use super::*;
 use crate::cost::{CudaSmallFactorCosts, CudaSmallFactorDevice};
 use crate::cuda_small_factor_table::{
-    CudaSmallFactorBounds, CudaSmallFactorOp, CudaSmallFactorTableHost,
+    CudaQrForm, CudaSmallFactorBounds, CudaSmallFactorOp, CudaSmallFactorTableHost,
 };
 use crate::machine_profile::{
     self, MachineProfileStatus, MachineProfileTable, SmallFactorOp, SmallFactorProfile,
@@ -99,7 +99,7 @@ impl KernelSource for SmallSvdKernel {
 /// The error label of `op`'s kernel, the one its per-block route reports.
 fn op_label(op: CudaSmallFactorOp) -> &'static str {
     match op {
-        CudaSmallFactorOp::Qr => OP,
+        CudaSmallFactorOp::Qr(_) => OP,
         CudaSmallFactorOp::Eigh => EIGH_OP,
         CudaSmallFactorOp::Svd => SVD_OP,
     }
@@ -306,19 +306,22 @@ struct SmallFactorArgs {
 }
 
 /// Every job of `table` (a [`CudaSmallFactorOp::Qr`] table) in one launch:
-/// the compact QR of the `m×n` block at `src_offset` of `source`, `Q`
-/// (`m×k`, `ld = m`) written at `left_offset` of `q` and the upper trapezoid
-/// of `R` (`k×n`, `ld = k`) at `right_offset` of `r`, in the Host gauge
-/// (positive diagonal: column `j` of `Q` and row `j` of `R` scaled by the
-/// phase of `R_jj`, nothing when it is zero). Nothing below `R`'s diagonal
-/// is written: the caller passes zeroed outputs. `source` must hold finite
-/// values, the factorizations' input contract checked before.
+/// the QR of the `m×n` block at `src_offset` of `source`, the columns of `Q`
+/// its [`CudaQrForm`] names (`m×q`, `ld = m`) written at `left_offset` of `q`
+/// and the upper trapezoid of `R` (`q×n`, `ld = q`) at `right_offset` of `r`,
+/// in the Host gauge (positive diagonal: column `j < k` of `Q` and row `j` of
+/// `R` scaled by the phase of `R_jj`, nothing when it is zero; the columns
+/// past `k` as the reflectors leave them). A transposed form reads the block
+/// from its compact transpose and writes both factors as theirs. Nothing
+/// below `R`'s diagonal is written: the caller passes zeroed outputs. `r` is
+/// `None` for a null basis only. `source` must hold finite values, the
+/// factorizations' input contract checked before.
 ///
-/// The algorithm is LAPACK `geqr2`/`ung2r` in the payload's lane, so `Q` and
-/// `R` are the Host's to rounding for a full-rank block (whose
-/// positive-diagonal QR is unique); a block whose largest entry lies outside
-/// LAPACK's safe range is scaled by an exact power of two first. A replay is
-/// bitwise reproducible.
+/// The algorithm is LAPACK `geqr2`/`ung2r` in the payload's lane, so `R` and
+/// the first `k` columns of `Q` are the Host's to rounding for a full-rank
+/// block (whose positive-diagonal QR is unique); a block whose largest entry
+/// lies outside LAPACK's safe range is scaled by an exact power of two first.
+/// A replay is bitwise reproducible.
 ///
 /// Every check runs before the launch, so a rejected call writes nothing:
 /// the operands' dtype and engine, their lengths against the table's bounds,
@@ -329,22 +332,23 @@ struct SmallFactorArgs {
 /// # Errors
 ///
 /// [`DenseError::DTypeMismatch`], [`DenseError::OutOfBounds`] (an operand
-/// shorter than the table's bounds), [`DenseError::Unsupported`] for a table
-/// of another factorization, and [`DenseError::Backend`] for a foreign
-/// buffer, shared factors, or a failed compile, load or launch.
+/// shorter than the table's bounds, a missing `r` included),
+/// [`DenseError::Unsupported`] for a table of another factorization, and
+/// [`DenseError::Backend`] for a foreign buffer, shared factors, or a failed
+/// compile, load or launch.
 pub fn cuda_small_qr_launch<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     table: &CudaSmallFactorTable,
     source: &CudaDenseStorage,
     q: &mut CudaDenseStorage,
-    r: &mut CudaDenseStorage,
+    r: Option<&mut CudaDenseStorage>,
 ) -> Result<(), DenseError> {
     launch::<D, SmallQrKernel>(
         ctx,
         table,
-        CudaSmallFactorOp::Qr,
+        CudaSmallFactorOp::Qr(CudaQrForm::COMPACT),
         source,
-        [Some(&*q), Some(&*r), None],
+        [Some(&*q), r.as_deref(), None],
     )
 }
 
@@ -449,9 +453,9 @@ pub fn cuda_small_factor_statuses(
         })
 }
 
-/// One launch of kernel `K` over `table` (of `op`) with the destination
-/// operands `[left, right, middle]` (`None` for the ones `op` never writes),
-/// `middle` in the payload's real lane.
+/// One launch of kernel `K` over `table` (of `op`, a QR in any form) with the
+/// destination operands `[left, right, middle]` (`None` for the ones `op`
+/// never writes), `middle` in the payload's real lane.
 #[allow(unsafe_code)]
 fn launch<D: CudaScalar, K: KernelSource>(
     ctx: &mut CudaDenseContext,
@@ -461,7 +465,7 @@ fn launch<D: CudaScalar, K: KernelSource>(
     outputs: [Option<&CudaDenseStorage>; 3],
 ) -> Result<(), DenseError> {
     let name = K::OP;
-    if table.op != op {
+    if std::mem::discriminant(&table.op) != std::mem::discriminant(&op) {
         return Err(DenseError::Unsupported {
             op: name,
             message: format!("a {:?} table on the {op:?} kernel", table.op),
@@ -545,8 +549,9 @@ fn launch<D: CudaScalar, K: KernelSource>(
         // `D::Real`, the entry's `Lane<T>::R`. Every address is
         // a registered allocation of this runtime (`Session::tensor`/
         // `tensor_mut`), the source and the outputs are distinct
-        // allocations, and an output `op` never writes is null and never
-        // touched by `K`. CTA `c` reads the table's header, job and order
+        // allocations, and an output `op` never writes (`R` of a null basis
+        // among them, whose bound is then 0) is null and never touched by
+        // `K`. CTA `c` reads the table's header, job and order
         // words, then only job `order[c]`: its source range (read), its
         // destination ranges (write) and its own status word (write, EIGH
         // and SVD), all within the table's bounds, checked above against the

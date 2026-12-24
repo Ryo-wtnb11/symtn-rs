@@ -4,58 +4,97 @@
 use super::super::cuda_factor::{cuda_factor, CudaFactors, FactorFault, FactorJobs};
 use super::super::cuda_storage::CudaAdmission;
 use super::factor::{CudaStackOp, StackPayloads, StackRoutes};
+use super::routes::Read;
 use super::*;
-use crate::typed::ensure_cuda_owns;
-use symtn_dense::{CudaSmallFactorJob, CudaSmallFactorOp, DenseError};
+use crate::typed::{ensure_cuda_owns, require_finite_cuda_input};
+use symtn_dense::{
+    destination_outputs, CudaDenseContext, CudaQrColumns, CudaQrForm, CudaSmallFactorJob,
+    CudaSmallFactorOp, DenseError, DenseFactorization, DestinationOutput,
+};
 use symtn_matrixalgebra::seam::MemberBlock;
 
-/// The jobs of a stack from its routes, whose blocks must be the solver's
-/// own compact operands and factors.
-fn stack_jobs<R>(
-    op: CudaSmallFactorOp,
+/// The device jobs of `kernel` on the blocks of `routes`, which must be the
+/// solver's own compact operands and factors, and whether the device's left
+/// factor is the second of the routes: the device's only LQ is the QR of the
+/// transpose, whose `Q` is the LQ's right factor.
+fn routed_jobs<R>(
+    kernel: DenseFactorization,
     routes: &StackRoutes<R>,
     (members, source_len): (usize, usize),
-) -> Result<FactorJobs, Error> {
-    let layout = || internal_layout_error("a stacked CUDA factorization has a non-compact block");
-    let mut regions = routes
-        .source_regions
-        .iter()
-        .enumerate()
-        .filter(|(_, region)| region.rows() != 0 && region.cols() != 0);
-    let (left, right) = (
-        routes.payload.first().ok_or_else(layout)?,
-        routes.payload.get(1),
-    );
+) -> Result<(FactorJobs, bool), Error> {
+    let layout = || internal_layout_error("a CUDA factorization has a non-compact block");
+    let swapped = kernel == DenseFactorization::Lq;
+    let transposed = routes.read == Read::Transposed;
+    let qr = |columns| {
+        CudaSmallFactorOp::Qr(CudaQrForm {
+            columns,
+            transposed: transposed != swapped,
+        })
+    };
+    let op = match kernel {
+        DenseFactorization::Eigh => CudaSmallFactorOp::Eigh,
+        DenseFactorization::Qr | DenseFactorization::Lq => qr(CudaQrColumns::Compact),
+        DenseFactorization::QrFull => qr(CudaQrColumns::Full),
+        DenseFactorization::QrNull => qr(CudaQrColumns::Null),
+        _ => return Err(internal_layout_error("a factorization has no CUDA kernel")),
+    };
+    let (left, right) = match (routes.payload.as_slice(), swapped) {
+        ([left], false) => (left, None),
+        ([left, right], false) | ([right, left], true) => (left, Some(right)),
+        _ => return Err(layout()),
+    };
+    if right.is_some_and(|right| !right.identities.is_empty()) {
+        return Err(layout());
+    }
+    let compact = |block: &MemberBlock, [rows, cols]: [usize; 2]| {
+        block.strides
+            == match transposed {
+                true => [cols, 1],
+                false => [1, rows],
+            }
+    };
+    let mut regions = routes.source_regions.iter().enumerate();
     let mut blocks = Vec::with_capacity(routes.shapes.len());
     for (index, (&[rows, cols], source)) in routes.shapes.iter().zip(&routes.sources).enumerate() {
-        // The routes list the nonempty coupled sectors in the source's order.
-        let (region, extent) = regions.next().ok_or_else(layout)?;
-        let rank = rows.min(cols);
-        let compact = |block: &MemberBlock, rows| block.strides == [1, rows];
-        let left = &left.blocks[index];
-        let right = right.map(|right| &right.blocks[index]);
+        // The routes list the solved coupled sectors in the source's order.
+        let (region, extent) = regions
+            .find(|(_, region)| region.range().start == source.offset && !region.range().is_empty())
+            .ok_or_else(layout)?;
+        let stored = match transposed {
+            true => [extent.cols(), extent.rows()],
+            false => [extent.rows(), extent.cols()],
+        };
+        let outputs = destination_outputs(kernel, [rows, cols]).map_err(OperationError::Dense)?;
+        let factors = outputs.iter().flatten().filter_map(|output| match *output {
+            DestinationOutput::Factor(extents) => Some(extents),
+            DestinationOutput::Spectrum(_) => None,
+        });
         let diagonal = routes.real.as_ref().map(|real| &real.blocks[index]);
-        if (extent.range().start, extent.rows(), extent.cols()) != (source.offset, rows, cols)
-            || !compact(source, rows)
-            || !compact(left, rows)
-            || !right.is_none_or(|right| compact(right, rank))
-            || !diagonal.is_none_or(|diagonal| diagonal.strides[0] == rank + 1)
+        if stored != [rows, cols]
+            || !compact(source, stored)
+            || !routes
+                .payload
+                .iter()
+                .zip(factors)
+                .all(|(output, extents)| compact(&output.blocks[index], extents))
+            || !diagonal.is_none_or(|diagonal| diagonal.strides[0] == rows.min(cols) + 1)
         {
             return Err(layout());
         }
+        let [rows, cols] = if swapped { [cols, rows] } else { [rows, cols] };
         blocks.push((
             region,
             CudaSmallFactorJob {
                 src_offset: source.offset,
                 rows,
                 cols,
-                left_offset: left.offset,
-                right_offset: right.map_or(0, |right| right.offset),
+                left_offset: left.blocks[index].offset,
+                right_offset: right.map_or(0, |right| right.blocks[index].offset),
                 diagonal_offset: diagonal.map_or(0, |diagonal| diagonal.offset),
             },
         ));
     }
-    Ok(FactorJobs {
+    let jobs = FactorJobs {
         op,
         blocks,
         members,
@@ -63,6 +102,37 @@ fn stack_jobs<R>(
         left_len: left.member_len(),
         right_len: right.map_or(0, |right| right.member_len()),
         middle_len: routes.real.as_ref().map_or(0, |real| real.member_len()),
+        identities: left.identities.clone(),
+    };
+    Ok((jobs, swapped))
+}
+
+/// `kernel` on the blocks of `routes` of `members` admitted members, each
+/// `source_len` elements of `source`: the factors in the routes' order. One
+/// tensor is a stack of one.
+pub(in crate::typed) fn factor_routed<R, D>(
+    cuda: &mut CudaDenseContext,
+    source: &CudaStorage<D>,
+    kernel: DenseFactorization,
+    routes: &StackRoutes<R>,
+    (members, source_len): (usize, usize),
+) -> Result<StackPayloads<CudaStorage<D>, CudaStorage<RealOf<D>>>, FactorFault>
+where
+    D: CudaFactorizationPayload,
+{
+    let (jobs, swapped) = routed_jobs(kernel, routes, (members, source_len))?;
+    let CudaFactors {
+        left,
+        right,
+        middle,
+    } = cuda_factor(cuda, source, &jobs)?;
+    let mut payload: Vec<_> = std::iter::once(left).chain(right).collect();
+    if swapped {
+        payload.reverse();
+    }
+    Ok(StackPayloads {
+        payload,
+        real: middle,
     })
 }
 
@@ -82,12 +152,38 @@ where
     O: CudaStackOp<R, D>,
 {
     let (members, len) = (source.members, source.member_len);
-    let jobs = stack_jobs(CudaSmallFactorOp::Eigh, routes, (members, len))?;
     let mut lease =
         crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, &source.storage))?;
     let cuda = &mut *lease;
     ensure_cuda_owns(cuda, O::NAME, &[&source.storage.0])?;
+    match op.hermitian_tol() {
+        // Eager's refusal names no member, so one scan of the whole stack
+        // decides it.
+        None => require_finite_cuda_input::<D>(cuda, &source.storage.0, O::FAMILY)?,
+        Some(tol) => require_hermitian_members(cuda, source, routes, tol)?,
+    }
+    let layout = (members, len);
+    Ok(factor_routed(
+        cuda,
+        &source.storage,
+        O::KERNEL.0,
+        routes,
+        layout,
+    )?)
+}
 
+/// Refuses every member of `source` with a coupled block that is not
+/// Hermitian to `tol`, a non-finite entry included: one launch and one
+/// download for the stack.
+fn require_hermitian_members<R, D>(
+    cuda: &mut CudaDenseContext,
+    source: &StackedTensorMap<R, D, CudaStorage<D>>,
+    routes: &StackRoutes<R>,
+    tol: HermitianTol,
+) -> Result<(), BatchError>
+where
+    D: CudaFactorizationPayload,
+{
     let admission: Vec<(usize, usize)> = routes
         .source_regions
         .iter()
@@ -97,10 +193,9 @@ where
         cuda,
         &source.storage.0,
         &admission,
-        members,
-        len,
-        op.hermitian_tol()
-            .resolve(<D as FactorScalar>::epsilon())
+        source.members,
+        source.member_len,
+        tol.resolve(<D as FactorScalar>::epsilon())
             .map_err(Error::from)?,
     )
     .map_err(dense_err)?;
@@ -110,19 +205,11 @@ where
         .filter(|(_, member)| member.contains(&false))
         .map(|(member, _)| (member, MemberFault::NotHermitian))
         .collect();
-    if !rejected.is_empty() {
-        return Err(BatchError::MemberRejected { members: rejected });
+    if rejected.is_empty() {
+        Ok(())
+    } else {
+        Err(BatchError::MemberRejected { members: rejected })
     }
-
-    let CudaFactors {
-        left,
-        right,
-        middle,
-    } = cuda_factor(cuda, &source.storage, &jobs)?;
-    Ok(StackPayloads {
-        payload: std::iter::once(left).chain(right).collect(),
-        real: middle,
-    })
 }
 
 impl From<FactorFault> for BatchError {

@@ -136,7 +136,7 @@ where
         + SectorCodec,
     D: FactorScalar,
 {
-    const NAME: &'static str = "a stacked eigh_full";
+    const NAME: &'static str = "eigh_full";
     const KERNEL: (DenseFactorization, FactorGauge) =
         (DenseFactorization::Eigh, FactorGauge::LargestInLeft);
     const FAMILY: FactorFamily = FactorFamily::Eigh;
@@ -226,7 +226,7 @@ where
         + SectorCodec,
     D: FactorScalar,
 {
-    fn hermitian_tol(&self) -> HermitianTol {
-        self.hermitian_tol
+    fn hermitian_tol(&self) -> Option<HermitianTol> {
+        Some(self.hermitian_tol)
     }
 }

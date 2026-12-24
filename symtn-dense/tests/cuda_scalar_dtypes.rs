@@ -24,8 +24,8 @@ use num_complex::{Complex32, Complex64};
 use symtn_dense::{
     cuda_download_spectra, cuda_eigh_region, cuda_gemm_region_batched_into,
     cuda_gemm_region_with_ops_into, cuda_hermitian_regions, cuda_qr_region, cuda_svd_region,
-    cuda_transfer_stats, CudaDenseContext, CudaDenseStorage, CudaScalar, DenseDType, DenseError,
-    MatrixOp,
+    cuda_transfer_stats, CudaDenseContext, CudaDenseStorage, CudaQrForm, CudaScalar, DenseDType,
+    DenseError, MatrixOp,
 };
 
 /// The one-region case of [`cuda_hermitian_regions`]; test support since no
@@ -717,10 +717,13 @@ fn qr_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, rows: usize, cols: usize)
     let (payload, wide) = fixture::<D>(rows, cols, 0.0);
     let src = upload::<D>(ctx, &payload);
 
-    let (q, r) = cuda_qr_region::<D>(ctx, &src, 0, rows, cols, 1, 0)
+    let (q, r) = cuda_qr_region::<D>(ctx, &src, 0, rows, cols, 1, 0, CudaQrForm::COMPACT)
         .unwrap_or_else(|err| panic!("{} QR {rows}x{cols}: {err}", D::NAME));
     let q: Vec<Complex64> = download::<D>(ctx, &q).iter().map(|v| v.widen()).collect();
-    let r: Vec<Complex64> = download::<D>(ctx, &r).iter().map(|v| v.widen()).collect();
+    let r: Vec<Complex64> = download::<D>(ctx, &r.unwrap())
+        .iter()
+        .map(|v| v.widen())
+        .collect();
 
     let scale = wide
         .iter()

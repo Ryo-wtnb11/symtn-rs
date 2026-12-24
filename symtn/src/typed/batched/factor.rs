@@ -3,6 +3,7 @@
 //! kernel, and supplies the per-member checks; the body here owns the views,
 //! the scratch, the batched solve, the failure rule and the copies.
 
+use super::routes::Read;
 use super::*;
 use crate::engine_lease::StackFactorScratch;
 use crate::typed::dispatch::TypedTensorTransformDispatch;
@@ -16,7 +17,7 @@ use symtn_matrixalgebra::seam::{
 /// solved block lands in a member's payload.
 #[doc(hidden)]
 pub struct StackOutput<R> {
-    pub(super) space: BoundDynamicFusionMapSpace<R>,
+    pub(in crate::typed) space: BoundDynamicFusionMapSpace<R>,
     pub(super) blocks: Vec<MemberBlock>,
     /// The `(offset, order)` of each block no solve writes: a compact
     /// identity, for a sector of the factor that the source has no block in.
@@ -39,9 +40,12 @@ pub struct StackRoutes<R> {
     pub(super) source_regions: Arc<[CoupledSectorRegion]>,
     /// The `[rows, cols]` each block is solved as.
     pub(super) shapes: Vec<[usize; 2]>,
+    /// How each solved block and its factors lie in a member.
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub(super) read: Read,
     pub(super) sources: Vec<MemberBlock>,
     /// The factors of the payload's scalar, in the kernel's output order.
-    pub(super) payload: Vec<StackOutput<R>>,
+    pub(in crate::typed) payload: Vec<StackOutput<R>>,
     /// The spectrum factor, if the kernel has one.
     pub(super) real: Option<StackOutput<R>>,
 }
@@ -50,7 +54,7 @@ pub struct StackRoutes<R> {
 /// [`StackRoutes`] lists its outputs.
 #[doc(hidden)]
 pub struct StackPayloads<S, V> {
-    pub(super) payload: Vec<S>,
+    pub(in crate::typed) payload: Vec<S>,
     pub(super) real: Option<V>,
 }
 
@@ -100,7 +104,7 @@ where
     R::Mode: FusionMode<R>,
     D: FactorScalar,
 {
-    /// The operation as an error names it, "a stacked `<method>`".
+    /// The method's name.
     const NAME: &'static str;
     /// The solver of each block and the gauge of its factors.
     const KERNEL: (DenseFactorization, FactorGauge);
@@ -150,8 +154,11 @@ where
     D: FactorScalar,
 {
     /// The tolerance by which a device admits a whole stack of Hermitian
-    /// members in place of [`StackOp::admit`].
-    fn hermitian_tol(&self) -> HermitianTol;
+    /// members in place of [`StackOp::admit`], or `None` for the finite-input
+    /// rule.
+    fn hermitian_tol(&self) -> Option<HermitianTol> {
+        None
+    }
 }
 
 /// A storage whose stacks have the factorization `O`. Without an
@@ -234,7 +241,7 @@ where
         let nout = self.space.space().nout();
         if !rows.iter().copied().eq(0..nout) || !cols.iter().copied().eq(nout..self.rank()) {
             return Err(Error::InvalidArgument(format!(
-                "{} supports only the members' current split; \
+                "a stacked {} supports only the members' current split; \
                  permute the members before pack",
                 O::NAME
             ))

@@ -1,5 +1,6 @@
+use super::batched::RoutedOp;
 use super::*;
-use symtn_matrixalgebra::seam::{FactorOutput, FactorSource};
+use symtn_matrixalgebra::seam::{op, FactorOutput, FactorSource};
 
 mod api;
 mod exp_solve;
@@ -261,33 +262,33 @@ where
         })
     }
 
-    /// The one body of the null spaces. Under [`AdjointRule::Redirect`] a
-    /// lazy adjoint's null space is the adjoint of `partner` (the opposite
-    /// null space) of its parent, detached.
-    fn factor_null<O>(
-        &self,
-        engines: &mut Engines<'_>,
-        op: FactorOp,
-        partner: impl FnOnce(&Self, &mut Engines<'_>) -> Result<Self, Error>,
-        seam_op: O,
-    ) -> Result<Self, Error>
+    /// The one body of the null spaces: the right one with `right`. Under
+    /// [`AdjointRule::Redirect`] a lazy adjoint's null space is the adjoint of
+    /// the opposite null space of its (owned) parent, detached.
+    fn factor_null(&self, engines: &mut Engines<'_>, right: bool) -> Result<Self, Error>
     where
         R::Mode: TypedAdjointSpace<R>,
         D: FactorScalar,
-        O: symtn_matrixalgebra::seam::FactorOp<
-            R,
-            D,
-            Output = symtn_matrixalgebra::BoundDynFactor<R, D>,
-        >,
     {
+        let op = if right {
+            FactorOp::RightNull
+        } else {
+            FactorOp::LeftNull
+        };
         if matches!(&self.repr, TypedTensorRepr::Adjoint(_))
             && op.adjoint_rule() == AdjointRule::Redirect
         {
-            return self.adjoint_of_parent(engines, partner);
+            return self.adjoint_of_parent(engines, |parent, engines| {
+                parent.factor_null(engines, !right)
+            });
         }
         let mut local = None;
         let source = self.factor_input(engines, op, &mut local)?;
-        let factor = seam_factor(engines, seam_op, source)?;
+        let factor = if right {
+            seam_factor(engines, op::RightNull, source)?
+        } else {
+            seam_factor(engines, op::LeftNull, source)?
+        };
         Ok(wrap_factor(factor))
     }
 
@@ -637,45 +638,55 @@ where
     Ok((kept, found))
 }
 
-/// The compact LQ kernel of one storage: the Host payload is factored by the
-/// matrix-algebra seam, and a tracked one records the same factorization for
-/// differentiation. LQ has no device route, so device storage does not
-/// implement it.
+/// The kernel of the factorization `O` on one storage, for `qr_full`, the
+/// LQs and the null spaces, which have no spectrum. A storage without an
+/// implementation does not have the method, and the error names `O`.
 #[doc(hidden)]
-pub trait LqExec<R, D>: TypedStorage<R, D>
+pub trait OneSidedExec<R, D, O>: TypedStorage<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
+    O: RoutedOp,
 {
-    /// [`TensorMap::lq_compact`] of `t`'s matrix view `rows <- cols`.
-    fn lq_compact(
+    /// `O` of `t`'s matrix view `rows <- cols`.
+    #[allow(clippy::type_complexity)]
+    fn factor(
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Lq<TensorMap<R, D, Self>>, Error>;
+    ) -> Result<O::Output<TensorMap<R, D, Self>, ()>, Error>;
 }
 
-impl<R, D> LqExec<R, D> for Vec<D>
-where
-    R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
-    D: FactorizationScalar,
-{
-    fn lq_compact(
-        engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<Lq<TensorMap<R, D>>, Error> {
-        t.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_lq(
-                engines,
-                FactorOp::LqCompact,
-                symtn_matrixalgebra::seam::op::LqCompact,
-            )
-        })
-    }
+/// The Host kernels: the payload is factored by the matrix-algebra seam.
+macro_rules! host_one_sided {
+    ($($op:ident: |$t:ident, $engines:ident| $factor:expr),+ $(,)?) => {$(
+        impl<R, D> OneSidedExec<R, D, symtn_matrixalgebra::seam::op::$op> for Vec<D>
+        where
+            R: TypedSectorAdmission,
+            R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
+            D: FactorizationScalar,
+        {
+            fn factor(
+                engines: &mut Engines<'_>,
+                t: &TensorMap<R, D>,
+                rows: &[usize],
+                cols: &[usize],
+            ) -> Result<
+                <symtn_matrixalgebra::seam::op::$op as RoutedOp>::Output<TensorMap<R, D>, ()>,
+                Error,
+            > {
+                t.with_leg_roles(engines, rows, cols, |$t, $engines| $factor)
+            }
+        }
+    )+};
+}
+host_one_sided! {
+    QrFull: |t, engines| t.factor_qr(engines, FactorOp::QrFull, op::QrFull),
+    LqCompact: |t, engines| t.factor_lq(engines, FactorOp::LqCompact, op::LqCompact),
+    LqFull: |t, engines| t.factor_lq(engines, FactorOp::LqFull, op::LqFull),
+    LeftNull: |t, engines| t.factor_null(engines, false),
+    RightNull: |t, engines| t.factor_null(engines, true),
 }
 
 /// The polar kernels of one storage: the Host payload is factored by the

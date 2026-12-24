@@ -1,17 +1,20 @@
-//! The routes of a stacked factorization whose factors each keep the trees of
-//! one side of the source, and the operations that are nothing but them.
+//! The routes of a factorization whose factors each keep the trees of one side
+//! of the source, and the operations that are nothing but them.
 
-use super::factor::{StackOutput, StackRoutes};
+use super::factor::{StackFactors, StackOp, StackOutput, StackRoutes};
 use super::*;
-use symtn_dense::{destination_outputs, DenseFactorization, DestinationOutput};
-use symtn_matrixalgebra::seam::MemberBlock;
+use crate::typed::EXEC;
+use std::cell::RefCell;
+use symtn_dense::{destination_outputs, DenseFactorization, DestinationOutput, FactorGauge};
+use symtn_matrixalgebra::seam::{FactorFamily, FactorMode, MemberBlock};
 
 /// Whether the kernel factors each source block or its transpose. The
 /// kernel's first factor is the left one of the block it factors, so a
 /// transposed operation lists its right factor first and lands both factors
 /// transposed.
+#[doc(hidden)]
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Read {
+pub enum Read {
     Block,
     Transposed,
 }
@@ -26,11 +29,7 @@ pub(super) fn factor_routes<R>(
     read: Read,
     factors: impl IntoIterator<Item = BoundDynamicFusionMapSpace<R>>,
     spectrum: Option<BoundDynamicFusionMapSpace<R>>,
-) -> Result<StackRoutes<R>, Error>
-where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorRootDispatch<R>,
-{
+) -> Result<StackRoutes<R>, Error> {
     let regions_of = |space: &BoundDynamicFusionMapSpace<R>| {
         let space = space.space();
         space
@@ -39,7 +38,7 @@ where
             .filter(|regions| regions.is_sorted_by_key(CoupledSectorRegion::coupled))
             .ok_or_else(|| {
                 internal_layout_error(
-                    "a stacked factorization needs packed coupled-sector regions in sector order",
+                    "a factorization needs packed coupled-sector regions in sector order",
                 )
             })
     };
@@ -120,7 +119,7 @@ where
     let real = match spectrum {
         Some(space) => {
             let diagonals =
-                crate::typed::inspection::dense_diagonals(&space, "a stacked spectrum")?;
+                crate::typed::inspection::dense_diagonals(&space, "a factorization spectrum")?;
             let mut blocks = Vec::with_capacity(shapes.len());
             for (region, block) in source_regions.iter().zip(&solved) {
                 let Some(block) = *block else { continue };
@@ -149,54 +148,126 @@ where
     Ok(StackRoutes {
         source_regions,
         shapes,
+        read,
         sources,
         payload,
         real,
     })
 }
 
-/// One operation without a check of its own: its kernel and gauge, how it
-/// reads a block, the spaces of the kernel's factors and of its spectrum, and
-/// the result from them.
-macro_rules! stack_op {
+/// The error of `R`'s fusion mode in the matrix algebra.
+pub(super) type ModeError<R> = <<R as TypedSectorAdmission>::Mode as FactorMode<R>>::Error;
+
+/// The spaces of the factors, in the kernel's output order, and of the
+/// spectrum, if the kernel has one.
+pub(super) type FactorSpaces<R> = (
+    Vec<BoundDynamicFusionMapSpace<R>>,
+    Option<BoundDynamicFusionMapSpace<R>>,
+);
+
+/// A factorization that is nothing but its routes: no check of its own before
+/// or after the solve. One description serves tensors and stacks on every
+/// storage that derives its routes here.
+#[doc(hidden)]
+pub trait RoutedOp: Sync {
+    /// The method's name.
+    const NAME: &'static str;
+    const KERNEL: (DenseFactorization, FactorGauge);
+    const FAMILY: FactorFamily;
+    const READ: Read;
+    /// The method's result, from factors of type `T` and a spectrum of type
+    /// `V`.
+    type Output<T, V>;
+
+    fn spaces<R>(source: &BoundDynamicFusionMapSpace<R>) -> Result<FactorSpaces<R>, ModeError<R>>
+    where
+        R: TypedSectorAdmission,
+        R::Mode: FusionMode<R>;
+
+    /// The result from the factors, which `next` yields in the kernel's output
+    /// order, and the spectrum.
+    fn output<T, V>(
+        next: impl FnMut() -> Result<T, Error>,
+        spectrum: impl FnOnce() -> Result<V, Error>,
+    ) -> Result<Self::Output<T, V>, Error>;
+}
+
+/// The routes of `O` on a member over `source`.
+pub(in crate::typed) fn routes<R, O>(
+    source: &BoundDynamicFusionMapSpace<R>,
+) -> Result<StackRoutes<R>, Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    O: RoutedOp,
+{
+    let (factors, spectrum) =
+        O::spaces(source).map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
+    factor_routes(source, O::KERNEL.0, O::READ, factors, spectrum)
+}
+
+impl<R, D, O> StackOp<R, D> for O
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+    O: RoutedOp,
+{
+    const NAME: &'static str = O::NAME;
+    const KERNEL: (DenseFactorization, FactorGauge) = O::KERNEL;
+    const FAMILY: FactorFamily = O::FAMILY;
+    type Output<S: FactorExec<R, D>> =
+        O::Output<StackedTensorMap<R, D, S>, StackedTensorMap<R, RealOf<D>, S::Spectrum>>;
+
+    fn routes(&self, source: &BoundDynamicFusionMapSpace<R>) -> Result<StackRoutes<R>, Error> {
+        routes::<R, O>(source)
+    }
+
+    fn finish<S: FactorExec<R, D>>(
+        &self,
+        factors: StackFactors<'_, R, D, S>,
+    ) -> Result<Self::Output<S>, Error> {
+        let factors = RefCell::new(factors);
+        O::output(
+            || factors.borrow_mut().payload(),
+            || factors.borrow_mut().real(),
+        )
+    }
+}
+
+/// One [`RoutedOp`]: its kernel and gauge, how it reads a block, its spaces,
+/// and its result, a type and an expression, from its factors.
+macro_rules! routed_op {
     (
         $op:ident, $name:literal, $family:ident, $kernel:ident, $gauge:ident, $read:ident,
         |$source:ident| $spaces:expr,
-        $output:ty, |$factors:ident| $finish:expr $(,)?
+        $output:ty, |$next:ident, $spectrum:pat_param| $result:expr $(,)?
     ) => {
-        impl<R, D> StackOp<R, D> for $op
-        where
-            R: TypedSectorAdmission<
-                    Sector = <R as SectorCodec>::Sector,
-                    Error = symtn_core::FusionAlgebraError,
-                    Mode = MultiplicityFreeAdmissionMode,
-                > + MultiplicityFreeRigidSymbols
-                + CheckedFusionAlgebra
-                + SectorCodec,
-            D: FactorScalar,
-        {
+        impl RoutedOp for $op {
             const NAME: &'static str = $name;
             const KERNEL: (DenseFactorization, FactorGauge) =
                 (DenseFactorization::$kernel, FactorGauge::$gauge);
             const FAMILY: FactorFamily = FactorFamily::$family;
-            type Output<S: FactorExec<R, D>> = $output;
+            const READ: Read = Read::$read;
+            type Output<T, V> = $output;
 
-            fn routes(
-                &self,
+            fn spaces<R>(
                 $source: &BoundDynamicFusionMapSpace<R>,
-            ) -> Result<StackRoutes<R>, Error> {
-                let (factors, spectrum) = $spaces;
-                let kernel = DenseFactorization::$kernel;
-                factor_routes($source, kernel, Read::$read, factors, spectrum)
+            ) -> Result<FactorSpaces<R>, ModeError<R>>
+            where
+                R: TypedSectorAdmission,
+                R::Mode: FusionMode<R>,
+            {
+                Ok($spaces)
             }
 
-            fn finish<S: FactorExec<R, D>>(
-                &self,
-                mut $factors: StackFactors<'_, R, D, S>,
-            ) -> Result<Self::Output<S>, Error> {
-                Ok($finish)
+            fn output<T, V>(
+                mut $next: impl FnMut() -> Result<T, Error>,
+                $spectrum: impl FnOnce() -> Result<V, Error>,
+            ) -> Result<Self::Output<T, V>, Error> {
+                Ok($result)
             }
         }
     };
 }
-pub(super) use stack_op;
+pub(super) use routed_op;

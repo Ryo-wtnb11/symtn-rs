@@ -1,7 +1,10 @@
 //! One table of the factorizations with a stacked form: how to run each on a
 //! tensor and on a stack, and the law of its result in any valid gauge. The
 //! laws hold for the tensor form, and each member of a stack is the tensor
-//! form's result bit for bit on a serial engine.
+//! form's result bit for bit on a serial engine, and on a device where its
+//! small-block kernels solve. Where the device's provider solves, a member
+//! meets the laws; for QR and LQ blocks of full rank these determine the
+//! compact factors, so they are the Host's.
 
 use crate::common::{for_each_index, linear, Payload};
 use crate::prepared::{fz2u1_legs, su2_legs, u1_legs};
@@ -13,10 +16,14 @@ use symtn::sector::{
     charge, CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols,
     SectorCodec, TypedSectorAdmission, U1FusionRule,
 };
+#[cfg(feature = "cuda")]
+use symtn::{expert::cuda_transfer_stats, CudaEngine};
 use symtn::{
     CpuEngine, Eigh, Error, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar,
     StackedTensorMap, Svd, TensorMap,
 };
+#[cfg(feature = "cuda")]
+use symtn_dense::{cost::CudaSmallFactorCosts, set_cuda_small_factor_costs};
 
 trait Rule:
     TypedSectorAdmission<
@@ -39,7 +46,12 @@ impl<R> Rule for R where
 {
 }
 
-trait Scalar: Payload + FactorizationScalar + FactorScalar<Real = f64> {
+#[cfg(feature = "cuda")]
+use symtn::bounds::CudaFactorizationPayload as DeviceScalar;
+#[cfg(not(feature = "cuda"))]
+use symtn::bounds::FactorizationScalar as DeviceScalar;
+
+trait Scalar: Payload + FactorizationScalar + DeviceScalar + FactorScalar<Real = f64> {
     /// A spectrum factor as a tensor of the payload's scalar.
     fn spectrum<R: Rule>(
         engine: &mut CpuEngine,
@@ -88,6 +100,28 @@ struct Row<R: Rule, D: Scalar> {
             Split,
         ) -> Result<Vec<Factors<R, D>>, BatchError>,
     >,
+    /// `tensor` on the tensor's copy on the device.
+    #[cfg(feature = "cuda")]
+    #[allow(clippy::type_complexity)]
+    cuda_tensor: Option<
+        fn(
+            &mut CpuEngine,
+            &mut CudaEngine,
+            &TensorMap<R, D>,
+            Split,
+        ) -> Result<Factors<R, D>, Error>,
+    >,
+    /// `stack` on the stack's copy on the device.
+    #[cfg(feature = "cuda")]
+    #[allow(clippy::type_complexity)]
+    cuda_stack: Option<
+        fn(
+            &mut CpuEngine,
+            &mut CudaEngine,
+            &StackedTensorMap<R, D>,
+            Split,
+        ) -> Result<Vec<Factors<R, D>>, BatchError>,
+    >,
     #[allow(clippy::type_complexity)]
     law: fn(&mut CpuEngine, &str, &TensorMap<R, D>, &[TensorMap<R, D>]),
 }
@@ -102,10 +136,24 @@ macro_rules! dense {
     }};
 }
 
+/// `$run` if the device has the form `tensor` or `stack` among `$has`.
+#[cfg(feature = "cuda")]
+macro_rules! on_cuda {
+    (tensor, [tensor $($stack:ident)?], $run:expr) => {
+        Some($run)
+    };
+    (stack, [tensor stack], $run:expr) => {
+        Some($run)
+    };
+    ($form:ident, [$($has:ident)*], $run:expr) => {
+        None
+    };
+}
+
 /// `$method` returning `$result` with the factors `$factor`, on a tensor and
-/// on a stack.
+/// on a stack, and on a CUDA device in the forms `$cuda`.
 macro_rules! row {
-    ($method:ident($($arg:expr)?), $result:pat => [$($factor:ident $($spectrum:ident)?),+], $on:ident, $law:expr) => {
+    ($method:ident($($arg:expr)?), $result:pat => [$($factor:ident $($spectrum:ident)?),+], $on:ident, [$($cuda:ident)*], $law:expr) => {
         Row {
             name: stringify!($method),
             on: Domain::$on,
@@ -119,64 +167,78 @@ macro_rules! row {
                     .map(|i| Ok(vec![$(dense!(engine, $factor.member(engine, i)? $(, $spectrum)?)),+]))
                     .collect()
             }),
+            #[cfg(feature = "cuda")]
+            cuda_tensor: on_cuda!(tensor, [$($cuda)*], |engine, cuda, t, (rows, cols)| {
+                let $result = t.place(cuda)?.$method(cuda, rows, cols $(, $arg)?)?;
+                $(let $factor = $factor.place(engine)?;)+
+                Ok(vec![$(dense!(engine, $factor $(, $spectrum)?)),+])
+            }),
+            #[cfg(feature = "cuda")]
+            cuda_stack: on_cuda!(stack, [$($cuda)*], |engine, cuda, t, (rows, cols)| {
+                let $result = t.place(cuda)?.$method(cuda, rows, cols $(, $arg)?)?;
+                $(let $factor = $factor.place(engine)?;)+
+                (0..t.len())
+                    .map(|i| Ok(vec![$(dense!(engine, $factor.member(engine, i)? $(, $spectrum)?)),+]))
+                    .collect()
+            }),
             law: $law,
         }
     };
 }
 
 fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
-    let rows = vec![
-        row!(qr_compact(), Qr { q, r } => [q, r], Any, |engine, what, t, f| {
+    vec![
+        row!(qr_compact(), Qr { q, r } => [q, r], Any, [tensor stack], |engine, what, t, f| {
             product(engine, what, &f[0], &f[1], t);
             isometry(engine, what, &f[0]);
             triangular(engine, what, &f[1]);
         }),
-        row!(qr_full(), Qr { q, r } => [q, r], Any, |engine, what, t, f| {
+        row!(qr_full(), Qr { q, r } => [q, r], Any, [tensor stack], |engine, what, t, f| {
             product(engine, what, &f[0], &f[1], t);
             unitary(engine, what, &f[0]);
             triangular(engine, what, &f[1]);
         }),
-        row!(lq_compact(), Lq { l, q } => [l, q], Any, |engine, what, t, f| {
+        row!(lq_compact(), Lq { l, q } => [l, q], Any, [tensor stack], |engine, what, t, f| {
             product(engine, what, &f[0], &f[1], t);
             let q_dagger = dagger(engine, &f[1]);
             isometry(engine, what, &q_dagger);
             let l_dagger = dagger(engine, &f[0]);
             triangular(engine, what, &l_dagger);
         }),
-        row!(lq_full(), Lq { l, q } => [l, q], Any, |engine, what, t, f| {
+        row!(lq_full(), Lq { l, q } => [l, q], Any, [tensor stack], |engine, what, t, f| {
             product(engine, what, &f[0], &f[1], t);
             unitary(engine, what, &f[1]);
             let l_dagger = dagger(engine, &f[0]);
             triangular(engine, what, &l_dagger);
         }),
-        row!(left_null(), n => [n], Any, |engine, what, t, f| null(engine, what, t, &f[0])),
-        row!(right_null(), n => [n], Any, |engine, what, t, f| {
+        row!(left_null(), n => [n], Any, [tensor stack], |engine, what, t, f| null(engine, what, t, &f[0])),
+        row!(right_null(), n => [n], Any, [tensor stack], |engine, what, t, f| {
             let (t_dagger, n_dagger) = (dagger(engine, t), dagger(engine, &f[0]));
             null(engine, what, &t_dagger, &n_dagger);
         }),
-        row!(svd_compact(), Svd { u, s, vh } => [u, s spectrum, vh], Any, |engine, what, t, f| {
+        row!(svd_compact(), Svd { u, s, vh } => [u, s spectrum, vh], Any, [tensor], |engine, what, t, f| {
             singular_values(engine, what, t, f);
             isometry(engine, what, &f[0]);
             let vh_dagger = dagger(engine, &f[2]);
             isometry(engine, what, &vh_dagger);
         }),
-        row!(svd_full(), Svd { u, s, vh } => [u, s spectrum, vh], Any, |engine, what, t, f| {
+        row!(svd_full(), Svd { u, s, vh } => [u, s spectrum, vh], Any, [], |engine, what, t, f| {
             singular_values(engine, what, t, f);
             unitary(engine, what, &f[0]);
             unitary(engine, what, &f[2]);
         }),
-        row!(left_polar(), LeftPolar { w, p } => [w, p], Tall, |engine, what, t, f| {
+        row!(left_polar(), LeftPolar { w, p } => [w, p], Tall, [], |engine, what, t, f| {
             product(engine, what, &f[0], &f[1], t);
             isometry(engine, what, &f[0]);
             positive(engine, what, &f[1]);
         }),
-        row!(right_polar(), RightPolar { p, wh } => [p, wh], Wide, |engine, what, t, f| {
+        row!(right_polar(), RightPolar { p, wh } => [p, wh], Wide, [], |engine, what, t, f| {
             product(engine, what, &f[0], &f[1], t);
             let w = dagger(engine, &f[1]);
             isometry(engine, what, &w);
             positive(engine, what, &f[0]);
         }),
-        row!(eigh_full(HermitianTol::DEFAULT), Eigh { d, v } => [d spectrum, v], Hermitian, |engine, what, t, f| {
+        row!(eigh_full(HermitianTol::DEFAULT), Eigh { d, v } => [d spectrum, v], Hermitian, [tensor stack], |engine, what, t, f| {
             let (d, v): (&TensorMap<R, D>, _) = (&f[0], &f[1]);
             unitary(engine, what, v);
             let tv = t.compose(engine, v).unwrap();
@@ -186,17 +248,7 @@ fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
                 assert!(values.is_sorted(), "{what} {sector:?}: ascending {values:?}");
             }
         }),
-    ];
-    let forms = [
-        rows.iter().filter(|row| row.tensor.is_some()).count(),
-        rows.iter().filter(|row| row.stack.is_some()).count(),
-    ];
-    assert_eq!(
-        forms,
-        [11, 11],
-        "operations with a Host tensor and stack form"
-    );
-    rows
+    ]
 }
 
 fn dagger<R: Rule, D: Scalar>(engine: &mut CpuEngine, t: &TensorMap<R, D>) -> TensorMap<R, D> {
@@ -386,30 +438,36 @@ fn groups<R: Rule, D: Scalar>(
     groups
 }
 
-/// Runs `check` on every group of the semantic matrix.
+/// Runs `check` on every group of the semantic matrix, with `cuda` if given.
 macro_rules! for_each_group {
-    ($check:ident) => {{
-        fn run<R: Rule, D: Scalar>(rule: &str, (v, w): (GradedSpace<R>, GradedSpace<R>)) {
+    ($check:ident $(, $cuda:ident)?) => {{
+        fn run<R: Rule, D: Scalar>(
+            $($cuda: &mut CudaEngine,)?
+            rule: &str,
+            (v, w): (GradedSpace<R>, GradedSpace<R>),
+        ) {
             for (group, hermitian, members) in groups::<R, D>(&v, &w) {
-                $check(&format!("{rule} {} {group}", D::NAME), hermitian, &members);
+                let what = format!("{rule} {} {group}", D::NAME);
+                $check($($cuda,)? &what, hermitian, &members);
             }
         }
         let u1 = |legs: &[(i64, usize)]| {
             GradedSpace::new(U1FusionRule, legs.iter().map(|&(q, n)| (charge(q), n))).unwrap()
         };
-        run::<_, f64>("u1", u1_legs());
-        run::<_, Complex64>("u1", u1_legs());
-        run::<_, f64>("su2", su2_legs());
-        run::<_, Complex64>("su2", su2_legs());
-        run::<_, f64>("fz2u1", fz2u1_legs());
-        run::<_, Complex64>("fz2u1", fz2u1_legs());
+        run::<_, f64>($($cuda,)? "u1", u1_legs());
+        run::<_, Complex64>($($cuda,)? "u1", u1_legs());
+        run::<_, f64>($($cuda,)? "su2", su2_legs());
+        run::<_, Complex64>($($cuda,)? "su2", su2_legs());
+        run::<_, f64>($($cuda,)? "fz2u1", fz2u1_legs());
+        run::<_, Complex64>($($cuda,)? "fz2u1", fz2u1_legs());
         // No common sector, and legs with empty sectors or nothing else.
-        run::<_, f64>("disjoint", (u1(&[(1, 2)]), u1(&[(5, 3)])));
+        run::<_, f64>($($cuda,)? "disjoint", (u1(&[(1, 2)]), u1(&[(5, 3)])));
         run::<_, f64>(
+            $($cuda,)?
             "empty sector",
             (u1(&[(0, 2), (1, 0)]), u1(&[(0, 0), (1, 3)])),
         );
-        run::<_, f64>("empty", (u1(&[(0, 2)]), u1(&[(0, 0)])));
+        run::<_, f64>($($cuda,)? "empty", (u1(&[(0, 2)]), u1(&[(0, 0)])));
     }};
 }
 
@@ -502,6 +560,114 @@ fn host_stack_members() {
     for_each_group!(check_members);
 }
 
+#[cfg(feature = "cuda")]
+fn check_cuda_laws<R: Rule, D: Scalar>(
+    cuda: &mut CudaEngine,
+    what: &str,
+    hermitian: bool,
+    members: &[TensorMap<R, D>],
+) {
+    let engine = &mut CpuEngine::serial();
+    let (rows, cols) = split(&members[0]);
+    for costs in [
+        CudaSmallFactorCosts::ALL_KERNEL,
+        CudaSmallFactorCosts::ALL_PER_BLOCK,
+    ] {
+        set_cuda_small_factor_costs(cuda, Some(costs));
+        for row in table::<R, D>() {
+            let Some(tensor) = row.cuda_tensor else {
+                continue;
+            };
+            if !defined(row.on, hermitian, &members[0]) {
+                continue;
+            }
+            let factors = tensor(engine, cuda, &members[0], (&rows, &cols)).unwrap();
+            (row.law)(
+                engine,
+                &format!("{} {what}", row.name),
+                &members[0],
+                &factors,
+            );
+        }
+    }
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_tensor_laws() {
+    let cuda = &mut crate::common::cuda_engine();
+    for_each_group!(check_cuda_laws, cuda);
+}
+
+/// Every member meets the laws; where the kernels solve, it is also the device
+/// tensor's result. The member count changes no number of transfers, launches
+/// or calls there, nor for a compact QR or LQ solved per block.
+#[cfg(feature = "cuda")]
+fn check_cuda_members<R: Rule, D: Scalar>(
+    cuda: &mut CudaEngine,
+    what: &str,
+    hermitian: bool,
+    members: &[TensorMap<R, D>],
+) {
+    let engine = &mut CpuEngine::serial();
+    let (rows, cols) = split(&members[0]);
+    for row in table::<R, D>() {
+        let (Some(tensor), Some(stack)) = (row.cuda_tensor, row.cuda_stack) else {
+            continue;
+        };
+        if !defined(row.on, hermitian, &members[0]) {
+            continue;
+        }
+        for (kernel, many) in [(true, members.len()), (false, 3)] {
+            let costs = if kernel {
+                CudaSmallFactorCosts::ALL_KERNEL
+            } else {
+                CudaSmallFactorCosts::ALL_PER_BLOCK
+            };
+            set_cuda_small_factor_costs(cuda, Some(costs));
+            let counts = [1, many].map(|count| {
+                let packed = StackedTensorMap::pack(&members[..count]).unwrap();
+                let before = cuda_transfer_stats();
+                let factors = stack(engine, cuda, &packed, (&rows, &cols)).unwrap();
+                let after = cuda_transfer_stats();
+                for (i, (actual, t)) in factors.iter().zip(members).enumerate() {
+                    let what = format!("{} {what} member {i} of {count}", row.name);
+                    (row.law)(engine, &what, t, actual);
+                    if !kernel {
+                        continue;
+                    }
+                    let expected = tensor(engine, cuda, t, (&rows, &cols)).unwrap();
+                    for (actual, expected) in actual.iter().zip(&expected) {
+                        let (actual, expected) = (actual.dense_data(), expected.dense_data());
+                        assert!(actual.unwrap() == expected.unwrap(), "{what}: bits");
+                    }
+                }
+                [
+                    after.h2d_calls - before.h2d_calls,
+                    after.d2h_calls - before.d2h_calls,
+                    after.device_allocs - before.device_allocs,
+                    after.solver_calls - before.solver_calls,
+                    after.copy_calls - before.copy_calls,
+                    after.move_launches - before.move_launches,
+                    after.small_factor_launches - before.small_factor_launches,
+                ]
+            });
+            if kernel || matches!(row.name, "qr_compact" | "lq_compact") {
+                assert_eq!(counts[0], counts[1], "{} {what}: submissions", row.name);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_stack_members() {
+    let cuda = &mut crate::common::cuda_engine();
+    for_each_group!(check_cuda_members, cuda);
+}
+
 #[test]
 fn stack_refuses_another_split() {
     let engine = &mut CpuEngine::serial();
@@ -565,5 +731,34 @@ fn stacked_polar_refuses_the_other_direction() {
             ),
             "{error:?}"
         );
+    }
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_refuses_a_non_finite_member_as_the_host_does() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let (v, _) = u1_legs();
+    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1).unwrap();
+    let bad = t.scale(engine, f64::NAN).unwrap();
+    let stack = StackedTensorMap::pack(&[t, bad.clone()]).unwrap();
+    let split: Split = (&[0], &[1]);
+    for row in table()
+        .into_iter()
+        .filter(|row| row.on != Domain::Hermitian)
+    {
+        let Some(tensor) = row.cuda_tensor else {
+            continue;
+        };
+        let expected = row.tensor.unwrap()(engine, &bad, split).err().unwrap();
+        let actual = tensor(engine, cuda, &bad, split).err();
+        assert_eq!(actual.as_ref(), Some(&expected), "{}", row.name);
+        let Some(stack_form) = row.cuda_stack else {
+            continue;
+        };
+        let actual = stack_form(engine, cuda, &stack, split).err();
+        let expected = Some(BatchError::Operation(expected));
+        assert_eq!(actual, expected, "{}", row.name);
     }
 }

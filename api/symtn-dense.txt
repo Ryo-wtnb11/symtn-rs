@@ -383,9 +383,23 @@ impl core::fmt::Debug for symtn_dense::CudaMoveTableError
 pub fn symtn_dense::CudaMoveTableError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for symtn_dense::CudaMoveTableError
 impl core::marker::StructuralPartialEq for symtn_dense::CudaMoveTableError
+pub enum symtn_dense::CudaQrColumns
+pub symtn_dense::CudaQrColumns::Compact
+pub symtn_dense::CudaQrColumns::Full
+pub symtn_dense::CudaQrColumns::Null
+impl core::clone::Clone for symtn_dense::CudaQrColumns
+pub fn symtn_dense::CudaQrColumns::clone(&self) -> symtn_dense::CudaQrColumns
+impl core::clone::TrivialClone for symtn_dense::CudaQrColumns
+impl core::cmp::Eq for symtn_dense::CudaQrColumns
+impl core::cmp::PartialEq for symtn_dense::CudaQrColumns
+pub fn symtn_dense::CudaQrColumns::eq(&self, &symtn_dense::CudaQrColumns) -> bool
+impl core::fmt::Debug for symtn_dense::CudaQrColumns
+pub fn symtn_dense::CudaQrColumns::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::CudaQrColumns
+impl core::marker::StructuralPartialEq for symtn_dense::CudaQrColumns
 pub enum symtn_dense::CudaSmallFactorOp
 pub symtn_dense::CudaSmallFactorOp::Eigh
-pub symtn_dense::CudaSmallFactorOp::Qr
+pub symtn_dense::CudaSmallFactorOp::Qr(symtn_dense::CudaQrForm)
 pub symtn_dense::CudaSmallFactorOp::Svd
 impl symtn_dense::CudaSmallFactorOp
 pub fn symtn_dense::CudaSmallFactorOp::footprint(self, usize, usize, usize, usize) -> core::option::Option<usize>
@@ -393,6 +407,7 @@ impl core::clone::Clone for symtn_dense::CudaSmallFactorOp
 pub fn symtn_dense::CudaSmallFactorOp::clone(&self) -> symtn_dense::CudaSmallFactorOp
 impl core::clone::TrivialClone for symtn_dense::CudaSmallFactorOp
 impl core::cmp::Eq for symtn_dense::CudaSmallFactorOp
+pub fn symtn_dense::CudaSmallFactorOp::assert_fields_are_eq(&self)
 impl core::cmp::PartialEq for symtn_dense::CudaSmallFactorOp
 pub fn symtn_dense::CudaSmallFactorOp::eq(&self, &symtn_dense::CudaSmallFactorOp) -> bool
 impl core::fmt::Debug for symtn_dense::CudaSmallFactorOp
@@ -805,6 +820,24 @@ pub fn symtn_dense::CudaMoveTableHost::eq(&self, &symtn_dense::CudaMoveTableHost
 impl core::fmt::Debug for symtn_dense::CudaMoveTableHost
 pub fn symtn_dense::CudaMoveTableHost::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_dense::CudaMoveTableHost
+pub struct symtn_dense::CudaQrForm
+pub symtn_dense::CudaQrForm::columns: symtn_dense::CudaQrColumns
+pub symtn_dense::CudaQrForm::transposed: bool
+impl symtn_dense::CudaQrForm
+pub const symtn_dense::CudaQrForm::COMPACT: Self
+pub fn symtn_dense::CudaQrForm::is_compact(self, usize, usize) -> bool
+pub fn symtn_dense::CudaQrForm::q_columns(self, usize, usize) -> core::ops::range::Range<usize>
+impl core::clone::Clone for symtn_dense::CudaQrForm
+pub fn symtn_dense::CudaQrForm::clone(&self) -> symtn_dense::CudaQrForm
+impl core::clone::TrivialClone for symtn_dense::CudaQrForm
+impl core::cmp::Eq for symtn_dense::CudaQrForm
+pub fn symtn_dense::CudaQrForm::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_dense::CudaQrForm
+pub fn symtn_dense::CudaQrForm::eq(&self, &symtn_dense::CudaQrForm) -> bool
+impl core::fmt::Debug for symtn_dense::CudaQrForm
+pub fn symtn_dense::CudaQrForm::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::CudaQrForm
+impl core::marker::StructuralPartialEq for symtn_dense::CudaQrForm
 pub struct symtn_dense::CudaRecoupleSources
 pub symtn_dense::CudaRecoupleSources::offsets: alloc::vec::Vec<usize>
 pub symtn_dense::CudaRecoupleSources::strides: alloc::vec::Vec<usize>

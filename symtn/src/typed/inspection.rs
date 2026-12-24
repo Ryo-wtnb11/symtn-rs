@@ -434,11 +434,7 @@ pub struct BlockDiagonal {
 pub(super) fn dense_diagonals<R>(
     space: &BoundDynamicFusionMapSpace<R>,
     operation: &str,
-) -> Result<Vec<BlockDiagonal>, Error>
-where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorRootDispatch<R>,
-{
+) -> Result<Vec<BlockDiagonal>, Error> {
     let structure = space.space().structure();
     let mut diagonals = Vec::with_capacity(structure.block_count());
     for index in 0..structure.block_count() {

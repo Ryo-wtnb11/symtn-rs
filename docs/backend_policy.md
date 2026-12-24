@@ -286,20 +286,22 @@ Device operations require `f64` categorical coefficients, in either admission
 mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,
 `Complex64` where implemented). Checked Generic rules have device transforms,
 twist, contraction, trace, elementwise operations, inner/norm, materialize,
-`restrict_leg`/`embed_leg` and the compact factorizations (`qr_compact`, `svd_compact`, `eigh_full`), and
+`restrict_leg`/`embed_leg`, the factorizations `qr_compact`, `qr_full`,
+`lq_compact`, `lq_full`, `left_null`, `right_null`, `svd_compact` and `eigh_full`, and
 network contraction; `planar_contract` is Host-only for them, and a stack of
 them neither contracts nor has a factorization on either backend.
 Complex-symbol table operations are Host-only. Uploading a table payload does not enable device
 operations. Per-method bounds remain authoritative; see the
 [provider interface](provider_interface.md#current-typed-api-boundaries).
 
-On the device, a stacked `eigh_full` runs the device core of the eager factorizations
-(`qr_compact`, `svd_compact`, `eigh_full`), for which one tensor is a stack of
-one member: the small-factor rule splits one member's coupled sectors, so
+On the device, a stacked factorization runs the device core of the eager ones,
+for which one tensor is a stack of one member: the small-factor rule splits one member's coupled sectors, so
 every member routes as it would alone whatever `B` (the rule's costs are not
 fitted for a stack's larger launch), and the blocks it takes are solved for
 all members in one kernel launch, one thread block and one status word per
-sector and member. Every other sector is one Tenferro `eigh` call on its
+sector and member.
+
+For `eigh_full`, every other sector is one Tenferro `eigh` call on its
 `[n, n, B]` view. Tenferro launches cuSOLVER `XsyevBatched` for `B > 1` only
 on cuSOLVER 11.7.1 or newer; on an older library it loops one `syevd` per
 member inside that call. Real and complex stacks are admitted alike.
@@ -309,6 +311,16 @@ table up and its statuses down, when it takes a sector; and the other sectors'
 raw eigenvalues down and their ordered ones up. Its `d` and `v` are one zeroed
 device allocation each, and `diagview` of a device stack is one gather and one
 download.
+
+The QR family (`qr_compact`, `qr_full`, `lq_compact`, `lq_full`, `left_null`,
+`right_null`) admits a stack by one finite-input scan and one download. An LQ
+or `right_null` is the QR of each sector's transpose, read in place, with
+factors that land transposed. A compact factorization solves every sector the
+kernel does not take by one Tenferro QR of its `[m, n, B]` view. The columns of
+`q` past the compact factor come from Householder reflectors, for which
+Tenferro has no batched form: such a sector is one QR and one copy per factor
+for each member, and launches and allocations then grow with `B`. The identity
+of a sector the source lacks is written for all members by one move launch.
 
 ## Parallel execution
 
@@ -1069,13 +1081,15 @@ vendor GEMM alone can thus win together. The split changes speed and a job's
 summation order, never which values are computed.
 The device factorizations add two more. The column gauge applies the Host
 gauge to SVD and EIGH factors in one launch per factor. The small-block QR
-solves every block of a `qr_compact` call that its rule sends there in one
+solves every block of a QR, LQ or null space call that its rule sends there in one
 launch: one thread block per sector block with its own shape (no padding),
 the working set in shared memory up to the device's opt-in limit, LAPACK's
 Householder `geqr2`/`ung2r` and the positive-diagonal gauge, `Q` and `R`
-written straight into the outputs. Its job table is built per call
+written straight into the outputs. The table's header names the form: the
+compact, full or null columns of `Q`, of each block or of its transpose. Its job table is built per call
 (`O(blocks)` words, one upload), and the other blocks run tenferro's
-per-block QR after the launch. The rule
+per-block QR after the launch. The full and null forms are priced by the
+compact form's fitted constants on their own operation counts. The rule
 (`symtn_dense::cost::CudaSmallFactorCosts`) takes the prefix of the fitting
 blocks, ordered by footprint, that minimizes the launch's waves plus the
 per-block solves of the rest; it changes speed and rounding-level values

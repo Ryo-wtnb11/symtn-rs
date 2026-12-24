@@ -1,4 +1,5 @@
-// symtn small compact QR: one 256-thread CTA per job of a small-factor table
+// symtn small QR (compact, full or null basis; of a block or of its stored
+// transpose): one 256-thread CTA per job of a small-factor table
 // (symtn-dense/src/cuda_small_factor_table.rs documents the encoding), the
 // job's whole m x n block in dynamic shared memory, no padding.
 //
@@ -53,8 +54,14 @@ __device__ void small_qr(const SmallArgs<T>& a) {
   const i64 job = table[HEADER + JOB_WORDS * jobs + blockIdx.x];
   const i64* w = table + HEADER + JOB_WORDS * job;
   const int m = (int)w[J_M], n = (int)w[J_N], k = min(m, n);
+  // The columns q0..q1 of the m x m Q the form returns; R has qn rows.
+  const int columns = (int)table[QR_FORM] >> 1;
+  const bool transposed = table[QR_FORM] & 1;
+  const int q0 = columns == QR_NULL ? k : 0;
+  const int q1 = columns == QR_COMPACT ? k : m;
+  const int qn = q1 - q0;
   T* A = (T*)(smem + SCRATCH);
-  T* tau = A + m * n;
+  T* tau = A + m * max(n, q1);
   T* beta = tau + k;
   const T* src = a.src + w[J_SRC];
   const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
@@ -64,7 +71,7 @@ __device__ void small_qr(const SmallArgs<T>& a) {
   // safe range, so R and the trailing updates stay in range.
   R amax = 0;
   for (int i = t; i < m * n; i += THREADS) {
-    T x = src[i];
+    T x = transposed ? src[i / m + (i % m) * n] : src[i];
     A[i] = x;
     amax = mx(amax, amag(x));
   }
@@ -127,37 +134,52 @@ __device__ void small_qr(const SmallArgs<T>& a) {
     }
   }
 
-  // R (k x n, ld k), gauged, unscaled: the upper trapezoid only; the zeroed
-  // output keeps the rest.
-  T* r_out = a.right + w[J_B];
-  for (int c = warp; c < n; c += WARPS) {
-    for (int j = lane; j <= min(c, k - 1); j += 32) {
-      T x = j == c ? beta[j] : A[j + c * m];
-      if (re(beta[j]) < 0) x = neg(x);
-      r_out[j + c * k] = scale2(x, -e);
+  // R (qn x n, ld qn), gauged, unscaled: the upper trapezoid only; the zeroed
+  // output keeps the rest. A null basis has none.
+  if (columns != QR_NULL) {
+    T* r_out = a.right + w[J_B];
+    for (int c = warp; c < n; c += WARPS) {
+      for (int j = lane; j <= min(c, k - 1); j += 32) {
+        T x = j == c ? beta[j] : A[j + c * m];
+        if (re(beta[j]) < 0) x = neg(x);
+        r_out[transposed ? c + j * n : j + c * qn] = scale2(x, -e);
+      }
     }
   }
   __syncthreads();
+  // Columns k..q1 of the identity: q1 > k only when m > n, where k = n and
+  // they lie past A's columns.
+  if (q1 > k) {
+    for (int idx = k * m + t; idx < q1 * m; idx += THREADS) {
+      A[idx] = idx % m == idx / m ? one : zero;
+    }
+    __syncthreads();
+  }
 
-  // ung2r: Q = H_0 ... H_{k-1} [I_k; 0], accumulated backward in place.
+  // ung2r: columns q0..q1 of Q = H_0 ... H_{k-1}, accumulated backward in
+  // place. The columns of a null basis start past every reflector, which then
+  // stays in its own column.
   for (int i = k - 1; i >= 0; --i) {
     T* col = A + i * m;
     const T ti = tau[i];
     if (re(ti) != 0 || im(ti) != 0) {
-      for (int c = i + 1 + warp; c < k; c += WARPS) reflect(col, A + c * m, i, m, ti, lane);
+      for (int c = max(i + 1, q0) + warp; c < q1; c += WARPS) reflect(col, A + c * m, i, m, ti, lane);
       __syncthreads();
     }
+    if (i < q0) continue;
     for (int r = t; r < m; r += THREADS) {
       col[r] = r < i ? zero : r == i ? sub(one, ti) : mul(neg(ti), col[r]);
     }
     __syncthreads();
   }
 
-  // Q (m x k, ld m), gauged.
+  // Q (m x qn, ld m), the columns with a diagonal of R gauged.
   T* q_out = a.left + w[J_A];
-  for (int idx = t; idx < m * k; idx += THREADS) {
-    T x = A[idx];
-    q_out[idx] = re(beta[idx / m]) < 0 ? neg(x) : x;
+  for (int idx = t; idx < m * qn; idx += THREADS) {
+    const int r = idx % m, c = idx / m;
+    T x = A[idx + q0 * m];
+    if (q0 + c < k && re(beta[q0 + c]) < 0) x = neg(x);
+    q_out[transposed ? c + r * qn : idx] = x;
   }
 }
 
