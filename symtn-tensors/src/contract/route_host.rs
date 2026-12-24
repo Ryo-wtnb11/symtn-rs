@@ -523,7 +523,7 @@ pub(super) struct SourceStage<'r, C> {
 
 /// The stage sequence of one route, read from its resolution: which
 /// operands are copied, the core plan and operand order, and the output
-/// transform out of a workspace core destination, if any.
+/// transform out of the scratch core destination, if any.
 pub(super) struct RouteView<'r, C> {
     /// The structures the core GEMMs read for the physical lhs and rhs.
     pub(super) lhs_core: &'r Arc<BlockStructure>,

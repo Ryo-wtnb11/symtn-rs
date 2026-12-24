@@ -14,22 +14,29 @@
 //! allocations (core geometry, a fresh plan and artifact), repeated on every
 //! warm call of the same contraction, while the pieces are already resident.
 //!
-//! The key is complete: the planner reads only the rule (its identity fixes
-//! every F/R/dimension/twist value, fermionic twists included), the three
-//! storage structures (content ids, never reused, fix every tree with its
-//! dual flags, shape, stride and offset), each split, each operand's
-//! orientation (a lazy adjoint is read through its parent), the axes and
-//! the coefficient type. The request kind is keyed too: a composition and
-//! the contraction over the same legs differ by the supertrace twist and
-//! the candidate walk ([`ContractKind`]), so neither may answer the other.
-//! A composition keys no axes: `mul!`'s are A's domain against B's codomain
-//! in order with the identity output, fixed by the sides' `nout`, `nin` and
-//! orientation. The layout authority only selects how a derived
-//! space is checked; every leg such a space carries is a leg of the staged
-//! destination, which staging checks on every call. No engine input reaches
-//! the route: the device and Host executors replay the same resolution.
-//! Only keys whose three structures are canonical are published, as for
-//! every entry of this cache.
+//! The key is complete: the staging and the planner read only the rule (its
+//! identity fixes every F/R/dimension/twist value, fermionic twists
+//! included), the two operand spaces, each operand's orientation (a lazy
+//! adjoint is read through its parent), the axes, the output's codomain
+//! rank and the coefficient type. The request kind is keyed too: a
+//! composition and the contraction over the same legs differ by the
+//! supertrace twist and the candidate walk ([`ContractKind`]), so neither
+//! may answer the other. A composition keys no axes: `mul!`'s are A's domain
+//! against B's codomain in order with the identity output, fixed by the
+//! sides' `nout`, `nin` and orientation. The layout authority only selects
+//! how a derived space is checked, and the staging that published the route
+//! passed that check. No engine input reaches the route: the device and
+//! Host executors replay the same resolution.
+//!
+//! The destination space is therefore a function of the key, not a part of
+//! it: the entry holds it, so a call without a destination takes it from
+//! there and a call with one compares its own. A content id fixes its whole
+//! HomSpace, although a leg sector that fuses into no block leaves no trace
+//! in the blocks: a content is built for one entry of the complete-structure
+//! cache, whose key is the rule and the HomSpace with every sector,
+//! degeneracy and dual flag, and its id is never reused. That holds for
+//! canonical contents (ones such an entry holds or held), so only they are
+//! keyed and published, as for every entry of this cache.
 //!
 //! Unlike a transformer core, a route is not structure-free: its plans,
 //! spaces and transformers hold their structures. So it is published only
@@ -50,9 +57,9 @@ use symtn_core::RuleIdentity;
 
 use super::{completed_transformers, downcast, TransformCacheKey, ENTRY_OVERHEAD_BYTES};
 use crate::contract::ContractKind;
-use crate::{DenseBlockScalar, StorageContractResolution};
+use crate::{DenseBlockScalar, StorageContractResolution, ValidatedDynamicFusionLayout};
 
-/// One operand or destination of a keyed contraction:
+/// One operand of a keyed contraction:
 /// `[content id, nout, nin, orientation]` (orientation 1 for a lazy
 /// adjoint read through its parent's storage).
 pub(crate) type RouteSide = [usize; 4];
@@ -63,7 +70,9 @@ pub(crate) struct ContractRouteKey {
     rule: RuleIdentity,
     coefficient: TypeId,
     kind: ContractKind,
-    sides: [RouteSide; 3],
+    sides: [RouteSide; 2],
+    /// Codomain rank of the output; 0 for a composition, whose sides fix it.
+    codomain_rank: usize,
     /// `lhs contracting ++ rhs contracting ++ output` axes.
     axes: Box<[usize]>,
     contracting: usize,
@@ -76,7 +85,8 @@ struct ContractRouteParts<'a> {
     rule: &'a RuleIdentity,
     coefficient: TypeId,
     kind: ContractKind,
-    sides: [RouteSide; 3],
+    sides: [RouteSide; 2],
+    codomain_rank: usize,
     lhs_axes: &'a [usize],
     rhs_axes: &'a [usize],
     output_axes: &'a [usize],
@@ -91,6 +101,7 @@ impl ContractRouteKey {
             coefficient: self.coefficient,
             kind: self.kind,
             sides: self.sides,
+            codomain_rank: self.codomain_rank,
             lhs_axes,
             rhs_axes,
             output_axes,
@@ -122,47 +133,56 @@ impl Hash for ContractRouteKey {
     }
 }
 
-/// The borrowed key of one contraction request, read before planning.
+/// What a key resolves to: the route and the space it writes.
+#[derive(Debug)]
+pub(crate) struct ResidentContraction<C> {
+    pub(crate) destination: ValidatedDynamicFusionLayout,
+    pub(crate) resolution: StorageContractResolution<C>,
+}
+
+impl<C: DenseBlockScalar> ResidentContraction<C> {
+    /// The route's charge and the destination's HomSpace: the route already
+    /// charges the destination structure, and the key the rule.
+    pub(crate) fn charged_bytes(&self) -> usize {
+        core::mem::size_of::<ValidatedDynamicFusionLayout>()
+            .saturating_add(self.destination.homspace().charged_retained_bytes())
+            .saturating_add(self.resolution.charged_bytes())
+    }
+}
+
+/// The borrowed key of one contraction request, read before staging.
 pub(crate) struct ContractRouteProbe<'a> {
     rule: &'a RuleIdentity,
     kind: ContractKind,
-    sides: [RouteSide; 3],
+    sides: [RouteSide; 2],
+    codomain_rank: usize,
     lhs_axes: &'a [usize],
     rhs_axes: &'a [usize],
     output_axes: SmallVec<[usize; 16]>,
-    /// Every keyed structure is canonical (see [`super::publishable`]).
-    publishable: bool,
-    /// The reset epoch read before the probe.
+    /// The reset epoch read before the probe, so before the build a miss
+    /// starts.
     epoch: usize,
 }
 
 impl<'a> ContractRouteProbe<'a> {
-    /// `sides` is `[lhs, rhs, dst]`; `publishable` whether all three
-    /// structures are canonical.
+    /// `sides` is `[lhs, rhs]`, both of canonical structures.
     pub(crate) fn new(
         rule: &'a RuleIdentity,
         kind: ContractKind,
-        sides: [RouteSide; 3],
+        sides: [RouteSide; 2],
+        codomain_rank: usize,
         (lhs_axes, rhs_axes, output_axes): (&'a [usize], &'a [usize], SmallVec<[usize; 16]>),
-        publishable: bool,
     ) -> Self {
         Self {
             rule,
             kind,
             sides,
+            codomain_rank,
             lhs_axes,
             rhs_axes,
             output_axes,
-            publishable,
             epoch: symtn_core::core_reset_epoch(),
         }
-    }
-
-    /// This probe for a route built since reset epoch `epoch` (read before
-    /// the build), so a build that straddles a reset stays unpublished.
-    pub(crate) fn since(mut self, epoch: usize) -> Self {
-        self.epoch = epoch;
-        self
     }
 
     fn parts<C: 'static>(&self) -> ContractRouteParts<'_> {
@@ -171,31 +191,32 @@ impl<'a> ContractRouteProbe<'a> {
             coefficient: TypeId::of::<C>(),
             kind: self.kind,
             sides: self.sides,
+            codomain_rank: self.codomain_rank,
             lhs_axes: self.lhs_axes,
             rhs_axes: self.rhs_axes,
             output_axes: &self.output_axes,
         }
     }
 
-    /// The resident route of this request.
-    pub(crate) fn lookup<C>(&self) -> Option<StorageContractResolution<C>>
+    /// The resident route of this request and its destination.
+    pub(crate) fn lookup<C>(&self) -> Option<Arc<ResidentContraction<C>>>
     where
         C: DenseBlockScalar,
     {
         let entry = completed_transformers().get(&RouteProbe(self.parts::<C>()))?;
         #[cfg(test)]
         crate::probe::hit(crate::probe::Event::ContractRouteHit);
-        Some(
-            downcast::<StorageContractResolution<C>>(entry)
-                .as_ref()
-                .clone(),
-        )
+        Some(downcast::<ResidentContraction<C>>(entry))
     }
 
-    /// Publishes `resolution` as this request's route, unless a structure
-    /// is call-local or a cache reset straddled the build.
-    pub(crate) fn publish<C>(&self, resolution: &StorageContractResolution<C>)
-    where
+    /// Publishes `resolution`, planned into `destination`, as this request's
+    /// route, unless `destination` is call-local or a cache reset straddled
+    /// the build.
+    pub(crate) fn publish<C>(
+        &self,
+        destination: ValidatedDynamicFusionLayout,
+        resolution: &StorageContractResolution<C>,
+    ) where
         C: DenseBlockScalar,
     {
         // A route keeps its transformers alive: one the cache refused (too
@@ -204,7 +225,7 @@ impl<'a> ContractRouteProbe<'a> {
         // Multiplicity-free routes live only here; the only route held
         // elsewhere is a recorded checked Generic contraction's, bounded by
         // the lifetime of the recording that holds it.
-        if !self.publishable || !resolution.transformers_cached() {
+        if !destination.is_canonical() || !resolution.transformers_cached() {
             return;
         }
         let axes: Box<[usize]> = self
@@ -219,16 +240,21 @@ impl<'a> ContractRouteProbe<'a> {
             coefficient: TypeId::of::<C>(),
             kind: self.kind,
             sides: self.sides,
+            codomain_rank: self.codomain_rank,
             axes,
             contracting: self.lhs_axes.len(),
+        };
+        let entry = ResidentContraction {
+            destination,
+            resolution: resolution.clone(),
         };
         let bytes = key
             .charged_bytes()
             .saturating_add(ENTRY_OVERHEAD_BYTES)
-            .saturating_add(resolution.charged_bytes()) as u64;
+            .saturating_add(entry.charged_bytes()) as u64;
         let _ = completed_transformers().publish(
             &TransformCacheKey::ContractRoute(key),
-            Arc::new(resolution.clone()),
+            Arc::new(entry),
             bytes,
             self.epoch,
         );

@@ -1413,9 +1413,8 @@ fn trace_of_a_host_part() {
 /// into a nonzero destination. Why bitwise: on one device a route with an
 /// output transform always folds, so the part replays the same stage
 /// sequence through the same eager entry as the Host call: the same
-/// source moves, the core GEMMs into the kept scratch with `beta = 0` (the
-/// eager entry holds no core slot, so both refill it every call), and the
-/// same output transform; a route without one runs the same owned or
+/// source moves, the core GEMMs into the kept scratch with `beta = 0`
+/// (both refill it every call), and the same output transform; a route without one runs the same owned or
 /// initialized core entry.
 macro_rules! same_on_host_part {
     ($cpu:ident, $hx:ident, $a:expr, $b:expr, compose) => {{

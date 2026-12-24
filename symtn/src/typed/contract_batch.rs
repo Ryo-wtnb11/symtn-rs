@@ -132,8 +132,13 @@ where
 {
     /// Contracts every member of `self` with the same member of `other`:
     /// member `i` of the result is [`TensorMap::contract`] of the two members
-    /// `i` with `spec`, to rounding. Axes, output order, twists and the
-    /// admitted braidings are that method's.
+    /// `i` with `spec`, to rounding. Axes, output order and twists are that
+    /// method's.
+    ///
+    /// Every contraction that method takes over a symmetric braiding,
+    /// fermionic ones with their twist signs included, is admitted: any legs,
+    /// output order and split. An anyonic or missing braiding is refused, also
+    /// when no leg crosses; [`Self::compose`] takes every braiding.
     ///
     /// # Cost
     ///
@@ -185,8 +190,8 @@ where
 
     /// Composes every member of `self` with the same member of `other`:
     /// member `i` of the result is [`TensorMap::compose`] of the two members
-    /// `i`, to rounding. No twist is applied and every braiding style is
-    /// admitted. Cost as for [`Self::contract`].
+    /// `i`, to rounding. No twist is applied, and every composition is
+    /// admitted, whatever the braiding. Cost as for [`Self::contract`].
     ///
     /// # Errors
     ///
@@ -230,7 +235,7 @@ where
     /// for every member ([`Dest`]), as [`TensorMap::contract_into`]:
     /// `destination` has the space of that result and the operands' member
     /// count, `beta == 0` never reads it, and a block no GEMM reaches becomes
-    /// `beta * destination`.
+    /// `beta * destination`. It admits the contractions of [`Self::contract`].
     ///
     /// A repeated call on a serial engine allocates nothing while its scratch
     /// fits the engine's limit; see [`Self::contract`].

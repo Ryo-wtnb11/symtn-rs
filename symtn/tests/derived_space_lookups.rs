@@ -1,8 +1,9 @@
 //! A warm derived output space costs one structure-cache lookup: the complete
 //! (degeneracy) structure, as TensorKit's `degeneracystructure`
 //! (`spaces/structure.jl:114`), whose `sectorstructure` runs only on a miss.
-//! The sector structure is never consulted on a warm call. Every test in this
-//! target takes the shared serial guard.
+//! A multiplicity-free contraction costs none: its resident route holds the
+//! output space. The sector structure is never consulted on a warm call. Every
+//! test in this target takes the shared serial guard.
 
 use crate::su2::{su2_irrep, su2_rule};
 #[cfg(feature = "cgc-gen")]
@@ -72,7 +73,7 @@ fn assert_one_lookup_per_space<T>(
 }
 
 macro_rules! warm_derived {
-    ($engine:ident, $label:literal, $leg:expr, $eigh_spaces:expr) => {{
+    ($engine:ident, $label:literal, $leg:expr, $contract_spaces:expr, $eigh_spaces:expr) => {{
         let leg = $leg;
         let a = TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg], 1).unwrap();
         let b = TensorMap::<_, f64>::rand_with_seed($engine, [&leg], [&leg, &leg], 2).unwrap();
@@ -84,7 +85,7 @@ macro_rules! warm_derived {
         assert_one_lookup_per_space(
             $engine,
             concat!($label, " contract"),
-            1,
+            $contract_spaces,
             |engine| a.compose(engine, &b).unwrap(),
             |engine, c| bits!(engine, c),
         );
@@ -128,6 +129,7 @@ fn warm_derived_spaces_skip_the_sector_structure() {
             [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
         )
         .unwrap(),
+        0,
         3
     );
     warm_derived!(
@@ -138,6 +140,7 @@ fn warm_derived_spaces_skip_the_sector_structure() {
             [(0, 2), (1, 2), (2, 1)].map(|(twice, n)| (su2_irrep(twice), n)),
         )
         .unwrap(),
+        0,
         3
     );
 }
@@ -156,6 +159,8 @@ fn warm_checked_generic_derived_spaces_skip_the_sector_structure() {
         engine,
         "SU3",
         GradedSpace::new(provider, [(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)]).unwrap(),
+        // A checked Generic contraction has no resident route.
+        1,
         // Checked Generic eigh derives two output spaces.
         2
     );

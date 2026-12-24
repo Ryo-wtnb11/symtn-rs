@@ -59,7 +59,7 @@ fn descriptor_slot<T: 'static>(
 pub struct DefaultDenseExecutor {
     strided_batch_matmul_config: DotGeneralConfig,
     // The native block kernel's staging, reused across this executor's
-    // calls: a prepared workspace's executor replays without allocating.
+    // calls: a warm submission allocates nothing on a serial engine.
     gemm_scratch: crate::block_kernel::gemm::GemmScratch,
     // Test-only count of low-level batch seam submissions: one per strided
     // call and one per job in the serial route.
@@ -90,9 +90,9 @@ impl DefaultDenseExecutor {
     }
 
     /// Bytes of reusable call scratch this executor keeps between calls (the
-    /// block GEMM kernel's staging), a conservative charge of its capacities. It holds no plan: GEMM plans
-    /// live in the process-global geometry-plan cache. Unstable plumbing for
-    /// symtn's prepared workspaces' `retained_bytes`.
+    /// block GEMM kernel's staging), a conservative charge of its capacities.
+    /// It holds no plan: GEMM plans live in the process-global geometry-plan
+    /// cache. Unstable plumbing for the scratch symtn's engine contexts report.
     #[doc(hidden)]
     pub fn retained_bytes(&self) -> usize {
         self.gemm_scratch.retained_bytes()

@@ -641,7 +641,7 @@ where
 
     /// The rest of the planner after a multiplicity-free
     /// [`StagedContract::try_core`] missed, under this context's planning
-    /// state; it publishes the route it plans.
+    /// state.
     ///
     /// This concrete cross-crate entrypoint is internal and unstable despite
     /// being public for `symtn`; downstream callers must not rely on it.
@@ -657,17 +657,7 @@ where
     where
         R: MultiplicityFreeRigidSymbols<Scalar = C> + CheckedFusionAlgebra,
     {
-        let epoch = symtn_core::core_reset_epoch();
-        let resolution = staged_plan_beyond_core::<R, MultiplicityFreeContractStage<R>>(
-            engine,
-            staged,
-            miss,
-            self.tree_context.planning(),
-        )?;
-        if let Some(probe) = staged.route_probe()? {
-            probe.since(epoch).publish(&resolution);
-        }
-        Ok(resolution)
+        staged_plan_beyond_core(engine, staged, miss, self.tree_context.planning())
     }
 
     /// The contraction planner: TensorKit 0.17.0 (cfaa073) `contract!`
@@ -1297,60 +1287,11 @@ where
         staged_len(self)
     }
 
-    /// The route of this request without any context: the resident route
-    /// of an equal earlier request, else the canonical core. A
+    /// The canonical core of this request, planned without any context. A
     /// [`CoreRoute::Miss`] continues with
-    /// [`TensorContractFusionExecutionContext::plan_staged_contract_beyond_core`],
-    /// which publishes the route it plans.
+    /// [`TensorContractFusionExecutionContext::plan_staged_contract_beyond_core`].
     pub fn try_core(&self) -> Result<CoreRoute<R::Scalar>, OperationError> {
-        let probe = self.route_probe()?;
-        if let Some(resolution) = probe.as_ref().and_then(ContractRouteProbe::lookup) {
-            return Ok(CoreRoute::Hit(resolution));
-        }
-        let route = staged_try_core::<R, MultiplicityFreeContractStage<R>>(self)?;
-        if let (Some(probe), CoreRoute::Hit(resolution)) = (&probe, &route) {
-            probe.publish(resolution);
-        }
-        Ok(route)
-    }
-
-    /// [`Self::try_core`] after `miss`, the caller's probe of its own
-    /// destination, missed: when the staged destination is the probed one
-    /// the staged key is the missed key, so it is not looked up again, and
-    /// a core route is published under it.
-    pub fn try_core_after(
-        &self,
-        miss: &ResidentRouteMiss<'_>,
-    ) -> Result<CoreRoute<R::Scalar>, OperationError> {
-        if !miss.probed(self.destination()) {
-            return self.try_core();
-        }
-        let route = staged_try_core::<R, MultiplicityFreeContractStage<R>>(self)?;
-        if let CoreRoute::Hit(resolution) = &route {
-            miss.probe.publish(resolution);
-        }
-        Ok(route)
-    }
-
-    /// The route-cache key of this request ([`request_route_probe`]).
-    pub(crate) fn route_probe(&self) -> Result<Option<ContractRouteProbe<'_>>, OperationError> {
-        let parts = self.stage.parts();
-        let (rule, space) =
-            <MultiplicityFreeAdmissionMode as ContractStaging<R>>::contract_destination(
-                &parts.stage,
-                self.lhs,
-            );
-        let (lhs, rhs) = self.operands;
-        request_route_probe(
-            PlanTarget {
-                rule,
-                space,
-                authority: parts.authority,
-            },
-            lhs,
-            rhs,
-            self.request,
-        )
+        staged_try_core(self)
     }
 
     /// The derived destination, after the replay of `resolution`.
@@ -1362,101 +1303,93 @@ where
     }
 }
 
-/// The route-cache key of a multiplicity-free contraction or composition
-/// into `target`, after the request check every planned route runs (so a
-/// hit refuses what a build would). `None` for a planar request, which is
-/// planned per call.
-fn request_route_probe<'a, R>(
-    target: PlanTarget<'a, R>,
+/// The route-cache key of a multiplicity-free `request`. `None` for a
+/// request no route is kept for: a planar one, which is planned per call, one
+/// over a call-local structure, and one contracting more axes than the
+/// operands have. Any other request the staging refuses has a key under which
+/// nothing is ever published.
+fn request_route_probe<'a>(
     lhs: FusionOperand<'a>,
     rhs: FusionOperand<'a>,
     request: ContractRequest<'a>,
-) -> Result<Option<ContractRouteProbe<'a>>, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: DenseBlockScalar,
-{
-    let (kind, axes) = match request {
-        // The key carries the codomain rank only as the target's `nout`: a
-        // request splitting the output elsewhere is never resident for this
-        // target, and its staging rejects the target.
-        ContractRequest::Contract { codomain_rank, .. } if codomain_rank != target.space.nout() => {
-            return Ok(None)
-        }
-        ContractRequest::Contract { axes, .. } => (
-            ContractKind::Contract,
+) -> Option<ContractRouteProbe<'a>> {
+    let (lhs_space, rhs_space) = (lhs.storage_space(), rhs.storage_space());
+    let (kind, codomain_rank, axes) = match request {
+        ContractRequest::Contract {
+            axes,
+            codomain_rank,
+        } => {
+            let (lhs_axes, rhs_axes) = (axes.lhs_contracting_axes(), axes.rhs_contracting_axes());
+            let open = (lhs_space.rank() + rhs_space.rank())
+                .checked_sub(lhs_axes.len() + rhs_axes.len())?;
             (
-                axes.lhs_contracting_axes(),
-                axes.rhs_contracting_axes(),
-                spec_output_axes(axes, target.space.rank()),
-            ),
-        ),
-        // The sides fix `mul!`'s axes (see the route cache's key).
-        ContractRequest::Compose => (ContractKind::Compose, Default::default()),
-        ContractRequest::Planar { .. } => return Ok(None),
+                ContractKind::Contract,
+                codomain_rank,
+                (lhs_axes, rhs_axes, spec_output_axes(axes, open)),
+            )
+        }
+        // The sides fix `mul!`'s axes and split (see the route cache's key).
+        ContractRequest::Compose => (ContractKind::Compose, 0, Default::default()),
+        ContractRequest::Planar { .. } => return None,
     };
-    validate_raw_contract_request::<MultiplicityFreeAdmissionMode, R>(target, lhs, rhs)?;
-    let side = |space: &DynamicFusionMapSpace, adjoint: bool| {
+    if !publishable([
+        lhs_space.structure().as_ref(),
+        rhs_space.structure().as_ref(),
+    ]) {
+        return None;
+    }
+    let side = |operand: FusionOperand<'_>| {
+        let space = operand.storage_space();
         [
             space.structure().content_id(),
             space.nout(),
             space.nin(),
-            usize::from(adjoint),
+            usize::from(operand.storage_conjugate()),
         ]
     };
-    let (lhs_space, rhs_space, space) = (lhs.storage_space(), rhs.storage_space(), target.space);
-    let publishable = publishable([
-        lhs_space.structure().as_ref(),
-        rhs_space.structure().as_ref(),
-        space.structure().as_ref(),
-    ]);
-    Ok(Some(ContractRouteProbe::new(
-        space.rule_identity(),
+    Some(ContractRouteProbe::new(
+        lhs_space.rule_identity(),
         kind,
-        [
-            side(lhs_space, lhs.storage_conjugate()),
-            side(rhs_space, rhs.storage_conjugate()),
-            side(space, false),
-        ],
+        [side(lhs), side(rhs)],
+        codomain_rank,
         axes,
-        publishable,
-    )))
+    ))
 }
 
 /// The resident route of a multiplicity-free `request` from `lhs` and `rhs`
-/// into the existing space `dst`, read without staging, else the miss that
-/// the caller's staging continues from; `None` for a request that is never
-/// resident for `dst` (planar, or splitting the output at another rank than
-/// `dst`'s), which the caller stages without a probe.
+/// with the space it writes, bound to `authority`'s provider (the left
+/// operand's), read without staging; else the miss that the caller's staging
+/// continues from. `None` for a request no route is kept for, which the
+/// caller stages without a probe.
 ///
-/// Why no staging on a hit: the key fixes every structure, `nout`/`nin`
-/// split, orientation, axis and the request kind the staging reads, so the
-/// staging that published the route derived exactly `dst`'s structure, and
-/// its operand checks (legs mutually dual, sectors, ranks) passed on the
-/// same structures. The rule check still runs, as for every probe. On a
-/// miss the caller must check its staged destination against `dst`.
+/// Why no staging on a hit: the key fixes every operand space, orientation,
+/// axis, the output split and the request kind the staging reads, so the
+/// staging that published the route derived this same space, and its operand
+/// checks (legs mutually dual, sectors, ranks) passed on the same spaces. A
+/// caller that writes into an existing space compares it with the returned
+/// one.
 ///
 /// Internal and unstable despite being public for `symtn`.
 #[doc(hidden)]
 pub fn resident_contract_route<'a, R>(
-    dst: &'a BoundDynamicFusionMapSpace<R>,
+    authority: &BoundDynamicFusionMapSpace<R>,
     lhs: FusionOperand<'a>,
     rhs: FusionOperand<'a>,
     request: ContractRequest<'a>,
-) -> Result<Option<ResidentRoute<'a, R::Scalar>>, OperationError>
+) -> Result<Option<ResidentRoute<'a, R, R::Scalar>>, OperationError>
 where
     R: MultiplicityFreeRigidSymbols,
     R::Scalar: DenseBlockScalar,
 {
-    let Some(probe) = request_route_probe(PlanTarget::bound(dst), lhs, rhs, request)? else {
+    let Some(probe) = request_route_probe(lhs, rhs, request) else {
         return Ok(None);
     };
-    Ok(Some(match probe.lookup() {
-        Some(resolution) => ResidentRoute::Hit(resolution),
-        None => ResidentRoute::Miss(ResidentRouteMiss {
-            probe,
-            dst: dst.space().structure().content_id(),
-        }),
+    Ok(Some(match probe.lookup::<R::Scalar>() {
+        Some(resident) => ResidentRoute::Hit(
+            authority.rebind_validated(&resident.destination)?,
+            resident.resolution.clone(),
+        ),
+        None => ResidentRoute::Miss(ResidentRouteMiss(probe)),
     }))
 }
 
@@ -1465,45 +1398,33 @@ where
 /// Internal and unstable despite being public for `symtn`.
 #[doc(hidden)]
 // Why not boxed: the value is a stack temporary, and a box would cost a
-// heap allocation on every miss.
+// heap allocation on every call.
 #[allow(clippy::large_enum_variant)]
-pub enum ResidentRoute<'a, C> {
-    Hit(StorageContractResolution<C>),
+pub enum ResidentRoute<'a, R, C> {
+    Hit(BoundDynamicFusionMapSpace<R>, StorageContractResolution<C>),
     Miss(ResidentRouteMiss<'a>),
 }
 
-/// A [`resident_contract_route`] miss: the probe of the caller's
-/// destination, which the staging continues from
-/// ([`StagedContract::try_core_after`]).
+/// A [`resident_contract_route`] miss, under which the caller publishes the
+/// route it plans.
 ///
 /// Internal and unstable despite being public for `symtn`.
 #[doc(hidden)]
-pub struct ResidentRouteMiss<'a> {
-    probe: ContractRouteProbe<'a>,
-    dst: usize,
-}
+pub struct ResidentRouteMiss<'a>(ContractRouteProbe<'a>);
 
 impl ResidentRouteMiss<'_> {
-    /// Publishes `resolution`, planned into the staged destination
-    /// `staged`, under the caller's destination too when the two content
-    /// ids differ: the staging publishes under the staged destination's
-    /// key, and a destination built before a cache reset keeps its id while
-    /// the staging interns a fresh one for equal content, so the staged key
-    /// alone would never answer this caller again.
-    pub fn publish<C: DenseBlockScalar>(
+    /// Publishes `resolution`, planned from `staged`, the staging of the
+    /// missed request.
+    pub fn publish<R>(
         self,
-        staged: &DynamicFusionMapSpace,
-        resolution: &StorageContractResolution<C>,
-    ) {
-        if !self.probed(staged) {
-            self.probe.publish(resolution);
-        }
-    }
-
-    /// Whether `staged` is the probed destination, so the staged request
-    /// has the missed key.
-    fn probed(&self, staged: &DynamicFusionMapSpace) -> bool {
-        staged.structure().content_id() == self.dst
+        staged: &StagedContract<'_, R, MultiplicityFreeContractStage<R>>,
+        resolution: &StorageContractResolution<R::Scalar>,
+    ) where
+        R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra,
+        R::Scalar: DenseBlockScalar,
+    {
+        self.0
+            .publish(staged.stage.parts().stage.validated_layout(), resolution);
     }
 }
 

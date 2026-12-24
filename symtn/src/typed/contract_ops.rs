@@ -250,6 +250,15 @@ impl<'a, R> ContractInput<'a, R> {
         }
     }
 
+    /// The stored space with its provider.
+    pub(super) fn storage(self) -> &'a BoundDynamicFusionMapSpace<R> {
+        match self {
+            Self::Source(source, _) => source.storage(),
+            #[cfg(feature = "autodiff")]
+            Self::Payload { space, .. } => space,
+        }
+    }
+
     /// The stored space, storage-conjugate when read as its adjoint: what
     /// the route key and the replay read.
     pub(super) fn operand(self) -> symtn_tensors::FusionOperand<'a> {

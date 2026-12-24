@@ -49,12 +49,12 @@ fn warm_working_sets_never_evict() {
     assert_warm("permute", 1, || {
         a.permute(engine, &[1, 2], &[3, 0]).unwrap();
     });
-    assert_warm("compose", 1, || {
+    // No hit: neither the destination nor a CopyC temporary is derived again
+    // on a warm call, which answers from the resident route.
+    assert_warm("compose", 0, || {
         a.compose(engine, &square).unwrap();
     });
-    // One hit: staging the destination. The CopyC temporary is not derived
-    // again on a warm call, which answers from the resident route.
-    assert_warm("contract", 1, || {
+    assert_warm("contract", 0, || {
         a.contract(
             engine,
             &matrix,
@@ -112,8 +112,8 @@ fn warm_working_sets_never_evict() {
         let before = structure_cache_info(StructureCacheKind::DegeneracyStructure);
         sweep();
         let after = structure_cache_info(StructureCacheKind::DegeneracyStructure);
-        // One hit per bond, the repartition's: each contraction answers
-        // from its resident route.
-        assert_eq!(delta(before, after), (7, 0, 0, 0, 0));
+        // No hit: each contraction answers from its resident route, each
+        // repartition from its source's destination memo.
+        assert_eq!(delta(before, after), (0, 0, 0, 0, 0));
     }
 }

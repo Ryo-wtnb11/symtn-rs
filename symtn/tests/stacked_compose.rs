@@ -25,7 +25,7 @@ use symtn::sector::{
     CheckedFusionAlgebra, FermionParityIrrep, MultiplicityFreeRigidSymbols, ProductSector,
     SectorCodec, U1Irrep,
 };
-use symtn::{ContractSpec, Error, GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{ContractSpec, Dest, Error, GradedSpace, StackedTensorMap, TensorMap};
 
 use common::Payload;
 use prepared::{block_matrix, compose_oracle, fz2u1_legs, members, su2_legs, u1_legs, Fz2U1Rule};
@@ -242,24 +242,38 @@ fn non_symmetric_composition<const ANYONIC: bool>() {
         let output = lhs.compose(engine, &rhs).unwrap();
         assert_members_compose(&label, &output, &a, &b);
         let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
-        assert!(
-            matches!(
-                lhs.contract(engine, &rhs, spec),
-                Err(Error::Operation(error)) if matches!(
-                    *error,
-                    symtn::error::OperationError::UnsupportedContractionBraiding {
-                        operation: symtn::error::BraidingOp::Contraction,
-                        style,
-                    } if !style.is_symmetric()
-                )
-            ),
-            "{label}"
-        );
+        let mut destination = lhs.compose(engine, &rhs).unwrap();
+        for refused in [
+            lhs.contract(engine, &rhs, spec).map(drop),
+            lhs.contract_into(engine, &rhs, spec, Dest::scaled(&mut destination, 2.0, 0.5)),
+        ] {
+            assert!(
+                matches!(
+                    &refused,
+                    Err(Error::Operation(error)) if matches!(
+                        **error,
+                        symtn::error::OperationError::UnsupportedContractionBraiding {
+                            operation: symtn::error::BraidingOp::Contraction,
+                            style,
+                        } if !style.is_symmetric()
+                    )
+                ),
+                "{label}: {refused:?}"
+            );
+        }
+        for member in 0..count {
+            let [kept, before] = [&destination, &output].map(|stack| {
+                let member = stack.member(engine, member).unwrap();
+                member.dense_data().unwrap().to_vec()
+            });
+            assert_eq!(kept, before, "{label}: the refused destination");
+        }
     }
 }
 
 /// Composition admits every braiding style (TensorKit `mul!`
-/// checks only the spaces), while `contract` rejects the same geometry. Fibonacci, the
+/// checks only the spaces), while `contract` and `contract_into` reject the
+/// same geometry, the latter with its destination unchanged. Fibonacci, the
 /// built-in anyonic rule, has complex symbols (`Scalar = Complex64`), which
 /// stacks do not take (`R: MultiplicityFreeRigidSymbols<Scalar = f64>`), so
 /// the real one-sector probes stand in for `Anyonic` and `NoBraiding`.

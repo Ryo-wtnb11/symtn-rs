@@ -455,13 +455,11 @@ impl<'a, T: Scalar + Default> BlockOp for FreshGemmBlocks<'_, 'a, T> {
 
 /// The kernel's per-call staging: the destination order, the geometry index,
 /// the per-job plan slots, the plan handles and the lane driver's staging.
-/// An owner that submits repeatedly (an executor of a prepared workspace)
-/// keeps one, so a warm submission reuses every capacity: on a serial engine
-/// it allocates nothing, and on a pooled engine the lane runner adds no
-/// allocation of its own. An eager executor's
-/// scratch lives for its one call. Holds no
-/// plan between calls: the handles are released when a call ends, and the
-/// geometry-plan cache alone retains plans.
+/// An executor keeps one between its calls, so a warm submission reuses every
+/// capacity: on a serial engine it allocates nothing, and on a pooled engine
+/// the lane runner adds no allocation of its own. Holds no plan between
+/// calls: the handles are released when a call ends, and the geometry-plan
+/// cache alone retains plans.
 #[derive(Debug, Default)]
 pub(crate) struct GemmScratch {
     pub(crate) order: Vec<usize>,

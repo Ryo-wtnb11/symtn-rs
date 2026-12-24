@@ -63,6 +63,14 @@ impl ValidatedDynamicFusionLayout {
             .saturating_add(identity_bytes)
     }
 
+    pub(crate) fn homspace(&self) -> &FusionTreeHomSpace {
+        self.0.homspace()
+    }
+
+    pub(crate) fn is_canonical(&self) -> bool {
+        self.0.structure().is_canonical()
+    }
+
     /// Flat storage length required by this validated layout.
     ///
     /// Why not expose the raw space: executors only need allocation length;

@@ -154,9 +154,10 @@ this page records intentional differences.
   call; see [the benchmark record](../benchmarks/history/compiled-trace-cache-2026-10-28.md).
 - **Contraction routes are cached.** An ordinary multiplicity-free
   contraction or composition over canonical structures keeps its resolved
-  route (Core, `copyC` or the transformed `DynamicTree` artifact) in the
-  completed-transformer cache, so a warm call skips the candidate walk, the
-  `copyC` temporary and the core-plan assembly. TensorKit's
+  route (Core, `copyC` or the transformed `DynamicTree` artifact) and its
+  output space in the completed-transformer cache, so a warm call skips the
+  output space, the candidate walk, the `copyC` temporary and the core-plan
+  assembly. TensorKit's
   `blas_contract!` re-derives them on every `tensorcontract!` (and `mul!`
   its block pairing on every call) and caches only the tree transformers.
   Planar and checked Generic contractions plan per call.
