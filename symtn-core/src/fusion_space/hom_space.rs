@@ -87,8 +87,9 @@ impl Clone for FusionTreeHomSpace {
 
 impl PartialEq for FusionTreeHomSpace {
     fn eq(&self, other: &Self) -> bool {
-        self.content.codomain == other.content.codomain
-            && self.content.domain == other.content.domain
+        // Spaces of one cache entry share the content, which `Arc` compares
+        // by address first.
+        self.content == other.content
     }
 }
 

@@ -6,26 +6,48 @@ use crate::typed::probe::{self, Event};
 
 use symtn_core::{charge, U1FusionRule};
 
-use crate::typed::{ContractSpec, GradedSpace, TensorMap, TypedData, TypedTensorRepr};
+use crate::typed::{
+    ContractSpec, GradedSpace, StackedTensorMap, TensorMap, TypedData, TypedTensorRepr,
+};
 
-/// A warm `contract_into` replays the route resident for its destination
-/// without staging, and writes what the staged `contract` writes, bit for
-/// bit.
+/// A warm contraction, owned or into a destination, eager or stacked,
+/// replays the resident route without staging, and gives the space and the
+/// bits of the staged call; a warm composition alike.
 #[test]
-fn warm_contract_into_plans_no_route() {
+fn warm_contraction_plans_no_route() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (a, b) = partial_copy_c_fixture(engine);
     let expected = a.contract(engine, &b, MOVED).unwrap();
-    let mut destination = expected.scale(engine, 0.0).unwrap();
+    let composed = a.compose(engine, &b).unwrap();
+    let [lhs, rhs] = [&a, &b].map(|t| StackedTensorMap::pack(&[t]).unwrap());
     let calls = probe::record();
+    let mut destination = expected.scale(engine, 0.0).unwrap();
     a.contract_into(engine, &b, MOVED, Dest::scaled(&mut destination, 1.0, 0.0))
         .unwrap();
+    let mut stacked = lhs.contract(engine, &rhs, MOVED).unwrap();
+    let member = stacked.member(engine, 0).unwrap();
+    lhs.contract_into(engine, &rhs, MOVED, Dest::overwrite(&mut stacked))
+        .unwrap();
+    let results = [
+        (destination, &expected),
+        (a.contract(engine, &b, MOVED).unwrap(), &expected),
+        (member, &expected),
+        (stacked.member(engine, 0).unwrap(), &expected),
+        (a.compose(engine, &b).unwrap(), &composed),
+        (
+            lhs.compose(engine, &rhs)
+                .unwrap()
+                .member(engine, 0)
+                .unwrap(),
+            &composed,
+        ),
+    ];
     assert_eq!(
         (
             calls.get(Event::ContractRouteProbe),
             calls.get(Event::ContractRoutePlanned)
         ),
-        (1, 0)
+        (results.len(), 0)
     );
     let bits = |t: &TensorMap<U1FusionRule, f64>| -> Vec<u64> {
         t.dense_data()
@@ -34,12 +56,16 @@ fn warm_contract_into_plans_no_route() {
             .map(|x| x.to_bits())
             .collect()
     };
-    assert_eq!(bits(&destination), bits(&expected));
+    for (call, (warm, staged)) in results.iter().enumerate() {
+        assert_eq!(warm.codomain(), staged.codomain(), "call {call}");
+        assert_eq!(warm.domain(), staged.domain(), "call {call}");
+        assert_eq!(bits(warm), bits(staged), "call {call}");
+    }
 }
 
 /// A cold `contract_into` into a destination whose content is the staged
-/// one publishes the route it compiles under that key, so the next call
-/// replays it without staging. Isolated: the first call must start from an
+/// one publishes the route it compiles, so the next call of the request,
+/// into a destination or owned, replays it without staging. Isolated: the first call must start from an
 /// empty route cache.
 #[test]
 fn cold_contract_into_publishes_its_route() {
@@ -65,6 +91,9 @@ fn cold_contract_into_publishes_its_route() {
     };
     assert_eq!(into(&mut destination), 1, "premise: the cold call plans");
     assert_eq!(into(&mut destination), 0);
+    let owned = probe::record();
+    a.contract(engine, &b, spec).unwrap();
+    assert_eq!(owned.get(Event::ContractRoutePlanned), 0);
 }
 
 /// The copyC route (contract into a temporary, then one transform into

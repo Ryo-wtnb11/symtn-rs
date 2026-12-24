@@ -1,11 +1,10 @@
 //! Eager contraction route compilation.
 //!
-//! Ordinary multiplicity-free contractions keep the resolved route in the
-//! completed-transformer cache, derived from the entries it is assembled
+//! Multiplicity-free contractions and compositions keep the resolved route in
+//! the completed-transformer cache, derived from the entries it is assembled
 //! from, so a warm call is one lookup (`tree_transform::cache::contract_route`);
-//! compositions, planar and checked Generic requests resolve per operation,
-//! as TensorKit and QSpace do. Explicit prepared handles own the returned
-//! [`StorageContractResolution`] for lookup-free replay.
+//! planar and checked Generic requests resolve per operation, as TensorKit
+//! and QSpace do.
 
 #[cfg(test)]
 use crate::su2::su2_rule;

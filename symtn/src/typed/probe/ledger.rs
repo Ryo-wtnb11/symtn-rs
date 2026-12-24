@@ -6,11 +6,11 @@ pub(crate) enum Event {
     /// A multiplicity-free contraction or composition entered the tensor
     /// contract seam.
     ContractSeamCall,
-    /// A multiplicity-free contraction into an existing space probed the
-    /// resident route cache.
+    /// A multiplicity-free contraction or composition probed the resident
+    /// route cache.
     ContractRouteProbe,
-    /// A multiplicity-free contraction into an existing space found no
-    /// resident route, so it stages and plans one.
+    /// A multiplicity-free contraction or composition found no resident
+    /// route for its destination, so it stages and plans one.
     ContractRoutePlanned,
     /// A checked Generic contraction or composition staged its request.
     CheckedContractStaged,

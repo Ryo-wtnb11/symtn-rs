@@ -8,6 +8,8 @@
 //!   nothing else that grows with B;
 //! - no warm call builds a GEMM plan (the geometry-plan cache's misses do not
 //!   move);
+//! - a warm owned call, eager or stacked, allocates the same calls and bytes
+//!   besides its payload whatever the number of blocks: it stages nothing;
 //! - a warm eager call, and a stacked call on an engine without scratch, cost
 //!   per call, not per block: a larger structure of the same family (more
 //!   sectors, so more blocks) adds fewer allocation calls than it adds blocks;
@@ -46,6 +48,9 @@ struct Row {
     /// the scaling check compares.
     blocks: usize,
     eager_warm: u64,
+    /// Calls, and bytes besides the output payload, of a warm eager owned
+    /// contraction and composition.
+    eager_owned: [(u64, u64); 2],
     member1_cold: u64,
     member1_warm: u64,
     member17_cold: u64,
@@ -104,6 +109,20 @@ fn row(codomain: &[usize], reach: i32) -> Row {
             .unwrap()
     });
     let mut warm_plan_builds = plan_builds() - builds;
+    let eager_owned = [true, false].map(|contract| {
+        let mut run = || {
+            if contract {
+                a.contract(engine, &b, spec)
+            } else {
+                a.compose(engine, &b)
+            }
+            .unwrap()
+        };
+        run();
+        let (output, allocs) = counting_alloc::measure(run);
+        let payload = std::mem::size_of_val(output.dense_data().unwrap());
+        (allocs.calls, allocs.bytes - payload as u64)
+    });
     // The engine's own bookkeeping, which it frees but does not report.
     let retained = symtn::scratch::engine_stats(engine).retained_bytes;
     let ((), trimmed) = counting_alloc::measure(|| symtn::scratch::trim(engine));
@@ -158,6 +177,7 @@ fn row(codomain: &[usize], reach: i32) -> Row {
     Row {
         blocks: out.blocks().unwrap().len(),
         eager_warm,
+        eager_owned,
         member1_cold,
         member1_warm,
         member17_cold,
@@ -192,6 +212,9 @@ fn core_and_copy_c_route_allocations_follow_their_contracts() {
                 assert!(freed as usize <= retained, "{name}: {row:?}");
             }
         }
+        // What: a warm owned call allocates per call, not per block.
+        assert_eq!(small.eager_owned, large.eager_owned, "{name}");
+        assert_eq!(small.owned, large.owned, "{name}");
         // What: the warm eager call and the cold stacked calls cost per
         // call, not per block (amortized growth of reused buffers may add a
         // few calls).

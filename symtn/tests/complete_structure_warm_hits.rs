@@ -1,6 +1,7 @@
-//! Warm public eager calls reuse the core complete-structure cache: each call
-//! is a hit, never a miss, admission, or eviction, and returns bit-identical
-//! data. Every test in this target takes the shared serial guard.
+//! Warm public eager rearrangements reuse the core complete-structure cache:
+//! each call is a hit, never a miss, admission, or eviction, and returns
+//! bit-identical data. Every test in this target takes the shared serial
+//! guard.
 
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
@@ -11,7 +12,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::{ContractSpec, GradedSpace, LegSelection, TensorMap};
+use symtn::{GradedSpace, LegSelection, TensorMap};
 
 fn assert_warm_hits(label: &str, mut call: impl FnMut() -> Vec<u64>) {
     let cold = call();
@@ -44,9 +45,6 @@ macro_rules! warm_ops {
         let leg = GradedSpace::new($provider, sectors.iter().map(|s| (s.clone(), 2))).unwrap();
         let a =
             TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 1).unwrap();
-        let square =
-            TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 2).unwrap();
-        let matrix = TensorMap::<_, f64>::rand_with_seed($engine, [&leg], [&leg], 3).unwrap();
         let selection = LegSelection::new(&leg, sectors.iter().map(|s| (s.clone(), 0..1))).unwrap();
         assert_warm_hits(concat!($label, " permute"), || {
             bits(
@@ -65,21 +63,6 @@ macro_rules! warm_ops {
                     .unwrap()
                     .dense_data()
                     .unwrap(),
-            )
-        });
-        assert_warm_hits(concat!($label, " compose"), || {
-            bits(a.compose($engine, &square).unwrap().dense_data().unwrap())
-        });
-        assert_warm_hits(concat!($label, " contract"), || {
-            bits(
-                a.contract(
-                    $engine,
-                    &matrix,
-                    ContractSpec::new(&[0], &[1], &[0, 1, 2], &[3]),
-                )
-                .unwrap()
-                .dense_data()
-                .unwrap(),
             )
         });
     }};

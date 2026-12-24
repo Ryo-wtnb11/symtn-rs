@@ -913,12 +913,10 @@ where
     )
 }
 
-/// The multiplicity-free route of `staged`: the resident route of an equal
-/// earlier request or the canonical core, resolved without any context,
-/// else the rest of the planner under the lease's coefficient lane, which
-/// publishes the route. After the caller's `miss` of the same key, the
-/// resident route is not looked up again. Why the lane only on a miss: a
-/// warm call replays without resolving it.
+/// The multiplicity-free route of `staged`: the canonical core, resolved
+/// without any context, else the rest of the planner under the lease's
+/// coefficient lane. Why the lane only past the core: a warm call replays
+/// without resolving it.
 #[allow(private_bounds)]
 fn route_multiplicity_free<R, D>(
     engine: &mut dyn symtn_dense::Engine,
@@ -928,57 +926,53 @@ fn route_multiplicity_free<R, D>(
         R,
         symtn_tensors::MultiplicityFreeContractStage<R>,
     >,
-    miss: Option<&symtn_tensors::ResidentRouteMiss<'_>>,
 ) -> Result<symtn_tensors::StorageContractResolution<R::Scalar>, Error>
 where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
     D: TensorScalar + crate::engine_lease::MultiplicityFreeCoefficientLane<R::Scalar>,
 {
-    let core = match miss {
-        Some(miss) => staged.try_core_after(miss)?,
-        None => staged.try_core()?,
-    };
-    match core {
+    match staged.try_core()? {
         symtn_tensors::CoreRoute::Hit(core) => Ok(core),
         symtn_tensors::CoreRoute::Miss(miss) => Ok(D::lane(lease.context())?
             .plan_staged_contract_beyond_core::<R>(engine, staged, miss)?),
     }
 }
 
-/// Where a multiplicity-free contraction writes: the `target` a resident
-/// route was planned into, or the staged destination.
+/// Where a multiplicity-free contraction writes: the space a resident route
+/// was planned into, or the staged destination.
 // Why not box the staged arm: this is one stack temporary of one call, and
 // a box would allocate on every staged contraction.
 #[allow(clippy::large_enum_variant)]
-enum MultiplicityFreeDestination<'t, 's, R> {
-    Resident(&'t BoundDynamicFusionMapSpace<R>),
+enum MultiplicityFreeDestination<'s, R> {
+    Resident(BoundDynamicFusionMapSpace<R>),
     Staged(symtn_tensors::StagedContract<'s, R, symtn_tensors::MultiplicityFreeContractStage<R>>),
 }
 
 /// The one multiplicity-free contraction and composition body, on any
 /// storage and for every coefficient lane (TensorKit `tensorcontract!` has
-/// no symbol-type dispatch). Into an existing `target`, the resident route
-/// of the request is replayed without staging
-/// ([`symtn_tensors::resident_contract_route`]); otherwise the destination
-/// is staged and checked against `target`, then routed on the engine's
-/// context ([`route_multiplicity_free`]). Then `admit` (an `_into` entry's
-/// destination ownership), the storage's `kernel` on the route's replay,
-/// and the commit, which is `target` when there is one. `S` picks the
-/// engine that plans and replays. Checked Generic has no resident arm
-/// ([`super::mode_dispatch`]'s `contract_staged_checked_generic`).
+/// no symbol-type dispatch). The resident route of the request is replayed
+/// without staging into the space it was planned for
+/// ([`symtn_tensors::resident_contract_route`]), when that is `target`'s or
+/// there is no `target`; otherwise the destination is staged and checked
+/// against `target`, then routed on the engine's context
+/// ([`route_multiplicity_free`]) and the route published. Then `admit` (an
+/// `_into` entry's destination ownership), the storage's `kernel` on the
+/// route's replay, and the commit. Returns the space written, by value
+/// `target`'s when there is one. `S` picks the engine that plans and
+/// replays. Checked Generic has no resident arm ([`super::mode_dispatch`]'s
+/// `contract_staged_checked_generic`).
 ///
-/// What a hit skips, and why it is safe: the staging and its operand checks
-/// are a function of what the route key fixes, and the key's destination is
-/// `target` itself, so the resident route was planned into `target`'s
-/// structure. A hit needs every stored length to be its space's, which the
-/// staging otherwise reports.
+/// What a hit skips, and why it is safe: the staging, its operand checks and
+/// the space it derives are a function of what the route key fixes. A hit
+/// needs every stored length to be its space's, which the staging otherwise
+/// reports.
 #[allow(private_bounds)]
 pub(super) fn contract_resident_or_staged_multiplicity_free<'a, R, D, S, X, T>(
     engines: &mut Engines<'_>,
     [lhs, rhs]: [ContractInput<'a, R>; 2],
     request: symtn_tensors::ContractRequest<'a>,
-    target: Option<&'a BoundDynamicFusionMapSpace<R>>,
+    target: Option<&BoundDynamicFusionMapSpace<R>>,
     admit: impl FnOnce() -> Result<X, Error>,
     kernel: impl FnOnce(
         &mut Engines<'_>,
@@ -993,12 +987,10 @@ where
     S: ContractExec<R, D>,
 {
     let operands = (lhs.operand(), rhs.operand());
-    let resident = match target {
-        Some(target) if lhs.stored_len_matches() && rhs.stored_len_matches() => {
-            symtn_tensors::resident_contract_route(target, operands.0, operands.1, request)?
-                .map(|route| (target, route))
-        }
-        _ => None,
+    let resident = if lhs.stored_len_matches() && rhs.stored_len_matches() {
+        symtn_tensors::resident_contract_route(lhs.storage(), operands.0, operands.1, request)?
+    } else {
+        None
     };
     #[cfg(test)]
     if resident.is_some() {
@@ -1007,20 +999,20 @@ where
     crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         let adjoints;
         let (resolution, admitted, destination) = match resident {
-            Some((target, symtn_tensors::ResidentRoute::Hit(resolution))) => (
-                resolution,
-                admit()?,
-                MultiplicityFreeDestination::Resident(target),
-            ),
+            Some(symtn_tensors::ResidentRoute::Hit(space, resolution))
+                if target.is_none_or(|target| target.space() == space.space()) =>
+            {
+                (
+                    resolution,
+                    admit()?,
+                    MultiplicityFreeDestination::Resident(space),
+                )
+            }
+            // A hit for another space than `target`'s ends in the staging's
+            // `require_destination`.
             resident => {
-                let miss = match resident {
-                    Some((_, symtn_tensors::ResidentRoute::Miss(miss))) => {
-                        #[cfg(test)]
-                        super::probe::hit(super::probe::Event::ContractRoutePlanned);
-                        Some(miss)
-                    }
-                    _ => None,
-                };
+                #[cfg(test)]
+                super::probe::hit(super::probe::Event::ContractRoutePlanned);
                 adjoints = [
                     lhs.lazy_adjoint::<MultiplicityFreeAdmissionMode>()?,
                     rhs.lazy_adjoint::<MultiplicityFreeAdmissionMode>()?,
@@ -1038,10 +1030,9 @@ where
                     crate::typed::resolve_engine::<S>(engines),
                     lease,
                     &mut staged,
-                    miss.as_ref(),
                 )?;
-                if let Some(miss) = miss {
-                    miss.publish(staged.destination(), &resolution);
+                if let Some(symtn_tensors::ResidentRoute::Miss(miss)) = resident {
+                    miss.publish(&staged, &resolution);
                 }
                 (
                     resolution,
@@ -1051,8 +1042,8 @@ where
             }
         };
         let written = match &destination {
-            MultiplicityFreeDestination::Resident(target) => {
-                (target.space(), target.space().required_len())
+            MultiplicityFreeDestination::Resident(space) => {
+                (space.space(), space.space().required_len())
             }
             MultiplicityFreeDestination::Staged(staged) => {
                 (staged.destination(), staged.destination_len())
@@ -1063,11 +1054,9 @@ where
             ContractReplay::new::<MultiplicityFreeTreeLane>(lease, &resolution, written, operands),
             admitted,
         )?;
-        let space = match (target, destination) {
-            (None, MultiplicityFreeDestination::Staged(staged)) => staged.commit(&resolution)?,
-            (Some(target), _) | (None, MultiplicityFreeDestination::Resident(target)) => {
-                target.clone()
-            }
+        let space = match destination {
+            MultiplicityFreeDestination::Resident(space) => space,
+            MultiplicityFreeDestination::Staged(staged) => staged.commit(&resolution)?,
         };
         Ok((space, value))
     })

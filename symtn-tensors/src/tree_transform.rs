@@ -7,6 +7,8 @@ pub use cache::{
     RegionDevices,
 };
 
+#[cfg(test)]
+pub(crate) use cache::ResidentContraction;
 pub use cache::{
     admit_exact_tree_pair_layout, exact_layout_tree_pair_hit, TreeTransformOperationView,
 };

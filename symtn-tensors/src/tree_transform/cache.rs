@@ -73,6 +73,8 @@ pub(crate) use coefficients::{
     SourceGroup, TraceTermReuse,
 };
 pub(crate) use contract_route::ContractRouteProbe;
+#[cfg(test)]
+pub(crate) use contract_route::ResidentContraction;
 pub use contributions::{trace_contributions, tree_transform_contributions};
 pub use subset::{trace_subset, tree_transform_subset, RegionDevices};
 

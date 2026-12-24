@@ -2833,32 +2833,57 @@ mod route_host_tests;
 #[path = "partition_tests.rs"]
 mod partition_tests;
 
-/// The staged request of `case`, as the typed facade stages it.
-fn staged<R>(
-    case: &Case<R>,
-) -> crate::StagedContract<'_, R, crate::contract::context::MultiplicityFreeContractStage<R>>
+/// The route and destination of `request` as the typed facade resolves them:
+/// the resident ones, else staged, planned and published.
+fn resolve<R>(
+    engine: &mut dyn Engine,
+    context: &mut Context<f64>,
+    [lhs, rhs]: [crate::FusionSource<'_, R>; 2],
+    request: crate::ContractRequest<'_>,
+) -> (
+    BoundDynamicFusionMapSpace<R>,
+    crate::StorageContractResolution<f64>,
+)
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::CheckedFusionAlgebra,
 {
-    crate::StagedContract::multiplicity_free(
-        (
-            crate::FusionSource::Direct(&case.lhs),
-            case.lhs.space().required_len(),
-        ),
-        (
-            crate::FusionSource::Direct(&case.rhs),
-            case.rhs.space().required_len(),
-        ),
-        crate::ContractRequest::Contract {
-            axes: case.axes(),
-            codomain_rank: case.dst().space().nout(),
-        },
-    )
-    .unwrap()
+    let resident =
+        crate::resident_contract_route(lhs.storage(), lhs.operand(), rhs.operand(), request)
+            .unwrap();
+    let miss = match resident {
+        Some(crate::ResidentRoute::Hit(space, resolution)) => return (space, resolution),
+        Some(crate::ResidentRoute::Miss(miss)) => Some(miss),
+        None => None,
+    };
+    let mut staged = staged([lhs, rhs], request);
+    let resolution = match staged.try_core().unwrap() {
+        crate::CoreRoute::Hit(resolution) => resolution,
+        crate::CoreRoute::Miss(miss) => context
+            .plan_staged_contract_beyond_core(engine, &mut staged, miss)
+            .unwrap(),
+    };
+    if let Some(miss) = miss {
+        miss.publish(&staged, &resolution);
+    }
+    (staged.commit(&resolution).unwrap(), resolution)
 }
 
-/// The staged route of `case` as the typed facade resolves it, its kind,
-/// and the candidate walks and route-cache hits the resolution took.
+/// The staging of `request`, which reads no route cache.
+fn staged<'a, R>(
+    [lhs, rhs]: [crate::FusionSource<'a, R>; 2],
+    request: crate::ContractRequest<'a>,
+) -> crate::StagedContract<'a, R, crate::contract::context::MultiplicityFreeContractStage<R>>
+where
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::CheckedFusionAlgebra,
+{
+    let side = |source: crate::FusionSource<'a, R>| {
+        (source, source.operand().storage_space().required_len())
+    };
+    crate::StagedContract::multiplicity_free(side(lhs), side(rhs), request).unwrap()
+}
+
+/// The route of `case` as the typed facade resolves it, its kind, and the
+/// candidate walks and route-cache hits the resolution took.
 fn staged_route<R>(
     engine: &mut dyn Engine,
     context: &mut Context<f64>,
@@ -2872,14 +2897,17 @@ fn staged_route<R>(
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::CheckedFusionAlgebra,
 {
-    let mut staged = staged(case);
+    let codomain_rank = case.dst().space().nout();
     let rec = crate::probe::record();
-    let resolution = match staged.try_core().unwrap() {
-        crate::CoreRoute::Hit(resolution) => resolution,
-        crate::CoreRoute::Miss(miss) => context
-            .plan_staged_contract_beyond_core(engine, &mut staged, miss)
-            .unwrap(),
-    };
+    let (_, resolution) = resolve(
+        engine,
+        context,
+        [&case.lhs, &case.rhs].map(crate::FusionSource::Direct),
+        crate::ContractRequest::Contract {
+            axes: case.axes(),
+            codomain_rank,
+        },
+    );
     let kind = if resolution.copy_c().is_some() {
         RouteKind::CopyC
     } else if resolution.is_dynamic_tree() {
@@ -2941,20 +2969,16 @@ fn compose_route<R>(
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::CheckedFusionAlgebra,
 {
-    let staged = crate::StagedContract::multiplicity_free(
-        (crate::FusionSource::Direct(lhs), lhs.space().required_len()),
-        (
-            crate::FusionSource::Adjoint(rhs),
-            rhs.parent().space().required_len(),
-        ),
-        crate::ContractRequest::Compose,
-    )
-    .unwrap();
     let rec = crate::probe::record();
-    assert!(matches!(
-        staged.try_core().unwrap(),
-        crate::CoreRoute::Hit(_)
-    ));
+    resolve(
+        &mut symtn_dense::CpuEngine::serial(),
+        &mut Context::default(),
+        [
+            crate::FusionSource::Direct(lhs),
+            crate::FusionSource::Adjoint(rhs),
+        ],
+        crate::ContractRequest::Compose,
+    );
     (
         rec.get(crate::probe::Event::ContractRouteHit),
         rec.get(crate::probe::Event::CoreContractPreflight),
@@ -2983,9 +3007,146 @@ fn a_warm_composition_compiles_no_route() {
     assert_eq!(compose_route(&lhs, &rhs), (1, 0));
 }
 
+/// Requests that differ from the first in one determinant each: an operand's
+/// orientation, the contracted legs, the output order, the output split, a leg's dual flag, a leg
+/// sector no block carries, the rule instance. Each resolves, cold and
+/// warm, to the destination its own staging derives, and no two agree.
+#[test]
+fn one_changed_determinant_changes_the_destination() {
+    let _guard = crate::test_support::CACHE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    symtn_core::clear_structure_caches();
+    type Zn = symtn_core::ZNFusionRule;
+    let rules = [3, 4].map(|n| Arc::new(Zn::new(n).unwrap()));
+    // Charges 0 and 1 both exist in Z3 and Z4, and every coupled charge
+    // below stays under 3, so the two instances give equal block layouts.
+    let leg = |charges: &[(usize, usize)], dual| {
+        SectorLeg::new(charges.iter().map(|&(q, n)| (SectorId::new(q), n)), dual)
+    };
+    // `[v, p] <- [v, q]`, square on the contracted leg `v` only.
+    let operand = |rule: &Arc<Zn>, p: SectorLeg, q: SectorLeg| {
+        let v = || leg(&[(0, 2)], false);
+        space(rule, vec![v(), p], vec![v(), q])
+    };
+    let (p, q) = (
+        || leg(&[(0, 3), (1, 1)], false),
+        || leg(&[(0, 5), (1, 1)], false),
+    );
+    let base = operand(&rules[0], p(), q());
+    let dual = operand(&rules[0], leg(&[(0, 3)], true), leg(&[(0, 5)], false));
+    let plain = operand(&rules[0], leg(&[(0, 3)], false), leg(&[(0, 5)], false));
+    // Charge 2 of the codomain leg fuses into no block: the domain has none.
+    let dead = operand(
+        &rules[0],
+        leg(&[(0, 3), (2, 7)], false),
+        leg(&[(0, 5)], false),
+    );
+    let other_rule = operand(&rules[1], p(), q());
+    let adjoint =
+        crate::LazyAdjointSpace::new::<symtn_core::MultiplicityFreeAdmissionMode>(base.clone())
+            .unwrap();
+    use crate::FusionSource::{Adjoint, Direct};
+    let order: [usize; 6] = [0, 1, 2, 3, 4, 5];
+    let swapped: [usize; 6] = [1, 0, 2, 3, 4, 5];
+    type Request<'a> = (
+        &'static str,
+        [crate::FusionSource<'a, Zn>; 2],
+        [usize; 2],
+        &'a [usize; 6],
+        usize,
+    );
+    let requests: [Request<'_>; 10] = [
+        ("base", [Direct(&base), Direct(&base)], [2, 0], &order, 2),
+        (
+            "lhs adjoint",
+            [Adjoint(&adjoint), Direct(&base)],
+            [2, 0],
+            &order,
+            2,
+        ),
+        (
+            "rhs adjoint",
+            [Direct(&base), Adjoint(&adjoint)],
+            [2, 0],
+            &order,
+            2,
+        ),
+        ("legs", [Direct(&base), Direct(&base)], [0, 2], &order, 2),
+        ("order", [Direct(&base), Direct(&base)], [2, 0], &swapped, 2),
+        ("split", [Direct(&base), Direct(&base)], [2, 0], &order, 1),
+        (
+            "rule",
+            [Direct(&other_rule), Direct(&other_rule)],
+            [2, 0],
+            &order,
+            2,
+        ),
+        (
+            "plain leg",
+            [Direct(&plain), Direct(&base)],
+            [2, 0],
+            &order,
+            2,
+        ),
+        (
+            "dual leg",
+            [Direct(&dual), Direct(&base)],
+            [2, 0],
+            &order,
+            2,
+        ),
+        (
+            "dead sector",
+            [Direct(&dead), Direct(&base)],
+            [2, 0],
+            &order,
+            2,
+        ),
+    ];
+    assert_eq!(
+        plain.space().structure().sector_structure().block_count(),
+        dead.space().structure().sector_structure().block_count(),
+        "premise: the dead sector carries no block"
+    );
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let mut context = Context::<f64>::default();
+    let mut destinations = Vec::<(&str, BoundDynamicFusionMapSpace<Zn>)>::new();
+    for warm in [false, true] {
+        for (name, operands, legs, output, codomain_rank) in &requests {
+            let request = crate::ContractRequest::Contract {
+                axes: TensorContractSpec::new(
+                    &legs[..1],
+                    &legs[1..],
+                    OutputAxisOrder::from_axes(*output),
+                ),
+                codomain_rank: *codomain_rank,
+            };
+            let rec = crate::probe::record();
+            let (destination, _) = resolve(engine, &mut context, *operands, request);
+            assert_eq!(
+                (
+                    rec.get(crate::probe::Event::ContractRouteHit),
+                    rec.get(crate::probe::Event::FinalResultLayoutBuild) == 0
+                ),
+                (usize::from(warm), warm),
+                "{name}: a hit stages nothing"
+            );
+            let staged = staged(*operands, request);
+            assert_eq!(destination.space(), staged.destination(), "{name}");
+            if !warm {
+                for (other, space) in &destinations {
+                    assert_ne!(destination.space(), space.space(), "{name} against {other}");
+                }
+                destinations.push((name, destination));
+            }
+        }
+    }
+}
+
 /// What: a kept route is charged at least for what it pins: the operand
 /// and destination structures with their materialized region memos, the
-/// CopyC temporary, and each transformer's core, every one in full.
+/// destination's HomSpace, the CopyC temporary, and each transformer's core, every one in full.
 #[test]
 fn a_kept_route_is_charged_for_everything_it_pins() {
     let _guard = crate::test_support::CACHE_TEST_LOCK
@@ -3001,7 +3162,8 @@ fn a_kept_route_is_charged_for_everything_it_pins() {
         };
         let mut pinned = structure(case.lhs.space().structure())
             + structure(case.rhs.space().structure())
-            + structure(case.dst().space().structure());
+            + structure(case.dst().space().structure())
+            + case.dst().space().homspace().charged_retained_bytes();
         if let Some(copy) = resolution.copy_c() {
             pinned += structure(copy.temporary_structure())
                 + copy.transform().replay_core().charged_bytes();
@@ -3011,10 +3173,14 @@ fn a_kept_route_is_charged_for_everything_it_pins() {
             let (transform, ..) = artifact.test_lhs_transform();
             pinned += transform.replay_core().charged_bytes();
         }
+        let charged = crate::tree_transform::ResidentContraction {
+            destination: case.dst().validated_layout(),
+            resolution,
+        }
+        .charged_bytes();
         assert!(
-            resolution.charged_bytes() >= pinned,
-            "{expected:?}: charged {} < pinned {pinned}",
-            resolution.charged_bytes()
+            charged >= pinned,
+            "{expected:?}: charged {charged} < pinned {pinned}"
         );
     }
 }
@@ -3059,6 +3225,45 @@ fn a_route_the_cache_refuses_pins_no_structure() {
     );
 }
 
+/// What: a route over a structure the structure cache refused is not kept:
+/// neither one into such a destination, nor one from such operands, which
+/// has no key.
+#[test]
+fn a_route_over_a_refused_structure_is_not_kept() {
+    if crate::test_support::run_isolated_or_return(
+        "SYMTN_TENSORS_ROUTE_OVER_REFUSED_STRUCTURE_ISOLATED",
+        "contract::storage_contract_tests::a_route_over_a_refused_structure_is_not_kept",
+    ) {
+        return;
+    }
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let mut context = Context::<f64>::default();
+    let kind = symtn_core::StructureCacheKind::DegeneracyStructure;
+    let u1 = Arc::new(U1FusionRule);
+    let [(resident, _), ..] = route_cases(&u1);
+    symtn_core::set_structure_cache_byte_budget(kind, 0);
+    let [(refused, _), ..] = route_cases(&u1);
+    for (case, canonical) in [(&resident, true), (&refused, false)] {
+        assert_eq!(case.lhs.space().structure().is_canonical(), canonical);
+        for _ in 0..2 {
+            let (_, kind, _, hits) = staged_route(engine, &mut context, case);
+            assert_eq!((kind, hits), (RouteKind::Core, 0));
+        }
+    }
+    let operands = [&refused.lhs, &refused.rhs].map(|space| FusionOperand::direct(space.space()));
+    assert!(crate::resident_contract_route(
+        &refused.lhs,
+        operands[0],
+        operands[1],
+        crate::ContractRequest::Contract {
+            axes: refused.axes(),
+            codomain_rank: refused.dst().space().nout(),
+        },
+    )
+    .unwrap()
+    .is_none());
+}
+
 /// What: a route whose transformer is not resident is not kept, so the
 /// cache never holds a transformer it refused; the same route with its
 /// resident transformer is.
@@ -3096,10 +3301,26 @@ fn a_route_over_a_refused_transformer_is_not_kept() {
     let refused = crate::StorageContractResolution::new(
         crate::contract::resolution::ContractRoute::CopyC(refused),
     );
-    let staged = staged(&case);
-    let probe = staged.route_probe().unwrap().unwrap();
-    probe.publish(&refused);
-    assert!(probe.lookup::<f64>().is_none());
-    probe.publish(&resident);
-    assert!(probe.lookup::<f64>().is_some());
+    let operands = [&case.lhs, &case.rhs].map(crate::FusionSource::Direct);
+    let request = crate::ContractRequest::Contract {
+        axes: case.axes(),
+        codomain_rank: dst.space().nout(),
+    };
+    let staged = staged(operands, request);
+    for (resolution, kept) in [(&refused, false), (&resident, true)] {
+        let probe = || {
+            crate::resident_contract_route(
+                &case.lhs,
+                operands[0].operand(),
+                operands[1].operand(),
+                request,
+            )
+            .unwrap()
+        };
+        let Some(crate::ResidentRoute::Miss(miss)) = probe() else {
+            panic!("premise: no route is resident");
+        };
+        miss.publish(&staged, resolution);
+        assert_eq!(matches!(probe(), Some(crate::ResidentRoute::Hit(..))), kept);
+    }
 }
