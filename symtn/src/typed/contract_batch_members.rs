@@ -1,9 +1,8 @@
-//! `ContractPlan` Host member replays of the Core and CopyC
-//! routes on one plan and workspace across B = 1, 2, 17, 1, into fresh and
-//! NaN-poisoned destinations, against the eager `contract` of each member's
-//! own operands (independently checked against TensorKit's `blas_contract!`
-//! steps and the physical-basis contraction in
-//! `tests/engine_suites/contract.rs`).
+//! Host member replays of the Core and CopyC routes on one engine across
+//! B = 1, 2, 17, 1, into fresh and NaN-poisoned destinations, against the
+//! eager `contract` of each member's own operands (independently checked
+//! against TensorKit's `blas_contract!` steps and the physical-basis
+//! contraction in `tests/engine_suites/contract.rs`).
 
 use super::*;
 use crate::sector::{charge, U1FusionRule};
@@ -70,7 +69,9 @@ fn check_members(
     let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
     let spec = ContractSpec::new(lhs_axes, &[0], codomain, &[2]);
-    let mut plan_and_workspace = None;
+    let (route, _) = route(engine, &a, &b, Some(spec));
+    assert_eq!(route.copy_c().is_some(), copy_c, "{name}");
+    assert!(!route.is_dynamic_tree(), "{name}");
     for members in [1, 2, 17, 1] {
         let mut lhs = StackedTensorMap::pack(&vec![&a; members]).unwrap();
         let mut rhs = StackedTensorMap::pack(&vec![&b; members]).unwrap();
@@ -78,18 +79,10 @@ fn check_members(
         let rhs_len = rhs.storage.len();
         lhs.storage = exact(lhs_len, 1);
         rhs.storage = exact(rhs_len, 3);
-        let (plan, workspace) = plan_and_workspace.get_or_insert_with(|| {
-            let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
-            let workspace = plan.workspace().unwrap();
-            (plan, workspace)
-        });
-        assert_eq!(plan.copy_c().is_some(), copy_c, "{name}");
-        assert!(!plan.resolution.is_dynamic_tree(), "{name}");
-        plan.execute(engine, &lhs, &rhs, workspace).unwrap();
-        let mut dst = workspace.take_output().unwrap();
+        let mut dst = lhs.contract(engine, &rhs, spec).unwrap();
         assert_members_are_eager(engine, name, &dst, &lhs, &rhs, spec, members);
         dst.storage.fill(f64::NAN);
-        plan.execute_into(engine, &lhs, &rhs, workspace, Dest::overwrite(&mut dst))
+        lhs.contract_into(engine, &rhs, spec, Dest::overwrite(&mut dst))
             .unwrap();
         assert_members_are_eager(engine, name, &dst, &lhs, &rhs, spec, members);
     }

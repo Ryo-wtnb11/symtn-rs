@@ -1,7 +1,6 @@
 //! CopyC member tests: the direct core into the temporary (one
 //! member-expanded batch), then one completed output transform over every
-//! member. The Host replay itself is the one route executor
-//! (`symtn_tensors::HostContractMembersWorkspace`).
+//! member.
 
 #[cfg(test)]
 mod tests {
@@ -47,103 +46,6 @@ mod tests {
 
     include!("../../tests/common/spy_executor.rs");
 
-    /// The CopyC temporary is born zero and only the core GEMMs write it,
-    /// at member offsets that do not depend on `B`: its
-    /// inactive block stays zero across `B` changes and warm
-    /// replays without a refill, so a warm call submits exactly what the
-    /// first call on a fresh temporary did.
-    #[cfg(feature = "cuda")]
-    #[test]
-    #[ignore = "requires a real CUDA device"]
-    fn cuda_copy_c_inactive_temporary_stays_zero_without_refill() {
-        let cpu = &mut crate::typed::CpuEngine::serial();
-        let cuda =
-            &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
-        let v = GradedSpace::new(
-            U1FusionRule,
-            [(charge(0), 1), (charge(1), 2), (charge(2), 1)],
-        )
-        .unwrap();
-        let w = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
-        let a = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &v], [&w], 55).unwrap();
-        let b = TensorMap::<_, f64>::rand_with_seed(cpu, [&w], [&v], 56).unwrap();
-        let spec = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
-        let pack = |cuda: &mut crate::typed::CudaEngine, tensors: &[TensorMap<_, f64>]| {
-            StackedTensorMap::pack(&tensors.iter().collect::<Vec<_>>())
-                .unwrap()
-                .place(cuda)
-                .unwrap()
-        };
-        let (a_stack, b_stack) = (
-            pack(cuda, std::slice::from_ref(&a)),
-            pack(cuda, std::slice::from_ref(&b)),
-        );
-        let plan = ContractPlan::new(cuda, &a_stack, &b_stack, spec).unwrap();
-        assert!(plan.copy_c().is_some());
-        assert_eq!(
-            plan.resolution
-                .core_plan()
-                .inactive_destination_regions()
-                .len(),
-            1
-        );
-        let mut workspace = plan.workspace().unwrap();
-        let mut first_submissions = None;
-        for (call, count) in [2, 1, 2].into_iter().enumerate() {
-            let lhs: Vec<_> = (0..count)
-                .map(|i| a.scale(cpu, 1.0 + (call * 2 + i) as f64 / 8.0).unwrap())
-                .collect();
-            let rhs: Vec<_> = (0..count)
-                .map(|i| b.scale(cpu, 1.0 - (call + i) as f64 / 16.0).unwrap())
-                .collect();
-            let expected: Vec<_> = lhs
-                .iter()
-                .zip(&rhs)
-                .map(|(l, r)| l.contract(cpu, r, spec).unwrap())
-                .collect();
-            let (lhs, rhs) = (pack(cuda, &lhs), pack(cuda, &rhs));
-            let before = symtn_dense::cuda_transfer_stats();
-            plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
-            let after = symtn_dense::cuda_transfer_stats();
-            let core = |stats: symtn_dense::CudaTransferStats| {
-                stats.gemm_calls + stats.grouped_gemm_launches
-            };
-            let submitted = core(after) - core(before);
-            let first = *first_submissions.get_or_insert(submitted);
-            assert_eq!(submitted, first, "call {call}: no temporary refill");
-            let poisoned: Vec<_> = expected
-                .iter()
-                .map(|e| e.scale(cpu, f64::NAN).unwrap())
-                .collect();
-            let mut dst = pack(cuda, &poisoned);
-            let before = symtn_dense::cuda_transfer_stats();
-            plan.execute_into(cuda, &lhs, &rhs, &mut workspace, Dest::overwrite(&mut dst))
-                .unwrap();
-            let after = symtn_dense::cuda_transfer_stats();
-            assert_eq!(
-                core(after) - core(before),
-                first,
-                "call {call}: no temporary refill"
-            );
-            let actual = dst.place(&mut crate::typed::CpuEngine::serial()).unwrap();
-            for (i, expected) in expected.iter().enumerate() {
-                for (&value, &reference) in actual
-                    .member(cpu, i)
-                    .unwrap()
-                    .dense_data()
-                    .unwrap()
-                    .iter()
-                    .zip(expected.dense_data().unwrap())
-                {
-                    assert!(value.is_finite(), "call {call} member {i}");
-                    let tolerance =
-                        128.0 * 64.0_f64.sqrt() * f64::EPSILON * reference.abs().max(1.0);
-                    assert!((value - reference).abs() <= tolerance);
-                }
-            }
-        }
-    }
-
     #[test]
     fn labeled_copy_c_routes_are_admitted_at_every_payload_precision() {
         let engine = &mut symtn_dense::CpuEngine::serial();
@@ -178,14 +80,12 @@ mod tests {
                 ];
                 for (name, lhs, rhs, lhs_axes, rhs_axes, output) in cases {
                     let spec = ContractSpec::new(&lhs_axes, &rhs_axes, &output[..2], &output[2..]);
+                    let (route, _) = route(engine, &lhs, &rhs, Some(spec));
+                    assert!(route.copy_c().is_some(), "{name}");
                     for members in [1, 2, 17] {
                         let left = StackedTensorMap::pack(&vec![&lhs; members]).unwrap();
                         let right = StackedTensorMap::pack(&vec![&rhs; members]).unwrap();
-                        let plan = ContractPlan::new(engine, &left, &right, spec).unwrap();
-                        plan.copy_c()
-                            .unwrap_or_else(|| panic!("{name} did not choose CopyC"));
-                        let mut workspace = plan.workspace().unwrap();
-                        plan.execute(engine, &left, &right, &mut workspace).unwrap();
+                        left.contract(engine, &right, spec).unwrap();
                     }
                 }
             }};
@@ -227,10 +127,8 @@ mod tests {
             ([0, 1], [2, 3], [3, 2], [1, 0]),
         ] {
             let spec = ContractSpec::new(&lhs_axes, &rhs_axes, &codomain, &domain);
-            let lhs = StackedTensorMap::pack(&[&a]).unwrap();
-            let rhs = StackedTensorMap::pack(&[&b]).unwrap();
-            let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
-            let transform = plan.copy_c().expect("route must choose CopyC").transform();
+            let (route, _) = route(engine, &a, &b, Some(spec));
+            let transform = route.copy_c().expect("route must choose CopyC").transform();
             assert!(!transform.storage_conjugate());
             let coefficients: Vec<_> = transform
                 .blocks()
@@ -269,13 +167,11 @@ mod tests {
         let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 61).unwrap();
         let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 62).unwrap();
         let spec = ContractSpec::new(&[3, 2], &[1, 0], &[1, 0], &[3, 2]);
+        let (route, space) = route(engine, &a, &b, Some(spec));
+        let copy = route.copy_c().expect("C1p must choose CopyC");
         let mut core_jobs_per_member = 0;
         let mut transform_jobs_per_member = 0;
         for members in [1, 2, 17] {
-            let lhs = StackedTensorMap::pack(&vec![&a; members]).unwrap();
-            let rhs = StackedTensorMap::pack(&vec![&b; members]).unwrap();
-            let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
-            let copy = plan.copy_c().expect("C1p must choose CopyC");
             assert!(
                 copy.transform().blocks().iter().any(|block| match *block {
                     symtn_operations::TreeTransformBlock::Single { coefficient, .. } =>
@@ -285,7 +181,7 @@ mod tests {
                 "this selected SU2 CopyC route must contain a scaled Single move"
             );
             // The member expansion the executor replays at B > 1.
-            let core = Arc::clone(plan.resolution.direct_core().unwrap().0);
+            let core = Arc::clone(route.direct_core().unwrap().0);
             let replay = StackedDirectReplay::new_signed(core, members).unwrap();
             let [dst_len, left_len, right_len] = replay.member_lens();
             let mut core_output = vec![f64::NAN; dst_len * members];
@@ -316,7 +212,7 @@ mod tests {
             assert!(core_jobs_per_member > 0);
             assert_eq!(core.jobs, core_jobs_per_member * members);
 
-            let mut output = vec![f64::NAN; plan.member_len * members];
+            let mut output = vec![f64::NAN; space.space().required_len() * members];
             let transform_counts = Arc::new(SpyCounts::default());
             let mut transform = SpyExecutor::counting(&transform_counts);
             tree_transform_members_raw(
@@ -325,7 +221,7 @@ mod tests {
                 &mut transform,
                 &mut TreeTransformWorkspace::default(),
                 copy.transform(),
-                plan.space.space().structure(),
+                space.space().structure(),
                 copy.temporary_structure(),
                 &mut output,
                 &vec![1.0; copy.temporary_len() * members],

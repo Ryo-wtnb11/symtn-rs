@@ -27,7 +27,6 @@ pub use route_cuda::{
     CudaContractMembersWorkspace,
 };
 #[doc(hidden)]
-pub use route_host::HostContractMembersWorkspace;
 mod dynamic_space;
 mod fusion;
 #[cfg(test)]
@@ -68,9 +67,9 @@ pub use backend::TensorContractBackend;
 pub(crate) use backend::TensorContractWorkspace;
 pub use checked_generic::CheckedContractStage;
 #[cfg(test)]
-pub use context::tensorcontract_fusion_dyn_prelowered_direct_on_storage;
+pub(crate) use context::{plan_compose, tensorcontract_fusion_dyn_prelowered_direct_on_storage};
 pub use context::{
-    plan_compose, resident_contract_route, try_compile_storage_contract_core_route, ResidentRoute,
+    resident_contract_route, try_compile_storage_contract_core_route, ResidentRoute,
     ResidentRouteMiss, TensorContractFusionExecutionContext,
 };
 pub use context::{MultiplicityFreeContractStage, StagedContract};

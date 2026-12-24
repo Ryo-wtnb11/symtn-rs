@@ -43,10 +43,7 @@ fn product_sectors() -> Vec<SectorId> {
 /// (cold) replay, which is the planned eager contraction. Structural
 /// preparation does not include numerical preparation: this path prepares the
 /// dense backend's grouped GEMM plans per call, so its allocations are not
-/// gated. The numerical no-rebuild
-/// contract belongs to the caller-owned member workspace
-/// (`HostContractMembersWorkspace`, gated through `ContractPlan` and
-/// `ComposePlan` in symtn's `prepared_member1_core_reuse`).
+/// gated.
 fn assert_replay_matches_planned_eager<R>(engine: &mut dyn Engine, rule: &R, sectors: &[SectorId])
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + MultiplicityFreeFusionRule + Clone,

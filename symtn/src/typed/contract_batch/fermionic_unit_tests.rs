@@ -5,6 +5,7 @@ use crate::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
+use crate::su2::{su2_irrep, su2_rule};
 use crate::typed::GradedSpace;
 use symtn_dense::Engine;
 use symtn_dense::MatrixOp;
@@ -104,20 +105,13 @@ where
         ("C2p", [0, 1], [2, 3], [3, 2, 1, 0], 1, true, false),
     ];
     for (name, lhs_axes, rhs_axes, output, split, copy_c, swapped_expected) in cases {
-        let spec = super::super::super::ContractSpec::new(
-            &lhs_axes,
-            &rhs_axes,
-            &output[..split],
-            &output[split..],
-        );
-        let left = StackedTensorMap::pack(&[&a]).unwrap();
-        let right = StackedTensorMap::pack(&[&b]).unwrap();
-        let plan = ContractPlan::new(engine, &left, &right, spec).unwrap();
-        assert_eq!(plan.copy_c().is_some(), copy_c, "{name}");
-        assert!(!plan.resolution.is_dynamic_tree(), "{name}");
+        let spec = ContractSpec::new(&lhs_axes, &rhs_axes, &output[..split], &output[split..]);
+        let (route, _) = route(engine, &a, &b, Some(spec));
+        assert_eq!(route.copy_c().is_some(), copy_c, "{name}");
+        assert!(!route.is_dynamic_tree(), "{name}");
         let mut jobs_per_member = 0;
         for members in [1, 2, 17] {
-            let (core, swapped) = plan.resolution.direct_core().expect("unit direct core");
+            let (core, swapped) = route.direct_core().expect("unit direct core");
             core.require_identity_direct_replay().unwrap();
             let replay = StackedDirectReplay::new_signed(Arc::clone(core), members).unwrap();
             if !copy_c {
@@ -268,21 +262,19 @@ fn signed_direct_can_leave_inactive_destination_blocks() {
     let wd = w.dual().unwrap();
     let lhs = TensorMap::<_, f64>::from_subblock_fn(cpu, [&v], [&wd], |_, _| 1.0).unwrap();
     let rhs = TensorMap::<_, f64>::from_subblock_fn(cpu, [&wd], [&v], |_, _| 1.0).unwrap();
-    let left = StackedTensorMap::pack(&[&lhs]).unwrap();
-    let right = StackedTensorMap::pack(&[&rhs]).unwrap();
-    let spec = super::super::super::ContractSpec::new(&[1], &[0], &[0], &[1]);
-    let plan = ContractPlan::new(cpu, &left, &right, spec).unwrap();
-    let core = plan.resolution.direct_core().unwrap().0;
+    let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
+    let (signed, _) = route(cpu, &lhs, &rhs, Some(spec));
+    let core = signed.direct_core().unwrap().0;
     core.require_identity_signed_direct_replay().unwrap();
     assert!(core.require_identity_direct_replay().is_err());
     assert!(!core.inactive_destination_regions().is_empty());
     // Member Core and CopyC admit the signed core; only a DynamicTree
     // core must be unit.
-    plan.resolution.admit_cuda_members().unwrap();
-    let reversed = super::super::super::ContractSpec::new(&[1], &[0], &[1], &[0]);
-    let copy_c = ContractPlan::new(cpu, &left, &right, reversed).unwrap();
+    signed.admit_cuda_members().unwrap();
+    let reversed = ContractSpec::new(&[1], &[0], &[1], &[0]);
+    let copy_c = route(cpu, &lhs, &rhs, Some(reversed)).0;
     assert!(copy_c.copy_c().is_some());
-    copy_c.resolution.admit_cuda_members().unwrap();
+    copy_c.admit_cuda_members().unwrap();
 }
 
 #[cfg(feature = "cuda")]
@@ -313,23 +305,9 @@ where
         .unwrap()
     });
     let split = codomains[0].len() + domains[0].len() - lhs_axes.len();
-    let spec = super::super::super::ContractSpec::new(
-        lhs_axes,
-        rhs_axes,
-        &output[..split],
-        &output[split..],
-    );
-    let plan = ContractPlan::new(
-        cpu,
-        &StackedTensorMap::pack(&[&a]).unwrap(),
-        &StackedTensorMap::pack(&[&b]).unwrap(),
-        spec,
-    )
-    .unwrap();
-    (
-        plan.resolution.is_dynamic_tree(),
-        plan.resolution.admit_cuda_members(),
-    )
+    let spec = ContractSpec::new(lhs_axes, rhs_axes, &output[..split], &output[split..]);
+    let (route, _) = route(cpu, &a, &b, Some(spec));
+    (route.is_dynamic_tree(), route.admit_cuda_members())
 }
 
 /// Device-free pin of the public CUDA fixtures: U(1) and fermionic
@@ -444,17 +422,14 @@ fn check_signed_classes<R>(
     let a = TensorMap::<_, f64>::from_subblock_fn(engine, [v], [&dual], |_, _| 1.0).unwrap();
     let b = TensorMap::<_, f64>::from_subblock_fn(engine, [&dual], [v], |_, _| 1.0).unwrap();
     let (lhs, rhs) = if swapped_expected { (b, a) } else { (a, b) };
-    let left = StackedTensorMap::pack(&[&lhs]).unwrap();
-    let right = StackedTensorMap::pack(&[&rhs]).unwrap();
     let lhs_axes = [usize::from(!swapped_expected)];
     let rhs_axes = [usize::from(swapped_expected)];
     let output = if swapped_expected { [1, 0] } else { [0, 1] };
-    let spec =
-        super::super::super::ContractSpec::new(&lhs_axes, &rhs_axes, &output[..1], &output[1..]);
-    let plan = ContractPlan::new(engine, &left, &right, spec).unwrap();
-    assert!(plan.copy_c().is_none());
-    assert!(!plan.resolution.is_dynamic_tree());
-    let (core, swapped) = plan.resolution.direct_core().unwrap();
+    let spec = ContractSpec::new(&lhs_axes, &rhs_axes, &output[..1], &output[1..]);
+    let (route, _) = route(engine, &lhs, &rhs, Some(spec));
+    assert!(route.copy_c().is_none());
+    assert!(!route.is_dynamic_tree());
+    let (core, swapped) = route.direct_core().unwrap();
     assert_eq!(core.require_identity_direct_replay().is_ok(), negative == 0);
     core.require_identity_signed_direct_replay().unwrap();
     for members in [1, 2, 17] {

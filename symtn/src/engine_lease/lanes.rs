@@ -145,26 +145,6 @@ impl Ctxs {
         .fold(0, usize::saturating_add)
     }
 
-    /// The dense executors' kept call scratch of every built lane.
-    pub(crate) fn dense_scratch_bytes(&self) -> usize {
-        let first = match &self.first {
-            None => 0,
-            Some(FirstLane::F64(lane)) => dense_scratch_bytes(lane),
-            Some(FirstLane::C64(lane)) => dense_scratch_bytes(lane),
-            Some(FirstLane::F32(lane)) => dense_scratch_bytes(lane),
-            Some(FirstLane::C32(lane)) => dense_scratch_bytes(lane),
-        };
-        [
-            first,
-            self.f64.as_deref().map_or(0, dense_scratch_bytes),
-            self.c64.as_deref().map_or(0, dense_scratch_bytes),
-            self.f32.as_deref().map_or(0, dense_scratch_bytes),
-            self.c32.as_deref().map_or(0, dense_scratch_bytes),
-        ]
-        .into_iter()
-        .fold(0, usize::saturating_add)
-    }
-
     /// Offers the payload-sized buffers of every built lane to `shed`.
     pub(crate) fn shed_payload_buffers(&mut self, shed: &mut dyn FnMut(usize) -> bool) {
         match &mut self.first {
@@ -205,7 +185,7 @@ macro_rules! rule_lanes {
 
 macro_rules! define_tensor_execution_context {
     ($( $field:ident ),+ $(,)?) => {
-        /// Host tensor execution scratch of one operation or prepared workspace.
+        /// Host tensor execution scratch of one operation.
         pub(crate) struct TensorExecutionContext {
             $(pub(crate) $field: Ctxs,)+
             mf_c64_coeff_c64: Option<Box<CoefficientCtx<Complex64, Complex64>>>,
@@ -239,16 +219,6 @@ macro_rules! define_tensor_execution_context {
                 &mut self,
             ) -> &mut CoefficientCtx<Complex64, Complex64> {
                 built(&mut self.mf_c64_coeff_c64)
-            }
-
-            /// Bytes of call scratch the context's dense executors keep
-            /// between calls (the GEMM kernel's staging), over every built
-            /// lane.
-            pub(crate) fn dense_scratch_bytes(&self) -> usize {
-                [$(self.$field.dense_scratch_bytes(),)+
-                    self.mf_c64_coeff_c64.as_deref().map_or(0, dense_scratch_bytes)]
-                .into_iter()
-                .fold(0, usize::saturating_add)
             }
 
             /// The retained ledger of every built lane, with the boxes of

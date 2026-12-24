@@ -1,18 +1,15 @@
-//! Allocation contract of the batched failure rule: the buffers a
+//! Allocation contract of the Host batched failure rule: the buffers a
 //! failed call keeps are reused, so the first call after a failure allocates
 //! no more on the caller thread than a warm call. The allocation target
 //! shares one counting allocator; serial engines mean the
 //! caller thread sees every symtn allocation.
 
-use crate::common::ErrorKind as _;
 use crate::prepared;
 use symtn::Engine;
 
 #[allow(unused_imports)]
 use num_complex::{Complex32, Complex64};
-use symtn::{
-    ComposePlan, ContractPlan, ContractSpec, EighFullPlan, HermitianTol, StackedTensorMap,
-};
+use symtn::{EighFullPlan, HermitianTol, StackedTensorMap};
 
 use prepared::eigh::hermitian_members;
 use prepared::{members, u1_legs};
@@ -53,49 +50,6 @@ fn the_first_call_after_a_failure_allocates_no_more_than_a_warm_call() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let (v, w) = u1_legs();
-    let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], COUNT, 1)).unwrap();
-    let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], COUNT, 2)).unwrap();
-
-    let compose = ComposePlan::new(engine, &lhs, &rhs).unwrap();
-    let mut workspace = compose.workspace().unwrap();
-    let workspace = std::cell::RefCell::new(&mut workspace);
-    check(
-        "compose",
-        sequence(
-            engine,
-            |engine| {
-                compose
-                    .execute(engine, &lhs, &rhs, &mut workspace.borrow_mut())
-                    .unwrap();
-            },
-            |engine| {
-                assert!(compose
-                    .execute(engine, &rhs, &lhs, &mut workspace.borrow_mut())
-                    .is_batch_signature_mismatch())
-            },
-        ),
-    );
-
-    let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
-    let contract = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
-    let mut workspace = contract.workspace().unwrap();
-    let workspace = std::cell::RefCell::new(&mut workspace);
-    check(
-        "contract",
-        sequence(
-            engine,
-            |engine| {
-                contract
-                    .execute(engine, &lhs, &rhs, &mut workspace.borrow_mut())
-                    .unwrap();
-            },
-            |engine| {
-                assert!(contract
-                    .execute(engine, &rhs, &lhs, &mut workspace.borrow_mut())
-                    .is_batch_signature_mismatch())
-            },
-        ),
-    );
 
     let source = StackedTensorMap::pack(&hermitian_members(&[&v], COUNT, 7)).unwrap();
     let other = StackedTensorMap::pack(&members::<_, f64>(&[&v], &[&w], 2, 9)).unwrap();

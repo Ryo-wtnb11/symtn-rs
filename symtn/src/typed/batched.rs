@@ -9,9 +9,9 @@
 //!
 //! # Failure rule of every batched plan
 //!
-//! [`ComposePlan`], [`ContractPlan`] and [`EighFullPlan`] (Host and CUDA)
-//! share one rule. A workspace created by another plan is rejected before it
-//! is touched. Otherwise a failed `execute` or `execute_into` (a validation
+//! [`EighFullPlan`] (Host and CUDA) and the CUDA `ContractPlan` and
+//! `ComposePlan` share one rule. A workspace created by another plan is
+//! rejected before it is touched. Otherwise a failed `execute` or `execute_into` (a validation
 //! error, a signature mismatch or a backend error) leaves no observable
 //! workspace output: `take_output` returns `None` until the next successful
 //! `execute`, which rewrites every member. The failed call's buffers stay in
@@ -47,7 +47,10 @@ use crate::Error;
 
 #[path = "contract_batch.rs"]
 mod contract_batch;
-pub use contract_batch::{ComposePlan, ContractPlan, ContractWorkspace};
+#[cfg(feature = "cuda")]
+mod cuda_contract_plan;
+#[cfg(feature = "cuda")]
+pub use cuda_contract_plan::{ComposePlan, ContractPlan, ContractWorkspace};
 
 mod eigh;
 pub(in crate::typed) use eigh::StackPair;
@@ -347,8 +350,7 @@ where
     /// [`Error::BatchSignatureMismatch`] naming that member and the first
     /// differing field. An empty batch is an [`Error::InvalidArgument`].
     ///
-    /// Lazy adjoints are not packed. Materialize one before passing it to the
-    /// identity-oriented compose plan; oriented batching is outside this API.
+    /// Lazy adjoints are not packed: materialize one first.
     pub fn pack<T: AsRef<TensorMap<R, D>>>(members: &[T]) -> Result<Self, Error> {
         let first = members
             .first()
@@ -630,6 +632,7 @@ impl<T> OutputSlot<T> {
     }
 
     /// Hides the output after a failed call that did not take the buffers.
+    #[cfg(feature = "cuda")]
     fn hide<E>(&mut self, error: E) -> E {
         let buffers = self.take();
         self.fail(buffers, error)
@@ -641,6 +644,7 @@ impl<T> OutputSlot<T> {
     }
 
     /// Publishes `buffers` after a successful call, or keeps them as the spare.
+    #[cfg(feature = "cuda")]
     fn settle<E>(&mut self, buffers: T, result: Result<(), E>) -> Result<&T, E> {
         match result {
             Ok(()) => Ok(self.publish(buffers)),

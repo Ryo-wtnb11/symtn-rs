@@ -35,7 +35,7 @@ use super::fusion_block::{
 };
 
 /// Host-compiled, owned route of one contraction, replayed by Host eager,
-/// device and `ContractPlan` execution alike: everything categorical — route
+/// stacked and device execution alike: everything categorical — route
 /// choice, orientation and axis order, source/output transform structures,
 /// borrow decisions, core plan and twist classification — is decided here, on
 /// the host; a storage executor only replays it.

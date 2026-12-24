@@ -32,63 +32,6 @@ fn spectra_publication_failure_does_not_publish_factors() {
     assert!(workspace.take_output().is_none());
 }
 
-#[test]
-fn compose_failure_after_the_output_is_taken_keeps_it_unobservable() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: an error inside the replay, after the output buffer is
-    // taken (forced by an operand whose layout and payload are
-    // consistently one entry short, which only a corrupted stack
-    // carries), leaves no observable output; the buffer is kept and the
-    // next call recovers.
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v], 3).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 4).unwrap();
-    let lhs = super::StackedTensorMap::pack(&[&a, &a]).unwrap();
-    let rhs = super::StackedTensorMap::pack(&[&b, &b]).unwrap();
-    let mut corrupt = super::StackedTensorMap::pack(&[&a, &a]).unwrap();
-    corrupt.member_len -= 1;
-    corrupt
-        .storage
-        .truncate(corrupt.member_len * corrupt.members);
-    let plan = super::ComposePlan::new(engine, &lhs, &rhs).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    let expected = plan
-        .execute(engine, &lhs, &rhs, &mut workspace)
-        .unwrap()
-        .storage
-        .clone();
-    let bytes = workspace.retained_bytes();
-
-    // Only the route executor compares the payload with the plan's
-    // operand structure; every earlier check passes.
-    let Err(crate::Error::Operation(error)) = plan
-        .execute(engine, &corrupt, &rhs, &mut workspace)
-        .map(|_| ())
-    else {
-        panic!("the corrupted stack must fail as an operation error");
-    };
-    assert!(
-        matches!(
-            *error,
-            symtn_tensors::OperationError::ElementCountMismatch { .. }
-        ),
-        "{error:?}"
-    );
-    assert!(
-        workspace.output.spare.is_some(),
-        "the error is after the take"
-    );
-    assert!(workspace.take_output().is_none());
-    assert_eq!(workspace.retained_bytes(), bytes);
-    assert_eq!(
-        plan.execute(engine, &lhs, &rhs, &mut workspace)
-            .unwrap()
-            .storage,
-        expected
-    );
-    assert!(workspace.take_output().is_some());
-}
-
 fn hash_of<T: Hash>(value: &T) -> u64 {
     let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);

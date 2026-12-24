@@ -563,7 +563,7 @@ where
     /// tensors: `lhs.domain` is glued to `rhs.codomain` in order; operands
     /// as in [`Self::tensorcontract_checked_generic_in`].
     ///
-    /// It plans through the shared [`plan_compose`](super::plan_compose)
+    /// It plans through the shared `plan_compose_in`
     /// rung in the checked mode and replays on the Host route executor: one
     /// coefficient-free block GEMM per coupled sector. No leg crosses another,
     /// hence no braiding style is required. The destination is staged,

@@ -202,10 +202,8 @@ fn a_prepared_contraction_follows_the_engine_of_each_call() {
     let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], MEMBERS, 2)).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
     let expected = {
-        let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
-        let mut workspace = plan.workspace().unwrap();
-        let output = plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
-        stack_values(engine, output)
+        let output = lhs.compose(engine, &rhs).unwrap();
+        stack_values(engine, &output)
     };
     let (lhs_a, rhs_a) = (lhs.place(first).unwrap(), rhs.place(first).unwrap());
     let (lhs_b, rhs_b) = (lhs.place(second).unwrap(), rhs.place(second).unwrap());

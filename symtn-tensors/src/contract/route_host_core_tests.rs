@@ -296,9 +296,7 @@ fn eager_host_routes_accumulate_alpha_times_product_plus_beta_times_destination(
     }
 }
 
-/// The Host member entry over default dense executors, for any route.
-/// The route `ContractPlan::new` resolves (the planner with the direct-core
-/// executor).
+/// The planner's route of `case`.
 fn member_resolution<R>(case: &Case<R>) -> crate::contract::StorageContractResolution<f64>
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64>,
@@ -320,7 +318,7 @@ where
 fn run_route_members<R>(
     resolution: &crate::contract::StorageContractResolution<f64>,
     case: &Case<R>,
-    workspace: &mut crate::contract::HostContractMembersWorkspace<f64>,
+    context: &mut Context<f64>,
     dst: &mut [f64],
     lhs: &[f64],
     rhs: &[f64],
@@ -332,7 +330,7 @@ where
     run_route_members_with(
         resolution,
         case,
-        workspace,
+        context,
         dst,
         lhs,
         rhs,
@@ -345,7 +343,7 @@ where
 fn run_route_members_with<R>(
     resolution: &crate::contract::StorageContractResolution<f64>,
     case: &Case<R>,
-    workspace: &mut crate::contract::HostContractMembersWorkspace<f64>,
+    context: &mut Context<f64>,
     dst: &mut [f64],
     lhs: &[f64],
     rhs: &[f64],
@@ -356,22 +354,12 @@ where
     R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    crate::contract::route_host::execute_members_host(
+    context.execute_storage_contract_members_host(
         engine,
-        &mut DenseTreeTransformOperations::default(),
-        &mut DenseTreeTransformOperations::default(),
-        &mut crate::contract::backend::TensorContractWorkspace::default(),
-        &mut FusionBlockContractWorkspace::default(),
-        crate::contract::route_host::MemberRoute::Resolution {
-            resolution,
-            lhs: case.lhs.space().structure(),
-            rhs: case.rhs.space().structure(),
-        },
-        case.dst().space().structure(),
-        workspace,
-        dst,
-        lhs,
-        rhs,
+        resolution,
+        (case.dst().space().structure(), dst),
+        (case.lhs.space().structure(), lhs),
+        (case.rhs.space().structure(), rhs),
         members,
         1.0,
         init,
@@ -463,7 +451,7 @@ fn fermionic_core_oracle(case: &Case<FermionU1>, lhs: &[f64], rhs: &[f64]) -> Ve
 
 #[test]
 fn fermionic_core_members_match_the_hand_twisted_product() {
-    // What: on one workspace across B = 1, 2, 17, 1, 2 into NaN-poisoned
+    // What: in one context across B = 1, 2, 17, 1, 2 into NaN-poisoned
     // destinations, each member of the uniform-twist fZ2×U(1) Core replay
     // equals `θ_c · A_c · B_c` of its own operands; odd and even coupled
     // sectors both occur.
@@ -472,7 +460,7 @@ fn fermionic_core_members_match_the_hand_twisted_product() {
     let len = case.dst().space().required_len();
     let lhs_len = case.lhs.space().required_len();
     let rhs_len = case.rhs.space().required_len();
-    let mut workspace = crate::contract::HostContractMembersWorkspace::default();
+    let mut context = Context::<f64>::default();
     for members in [1, 2, 17, 1, 2] {
         let lhs = exact_data(lhs_len * members, 1 + members);
         let rhs = exact_data(rhs_len * members, 3 + members);
@@ -480,7 +468,7 @@ fn fermionic_core_members_match_the_hand_twisted_product() {
         run_route_members(
             &resolution,
             &case,
-            &mut workspace,
+            &mut context,
             &mut actual,
             &lhs,
             &rhs,
@@ -518,7 +506,7 @@ where
     let len = dst.space().required_len();
     let lhs_len = case.lhs.space().required_len();
     let rhs_len = case.rhs.space().required_len();
-    let mut workspace = crate::contract::HostContractMembersWorkspace::default();
+    let mut context = Context::<f64>::default();
     for members in [1, 2, 17, 1, 2] {
         let lhs = (0..members)
             .flat_map(|i| host_data(case.lhs.space(), 3 + 2 * i))
@@ -530,7 +518,7 @@ where
         run_route_members(
             &resolution,
             case,
-            &mut workspace,
+            &mut context,
             &mut actual,
             &lhs,
             &rhs,
@@ -564,7 +552,7 @@ where
 
 #[test]
 fn member_core_and_copy_c_replays_match_the_dense_oracle() {
-    // What: on one workspace across B = 1, 2, 17, 1, 2 (a retained CopyC
+    // What: in one context across B = 1, 2, 17, 1, 2 (a retained CopyC
     // temporary across B changes) into NaN-poisoned destinations, each
     // member equals the dense physical-basis contraction of its own
     // operands (an oracle independent of every replay path), U(1) and
@@ -584,88 +572,6 @@ fn member_core_and_copy_c_replays_match_the_dense_oracle() {
     check_member_oracle("SU2 core", &su2_core);
 }
 
-#[test]
-fn a_failed_copy_c_member_replay_refills_its_temporary_on_retry() {
-    // Why: CopyC's temporary shares the workspace core destination and its
-    // zero-fill proof. A replay that dirties it and fails (the fault hook) must
-    // leave the retry to refill the inactive blocks; a warm replay of the
-    // same plan does not refill.
-    let (_, case, route) = core_fixtures().remove(2);
-    assert_eq!(route, RouteKind::CopyC);
-    let resolution = member_resolution(&case);
-    let dst = case.dst();
-    let len = dst.space().required_len();
-    let lhs_len = case.lhs.space().required_len();
-    let rhs_len = case.rhs.space().required_len();
-    let mut workspace = crate::contract::HostContractMembersWorkspace::default();
-    let fills = |members: usize, poison: bool, workspace: &mut _| {
-        let lhs = (0..members)
-            .flat_map(|i| host_data(case.lhs.space(), 3 + 2 * i))
-            .collect::<Vec<_>>();
-        let rhs = (0..members)
-            .flat_map(|i| host_data(case.rhs.space(), 7 + 4 * i))
-            .collect::<Vec<_>>();
-        let mut actual = vec![f64::NAN; len * members];
-        let workspace: &mut crate::contract::HostContractMembersWorkspace<f64> = workspace;
-        if poison {
-            workspace.poison_dst_then_fail();
-        }
-        let before = workspace.core_inactive_fills();
-        let result = run_route_members(
-            &resolution,
-            &case,
-            workspace,
-            &mut actual,
-            &lhs,
-            &rhs,
-            members,
-        );
-        if poison {
-            assert!(result.is_err());
-            assert!(actual.iter().all(|value| value.is_nan()));
-            return None;
-        }
-        result.unwrap();
-        // Each member against the dense physical-basis contraction of its
-        // own operands: a stale temporary on retry shows up as a wrong value.
-        for member in 0..members {
-            let (oracle_shape, oracle) = physical_oracle(
-                &case,
-                &lhs[member * lhs_len..(member + 1) * lhs_len],
-                &rhs[member * rhs_len..(member + 1) * rhs_len],
-            );
-            let (shape, found) = crate::expand_physical_host(
-                crate::BoundDynamicTensorRef::try_new(
-                    &dst,
-                    &actual[member * len..(member + 1) * len],
-                )
-                .unwrap(),
-            )
-            .unwrap();
-            assert_eq!(shape, oracle_shape);
-            for (&value, &want) in found.iter().zip(&oracle) {
-                assert!(
-                    close(value, want),
-                    "B = {members}, member {member}: {value} vs {want}"
-                );
-            }
-        }
-        Some(workspace.core_inactive_fills() - before)
-    };
-    for members in [2, 1] {
-        assert_eq!(fills(members, false, &mut workspace), Some(1));
-        assert_eq!(fills(members, false, &mut workspace), Some(0));
-        let mut fresh = crate::contract::HostContractMembersWorkspace::default();
-        assert_eq!(fills(members, false, &mut fresh), Some(1));
-        // A fresh workspace dirtied by the fault hook before its first
-        // proof refills on retry.
-        let mut dirty = crate::contract::HostContractMembersWorkspace::default();
-        assert_eq!(fills(members, true, &mut dirty), None);
-        assert_eq!(fills(members, false, &mut dirty), Some(1));
-        assert_eq!(fills(members, false, &mut dirty), Some(0));
-    }
-}
-
 /// Bits with `-0` folded into `+0`: the overwrite kernel accumulates onto a
 /// zero pass, so it may turn a `-0` the `beta = 0` kernel writes into `+0`.
 fn folded_bits(values: &[f64]) -> Vec<u64> {
@@ -673,15 +579,10 @@ fn folded_bits(values: &[f64]) -> Vec<u64> {
 }
 
 #[test]
-fn zeroed_member_replays_skip_the_fills_of_a_born_zero_destination() {
-    // What: into a destination born zero and reused across
-    // B = 1, 2, 17, 1 with changed inputs on every call, `Zeroed` (the
-    // `ContractPlan::execute` init) gives the bits `Axpby(0)` gives into a
-    // NaN-poisoned destination. A directly written destination gets no
-    // inactive fill under `Zeroed` and one per call under `Axpby(0)`; a
-    // workspace core destination's fills do not depend on `init`; the
-    // `B = 1` output transform runs the overwrite kernel exactly under
-    // `Zeroed`.
+fn zeroed_member_replays_equal_overwriting_ones() {
+    // What: into a destination born zero (the owned output) and reused
+    // across B = 1, 2, 17, 1 with changed inputs on every call, `Zeroed`
+    // gives the bits `Axpby(0)` gives into a NaN-poisoned destination.
     let mut fixtures: Vec<_> = core_fixtures()
         .into_iter()
         .map(|(name, case, _)| (name, case))
@@ -698,7 +599,6 @@ fn zeroed_member_replays_skip_the_fills_of_a_born_zero_destination() {
             case.lhs.space().structure(),
             case.rhs.space().structure(),
         );
-        let direct = route.output.is_none();
         if name.contains("inactive") {
             assert!(
                 !route.plan.inactive_destination_regions().is_empty(),
@@ -713,14 +613,8 @@ fn zeroed_member_replays_skip_the_fills_of_a_born_zero_destination() {
         let len = case.dst().space().required_len();
         let lhs_len = case.lhs.space().required_len();
         let rhs_len = case.rhs.space().required_len();
-        let mut zeroed = crate::contract::HostContractMembersWorkspace::default();
-        let mut axpby = crate::contract::HostContractMembersWorkspace::default();
-        let counters = |workspace: &crate::contract::HostContractMembersWorkspace<f64>| {
-            [
-                workspace.core_inactive_fills(),
-                workspace.output_overwrites(),
-            ]
-        };
+        let mut zeroed = Context::<f64>::default();
+        let mut axpby = Context::<f64>::default();
         let mut born = Vec::new();
         for (call, members) in [1, 2, 17, 1].into_iter().enumerate() {
             if born.len() != len * members {
@@ -729,7 +623,6 @@ fn zeroed_member_replays_skip_the_fills_of_a_born_zero_destination() {
             for salt in [0, 1] {
                 let lhs = exact_data(lhs_len * members, 1 + 2 * call + salt);
                 let rhs = exact_data(rhs_len * members, 2 + call + 3 * salt);
-                let before = [counters(&zeroed), counters(&axpby)];
                 run_route_members_with(
                     &resolution,
                     &case,
@@ -755,17 +648,6 @@ fn zeroed_member_replays_skip_the_fills_of_a_born_zero_destination() {
                 .unwrap();
                 let what = format!("{name}, B = {members}, call {salt}");
                 assert_eq!(folded_bits(&born), folded_bits(&expected), "{what}");
-                let [z, a] = [
-                    (counters(&zeroed), before[0]),
-                    (counters(&axpby), before[1]),
-                ]
-                .map(|(after, before)| [after[0] - before[0], after[1] - before[1]]);
-                if direct {
-                    assert_eq!((z, a), ([0, 0], [1, 0]), "{what}");
-                } else {
-                    assert_eq!(z[0], a[0], "{what}");
-                    assert_eq!((z[1], a[1]), (usize::from(members == 1), 0), "{what}");
-                }
             }
         }
     }

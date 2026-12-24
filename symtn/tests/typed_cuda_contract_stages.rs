@@ -7,8 +7,8 @@
 //! sum is exact, so any summation order gives the same value and the device
 //! is compared bit for bit with the Host on the same machine (±0 and NaN
 //! folded): eager device against Host `contract` / `contract_into` at the
-//! same alpha and beta, and each member against the Host member replay of
-//! the same plan and against eager device `contract`.
+//! same alpha and beta, and each member against the Host stacked
+//! `contract` and against eager device `contract`.
 //!
 //! The transfer and submission counters
 //! `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, core GEMM submissions
@@ -312,7 +312,7 @@ fn rescaled<R: DeviceRule, D: DevicePayload>(
 /// with fresh values on every call: `execute` (twice, the second warm, on
 /// changed inputs after a rejected call) and `execute_into` a NaN-poisoned
 /// destination through a second workspace.
-/// Every member is bit-equal to the Host member replay of the same plan and
+/// Every member is bit-equal to the Host stacked `contract` and
 /// to eager device `contract`, within the documented costs: `execute` at a
 /// new member count allocates its zeroed output, and a reused output transfers
 /// nothing; `execute_into` transfers nothing below the member count's high
@@ -338,12 +338,10 @@ fn members<R: DeviceRule, D: DevicePayload>(
         spec,
     )
     .unwrap();
-    let host_plan = ContractPlan::new(engine, &lhs_one, &rhs_one, spec).unwrap();
     for sequence in [&[1usize, 2, 17, 1][..], &[4, 2, 4]] {
         let mut high_water = 0;
         let mut workspace = plan.workspace().unwrap();
         let mut into = plan.workspace().unwrap();
-        let mut host_workspace = host_plan.workspace().unwrap();
         for (call, &count) in sequence.iter().enumerate() {
             let key = format!(
                 "{family} {} {} seq={sequence:?} call={call} B={count}",
@@ -404,9 +402,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
                     .unwrap();
             });
             let written = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
-            let expected = host_plan
-                .execute(engine, &host_lhs, &host_rhs, &mut host_workspace)
-                .unwrap();
+            let expected = host_lhs.contract(engine, &host_rhs, spec).unwrap();
             for (i, member) in cases.iter().enumerate() {
                 let rhs_device = member.rhs.place(cuda).unwrap();
                 let eager = member

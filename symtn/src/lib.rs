@@ -50,8 +50,8 @@
 //! | Factorization results | [`Svd`], [`Qr`], [`Lq`], [`LeftPolar`], [`RightPolar`], [`Eigh`], [`Eig`], [`SectorSpectrum`], [`TruncatedSelection`] |
 //! | Reading blocks and files | [`CoupledBlock`], [`CoupledBlockPayload`], [`BlockFusionTrees`], [`FusionTreeLabels`], [`MultiplicityIndex`], [`PersistedScalar`] |
 //! | Failures | [`Error`] |
-//! | Many tensors of one structure | [`StackedTensorMap`], [`StructureSignature`], and the prepared [`ComposePlan`], [`ContractPlan`] with [`ContractWorkspace`], [`EighFullPlan`] with [`EighFullWorkspace`] and [`EighStackOutput`] |
-//! | Feature `cuda` | `CudaEngine`, `CudaDeviceId`, `CudaStorage`; `HeteroEngine` with `By`, `BlockShape`, `Mixed` and `Residency` for a payload split between Host and devices |
+//! | Many tensors of one structure | [`StackedTensorMap`], [`StructureSignature`], and the prepared [`EighFullPlan`] with [`EighFullWorkspace`] and [`EighStackOutput`] |
+//! | Feature `cuda` | `CudaEngine`, `CudaDeviceId`, `CudaStorage`; `ContractPlan` and `ComposePlan` with `ContractWorkspace` for stacks on a device; `HeteroEngine` with `By`, `BlockShape`, `Mixed` and `Residency` for a payload split between Host and devices |
 //! | Feature `autodiff` | `AdRuntime`, `AdSession`, `AdScalar`, `Tracked`, `DegeneracyPolicy`, `FactorizationAdTol`, `Caution`: gradients in TensorKit's dimension-weighted inner product, which differentiate again for higher derivatives |
 //!
 //! # Execution model
@@ -156,14 +156,15 @@ pub use typed::{
     AdRuntime, AdScalar, AdSession, Caution, DegeneracyPolicy, FactorizationAdTol, Tracked,
 };
 pub use typed::{
-    BlockFusionTrees, ComposePlan, ContractPlan, ContractSpec, ContractWorkspace, CoupledBlock,
-    CoupledBlockPayload, DecodeLimits, Dest, Direction, Duality, EighFullPlan, EighFullWorkspace,
-    EighStackOutput, Engines, ExecContext, FusionTreeLabels, GradedSpace, LegSelection,
-    PersistedScalar, PhysicalDense, SectorSpectrum, Side, StackedTensorMap, StructureSignature,
-    TensorMap, TruncatedSelection,
+    BlockFusionTrees, ContractSpec, CoupledBlock, CoupledBlockPayload, DecodeLimits, Dest,
+    Direction, Duality, EighFullPlan, EighFullWorkspace, EighStackOutput, Engines, ExecContext,
+    FusionTreeLabels, GradedSpace, LegSelection, PersistedScalar, PhysicalDense, SectorSpectrum,
+    Side, StackedTensorMap, StructureSignature, TensorMap, TruncatedSelection,
 };
 #[cfg(feature = "cuda")]
-pub use typed::{BlockShape, By, HeteroEngine, Mixed, Residency};
+pub use typed::{
+    BlockShape, By, ComposePlan, ContractPlan, ContractWorkspace, HeteroEngine, Mixed, Residency,
+};
 
 pub mod bounds;
 pub mod cache;

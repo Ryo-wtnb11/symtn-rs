@@ -46,6 +46,8 @@ pub use adjoint::{
 pub use admission::{admit_braiding, admit_checked_generic_pair};
 pub use bound_tensor::BoundDynamicTensorRef;
 #[cfg(test)]
+pub(crate) use contract::plan_compose;
+#[cfg(test)]
 pub(crate) use contract::tensorcontract_fusion_dyn_prelowered_direct_on_storage;
 #[cfg(feature = "cuda")]
 #[doc(hidden)]
@@ -55,10 +57,9 @@ pub use contract::{
 };
 #[doc(hidden)]
 pub use contract::{
-    plan_compose, resident_contract_route, try_compile_storage_contract_core_route,
-    CheckedContractStage, HostContractMembersWorkspace, MultiplicityFreeContractStage,
-    PlanarContractOrders, ResidentRoute, ResidentRouteMiss, StagedContract,
-    StorageContractResolution,
+    resident_contract_route, try_compile_storage_contract_core_route, CheckedContractStage,
+    MultiplicityFreeContractStage, PlanarContractOrders, ResidentRoute, ResidentRouteMiss,
+    StagedContract, StorageContractResolution,
 };
 pub use contract::{
     BoundDynamicFusionMapSpace, DynamicFusionMapSpace, FusionOperand, ValidatedDynamicFusionLayout,
