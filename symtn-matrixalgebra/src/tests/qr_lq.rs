@@ -1342,3 +1342,47 @@ fn full_lq_and_right_null_each_submit_one_transposed_destination_batch() {
     assert_eq!(expected.len(), 2);
     assert_eq!(dense.observer.shapes, expected);
 }
+
+#[test]
+fn a_stacked_solve_refuses_another_number_of_sources_outputs_or_slabs() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let kernel = DenseFactorization::Qr;
+    let shapes = [[1, 1]; 2];
+    let source = MemberBlock {
+        offset: 0,
+        strides: [1, 1],
+    };
+    let output = symtn_dense::destination_outputs(kernel, [1, 1]).unwrap();
+    for (counts, refused) in [
+        ([1, 2, 2], 1),
+        ([3, 2, 2], 3),
+        ([2, 1, 2], 1),
+        ([2, 3, 2], 3),
+        ([2, 2, 1], 1),
+        ([2, 2, 3], 3),
+    ] {
+        let [sources, outputs, solved] = counts;
+        let mut factors = [0.0; 6];
+        let (mut payload, mut real) = (&mut factors[..], &mut [][..]);
+        let result = factor_stack_into(
+            engine,
+            &mut symtn_dense::DefaultDenseExecutor::new(),
+            (kernel, symtn_dense::FactorGauge::PositiveDiagonal),
+            &[2.0],
+            (1, 1),
+            &shapes,
+            &vec![source; sources],
+            &vec![output; outputs],
+            (0..solved).map(|_| Solved::cut(&output, 1, &mut payload, &mut real)),
+            |_, error| Err(error),
+        );
+        assert!(
+            matches!(
+                result,
+                Err(OperationError::ElementCountMismatch { expected: 2, actual }) if actual == refused
+            ),
+            "{counts:?}: {result:?}"
+        );
+        assert_eq!(factors, [0.0; 6], "{counts:?}: solved");
+    }
+}

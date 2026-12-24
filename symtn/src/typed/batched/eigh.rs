@@ -1,12 +1,12 @@
 #[cfg(feature = "cuda")]
-use super::factor::StackPayloads;
-use super::factor::{StackFactors, StackOp, StackOutput, StackRoutes};
+use super::factor::{CudaStackOp, StackPayloads};
+use super::factor::{StackFactorExec, StackFactors, StackOp, StackOutput, StackRoutes};
 use super::*;
 #[cfg(feature = "cuda")]
 use crate::typed::ensure_cuda_owns;
 use crate::typed::{Eigh, ExecContext};
 use symtn_dense::{DenseFactorization, FactorGauge};
-use symtn_matrixalgebra::seam::{op, EighScratch, MemberBlock, Solved};
+use symtn_matrixalgebra::seam::{op::EighFull, EighScratch, FactorFamily, MemberBlock, Solved};
 
 impl<R, D, S> StackedTensorMap<R, D, S>
 where
@@ -18,7 +18,7 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
     D: FactorizationScalar,
-    S: FactorExec<R, D> + StackExec<D>,
+    S: StackFactorExec<R, D, EighFull>,
 {
     /// The Hermitian eigendecomposition `t v = v d` of every member: member
     /// `i` of `d` and `v` is [`TensorMap::eigh_full`] of member `i`, with its
@@ -119,13 +119,13 @@ where
         // Checked before the admission of a member, which reads every
         // `InvalidArgument` of the region check as a non-Hermitian member.
         hermitian_tol.validate().map_err(Error::from)?;
-        self.factor(cx, rows, cols, &op::EighFull { hermitian_tol })
+        self.factor(cx, rows, cols, &EighFull { hermitian_tol })
     }
 }
 
 /// `eigh_full` keeps every eigenpair, so nothing in its routes depends on the
 /// payload.
-impl<R, D> StackOp<R, D> for op::EighFull
+impl<R, D> StackOp<R, D> for EighFull
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -139,6 +139,7 @@ where
     const NAME: &'static str = "a stacked eigh_full";
     const KERNEL: (DenseFactorization, FactorGauge) =
         (DenseFactorization::Eigh, FactorGauge::LargestInLeft);
+    const FAMILY: FactorFamily = FactorFamily::Eigh;
     type Output<S: FactorExec<R, D>> =
         Eigh<StackedTensorMap<R, D, S>, StackedTensorMap<R, RealOf<D>, S::Spectrum>>;
 
@@ -209,10 +210,12 @@ where
             payload: vec![StackOutput {
                 space: plan.left_space(source)?,
                 blocks: vectors,
+                identities: Vec::new(),
             }],
             real: Some(StackOutput {
                 space: middle,
                 blocks: diagonals,
+                identities: Vec::new(),
             }),
             source_regions: regions,
         })
@@ -249,15 +252,27 @@ where
 
     fn finish<S: FactorExec<R, D>>(
         &self,
-        mut factors: StackFactors<R, D, S>,
+        mut factors: StackFactors<'_, R, D, S>,
     ) -> Result<Self::Output<S>, Error> {
         Ok(Eigh {
             d: factors.real()?,
             v: factors.payload()?,
         })
     }
+}
 
-    #[cfg(feature = "cuda")]
+#[cfg(feature = "cuda")]
+impl<R, D> CudaStackOp<R, D> for EighFull
+where
+    R: TypedSectorAdmission<
+            Sector = <R as SectorCodec>::Sector,
+            Error = symtn_core::FusionAlgebraError,
+            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+        > + MultiplicityFreeRigidSymbols
+        + CheckedFusionAlgebra
+        + SectorCodec,
+    D: FactorScalar,
+{
     fn factor_cuda(
         &self,
         engines: &mut Engines<'_>,

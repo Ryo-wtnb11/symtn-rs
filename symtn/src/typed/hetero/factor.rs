@@ -515,20 +515,6 @@ where
             v: TensorMap::published(left_space, collect(&left, v)),
         })
     }
-
-    fn factor_stack<O: super::super::batched::StackOp<R, D>>(
-        _: ExecToken,
-        _: &mut Engines<'_>,
-        _: &StackedTensorMap<R, D, Self>,
-        _: &super::super::batched::StackRoutes<R>,
-        _: &O,
-    ) -> Result<super::super::batched::StackPayloads<Self, Self::Spectrum>, BatchError> {
-        // Unreachable: a stack is never placed as Mixed, so no Mixed stack
-        // exists to factor.
-        Err(BatchError::from(Error::UnsupportedOnDevice(
-            "a stack has no Mixed placement".into(),
-        )))
-    }
 }
 
 /// Every part's output pair as one list per element, in part order: the

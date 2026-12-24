@@ -578,16 +578,6 @@ where
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error>;
-
-    /// The payloads of `op` on every member of `source`, whose structure
-    /// `routes` admitted.
-    fn factor_stack<O: super::batched::StackOp<R, D>>(
-        _: ExecToken,
-        engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
-        routes: &super::batched::StackRoutes<R>,
-        op: &O,
-    ) -> Result<super::batched::StackPayloads<Self, Self::Spectrum>, BatchError>;
 }
 
 /// The spectrum factor (`s`, `d`) of a decomposition of a
@@ -815,15 +805,5 @@ where
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<TensorMap<R, D>, TensorMap<R, RealOf<D>>>, Error> {
         t.factor_eigh_full(engines, hermitian_tol)
-    }
-
-    fn factor_stack<O: super::batched::StackOp<R, D>>(
-        _: ExecToken,
-        engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
-        routes: &super::batched::StackRoutes<R>,
-        op: &O,
-    ) -> Result<super::batched::StackPayloads<Self, Self::Spectrum>, BatchError> {
-        super::batched::factor_stack_host(engines, source, routes, op)
     }
 }

@@ -151,6 +151,16 @@ pub use symtn_tensors::cuda::CudaStorage;
 /// The seam `symtn-network` drives; not part of the facade.
 #[doc(hidden)]
 pub use typed::__network;
+/// The operation markers in the bounds of the stacked factorizations, and the
+/// types their own signatures name; not part of the facade.
+#[doc(hidden)]
+pub mod __stack_op {
+    pub use symtn_matrixalgebra::seam::op::{
+        EighFull, LeftNull, LqCompact, LqFull, QrCompact, QrFull, RightNull,
+    };
+    pub use symtn_matrixalgebra::seam::EighFullDyn;
+    pub use symtn_matrixalgebra::BoundDynFactor;
+}
 #[cfg(feature = "autodiff")]
 pub use typed::{
     AdRuntime, AdScalar, AdSession, Caution, DegeneracyPolicy, FactorizationAdTol, Tracked,

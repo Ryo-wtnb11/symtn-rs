@@ -143,7 +143,9 @@ its work list nor its kept scratch grows with the members; the dense kernel
 chooses the member order and the lanes. Host and
 CUDA stacks have `eigh_full` in the same form: it derives its routes per call,
 as eager does, and returns the stacks `d` and `v`; `diagview` reads the
-eigenvalues, one flat buffer per sector.
+eigenvalues, one flat buffer per sector. Host stacks also have `qr_compact`,
+`qr_full`, `lq_compact`, `lq_full`, `left_null` and `right_null`; a CUDA stack
+has no such method, which is a compile error.
 
 There is no general public work graph or symtn-owned second CPU scheduler.
 

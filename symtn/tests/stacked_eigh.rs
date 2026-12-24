@@ -2,8 +2,8 @@
 //!
 //! Per member the stack must equal Host eager `eigh_full` (gauge-fixed, so
 //! the eigenvectors themselves are compared) and the dense Jacobi oracle of
-//! `prepared/eigh.rs`, over U(1), SU(2) and fZ2xU(1) with several coupled
-//! sectors and degeneracies above one. Complex members (c32, c64) are also
+//! `prepared/eigh.rs` where eigenvalues tie or repeat; the ordinary members
+//! are in `factorization_laws`. Complex members (c32, c64) are also
 //! checked against a hand-made `U diag(λ) Uᴴ` per coupled sector: its
 //! eigenvalues and cluster projectors, reconstruction, unitarity and the
 //! `gaugefix!` rule. A batch fails as a whole and names every failing member.
@@ -31,16 +31,14 @@ use prepared::eigh::{
     check_member, degenerate_entry, has_degenerate_group, has_plus_minus_tie, hermitian_members,
     plus_minus_entry, single_leg,
 };
-use prepared::{fz2u1_legs, members, su2_legs, u1_legs};
+use prepared::{members, su2_legs, u1_legs};
 
 use crate::fixtures;
 use crate::prepared_complex_eigh::{
-    check_spectral, complex_hermitian_members, spectral_members, ComplexPayload, SectorOracle,
+    check_spectral, spectral_members, ComplexPayload, SectorOracle,
 };
 
 use fixtures::{codomain_axes, domain_axes};
-
-const MEMBER_COUNTS: [usize; 3] = [1, 2, 7];
 
 /// Decomposes the stack of `inputs` and checks every member against Host
 /// eager and the oracle. At `B = 1` the factors must equal eager bit for bit
@@ -151,31 +149,6 @@ where
         }
         check_member(&what, input, &d, &v, (&eager_d, &eager_v), f64::EPSILON);
     }
-}
-
-fn equivalence<R>(label: &str, leg: GradedSpace<R>)
-where
-    R: symtn::sector::TypedSectorAdmission<
-            Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
-        > + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + SectorCodec,
-    <R as SectorCodec>::Sector: Debug,
-{
-    for count in MEMBER_COUNTS {
-        let inputs = hermitian_members(&[&leg, &leg], count, 3);
-        assert!(inputs[0].subblock_count() > 3, "{label}: several blocks");
-        check_batch(&format!("{label} B={count}"), &inputs);
-    }
-}
-
-#[test]
-fn host_members_equal_host_eager_and_the_dense_oracle() {
-    equivalence("u1", u1_legs().0);
-    equivalence("su2", su2_legs().0);
-    equivalence("fz2u1", fz2u1_legs().0);
 }
 
 #[test]
@@ -371,15 +344,9 @@ fn first_failing_sector_decides_each_member() {
 }
 
 #[test]
-fn other_splits_and_non_endomorphisms_are_typed_errors() {
+fn a_non_endomorphism_is_a_typed_error() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (v, w) = u1_legs();
-    let inputs = hermitian_members(&[&v], 2, 1);
-    let stack = StackedTensorMap::pack(&inputs).unwrap();
-    assert!(matches!(
-        stack.eigh_full(engine, &[1], &[0], HermitianTol::DEFAULT),
-        Err(BatchError::Operation(Error::InvalidArgument(_)))
-    ));
     let rectangular = StackedTensorMap::pack(&members::<_, f64>(&[&v], &[&w], 1, 1)).unwrap();
     let Err(BatchError::Operation(error)) =
         rectangular.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
@@ -387,73 +354,6 @@ fn other_splits_and_non_endomorphisms_are_typed_errors() {
         panic!("a rectangular stack has no eigendecomposition")
     };
     assert!(error.report().contains("eigh requires an endomorphism"));
-}
-
-/// Bit-identity pin: on one engine, whose scratch a larger or smaller stack
-/// used before, every member's `d` and `v` equal Host eager `eigh_full` of
-/// that member exactly, and the diagonals of `d` are eager's
-/// `TensorMap::diagview`, over U(1), SU(2) and fZ2xU(1).
-fn bitwise_across_member_counts<R>(label: &str, leg: GradedSpace<R>)
-where
-    R: symtn::sector::TypedSectorAdmission<
-            Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
-        > + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + SectorCodec,
-    <R as SectorCodec>::Sector: Debug,
-{
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let all = hermitian_members(&[&leg, &leg], 17, 21);
-    for count in [1, 2, 17, 1] {
-        let inputs = &all[..count];
-        let output = StackedTensorMap::pack(inputs)
-            .unwrap()
-            .eigh_full(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
-            .unwrap();
-        let spectra = output.d.diagview(engine).unwrap();
-        for (member, input) in inputs.iter().enumerate() {
-            let what = format!("{label} B={count} member {member}");
-            let Eigh { d, v } = input
-                .eigh_full(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
-                .unwrap();
-            let d = d.materialize(engine).unwrap();
-            let got_d = output.d.member(engine, member).unwrap();
-            assert!(
-                got_d.dense_data().unwrap() == d.dense_data().unwrap(),
-                "{what}: d"
-            );
-            assert!(
-                output
-                    .v
-                    .member(engine, member)
-                    .unwrap()
-                    .dense_data()
-                    .unwrap()
-                    == v.dense_data().unwrap(),
-                "{what}: v"
-            );
-            let diagonal = d.diagview(engine).unwrap();
-            assert_eq!(spectra.len(), diagonal.len(), "{what}: sectors");
-            for (got, want) in spectra.iter().zip(&diagonal) {
-                let n = want.values.len();
-                assert!(got.sector == want.sector, "{what}: sector order");
-                assert_eq!(got.values.len(), n * count, "{what}: one flat buffer");
-                assert!(
-                    got.values[member * n..][..n] == want.values,
-                    "{what}: values"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn members_equal_eager_bitwise_across_member_counts() {
-    bitwise_across_member_counts("u1", u1_legs().0);
-    bitwise_across_member_counts("su2", su2_legs().0);
-    bitwise_across_member_counts("fz2u1", fz2u1_legs().0);
 }
 
 fn bits<D: crate::numerics::Numeric>(data: &[D]) -> Vec<(u64, u64)> {
@@ -573,49 +473,6 @@ fn complex_members_equal_host_eager_and_the_spectral_oracle() {
     complex_case::<_, Complex32>("su2", su2);
 }
 
-fn complex_multi_tree_case<R, D>(label: &str, codomain: &[&GradedSpace<R>])
-where
-    R: symtn::sector::TypedSectorAdmission<
-            Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
-        > + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + SectorCodec,
-    <R as SectorCodec>::Sector: Clone + PartialEq + Debug,
-    D: ComplexPayload,
-{
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let inputs = complex_hermitian_members::<R, D>(codomain, 17, 3);
-    assert!(inputs[0].subblock_count() > 3, "{label}: several blocks");
-    let stack = StackedTensorMap::pack(&inputs).unwrap();
-    let rows = codomain_axes(&inputs[0]);
-    let cols = domain_axes(&inputs[0]);
-    let output = stack
-        .eigh_full(engine, &rows, &cols, HermitianTol::DEFAULT)
-        .unwrap();
-    for (member, input) in inputs.iter().enumerate() {
-        check_complex_member(
-            &format!("{label} {} member {member}", D::NAME),
-            input,
-            &output.d.member(engine, member).unwrap(),
-            &output.v.member(engine, member).unwrap(),
-            None,
-        );
-    }
-}
-
-#[test]
-fn complex_members_with_several_trees_per_sector_equal_host_eager() {
-    let (su2, _) = su2_legs();
-    let (fz2u1, _) = fz2u1_legs();
-    let fz2u1_dual = fz2u1.dual().unwrap();
-    complex_multi_tree_case::<_, Complex64>("su2", &[&su2, &su2]);
-    complex_multi_tree_case::<_, Complex32>("su2", &[&su2, &su2]);
-    complex_multi_tree_case::<_, Complex64>("fz2u1", &[&fz2u1, &fz2u1_dual]);
-    complex_multi_tree_case::<_, Complex32>("fz2u1", &[&fz2u1, &fz2u1_dual]);
-}
-
 fn complex_symmetric_member_is_rejected<D: ComplexPayload>() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (leg, _) = u1_legs();
@@ -640,43 +497,6 @@ fn complex_symmetric_member_is_rejected<D: ComplexPayload>() {
 fn a_complex_symmetric_non_hermitian_member_is_rejected() {
     complex_symmetric_member_is_rejected::<Complex64>();
     complex_symmetric_member_is_rejected::<Complex32>();
-}
-
-/// A leg with a sector of dimension zero, and one with nothing else: the
-/// empty sector takes part in no solve, and members equal eager.
-#[test]
-fn zero_dimensional_sectors_equal_eager() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    for legs in [vec![(charge(0), 2), (charge(1), 0)], vec![(charge(0), 0)]] {
-        let leg = GradedSpace::new(U1FusionRule, legs).unwrap();
-        let inputs = hermitian_members(&[&leg], 3, 1);
-        let output = StackedTensorMap::pack(&inputs)
-            .unwrap()
-            .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
-            .unwrap();
-        let spectra = output.d.diagview(engine).unwrap();
-        for (member, input) in inputs.iter().enumerate() {
-            let Eigh { d, v } = input
-                .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
-                .unwrap();
-            assert_eq!(
-                output
-                    .v
-                    .member(engine, member)
-                    .unwrap()
-                    .dense_data()
-                    .unwrap(),
-                v.dense_data().unwrap()
-            );
-            let want = d.diagview(engine).unwrap();
-            assert_eq!(spectra.len(), want.len());
-            for (got, want) in spectra.iter().zip(&want) {
-                let n = want.values.len();
-                assert_eq!(got.values.len(), 3 * n);
-                assert_eq!(got.values[member * n..][..n], want.values);
-            }
-        }
-    }
 }
 
 /// `diagview` of any stack of one-leg maps, here with rectangular blocks,

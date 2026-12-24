@@ -150,6 +150,7 @@ where
 
 /// `count` complex Hermitian `X + Xᴴ` over `codomain ← codomain`: several
 /// fusion trees per coupled sector.
+#[cfg_attr(not(feature = "cuda"), allow(dead_code))]
 pub fn complex_hermitian_members<R, D>(
     codomain: &[&GradedSpace<R>],
     count: usize,

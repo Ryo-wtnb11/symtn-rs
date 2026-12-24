@@ -5,9 +5,12 @@
 
 use super::*;
 use crate::engine_lease::StackFactorScratch;
-use crate::typed::{ExecContext, EXEC};
+use crate::typed::dispatch::TypedTensorTransformDispatch;
+use crate::typed::{ExecContext, ExecToken, EXEC};
 use symtn_dense::{destination_outputs, DenseFactorization, DestinationOutput, FactorGauge};
-use symtn_matrixalgebra::seam::{factor_stack_into, MemberBlock, Solved};
+use symtn_matrixalgebra::seam::{
+    factor_stack_into, require_finite_factor_input, FactorFamily, MemberBlock, Solved,
+};
 
 /// One factor of a stacked factorization: its members' space, and where each
 /// solved block lands in a member's payload.
@@ -15,6 +18,9 @@ use symtn_matrixalgebra::seam::{factor_stack_into, MemberBlock, Solved};
 pub struct StackOutput<R> {
     pub(super) space: BoundDynamicFusionMapSpace<R>,
     pub(super) blocks: Vec<MemberBlock>,
+    /// The `(offset, order)` of each block no solve writes: a compact
+    /// identity, for a sector of the factor that the source has no block in.
+    pub(super) identities: Vec<(usize, usize)>,
 }
 
 impl<R> StackOutput<R> {
@@ -48,23 +54,21 @@ pub struct StackPayloads<S, V> {
     pub(super) real: Option<V>,
 }
 
-/// The stack of the spectrum factor of an operation on storage `S`.
-type SpectrumStack<R, D, S> = StackedTensorMap<R, RealOf<D>, <S as FactorExec<R, D>>::Spectrum>;
-
-/// The factor stacks of a finished factorization, taken one by one.
+/// The factor stacks of a finished factorization, built as they are taken.
 #[doc(hidden)]
-pub struct StackFactors<R, D, S>
+pub struct StackFactors<'a, R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
     D: FactorScalar,
     S: FactorExec<R, D>,
 {
-    payload: std::vec::IntoIter<StackedTensorMap<R, D, S>>,
-    real: Option<SpectrumStack<R, D, S>>,
+    source: &'a StackedTensorMap<R, D, S>,
+    payload: std::iter::Zip<std::vec::IntoIter<StackOutput<R>>, std::vec::IntoIter<S>>,
+    real: Option<(StackOutput<R>, S::Spectrum)>,
 }
 
-impl<R, D, S> StackFactors<R, D, S>
+impl<R, D, S> StackFactors<'_, R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -73,17 +77,19 @@ where
 {
     /// The next factor of the payload's scalar, in the kernel's order.
     pub(super) fn payload(&mut self) -> Result<StackedTensorMap<R, D, S>, Error> {
-        self.payload.next().ok_or_else(Self::missing)
+        let (output, storage) = self.payload.next().ok_or_else(missing_factor)?;
+        self.source.with_space(output.space, storage)
     }
 
     /// The spectrum factor.
-    pub(super) fn real(&mut self) -> Result<SpectrumStack<R, D, S>, Error> {
-        self.real.take().ok_or_else(Self::missing)
+    pub(super) fn real(&mut self) -> Result<StackedTensorMap<R, RealOf<D>, S::Spectrum>, Error> {
+        let (output, storage) = self.real.take().ok_or_else(missing_factor)?;
+        self.source.with_space(output.space, storage)
     }
+}
 
-    fn missing() -> Error {
-        internal_layout_error("a stacked factorization takes a factor its routes do not have")
-    }
+fn missing_factor() -> Error {
+    internal_layout_error("a stacked factorization takes a factor its routes do not have")
 }
 
 /// A factorization as the stack body sees it.
@@ -98,6 +104,8 @@ where
     const NAME: &'static str;
     /// The solver of each block and the gauge of its factors.
     const KERNEL: (DenseFactorization, FactorGauge);
+    /// The family a refused input is reported as.
+    const FAMILY: FactorFamily;
     /// The method's result on storage `S`.
     type Output<S: FactorExec<R, D>>;
 
@@ -106,25 +114,41 @@ where
     fn routes(&self, source: &BoundDynamicFusionMapSpace<R>) -> Result<StackRoutes<R>, Error>;
 
     /// The content admission of one member, before any member is solved: its
-    /// fault, or the error of the whole call.
-    fn admit(&self, member: &[D], routes: &StackRoutes<R>) -> Result<Option<MemberFault>, Error>;
+    /// fault, or the error of the whole call. By default eager's finite-input
+    /// rule; an operation that overrides it must still refuse every
+    /// non-finite entry.
+    fn admit(&self, member: &[D], _: &StackRoutes<R>) -> Result<Option<MemberFault>, Error> {
+        require_finite_factor_input(member, Self::FAMILY)?;
+        Ok(None)
+    }
 
     /// The post-pass of the solved blocks, one call per block and member with
     /// the block's `[rows, cols]`: checks and reorders in place. `shapes`
-    /// lists every block's extents, to size scratch once per call.
+    /// lists every block's extents, to size scratch once per call. By default
+    /// a solved block is final.
     fn settle(
         &self,
-        shapes: &[[usize; 2]],
-    ) -> impl FnMut([usize; 2], &mut Solved<'_, D>) -> Result<(), MemberFault> + Send;
+        _: &[[usize; 2]],
+    ) -> impl FnMut([usize; 2], &mut Solved<'_, D>) -> Result<(), MemberFault> + Send {
+        |_, _: &mut Solved<'_, D>| Ok(())
+    }
 
     /// The result from its factor stacks.
     fn finish<S: FactorExec<R, D>>(
         &self,
-        factors: StackFactors<R, D, S>,
+        factors: StackFactors<'_, R, D, S>,
     ) -> Result<Self::Output<S>, Error>;
+}
 
-    /// The device body.
-    #[cfg(feature = "cuda")]
+/// A [`StackOp`] with a device body.
+#[cfg(feature = "cuda")]
+#[doc(hidden)]
+pub trait CudaStackOp<R, D>: StackOp<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+{
     fn factor_cuda(
         &self,
         engines: &mut Engines<'_>,
@@ -134,6 +158,64 @@ where
     where
         R::Mode: super::super::cuda_storage::CudaAdmission<R>,
         D: CudaFactorizationPayload;
+}
+
+/// A storage whose stacks have the factorization `O`. Without an
+/// implementation the method does not compile, and the error names `O`.
+#[doc(hidden)]
+pub trait StackFactorExec<R, D, O>: FactorExec<R, D> + StackExec<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+    O: StackOp<R, D>,
+{
+    /// The payloads of `op` on every member of `source`, whose structure
+    /// `routes` admitted.
+    fn factor_stack(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &StackedTensorMap<R, D, Self>,
+        routes: &StackRoutes<R>,
+        op: &O,
+    ) -> Result<StackPayloads<Self, Self::Spectrum>, BatchError>;
+}
+
+impl<R, D, O> StackFactorExec<R, D, O> for Vec<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    D: FactorizationScalar,
+    O: StackOp<R, D>,
+{
+    fn factor_stack(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &StackedTensorMap<R, D, Self>,
+        routes: &StackRoutes<R>,
+        op: &O,
+    ) -> Result<StackPayloads<Self, Self::Spectrum>, BatchError> {
+        factor_stack_host(engines, source, routes, op)
+    }
+}
+
+#[cfg(feature = "cuda")]
+impl<R, D, O> StackFactorExec<R, D, O> for CudaStorage<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + super::super::cuda_storage::CudaAdmission<R>,
+    D: CudaFactorizationPayload,
+    O: CudaStackOp<R, D>,
+{
+    fn factor_stack(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &StackedTensorMap<R, D, Self>,
+        routes: &StackRoutes<R>,
+        op: &O,
+    ) -> Result<StackPayloads<Self, Self::Spectrum>, BatchError> {
+        op.factor_cuda(engines, source, routes)
+    }
 }
 
 impl<R, D, S> StackedTensorMap<R, D, S>
@@ -151,7 +233,10 @@ where
         rows: &[usize],
         cols: &[usize],
         op: &O,
-    ) -> Result<O::Output<S>, BatchError> {
+    ) -> Result<O::Output<S>, BatchError>
+    where
+        S: StackFactorExec<R, D, O>,
+    {
         let nout = self.space.space().nout();
         if !rows.iter().copied().eq(0..nout) || !cols.iter().copied().eq(nout..self.rank()) {
             return Err(Error::InvalidArgument(format!(
@@ -164,20 +249,10 @@ where
         let routes = op.routes(&self.space)?;
         let StackPayloads { payload, real } =
             S::factor_stack(EXEC, &mut cx.engines(), self, &routes, op)?;
-        let payload = routes
-            .payload
-            .into_iter()
-            .zip(payload)
-            .map(|(output, storage)| self.with_space(output.space, storage))
-            .collect::<Result<Vec<_>, _>>()?;
-        let real = routes
-            .real
-            .zip(real)
-            .map(|(output, storage)| self.with_space(output.space, storage))
-            .transpose()?;
         Ok(op.finish(StackFactors {
-            payload: payload.into_iter(),
-            real,
+            source: self,
+            payload: routes.payload.into_iter().zip(payload),
+            real: routes.real.zip(real),
         })?)
     }
 }
@@ -199,19 +274,40 @@ impl<'a, T: Copy> Landing<'a, T> {
         }
     }
 
-    /// Copies `solved`, columns of `rows` elements, to block `block` of
-    /// member `member`.
+    /// Copies `solved`, every member's `rows x cols` block `block` one after
+    /// the other, to its place in each member.
     #[inline]
-    fn write(&mut self, block: usize, member: usize, rows: usize, solved: &[T]) {
+    fn write(&mut self, block: usize, [rows, cols]: [usize; 2], solved: &[T]) {
         let MemberBlock { offset, strides } = self.blocks[block];
-        let target = &mut self.data[member * self.member_len + offset..];
-        if strides == [1, rows] {
-            target[..solved.len()].copy_from_slice(solved);
+        let len = rows * cols;
+        if len == 0 {
             return;
         }
-        for (j, column) in solved.chunks_exact(rows.max(1)).enumerate() {
-            for (i, &value) in column.iter().enumerate() {
-                target[i * strides[0] + j * strides[1]] = value;
+        for (member, solved) in solved.chunks_exact(len).enumerate() {
+            let target = &mut self.data[member * self.member_len + offset..];
+            if strides == [1, rows] {
+                target[..len].copy_from_slice(solved);
+                continue;
+            }
+            for (col, solved) in solved.chunks_exact(rows).enumerate() {
+                let start = col * strides[1];
+                for (row, &value) in solved.iter().enumerate() {
+                    target[start + row * strides[0]] = value;
+                }
+            }
+        }
+    }
+}
+
+/// Writes the identity blocks of `output` into every member of `data`.
+fn write_identities<R, D: FactorScalar>(output: &StackOutput<R>, data: &mut [D]) {
+    if output.identities.is_empty() {
+        return;
+    }
+    for member in data.chunks_exact_mut(output.member_len()) {
+        for &(offset, order) in &output.identities {
+            for value in member[offset..].iter_mut().step_by(order + 1).take(order) {
+                *value = D::one();
             }
         }
     }
@@ -219,7 +315,7 @@ impl<'a, T: Copy> Landing<'a, T> {
 
 /// The Host body: the solver writes the engine's scratch, from which each
 /// member's block is settled and copied into the outputs.
-pub(in crate::typed) fn factor_stack_host<R, D, O>(
+fn factor_stack_host<R, D, O>(
     engines: &mut Engines<'_>,
     source: &StackedTensorMap<R, D>,
     routes: &StackRoutes<R>,
@@ -246,13 +342,14 @@ where
         return Err(BatchError::MemberRejected { members: rejected });
     }
 
-    let outputs = routes
-        .shapes
-        .iter()
-        .map(|&shape| destination_outputs(O::KERNEL.0, shape))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(OperationError::Dense)
-        .map_err(Error::from)?;
+    let mut outputs = Vec::with_capacity(routes.shapes.len());
+    for &shape in &routes.shapes {
+        outputs.push(
+            destination_outputs(O::KERNEL.0, shape)
+                .map_err(OperationError::Dense)
+                .map_err(Error::from)?,
+        );
+    }
     let mut scratch_lens = (0, 0);
     for output in outputs.iter().flatten().flatten() {
         match *output {
@@ -269,6 +366,12 @@ where
         .real
         .as_ref()
         .map(|output| symtn_tensors::zeroed_payload::<RealOf<D>>(output.member_len() * members));
+    for (output, data) in routes.payload.iter().zip(&mut payload) {
+        write_identities(output, data);
+    }
+    if routes.shapes.is_empty() {
+        return Ok(StackPayloads { payload, real });
+    }
     // The scope body is `Send`; the bound spaces are not, so it borrows only
     // the tables and the payloads.
     let mut payload_out: Vec<_> = routes
@@ -338,7 +441,7 @@ where
                         let Err(at) = faults.binary_search_by_key(&member, |fault| fault.0) else {
                             continue;
                         };
-                        let mut block = solved.member(member, members);
+                        let mut block = solved.member(member);
                         if resolve {
                             let MemberBlock { offset, strides } = sources[index];
                             factor_stack_into(
@@ -353,22 +456,26 @@ where
                                     strides,
                                 }],
                                 std::slice::from_ref(outputs),
-                                std::iter::once(block.member(0, 1)),
+                                std::iter::once(block.member(0)),
                                 |_, error| Err(error),
                             )?;
                         }
                         if let Err(fault) = settle(shapes[index], &mut block) {
                             faults.insert(at, (member, fault));
-                            continue;
                         }
-                        for ((out, solved), rows) in
-                            payload_out.iter_mut().zip(&block.payload).zip(block.rows)
-                        {
-                            out.write(index, member, rows, solved);
-                        }
-                        if let Some(out) = &mut real_out {
-                            out.write(index, member, block.real.len(), block.real);
-                        }
+                    }
+                    if !faults.is_empty() {
+                        continue;
+                    }
+                    for ((out, solved), shape) in payload_out
+                        .iter_mut()
+                        .zip(&solved.payload)
+                        .zip(solved.shapes)
+                    {
+                        out.write(index, shape, solved);
+                    }
+                    if let Some(out) = &mut real_out {
+                        out.write(index, [solved.spectrum, 1], solved.real);
                     }
                 }
                 Ok(faults)

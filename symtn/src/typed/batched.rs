@@ -40,8 +40,7 @@ pub(in crate::typed) use contract_batch::{stacked_len, StackContractExec};
 
 mod eigh;
 mod factor;
-pub(in crate::typed) use factor::factor_stack_host;
-pub use factor::{StackOp, StackPayloads, StackRoutes};
+mod qr;
 
 #[cfg(test)]
 mod tests;
@@ -708,8 +707,8 @@ pub enum BatchError {
         /// The backend's error.
         source: Error,
     },
-    /// A structural, capability or backend error, as the eager operation
-    /// reports it. Nothing is attributed to a member.
+    /// A structural, capability or backend error, or a non-finite entry of a
+    /// member, as the eager operation reports it. The member is not named.
     Operation(Error),
 }
 
