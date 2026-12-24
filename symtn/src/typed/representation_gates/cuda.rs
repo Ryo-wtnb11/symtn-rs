@@ -633,17 +633,16 @@ fn device_and_host_operations_refuse_the_other_engine_kind() {
     assert!(error_chain(&error).contains("CPU engine"), "{error}");
 }
 
-/// Device lowering touches no execution context, so a device contraction
-/// leaves the tree-transform cache untouched.
+/// A repeated device contraction reuses the route its first call published.
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn device_contraction_leaves_the_tree_transform_cache_unchanged() {
+fn repeated_device_contraction_reuses_its_route() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     if crate::test_cache::run_isolated_or_return(
-        "SYMTN_DEVICE_CONTRACTION_CACHE_ISOLATED",
-        "typed::representation_gates::cuda::device_contraction_leaves_the_tree_transform_cache_unchanged",
+        "SYMTN_DEVICE_CONTRACTION_ROUTE_ISOLATED",
+        "typed::representation_gates::cuda::repeated_device_contraction_reuses_its_route",
     ) {
         return;
     }
@@ -660,12 +659,18 @@ fn device_contraction_leaves_the_tree_transform_cache_unchanged() {
             .place(cuda)
             .unwrap();
 
-    let before = crate::test_cache::completed();
-    let product = lhs
-        .contract(cuda, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
-        .unwrap();
-    assert_eq!(product.placement(), Placement::Cuda(0));
-    assert_eq!(crate::test_cache::completed(), before);
+    let [cold, warm] = [(); 2].map(|()| {
+        let product = lhs
+            .contract(cuda, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
+            .unwrap();
+        assert_eq!(product.placement(), Placement::Cuda(0));
+        crate::test_cache::completed()
+    });
+    assert_eq!(
+        (warm.entries(), warm.misses()),
+        (cold.entries(), cold.misses())
+    );
+    assert!(warm.hits() > cold.hits());
 }
 
 /// A destination owned by another CUDA engine — here a second engine on the
