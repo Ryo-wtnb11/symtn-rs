@@ -226,9 +226,10 @@ where
     /// member count. The engine keeps one per payload type, so alternating
     /// between two stacked contractions rebuilds it.
     ///
-    /// CUDA: the member axis is a dense stride of every submission, so the
-    /// GEMMs, region moves and zero fills of a call do not grow with the
-    /// member count. A repeated call whose device state fits the engine's
+    /// CUDA: the member count and strides are arguments of every submission,
+    /// so the submissions of a call do not grow with the member count. An
+    /// operand or output transform is one kernel launch, whatever the number
+    /// of blocks; the core GEMMs are those of one eager call. A repeated call whose device state fits the engine's
     /// limit uploads nothing, downloads nothing and allocates its output
     /// alone; no call waits for the device.
     ///

@@ -5,13 +5,13 @@
 //! source transforms, core GEMMs, output transform. An eager call is one
 //! member; a device part of a route replays eagerly only. Both run on the
 //! caller's engine state: its transform executor, its contraction scratch and
-//! its core GEMM tables. What differs between the two is a provider
-//! ([`CudaRouteStage`]) and only at the seams that are genuinely different:
+//! its core GEMM tables. The transforms are one path: a prepared move table,
+//! which describes one member, launched over the member count and strides, so
+//! neither the launches nor the Host work depend on `B`. What differs between
+//! the two is a provider ([`CudaRouteStage`]):
 //!
-//! - transforms: eager ones admit Single/Multi, conjugation, alpha and beta
-//!   and launch a prepared move table; member ones are nonzero Single moves,
-//!   each one submission over a trailing member axis, so the submission count
-//!   does not depend on `B`;
+//! - admission: a member call takes nonzero Single transforms only
+//!   ([`admit_member_transform`]), an eager one every transform;
 //! - the inactive blocks of the scratch core destination: an eager call
 //!   zeroes them every time, a member call only when the engine's scratch does
 //!   not already hold them as zeros.
@@ -40,17 +40,18 @@ use symtn_core::BlockStructure;
 use symtn_dense::CudaGemmMembers;
 use symtn_dense::{cuda_region_scale, CudaDenseContext, CudaRegion, CudaScalar};
 use symtn_operations::cuda::CudaStorage;
-use symtn_operations::cuda_transform::{CudaMemberZeroRegions, CudaSingleMemberRegions};
+use symtn_operations::cuda_transform::CudaMemberZeroRegions;
 use symtn_operations::fusion_replay::FusionBlockContractPlan;
 use symtn_operations::{
     CudaCoreGemmTables, CudaTransformSide, CudaTreeTransformDestination, CudaTreeTransformExecutor,
+    TreeTransformBlock,
 };
 
 use super::dynamic::cuda::{
     grow, scratch_entry, CudaContractScratch, ScratchBuffers, ScratchEntry, ScratchSlots,
 };
 use super::resolution::{ContractRoute, StorageContractResolution, PART_IS_PLANNED_WHOLE};
-use super::route_host::{stack_len, RouteView, SourceStage, Stage};
+use super::route_host::{stack_len, RouteView, SourceStage};
 use crate::{
     ContractDestinationInit, DenseBlockScalar, OperationError, RecouplingCoefficientAction,
     TreeTransformStructure,
@@ -76,8 +77,7 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
     /// Every check of this call that precedes the first submission.
     /// `core_init` is the destination init [`core_step`] will apply to the
     /// core destination, so a provider sizes its inactive-region list from
-    /// the same decision the fill uses; `output_alpha` is the alpha the
-    /// output transform, if any, will apply.
+    /// the same decision the fill uses.
     #[allow(clippy::too_many_arguments)]
     fn admit(
         &mut self,
@@ -87,33 +87,11 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
         lhs: &CudaStorage<D>,
         rhs: &CudaStorage<D>,
         members: usize,
-        output_alpha: D,
-        init: ContractDestinationInit<D>,
         core_init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError>;
 
-    /// Overwrite-moves one non-borrowed source into its scratch buffer
-    /// of `len` elements, the fermionic twist folded into the move.
-    fn source(
-        &mut self,
-        ctx: &mut CudaDenseContext,
-        side: Stage,
-        source: &SourceStage<'_, C>,
-        len: usize,
-        payload: &CudaStorage<D>,
-    ) -> Result<(), OperationError>;
-
-    /// Both source stages of `route`, each as [`Self::source`]. The
-    /// default runs them one after the other.
-    fn sources(
-        &mut self,
-        ctx: &mut CudaDenseContext,
-        route: &RouteView<'_, C>,
-        lhs: &CudaStorage<D>,
-        rhs: &CudaStorage<D>,
-    ) -> Result<(), OperationError> {
-        sources_apart(self, ctx, route, lhs, rhs)
-    }
+    /// The engine state the transforms run on.
+    fn transforms(&mut self) -> (&mut CudaTreeTransformExecutor, &mut CudaContractScratch);
 
     /// The core operands: `caller` when the core writes the caller's
     /// destination, else the scratch core destination; each copied
@@ -127,18 +105,10 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
         rhs: &'a CudaStorage<D>,
     ) -> Result<CoreIo<'a, D>, OperationError>;
 
-    /// The output transform from the scratch core destination into `dst`.
-    #[allow(clippy::too_many_arguments)]
-    fn output(
-        &mut self,
-        ctx: &mut CudaDenseContext,
-        transform: &TreeTransformStructure<C>,
-        dst_structure: &Arc<BlockStructure>,
-        core_structure: &Arc<BlockStructure>,
-        dst: &mut CudaStorage<D>,
-        alpha: D,
-        init: ContractDestinationInit<D>,
-    ) -> Result<(), OperationError>;
+    /// Runs after the core GEMMs and fills of a scratch core destination.
+    fn core_filled(&mut self, _: &CudaDenseContext) -> Result<(), OperationError> {
+        Ok(())
+    }
 }
 
 /// Replays `route` over `members` members on `ctx`'s device:
@@ -183,23 +153,29 @@ where
         lhs,
         rhs,
         members,
-        output_alpha,
-        init,
         core_init,
     )?;
-    stage.sources(ctx, &route, lhs, rhs)?;
+    let (transforms, scratch) = stage.transforms();
+    replay_sources(ctx, transforms, scratch, &route, lhs, rhs, members)?;
     let caller = route.output.is_none().then_some(&mut *dst);
     let io = stage.core_io(ctx, &route, caller, lhs, rhs)?;
     core_step(ctx, route.plan, io, core_alpha, core_init)?;
     if let Some((transform, core_structure)) = route.output {
-        stage.output(
+        stage.core_filled(ctx)?;
+        let (transforms, scratch) = stage.transforms();
+        let ScratchSlots { buffers, .. } =
+            scratch_entry::<D>(&mut scratch.entries, ctx.identity())?;
+        transforms.replay_with_destination_scales(
             ctx,
             transform,
             dst_structure,
             core_structure,
             dst,
+            materialized(buffers.dst.as_ref())?,
             output_alpha,
-            init,
+            transform_destination(init),
+            &[],
+            members,
         )?;
     }
     Ok(())
@@ -221,28 +197,71 @@ fn side<'a, D: CudaScalar, C>(
     }
 }
 
-/// [`CudaRouteStage::sources`] as two [`CudaRouteStage::source`] calls.
-fn sources_apart<St, D, C>(
-    stage: &mut St,
+/// Overwrite-moves every non-borrowed source of `route` into its scratch
+/// buffer, the fermionic twist folded into the moves. Two sources take one
+/// replay of the shared transform executor, which launches each move-kernel
+/// entry once for both when neither has a buffered recoupling.
+fn replay_sources<D, C>(
     ctx: &mut CudaDenseContext,
+    transforms: &mut CudaTreeTransformExecutor,
+    scratch: &mut CudaContractScratch,
     route: &RouteView<'_, C>,
     lhs: &CudaStorage<D>,
     rhs: &CudaStorage<D>,
+    members: usize,
 ) -> Result<(), OperationError>
 where
-    St: CudaRouteStage<D, C> + ?Sized,
-    D: CudaScalar,
+    D: CudaScalar + RecouplingCoefficientAction<C> + 'static,
+    C: DenseBlockScalar,
 {
-    let [_, lhs_len, rhs_len] = route.core_lens();
-    for (side, source, len, payload) in [
-        (Stage::Lhs, &route.lhs_source, lhs_len, lhs),
-        (Stage::Rhs, &route.rhs_source, rhs_len, rhs),
-    ] {
-        if let Some(source) = source {
-            stage.source(ctx, side, source, len, payload)?;
-        }
+    let sources = [
+        route.lhs_source.as_ref().map(|source| (source, lhs)),
+        route.rhs_source.as_ref().map(|source| (source, rhs)),
+    ];
+    if sources.iter().all(Option::is_none) {
+        return Ok(());
     }
-    Ok(())
+    let ScratchSlots { bytes, buffers, .. } =
+        scratch_entry::<D>(&mut scratch.entries, ctx.identity())?;
+    let [_, lhs_len, rhs_len] = route.core_lens();
+    let mut buffer = |slot, len| -> Result<_, OperationError> {
+        grow(ctx, slot, bytes, stack_len(len, members)?).map(|(buffer, _)| buffer)
+    };
+    let mode = CudaTreeTransformDestination::Overwrite;
+    let one = match sources {
+        [Some((lhs_source, lhs)), Some((rhs_source, rhs))] => {
+            let sides = [
+                side(lhs_source, buffer(&mut buffers.lhs, lhs_len)?, lhs),
+                side(rhs_source, buffer(&mut buffers.rhs, rhs_len)?, rhs),
+            ];
+            return transforms.replay_pair_with_destination_scales(
+                ctx,
+                sides,
+                D::ONE,
+                mode,
+                members,
+            );
+        }
+        [Some((source, payload)), None] => {
+            side(source, buffer(&mut buffers.lhs, lhs_len)?, payload)
+        }
+        [None, Some((source, payload))] => {
+            side(source, buffer(&mut buffers.rhs, rhs_len)?, payload)
+        }
+        [None, None] => return Ok(()),
+    };
+    transforms.replay_with_destination_scales(
+        ctx,
+        one.structure,
+        one.dst_structure,
+        one.src_structure,
+        one.dst,
+        one.src,
+        D::ONE,
+        mode,
+        one.destination_scales,
+        members,
+    )
 }
 
 /// The core step of every provider: the GEMMs write the active blocks, then
@@ -360,26 +379,6 @@ fn core_operands<'a, D: CudaScalar + 'static, C>(
     Ok(([left, right], dst, core))
 }
 
-/// Grows the scratch buffer of source stage `side` to `len` elements.
-fn source_buffer<'a, D: CudaScalar + 'static>(
-    ctx: &mut CudaDenseContext,
-    entries: &'a mut Vec<ScratchEntry>,
-    side: Stage,
-    len: usize,
-) -> Result<&'a mut CudaStorage<D>, OperationError> {
-    let ScratchSlots { bytes, buffers, .. } = scratch_entry::<D>(entries, ctx.identity())?;
-    let slot = match side {
-        Stage::Lhs => &mut buffers.lhs,
-        Stage::Rhs => &mut buffers.rhs,
-        Stage::Output => {
-            return Err(OperationError::InvalidArgument {
-                message: "an output transform is not a source stage",
-            })
-        }
-    };
-    grow(ctx, slot, bytes, len).map(|(buffer, _)| buffer)
-}
-
 /// Whether a core destination's inactive blocks need `beta * dst`: not when
 /// it is born zero, and not for `beta = 1`.
 fn inactive_blocks_need_beta<D: CudaScalar>(init: ContractDestinationInit<D>) -> bool {
@@ -430,8 +429,6 @@ where
         _: &CudaStorage<D>,
         _: &CudaStorage<D>,
         members: usize,
-        _: D,
-        _: ContractDestinationInit<D>,
         core_init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError> {
         if members != 1 {
@@ -449,60 +446,8 @@ where
         Ok(())
     }
 
-    fn source(
-        &mut self,
-        ctx: &mut CudaDenseContext,
-        side: Stage,
-        source: &SourceStage<'_, C>,
-        len: usize,
-        payload: &CudaStorage<D>,
-    ) -> Result<(), OperationError> {
-        let buffer = source_buffer(ctx, &mut self.scratch.entries, side, len)?;
-        self.transforms.replay_with_destination_scales(
-            ctx,
-            source.transform,
-            source.structure,
-            source.payload_structure,
-            buffer,
-            payload,
-            D::ONE,
-            CudaTreeTransformDestination::Overwrite,
-            source.scales,
-        )
-    }
-
-    /// Both sources in one replay of the shared transform executor, which
-    /// launches each move-kernel entry once for both when neither has a
-    /// buffered recoupling.
-    fn sources(
-        &mut self,
-        ctx: &mut CudaDenseContext,
-        route: &RouteView<'_, C>,
-        lhs: &CudaStorage<D>,
-        rhs: &CudaStorage<D>,
-    ) -> Result<(), OperationError> {
-        let (Some(lhs_source), Some(rhs_source)) = (&route.lhs_source, &route.rhs_source) else {
-            return sources_apart(self, ctx, route, lhs, rhs);
-        };
-        let ScratchSlots { bytes, buffers, .. } =
-            scratch_entry::<D>(&mut self.scratch.entries, ctx.identity())?;
-        let ScratchBuffers {
-            lhs: lhs_slot,
-            rhs: rhs_slot,
-            ..
-        } = buffers;
-        let [_, lhs_len, rhs_len] = route.core_lens();
-        let (lhs_buffer, _) = grow(ctx, lhs_slot, bytes, lhs_len)?;
-        let (rhs_buffer, _) = grow(ctx, rhs_slot, bytes, rhs_len)?;
-        self.transforms.replay_pair_with_destination_scales(
-            ctx,
-            [
-                side(lhs_source, lhs_buffer, lhs),
-                side(rhs_source, rhs_buffer, rhs),
-            ],
-            D::ONE,
-            CudaTreeTransformDestination::Overwrite,
-        )
+    fn transforms(&mut self) -> (&mut CudaTreeTransformExecutor, &mut CudaContractScratch) {
+        (self.transforms, self.scratch)
     }
 
     fn core_io<'a>(
@@ -529,31 +474,6 @@ where
             core_gemms: &mut *self.core_gemms,
             members: None,
         })
-    }
-
-    fn output(
-        &mut self,
-        ctx: &mut CudaDenseContext,
-        transform: &TreeTransformStructure<C>,
-        dst_structure: &Arc<BlockStructure>,
-        core_structure: &Arc<BlockStructure>,
-        dst: &mut CudaStorage<D>,
-        alpha: D,
-        init: ContractDestinationInit<D>,
-    ) -> Result<(), OperationError> {
-        let ScratchSlots { buffers, .. } =
-            scratch_entry::<D>(&mut self.scratch.entries, ctx.identity())?;
-        let core = materialized(buffers.dst.as_ref())?;
-        self.transforms.replay(
-            ctx,
-            transform,
-            dst_structure,
-            core_structure,
-            dst,
-            core,
-            alpha,
-            transform_destination(init),
-        )
     }
 }
 
@@ -628,9 +548,33 @@ fn admit_member_call(members: usize) -> Result<(), OperationError> {
     Ok(())
 }
 
-/// The member provider: the engine state of an eager call, and the regions of
-/// this call, which [`CudaRouteStage::admit`] validates and installs. They are
-/// Host metadata proportional to the moves, not to `B`.
+/// Checks, without a device, that a member replay takes `transform`: every
+/// block an unconjugated Single move whose coefficient, and θ in `scales`, is
+/// nonzero.
+pub(super) fn admit_member_transform(
+    transform: &TreeTransformStructure<f64>,
+    scales: &[(usize, f64)],
+) -> Result<(), OperationError> {
+    let nonzero = |block: &TreeTransformBlock| match *block {
+        TreeTransformBlock::Single { coefficient, .. } => transform
+            .single_coefficient(coefficient)
+            .is_some_and(|coefficient| coefficient != 0.0),
+        TreeTransformBlock::Multi { .. } => false,
+    };
+    if transform.storage_conjugate()
+        || !transform.blocks().iter().all(nonzero)
+        || scales.iter().any(|&(_, theta)| theta == 0.0)
+    {
+        return Err(OperationError::UnsupportedDeviceTreeTransform {
+            message: "CUDA member replay requires unconjugated nonzero Single moves",
+        });
+    }
+    Ok(())
+}
+
+/// The member provider: the engine state of an eager call, and the inactive
+/// core regions of this call, which [`CudaRouteStage::admit`] validates and
+/// installs.
 ///
 /// References: TensorKit 0.17.0 (cfaa073) `blas_contract!` takes its
 /// temporaries from a per-call allocator and QSpace dd2cc7e
@@ -641,15 +585,9 @@ struct MemberCudaStage<'a> {
     scratch: &'a mut CudaContractScratch,
     core_gemms: &'a mut CudaCoreGemmTables,
     members: usize,
-    /// lhs source, rhs source and output transform regions, by [`Stage`].
-    stages: [Option<CudaSingleMemberRegions>; 3],
     /// The core destination's inactive blocks over the member axis.
     core_zeros: Vec<CudaRegion>,
 }
-
-const UNPREPARED: OperationError = OperationError::Internal {
-    message: "CUDA member stage is unprepared",
-};
 
 /// Whether the blocks `known` to hold zeros include those a call `needs`:
 /// the same blocks, for at least as many members (the last axis).
@@ -667,6 +605,26 @@ fn zeros_cover(known: &[CudaRegion], needs: &[CudaRegion]) -> bool {
         })
 }
 
+/// The regions of `needs` a call must zero in a scratch core destination that
+/// `known` records. The record is emptied before the call writes other blocks,
+/// so a replay that fails halfway leaves none; [`CudaRouteStage::core_filled`]
+/// writes the new one.
+fn regions_to_zero<'a>(
+    known: &mut Vec<CudaRegion>,
+    fresh: bool,
+    needs: &'a [CudaRegion],
+) -> &'a [CudaRegion] {
+    let covered = !fresh && zeros_cover(known, needs);
+    if !covered {
+        known.clear();
+    }
+    if fresh || covered {
+        &[]
+    } else {
+        needs
+    }
+}
+
 impl<D> CudaRouteStage<D, f64> for MemberCudaStage<'_>
 where
     D: CudaScalar + RecouplingCoefficientAction<f64> + num_traits::Zero + 'static,
@@ -679,8 +637,6 @@ where
         lhs: &CudaStorage<D>,
         rhs: &CudaStorage<D>,
         members: usize,
-        output_alpha: D,
-        init: ContractDestinationInit<D>,
         core_init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError> {
         admit_member_call(members)?;
@@ -709,107 +665,30 @@ where
         route
             .plan
             .validate_replay_structures(core_structure, left, right)?;
-        let [_, lhs_len, rhs_len] = route.core_lens();
-        for (side, source, operand_len) in [
-            (Stage::Lhs, &route.lhs_source, lhs_len),
-            (Stage::Rhs, &route.rhs_source, rhs_len),
-        ] {
-            let Some(source) = source else {
-                continue;
-            };
-            let source_len = source.payload_structure.required_len();
-            self.stages[side as usize] = Some(CudaSingleMemberRegions::prepare_scaled(
-                source.transform,
-                source.structure,
-                source.payload_structure,
-                operand_len,
-                source_len,
-                stack_len(operand_len, members)?,
-                stack_len(source_len, members)?,
-                members,
-                source.scales,
-            )?);
-        }
         let core_len = core_structure.required_len();
-        if let Some((transform, core_structure)) = route.output {
-            let dst_len = dst_structure.required_len();
-            self.stages[Stage::Output as usize] = Some(CudaSingleMemberRegions::prepare(
-                transform,
-                dst_structure,
-                core_structure,
-                dst_len,
-                core_len,
-                stack_len(dst_len, members)?,
-                stack_len(core_len, members)?,
-                members,
-            )?);
-        }
-        let mut core_zero_len = 0;
         if inactive_blocks_need_beta(core_init) {
             let zeros = CudaMemberZeroRegions::prepare(
                 route.plan.inactive_destination_regions(),
                 core_len,
                 members,
             )?;
-            core_zero_len = zeros.max_zero_len();
-            self.core_zeros = zeros.into_regions();
-        }
-        // The templates this call reads, which the context's owner keeps (for
-        // symtn's calls, the caller's engine) so a later call uploads none of
-        // them. A zero fill (the transform stages always
-        // run with `beta = 0`, and an `Axpby(0)` core fill) reads one resident
-        // zero and is not reserved here; only a `beta` other than 0 and 1
-        // reads the zero template packed over its region, together with the
-        // `1`, and the output's contraction-route moves read the `1`.
-        let scaled = |beta: D| beta != D::ZERO && beta != D::ONE;
-        let output_beta = init.active_beta();
-        let core_fill = if scaled(core_init.active_beta()) {
-            core_zero_len
-        } else {
-            0
-        };
-        let output_fill = match &self.stages[Stage::Output as usize] {
-            Some(output) if scaled(output_beta) => {
-                // An `alpha = 0` output scales every written region instead of
-                // reading the core.
-                let written = if output_alpha == D::ZERO {
-                    output.max_write_len()
-                } else {
-                    0
-                };
-                output.max_zero_len().max(written)
+            // A `beta` other than 0 and 1 reads the zero template packed over a
+            // region together with the `1`; the context's owner keeps both (for
+            // symtn's calls, the caller's engine), so a later call uploads
+            // neither. A zero fill reads one resident zero.
+            if core_init.active_beta() != D::ZERO && zeros.max_zero_len() > 0 {
+                ctx.reserve_zero_template::<D>(stack_len(zeros.max_zero_len(), members)?)
+                    .map_err(OperationError::Dense)?;
+                ctx.reserve_ones_template::<D>(1)
+                    .map_err(OperationError::Dense)?;
             }
-            _ => 0,
-        };
-        let zero_len = output_fill.max(core_fill);
-        if zero_len > 0 {
-            ctx.reserve_zero_template::<D>(stack_len(zero_len, members)?)
-                .map_err(OperationError::Dense)?;
-        }
-        let output_contracts = route.output.is_some()
-            && output_alpha != D::ZERO
-            && (output_alpha != D::ONE || output_beta != D::ZERO);
-        if output_contracts || zero_len > 0 {
-            ctx.reserve_ones_template::<D>(1)
-                .map_err(OperationError::Dense)?;
+            self.core_zeros = zeros.into_regions();
         }
         Ok(())
     }
 
-    fn source(
-        &mut self,
-        ctx: &mut CudaDenseContext,
-        side: Stage,
-        _: &SourceStage<'_, f64>,
-        len: usize,
-        payload: &CudaStorage<D>,
-    ) -> Result<(), OperationError> {
-        let len = stack_len(len, self.members)?;
-        let buffer = source_buffer(ctx, &mut self.scratch.entries, side, len)?;
-        self.stages[side as usize]
-            .as_ref()
-            .ok_or(UNPREPARED)?
-            .execute(self.transforms, ctx, payload, D::ONE, D::ZERO, buffer)
+    fn transforms(&mut self) -> (&mut CudaTreeTransformExecutor, &mut CudaContractScratch) {
+        (self.transforms, self.scratch)
     }
 
     fn core_io<'a>(
@@ -824,17 +703,8 @@ where
         let entries = &mut self.scratch.entries;
         let ([left, right], dst, core) =
             core_operands(ctx, entries, route, members, caller, lhs, rhs)?;
-        let mut regions = self.core_zeros.as_slice();
-        if let Some(core) = core {
-            if !core.fresh && zeros_cover(core.zeros, regions) {
-                regions = &[];
-            } else {
-                core.zeros.clear();
-                if core.fresh {
-                    regions = &[];
-                }
-            }
-        }
+        let needs = self.core_zeros.as_slice();
+        let regions = core.map_or(needs, |core| regions_to_zero(core.zeros, core.fresh, needs));
         let [dst_len, left_len, right_len] = route.plan.member_lens();
         Ok(CoreIo {
             dst,
@@ -849,31 +719,15 @@ where
         })
     }
 
-    fn output(
-        &mut self,
-        ctx: &mut CudaDenseContext,
-        _: &TreeTransformStructure<f64>,
-        _: &Arc<BlockStructure>,
-        _: &Arc<BlockStructure>,
-        dst: &mut CudaStorage<D>,
-        alpha: D,
-        init: ContractDestinationInit<D>,
-    ) -> Result<(), OperationError> {
-        let ScratchSlots {
-            core_zeros,
-            buffers,
-            ..
-        } = scratch_entry::<D>(&mut self.scratch.entries, ctx.identity())?;
-        // The core step finished: its inactive blocks hold zeros, and no
-        // later GEMM of a plan with the same blocks writes them.
+    /// The core's inactive blocks now hold zeros, and no later GEMM of a plan
+    /// with the same blocks writes them.
+    fn core_filled(&mut self, ctx: &CudaDenseContext) -> Result<(), OperationError> {
+        let ScratchSlots { core_zeros, .. } =
+            scratch_entry::<D>(&mut self.scratch.entries, ctx.identity())?;
         if core_zeros.is_empty() {
             *core_zeros = std::mem::take(&mut self.core_zeros);
         }
-        let core = materialized(buffers.dst.as_ref())?;
-        self.stages[Stage::Output as usize]
-            .as_ref()
-            .ok_or(UNPREPARED)?
-            .execute(self.transforms, ctx, core, alpha, init.active_beta(), dst)
+        Ok(())
     }
 }
 
@@ -885,11 +739,11 @@ where
 /// template for one). The caller admits the route with
 /// [`StorageContractResolution::admit_cuda_members`].
 ///
-/// Every structural and region check finishes before the first device
-/// submission. The device state comes from the caller's engine, as for
+/// Every check that can reject the call finishes before the first write to
+/// `dst`. The device state comes from the caller's engine, as for
 /// [`execute_storage_contract_resolution_on_cuda`]: while the engine keeps it,
-/// a repeated call allocates and transfers nothing. The submission count does
-/// not depend on `B`.
+/// a repeated call allocates and transfers nothing. The transforms cost a
+/// constant number of launches, whatever the number of blocks and members.
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
 pub fn execute_storage_contract_members_cuda<D>(
@@ -917,7 +771,6 @@ where
             scratch,
             core_gemms,
             members,
-            stages: [None, None, None],
             core_zeros: Vec::new(),
         },
         ctx,

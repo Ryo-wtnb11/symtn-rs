@@ -807,6 +807,7 @@ fn the_move_kernel_module_is_loaded_once_per_engine() {
             &table,
             0,
             operands,
+            (1, [[0; 2]; 2]),
             1.0,
             CudaRegionBeta::Overwrite,
         )

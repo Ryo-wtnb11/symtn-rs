@@ -399,7 +399,9 @@ fn run<D: Lane>(ctx: &mut CudaDenseContext) {
                     coefficients: Some(&coef),
                     second: None,
                 };
-                cuda_move_launch::<D>(ctx, &table, wave, operands, mode.alpha, mode.beta).unwrap();
+                let one = (1, [[0; 2]; 2]);
+                cuda_move_launch::<D>(ctx, &table, wave, operands, one, mode.alpha, mode.beta)
+                    .unwrap();
             }
             let (mut want, mut want_ws) = (dst0.clone(), ws0.clone());
             host(
@@ -443,6 +445,69 @@ fn every_wave_matches_the_hosts_arithmetic_bit_for_bit() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
+fn every_member_of_one_launch_matches_the_hosts_arithmetic() {
+    // What: the wave-0 items that touch no workspace, over three members apart
+    // by more than their bounds. Each member is the Host walk of its own
+    // operands, and the elements between members are untouched.
+    fn run_members<D: Lane>(ctx: &mut CudaDenseContext) {
+        const MEMBERS: usize = 3;
+        let (src_stride, dst_stride) = (SRC_LEN + 5, DST_LEN + 7);
+        let mut items = waves::<D>(false);
+        items[0].retain(|entry| entry.kind != CudaMoveKind::Pack);
+        items[1].clear();
+        let lists = sources();
+        let host_table = CudaMoveTableHost::build([&items[0], &[]], &lists).unwrap();
+        let table = CudaMoveTable::upload(ctx, &host_table).unwrap().unwrap();
+        let (src_h, coef_h) = (data::<D>(MEMBERS * src_stride, 0), coefficients::<D>());
+        let mut want = data::<D>(MEMBERS * dst_stride, 3);
+        let mode = Mode {
+            alpha: D::make(0.75, 0.25),
+            beta: CudaRegionBeta::Scale(D::make(0.5, 0.125)),
+        };
+        let src = CudaDenseStorage::upload(ctx, &src_h).unwrap();
+        let coef = CudaDenseStorage::upload(ctx, &coef_h).unwrap();
+        let mut dst = CudaDenseStorage::upload(ctx, &want).unwrap();
+        let operands = CudaMoveOperands {
+            source: &src,
+            destination: &mut dst,
+            workspace: None,
+            coefficients: Some(&coef),
+            second: None,
+        };
+        let members = (MEMBERS, [[src_stride, dst_stride], [0; 2]]);
+        cuda_move_launch::<D>(ctx, &table, 0, operands, members, mode.alpha, mode.beta).unwrap();
+        for member in 0..MEMBERS {
+            host(
+                &items,
+                &lists,
+                &src_h[member * src_stride..],
+                &coef_h,
+                &[],
+                &mut want[member * dst_stride..],
+                &mut [],
+                mode,
+            );
+        }
+        let fold = |v: &[D]| v.iter().map(|x| x.folded()).collect::<Vec<_>>();
+        assert_eq!(
+            fold(&dst.download::<D>(ctx).unwrap()),
+            fold(&want),
+            "{:?}",
+            D::DTYPE
+        );
+    }
+    let mut engine =
+        tenferro_gpu::cuda::CudaEngine::open(tenferro_gpu::cuda::CudaDeviceId::from_ordinal(0))
+            .unwrap();
+    let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
+    run_members::<f32>(&mut ctx);
+    run_members::<f64>(&mut ctx);
+    run_members::<Complex32>(&mut ctx);
+    run_members::<Complex64>(&mut ctx);
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
 fn a_short_operand_is_refused_before_the_launch() {
     // What: the launch checks every operand against the table's bounds, so a
     // too-short destination is an error and nothing is written.
@@ -469,6 +534,7 @@ fn a_short_operand_is_refused_before_the_launch() {
             &table,
             0,
             operands,
+            (1, [[0; 2]; 2]),
             1.0,
             CudaRegionBeta::Overwrite
         ),

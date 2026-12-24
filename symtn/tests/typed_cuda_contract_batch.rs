@@ -160,48 +160,77 @@ fn check<R: DeviceRule, D: DevicePayload>(
     );
 }
 
-fn check_signed_core<R: DeviceRule, D: DevicePayload>(
+/// `member` of [`signed_core_case`] by the TensorKit sequence in the order its
+/// core GEMM runs, `A · B` whichever operand the caller passed first, with the
+/// supertrace twist on `role`.
+fn signed_core_oracle<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn Engine,
-    cuda: &mut CudaEngine,
+    member: &Case<R, D>,
+    swapped: bool,
+    role: TwistRole,
+) -> TensorMap<R, D> {
+    let (a, b) = if swapped {
+        (&member.rhs, &member.lhs)
+    } else {
+        (&member.lhs, &member.rhs)
+    };
+    let core = Case {
+        name: member.name,
+        lhs: a.clone(),
+        rhs: b.clone(),
+        lhs_axes: vec![1],
+        rhs_axes: vec![0],
+        output_axes: vec![0, 1],
+        dense: false,
+    };
+    fermionic_blas_contract_oracle_partitioned(engine, &core, role, 1, |engine, tensor, legs| {
+        tensor.twist(engine, legs, Direction::Forward).unwrap()
+    })
+}
+
+/// A contraction whose core GEMMs carry the twist as signs: the core's `B`
+/// contracts a dual leg. `swapped` passes `(B, A)`, where the caller's order
+/// contracts no dual leg, so only the core order shows the twist. The twist
+/// changes the result, and the Host contraction equals the twisted oracle.
+fn signed_core_case<R: DeviceRule, D: DevicePayload>(
+    engine: &mut dyn Engine,
     space: &GradedSpace<R>,
     swapped: bool,
-) {
+) -> Case<R, D> {
     let dual = space.dual().unwrap();
     let a = TensorMap::<R, D>::from_subblock_fn(engine, [space], [&dual], fill(201)).unwrap();
     let b = TensorMap::<R, D>::from_subblock_fn(engine, [&dual], [space], fill(202)).unwrap();
+    let (lhs, rhs) = if swapped { (b, a) } else { (a, b) };
     let case = Case {
-        name: "signed CUDA core",
-        lhs: if swapped { b.clone() } else { a.clone() },
-        rhs: if swapped { a } else { b },
+        name: "signed core",
+        lhs,
+        rhs,
         lhs_axes: vec![usize::from(!swapped)],
         rhs_axes: vec![usize::from(swapped)],
         output_axes: if swapped { vec![1, 0] } else { vec![0, 1] },
         dense: false,
     };
-    let role = if swapped { TwistRole::A } else { TwistRole::B };
-    let oracle = |engine: &mut dyn Engine, member: &Case<R, D>, role: TwistRole| {
-        fermionic_blas_contract_oracle_partitioned(
-            engine,
-            member,
-            role,
-            1,
-            |engine, tensor, legs| tensor.twist(engine, legs, Direction::Forward).unwrap(),
-        )
-    };
-    let [signed, untwisted] = [role, TwistRole::None].map(|role| oracle(engine, &case, role));
+    let what = format!("signed core {} swapped={swapped}", D::NAME);
+    let [signed, untwisted] = [TwistRole::B, TwistRole::None]
+        .map(|role| signed_core_oracle(engine, &case, swapped, role));
+    let (signed, untwisted) = (
+        signed.dense_data().unwrap(),
+        untwisted.dense_data().unwrap(),
+    );
     assert!(
         signed
-            .dense_data()
-            .unwrap()
             .iter()
-            .zip(untwisted.dense_data().unwrap())
+            .zip(untwisted)
             .any(|(&x, &y)| x.distance(y) > 1e-3),
-        "the twist must change {}",
-        D::NAME
+        "{what}: the twist must change the result"
     );
-    check(engine, cuda, &case, |engine, member| {
-        oracle(engine, member, role)
-    });
+    numerics::assert_nonzero_slices_close(
+        &what,
+        case.host(engine).dense_data().unwrap(),
+        signed,
+        case.terms(),
+    );
+    case
 }
 
 #[test]
@@ -212,8 +241,14 @@ fn signed_core_and_swapped_core_all_device_dtypes() {
     let _serial = crate::counting_alloc::serial();
     fn run<D: DevicePayload>(engine: &mut dyn Engine, cuda: &mut CudaEngine) {
         for swapped in [false, true] {
-            check_signed_core::<_, D>(engine, cuda, &fermion_u1(), swapped);
-            check_signed_core::<_, D>(engine, cuda, &fermion_su2(), swapped);
+            let case = signed_core_case::<_, D>(engine, &fermion_u1(), swapped);
+            check(engine, cuda, &case, |engine, member| {
+                signed_core_oracle(engine, member, swapped, TwistRole::B)
+            });
+            let case = signed_core_case::<_, D>(engine, &fermion_su2(), swapped);
+            check(engine, cuda, &case, |engine, member| {
+                signed_core_oracle(engine, member, swapped, TwistRole::B)
+            });
         }
     }
     run::<f32>(engine, cuda);
@@ -226,64 +261,16 @@ fn signed_core_and_swapped_core_all_device_dtypes() {
 fn signed_fixture_twist_is_nonvacuous_without_a_device() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    for space in [fermion_u1()] {
-        let dual = space.dual().unwrap();
-        let a =
-            TensorMap::<_, f64>::from_subblock_fn(engine, [&space], [&dual], fill(201)).unwrap();
-        let b =
-            TensorMap::<_, f64>::from_subblock_fn(engine, [&dual], [&space], fill(202)).unwrap();
+    fn run<D: DevicePayload>(engine: &mut dyn Engine) {
         for swapped in [false, true] {
-            let case = Case {
-                name: "signed fixture",
-                lhs: if swapped { b.clone() } else { a.clone() },
-                rhs: if swapped { a.clone() } else { b.clone() },
-                lhs_axes: vec![usize::from(!swapped)],
-                rhs_axes: vec![usize::from(swapped)],
-                output_axes: if swapped { vec![1, 0] } else { vec![0, 1] },
-                dense: false,
-            };
-            let twist =
-                |engine: &mut dyn symtn::Engine, tensor: &TensorMap<_, f64>, legs: &[usize]| {
-                    tensor.twist(engine, legs, Direction::Forward).unwrap()
-                };
-            let selected = if swapped {
-                Case {
-                    name: "selected signed swapped dispatch",
-                    lhs: case.rhs.clone(),
-                    rhs: case.lhs.clone(),
-                    lhs_axes: vec![1],
-                    rhs_axes: vec![0],
-                    output_axes: vec![0, 1],
-                    dense: false,
-                }
-            } else {
-                case
-            };
-            let actual = fermionic_blas_contract_oracle_partitioned(
-                engine,
-                &selected,
-                TwistRole::B,
-                1,
-                twist,
-            );
-            let absent = fermionic_blas_contract_oracle_partitioned(
-                engine,
-                &selected,
-                TwistRole::None,
-                1,
-                twist,
-            );
-            assert!(
-                actual
-                    .dense_data()
-                    .unwrap()
-                    .iter()
-                    .zip(absent.dense_data().unwrap())
-                    .any(|(&x, &y)| (x - y).abs() > 1e-10),
-                "swapped={swapped}"
-            );
+            signed_core_case::<_, D>(engine, &fermion_u1(), swapped);
+            signed_core_case::<_, D>(engine, &fermion_su2(), swapped);
         }
     }
+    run::<f32>(engine);
+    run::<Complex32>(engine);
+    run::<f64>(engine);
+    run::<Complex64>(engine);
     let odd = GradedSpace::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [(
@@ -567,6 +554,55 @@ fn dynamic_tree_routes_match_the_oracle() {
 
 /// Eager and stacked calls of routes with different inactive core blocks
 /// share the engine's core destination: none reads what another left there.
+/// The output transform of `A · B` with its open legs exchanged, and the
+/// operand transform of a `B` that keeps both legs in its codomain, over a leg
+/// of `sectors` charges: one move per charge.
+fn transformed_cases(engine: &mut dyn Engine, sectors: i32) -> [Case<U1FusionRule, f64>; 2] {
+    let v = u1(&(0..sectors).map(|charge| (charge, 2)).collect::<Vec<_>>());
+    let dual = v.dual().unwrap();
+    let a = TensorMap::from_subblock_fn(engine, [&v], [&v], fill(301)).unwrap();
+    let b = TensorMap::from_subblock_fn(engine, [&v], [&v], fill(302)).unwrap();
+    let none: [&GradedSpace<U1FusionRule>; 0] = [];
+    let bent = TensorMap::from_subblock_fn(engine, [&v, &dual], none, fill(303)).unwrap();
+    let case = |name, rhs, output_axes| Case {
+        name,
+        lhs: a.clone(),
+        rhs,
+        lhs_axes: vec![1],
+        rhs_axes: vec![0],
+        output_axes,
+        dense: false,
+    };
+    [
+        case("output transform", b, vec![1, 0]),
+        case("operand transform", bent, vec![0, 1]),
+    ]
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn a_transform_is_one_launch_whatever_the_number_of_blocks() {
+    let engine = &mut CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    let _serial = crate::counting_alloc::serial();
+    for sectors in [1, 40] {
+        for case in transformed_cases(engine, sectors) {
+            check(engine, cuda, &case, blas_contract_oracle);
+            let lhs = stack(cuda, [&case.lhs, &case.lhs]);
+            let rhs = stack(cuda, [&case.rhs, &case.rhs]);
+            let spec = case.spec();
+            lhs.contract(cuda, &rhs, spec).unwrap();
+            let (_, stats) = counted_with(|| lhs.contract(cuda, &rhs, spec).unwrap());
+            assert_eq!(
+                launches(&stats)[1..],
+                [0, 0, 1],
+                "{} of {sectors} sectors: [copies, elementwise, moves]",
+                case.name
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn routes_sharing_the_core_destination_keep_their_inactive_blocks_zero() {
@@ -585,6 +621,9 @@ fn routes_sharing_the_core_destination_keep_their_inactive_blocks_zero() {
         (&b, None),
         (&b, Some(3)),
         (&c, Some(2)),
+        (&b, Some(2)),
+        (&b, Some(3)),
+        (&c, None),
         (&b, Some(2)),
     ];
     for (call, (case, count)) in calls.into_iter().enumerate() {

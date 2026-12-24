@@ -34,9 +34,9 @@
 //! - a cache slot: the prepared tree-transform structures (each structure's
 //!   coefficients and recoupling matrices converted to the payload dtype and
 //!   uploaded, and its move table per θ list), bounded inside by 16 MiB of
-//!   coefficients and tables and 256 structures, the coefficients of stacked
-//!   transforms, bounded apart by the same numbers, the core GEMM job tables,
-//!   and the scalar operand templates;
+//!   coefficients and tables and 256 structures (a stack's transform shares
+//!   the entry of one tensor's), the core GEMM job tables, and the scalar
+//!   operand templates;
 //! - a scratch slot: the tree-transform pack/scatter workspaces and the
 //!   transformed-operand and core-destination buffers of contractions, a
 //!   stack's included: those hold every member.

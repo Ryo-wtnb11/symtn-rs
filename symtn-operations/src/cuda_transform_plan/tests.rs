@@ -203,7 +203,6 @@ fn zero_extent_blocks_are_skipped_and_inactive_layouts_are_planned() {
     assert_eq!(plan.zeros[0].dims, vec![6]);
     assert_eq!(plan.zeros[0].strides, vec![1]);
     assert_eq!(plan.zeros[0].offset, 4);
-    assert_eq!(plan.max_zero_len, 6);
 }
 
 #[test]
@@ -228,7 +227,6 @@ fn padded_extent_one_and_rank_zero_inactive_layouts_keep_their_element_sets() {
     assert_eq!(plan.zeros[0].dims, vec![2, 3]);
     assert_eq!(plan.zeros[0].strides, vec![1, 4]);
     assert_eq!(plan.zeros[0].offset, 6);
-    assert_eq!(plan.max_zero_len, 6);
 
     let scalars = Arc::new(
         BlockStructure::packed_column_major(0, [Vec::<usize>::new(), Vec::new()]).unwrap(),
@@ -244,7 +242,6 @@ fn padded_extent_one_and_rank_zero_inactive_layouts_keep_their_element_sets() {
     assert_eq!(plan.zeros[0].dims, vec![1]);
     assert_eq!(plan.zeros[0].strides, vec![0]);
     assert_eq!(plan.zeros[0].offset, 0);
-    assert_eq!(plan.max_zero_len, 1);
 }
 
 #[test]

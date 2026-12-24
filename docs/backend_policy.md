@@ -1017,7 +1017,12 @@ A grouped launch of the buffered GEMMs was measured and won on no fixture
 (they are few and tall-skinny), so they stay vendor GEMMs. An eager contraction's two source transforms
 share their wave-0 launches when neither recouples by GEMM: one table holds
 both transforms' items, each tagged with the operand set it reads and writes,
-kept per ordered pair of transforms beside their own tables. An entry with no work is not launched; the
+kept per ordered pair of transforms beside their own tables. A stack's
+transforms are the same launches: the member count and the member strides of
+source and destination are launch arguments and the tables describe one member,
+so a stack and a tensor share one table, the launches grow with neither the
+members nor the blocks, and the Host work does not grow with the members. The workspace of a GEMM
+recoupling has no member axis, so a table that uses it takes one member. An entry with no work is not launched; the
 recouple loop has its own entry so its registers never lower the occupancy
 of plain moves. The prices (`symtn_dense::cost::CudaRecoupleCosts::SM80`) are
 fitted on an A100 and used for every device class until another is measured;
@@ -1134,7 +1139,8 @@ The `contract` of a CUDA stack zeroes its new output, because blocks no GEMM
 reaches must be zero and the runtime's safe allocation is zeroed;
 `contract_into` fills only those blocks. The core destination of a transformed
 output is zeroed when it is allocated, and its uncovered blocks are filled
-again only after a call that needed other blocks zero.
+again only after any other write to that buffer: an eager contraction, or a
+stack that needs other blocks zero or more members.
 
 ## Device validation
 

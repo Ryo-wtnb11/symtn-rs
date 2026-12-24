@@ -7,8 +7,7 @@
 //! compiled structure, which catches a device/host divergence even where both
 //! disagree with the fixture's intent.
 //!
-//! Numerical device tests are `#[ignore]`; metadata and admission tests run
-//! without a device in ordinary CUDA-feature CI.
+//! Every test needs a device and is `#[ignore]`.
 
 #![cfg(feature = "cuda")]
 
@@ -29,7 +28,6 @@ use symtn_dense::{
     cuda_transfer_stats, reset_cuda_transfer_stats, CudaDenseContext, CudaScalar, CudaTransferStats,
 };
 use symtn_operations::cuda::CudaStorage;
-use symtn_operations::cuda_transform::CudaSingleMemberRegions;
 use symtn_operations::{
     set_cuda_grouped_gemm_costs, set_cuda_recouple_costs,
     tree_transform_structure_overwrite_with_strided_kernel_raw,
@@ -40,175 +38,95 @@ use symtn_operations::{
 };
 
 #[test]
-fn unit_single_member_preflight_rejects_cross_member_geometry() {
-    let structure = Arc::new(BlockStructure::packed_column_major(1, [vec![2], vec![3]]).unwrap());
-    let transform = TreeTransformStructure::compile_structures(
-        &structure,
-        &structure,
-        &[TreeTransformBlockSpec::single(0, 0, 1.0_f64)],
-    )
-    .unwrap();
-    // The total allocation fits two five-element members, but a claimed
-    // four-element source member cannot contain the compiled five-element view.
-    assert!(matches!(
-        CudaSingleMemberRegions::prepare(&transform, &structure, &structure, 5, 4, 10, 10, 2,),
-        Err(OperationError::ElementCountMismatch { .. })
-    ));
-}
-
-#[test]
-fn single_member_admission_accepts_nonzero_and_rejects_zero() {
-    let structure = Arc::new(BlockStructure::packed_column_major(1, [vec![2]]).unwrap());
-    for coefficient in [-1.0, 1.0000000000000002] {
-        let transform = TreeTransformStructure::compile_structures(
-            &structure,
-            &structure,
-            &[TreeTransformBlockSpec::single(0, 0, coefficient)],
-        )
-        .unwrap();
-        CudaSingleMemberRegions::admit(&transform).unwrap();
-        let regions =
-            CudaSingleMemberRegions::prepare(&transform, &structure, &structure, 2, 2, 34, 34, 17)
-                .unwrap();
-        assert_eq!(regions.scaled_coefficients::<f64>(), [coefficient]);
-    }
-
-    let zero = TreeTransformStructure::compile_structures(
-        &structure,
-        &structure,
-        &[TreeTransformBlockSpec::single(0, 0, 0.0)],
-    )
-    .unwrap();
-    assert!(matches!(
-        CudaSingleMemberRegions::admit(&zero),
-        Err(OperationError::UnsupportedDeviceTreeTransform { .. })
-    ));
-
-    let tiny = TreeTransformStructure::compile_structures(
-        &structure,
-        &structure,
-        &[TreeTransformBlockSpec::single(0, 0, f64::from_bits(1))],
-    )
-    .unwrap();
-    let regions =
-        CudaSingleMemberRegions::prepare(&tiny, &structure, &structure, 2, 2, 2, 2, 1).unwrap();
-    assert_eq!(regions.scaled_coefficients::<f32>(), [0.0]);
-}
-
-#[test]
 #[ignore = "requires a real CUDA device"]
-fn unit_single_member_overwrite_zeros_inactive_layouts() {
+fn a_member_replay_writes_every_member_in_one_launch_whatever_their_number() {
+    // What: `blocks` two-element blocks in reversed order, each scaled by its
+    // own coefficient and θ, and one inactive three-element block, over
+    // stacks of 1, 2 and 17 members. The expected values are the formula
+    // `alpha · θ_b · c_b · source + beta · old`, exact in binary.
     fn check<D: DeviceScalar + PartialEq + std::fmt::Debug>() {
-        let structure =
-            Arc::new(BlockStructure::packed_column_major(1, [vec![2], vec![3]]).unwrap());
-        let transform = TreeTransformStructure::compile_structures(
-            &structure,
-            &structure,
-            &[TreeTransformBlockSpec::single(0, 0, 1.0_f64)],
-        )
-        .unwrap();
         let mut ctx_engine = engine();
         let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
-        for members in [1, 2, 17] {
-            let regions = CudaSingleMemberRegions::prepare(
-                &transform,
-                &structure,
-                &structure,
-                5,
-                5,
-                5 * members,
-                5 * members,
-                members,
-            )
-            .unwrap();
-            assert_eq!(regions.move_count(), 1);
-            assert_eq!(regions.zeros().len(), 1);
-            ctx.reserve_zero_template::<D>(regions.max_zero_len() * members)
-                .unwrap();
-            ctx.reserve_ones_template::<D>(1).unwrap();
-            let source: Vec<D> = (0..5 * members)
-                .map(|i| D::from_parts(1.0 + i as f64 / 8.0, -0.5 - i as f64 / 16.0))
+        for blocks in [1usize, 40] {
+            let shapes = std::iter::repeat_n(vec![2], blocks).chain([vec![3]]);
+            let structure = Arc::new(BlockStructure::packed_column_major(1, shapes).unwrap());
+            let coefficient = |block: usize| [1.0, -0.5, 2.0][block % 3];
+            let specs: Vec<_> = (0..blocks)
+                .map(|b| TreeTransformBlockSpec::single(b, blocks - 1 - b, coefficient(b)))
                 .collect();
-            let input = CudaStorage::upload_owned(&ctx, source.clone()).unwrap();
+            let transform =
+                TreeTransformStructure::compile_structures(&structure, &structure, &specs).unwrap();
+            let scales = [(0usize, -1.0)];
+            let len = 2 * blocks + 3;
             let mut executor = CudaTreeTransformExecutor::default();
-            for _ in 0..2 {
-                let mut output = CudaStorage::upload_owned(
-                    &ctx,
-                    vec![D::from_parts(f64::NAN, f64::NAN); 5 * members],
-                )
-                .unwrap();
-                let before = cuda_transfer_stats();
-                regions
-                    .execute(
-                        &mut executor,
-                        &mut ctx,
-                        &input,
-                        D::ONE,
-                        D::ZERO,
-                        &mut output,
-                    )
-                    .unwrap();
-                let after = cuda_transfer_stats();
-                // One in-place copy per move and per inactive-layout zero
-                // fill, whatever the member count; no contraction.
-                assert_eq!(
-                    after.copy_calls - before.copy_calls,
-                    (regions.move_count() + regions.zeros().len()) as u64
-                );
-                assert_eq!(after.gemm_calls - before.gemm_calls, 0);
-                assert_eq!(after.h2d_calls - before.h2d_calls, 0);
-                assert_eq!(after.d2h_calls - before.d2h_calls, 0);
-                let actual = output.download(&ctx).unwrap();
-                for member in 0..members {
-                    assert_eq!(
-                        &actual[member * 5..member * 5 + 2],
-                        &source[member * 5..member * 5 + 2]
-                    );
-                    assert_eq!(
-                        &actual[member * 5 + 2..member * 5 + 5],
-                        &[D::from_parts(0.0, 0.0); 3]
-                    );
+            for members in [1usize, 2, 17] {
+                let source: Vec<D> = (0..len * members)
+                    .map(|i| D::from_parts(1.0 + i as f64 / 8.0, -0.5 - i as f64 / 16.0))
+                    .collect();
+                let old: Vec<D> = (0..len * members)
+                    .map(|i| D::from_parts(-3.0 + i as f64 / 4.0, i as f64 / 32.0))
+                    .collect();
+                let input = CudaStorage::upload_owned(&ctx, source.clone()).unwrap();
+                for (alpha, beta) in [(1.0, 0.0), (0.5, 2.0), (0.0, 2.0)] {
+                    let mode = if beta == 0.0 {
+                        CudaTreeTransformDestination::Overwrite
+                    } else {
+                        CudaTreeTransformDestination::Axpby(D::from_parts(beta, 0.0))
+                    };
+                    let expected: Vec<D> = (0..len * members)
+                        .map(|i| {
+                            let (member, at) = (i / len, i % len);
+                            let block = at / 2;
+                            let kept = old[i] * D::from_parts(beta, 0.0);
+                            if at >= 2 * blocks {
+                                return kept;
+                            }
+                            let from = member * len + 2 * (blocks - 1 - block) + at % 2;
+                            let theta = if block == 0 { -1.0 } else { 1.0 };
+                            let scale = alpha * theta * coefficient(block);
+                            source[from] * D::from_parts(scale, 0.0) + kept
+                        })
+                        .collect();
+                    for warm in [false, true] {
+                        let mut output = CudaStorage::upload_owned(&ctx, old.clone()).unwrap();
+                        let before = cuda_transfer_stats();
+                        executor
+                            .replay_with_destination_scales(
+                                &mut ctx,
+                                &transform,
+                                &structure,
+                                &structure,
+                                &mut output,
+                                &input,
+                                D::from_parts(alpha, 0.0),
+                                mode,
+                                &scales,
+                                members,
+                            )
+                            .unwrap();
+                        let delta = stats_delta(before, cuda_transfer_stats());
+                        if warm {
+                            assert_eq!(
+                                delta,
+                                CudaTransferStats {
+                                    move_launches: 1,
+                                    ..CudaTransferStats::default()
+                                },
+                                "{blocks} blocks, {members} members"
+                            );
+                        }
+                        assert_eq!(
+                            output.download(&ctx).unwrap(),
+                            expected,
+                            "{blocks} blocks, {members} members, alpha {alpha}, beta {beta}"
+                        );
+                    }
                 }
             }
         }
     }
     check::<f64>();
     check::<Complex64>();
-}
-
-#[test]
-#[ignore = "requires a real CUDA device"]
-fn underflowed_f32_single_coefficient_remains_a_data_operand() {
-    let structure = Arc::new(BlockStructure::packed_column_major(1, [vec![2]]).unwrap());
-    let transform = TreeTransformStructure::compile_structures(
-        &structure,
-        &structure,
-        &[TreeTransformBlockSpec::single(0, 0, f64::from_bits(1))],
-    )
-    .unwrap();
-    let regions =
-        CudaSingleMemberRegions::prepare(&transform, &structure, &structure, 2, 2, 2, 2, 1)
-            .unwrap();
-    let mut ctx_engine = engine();
-    let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
-    let input = CudaStorage::upload_owned(&ctx, vec![f32::NAN, 2.0]).unwrap();
-    let mut output = CudaStorage::upload_owned(&ctx, vec![1.0_f32; 2]).unwrap();
-    regions
-        .execute(
-            &mut CudaTreeTransformExecutor::default(),
-            &mut ctx,
-            &input,
-            1.0,
-            0.0,
-            &mut output,
-        )
-        .unwrap();
-    let actual = output.download(&ctx).unwrap();
-    assert!(
-        actual[0].is_nan(),
-        "zero coefficient still reads NaN source data"
-    );
-    assert_eq!(actual[1].to_bits(), 0.0_f32.to_bits());
 }
 
 /// Payload dtypes replayed on device, with the host arithmetic the oracle and
@@ -692,6 +610,7 @@ fn device_pair_replay<T: DeviceScalar>(
             ],
             alpha,
             mode,
+            1,
         )
         .unwrap();
     let launches = stats_delta(before, cuda_transfer_stats()).move_launches;
@@ -837,6 +756,7 @@ fn device_replay_mode<T: DeviceScalar>(
             alpha,
             mode,
             scales,
+            1,
         )
         .unwrap();
     device_dst.download(ctx).unwrap()
@@ -1825,6 +1745,7 @@ fn theta_route_replays<T: DeviceScalar>(
                 alpha,
                 CudaTreeTransformDestination::Overwrite,
                 &scales,
+                1,
             )
             .unwrap();
         let delta = stats_delta(before, cuda_transfer_stats());
@@ -2573,6 +2494,7 @@ fn device_replay_with_scales<T: DeviceScalar>(
             alpha,
             CudaTreeTransformDestination::Overwrite,
             scales,
+            1,
         )
         .unwrap();
     device_dst.download(ctx).unwrap()
@@ -2701,6 +2623,7 @@ fn destination_scales_share_the_coefficients_and_transfer_nothing_warm() {
                 1.0,
                 CudaTreeTransformDestination::Overwrite,
                 scales,
+                1,
             )
             .unwrap();
     };
@@ -2765,6 +2688,7 @@ fn unsorted_or_vanishing_destination_scales_are_rejected_before_any_device_work(
                 1.0,
                 CudaTreeTransformDestination::Overwrite,
                 scales,
+                1,
             )
             .unwrap_err();
         assert!(
@@ -2777,47 +2701,6 @@ fn unsorted_or_vanishing_destination_scales_are_rejected_before_any_device_work(
         CudaTransferStats::default()
     );
     assert_eq!(executor.prepared_structures(), 0);
-}
-
-#[test]
-#[ignore = "requires a real CUDA device"]
-fn a_single_member_overwrite_refuses_a_foreign_source_before_zeroing_inactive_layouts() {
-    // What: the source belongs to engine A, the destination and context to
-    // engine B on the same device. The overwrite is refused before its
-    // inactive-layout zero fill, so B's destination keeps every element.
-    let structure = Arc::new(BlockStructure::packed_column_major(1, [vec![2], vec![3]]).unwrap());
-    let transform = TreeTransformStructure::compile_structures(
-        &structure,
-        &structure,
-        &[TreeTransformBlockSpec::single(0, 0, 1.0_f64)],
-    )
-    .unwrap();
-    let regions =
-        CudaSingleMemberRegions::prepare(&transform, &structure, &structure, 5, 5, 5, 5, 1)
-            .unwrap();
-    assert_eq!(regions.zeros().len(), 1);
-    let (mut first, mut second) = (engine(), engine());
-    let source = {
-        let a = CudaDenseContext::new(&mut first).unwrap();
-        CudaStorage::upload_owned(&a, vec![1.0_f64; 5]).unwrap()
-    };
-    let mut b = CudaDenseContext::new(&mut second).unwrap();
-    b.reserve_zero_template::<f64>(5).unwrap();
-    let before_values = vec![7.0_f64, 8.0, 9.0, 10.0, 11.0];
-    let mut destination = CudaStorage::upload_owned(&b, before_values.clone()).unwrap();
-    let before = cuda_transfer_stats();
-    assert!(regions
-        .execute(
-            &mut CudaTreeTransformExecutor::default(),
-            &mut b,
-            &source,
-            1.0,
-            0.0,
-            &mut destination,
-        )
-        .is_err());
-    assert_eq!(cuda_transfer_stats(), before, "nothing reached the device");
-    assert_eq!(destination.download(&b).unwrap(), before_values);
 }
 
 #[test]

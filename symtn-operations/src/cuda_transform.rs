@@ -45,17 +45,15 @@ use std::sync::{Arc, Weak};
 use symtn_core::{BlockStructure, Placement, TensorStorage};
 use symtn_dense::cost::CudaRecoupleCosts;
 use symtn_dense::{
-    cuda_matmul_region_into, cuda_move_launch, cuda_region_axpby, cuda_region_scale,
-    CudaDenseContext, CudaDenseStorage, CudaMoveItem, CudaMoveOperands, CudaMoveSecond,
-    CudaMoveTable, CudaMoveTableError, CudaMoveTableHost, CudaRecoupleSources, CudaRegion,
-    CudaRegionBeta, CudaRegionCoefficient, CudaScalar, DenseError,
+    cuda_matmul_region_into, cuda_move_launch, CudaDenseContext, CudaDenseStorage, CudaMoveItem,
+    CudaMoveOperands, CudaMoveSecond, CudaMoveTable, CudaMoveTableError, CudaMoveTableHost,
+    CudaRecoupleSources, CudaRegion, CudaRegionBeta, CudaScalar, DenseError,
 };
 
 use crate::cuda::CudaStorage;
 use crate::cuda_transform_plan::{
-    compile_device_plan, move_waves, DeviceMoveSpec, DeviceRegionSpec, DeviceTransformPlan,
-    PreparedDeviceCache, SharedPayload, SingleCoefficient, StructureKey,
-    DEFAULT_STRUCTURE_CACHE_ENTRIES,
+    compile_device_plan, move_waves, DeviceTransformPlan, PreparedDeviceCache, SharedPayload,
+    SingleCoefficient, StructureKey, DEFAULT_STRUCTURE_CACHE_ENTRIES,
 };
 use crate::fusion_replay::{FusionScaleBlockLayout, FusionStridedBlockLayout};
 use crate::opaque_admission::{
@@ -63,9 +61,7 @@ use crate::opaque_admission::{
     ExecutorSnapshot, StorageDomain, StorageRegion, StorageSnapshot, WorkspaceSnapshot,
 };
 use crate::task_view::TreeTransformTaskView;
-use crate::{
-    OperationError, RecouplingCoefficientAction, TreeTransformBlock, TreeTransformStructure,
-};
+use crate::{OperationError, RecouplingCoefficientAction, TreeTransformStructure};
 
 /// A direct core's inactive destination blocks as device zero regions: the
 /// one conversion from host block layouts that the eager, member and
@@ -178,377 +174,22 @@ fn unsigned_zero_layout(
     ))
 }
 
-const MEMBER_REPLAY_UNSUPPORTED: &str =
-    "CUDA member replay requires unconjugated nonzero Single moves";
-
-/// The validated B-appended views of a nonzero-Single member transform,
-/// lowered by the same region construction as [`CudaTreeTransformExecutor`]
-/// and submitted per move through the region primitive. It is Host metadata of
-/// one call: the device coefficients of its scaled moves stay in the executor
-/// that replays it.
-#[doc(hidden)]
-pub struct CudaSingleMemberRegions {
-    /// The transform's identity, which keys its device coefficients.
-    structure: Weak<()>,
-    moves: Vec<DeviceMove>,
-    zeros: Vec<CudaRegion>,
-    /// The structural coefficient times θ of every scaled move, in the order
-    /// of their [`MoveCoefficient::Buffer`] offsets.
-    scaled: Vec<f64>,
-    max_zero_len: usize,
-    max_write_len: usize,
-}
-
-impl CudaSingleMemberRegions {
-    /// Checks the entire completed task class before the temporary core runs.
-    pub fn admit(structure: &TreeTransformStructure<f64>) -> Result<(), OperationError> {
-        Self::admit_scaled(structure, &[])
-    }
-
-    /// [`Self::admit`] with each move writing destination block offset `b`
-    /// scaled by θ_b from `destination_scales` (strictly increasing offsets),
-    /// the fermionic source twist folded as in
-    /// [`CudaTreeTransformExecutor::replay_with_destination_scales`].
-    ///
-    /// Returns [`OperationError::UnsupportedDeviceTreeTransform`] for a
-    /// conjugated task, a recoupling (Multi) block or a zero-coefficient move;
-    /// the host executor replays them.
-    pub fn admit_scaled(
-        structure: &TreeTransformStructure<f64>,
-        destination_scales: &[(usize, f64)],
-    ) -> Result<(), OperationError> {
-        compile_member_plan(structure, destination_scales).map(drop)
-    }
-
-    /// Validates every source, destination and inactive output region for B members.
-    #[allow(clippy::too_many_arguments)]
-    pub fn prepare(
-        structure: &TreeTransformStructure<f64>,
-        dst_structure: &Arc<BlockStructure>,
-        src_structure: &Arc<BlockStructure>,
-        dst_member_len: usize,
-        src_member_len: usize,
-        dst_len: usize,
-        src_len: usize,
-        members: usize,
-    ) -> Result<Self, OperationError> {
-        Self::prepare_scaled(
-            structure,
-            dst_structure,
-            src_structure,
-            dst_member_len,
-            src_member_len,
-            dst_len,
-            src_len,
-            members,
-            &[],
-        )
-    }
-
-    /// [`Self::prepare`] with the destination-block scales of [`Self::admit_scaled`].
-    #[allow(clippy::too_many_arguments)]
-    pub fn prepare_scaled(
-        structure: &TreeTransformStructure<f64>,
-        dst_structure: &Arc<BlockStructure>,
-        src_structure: &Arc<BlockStructure>,
-        dst_member_len: usize,
-        src_member_len: usize,
-        dst_len: usize,
-        src_len: usize,
-        members: usize,
-        destination_scales: &[(usize, f64)],
-    ) -> Result<Self, OperationError> {
-        let (device, values) = compile_member_plan(structure, destination_scales)?;
-        let task = structure.task_view()?;
-        task.validate_structures_and_lengths(
-            dst_structure,
-            src_structure,
-            dst_member_len,
-            src_member_len,
-        )?;
-        let source = MemberAxis {
-            members,
-            member_len: src_member_len,
-            stack_len: src_len,
-        };
-        let destination = MemberAxis {
-            members,
-            member_len: dst_member_len,
-            stack_len: dst_len,
-        };
-        let mut moves = Vec::with_capacity(device.moves.len());
-        let mut scaled = Vec::new();
-        for (entry, value) in device.moves.iter().zip(values) {
-            let coefficient = if value == 1.0 {
-                MoveCoefficient::One
-            } else {
-                scaled.push(value);
-                MoveCoefficient::Buffer(scaled.len() - 1)
-            };
-            moves.push(lower_move(
-                entry,
-                coefficient,
-                Some(source),
-                Some(destination),
-            )?);
-        }
-        let zeros = device
-            .zeros
-            .iter()
-            .map(|entry| lower_zero(entry, Some(destination)))
-            .collect::<Result<Vec<_>, _>>()?;
-        let max_write_len = device
-            .moves
-            .iter()
-            .map(|entry| entry.dims.iter().product::<usize>())
-            .max()
-            .unwrap_or(0);
-        Ok(Self {
-            structure: task.admission_identity(),
-            moves,
-            zeros,
-            scaled,
-            max_zero_len: device.max_zero_len,
-            max_write_len,
-        })
-    }
-
-    /// Moves, after the zero-extent blocks are dropped.
-    #[doc(hidden)]
-    #[cfg(any(test, feature = "testing"))]
-    pub fn move_count(&self) -> usize {
-        self.moves.len()
-    }
-    pub fn zeros(&self) -> &[CudaRegion] {
-        &self.zeros
-    }
-    pub fn max_zero_len(&self) -> usize {
-        self.max_zero_len
-    }
-    /// The largest per-member move destination: the zero template a
-    /// zero-`alpha` call scales every written region with.
-    pub fn max_write_len(&self) -> usize {
-        self.max_write_len
-    }
-    /// The device coefficient vector [`Self::execute`] reads the scaled moves
-    /// from, in the payload dtype.
-    pub fn scaled_coefficients<D: RecouplingCoefficientAction<f64>>(&self) -> Vec<D> {
-        self.scaled
-            .iter()
-            .map(|&coefficient| D::coefficient_as_data(coefficient))
-            .collect()
-    }
-
-    /// `destination = alpha · transform(source) + beta · destination` per
-    /// member, one region submission per move; each inactive layout becomes
-    /// `beta · destination` (a
-    /// zero fill for `beta = 0`, nothing for `beta = 1`). `beta = 0` never
-    /// reads the destination. `alpha = 0` does not read the source either, as
-    /// VectorInterface's `scale(x, 0)`: every written layout becomes
-    /// `beta · destination`, so a non-finite source does not survive. With a
-    /// `beta` other than 0 and 1, reserve the context's zero template
-    /// ([`Self::max_zero_len`], and [`Self::max_write_len`] for `alpha = 0`)
-    /// first so the call uploads nothing.
-    ///
-    /// `executor` keeps the scaled moves' coefficients on the device: the
-    /// first replay of a transform with these θ, this payload type and this
-    /// engine uploads them, whatever the member count.
-    pub fn execute<D: CudaScalar + RecouplingCoefficientAction<f64> + 'static>(
-        &self,
-        executor: &mut CudaTreeTransformExecutor,
-        ctx: &mut CudaDenseContext,
-        source: &CudaStorage<D>,
-        alpha: D,
-        beta: D,
-        destination: &mut CudaStorage<D>,
-    ) -> Result<(), OperationError> {
-        // Every operand belongs to this engine before the first write: the
-        // inactive-layout fills below would otherwise land in the destination
-        // ahead of the refusal of a foreign source.
-        ctx.ensure_owns("cuda_single_member_transform", &[&source.0, &destination.0])
-            .map_err(OperationError::Dense)?;
-        for region in &self.zeros {
-            cuda_region_scale::<D>(ctx, &mut destination.0, region, beta)
-                .map_err(OperationError::Dense)?;
-        }
-        if alpha == D::ZERO {
-            for entry in &self.moves {
-                cuda_region_scale::<D>(ctx, &mut destination.0, &entry.destination, beta)
-                    .map_err(OperationError::Dense)?;
-            }
-            return Ok(());
-        }
-        let coefficients = executor.member_coefficients::<D>(ctx, self)?;
-        let beta = region_beta(beta);
-        for entry in &self.moves {
-            submit_move::<D>(
-                ctx,
-                &source.0,
-                coefficients,
-                entry,
-                false,
-                alpha,
-                beta,
-                &mut destination.0,
-            )?;
-        }
-        Ok(())
-    }
-}
-
-/// The one compile of a member transform: every admission check of
-/// [`CudaSingleMemberRegions::admit_scaled`], the lowered moves and zero
-/// fills, and each move's coefficient times θ, in move order.
-fn compile_member_plan(
-    structure: &TreeTransformStructure<f64>,
-    destination_scales: &[(usize, f64)],
-) -> Result<(DeviceTransformPlan, Vec<f64>), OperationError> {
-    if destination_scales
-        .windows(2)
-        .any(|pair| pair[0].0 >= pair[1].0)
-    {
-        return Err(OperationError::InvalidArgument {
-            message: "CUDA member transform scales must have strictly increasing offsets",
-        });
-    }
-    let task = structure.task_view()?;
-    if task.storage_conjugate()
-        || task.blocks().iter().any(|block| match *block {
-            TreeTransformBlock::Single { coefficient, .. } => task
-                .single_coefficients()
-                .get(coefficient)
-                .is_none_or(|&coefficient| coefficient == 0.0),
-            TreeTransformBlock::Multi { .. } => true,
-        })
-    {
-        return Err(OperationError::UnsupportedDeviceTreeTransform {
-            message: MEMBER_REPLAY_UNSUPPORTED,
-        });
-    }
-    // Multi blocks were refused above, so no recoupling route is priced.
-    let device = compile_device_plan(task, |blocks, _, _| vec![true; blocks.len()])?;
-    let mut values = Vec::with_capacity(device.moves.len());
-    for entry in &device.moves {
-        let value = scaled_coefficient(task, entry, destination_scales)?;
-        if value == 0.0 {
-            return Err(OperationError::UnsupportedDeviceTreeTransform {
-                message: MEMBER_REPLAY_UNSUPPORTED,
-            });
-        }
-        values.push(value);
-    }
-    Ok((device, values))
-}
-
-/// A Single move's coefficient times θ of the destination block it writes
-/// (a binary search of the sorted θ list).
-fn scaled_coefficient(
-    task: TreeTransformTaskView<'_, f64>,
-    entry: &DeviceMoveSpec,
-    destination_scales: &[(usize, f64)],
-) -> Result<f64, OperationError> {
-    let coefficient = entry
-        .coefficient
-        .and_then(|index| task.single_coefficients().get(index))
-        .copied()
-        .ok_or(OperationError::InvalidArgument {
-            message: "CUDA CopyC Single move has no coefficient",
-        })?;
-    Ok(
-        match destination_scales.binary_search_by_key(&entry.dst_offset, |&(offset, _)| offset) {
-            Ok(index) => coefficient * destination_scales[index].1,
-            Err(_) => coefficient,
-        },
-    )
-}
-
-/// The member axis a member replay appends to every region of one side, with
-/// the lengths each region is checked inside.
-#[derive(Clone, Copy)]
-struct MemberAxis {
-    members: usize,
-    member_len: usize,
-    stack_len: usize,
-}
-
-/// What a member move multiplies its source by, besides the caller scale.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum MoveCoefficient {
-    /// Unscaled, a member move whose coefficient is 1: an overwriting replay
-    /// copies it bit for bit, and any other replay contracts against the
-    /// context's `1`.
-    One,
-    /// The one-element operand at this index of the device coefficient vector.
-    Buffer(usize),
-}
-
-/// One member move as the region pair the device primitive takes, built when
-/// the member replay is prepared so a replay allocates nothing on the host.
-/// The eager executor validates its moves through the same lowering.
-struct DeviceMove {
-    source: CudaRegion,
-    destination: CudaRegion,
-    coefficient: MoveCoefficient,
-}
-
-/// One device region of this geometry, with a trailing member axis when `axis`
-/// is given. Over members, the single-member view is checked inside its
-/// member first: a full-stack bounds check alone could accept a block
-/// spilling into the next member.
+/// The device region of this geometry.
 fn lower_region(
     dims: &[usize],
     strides: &[usize],
     offset: usize,
-    axis: Option<MemberAxis>,
 ) -> Result<CudaRegion, OperationError> {
-    let single =
-        CudaRegion::new(dims.to_vec(), strides.to_vec(), offset).map_err(unsupported_layout)?;
-    let Some(axis) = axis else {
-        return Ok(single);
-    };
-    single
-        .validate_within(axis.member_len)
-        .map_err(OperationError::Dense)?;
-    let mut dims = dims.to_vec();
-    dims.push(axis.members);
-    let mut strides = strides.to_vec();
-    strides.push(axis.member_len);
-    let stacked = CudaRegion::new(dims, strides, offset).map_err(unsupported_layout)?;
-    stacked
-        .validate_within(axis.stack_len)
-        .map_err(OperationError::Dense)?;
-    Ok(stacked)
+    CudaRegion::new(dims.to_vec(), strides.to_vec(), offset).map_err(unsupported_layout)
 }
 
-/// Lowers one move, rejecting a destination the device cannot write before
-/// anything has cost a device submission.
-fn lower_move(
-    entry: &DeviceMoveSpec,
-    coefficient: MoveCoefficient,
-    source: Option<MemberAxis>,
-    destination: Option<MemberAxis>,
-) -> Result<DeviceMove, OperationError> {
-    let destination = lower_region(
-        &entry.dims,
-        &entry.dst_strides,
-        entry.dst_offset,
-        destination,
-    )?;
-    validate_destination(&destination)?;
-    Ok(DeviceMove {
-        source: lower_region(&entry.dims, &entry.src_strides, entry.src_offset, source)?,
-        destination,
-        coefficient,
-    })
-}
-
-fn lower_zero(
-    entry: &DeviceRegionSpec,
-    axis: Option<MemberAxis>,
-) -> Result<CudaRegion, OperationError> {
-    let region = lower_region(&entry.dims, &entry.strides, entry.offset, axis)?;
-    validate_destination(&region)?;
-    Ok(region)
+/// Rejects a destination geometry the device cannot write.
+fn admit_destination(
+    dims: &[usize],
+    strides: &[usize],
+    offset: usize,
+) -> Result<(), OperationError> {
+    validate_destination(&lower_region(dims, strides, offset)?)
 }
 
 /// The recoupling route prices of payload `D` on the context's device: the
@@ -641,16 +282,6 @@ where
         },
     );
     Ok((plan, waves))
-}
-
-fn region_beta<D: CudaScalar>(beta: D) -> CudaRegionBeta<D> {
-    if beta == D::ZERO {
-        CudaRegionBeta::Overwrite
-    } else if beta == D::ONE {
-        CudaRegionBeta::Accumulate
-    } else {
-        CudaRegionBeta::Scale(beta)
-    }
 }
 
 /// How a device replay treats the destination it writes.
@@ -802,12 +433,15 @@ pub struct CudaTransformSide<'a, D: CudaScalar, C> {
 
 /// An admitted replay: its entry's index (most-recently-used), its workspace
 /// slot, its beta and its key (whose θ list is empty unless it was prepared
-/// by this call).
+/// by this call), with its member count and `[source, destination]` member
+/// lengths.
 struct Admitted<D> {
     index: usize,
     scratch: Option<usize>,
     beta: CudaRegionBeta<D>,
     key: StructureKey,
+    members: usize,
+    strides: [usize; 2],
 }
 
 /// Whether `stored` is `key` with the θ list `scales`, compared in place.
@@ -904,11 +538,6 @@ impl CudaTransformWorkspace {
     }
 }
 
-/// The device coefficient vector of one member transform's scaled moves.
-struct MemberCoefficients(CudaDenseStorage);
-
-impl SharedPayload for MemberCoefficients {}
-
 /// Placement-aware executor replaying tree transforms on device buffers.
 ///
 /// It owns the per-structure device state that makes a warm replay free of
@@ -938,9 +567,6 @@ pub struct CudaTreeTransformExecutor {
     /// by the first. Unbounded on its own: `trim_pairs` holds it and
     /// `prepared` together to one byte budget and one entry bound.
     pairs: PreparedDeviceCache<PairedTable>,
-    /// The scaled-move coefficients of [`CudaSingleMemberRegions`], under the
-    /// same bounds as `prepared` but apart from it.
-    members: PreparedDeviceCache<MemberCoefficients>,
     workspace: CudaTransformWorkspace,
     coefficient_budget_bytes: usize,
     structure_entries: usize,
@@ -980,7 +606,6 @@ impl CudaTreeTransformExecutor {
         Self {
             prepared: PreparedDeviceCache::new(coefficient_budget_bytes, structure_entries),
             pairs: PreparedDeviceCache::new(usize::MAX, usize::MAX),
-            members: PreparedDeviceCache::new(coefficient_budget_bytes, structure_entries),
             workspace: CudaTransformWorkspace::default(),
             coefficient_budget_bytes,
             structure_entries,
@@ -1008,7 +633,6 @@ impl CudaTreeTransformExecutor {
         self.prepared
             .retained_bytes()
             .saturating_add(self.pairs.retained_bytes())
-            .saturating_add(self.members.retained_bytes())
             .saturating_add(self.workspace_device_bytes())
     }
 
@@ -1027,7 +651,6 @@ impl CudaTreeTransformExecutor {
         self.prepared
             .retained_host_bytes()
             .saturating_add(self.pairs.retained_host_bytes())
-            .saturating_add(self.members.retained_host_bytes())
     }
 
     /// Exchanges the transform workspace with `held`: lent in before a replay
@@ -1045,44 +668,6 @@ impl CudaTreeTransformExecutor {
         self.prepared.entry_count() + self.pairs.entry_count()
     }
 
-    /// The device coefficient vector of `regions`' scaled moves, uploaded on
-    /// the first request; `None` when no move is scaled.
-    ///
-    /// The key holds the values' own bits: one transform is replayed with
-    /// different θ lists.
-    fn member_coefficients<D: CudaScalar + RecouplingCoefficientAction<f64> + 'static>(
-        &mut self,
-        ctx: &CudaDenseContext,
-        regions: &CudaSingleMemberRegions,
-    ) -> Result<Option<&CudaDenseStorage>, OperationError> {
-        if regions.scaled.is_empty() {
-            return Ok(None);
-        }
-        let key = StructureKey {
-            structure: regions.structure.clone(),
-            scalar: TypeId::of::<D>(),
-            context: ctx.identity(),
-            scales: regions
-                .scaled
-                .iter()
-                .enumerate()
-                .map(|(index, value)| (index, [value.to_bits(), 0]))
-                .collect(),
-        };
-        let index = match self.members.position(&key) {
-            Some(index) => index,
-            None => {
-                let values = regions.scaled_coefficients::<D>();
-                let bytes = std::mem::size_of_val(values.as_slice());
-                let vector = CudaDenseStorage::upload_owned::<D>(ctx, values)
-                    .map_err(OperationError::Dense)?;
-                self.members.insert(key, MemberCoefficients(vector), bytes);
-                self.members.entry_count() - 1
-            }
-        };
-        Ok(self.members.touch(index).map(|vector| &vector.0))
-    }
-
     /// Drops every prepared structure and workspace. The next replay
     /// re-prepares whatever it needs, so this is a memory decision, never a
     /// correctness one.
@@ -1090,8 +675,6 @@ impl CudaTreeTransformExecutor {
         self.prepared =
             PreparedDeviceCache::new(self.coefficient_budget_bytes, self.structure_entries);
         self.pairs = PreparedDeviceCache::new(usize::MAX, usize::MAX);
-        self.members =
-            PreparedDeviceCache::new(self.coefficient_budget_bytes, self.structure_entries);
         self.workspace = CudaTransformWorkspace::default();
     }
 
@@ -1239,6 +822,7 @@ impl CudaTreeTransformExecutor {
             alpha,
             mode,
             &[],
+            1,
         )
     }
 
@@ -1273,6 +857,13 @@ impl CudaTreeTransformExecutor {
     /// a compiled contraction artifact, so it is fixed per artifact and a
     /// warm contraction transfers nothing.
     ///
+    /// `members` replays the transform on every member of a stack: `dst` and
+    /// `src` hold that many consecutive members of the structures' lengths,
+    /// and member `m` receives the replay of member `m`. The launches carry
+    /// the member count and strides, so their number, the prepared state and
+    /// the Host work are those of one member. A structure with a buffered
+    /// recoupling, whose workspace has no member axis, replays one member.
+    ///
     /// `alpha == 0` takes the zero route of [`Self::replay`] and ignores θ:
     /// `beta * dst` everywhere — zeros under `Overwrite`, the destination
     /// unchanged under `Axpby(1)` — as on the host. A fermionic twist is `±1`, so `alpha * θ_b` is
@@ -1285,12 +876,14 @@ impl CudaTreeTransformExecutor {
     /// # Errors
     ///
     /// Those of [`Self::replay`], and `InvalidArgument` — before any device
-    /// work — for offsets that are not strictly increasing or, with a
-    /// non-zero `alpha`, a θ for which `alpha * θ` is zero.
+    /// work — for offsets that are not strictly increasing, no member or, with
+    /// a non-zero `alpha`, a θ for which `alpha * θ` is zero;
+    /// [`DenseError::Unsupported`], before the destination is written, for
+    /// several members of a structure with a buffered recoupling.
     #[doc(hidden)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "the replay boundary plus the per-destination-block scale list"
+        reason = "the replay boundary plus the per-destination-block scale list and member count"
     )]
     pub fn replay_with_destination_scales<D, C>(
         &mut self,
@@ -1303,6 +896,7 @@ impl CudaTreeTransformExecutor {
         alpha: D,
         mode: CudaTreeTransformDestination<D>,
         destination_scales: &[(usize, C)],
+        members: usize,
     ) -> Result<(), OperationError>
     where
         D: CudaScalar + RecouplingCoefficientAction<C> + PartialEq + 'static,
@@ -1318,6 +912,7 @@ impl CudaTreeTransformExecutor {
             alpha,
             mode,
             destination_scales,
+            members,
         )?;
         self.launch_admitted(ctx, &admitted, dst, src, alpha)
     }
@@ -1334,7 +929,8 @@ impl CudaTreeTransformExecutor {
     /// per item ([`CudaMoveTableHost::build_pair`]). That table is uploaded
     /// once per ordered pair of prepared entries and kept beside them, both
     /// under the executor's one byte budget and entry bound. A pair with a
-    /// buffered recoupling, or `alpha == 0`, takes the two replays.
+    /// buffered recoupling, or `alpha == 0`, takes the two replays. Both
+    /// transforms run over the same `members`.
     ///
     /// The two transforms' destinations must not be a buffer the other reads
     /// or writes; Rust's borrows give that for distinct handles, and the
@@ -1351,6 +947,7 @@ impl CudaTreeTransformExecutor {
         sides: [CudaTransformSide<'_, D, C>; 2],
         alpha: D,
         mode: CudaTreeTransformDestination<D>,
+        members: usize,
     ) -> Result<(), OperationError>
     where
         D: CudaScalar + RecouplingCoefficientAction<C> + PartialEq + 'static,
@@ -1370,6 +967,7 @@ impl CudaTreeTransformExecutor {
                 alpha,
                 mode,
                 side.destination_scales,
+                members,
             )?;
             // Read now: admitting the other side may move this entry.
             ready.push(self.prepared.at(side_admitted.index).and_then(|prepared| {
@@ -1449,6 +1047,7 @@ impl CudaTreeTransformExecutor {
                     coefficients: second_coefficients.as_deref(),
                 }),
             },
+            (members, [admitted[0].strides, admitted[1].strides]),
             alpha,
             admitted[0].beta,
         )
@@ -1482,6 +1081,7 @@ impl CudaTreeTransformExecutor {
             alpha,
             mode,
             first.destination_scales,
+            second_admitted.members,
         )
     }
 
@@ -1489,7 +1089,7 @@ impl CudaTreeTransformExecutor {
     /// entry most-recently-used at [`Admitted::index`] and the workspace grown.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the replay boundary plus the per-destination-block scale list"
+        reason = "the replay boundary plus the per-destination-block scale list and member count"
     )]
     fn admit<D, C>(
         &mut self,
@@ -1502,6 +1102,7 @@ impl CudaTreeTransformExecutor {
         alpha: D,
         mode: CudaTreeTransformDestination<D>,
         destination_scales: &[(usize, C)],
+        members: usize,
     ) -> Result<Admitted<D>, OperationError>
     where
         D: CudaScalar + RecouplingCoefficientAction<C> + PartialEq + 'static,
@@ -1514,6 +1115,11 @@ impl CudaTreeTransformExecutor {
             return Err(OperationError::InvalidArgument {
                 message: "device tree transform destination scales must have strictly \
                           increasing offsets",
+            });
+        }
+        if members == 0 {
+            return Err(OperationError::InvalidArgument {
+                message: "a device tree transform needs at least one member",
             });
         }
         if alpha != D::ZERO
@@ -1548,8 +1154,20 @@ impl CudaTreeTransformExecutor {
             // baked fused layout directly, so it declares zero workers.
             fused_index_workers: 0,
         };
-        let dst_snapshot = storage_snapshot::<D>(ctx, dst, executor);
-        let src_snapshot = storage_snapshot::<D>(ctx, src, executor);
+        // Admission checks one member's length; the launch checks every
+        // member's extent.
+        let member = |storage: &CudaStorage<D>| {
+            let mut snapshot = storage_snapshot::<D>(ctx, storage, executor);
+            if !snapshot.active_len.is_multiple_of(members) {
+                return Err(OperationError::InvalidArgument {
+                    message: "device tree transform operand does not hold whole members",
+                });
+            }
+            snapshot.active_len /= members;
+            Ok(snapshot)
+        };
+        let dst_snapshot = member(dst)?;
+        let src_snapshot = member(src)?;
         let admission = admit_task::<D, C>(
             task,
             dst_structure,
@@ -1622,6 +1240,8 @@ impl CudaTreeTransformExecutor {
             scratch,
             beta,
             key,
+            members,
+            strides: [src_snapshot.active_len, dst_snapshot.active_len],
         })
     }
 
@@ -1718,6 +1338,7 @@ impl CudaTreeTransformExecutor {
                     coefficients,
                     second: None,
                 },
+                (admitted.members, [admitted.strides, [0; 2]]),
                 alpha,
                 beta,
             )
@@ -1894,8 +1515,7 @@ impl CudaTreeTransformExecutor {
 
 /// Rejects every layout the device cannot address before the caller's
 /// structure has cost anything on device: each Single move, pack and scatter
-/// as a region pair and each inactive layout as a destination region, through
-/// the same construction the member replay submits.
+/// as a region pair and each inactive layout as a destination region.
 ///
 /// The layout verdict depends on the region alone, so checking it here is an
 /// all-or-nothing capability boundary instead of a partial overwrite. Pack
@@ -1907,13 +1527,14 @@ fn validate_plan_layouts(plan: &DeviceTransformPlan) -> Result<(), OperationErro
         .iter()
         .flat_map(|recoupling| recoupling.packs.iter().chain(&recoupling.scatters));
     for entry in plan.moves.iter().chain(columns) {
-        lower_move(entry, MoveCoefficient::One, None, None)?;
+        admit_destination(&entry.dims, &entry.dst_strides, entry.dst_offset)?;
+        lower_region(&entry.dims, &entry.src_strides, entry.src_offset)?;
     }
     // In-kernel recoupling: each destination tree is written and each source
     // tree read over the block's radix.
     for block in &plan.direct {
         for (offset, strides) in &block.destinations {
-            validate_destination(&lower_region(&block.dims, strides, *offset, None)?)?;
+            admit_destination(&block.dims, strides, *offset)?;
         }
         let sources = &plan.direct_sources[block.sources];
         let rank = block.dims.len();
@@ -1922,12 +1543,11 @@ fn validate_plan_layouts(plan: &DeviceTransformPlan) -> Result<(), OperationErro
                 &block.dims,
                 &sources.strides[j * rank..(j + 1) * rank],
                 offset,
-                None,
             )?;
         }
     }
     for zero in &plan.zeros {
-        lower_zero(zero, None)?;
+        admit_destination(&zero.dims, &zero.strides, zero.offset)?;
     }
     Ok(())
 }
@@ -1976,49 +1596,6 @@ fn unsupported_layout(error: DenseError) -> OperationError {
         },
         error => OperationError::Dense(error),
     }
-}
-
-/// Submits one member move with a non-zero caller scale `alpha`:
-/// `dst = alpha * c * src + beta * dst`, `c` the move's coefficient.
-///
-/// The primitive is [`cuda_region_axpby`]'s choice: an unscaled overwriting
-/// move is an exact copy, a scaled one with `alpha = 1` multiplies by its
-/// resident coefficient in place, and every other move is one contraction
-/// against it.
-#[allow(clippy::too_many_arguments)]
-fn submit_move<D: CudaScalar>(
-    ctx: &mut CudaDenseContext,
-    src: &CudaDenseStorage,
-    coefficients: Option<&CudaDenseStorage>,
-    entry: &DeviceMove,
-    conjugate: bool,
-    alpha: D,
-    beta: CudaRegionBeta<D>,
-    dst: &mut CudaDenseStorage,
-) -> Result<(), OperationError> {
-    let coefficient = match entry.coefficient {
-        MoveCoefficient::One => CudaRegionCoefficient::One,
-        MoveCoefficient::Buffer(index) => {
-            let Some(coefficients) = coefficients else {
-                return Err(OperationError::InvalidArgument {
-                    message: "device tree transform block has no uploaded coefficient",
-                });
-            };
-            CudaRegionCoefficient::Buffer(coefficients, index)
-        }
-    };
-    cuda_region_axpby::<D>(
-        ctx,
-        src,
-        &entry.source,
-        conjugate,
-        alpha,
-        coefficient,
-        beta,
-        dst,
-        &entry.destination,
-    )
-    .map_err(OperationError::Dense)
 }
 
 /// Admission facts of one device buffer.

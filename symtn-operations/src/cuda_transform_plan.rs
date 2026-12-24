@@ -112,8 +112,6 @@ pub(crate) struct DeviceTransformPlan {
     pub(crate) workspace_source_len: usize,
     /// Workspace elements the GEMMs write and the scatters read.
     pub(crate) workspace_destination_len: usize,
-    /// Longest inactive layout, so the zero template is sized once.
-    pub(crate) max_zero_len: usize,
 }
 
 fn unsupported(message: &'static str) -> OperationError {
@@ -360,7 +358,6 @@ pub(crate) fn compile_device_plan<C: Copy>(
     }
 
     let mut zeros = Vec::new();
-    let mut max_zero_len = 0usize;
     // Each zero region is the inactive entry's compiled one-sided role: the
     // block's element set with extent-1 axes dropped and contiguous runs
     // fused, so equivalent blocks share one zero-fill plan signature.
@@ -371,8 +368,6 @@ pub(crate) fn compile_device_plan<C: Copy>(
         if dims.contains(&0) {
             continue;
         }
-        let count = crate::strided::element_count(dims)?;
-        max_zero_len = max_zero_len.max(count);
         zeros.push(DeviceRegionSpec {
             dims: dims.to_vec(),
             strides: non_negative(
@@ -391,7 +386,6 @@ pub(crate) fn compile_device_plan<C: Copy>(
         zeros,
         workspace_source_len: source_len,
         workspace_destination_len: destination_len,
-        max_zero_len,
     })
 }
 
