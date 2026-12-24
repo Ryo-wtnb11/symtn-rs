@@ -102,7 +102,7 @@ pub use probe::{
 pub use replay_backend::*;
 pub use scalar::{
     scale_value, ConjugateValue, DenseBlockScalar, DenseRecouplingScalar,
-    RealStructuralCoefficient, RecouplingCoefficientAction, TransformScale, TreeTransformScalar,
+    RecouplingCoefficientAction, TransformScale, TreeTransformScalar,
 };
 pub use transform_key::{TreeTransformOperation, TreeTransformOperationKind};
 #[cfg(any(test, feature = "testing"))]

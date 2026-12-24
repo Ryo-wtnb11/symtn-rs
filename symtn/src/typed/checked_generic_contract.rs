@@ -5,6 +5,9 @@ use super::*;
 /// error. The provided methods are the body itself, which each mode's
 /// [`TypedTensorTraceDispatch`] forwards to.
 trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
+    /// The categorical coefficient of the mode's compiled traces.
+    type Coeff: Copy + Send + Sync + 'static;
+
     fn trace_exec_error(error: TransformExecError) -> Error;
 
     /// The compiled trace resident for `axes` of `source` onto `target`.
@@ -13,7 +16,7 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
         source: &BoundDynamicFusionMapSpace<R>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         target: &BoundDynamicFusionMapSpace<R>,
-    ) -> Option<symtn_tensors::TensorTraceFusionStructure<f64>>;
+    ) -> Option<symtn_tensors::TensorTraceFusionStructure<Self::Coeff>>;
 
     /// Stage `axes` of `space`, compile, run `kernel` (given `read`'s answer
     /// for a single-scalar destination), commit.
@@ -21,9 +24,9 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
         space: &BoundDynamicFusionMapSpace<R>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<Self::Coeff>) -> Option<D>,
         kernel: impl FnOnce(
-            &symtn_tensors::TensorTraceFusionStructure<f64>,
+            &symtn_tensors::TensorTraceFusionStructure<Self::Coeff>,
             Option<D>,
             usize,
         ) -> Result<T, TransformExecError>,
@@ -34,31 +37,34 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
     #[allow(clippy::too_many_arguments)]
     fn stage_trace_into<D, X, T>(
         source: &BoundDynamicFusionMapSpace<R>,
-        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<Self::Coeff>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
         destination: &symtn_tensors::DynamicFusionMapSpace,
         admit: impl FnOnce() -> Result<X, Error>,
         kernel: impl FnOnce(
-            &symtn_tensors::TensorTraceFusionStructure<f64>,
+            &symtn_tensors::TensorTraceFusionStructure<Self::Coeff>,
             Option<D>,
             X,
         ) -> Result<T, TransformExecError>,
     ) -> Result<T, Error>;
 
     /// [`TypedTensorTraceDispatch::trace`].
-    fn trace_owned_body<D: TensorScalar, S: TraceExec<R, D>>(
+    fn trace_owned_body<D, S>(
         engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
-        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>
+    where
+        D: TensorScalar + RecouplingCoefficientAction<Self::Coeff>,
+        S: TraceExec<R, D>,
+    {
         Self::stage_trace(
             &source.storage_body().space,
             axes,
             dst_nout,
-            read,
+            |structure| compact_full_trace(source, structure),
             |structure, compact, nout| {
                 S::trace_owned(engines, structure, nout, compact, source, D::from_real(1.0))
             },
@@ -67,20 +73,23 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
 
     /// [`TypedTensorTraceDispatch::trace_into`].
     #[allow(clippy::too_many_arguments)]
-    fn trace_into_body<D: TensorScalar, S: TraceExec<R, D>>(
+    fn trace_into_body<D, S>(
         engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
-        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
         beta: D,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error>
+    where
+        D: TensorScalar + RecouplingCoefficientAction<Self::Coeff>,
+        S: TraceExec<R, D>,
+    {
         let destination_space = destination.logical_space().space().clone();
         Self::stage_trace_into(
             &source.storage_body().space,
-            read,
+            |structure| compact_full_trace(source, structure),
             axes,
             dst_nout,
             &destination_space,
@@ -112,7 +121,7 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
 
     /// [`TypedTensorTraceDispatch::trace_payload`].
     #[cfg(feature = "autodiff")]
-    fn trace_payload_body<D: TensorScalar>(
+    fn trace_payload_body<D: TensorScalar + RecouplingCoefficientAction<Self::Coeff>>(
         engines: &mut Engines<'_>,
         source: &BoundDynamicFusionMapSpace<R>,
         target: &BoundDynamicFusionMapSpace<R>,
@@ -143,9 +152,12 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
 impl<R> TraceStaging<R> for MultiplicityFreeAdmissionMode
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
-        + MultiplicityFreeRigidSymbols<Scalar = f64>
+        + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra,
+    R::Scalar: symtn_tensors::DenseRecouplingScalar,
 {
+    type Coeff = R::Scalar;
+
     fn trace_exec_error(error: TransformExecError) -> Error {
         Error::from(error)
     }
@@ -155,7 +167,7 @@ where
         source: &BoundDynamicFusionMapSpace<R>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         target: &BoundDynamicFusionMapSpace<R>,
-    ) -> Option<symtn_tensors::TensorTraceFusionStructure<f64>> {
+    ) -> Option<symtn_tensors::TensorTraceFusionStructure<R::Scalar>> {
         symtn_tensors::resident_trace_multiplicity_free(source, axes, target)
     }
 
@@ -163,9 +175,9 @@ where
         space: &BoundDynamicFusionMapSpace<R>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<R::Scalar>) -> Option<D>,
         kernel: impl FnOnce(
-            &symtn_tensors::TensorTraceFusionStructure<f64>,
+            &symtn_tensors::TensorTraceFusionStructure<R::Scalar>,
             Option<D>,
             usize,
         ) -> Result<T, TransformExecError>,
@@ -183,13 +195,13 @@ where
 
     fn stage_trace_into<D, X, T>(
         source: &BoundDynamicFusionMapSpace<R>,
-        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
+        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<R::Scalar>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
         destination: &symtn_tensors::DynamicFusionMapSpace,
         admit: impl FnOnce() -> Result<X, Error>,
         kernel: impl FnOnce(
-            &symtn_tensors::TensorTraceFusionStructure<f64>,
+            &symtn_tensors::TensorTraceFusionStructure<R::Scalar>,
             Option<D>,
             X,
         ) -> Result<T, TransformExecError>,
@@ -216,6 +228,8 @@ where
             Mode = CheckedGenericAdmissionMode,
         > + CheckedGenericPivotal<Scalar = f64>,
 {
+    type Coeff = f64;
+
     fn trace_exec_error(error: TransformExecError) -> Error {
         checked_generic_exec_error::<<R as CheckedGenericFusion>::Error>(error)
     }
@@ -277,43 +291,33 @@ where
 impl<R, D> TypedTensorTraceDispatch<R, D> for MultiplicityFreeAdmissionMode
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
-        + MultiplicityFreeRigidSymbols<Scalar = f64>
+        + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
-    D: TensorScalar,
+    R::Scalar: symtn_tensors::DenseRecouplingScalar,
+    D: TensorScalar + RecouplingCoefficientAction<R::Scalar>,
 {
     fn trace<S: TraceExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
-        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
-        Self::trace_owned_body(engines, source, read, axes, dst_nout)
+        Self::trace_owned_body(engines, source, axes, dst_nout)
     }
 
     fn trace_into<S: TraceExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
-        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
-        Self::trace_into_body(
-            engines,
-            source,
-            read,
-            axes,
-            dst_nout,
-            destination,
-            alpha,
-            beta,
-        )
+        Self::trace_into_body(engines, source, axes, dst_nout, destination, alpha, beta)
     }
 
     #[cfg(feature = "autodiff")]
@@ -352,34 +356,23 @@ where
         _: ExecToken,
         engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
-        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
-        Self::trace_owned_body(engines, source, read, axes, dst_nout)
+        Self::trace_owned_body(engines, source, axes, dst_nout)
     }
 
     fn trace_into<S: TraceExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
-        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
-        Self::trace_into_body(
-            engines,
-            source,
-            read,
-            axes,
-            dst_nout,
-            destination,
-            alpha,
-            beta,
-        )
+        Self::trace_into_body(engines, source, axes, dst_nout, destination, alpha, beta)
     }
 
     #[cfg(feature = "autodiff")]
@@ -419,28 +412,32 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
     /// `alpha · trace(source)` into a fresh payload of `structure`'s destination
     /// (`dst_nout` its codomain rank), reading `source`'s stored payload (a
     /// lazy adjoint's parent).
-    fn trace_owned(
+    fn trace_owned<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
-        structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
+        structure: &symtn_tensors::TensorTraceFusionStructure<C>,
         dst_nout: usize,
         compact: Option<D>,
         source: &TensorMap<R, D, Self>,
         alpha: D,
-    ) -> Result<Self, TransformExecError>;
+    ) -> Result<Self, TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>;
 
     /// `destination = alpha · trace(source) + beta · destination` into a
     /// destination that passed every admission check, with TensorKit's
     /// `beta` pass over every destination layout first.
     #[allow(clippy::too_many_arguments)]
-    fn trace_into(
+    fn trace_into<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
-        structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
+        structure: &symtn_tensors::TensorTraceFusionStructure<C>,
         compact: Option<D>,
         source: &TensorMap<R, D, Self>,
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<(), TransformExecError>;
+    ) -> Result<(), TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>;
 
     /// The owned trace of a storage that records it to run later (tracked)
     /// instead of replaying it now, given the `axes` and destination
@@ -466,14 +463,17 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
 /// Host pool, where a compact source other than the scalar arm is
 /// materialized.
 impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
-    fn trace_owned(
+    fn trace_owned<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
-        structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
+        structure: &symtn_tensors::TensorTraceFusionStructure<C>,
         dst_nout: usize,
         compact: Option<D>,
         source: &TensorMap<R, D>,
         alpha: D,
-    ) -> Result<Self, TransformExecError> {
+    ) -> Result<Self, TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>,
+    {
         if let Some(value) = compact {
             return Ok(vec![value * alpha]);
         }
@@ -488,15 +488,18 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
         )
     }
 
-    fn trace_into(
+    fn trace_into<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
-        structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
+        structure: &symtn_tensors::TensorTraceFusionStructure<C>,
         compact: Option<D>,
         source: &TensorMap<R, D>,
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<(), TransformExecError> {
+    ) -> Result<(), TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>,
+    {
         if let (Some(value), [slot]) = (compact, destination.as_mut_slice()) {
             *slot = if beta == D::zero() {
                 value * alpha
@@ -537,9 +540,9 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
 /// The Host trace kernel on a borrowed payload stored on `source`:
 /// `alpha · trace(data)` into a fresh payload of `structure`'s destination
 /// (`dst_nout` its codomain rank), inside the caller's Host pool.
-fn host_trace_owned<R, D: TensorScalar>(
+fn host_trace_owned<R, C: Copy + Send + Sync, D: TensorScalar + RecouplingCoefficientAction<C>>(
     engines: &mut Engines<'_>,
-    structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
+    structure: &symtn_tensors::TensorTraceFusionStructure<C>,
     dst_nout: usize,
     source: &BoundDynamicFusionMapSpace<R>,
     data: &[D],
@@ -791,7 +794,6 @@ where
             EXEC,
             engines,
             self,
-            |structure| self.compact_full_trace(structure),
             source.spec(),
             source.axes.destination_codomain_rank,
         )?;
@@ -880,7 +882,6 @@ where
             EXEC,
             engines,
             self,
-            |structure| self.compact_full_trace(structure),
             source.spec(),
             source.axes.destination_codomain_rank,
             destination,
@@ -888,20 +889,25 @@ where
             beta,
         )
     }
+}
 
-    /// The compact arm: a compact spectrum's full trace into a
-    /// single-scalar destination, from the compiled terms alone.
-    fn compact_full_trace(
-        &self,
-        structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
-    ) -> Option<D> {
-        let spectrum = S::as_host(EXEC, self)?.spectrum()?;
-        compact_arms::full_trace_terms(
-            structure,
-            self.storage_body().space.space().structure(),
-            spectrum,
-        )
-    }
+/// The compact arm: a compact spectrum's full trace into a single-scalar
+/// destination, from the compiled terms alone.
+fn compact_full_trace<R, D, S, C>(
+    source: &TensorMap<R, D, S>,
+    structure: &symtn_tensors::TensorTraceFusionStructure<C>,
+) -> Option<D>
+where
+    C: Copy,
+    D: TensorScalar + RecouplingCoefficientAction<C>,
+    S: TypedStorage<R, D>,
+{
+    let spectrum = S::as_host(EXEC, source)?.spectrum()?;
+    compact_arms::full_trace_terms(
+        structure,
+        source.storage_body().space.space().structure(),
+        spectrum,
+    )
 }
 
 /// The multiplicity-free route of `staged`: the resident route of an equal

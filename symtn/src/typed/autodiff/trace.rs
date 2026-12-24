@@ -27,26 +27,32 @@ where
         + TypedTensorConstructionDispatch<R, D>,
     D: TensorScalar,
 {
-    fn trace_owned(
+    fn trace_owned<C: Copy + Send + Sync + 'static>(
         _: &mut Engines<'_>,
-        _: &symtn_tensors::TensorTraceFusionStructure<f64>,
+        _: &symtn_tensors::TensorTraceFusionStructure<C>,
         _: usize,
         _: Option<D>,
         _: &TensorMap<R, D, Self>,
         _: D,
-    ) -> Result<Self, TransformExecError> {
+    ) -> Result<Self, TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>,
+    {
         Err(Error::Internal("a tracked trace is recorded, never replayed in place").into())
     }
 
-    fn trace_into(
+    fn trace_into<C: Copy + Send + Sync + 'static>(
         _: &mut Engines<'_>,
-        _: &symtn_tensors::TensorTraceFusionStructure<f64>,
+        _: &symtn_tensors::TensorTraceFusionStructure<C>,
         _: Option<D>,
         _: &TensorMap<R, D, Self>,
         _: &mut Self,
         _: D,
         _: D,
-    ) -> Result<(), TransformExecError> {
+    ) -> Result<(), TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>,
+    {
         Err(unsupported("trace_pairs_into").into())
     }
 

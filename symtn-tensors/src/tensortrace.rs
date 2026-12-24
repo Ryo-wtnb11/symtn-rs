@@ -29,7 +29,7 @@ use symtn_operations::transform_structure::validate_destination_layouts_injectiv
 use symtn_operations::TensorTraceAxisSpec;
 use symtn_operations::{axpby_raw_strided_kernel_trusted, scale_raw_strided_kernel_trusted};
 use symtn_operations::{try_tensortrace_owned_raw, OperationError, OwnedTraceTerm};
-use symtn_operations::{ConjugateValue, RealStructuralCoefficient, RecouplingCoefficientAction};
+use symtn_operations::{ConjugateValue, RecouplingCoefficientAction};
 
 #[cfg(feature = "cuda")]
 mod cuda;
@@ -127,14 +127,7 @@ impl<C> TensorTraceFusionStructure<C> {
     ) -> Result<Self, OperationError>
     where
         R: MultiplicityFreeRigidSymbols<Scalar = C>,
-        C: Clone
-            + Add<Output = C>
-            + Mul<Output = C>
-            + Zero
-            + RealStructuralCoefficient
-            + Send
-            + Sync
-            + 'static,
+        C: Clone + Add<Output = C> + Mul<Output = C> + Zero + Send + Sync + 'static,
     {
         // Captured before any composed-coefficient cache lookup: a reset
         // during the compile leaves its built groups unpublished.
@@ -1001,7 +994,8 @@ pub(crate) trait TraceStaging<R>: crate::CoefficientAlgebra<R> {
 
 impl<R> TraceStaging<R> for MultiplicityFreeAdmissionMode
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra,
+    R::Scalar: Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + 'static,
 {
     type TraceStage<'a>
         = TensorTraceStage<'a, R, BoundDynamicFusionMapSpace<R>>
@@ -1051,7 +1045,7 @@ where
     fn compile_trace(
         stage: &TensorTraceStage<'_, R, BoundDynamicFusionMapSpace<R>>,
         (): &mut (),
-    ) -> Result<TensorTraceFusionStructure<f64>, OperationError> {
+    ) -> Result<TensorTraceFusionStructure<R::Scalar>, OperationError> {
         let dst = stage.destination.space();
         TensorTraceFusionStructure::compile_planned(
             stage.src.provider(),
@@ -1276,9 +1270,10 @@ pub fn resident_trace_multiplicity_free<R>(
     src: &BoundDynamicFusionMapSpace<R>,
     axes: TensorTraceAxisSpec<'_>,
     dst: &BoundDynamicFusionMapSpace<R>,
-) -> Option<TensorTraceFusionStructure<f64>>
+) -> Option<TensorTraceFusionStructure<R::Scalar>>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra,
+    R::Scalar: Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + 'static,
 {
     resident_trace(
         &src.provider().rule_identity(),
@@ -1311,13 +1306,13 @@ where
     )
 }
 
-fn resident_trace(
+fn resident_trace<C: 'static + Send + Sync>(
     identity: &RuleIdentity,
     mode: TransformerMode,
     src: &DynamicFusionMapSpace,
     axes: TensorTraceAxisSpec<'_>,
     dst: &DynamicFusionMapSpace,
-) -> Option<TensorTraceFusionStructure<f64>> {
+) -> Option<TensorTraceFusionStructure<C>> {
     if axes.output_axes().len() < dst.nout() {
         return None;
     }
@@ -1332,8 +1327,8 @@ fn resident_trace(
         source,
         dst.nout(),
     );
-    let key = completed.key::<f64>(identity, mode, dst.structure(), source);
-    let core = lookup_trace::<TraceCore<f64>>(&key)?;
+    let key = completed.key::<C>(identity, mode, dst.structure(), source);
+    let core = lookup_trace::<TraceCore<C>>(&key)?;
     Some(TensorTraceFusionStructure::bind(
         core,
         Arc::clone(dst.structure()),
@@ -1349,7 +1344,8 @@ pub fn tensortrace_stage_multiplicity_free<'a, R>(
     dst_nout: usize,
 ) -> Result<TensorTraceStage<'a, R, BoundDynamicFusionMapSpace<R>>, OperationError>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra,
+    R::Scalar: Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + 'static,
 {
     MultiplicityFreeAdmissionMode::stage_trace(src, axes, dst_nout)
 }
@@ -1379,11 +1375,12 @@ where
 #[doc(hidden)]
 pub fn tensortrace_multiplicity_free_with<R, D, T, E>(
     stage: TensorTraceStage<'_, R, BoundDynamicFusionMapSpace<R>>,
-    read: impl FnOnce(&TensorTraceFusionStructure<f64>) -> Option<D>,
-    execute: impl FnOnce(&TensorTraceFusionStructure<f64>, Option<D>, usize) -> Result<T, E>,
+    read: impl FnOnce(&TensorTraceFusionStructure<R::Scalar>) -> Option<D>,
+    execute: impl FnOnce(&TensorTraceFusionStructure<R::Scalar>, Option<D>, usize) -> Result<T, E>,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, T), E>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra,
+    R::Scalar: Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + 'static,
     E: From<OperationError>,
 {
     trace_staged_in::<MultiplicityFreeAdmissionMode, R, D, T, E>(stage, read, execute)
@@ -1413,15 +1410,16 @@ where
 #[allow(clippy::too_many_arguments)]
 pub fn tensortrace_into_multiplicity_free_with<R, D, X, T, E>(
     src: &BoundDynamicFusionMapSpace<R>,
-    read: impl FnOnce(&TensorTraceFusionStructure<f64>) -> Option<D>,
+    read: impl FnOnce(&TensorTraceFusionStructure<R::Scalar>) -> Option<D>,
     axes: TensorTraceAxisSpec<'_>,
     dst_nout: usize,
     dst_space: &DynamicFusionMapSpace,
     dst: impl FnOnce() -> Result<X, E>,
-    execute: impl FnOnce(&TensorTraceFusionStructure<f64>, Option<D>, X) -> Result<T, E>,
+    execute: impl FnOnce(&TensorTraceFusionStructure<R::Scalar>, Option<D>, X) -> Result<T, E>,
 ) -> Result<T, E>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra,
+    R::Scalar: Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + 'static,
     E: From<OperationError>,
 {
     trace_into_staged_in::<MultiplicityFreeAdmissionMode, R, D, X, T, E>(

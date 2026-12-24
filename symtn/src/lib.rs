@@ -172,6 +172,9 @@ pub mod cache;
 mod su2;
 #[cfg(test)]
 use symtn_core as sector_types;
+#[cfg(all(test, feature = "autodiff"))]
+#[path = "../../tests/support/alternating_category.rs"]
+mod alternating_category;
 #[cfg(test)]
 #[path = "../../tests/support/tables.rs"]
 mod tables;

@@ -2253,9 +2253,12 @@ fn recorded_checked_trace_stages_nothing() {
 /// several pairs map between coupled sectors of different `dim(c)`, so a
 /// flat-metric rule fails here. `ℤ₂ᶠ × U(1)`: the forward trace twists each
 /// non-dual `q₁` leg and the pullback's `E` twists the same legs, `-1` on odd
-/// sectors. SU(3): multiplicity 2 in `8 ⊗ 8` and the non-self-dual `3`, `3̄`.
+/// sectors. `Alternating`: complex R, so the pullback's coefficients are the
+/// trace's conjugates. SU(3): multiplicity 2 in `8 ⊗ 8` and the non-self-dual
+/// `3`, `3̄`.
 #[test]
 fn trace_derivatives() {
+    use crate::alternating_category::{alternating, Charge};
     let engine = &mut CpuEngine::serial();
     let (u1, su2, fermion) = (u1_leg_2_3_2(), su2_leg_2_2_1(), fz2_u1_legs().0);
     for fixture in trace_cases(engine, &u1, REAL_ALPHA, vec![1.0], |_| 1.0) {
@@ -2274,6 +2277,18 @@ fn trace_derivatives() {
         check_trace(engine, &fixture);
     }
     for fixture in trace_cases(engine, &fermion, COMPLEX_ALPHA, complex_phases(), |_| 1.0) {
+        check_trace(engine, &fixture);
+    }
+    let complex = GradedSpace::new(
+        alternating(true),
+        [
+            (Charge(0, 0, 0), 1),
+            (Charge(1, 0, 1), 2),
+            (Charge(1, 2, 0), 1),
+        ],
+    )
+    .unwrap();
+    for fixture in trace_cases(engine, &complex, COMPLEX_ALPHA, complex_phases(), |_| 1.0) {
         check_trace(engine, &fixture);
     }
     #[cfg(feature = "cgc-gen")]

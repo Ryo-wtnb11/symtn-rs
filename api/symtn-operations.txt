@@ -1358,9 +1358,6 @@ pub fn symtn_operations::kernel_adapter::StridedHostKernelAdapter::transform_str
 pub trait symtn_operations::Rank2Gemm<D>
 pub fn symtn_operations::Rank2Gemm::matmul_rank2_batch_axpby_into(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut [D], &[D], &[D], &[symtn_operations::fusion_replay::Rank2GemmBatchJob], &[usize], [symtn_dense::executor::MatrixOp; 2], D, D) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::Rank2Gemm::matmul_rank2_batch_fresh<'a>(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut [(usize, &'a mut [core::mem::maybe_uninit::MaybeUninit<D>])], &[D], &[D], &[symtn_operations::fusion_replay::Rank2GemmBatchJob], [symtn_dense::executor::MatrixOp; 2], D, &mut dyn core::ops::function::FnMut(usize, &'a mut [D])) -> core::result::Result<(), symtn_operations::OperationError> where D: core::marker::Copy + num_traits::identities::Zero
-pub trait symtn_operations::RealStructuralCoefficient: core::marker::Copy
-impl symtn_operations::RealStructuralCoefficient for f32
-impl symtn_operations::RealStructuralCoefficient for f64
 pub trait symtn_operations::RecouplingCoefficientAction<C>: core::marker::Copy
 pub fn symtn_operations::RecouplingCoefficientAction::coefficient_as_data(C) -> Self
 pub fn symtn_operations::RecouplingCoefficientAction::scale_by_coefficient(self, C) -> Self
