@@ -143,13 +143,13 @@ its work list nor its kept scratch grows with the members; the dense kernel
 chooses the member order and the lanes. Host and
 CUDA stacks have `eigh_full` in the same form: it derives its routes per call,
 as eager does, and returns the stacks `d` and `v`; `diagview` reads the
-eigenvalues, one flat buffer per sector. Host stacks also have `qr_compact`,
-`qr_full`, `lq_compact`, `lq_full`, `left_null`, `right_null`, `svd_compact`,
-`svd_full`, `left_polar` and `right_polar`; a CUDA stack has no such method,
-which is a compile error. The products of a polar decomposition are part of
-its solver job, so they run on the solver's lanes. On CUDA an eager
-factorization is the stacked one of a single member: both run one device core
-over a list of (coupled sector, member) jobs.
+eigenvalues, one flat buffer per sector. Both also have `qr_compact`,
+`qr_full`, `lq_compact`, `lq_full`, `left_null` and `right_null`. Host stacks
+alone have `svd_compact`, `svd_full`, `left_polar` and `right_polar`: calling
+one on a CUDA stack is a compile error. The products of a polar decomposition
+are part of its solver job, so they run on the solver's lanes. On CUDA an
+eager factorization is the stacked one of a single member: both run one device
+core over a list of (coupled sector, member) jobs.
 
 There is no general public work graph or symtn-owned second CPU scheduler.
 

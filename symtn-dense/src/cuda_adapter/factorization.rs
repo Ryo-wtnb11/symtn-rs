@@ -1,4 +1,5 @@
 use super::*;
+use crate::cuda_small_factor_table::{CudaQrColumns, CudaQrForm};
 
 /// A factorization's real spectrum (singular values or eigenvalues), still
 /// device-resident in the payload's real lane.
@@ -160,24 +161,23 @@ pub fn cuda_copy_spectrum_into<D: CudaScalar>(
     };
     cuda_copy_strided_into::<D>(ctx, &src, &src_region, dst, &dst_region)
 }
-/// The solver's operand: the packed column-major `rows x cols` region at
-/// `offset`, stacked `members` times `member_stride` elements apart as
-/// `[rows, cols, members]`. A single region stays the plain matrix.
+/// The solver's operand: the `rows x cols` region at `offset` with element
+/// `strides`, stacked `members` times `member_stride` elements apart as
+/// `[rows, cols, members]`. A single region stays a matrix.
 fn stacked_view<D: CudaScalar>(
     src: &CudaDenseStorage,
     offset: usize,
     [rows, cols]: [usize; 2],
+    strides: [usize; 2],
     members: usize,
     member_stride: usize,
 ) -> Result<TensorView<'_>, DenseError> {
-    if members == 1 {
-        return src.region_view::<D>(rows, cols, rows, offset);
+    let (mut dims, mut strides) = (vec![rows, cols], strides.to_vec());
+    if members != 1 {
+        dims.push(members);
+        strides.push(member_stride);
     }
-    let region = CudaRegion::new(
-        vec![rows, cols, members],
-        vec![1, rows, member_stride],
-        offset,
-    )?;
+    let region = CudaRegion::new(dims, strides, offset)?;
     validate_region(&region, src.len)?;
     src.region_view_nd::<D>(
         region.dims(),
@@ -227,7 +227,7 @@ pub fn cuda_svd_region<D: CudaScalar>(
     member_stride: usize,
 ) -> Result<(CudaDenseStorage, CudaSpectrum, CudaDenseStorage), DenseError> {
     ensure_cuda_device(ctx.device, "cuda_svd", &[("src", src.device)])?;
-    let view = stacked_view::<D>(src, offset, [rows, cols], members, member_stride)?;
+    let view = stacked_view::<D>(src, offset, [rows, cols], [1, rows], members, member_stride)?;
     record(|stats| stats.solver_calls += 1);
     let tenferro_linalg::Svd { u, s, vh: vt } = TensorRead::from_view(view)
         .svd(&mut *ctx.backend)
@@ -260,10 +260,13 @@ pub(super) fn validate_svd_factor_shapes(
     }
     Ok(())
 }
-/// cuSOLVER QR of one packed column-major `rows x cols` region:
-/// `region = Q * R` with `k = min(rows, cols)`, `Q` (`rows x k`) and `R`
-/// (`k x cols`) device-resident, in the positive-diagonal gauge
-/// (`R_jj` real and non-negative, phase 1 kept when `R_jj == 0`).
+/// cuSOLVER QR of one packed column-major `rows x cols` block:
+/// `block = Q * R` with `k = min(rows, cols)`, the columns of `Q` that `form`
+/// names (`rows x q`) and, except for a null basis, `R` (`k x cols`; its rows
+/// past `k` are zero) device-resident, in the positive-diagonal gauge
+/// (`R_jj` real and non-negative, phase 1 kept when `R_jj == 0`). The region
+/// at `offset` is the block, or with `form.transposed` its transpose; the
+/// factors are the block's either way.
 ///
 /// The gauge is Tenferro's own [`QrGauge::PositiveDiagonal`]: it is applied on
 /// device inside the QR primitive, so no diagonal crosses to the host and no
@@ -276,6 +279,17 @@ pub(super) fn validate_svd_factor_shapes(
 /// member axis when `members != 1`. Tenferro reads the solver status of the
 /// whole batch once and reports the first failure without its member, as
 /// [`DenseError::NumericalFailure`].
+///
+/// Columns of `Q` past the first `k` come from the compact reflectors
+/// (`geqrf`) applied to the identity's columns, `O(m n^2 + m^2 n)` for
+/// `m > n`. Tenferro forms them for one matrix at a time and reads the
+/// status of that `geqrf` back.
+///
+/// # Errors
+///
+/// [`DenseError::Unsupported`] for more than one member when `form` asks for
+/// such columns.
+#[allow(clippy::too_many_arguments)]
 pub fn cuda_qr_region<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     src: &CudaDenseStorage,
@@ -284,27 +298,74 @@ pub fn cuda_qr_region<D: CudaScalar>(
     cols: usize,
     members: usize,
     member_stride: usize,
-) -> Result<(CudaDenseStorage, CudaDenseStorage), DenseError> {
-    ensure_cuda_device(ctx.device, "cuda_qr", &[("src", src.device)])?;
-    let view = stacked_view::<D>(src, offset, [rows, cols], members, member_stride)?;
+    form: CudaQrForm,
+) -> Result<(CudaDenseStorage, Option<CudaDenseStorage>), DenseError> {
+    const OP: &str = "cuda_qr";
+    ensure_cuda_device(ctx.device, OP, &[("src", src.device)])?;
+    let columns = form.q_columns(rows, cols);
+    let compact = form.is_compact(rows, cols);
+    if !compact && members != 1 {
+        return Err(DenseError::Unsupported {
+            op: OP,
+            message: "Q past the compact factor is formed for one region a call".to_string(),
+        });
+    }
+    let strides = if form.transposed {
+        [cols, 1]
+    } else {
+        [1, rows]
+    };
+    let view = stacked_view::<D>(src, offset, [rows, cols], strides, members, member_stride)?;
     let options = QrOptions::default().gauge(QrGauge::PositiveDiagonal);
     record(|stats| stats.solver_calls += 1);
-    let tenferro_linalg::Qr { q, r } = TensorRead::from_view(view)
-        .qr_with(&options, &mut *ctx.backend)
-        .map_err(|err| solver_error("cuda_qr", err))?;
-    let r = CudaDenseStorage::from_tensor::<D>("cuda_qr", r, ctx)?;
-    let q = CudaDenseStorage::from_tensor::<D>("cuda_qr", q, ctx)?;
-    validate_qr_factor_shapes([q.tensor.shape(), r.tensor.shape()], [rows, cols], members)?;
+    let failed = |err| solver_error(OP, err);
+    let (q, r) = if compact {
+        let tenferro_linalg::Qr { q, r } = TensorRead::from_view(view)
+            .qr_with(&options, &mut *ctx.backend)
+            .map_err(failed)?;
+        (q, Some(r))
+    } else {
+        let reflectors = TensorRead::from_view(view)
+            .householder_qr(&mut *ctx.backend)
+            .map_err(failed)?;
+        let r = match form.columns {
+            CudaQrColumns::Null => None,
+            _ => Some(reflectors.r(options, &mut *ctx.backend).map_err(failed)?),
+        };
+        // A column past `k` has no diagonal of `R` to gauge it.
+        let gauge = if r.is_some() {
+            options
+        } else {
+            QrOptions::default()
+        };
+        let q = reflectors
+            .q_columns(columns.clone(), gauge, &mut *ctx.backend)
+            .map_err(failed)?;
+        (q, r)
+    };
+    let r = r
+        .map(|r| CudaDenseStorage::from_tensor::<D>(OP, r, ctx))
+        .transpose()?;
+    let q = CudaDenseStorage::from_tensor::<D>(OP, q, ctx)?;
+    validate_qr_factor_shapes(
+        q.tensor.shape(),
+        r.as_ref().map(|r| r.tensor.shape()),
+        [rows, cols],
+        columns.len(),
+        members,
+    )?;
     Ok((q, r))
 }
 pub(super) fn validate_qr_factor_shapes(
-    [q, r]: [&[usize]; 2],
+    q: &[usize],
+    r: Option<&[usize]>,
     [rows, cols]: [usize; 2],
+    columns: usize,
     members: usize,
 ) -> Result<(), DenseError> {
-    let k = rows.min(cols);
-    let expected = [[rows, k], [k, cols]].map(|dims| stacked_shape(&dims, members));
-    if [q, r] != expected.each_ref().map(Vec::as_slice) {
+    let expected =
+        [[rows, columns], [rows.min(cols), cols]].map(|dims| stacked_shape(&dims, members));
+    if q != expected[0] || r.is_some_and(|r| r != expected[1]) {
         return Err(cuda_error(
             "cuda_qr",
             format!("device QR returned Q={q:?}, R={r:?}; expected {expected:?}"),
@@ -338,7 +399,7 @@ pub fn cuda_eigh_region<D: CudaScalar>(
     member_stride: usize,
 ) -> Result<(CudaSpectrum, CudaDenseStorage), DenseError> {
     ensure_cuda_device(ctx.device, "cuda_eigh", &[("src", src.device)])?;
-    let view = stacked_view::<D>(src, offset, [n, n], members, member_stride)?;
+    let view = stacked_view::<D>(src, offset, [n, n], [1, n], members, member_stride)?;
     record(|stats| stats.solver_calls += 1);
     let tenferro_linalg::Eigh { values, vectors } = TensorRead::from_view(view)
         .eigh(&mut *ctx.backend)

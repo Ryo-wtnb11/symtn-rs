@@ -786,7 +786,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
-    S: LqExec<R, D>,
+    S: OneSidedExec<R, D, op::LqCompact>,
 {
     /// Returns the compact LQ factorization `self = l * q` as an [`Lq`].
     ///
@@ -834,6 +834,12 @@ where
     /// MatrixAlgebraKit's `lq_pushforward!` and `lq_pullback!` on every
     /// coupled sector, under the session's `FactorizationAdTol`
     /// (`AdSession::set_factorization_tol`, required before the call).
+    ///
+    /// # CUDA storage
+    ///
+    /// The device QR of each sector's transpose, read in place, whose factors
+    /// land transposed on the device. Admission, finite-input check, gauge and
+    /// the refusal of a lazy adjoint are [`Self::qr_compact`]'s *CUDA storage*.
     pub fn lq_compact(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -841,7 +847,7 @@ where
         cols: &[usize],
     ) -> Result<Lq<Self>, Error> {
         let engines = &mut cx.engines();
-        S::lq_compact(engines, self, rows, cols)
+        S::factor(engines, self, rows, cols)
     }
 }
 
@@ -1001,11 +1007,12 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
+    S: OneSidedExec<R, D, op::QrFull>,
 {
     /// Returns the full QR factorization `self = q * r` as a [`Qr`].
     ///
@@ -1029,6 +1036,16 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # CUDA storage
+    ///
+    /// Admission, finite-input check, gauge and the refusal of a lazy adjoint
+    /// are [`Self::qr_compact`]'s *CUDA storage*. The blocks the small-block
+    /// kernel takes are solved in one launch, each in one thread block. Every
+    /// other sector is one QR, whose Householder reflectors are applied to the
+    /// identity when `m_c > n_c`, `O(m_c n_c² + m_c² n_c)`, and one device copy
+    /// per factor. The identities of sectors only the codomain has are written
+    /// by one launch.
     pub fn qr_full(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -1036,30 +1053,16 @@ where
         cols: &[usize],
     ) -> Result<Qr<Self>, Error> {
         let engines = &mut cx.engines();
-        self.qr_full_impl(engines, rows, cols)
-    }
-
-    fn qr_full_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<Qr<Self>, Error> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_qr(
-                engines,
-                FactorOp::QrFull,
-                symtn_matrixalgebra::seam::op::QrFull,
-            )
-        })
+        S::factor(engines, self, rows, cols)
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
+    S: OneSidedExec<R, D, op::LqFull>,
 {
     /// Returns the full LQ factorization `self = l * q` as an [`Lq`].
     ///
@@ -1083,6 +1086,11 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # CUDA storage
+    ///
+    /// [`Self::qr_full`]'s *CUDA storage*, on each sector's transpose, read in
+    /// place; the factors land transposed on the device.
     pub fn lq_full(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -1090,22 +1098,7 @@ where
         cols: &[usize],
     ) -> Result<Lq<Self>, Error> {
         let engines = &mut cx.engines();
-        self.lq_full_impl(engines, rows, cols)
-    }
-
-    fn lq_full_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<Lq<Self>, Error> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_lq(
-                engines,
-                FactorOp::LqFull,
-                symtn_matrixalgebra::seam::op::LqFull,
-            )
-        })
+        S::factor(engines, self, rows, cols)
     }
 }
 
@@ -1355,11 +1348,12 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
+    S: TypedStorage<R, D>,
 {
     /// Returns an orthonormal basis `n : codomain(self) <- W` for the left
     /// null space, satisfying `n^H * self ~= 0`.
@@ -1449,43 +1443,23 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # CUDA storage
+    ///
+    /// [`Self::qr_full`]'s *CUDA storage*, forming only the columns of `q` past
+    /// the first `n_c`, of the sectors with `m_c > n_c`. A compact diagonal or a
+    /// lazy adjoint returns [`Error::UnsupportedOnDevice`].
     pub fn left_null(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, Error>
+    where
+        S: OneSidedExec<R, D, op::LeftNull>,
+    {
         let engines = &mut cx.engines();
-        self.left_null_impl(engines, rows, cols)
-    }
-
-    fn left_null_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<Self, Error> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_null(
-                engines,
-                FactorOp::LeftNull,
-                |parent, engines| {
-                    parent.factor_null(
-                        engines,
-                        FactorOp::RightNull,
-                        |_, _| {
-                            // A lazy adjoint's parent is owned, so it is
-                            // never redirected again.
-                            Err(internal_layout_error(
-                                "an owned null-space parent was redirected",
-                            ))
-                        },
-                        symtn_matrixalgebra::seam::op::RightNull,
-                    )
-                },
-                symtn_matrixalgebra::seam::op::LeftNull,
-            )
-        })
+        S::factor(engines, self, rows, cols)
     }
 
     /// Returns an orthonormal-row basis `n : W <- domain(self)` for the right
@@ -1541,43 +1515,22 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # CUDA storage
+    ///
+    /// [`Self::left_null`]'s *CUDA storage*, on each sector's transpose, read in
+    /// place; the basis lands transposed on the device.
     pub fn right_null(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, Error>
+    where
+        S: OneSidedExec<R, D, op::RightNull>,
+    {
         let engines = &mut cx.engines();
-        self.right_null_impl(engines, rows, cols)
-    }
-
-    fn right_null_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<Self, Error> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_null(
-                engines,
-                FactorOp::RightNull,
-                |parent, engines| {
-                    parent.factor_null(
-                        engines,
-                        FactorOp::LeftNull,
-                        |_, _| {
-                            // A lazy adjoint's parent is owned, so it is
-                            // never redirected again.
-                            Err(internal_layout_error(
-                                "an owned null-space parent was redirected",
-                            ))
-                        },
-                        symtn_matrixalgebra::seam::op::LeftNull,
-                    )
-                },
-                symtn_matrixalgebra::seam::op::RightNull,
-            )
-        })
+        S::factor(engines, self, rows, cols)
     }
 }
 

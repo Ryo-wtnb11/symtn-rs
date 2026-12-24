@@ -45,6 +45,13 @@ mod factor_cuda;
 mod qr;
 mod routes;
 mod svd;
+#[cfg(feature = "cuda")]
+pub(in crate::typed) use factor::CudaStackOp;
+#[cfg(feature = "cuda")]
+pub(in crate::typed) use factor_cuda::factor_routed;
+#[cfg(feature = "cuda")]
+pub(in crate::typed) use routes::routes;
+pub use routes::RoutedOp;
 
 #[cfg(test)]
 mod tests;

@@ -500,6 +500,7 @@ fn a_solver_order_that_is_not_ascending_is_reordered_per_member() {
         left_len: n * n,
         right_len: 0,
         middle_len: n * n,
+        identities: Vec::new(),
     };
     let kernel = KernelBlocks {
         routed: vec![false],
@@ -707,7 +708,7 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
         let over = executed_routes(&plan)
             .filter(|(route, _, _)| {
                 let region = &plan.source_regions()[route.source_region()];
-                symtn_dense::CudaSmallFactorOp::Qr
+                symtn_dense::CudaSmallFactorOp::Qr(symtn_dense::CudaQrForm::COMPACT)
                     .footprint(
                         region.rows(),
                         region.cols(),
@@ -1188,7 +1189,7 @@ fn typed_cuda_qr_loads_the_small_block_kernel_only_when_it_launches_it() {
     };
     let side = (1..)
         .find(|&n| {
-            symtn_dense::CudaSmallFactorOp::Qr
+            symtn_dense::CudaSmallFactorOp::Qr(symtn_dense::CudaQrForm::COMPACT)
                 .footprint(n, n, 8, 8)
                 .is_none_or(|bytes| bytes > limit)
         })

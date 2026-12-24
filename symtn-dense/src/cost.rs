@@ -636,7 +636,7 @@ impl CudaGroupedGemmCosts {
 /// with its barriers and reductions; per step, warp tasks (one trailing
 /// column each, 8 warps at a time); per task, 32-row chunks. For QR, step
 /// `j` of `geqr2` has `⌈(n-j-1)/8⌉` task rounds of `⌈(m-j)/32⌉` chunks,
-/// and `ung2r` the same over the `k` columns of `Q`. The Jacobi kernels
+/// and `ung2r` the same over the returned columns of `Q`. The Jacobi kernels
 /// (EIGH, SVD) price their expected sweeps of `k'−1` steps instead
 /// (`cta_ns`'s arms). Counting tasks apart
 /// from chunks is what separates a wide block (many columns of few rows)
@@ -947,7 +947,7 @@ impl CudaSmallFactorCosts {
     /// c64).
     pub fn sm80_for(op: crate::CudaSmallFactorOp, slot: usize) -> Self {
         match op {
-            crate::CudaSmallFactorOp::Qr => Self::SM80_QR[slot],
+            crate::CudaSmallFactorOp::Qr(_) => Self::SM80_QR[slot],
             crate::CudaSmallFactorOp::Eigh => Self::SM80_EIGH[slot],
             crate::CudaSmallFactorOp::Svd => Self::SM80_SVD[slot],
         }
@@ -962,12 +962,14 @@ impl CudaSmallFactorCosts {
     /// The modelled time of one CTA on an `m×n` block.
     pub(crate) fn cta_ns(&self, op: crate::CudaSmallFactorOp, m: usize, n: usize) -> f64 {
         match op {
-            crate::CudaSmallFactorOp::Qr => {
-                let k = m.min(n);
+            crate::CudaSmallFactorOp::Qr(form) => {
+                let (k, q) = (m.min(n), form.q_columns(m, n));
                 let (mut tasks, mut chunks) = (0usize, 0usize);
                 // geqr2 step j: the n-j-1 trailing columns over rows j..m;
-                // ung2r step i: the k-i-1 later columns of Q over rows i..m.
-                for (j, columns) in (0..k).flat_map(|j| [(j, n - j - 1), (j, k - j - 1)]) {
+                // ung2r step i: the returned columns of Q after i over rows
+                // i..m.
+                let later = |j: usize| q.end - q.start.max(j + 1);
+                for (j, columns) in (0..k).flat_map(|j| [(j, n - j - 1), (j, later(j))]) {
                     let rounds = columns.div_ceil(8);
                     tasks += rounds;
                     chunks += rounds * (m - j).div_ceil(32);
@@ -1009,12 +1011,20 @@ impl CudaSmallFactorCosts {
     /// The modelled time of an `m×n` block on the per-block path.
     pub(crate) fn per_block_ns(&self, op: crate::CudaSmallFactorOp, m: usize, n: usize) -> f64 {
         match op {
-            crate::CudaSmallFactorOp::Qr => {
-                // geqrf of m×n, then ungqr of the m×k Q from k reflectors.
+            crate::CudaSmallFactorOp::Qr(form) => {
+                // geqrf of m×n, then ungqr of m×q columns of Q from k
+                // reflectors: 4(m-i) flops on each column a reflector i
+                // reaches, which for a null basis is every one of its q.
+                let q = form.q_columns(m, n);
+                let (whole, q) = (q.start == 0, q.len() as f64);
                 let (m, n) = (m as f64, n as f64);
                 let (long, k) = (m.max(n), m.min(n));
                 let geqrf = 2.0 * long * k * k - 2.0 * k * k * k / 3.0;
-                let ungqr = 2.0 * m * k * k - 2.0 * k * k * k / 3.0;
+                let ungqr = if whole {
+                    4.0 * m * q * k - 2.0 * (m + q) * k * k + 4.0 * k * k * k / 3.0
+                } else {
+                    4.0 * m * q * k - 2.0 * q * k * k
+                };
                 self.block_ns + self.column_ns * k + self.flop_ns * (geqrf + ungqr)
             }
             crate::CudaSmallFactorOp::Eigh => {
@@ -1094,7 +1104,7 @@ impl CudaSmallFactorCosts {
 #[cfg(test)]
 mod small_factor_tests {
     use super::{CudaSmallFactorCosts, CudaSmallFactorDevice};
-    use crate::CudaSmallFactorOp::Qr;
+    const QR: crate::CudaSmallFactorOp = crate::CudaSmallFactorOp::Qr(crate::CudaQrForm::COMPACT);
 
     /// The modelled call time of `routed` by direct placement: the jobs
     /// largest footprint first, `C` at a time, each wave priced by its
@@ -1109,9 +1119,9 @@ mod small_factor_tests {
         let mut total = 0.0;
         for (&[m, n], &routed) in shapes.iter().zip(routed) {
             if routed {
-                kernel.push((Qr.footprint(m, n, 8, 8).unwrap(), costs.cta_ns(Qr, m, n)));
+                kernel.push((QR.footprint(m, n, 8, 8).unwrap(), costs.cta_ns(QR, m, n)));
             } else {
-                total += costs.per_block_ns(Qr, m, n);
+                total += costs.per_block_ns(QR, m, n);
             }
         }
         if kernel.is_empty() {
@@ -1160,7 +1170,7 @@ mod small_factor_tests {
         };
         for count in 0..9 {
             let shapes: Vec<[usize; 2]> = (0..count).map(|i| [1 + (i * 5) % 9; 2]).collect();
-            let routed = costs.kernel_jobs(Qr, &shapes, 8, 8, device);
+            let routed = costs.kernel_jobs(QR, &shapes, 8, 8, device);
             // Every prefix of the (footprint, cta) order, by direct placement.
             let mut order: Vec<usize> = (0..count).collect();
             order.sort_by_key(|&job| (shapes[job][0], job));
@@ -1187,7 +1197,7 @@ mod small_factor_tests {
             task_ns: 1.0,
             ..CudaSmallFactorCosts::ALL_KERNEL
         };
-        assert!(costs.cta_ns(Qr, 48, 192) > costs.cta_ns(Qr, 192, 48));
+        assert!(costs.cta_ns(QR, 48, 192) > costs.cta_ns(QR, 192, 48));
     }
 
     #[test]
@@ -1199,15 +1209,15 @@ mod small_factor_tests {
         for (slot, costs) in CudaSmallFactorCosts::SM80_QR.iter().enumerate() {
             let bytes = [4, 8, 8, 16][slot];
             assert!(costs
-                .kernel_jobs(Qr, &[[8, 8]; 64], bytes, bytes, limit)
+                .kernel_jobs(QR, &[[8, 8]; 64], bytes, bytes, limit)
                 .iter()
                 .all(|&kernel| kernel));
             assert_eq!(
-                costs.kernel_jobs(Qr, &[[16, 16]], bytes, bytes, limit),
+                costs.kernel_jobs(QR, &[[16, 16]], bytes, bytes, limit),
                 [true]
             );
             assert_eq!(
-                costs.kernel_jobs(Qr, &[[48, 192]], bytes, bytes, limit),
+                costs.kernel_jobs(QR, &[[48, 192]], bytes, bytes, limit),
                 [false],
                 "{slot}"
             );
@@ -1264,10 +1274,7 @@ mod small_factor_tests {
         assert_eq!(costs.per_block_ns(svd, 96, 48), 480.0);
         assert_eq!(costs.per_block_ns(svd, 48, 96), 480.0);
         // Only SVD's per-block path has the stage.
-        assert_eq!(
-            costs.per_block_ns(crate::CudaSmallFactorOp::Qr, 96, 48),
-            0.0
-        );
+        assert_eq!(costs.per_block_ns(QR, 96, 48), 0.0);
     }
 
     #[test]
@@ -1322,19 +1329,19 @@ mod small_factor_tests {
         let wide = A100;
         let narrow = CudaSmallFactorDevice { sms: 1, ..A100 };
         let tight = CudaSmallFactorDevice {
-            shared_per_sm: Qr.footprint(8, 8, 8, 8).unwrap(),
+            shared_per_sm: QR.footprint(8, 8, 8, 8).unwrap(),
             ..A100
         };
         assert!(costs
-            .kernel_jobs(Qr, &shapes, 8, 8, wide)
+            .kernel_jobs(QR, &shapes, 8, 8, wide)
             .iter()
             .all(|&k| k));
         assert!(costs
-            .kernel_jobs(Qr, &shapes, 8, 8, narrow)
+            .kernel_jobs(QR, &shapes, 8, 8, narrow)
             .iter()
             .all(|&k| !k));
         assert!(costs
-            .kernel_jobs(Qr, &shapes, 8, 8, tight)
+            .kernel_jobs(QR, &shapes, 8, 8, tight)
             .iter()
             .all(|&k| !k));
     }
@@ -1343,19 +1350,19 @@ mod small_factor_tests {
     fn the_forced_routes_keep_a_block_over_the_limit_per_block() {
         let shapes = [[4, 4], [150, 150], [1, 1], [3, 9]];
         let limit = CudaSmallFactorDevice {
-            shared_limit: Qr.footprint(144, 144, 8, 8).unwrap(),
+            shared_limit: QR.footprint(144, 144, 8, 8).unwrap(),
             ..A100
         };
         assert_eq!(
-            CudaSmallFactorCosts::ALL_KERNEL.kernel_jobs(Qr, &shapes, 8, 8, limit),
+            CudaSmallFactorCosts::ALL_KERNEL.kernel_jobs(QR, &shapes, 8, 8, limit),
             [true, false, true, true]
         );
         assert_eq!(
-            CudaSmallFactorCosts::ALL_PER_BLOCK.kernel_jobs(Qr, &shapes, 8, 8, limit),
+            CudaSmallFactorCosts::ALL_PER_BLOCK.kernel_jobs(QR, &shapes, 8, 8, limit),
             [false; 4]
         );
         assert!(CudaSmallFactorCosts::ALL_KERNEL
-            .kernel_jobs(Qr, &[], 8, 8, limit)
+            .kernel_jobs(QR, &[], 8, 8, limit)
             .is_empty());
     }
 }

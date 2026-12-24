@@ -1,7 +1,7 @@
 //! Stacked SVD and polar decompositions.
 
-use super::factor::{StackFactorExec, StackFactors, StackOp, StackRoutes};
-use super::routes::{factor_routes, stack_op, Read};
+use super::factor::StackFactorExec;
+use super::routes::{routed_op, FactorSpaces, ModeError, Read, RoutedOp};
 use super::*;
 use crate::typed::{ExecContext, LeftPolar, RightPolar, Svd};
 use symtn_core::MultiplicityFreeAdmissionMode;
@@ -170,77 +170,75 @@ fn factor(
     }
 }
 
-stack_op!(
+routed_op!(
     SvdCompact,
-    "a stacked svd_compact",
+    "svd_compact",
     Svd,
     Svd,
     LargestInLeft,
     Block,
     |source| {
-        let plan = compact_factor_routes::<MultiplicityFreeAdmissionMode, R>(source)?;
-        let bond = plan.bond_space::<MultiplicityFreeAdmissionMode, R>(source)?;
-        (
-            [plan.left_space(source)?, plan.right_space(source)?],
-            Some(bond),
-        )
+        let plan = compact_factor_routes::<R::Mode, R>(source)?;
+        let bond = plan.bond_space::<R::Mode, R>(source)?;
+        let factors = vec![plan.left_space(source)?, plan.right_space(source)?];
+        (factors, Some(bond))
     },
-    StackSvd<R, D, S>,
-    |factors| Svd {
-        u: factors.payload()?,
-        s: factors.real()?,
-        vh: factors.payload()?
+    Svd<T, V>,
+    |next, spectrum| Svd {
+        u: next()?,
+        s: spectrum()?,
+        vh: next()?
     },
 );
-stack_op!(
+routed_op!(
     SvdFull,
-    "a stacked svd_full",
+    "svd_full",
     Svd,
     SvdFull,
     LargestInLeft,
     Block,
     |source| {
-        let [u, vh, s] = full_svd_spaces::<MultiplicityFreeAdmissionMode, R>(source)?;
-        ([u, vh], Some(s))
+        let [u, vh, s] = full_svd_spaces::<R::Mode, R>(source)?;
+        (vec![u, vh], Some(s))
     },
-    StackSvd<R, D, S>,
-    |factors| Svd {
-        u: factors.payload()?,
-        s: factors.real()?,
-        vh: factors.payload()?
+    Svd<T, V>,
+    |next, spectrum| Svd {
+        u: next()?,
+        s: spectrum()?,
+        vh: next()?
     },
 );
-stack_op!(
+routed_op!(
     PolarLeft,
-    "a stacked left_polar",
+    "left_polar",
     Polar,
     LeftPolar,
     AsSolved,
     Block,
-    |source| {
-        let factors = polar_factor_spaces::<MultiplicityFreeAdmissionMode, R>(source, false)?;
-        (factors, None)
-    },
-    LeftPolar<StackedTensorMap<R, D, S>>,
-    |factors| LeftPolar {
-        w: factors.payload()?,
-        p: factors.payload()?
+    |source| (
+        polar_factor_spaces::<R::Mode, R>(source, false)?.into(),
+        None
+    ),
+    LeftPolar<T>,
+    |next, _| LeftPolar {
+        w: next()?,
+        p: next()?
     },
 );
-stack_op!(
+routed_op!(
     PolarRight,
-    "a stacked right_polar",
+    "right_polar",
     Polar,
     RightPolar,
     AsSolved,
     Block,
     |source| {
-        let [wh, p] = polar_factor_spaces::<MultiplicityFreeAdmissionMode, R>(source, true)?;
-        ([p, wh], None)
+        let [wh, p] = polar_factor_spaces::<R::Mode, R>(source, true)?;
+        (vec![p, wh], None)
     },
-    RightPolar<StackedTensorMap<R, D, S>>,
-    |factors| RightPolar {
-        p: factors.payload()?,
-        wh: factors.payload()?
+    RightPolar<T>,
+    |next, _| RightPolar {
+        p: next()?,
+        wh: next()?
     },
 );

@@ -1,14 +1,14 @@
 //! The small QR kernel against the QR contract, on ragged tables in every
-//! payload dtype: `Q·R = A`, `QᴴQ = I`, `R` upper trapezoidal with a real
-//! non-negative diagonal (for a full-rank block these fix the factors
-//! uniquely, so they are the Host's positive-diagonal QR), hand-computed
-//! columns, graded columns, the device's shared-memory limit, and bitwise
-//! replay.
+//! payload dtype and form: `Q·R = A` (`QᴴA = 0` for a null basis), `QᴴQ = I`,
+//! `R` upper trapezoidal with a real non-negative diagonal (for a full-rank
+//! block these fix the compact factors uniquely, so they are the Host's
+//! positive-diagonal QR), hand-computed columns, graded columns, the device's
+//! shared-memory limit, and bitwise replay.
 
 use num_complex::{Complex32, Complex64};
 
 use super::*;
-use crate::cuda_small_factor_table::CudaSmallFactorJob;
+use crate::cuda_small_factor_table::{CudaQrColumns, CudaSmallFactorJob};
 use crate::factor_gauge::GaugeScalar;
 use crate::tests::cuda_engine as engine;
 
@@ -54,33 +54,54 @@ fn random(rows: usize, cols: usize, scale: f64, seed: u64) -> Block {
 }
 
 /// The QR factors of `blocks` from one launch, packed back to back: `(Q, R)`
-/// per block, widened.
+/// per block, widened, `R` empty for a null basis.
 type Factors = Vec<(Vec<Complex64>, Vec<Complex64>)>;
 
-/// Solves `blocks` in one launch with the jobs listed in `job_order` (every
-/// block once), and checks its counts: one launch, the table's one upload,
-/// no download and no solver call.
-fn solve<D: Lane>(ctx: &mut CudaDenseContext, blocks: &[Block], job_order: &[usize]) -> Factors {
+/// The column-major transpose of a column-major `rows × cols` matrix.
+fn transpose<T: Copy>(rows: usize, cols: usize, data: &[T]) -> Vec<T> {
+    (0..rows * cols)
+        .map(|i| data[i / cols + rows * (i % cols)])
+        .collect()
+}
+
+/// Solves the blocks `job_order` lists, each once, in `form` in one launch,
+/// and checks its counts: one launch, the table's one upload, no download and
+/// no solver call. A block it does not list has zero factors.
+fn solve<D: Lane>(
+    ctx: &mut CudaDenseContext,
+    form: CudaQrForm,
+    blocks: &[Block],
+    job_order: &[usize],
+) -> Factors {
+    let stored = |rows: usize, cols: usize, data: Vec<D>| match form.transposed {
+        true => transpose(rows, cols, &data),
+        false => data,
+    };
+    let r_rows = |job: &CudaSmallFactorJob| match form.columns {
+        CudaQrColumns::Null => 0,
+        _ => form.q_columns(job.rows, job.cols).len(),
+    };
     let (mut src, mut q_len, mut r_len) = (Vec::new(), 0, 0);
     let mut jobs = Vec::new();
     for block in blocks {
-        let k = block.rows.min(block.cols);
-        jobs.push(CudaSmallFactorJob {
+        let job = CudaSmallFactorJob {
             src_offset: src.len(),
             rows: block.rows,
             cols: block.cols,
             left_offset: q_len,
             right_offset: r_len,
             diagonal_offset: 0,
-        });
-        src.extend(block.data.iter().map(|&value| D::narrow(value)));
-        q_len += block.rows * k;
-        r_len += k * block.cols;
+        };
+        let data = block.data.iter().map(|&value| D::narrow(value)).collect();
+        src.extend(stored(block.rows, block.cols, data));
+        q_len += block.rows * form.q_columns(block.rows, block.cols).len();
+        r_len += r_rows(&job) * block.cols;
+        jobs.push(job);
     }
     let listed: Vec<_> = job_order.iter().map(|&job| jobs[job]).collect();
     let limit = cuda_small_factor_device(ctx).unwrap().shared_limit;
     let host = CudaSmallFactorTableHost::build(
-        CudaSmallFactorOp::Qr,
+        CudaSmallFactorOp::Qr(form),
         &listed,
         std::mem::size_of::<D>(),
         std::mem::size_of::<<D as TenferroScalar>::Real>(),
@@ -93,7 +114,8 @@ fn solve<D: Lane>(ctx: &mut CudaDenseContext, blocks: &[Block], job_order: &[usi
 
     let before = cuda_transfer_stats();
     let table = CudaSmallFactorTable::upload(ctx, &host).unwrap().unwrap();
-    cuda_small_qr_launch::<D>(ctx, &table, &source, &mut q, &mut r).unwrap();
+    let r_out = (form.columns != CudaQrColumns::Null).then_some(&mut r);
+    cuda_small_qr_launch::<D>(ctx, &table, &source, &mut q, r_out).unwrap();
     let after = cuda_transfer_stats();
     assert_eq!(
         (
@@ -108,23 +130,30 @@ fn solve<D: Lane>(ctx: &mut CudaDenseContext, blocks: &[Block], job_order: &[usi
     let (q, r) = (q.download::<D>(ctx).unwrap(), r.download::<D>(ctx).unwrap());
     jobs.iter()
         .map(|job| {
-            let k = job.rows.min(job.cols);
-            let widen = |values: &[D]| values.iter().map(|value| value.widen()).collect();
+            let columns = form.q_columns(job.rows, job.cols).len();
+            // A stored transpose is `columns × rows`; its transpose is the factor.
+            let widen = |values: &[D], rows: usize, cols: usize| {
+                let values: Vec<_> = values[..rows * cols].iter().map(|x| x.widen()).collect();
+                match form.transposed {
+                    true => transpose(cols, rows, &values),
+                    false => values,
+                }
+            };
             (
-                widen(&q[job.left_offset..][..job.rows * k]),
-                widen(&r[job.right_offset..][..k * job.cols]),
+                widen(&q[job.left_offset..], job.rows, columns),
+                widen(&r[job.right_offset..], r_rows(job), job.cols),
             )
         })
         .collect()
 }
 
-/// `Q·R = A` to `1e3·ε·‖A‖`, `QᴴQ = I` to `1e3·ε`, `R` upper trapezoidal
-/// with a real non-negative diagonal; `A` is the block as the device saw it
-/// (narrowed to `D`).
-fn assert_qr<D: Lane>(block: &Block, (q, r): &(Vec<Complex64>, Vec<Complex64>)) {
+/// `Q·R = A`, or `QᴴA = 0` for a null basis, to `1e3·ε·‖A‖`, `QᴴQ = I` to
+/// `1e3·ε`, `R` upper trapezoidal with a real non-negative diagonal; `A` is
+/// the block as the device saw it (narrowed to `D`).
+fn assert_qr<D: Lane>(form: CudaQrForm, block: &Block, (q, r): &(Vec<Complex64>, Vec<Complex64>)) {
     let (m, n) = (block.rows, block.cols);
-    let k = m.min(n);
-    let what = format!("{:?} {m}x{n}", D::DTYPE);
+    let k = form.q_columns(m, n).len();
+    let what = format!("{:?} {form:?} {m}x{n}", D::DTYPE);
     let a: Vec<Complex64> = block.data.iter().map(|&x| D::narrow(x).widen()).collect();
     // ‖A‖_F, scaled so entries near 1e±300 do not overflow it.
     let largest = a.iter().map(|x| x.norm()).fold(0.0, f64::max);
@@ -134,16 +163,6 @@ fn assert_qr<D: Lane>(block: &Block, (q, r): &(Vec<Complex64>, Vec<Complex64>)) 
             .sum::<f64>()
             .sqrt();
     let tol = 1e3 * epsilon::<D>();
-    for col in 0..n {
-        for row in 0..m {
-            let product: Complex64 = (0..k).map(|l| q[row + m * l] * r[l + k * col]).sum();
-            assert!(
-                (product - a[row + m * col]).norm() <= tol * norm.max(f64::MIN_POSITIVE),
-                "{what}: (QR - A)[{row},{col}] = {}",
-                (product - a[row + m * col]).norm()
-            );
-        }
-    }
     for i in 0..k {
         for j in 0..k {
             let gram: Complex64 = (0..m)
@@ -153,6 +172,30 @@ fn assert_qr<D: Lane>(block: &Block, (q, r): &(Vec<Complex64>, Vec<Complex64>)) 
             assert!(
                 (gram - expected).norm() <= tol,
                 "{what}: (QᴴQ - I)[{i},{j}] = {gram}"
+            );
+        }
+    }
+    if form.columns == CudaQrColumns::Null {
+        for i in 0..k {
+            for col in 0..n {
+                let overlap: Complex64 = (0..m)
+                    .map(|row| q[row + m * i].conj() * a[row + m * col])
+                    .sum();
+                assert!(
+                    overlap.norm() <= tol * norm.max(f64::MIN_POSITIVE),
+                    "{what}: (QᴴA)[{i},{col}] = {overlap}"
+                );
+            }
+        }
+        return;
+    }
+    for col in 0..n {
+        for row in 0..m {
+            let product: Complex64 = (0..k).map(|l| q[row + m * l] * r[l + k * col]).sum();
+            assert!(
+                (product - a[row + m * col]).norm() <= tol * norm.max(f64::MIN_POSITIVE),
+                "{what}: (QR - A)[{row},{col}] = {}",
+                (product - a[row + m * col]).norm()
             );
         }
     }
@@ -188,7 +231,7 @@ fn hand_computed<D: Lane>(ctx: &mut CudaDenseContext) {
             data: real(&[-3.0, 4.0]),
         },
     ];
-    let factors = solve::<D>(ctx, &blocks, &[0, 1]);
+    let factors = solve::<D>(ctx, CudaQrForm::COMPACT, &blocks, &[0, 1]);
     let tol = 1e1 * epsilon::<D>();
     for ((q, r), expected_q) in factors.iter().zip([[0.6, 0.8], [-0.6, 0.8]]) {
         assert!(
@@ -209,7 +252,8 @@ fn hand_computed<D: Lane>(ctx: &mut CudaDenseContext) {
 /// Tall, square and wide blocks, the extreme shapes, rank-deficient blocks
 /// (duplicated and zero columns, a zero block), blocks whose entries need
 /// the power-of-two prescaling, and one at the device's shared-memory limit,
-/// all in one ragged launch.
+/// all in one ragged launch per form, which takes the blocks that fit the
+/// device and have a column of `Q` in it.
 fn every_shape<D: Lane>(ctx: &mut CudaDenseContext) {
     let (tiny, huge) = if epsilon::<D>() > 1e-10 {
         (1e-30, 1e30)
@@ -265,25 +309,38 @@ fn every_shape<D: Lane>(ctx: &mut CudaDenseContext) {
         graded.data[row + 5 * 2] *= gt;
     }
     blocks.push(graded);
-    // The largest square block the device's limit admits.
     let limit = cuda_small_factor_device(ctx).unwrap().shared_limit;
-    let side = (1..)
-        .take_while(|&n| {
-            CudaSmallFactorOp::Qr
-                .footprint(
-                    n,
-                    n,
-                    std::mem::size_of::<D>(),
-                    std::mem::size_of::<<D as TenferroScalar>::Real>(),
-                )
-                .is_some_and(|bytes| bytes <= limit)
-        })
-        .last()
-        .unwrap();
-    blocks.push(random(side, side, 1.0, 11));
-    let order: Vec<usize> = (0..blocks.len()).collect();
-    for (block, factors) in blocks.iter().zip(solve::<D>(ctx, &blocks, &order)) {
-        assert_qr::<D>(block, &factors);
+    let fits = |form: CudaQrForm, rows, cols| {
+        let real = std::mem::size_of::<<D as TenferroScalar>::Real>();
+        CudaSmallFactorOp::Qr(form)
+            .footprint(rows, cols, std::mem::size_of::<D>(), real)
+            .is_some_and(|bytes| bytes <= limit)
+    };
+    for columns in [
+        CudaQrColumns::Compact,
+        CudaQrColumns::Full,
+        CudaQrColumns::Null,
+    ] {
+        for transposed in [false, true] {
+            let form = CudaQrForm {
+                columns,
+                transposed,
+            };
+            // The largest block of one more row than columns that fits.
+            let side = (1..).take_while(|&n| fits(form, n + 1, n)).last().unwrap();
+            blocks.push(random(side + 1, side, 1.0, 11));
+            let order: Vec<usize> = (0..blocks.len())
+                .filter(|&at| {
+                    let (rows, cols) = (blocks[at].rows, blocks[at].cols);
+                    fits(form, rows, cols) && !form.q_columns(rows, cols).is_empty()
+                })
+                .collect();
+            let factors = solve::<D>(ctx, form, &blocks, &order);
+            for at in order {
+                assert_qr::<D>(form, &blocks[at], &factors[at]);
+            }
+            blocks.pop();
+        }
     }
 }
 
@@ -308,15 +365,15 @@ fn replays_bitwise<D: Lane>(ctx: &mut CudaDenseContext) {
             })
             .collect()
     };
-    let first = bits(solve::<D>(ctx, &blocks, &[0, 1, 2, 3]));
+    let first = bits(solve::<D>(ctx, CudaQrForm::COMPACT, &blocks, &[0, 1, 2, 3]));
     assert_eq!(
-        bits(solve::<D>(ctx, &blocks, &[0, 1, 2, 3])),
+        bits(solve::<D>(ctx, CudaQrForm::COMPACT, &blocks, &[0, 1, 2, 3])),
         first,
         "{:?}",
         D::DTYPE
     );
     assert_eq!(
-        bits(solve::<D>(ctx, &blocks, &[3, 2, 1, 0])),
+        bits(solve::<D>(ctx, CudaQrForm::COMPACT, &blocks, &[3, 2, 1, 0])),
         first,
         "{:?}",
         D::DTYPE
@@ -367,15 +424,21 @@ fn operands_shorter_than_the_table_are_refused_before_the_launch() {
         right_offset: 0,
         diagonal_offset: 0,
     };
-    let host =
-        CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &[job], 8, 8, 1 << 16).unwrap();
+    let host = CudaSmallFactorTableHost::build(
+        CudaSmallFactorOp::Qr(CudaQrForm::COMPACT),
+        &[job],
+        8,
+        8,
+        1 << 16,
+    )
+    .unwrap();
     let table = CudaSmallFactorTable::upload(&ctx, &host).unwrap().unwrap();
     let source = CudaDenseStorage::upload::<f64>(&ctx, &[1.0; 6]).unwrap();
     let mut q = CudaDenseStorage::zeros::<f64>(&mut ctx, 5).unwrap();
     let mut r = CudaDenseStorage::zeros::<f64>(&mut ctx, 4).unwrap();
     let before = cuda_transfer_stats().small_factor_launches;
     assert!(matches!(
-        cuda_small_qr_launch::<f64>(&mut ctx, &table, &source, &mut q, &mut r),
+        cuda_small_qr_launch::<f64>(&mut ctx, &table, &source, &mut q, Some(&mut r)),
         Err(DenseError::OutOfBounds)
     ));
     assert_eq!(cuda_transfer_stats().small_factor_launches, before);

@@ -6,12 +6,12 @@
 //! differentiate again.
 
 use symtn_dense::{DenseView, DenseViewMut};
-use symtn_matrixalgebra::seam::FactorSource;
+use symtn_matrixalgebra::seam::{op, FactorSource};
 use symtn_operations::DenseBlockScalar;
 
 use super::spectral::Check;
 use super::*;
-use crate::typed::factorize::SpectrumMap;
+use crate::typed::factorize::{OneSidedExec, SpectrumMap};
 
 pub(super) const FACTOR_FAMILY: &str = "symtn.factorization.v1";
 
@@ -105,7 +105,7 @@ where
     }
 }
 
-impl<R, D> LqExec<R, D> for Tracked
+impl<R, D> OneSidedExec<R, D, op::LqCompact> for Tracked
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R>
@@ -114,7 +114,7 @@ where
         + TypedTensorContractDispatch<R, D>,
     D: FactorizationScalar,
 {
-    fn lq_compact(
+    fn factor(
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         rows: &[usize],

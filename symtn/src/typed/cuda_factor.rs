@@ -1,5 +1,7 @@
 use super::*;
-use symtn_dense::{CudaSmallFactorJob, CudaSmallFactorOp, CudaSpectrum, DenseError};
+use symtn_dense::{
+    CudaQrColumns, CudaQrForm, CudaSmallFactorJob, CudaSmallFactorOp, CudaSpectrum, DenseError,
+};
 
 pub(crate) fn dense_err(err: symtn_dense::DenseError) -> Error {
     Error::from(symtn_tensors::OperationError::Dense(err))
@@ -121,8 +123,8 @@ fn small_factor_real<D: CudaPayload>() -> usize {
     std::mem::size_of::<D>() / (1 + usize::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX))
 }
 
-/// The jobs of one device factorization call: every nonzero-rank coupled
-/// sector of one tensor's structure, for each of `members` tensors stored one
+/// The jobs of one device factorization call: every coupled sector it solves of
+/// one tensor's structure, for each of `members` tensors stored one
 /// after the other. One tensor, or one part of a mixed-residency payload, is
 /// a stack of one.
 pub(super) struct FactorJobs {
@@ -135,10 +137,13 @@ pub(super) struct FactorJobs {
     /// The elements between two members of the source and of each factor.
     pub(super) source_len: usize,
     pub(super) left_len: usize,
-    /// Zero for an EIGH, which has no right factor.
+    /// Zero for an EIGH and a null basis, which have no right factor.
     pub(super) right_len: usize,
     /// Zero for a QR, which has no spectrum.
     pub(super) middle_len: usize,
+    /// The `(offset, order)` of each block of the left factor that no solve
+    /// writes: an identity, for a sector the source has no block in.
+    pub(super) identities: Vec<(usize, usize)>,
 }
 
 impl FactorJobs {
@@ -196,13 +201,14 @@ impl FactorJobs {
             left_len: plan.left_len(),
             right_len: if has_right { plan.right_len() } else { 0 },
             middle_len: middle.map_or(0, |(_, len)| len),
+            identities: Vec::new(),
         })
     }
 }
 
 /// The factors of one device factorization call, member-major: `Q`, `U` or
-/// `V`; `R` or `Vh` (empty for an EIGH); and the spectrum on the diagonals of
-/// the bond factor (empty for a QR).
+/// `V`; `R` or `Vh` (none for an EIGH or a null basis); and the spectrum on
+/// the diagonals of the bond factor (none for a QR).
 pub(super) struct CudaFactors<D: CudaFactorizationPayload> {
     pub(super) left: CudaStorage<D>,
     pub(super) right: Option<CudaStorage<D>>,
@@ -288,6 +294,43 @@ fn zeroed_members<D: CudaPayload>(
     })
 }
 
+/// The left factors of `jobs`, zeroed but for the identity blocks, which one
+/// move launch writes for every member from one uploaded unit element.
+fn left_factors<D: CudaPayload>(
+    cuda: &mut CudaDenseContext,
+    jobs: &FactorJobs,
+) -> Result<CudaStorage<D>, Error> {
+    let members = jobs.members;
+    if members == 0 || jobs.identities.is_empty() {
+        return zeroed_members(cuda, jobs.left_len, members);
+    }
+    let items: Vec<_> = jobs
+        .identities
+        .iter()
+        .map(|&(offset, order)| symtn_dense::CudaMoveItem {
+            kind: symtn_dense::CudaMoveKind::Move,
+            dims: vec![order, members],
+            dst_strides: vec![order + 1, jobs.left_len],
+            src_strides: vec![0, 0],
+            dst_offset: offset,
+            src_offset: 0,
+            coefficient: None,
+            theta_bits: None,
+            conjugate: false,
+            sources: None,
+        })
+        .collect();
+    let one = CudaStorage::upload_owned(cuda, vec![D::ONE])?;
+    super::cuda_transfer::cuda_unit_moves(
+        cuda,
+        &one,
+        jobs.left_len,
+        (members != 1).then_some(members),
+        &items,
+        "factorization",
+    )
+}
+
 /// The device core of every CUDA factorization: `jobs` of `source` into fresh
 /// zeroed factors in the Host gauge, whatever the member count one submission
 /// per kernel launch, provider call, gauge and copy below.
@@ -300,11 +343,14 @@ fn zeroed_members<D: CudaPayload>(
 /// the whole stack: the route then does not depend on the member count, and
 /// each member takes the route of its eager call. It is not the priced optimum
 /// of the stack's own launch, whose waves hold every member's jobs: the costs
-/// have not been fitted for stacks.
+/// have not been fitted for stacks. Columns of `Q` past the compact factor are
+/// the exception: on a block the kernel does not take, they are one provider
+/// call and one copy per factor for each member.
 ///
 /// Transfers: one table upload when the kernel takes a block and, for an EIGH
 /// or SVD, one download of its statuses; an EIGH also downloads the
-/// provider's spectra once and uploads them ordered once. An EIGH's
+/// provider's spectra once and uploads them ordered once. Identity blocks are
+/// two uploads, the unit and the move table, and one launch. An EIGH's
 /// eigenvectors are placed after that download, a QR's or SVD's factors as
 /// each block is solved, so their raw factors do not add up over the blocks.
 ///
@@ -318,13 +364,17 @@ pub(super) fn cuda_factor<D: CudaFactorizationPayload>(
 ) -> Result<CudaFactors<D>, FactorFault> {
     let members = jobs.members;
     let mut factors = CudaFactors {
-        left: zeroed_members(cuda, jobs.left_len, members)?,
+        left: left_factors(cuda, jobs)?,
         right: match jobs.op {
-            CudaSmallFactorOp::Eigh => None,
+            CudaSmallFactorOp::Eigh
+            | CudaSmallFactorOp::Qr(CudaQrForm {
+                columns: CudaQrColumns::Null,
+                ..
+            }) => None,
             _ => Some(zeroed_members(cuda, jobs.right_len, members)?),
         },
         middle: match jobs.op {
-            CudaSmallFactorOp::Qr => None,
+            CudaSmallFactorOp::Qr(_) => None,
             _ => Some(zeroed_members(cuda, jobs.middle_len, members)?),
         },
     };
@@ -348,12 +398,21 @@ pub(super) fn cuda_factor<D: CudaFactorizationPayload>(
         } = block;
         let (source, stride) = (&source.0, jobs.source_len);
         match jobs.op {
-            CudaSmallFactorOp::Qr => {
-                let (q, r) = symtn_dense::cuda_qr_region::<D>(
-                    cuda, source, offset, rows, cols, members, stride,
-                )
-                .map_err(|error| kernel.solver_fault(cuda, jobs, region, error))?;
-                place_pair(cuda, jobs, &block, &mut factors, &RawFactors::new(q, r))?;
+            CudaSmallFactorOp::Qr(form) => {
+                let (calls, stacked) = if form.is_compact(rows, cols) {
+                    (1, members)
+                } else {
+                    (members, 1)
+                };
+                for member in 0..calls {
+                    let offset = offset + member * stride;
+                    let (q, r) = symtn_dense::cuda_qr_region::<D>(
+                        cuda, source, offset, rows, cols, stacked, stride, form,
+                    )
+                    .map_err(|error| kernel.solver_fault(cuda, jobs, region, error))?;
+                    let raw = RawFactors::new(q, r);
+                    place_pair(cuda, jobs, &block, (member, stacked), &mut factors, &raw)?;
+                }
             }
             CudaSmallFactorOp::Svd => {
                 let (mut u, spectrum, mut vh) = symtn_dense::cuda_svd_region::<D>(
@@ -361,7 +420,8 @@ pub(super) fn cuda_factor<D: CudaFactorizationPayload>(
                 )
                 .map_err(|error| kernel.solver_fault(cuda, jobs, region, error))?;
                 symtn_dense::cuda_column_gauge::<D>(cuda, &mut u, Some(&mut vh))?;
-                place_pair(cuda, jobs, &block, &mut factors, &RawFactors::new(u, vh))?;
+                let raw = RawFactors::new(u, Some(vh));
+                place_pair(cuda, jobs, &block, (0, members), &mut factors, &raw)?;
                 if let Some(middle) = &mut factors.middle {
                     symtn_dense::cuda_copy_spectrum_into::<RealOf<D>>(
                         cuda,
@@ -388,7 +448,7 @@ pub(super) fn cuda_factor<D: CudaFactorizationPayload>(
         }
     }
     match jobs.op {
-        CudaSmallFactorOp::Qr => {}
+        CudaSmallFactorOp::Qr(_) => {}
         CudaSmallFactorOp::Svd => {
             require_converged(jobs.op, members, &kernel.statuses(cuda)?, usize::MAX)?;
         }
@@ -412,11 +472,11 @@ fn inject_factor_failure(stage: &'static str) -> Result<(), Error> {
 /// The raw factors of one provider call, dropped once they are placed.
 struct RawFactors {
     left: CudaDenseStorage,
-    right: CudaDenseStorage,
+    right: Option<CudaDenseStorage>,
 }
 
 impl RawFactors {
-    fn new(left: CudaDenseStorage, right: CudaDenseStorage) -> Self {
+    fn new(left: CudaDenseStorage, right: Option<CudaDenseStorage>) -> Self {
         #[cfg(test)]
         probe::enter(probe::Gauge::CudaFactorScratch);
         Self { left, right }
@@ -430,39 +490,74 @@ impl Drop for RawFactors {
     }
 }
 
-/// Places the left and right factor of `block` ([`place_factor`]).
+/// Places the left and right factor of `block` ([`place_factor`]) of
+/// `members` members from member `first` on. The right factor has the left
+/// one's columns as rows, of which a provider returns those it does not know
+/// to be zero.
 fn place_pair<D: CudaFactorizationPayload>(
     cuda: &mut CudaDenseContext,
     jobs: &FactorJobs,
-    block: &CudaSmallFactorJob,
+    &CudaSmallFactorJob {
+        rows,
+        cols,
+        left_offset,
+        right_offset,
+        ..
+    }: &CudaSmallFactorJob,
+    (first, members): (usize, usize),
     factors: &mut CudaFactors<D>,
     raw: &RawFactors,
 ) -> Result<(), FactorFault> {
-    let left = (block.left_offset, jobs.left_len);
-    place_factor(cuda, &mut factors.left, left, &raw.left, jobs.members)?;
-    if let Some(target) = &mut factors.right {
-        let right = (block.right_offset, jobs.right_len);
-        place_factor(cuda, target, right, &raw.right, jobs.members)?;
+    let form = match jobs.op {
+        CudaSmallFactorOp::Qr(form) => form,
+        _ => CudaQrForm::COMPACT,
+    };
+    let bond = form.q_columns(rows, cols).len();
+    let strides = |rows, cols| match form.transposed {
+        true => [cols, 1],
+        false => [1, rows],
+    };
+    let left = (left_offset + first * jobs.left_len, jobs.left_len);
+    let at = ([rows, bond], strides(rows, bond));
+    place_factor(cuda, &mut factors.left, left, at, &raw.left, members)?;
+    if let (Some(target), Some(raw)) = (&mut factors.right, &raw.right) {
+        let right = (right_offset + first * jobs.right_len, jobs.right_len);
+        let at = ([rows.min(cols), cols], strides(bond, cols));
+        place_factor(cuda, target, right, at, raw, members)?;
     }
     Ok(())
 }
 
-/// Copies one block's compact factor of every member to `offset` of each
-/// member (`member_len` elements apart) of `dst`, with one device copy: the
-/// jobs' builder proved the target region to be the compact factor.
+/// Copies one block's compact `extents` factor of every member to `offset` of
+/// each member (`member_len` elements apart) of `dst`, with element `strides`
+/// there, in one device copy: the jobs' builder proved the target region to be
+/// the factor's.
 fn place_factor<D: CudaPayload>(
     cuda: &mut CudaDenseContext,
     dst: &mut CudaStorage<D>,
     (offset, member_len): (usize, usize),
+    (extents, strides): ([usize; 2], [usize; 2]),
     factor: &CudaDenseStorage,
     members: usize,
 ) -> Result<(), FactorFault> {
-    let len = factor.len() / members;
-    // One member is one contiguous run, whatever its member length.
-    let stride = if members == 1 { len } else { member_len };
-    symtn_dense::cuda_copy_region_into::<D>(
-        cuda, &mut dst.0, offset, stride, factor, len, members,
-    )?;
+    if strides == [1, extents[0]] {
+        let len = factor.len() / members;
+        // One member is one contiguous run, whatever its member length.
+        let stride = if members == 1 { len } else { member_len };
+        symtn_dense::cuda_copy_region_into::<D>(
+            cuda, &mut dst.0, offset, stride, factor, len, members,
+        )?;
+    } else {
+        let [rows, cols] = extents;
+        let dims = vec![rows, cols, members];
+        symtn_dense::cuda_copy_strided_into::<D>(
+            cuda,
+            factor,
+            &symtn_dense::CudaRegion::packed(&dims, 0)?,
+            &mut dst.0,
+            &symtn_dense::CudaRegion::new(dims, [&strides[..], &[member_len]].concat(), offset)?,
+        )?;
+    }
     #[cfg(test)]
     probe::hit(probe::Event::CudaFactorCopy);
     Ok(())
@@ -542,7 +637,10 @@ pub(super) fn place_eigenpairs<D: CudaFactorizationPayload>(
         symtn_dense::cuda_column_gauge::<D>(cuda, &mut vectors, None)?;
         let target = (block.left_offset, jobs.left_len);
         match columns {
-            None => place_factor(cuda, &mut factors.left, target, &vectors, members)?,
+            None => {
+                let at = ([n, n], [1, n]);
+                place_factor(cuda, &mut factors.left, target, at, &vectors, members)?;
+            }
             Some(columns) => symtn_dense::cuda_gather_columns_batched_into::<D>(
                 cuda,
                 &mut factors.left.0,
@@ -632,13 +730,13 @@ fn launch_kernel_blocks<D: CudaFactorizationPayload>(
         middle,
     } = factors;
     match (op, right, middle) {
-        (CudaSmallFactorOp::Qr, Some(right), _) => {
+        (CudaSmallFactorOp::Qr(_), right, _) => {
             symtn_dense::cuda_small_qr_launch::<D>(
                 cuda,
                 &table,
                 &source.0,
                 &mut left.0,
-                &mut right.0,
+                right.as_mut().map(|right| &mut right.0),
             )?;
         }
         (CudaSmallFactorOp::Svd, Some(right), Some(middle)) => {
@@ -696,7 +794,7 @@ impl KernelBlocks {
         error: DenseError,
     ) -> FactorFault {
         let lower = match jobs.op {
-            CudaSmallFactorOp::Qr => Ok(()),
+            CudaSmallFactorOp::Qr(_) => Ok(()),
             _ => self
                 .statuses(cuda)
                 .and_then(|statuses| require_converged(jobs.op, jobs.members, &statuses, region)),
@@ -731,7 +829,7 @@ pub(super) fn require_converged(
     let (label, name) = match op {
         CudaSmallFactorOp::Eigh => ("cuda_eigh", "EIGH"),
         CudaSmallFactorOp::Svd => ("cuda_svd", "SVD"),
-        CudaSmallFactorOp::Qr => ("cuda_small_qr", "QR"),
+        CudaSmallFactorOp::Qr(_) => ("cuda_small_qr", "QR"),
     };
     let of_member = match members {
         1 => String::new(),

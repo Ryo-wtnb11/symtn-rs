@@ -10,7 +10,7 @@
 //! Layout, in `i64` words:
 //!
 //! ```text
-//! header [4]     n_jobs, max_sweeps, smem_bytes, 0
+//! header [4]     n_jobs, max_sweeps, smem_bytes, qr_form
 //! jobs   [8·J]   src_off, m, n, a_off, b_off, d_off, d_stride, 0
 //! order  [J]     launch order: the job index of each CTA, footprint descending
 //! status [J]     one word per job, written by the kernels that report one:
@@ -23,7 +23,11 @@
 //! passes (the source, the left factor `a`, the right factor `b` and the
 //! spectrum diagonal `d`), so the table holds no device address. Sources are
 //! compact (`lda = m`); `a` is `m×k` (`ld = m`) and `b` is `k×n`
-//! (`ld = k`), `k = min(m, n)`. EIGH has `m = n`, writes `V` (`n×n`) into
+//! (`ld = k`), `k = min(m, n)`. A QR launch has one [`CudaQrForm`],
+//! `qr_form = transposed + 2·columns` (0 compact, 1 full, 2 null): with `q`
+//! columns of `Q`, `a` is `m×q` and `b` is `q×n`, or empty for a null basis;
+//! transposed, the source and both factors are stored as the compact
+//! transposes (`n×m`, `q×m`, `n×q`). EIGH has `m = n`, writes `V` (`n×n`) into
 //! `a`, nothing into `b`, and the eigenvalues onto the diagonal of `d`
 //! (`n` elements from `d_off`, stride `d_stride = n + 1`). SVD writes `U`
 //! into `a`, `Vh` into `b` and the descending singular values onto the
@@ -45,12 +49,68 @@ pub const STATUS_CONVERGED: i64 = 0;
 pub const STATUS_SWEEP_CAP: i64 = 1;
 pub const STATUS_NONFINITE: i64 = 2;
 
+/// Which columns of the `m×m` unitary `Q` of an `m×n` block a QR returns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CudaQrColumns {
+    /// The first `k = min(m, n)`, with `R` (`k×n`).
+    Compact,
+    /// All `m`, with `R` (`m×n`).
+    Full,
+    /// The last `m - k`, an orthonormal basis of the complement of the
+    /// block's columns, without `R`.
+    Null,
+}
+
+/// The QR of a device call: the columns it returns and how its blocks are
+/// stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CudaQrForm {
+    pub columns: CudaQrColumns,
+    /// The source holds the transpose of each block, and each factor is
+    /// written as its transpose, without conjugation: `A = Q R` is read from
+    /// `Aᵀ` and stored as `Aᵀ = Rᵀ Qᵀ`, an LQ in the positive-diagonal gauge.
+    pub transposed: bool,
+}
+
+impl CudaQrForm {
+    pub const COMPACT: Self = Self {
+        columns: CudaQrColumns::Compact,
+        transposed: false,
+    };
+
+    /// The columns of the `m×m` `Q` that the left factor of an `m×n` block
+    /// holds. The right factor, if any, has as many rows.
+    pub fn q_columns(self, m: usize, n: usize) -> std::ops::Range<usize> {
+        let k = m.min(n);
+        match self.columns {
+            CudaQrColumns::Compact => 0..k,
+            CudaQrColumns::Full => 0..m,
+            CudaQrColumns::Null => k..m,
+        }
+    }
+
+    /// Whether these are the compact factors of an `m×n` block, so that no
+    /// column of `Q` past the first `k` is formed.
+    pub fn is_compact(self, m: usize, n: usize) -> bool {
+        self.q_columns(m, n) == (0..m.min(n))
+    }
+
+    fn header_word(self) -> i64 {
+        let columns = match self.columns {
+            CudaQrColumns::Compact => 0,
+            CudaQrColumns::Full => 1,
+            CudaQrColumns::Null => 2,
+        };
+        i64::from(self.transposed) + 2 * columns
+    }
+}
+
 /// The factorization a small-factor launch runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CudaSmallFactorOp {
-    /// Compact QR: `Q` (`m×k`) into `a`, `R` (`k×n`, upper trapezoidal) into
-    /// `b`.
-    Qr,
+    /// QR: the form's columns of `Q` into `a`, `R` (upper trapezoidal), if
+    /// the form has it, into `b`.
+    Qr(CudaQrForm),
     /// Hermitian EIGH of an `n×n` block (the lower triangle): `V` into `a`,
     /// the ascending eigenvalues onto the diagonal of `d`.
     Eigh,
@@ -65,7 +125,8 @@ impl CudaSmallFactorOp {
     /// scratch included), or `None` when it overflows. Exactly the kernel's
     /// layout:
     ///
-    /// - QR: `A` (`m·n`), `τ` and the diagonal of `R` (`k` each), payload.
+    /// - QR: `A` and, in its place, `Q` up to the form's last column
+    ///   (`m·max(n, end)`), `τ` and the diagonal of `R` (`k` each), payload.
     /// - EIGH (`m = n`, `h = ⌈n/2⌉` pairs): payload `A` (`n` columns of
     ///   leading dimension `n` rounded up to odd), `V` (`n²`) and the pairs'
     ///   `s·e` (`h`); real `λ` (`n`), `c`, `a_pp'`, `a_qq'` (`h`
@@ -83,8 +144,8 @@ impl CudaSmallFactorOp {
     ) -> Option<usize> {
         let k = m.min(n);
         let bytes = match self {
-            Self::Qr => m
-                .checked_mul(n)?
+            Self::Qr(form) => m
+                .checked_mul(n.max(form.q_columns(m, n).end))?
                 .checked_add(k.checked_mul(2)?)?
                 .checked_mul(payload_bytes)?,
             Self::Eigh => {
@@ -136,11 +197,17 @@ impl CudaSmallFactorOp {
             ),
         };
         Ok(match self {
-            Self::Qr => [
-                range(job.left_offset, m.checked_mul(k).ok_or(overflow)?)?,
-                range(job.right_offset, k.checked_mul(n).ok_or(overflow)?)?,
-                empty,
-            ],
+            Self::Qr(form) => {
+                let columns = form.q_columns(m, n).len();
+                [
+                    range(job.left_offset, m.checked_mul(columns).ok_or(overflow)?)?,
+                    match form.columns {
+                        CudaQrColumns::Null => empty,
+                        _ => range(job.right_offset, columns.checked_mul(n).ok_or(overflow)?)?,
+                    },
+                    empty,
+                ]
+            }
             Self::Eigh => {
                 if m != n {
                     return Err(CudaSmallFactorTableError::NotSquare);
@@ -160,7 +227,9 @@ impl CudaSmallFactorOp {
     }
 }
 
-/// One block of a launch: its source region and where its factors go.
+/// One block of a launch: its source region and where its factors go. `rows`
+/// and `cols` are the extents of the block that is solved, whether the source
+/// stores it or its transpose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CudaSmallFactorJob {
     pub src_offset: usize,
@@ -250,7 +319,11 @@ impl CudaSmallFactorTableHost {
         let mut footprints = Vec::with_capacity(jobs.len());
         let mut written: [Vec<(usize, usize)>; 3] = Default::default();
         let mut words = Vec::with_capacity(HEADER_WORDS + jobs.len() * (JOB_WORDS + 2));
-        words.extend_from_slice(&[word(jobs.len())?, MAX_SWEEPS, 0, 0]);
+        let form = match op {
+            CudaSmallFactorOp::Qr(form) => form.header_word(),
+            _ => 0,
+        };
+        words.extend_from_slice(&[word(jobs.len())?, MAX_SWEEPS, 0, form]);
         for (index, job) in jobs.iter().enumerate() {
             let (m, n) = (job.rows, job.cols);
             let footprint = op
@@ -270,7 +343,7 @@ impl CudaSmallFactorTableHost {
                 ranges.push(written_range);
             }
             let (diagonal, stride) = match op {
-                CudaSmallFactorOp::Qr => (0, 0),
+                CudaSmallFactorOp::Qr(_) => (0, 0),
                 CudaSmallFactorOp::Eigh => (word(job.diagonal_offset)?, word(n + 1)?),
                 CudaSmallFactorOp::Svd => (word(job.diagonal_offset)?, word(m.min(n) + 1)?),
             };
@@ -349,6 +422,8 @@ impl CudaSmallFactorTableHost {
 mod tests {
     use super::*;
 
+    const QR: CudaSmallFactorOp = CudaSmallFactorOp::Qr(CudaQrForm::COMPACT);
+
     fn job(src: usize, m: usize, n: usize, left: usize, right: usize) -> CudaSmallFactorJob {
         CudaSmallFactorJob {
             src_offset: src,
@@ -375,8 +450,7 @@ mod tests {
             job(8, 2, 3, 8, 4),
             job(14, 3, 3, 12, 10),
         ];
-        let table =
-            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &jobs, 8, 8, 1 << 20).unwrap();
+        let table = CudaSmallFactorTableHost::build(QR, &jobs, 8, 8, 1 << 20).unwrap();
         let footprint = |m: usize, n: usize| 256 + 8 * (m * n + 2 * m.min(n));
         let words = table.words();
         assert_eq!(words[..4], [3, 30, footprint(3, 3) as i64, 0]);
@@ -401,26 +475,73 @@ mod tests {
 
     #[test]
     fn a_job_fits_exactly_up_to_the_shared_limit() {
-        let limit = CudaSmallFactorOp::Qr.footprint(12, 10, 16, 8).unwrap();
+        let limit = QR.footprint(12, 10, 16, 8).unwrap();
         let at = [job(0, 12, 10, 0, 0)];
-        assert!(CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &at, 16, 8, limit).is_ok());
+        assert!(CudaSmallFactorTableHost::build(QR, &at, 16, 8, limit).is_ok());
         assert_eq!(
-            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &at, 16, 8, limit - 1),
+            CudaSmallFactorTableHost::build(QR, &at, 16, 8, limit - 1),
             Err(CudaSmallFactorTableError::OverShared { job: 0 })
         );
         // One more element than the limit holds.
         let over = [job(0, 2, 2, 0, 0), job(0, 13, 10, 0, 100)];
         assert_eq!(
-            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &over, 16, 8, limit),
+            CudaSmallFactorTableHost::build(QR, &over, 16, 8, limit),
             Err(CudaSmallFactorTableError::OverShared { job: 1 })
+        );
+    }
+
+    /// The full form writes `m×m` and `m×n`, the null form `m×(m-k)` and
+    /// nothing into `b`; both hold the `m×m` `Q` in the working set.
+    #[test]
+    fn a_qr_form_sets_the_header_the_destinations_and_the_footprint() {
+        let (tall, wide) = (job(0, 5, 2, 0, 0), job(10, 2, 3, 100, 100));
+        for (columns, transposed, header, left, right) in [
+            (CudaQrColumns::Full, false, 2, 25, 10),
+            (CudaQrColumns::Full, true, 3, 25, 10),
+            (CudaQrColumns::Null, false, 4, 15, 0),
+            (CudaQrColumns::Null, true, 5, 15, 0),
+        ] {
+            let op = CudaSmallFactorOp::Qr(CudaQrForm {
+                columns,
+                transposed,
+            });
+            let table = CudaSmallFactorTableHost::build(op, &[tall], 8, 8, 1 << 20).unwrap();
+            assert_eq!(table.words()[3], header, "{op:?}");
+            assert_eq!(
+                table.bounds(),
+                CudaSmallFactorBounds {
+                    src: 10,
+                    left,
+                    right,
+                    middle: 0,
+                },
+                "{op:?}"
+            );
+            assert_eq!(op.footprint(5, 2, 8, 8), Some(256 + 8 * (5 * 5 + 2 * 2)));
+            assert_eq!(op.footprint(2, 3, 8, 8), QR.footprint(2, 3, 8, 8));
+        }
+        let full = CudaSmallFactorOp::Qr(CudaQrForm {
+            columns: CudaQrColumns::Full,
+            transposed: false,
+        });
+        let next = |left| CudaSmallFactorJob {
+            left_offset: left,
+            ..wide
+        };
+        let build = |left| {
+            CudaSmallFactorTableHost::build(full, &[tall, next(left)], 8, 8, 1 << 20).map(drop)
+        };
+        assert_eq!(build(25), Ok(()));
+        assert_eq!(
+            build(24),
+            Err(CudaSmallFactorTableError::OverlappingDestinations)
         );
     }
 
     #[test]
     fn overlapping_destinations_are_refused() {
-        let build = |jobs: &[CudaSmallFactorJob]| {
-            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, jobs, 8, 8, 1 << 20)
-        };
+        let build =
+            |jobs: &[CudaSmallFactorJob]| CudaSmallFactorTableHost::build(QR, jobs, 8, 8, 1 << 20);
         // Q of the first 3×2 block covers [0, 6); a Q starting at 5 overlaps.
         assert_eq!(
             build(&[job(0, 3, 2, 0, 0), job(6, 3, 2, 5, 4)]),
@@ -438,13 +559,7 @@ mod tests {
     #[test]
     fn an_offset_past_the_index_range_is_refused() {
         assert_eq!(
-            CudaSmallFactorTableHost::build(
-                CudaSmallFactorOp::Qr,
-                &[job(usize::MAX, 2, 2, 0, 0)],
-                8,
-                8,
-                1 << 20
-            ),
+            CudaSmallFactorTableHost::build(QR, &[job(usize::MAX, 2, 2, 0, 0)], 8, 8, 1 << 20),
             Err(CudaSmallFactorTableError::Overflow)
         );
     }

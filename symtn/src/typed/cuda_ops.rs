@@ -1,8 +1,9 @@
+use super::batched::{factor_routed, routes, CudaStackOp, RoutedOp};
 use super::cuda_factor::{cuda_factor, missing_factor, CudaFactors, FactorJobs};
 use super::cuda_storage::CudaAdmission;
 use super::*;
-use crate::typed::factorize::SpectrumMap;
-use symtn_dense::CudaSmallFactorOp;
+use crate::typed::factorize::{OneSidedExec, SpectrumMap};
+use symtn_dense::{CudaQrForm, CudaSmallFactorOp};
 
 /// A factor-plan failure of the rule's fusion mode, as the facade reports it
 /// on the Host.
@@ -211,21 +212,32 @@ where
             .map_err(plan_error::<R>)
     }
 
-    /// The admission every device factorization shares, in one order:
-    /// dense storage, the matrix algebra's endomorphism admission of
-    /// `endomorphism` (if any), regions, placement, then the Host compact
-    /// factor plan. No device lock is held and no output exists yet; each
+    /// [`Self::cuda_factor_source`], then the Host compact factor plan; each
     /// operation then builds only the factor spaces it publishes.
-    ///
-    /// The input checks the Host factorization also makes are classified as
-    /// the Host classifies them; the engine and placement refusals are facade
-    /// errors, as for every device operation.
     fn cuda_factor_preflight(
         &self,
         engines: &mut Engines<'_>,
         operation: &'static str,
         endomorphism: Option<symtn_matrixalgebra::seam::EndomorphismFamily>,
     ) -> Result<(&CudaStorage<D>, CompactFactorPlan), Error> {
+        let source = self.cuda_factor_source(engines, operation, endomorphism)?;
+        Ok((source, self.compact_factor_plan()?))
+    }
+
+    /// The admission every device factorization shares, in one order:
+    /// dense storage, the matrix algebra's endomorphism admission of
+    /// `endomorphism` (if any), regions, then placement. No device lock is
+    /// held and no output exists yet.
+    ///
+    /// The input checks the Host factorization also makes are classified as
+    /// the Host classifies them; the engine and placement refusals are facade
+    /// errors, as for every device operation.
+    fn cuda_factor_source(
+        &self,
+        engines: &mut Engines<'_>,
+        operation: &'static str,
+        endomorphism: Option<symtn_matrixalgebra::seam::EndomorphismFamily>,
+    ) -> Result<&CudaStorage<D>, Error> {
         let source = self.direct_cuda_storage(operation)?;
         let source_space = self.logical_space().space();
         let admit = || -> Result<_, Error> {
@@ -255,7 +267,7 @@ where
             ensure_cuda_owns(&cuda, operation, &[&source.0])?;
             Self::validate_cuda_owned_len(required_len, source.len())?;
         }
-        Ok((source, self.compact_factor_plan()?))
+        Ok(source)
     }
 
     /// [`TensorMap::svd_compact`] on the current split.
@@ -467,6 +479,48 @@ where
     }
 }
 
+/// The device factorizations that are nothing but their routes: the routes and
+/// the body of their stacked forms, for one member.
+impl<R, D, O> OneSidedExec<R, D, O> for CudaStorage<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + CudaAdmission<R> + TypedTensorTransformDispatch<R, D>,
+    D: CudaFactorizationPayload,
+    O: RoutedOp + CudaStackOp<R, D>,
+{
+    fn factor(
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<<O as RoutedOp>::Output<TensorMap<R, D, Self>, ()>, Error> {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let source = t.cuda_factor_source(engines, <O as RoutedOp>::NAME, None)?;
+            let routes = routes::<R, O>(t.logical_space())?;
+            let mut lease =
+                crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
+            let factors =
+                require_finite_cuda_input::<D>(&mut lease, &source.0, <O as RoutedOp>::FAMILY)
+                    .and_then(|()| {
+                        let kernel = <O as RoutedOp>::KERNEL.0;
+                        let layout = (1, source.len());
+                        let factors = factor_routed(&mut lease, source, kernel, &routes, layout);
+                        Ok(factors.map_err(RegionError::from)?)
+                    })
+                    .map_err(device_error::<R>)?;
+            drop(lease);
+            let mut factors = routes.payload.into_iter().zip(factors.payload);
+            O::output(
+                || {
+                    let (output, data) = factors.next().ok_or_else(missing_factor)?;
+                    Ok(TensorMap::published(output.space, data))
+                },
+                || Err(missing_factor()),
+            )
+        })
+    }
+}
+
 /// The device Hermitian admission of EIGH, after the finite-input check:
 /// every source region of `plan` equals its conjugate transpose within
 /// `hermitian_tol`, measured on the device (one flag per region downloaded).
@@ -544,7 +598,12 @@ pub(crate) fn cuda_qr_compact_regions<D: CudaFactorizationPayload>(
     source: &CudaStorage<D>,
     plan: &CompactFactorPlan,
 ) -> Result<(CudaStorage<D>, CudaStorage<D>), RegionError> {
-    let jobs = FactorJobs::of_plan(CudaSmallFactorOp::Qr, plan, source.len(), None)?;
+    let jobs = FactorJobs::of_plan(
+        CudaSmallFactorOp::Qr(CudaQrForm::COMPACT),
+        plan,
+        source.len(),
+        None,
+    )?;
     let CudaFactors { left, right, .. } = cuda_factor(cuda, source, &jobs)?;
     Ok((left, right.ok_or_else(missing_factor)?))
 }
