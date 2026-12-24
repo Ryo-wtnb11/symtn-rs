@@ -29,19 +29,24 @@ process-global structure cache `StructureCacheKind::GemmPlans`, shared by
 every call and engine: a warm call, of one tensor or of a stack of any
 member count, looks each geometry up once per member axis and prepares no
 plan. A stack submits one member's J jobs once, with the member count B and
-the three member strides; a tensor is the case of one member. The kernel cuts
-the members into chunks whose three operands fit one cache window (the lane
-products' tile, tcontract's cache hierarchy), and runs each job as one
-provider call with the chunk's members as its batch axis, so a plan's key
-also carries that axis (its length and strides, at most two lengths a call).
-A member made of r equal parts, as equal sectors make it, is planned as r
-members. The lanes take contiguous chunks of near-equal member counts, on the
-lane count of the batch rule below. Where whole members do
-not balance the lanes (the longest lane more than one part in L above the
-mean, as with fewer members than lanes; at most L^2 members), every block of
-every member is placed on its own, as a tensor's blocks are. An output block without a source is a job without a contracted
-extent in the same batch, so the lane that owns a member also writes its
-`beta * D` (zero for an overwrite, nothing for `beta = 1`).
+the three member strides; a tensor is the case of one member. On the L lanes of
+the batch rule below, a lane takes a contiguous range of the members' blocks.
+The lanes hold whole members while the longest is at most one dispatch of the
+lanes, at the token's own price, above the least that any assignment of whole
+blocks reaches; else they are cut at any block. Each lane ends at the first cut
+that gives it an equal share of what the lanes before it left, so it exceeds
+the mean by less than one block and the longer lanes start first. A lane's
+whole members run in windows whose three operands fit one cache tile (the lane
+products' tile, tcontract's cache hierarchy), each job as one provider call
+with the window's members as its batch axis, so a plan's key also carries that
+axis (its length and strides); the at most two members a lane holds in part run
+block by block. A member made of r equal parts, as equal sectors make it, is
+planned as r members. Every block is placed on its own for a tensor on several
+lanes, and for a stack where few coarse blocks leave even those lanes so uneven
+that placing pays, one dispatch priced for every L blocks. An output block
+without a source is a job without a contracted extent in the same batch, so the
+lane that owns a member also writes its `beta * D` (zero for an overwrite,
+nothing for `beta = 1`).
 
 The call's staging (O(J) job records, independent of B, the geometry index, plan
 handles, costs and the lane table) belongs to the dense executor that runs
@@ -510,10 +515,10 @@ with the same placement. A forced batch policy (`Inner`, `Outer`,
 placed by the same largest-first baseline over its lanes and each block run
 on its lane's whole share (`Inner`: every block on the whole engine). A
 stacked `contract`, `contract_into` or `compose` runs its core batches on the
-same lane count, whole members per lane, and places its blocks the same way
-where whole members do not balance the lanes. A stacked Host factorization
-is one batch of one block per coupled sector, each the strided `[m, n, B]` input of
-all `B` members.
+same lane count, one contiguous range of the members' blocks per lane, and
+places its blocks the same way where those ranges are too uneven. A stacked
+Host factorization is one batch of one block per coupled sector, each the
+strided `[m, n, B]` input of all `B` members.
 
 A block of a destination batch whose input has a batch axis is divisible. Its
 serial time is the provider's estimate times its item count, and when the

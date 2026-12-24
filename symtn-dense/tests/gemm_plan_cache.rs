@@ -134,16 +134,11 @@ impl<T: Scalar> Batch<T> {
     }
 }
 
-/// Small (Faer), unit, zero-`k`, zero-`m`, and large extents (Faer for real
-/// and `Complex32`; Packed for `Complex64` above the Faer volume limit).
-const SHAPES: [(usize, usize, usize); 6] = [
-    (3, 4, 2),
-    (1, 1, 1),
-    (3, 0, 2),
-    (0, 3, 2),
-    (64, 64, 64),
-    (72, 48, 56),
-];
+/// Small (Faer), unit, zero-`k` and large extents (Faer for real and
+/// `Complex32`; Packed for `Complex64` above the Faer volume limit). An empty
+/// output has no product, so it needs no plan.
+const SHAPES: [(usize, usize, usize); 5] =
+    [(3, 4, 2), (1, 1, 1), (3, 0, 2), (64, 64, 64), (72, 48, 56)];
 
 const OPS: [MatrixOp; 3] = [MatrixOp::Identity, MatrixOp::Transpose, MatrixOp::Adjoint];
 

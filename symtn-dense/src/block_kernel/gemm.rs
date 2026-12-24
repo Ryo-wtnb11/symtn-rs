@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
 use std::num::NonZeroUsize;
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -486,90 +487,198 @@ impl<'a, T: Scalar + Default> BlockOp for GemmBlocks<'a, T> {
     }
 }
 
-/// `members` cut into `count` chunks whose sizes differ by at most one: the
-/// first `longer` hold `size + 1` members, the others `size`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Chunks {
-    count: usize,
-    size: usize,
-    longer: usize,
+/// The nonempty blocks of every member, member by member and in destination
+/// order within one: unit `u` is block `order[u % r]` of member `u / r`, for
+/// the `r` jobs of `order`. Consecutive units are a contiguous piece of the
+/// destination, so a lane can own any range of them.
+#[derive(Clone, Copy)]
+struct Units<'a> {
+    jobs: &'a [DenseGemmBatchJob],
+    order: &'a [usize],
+    /// The weight of the first `i` jobs of `order`, for `i` in `0..=r`.
+    weights: &'a [u64],
+    members: usize,
+    /// The destination's member stride.
+    stride: usize,
+    /// The most members whose three operands fit one cache window.
+    window: usize,
 }
 
-impl Chunks {
-    /// Chunks of at most as many members as keep one chunk's three operands
-    /// (`member_bytes` a member) inside `window` bytes, at least one member,
-    /// and a multiple of `lanes` chunks where the members allow, so equal
-    /// lanes hold equal members.
-    fn new(members: usize, lanes: usize, member_bytes: usize, window: usize) -> Self {
-        let most = (window / member_bytes.max(1)).max(1);
-        let count = members.div_ceil(most).next_multiple_of(lanes).min(members);
-        Self {
-            count,
-            size: members / count,
-            longer: members % count,
+impl Units<'_> {
+    fn count(&self) -> usize {
+        self.members * self.order.len()
+    }
+
+    /// The weight of units `0..end`.
+    fn weight(&self, end: usize) -> u64 {
+        let r = self.order.len();
+        let member = self.weights[r].saturating_mul((end / r) as u64);
+        member.saturating_add(self.weights[end % r])
+    }
+
+    /// A weight the heaviest of `lanes` lanes has in every assignment of whole
+    /// units: the mean, the heaviest unit, and as many of the lightest as some
+    /// lane must hold.
+    fn least_lane(&self, lanes: usize) -> u64 {
+        let units = || self.weights.windows(2).map(|pair| pair[1] - pair[0]);
+        let most = self.count().div_ceil(lanes) as u64;
+        let mean = self.weight(self.count()).div_ceil(lanes as u64);
+        let lightest = units().min().unwrap_or(0);
+        mean.max(units().max().unwrap_or(0))
+            .max(lightest.saturating_mul(most))
+    }
+
+    /// Where unit `unit` starts in the destination.
+    fn start(&self, unit: usize) -> usize {
+        let r = self.order.len();
+        unit / r * self.stride + self.jobs[self.order[unit % r]].dst_offset
+    }
+
+    /// Divides the units, `total` of serial time, over `lanes` contiguous
+    /// lanes in `cuts`, or returns false where placing every block on its own
+    /// pays more.
+    ///
+    /// The one price is a dispatch of the lanes, at the token's own cost, set
+    /// against the longest lane's time above [`least_lane`](Self::least_lane).
+    /// Up to one dispatch, the lanes hold whole members, which run batched;
+    /// beyond, they are cut at any block. The caller hands placed blocks out
+    /// one by one, `lanes` of them at the price of a dispatch, so they must
+    /// save that much.
+    fn divide(
+        &self,
+        exec: &Exec<'_>,
+        total: Duration,
+        lanes: usize,
+        cuts: &mut Vec<usize>,
+    ) -> bool {
+        let round = exec
+            .token_ref()
+            .dispatch_cost(NonZeroUsize::new(lanes).unwrap_or(NonZeroUsize::MIN));
+        let (all, least) = (self.weight(self.count()).max(1), self.least_lane(lanes));
+        let excess = |heaviest: u64| {
+            total.as_secs_f64() * (heaviest.saturating_sub(least) as f64 / all as f64)
+        };
+        let round = round.as_secs_f64();
+        excess(self.cut_members(lanes, cuts)) <= round
+            || excess(self.cut_blocks(lanes, cuts)) <= round * (self.count() as f64 / lanes as f64)
+    }
+
+    /// Cuts the units into at most `lanes` ranges of whole members, range `l`
+    /// being `cuts[l]..cuts[l + 1]`, as even as they go and the longer first,
+    /// and returns the heaviest range's weight.
+    fn cut_members(&self, lanes: usize, cuts: &mut Vec<usize>) -> u64 {
+        let mut at = 0;
+        cuts.clear();
+        cuts.push(0);
+        for left in (1..=lanes.min(self.members)).rev() {
+            at += (self.members - at).div_ceil(left);
+            cuts.push(at * self.order.len());
         }
+        self.weight(cuts[1])
     }
 
-    /// The first member of chunk `index` (the member count at `count`).
-    fn start(&self, index: usize) -> usize {
-        index * self.size + index.min(self.longer)
+    /// [`cut_members`](Self::cut_members) at any block. Each range ends at the
+    /// first block that gives it an equal share of what the ranges before it
+    /// left, so it exceeds the mean by less than one block.
+    ///
+    /// Why not the cut nearest an equal share: the longer ranges would fall
+    /// anywhere, and the lane that starts last would often hold one.
+    fn cut_blocks(&self, lanes: usize, cuts: &mut Vec<usize>) -> u64 {
+        let count = self.count();
+        let all = self.weight(count);
+        let (mut at, mut start, mut heaviest) = (0, 0, 0);
+        cuts.clear();
+        cuts.push(0);
+        for left in (1..=lanes.min(count)).rev() {
+            let share = (all - start).div_ceil(left as u64);
+            // The last range takes the rest, even if the weights saturated.
+            let mut end = if left == 1 { count } else { at + 1 };
+            let mut most = count - (left - 1);
+            while end < most {
+                let middle = end + (most - end) / 2;
+                if self.weight(middle) - start < share {
+                    end = middle + 1;
+                } else {
+                    most = middle;
+                }
+            }
+            let weight = self.weight(end);
+            heaviest = heaviest.max(weight - start);
+            (at, start) = (end, weight);
+            cuts.push(at);
+        }
+        heaviest
     }
 
-    /// The distinct chunk sizes.
-    fn sizes(&self) -> impl Iterator<Item = usize> {
-        let longer = (self.longer > 0).then_some(self.size + 1);
-        std::iter::once(self.size).chain(longer)
+    /// Cuts `units` into provider calls: `call(members, blocks)` runs each
+    /// block of `order[blocks]` over `members` (the first one and their
+    /// count). Whole members go together, in near-equal windows; the blocks of
+    /// a member that `units` holds in part go one by one.
+    fn calls<E>(
+        &self,
+        units: Range<usize>,
+        mut call: impl FnMut((usize, usize), Range<usize>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let r = self.order.len();
+        let mut at = units.start;
+        while at < units.end {
+            let (member, block) = (at / r, at % r);
+            let whole = (units.end - at) / r;
+            if block > 0 || whole == 0 {
+                let end = r.min(block + units.end - at);
+                call((member, 1), block..end)?;
+                at += end - block;
+            } else {
+                let count = whole.div_ceil(whole.div_ceil(self.window));
+                call((member, count), 0..r)?;
+                at += count * r;
+            }
+        }
+        Ok(())
     }
 }
 
-/// The blocks run chunk by chunk: each job is one provider call over a
-/// chunk's members.
-struct MemberChunks<'a, 'd, T> {
-    /// Its `plans` hold one list per size of [`Chunks::sizes`], in order.
+/// The blocks run lane by lane, lane `l` running the units
+/// `cuts[l]..cuts[l + 1]` as [`Units::calls`] cuts them.
+struct MemberRuns<'a, 'd, T> {
+    /// Its `plans` hold one list per count of `counts`, in order.
     blocks: GemmBlocks<'a, T>,
-    chunks: Chunks,
+    units: Units<'a>,
+    counts: &'a [usize],
+    cuts: &'a [usize],
     destination: PhantomData<&'d mut [T]>,
 }
 
-impl<'d, T: Scalar + Default> Work for MemberChunks<'_, 'd, T> {
+impl<'d, T: Scalar + Default> Work for MemberRuns<'_, 'd, T> {
     type Job = ();
-    /// The lane's first member and the destination from that member on.
+    /// The destination from the lane's first unit on, and where that starts.
     type Lane = (usize, &'d mut [T]);
     type Error = DenseError;
 
     fn count(&self) -> usize {
-        self.chunks.count
-    }
-
-    fn prefix_weight(&self, end: usize) -> u64 {
-        self.chunks.start(end) as u64
+        self.cuts.len() - 1
     }
 
     fn run(
         &self,
-        chunk: usize,
+        lane: usize,
         (): &mut (),
-        (lane_first, destination): &mut Self::Lane,
+        (base, destination): &mut Self::Lane,
         mut exec: Exec<'_>,
     ) -> Result<(), DenseError> {
-        let blocks = &self.blocks;
-        let first = self.chunks.start(chunk);
-        let count = self.chunks.start(chunk + 1) - first;
-        let base = (first - *lane_first) * blocks.strides[0];
-        let plans = if count > self.chunks.size {
-            &blocks.plans[blocks.plans.len() / 2..]
-        } else {
-            blocks.plans
-        };
-        for (j, (job, &slot)) in blocks.jobs.iter().zip(blocks.slots).enumerate() {
-            let destination = if job.rows * job.cols == 0 {
-                &mut []
-            } else {
-                &mut destination[base + job.dst_offset..]
-            };
-            blocks.product(&mut exec, &*plans[slot], j, (first, count), destination)?;
-        }
-        Ok(())
+        let (blocks, units) = (&self.blocks, &self.units);
+        let distinct = blocks.plans.len() / self.counts.len();
+        units.calls(self.cuts[lane]..self.cuts[lane + 1], |members, range| {
+            let axis = self.counts.iter().position(|&count| count == members.1);
+            let axis = axis.unwrap_or_else(|| unreachable!("the caller planned every count"));
+            let plans = &blocks.plans[axis * distinct..][..distinct];
+            for &j in &units.order[range] {
+                let start = members.0 * units.stride + blocks.jobs[j].dst_offset;
+                let destination = &mut destination[start - *base..];
+                blocks.product(&mut exec, &*plans[blocks.slots[j]], j, members, destination)?;
+            }
+            Ok(())
+        })
     }
 }
 
@@ -653,9 +762,8 @@ impl<'a, T: Scalar + Default> BlockOp for FreshGemmBlocks<'_, 'a, T> {
 
 /// The kernel's per-call staging: the destination order, the equal parts of
 /// one member, the geometry index, the per-job plan slots, the destination
-/// blocks, the plan handles and the lanes' staging. Blocks are staged one by
-/// one only where whole members do not balance the lanes, for at most the
-/// square of the lane count in members; nothing else grows with the members.
+/// blocks, the plan handles, the lane cuts and the lanes' staging. Only blocks
+/// placed one by one are staged each, so nothing else grows with the members.
 /// An executor keeps one between its calls, so a warm submission reuses every
 /// capacity: on a serial engine it allocates nothing, and on a pooled engine
 /// the lane runner adds no allocation of its own. Holds no plan between
@@ -671,6 +779,9 @@ pub(crate) struct GemmScratch {
     blocks: Vec<&'static mut [u8]>,
     fresh_slots: FreshSlots<'static, u8>,
     plans: Vec<Arc<ErasedPlan>>,
+    weights: Vec<u64>,
+    cuts: Vec<usize>,
+    counts: Vec<usize>,
     lanes: LaneTables,
     split: SplitTables,
 }
@@ -690,7 +801,16 @@ impl GemmScratch {
             .max(1)
             .next_power_of_two();
         [
-            (self.order.capacity() + self.slots.capacity()).saturating_mul(size_of::<usize>()),
+            [
+                self.order.capacity(),
+                self.slots.capacity(),
+                self.weights.capacity(),
+                self.cuts.capacity(),
+                self.counts.capacity(),
+            ]
+            .into_iter()
+            .sum::<usize>()
+            .saturating_mul(size_of::<usize>()),
             self.parts
                 .capacity()
                 .saturating_mul(size_of::<DenseGemmBatchJob>()),
@@ -790,13 +910,15 @@ fn equal_parts(
 /// disjoint. A job with no contracted extent leaves `beta * D_j`, and
 /// `beta == 0` reads no destination value and writes `+0.0` there.
 ///
-/// The kernel chooses the order, the cache blocking and the lanes. Where
-/// whole members balance the lanes ([`members_balance`]), one lane included,
-/// they are cut into chunks of one cache window ([`LaneGemm::tile_bytes`]),
-/// the lanes take contiguous chunks, and a chunk runs each job as one provider
-/// call over its members ([`MemberChunks`]). Where they do not, a tensor on
-/// several lanes being the case of one member, every job of every member is a
-/// block of its own, placed by the scheduler. A block writes its own
+/// The kernel chooses the order, the cache blocking and the lanes. A lane
+/// takes a contiguous range of the members' blocks in destination order
+/// ([`Units`]), cut at whole members or at any block ([`Units::divide`]). It
+/// runs its whole members in windows of one cache tile
+/// ([`LaneGemm::tile_bytes`]), each job as one provider call over a window's
+/// members, and the blocks of the at most two members it holds in part one by
+/// one. Every block is placed on its own by the scheduler for one member (a
+/// tensor) on several lanes, and where few coarse blocks leave the contiguous
+/// lanes so uneven that placing them pays. A block writes its own
 /// disjoint destination, so the order cannot change a result. After a failure
 /// the other lanes finish and the lowest failing member's or block's error is
 /// returned.
@@ -838,6 +960,9 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
         slots,
         blocks: kept_blocks,
         plans,
+        weights,
+        cuts,
+        counts,
         lanes: lane_tables,
         split,
         ..
@@ -854,6 +979,9 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
                 pair[0].max(pair[1])
             )));
         }
+    }
+    if order.is_empty() {
+        return Ok(());
     }
     let (jobs, members, strides) = match equal_parts(jobs, strides, parts) {
         Some((r, strides)) if members > 1 => {
@@ -892,7 +1020,29 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
         let (width, lanes) = lanes::capacity(exec, &[total], || {
             BatchQuery::new(members * jobs.len(), member_work / jobs.len() as f64)
         });
-        if !members_balance(members, jobs.len(), lanes) {
+        // One member's weight up to each block, a multiply-add count.
+        weights.clear();
+        weights.push(0);
+        for &j in &*order {
+            let DenseGemmBatchJob {
+                rows,
+                contracted,
+                cols,
+                ..
+            } = jobs[j];
+            let weight = rows.saturating_mul(cols).saturating_mul(contracted.max(1));
+            weights.push(weights[weights.len() - 1].saturating_add(weight as u64));
+        }
+        let units = Units {
+            jobs,
+            order,
+            weights,
+            members,
+            stride: strides[0],
+            window: (LaneGemm::tile_bytes() / member_bytes.max(1)).max(1),
+        };
+        let place = members == 1 && lanes > 1 || !units.divide(exec, total, lanes, cuts);
+        if place {
             lookup_plans::<T>(plans, distinct, MemberAxis::ONE).and_then(|()| {
                 blocks.plans = plans;
                 let mut staged = recycle(std::mem::take(kept_blocks));
@@ -902,20 +1052,35 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
                 outcome(ran)
             })
         } else {
-            let chunks = Chunks::new(members, lanes, member_bytes, LaneGemm::tile_bytes());
-            // Room for both sizes, so the kept staging is one size at every
-            // member count.
+            counts.clear();
+            for lane in cuts.windows(2) {
+                units.calls(lane[0]..lane[1], |(_, count), _| {
+                    if !counts.contains(&count) {
+                        counts.push(count);
+                    }
+                    Ok::<_, DenseError>(())
+                })?;
+            }
+            // Room for two counts, the most equal lanes have, so the kept
+            // staging is one size at every member count.
             plans.reserve(2 * distinct.len());
-            chunks
-                .sizes()
-                .try_for_each(|size| {
-                    lookup_plans::<T>(plans, distinct, MemberAxis::new(size, strides)?)
+            counts
+                .iter()
+                .try_for_each(|&count| {
+                    lookup_plans::<T>(plans, distinct, MemberAxis::new(count, strides)?)
                 })
                 .and_then(|()| {
                     blocks.plans = plans;
                     let width = NonZeroUsize::new(width).unwrap_or(NonZeroUsize::MIN);
                     let exec = exec.reborrow().limit(width);
-                    run_chunks(exec, blocks, chunks, lanes, destination, split)
+                    let work = MemberRuns {
+                        blocks,
+                        units,
+                        counts,
+                        cuts,
+                        destination: PhantomData,
+                    };
+                    run_members(exec, work, destination, split)
                 })
         }
     };
@@ -928,19 +1093,6 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
     };
     plans.clear();
     entered.map_err(|err| tenferro_error("grouped_gemm", err))?
-}
-
-/// Whether lanes of whole members are balanced enough: the longest holds at
-/// most one part in `lanes` more than the mean, the bound within which the
-/// block driver keeps blocks whole. Fewer members than lanes never are.
-/// At least as many members of one job as lanes always are: its members are
-/// the blocks, so placing blocks shortens no lane.
-///
-/// With more than `lanes^2` members the bound holds, so the blocks placed one
-/// by one are at most that many members'.
-fn members_balance(members: usize, jobs: usize, lanes: usize) -> bool {
-    let longest = members.div_ceil(lanes) * lanes;
-    (jobs == 1 && members >= lanes) || longest * lanes <= members * (lanes + 1)
 }
 
 /// A lane run's outcome with the kernel's errors.
@@ -974,38 +1126,31 @@ fn stage_blocks<'d, T>(
     }
 }
 
-/// Runs `blocks` chunk by chunk, the chunks split over `lanes` lanes that
-/// each own the destination of their members.
-fn run_chunks<'d, T: Scalar + Default>(
+/// Runs `work` on one lane per entry, each owning the destination of its
+/// units.
+fn run_members<'d, T: Scalar + Default>(
     exec: Exec<'_>,
-    blocks: GemmBlocks<'_, T>,
-    chunks: Chunks,
-    lanes: usize,
+    work: MemberRuns<'_, 'd, T>,
     destination: &'d mut [T],
     tables: &mut SplitTables,
 ) -> Result<(), DenseError> {
+    let lanes = work.count();
     #[cfg(test)]
     crate::probe::add(crate::probe::Event::BlockLanes, lanes);
-    let stride = blocks.strides[0];
-    let work = MemberChunks {
-        blocks,
-        chunks,
-        destination: PhantomData,
-    };
-    let split = |(lane_first, lane): &mut (usize, &'d mut [T]), cut: Cut| {
-        let first = chunks.start(cut.job);
-        let (left, right) = std::mem::take(lane).split_at_mut((first - *lane_first) * stride);
+    let split = |(base, lane): &mut (usize, &'d mut [T]), cut: Cut| {
+        let start = work.units.start(work.cuts[cut.job]);
+        let (left, right) = std::mem::take(lane).split_at_mut(start - *base);
         *lane = left;
-        Ok((first, right))
+        Ok((start, right))
     };
     let split = Split {
         threads: lanes,
         split,
         tables,
     };
-    // The chunks carry no state of their own: a list of units, which
+    // A lane carries no state beside its destination: a list of units, which
     // allocates nothing.
-    let mut states = vec![(); chunks.count];
+    let mut states = vec![(); lanes];
     let ran = lanes::run_native(exec, &work, split, &mut states, &mut [(0, destination)]);
     outcome(
         ran.map_err(|refused| tenferro_tensor::Error::backend_source("Exec::fork_sized", refused)),
@@ -1136,4 +1281,112 @@ pub(crate) fn gemm_batch_fresh<'a, T: Scalar + Default>(
     scratch.plans.clear();
     scratch.keep_fresh_slots(kept_slots);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn units<'a>(weights: &'a [u64], order: &'a [usize], members: usize) -> Units<'a> {
+        Units {
+            jobs: &[],
+            order,
+            weights,
+            members,
+            stride: 0,
+            window: 5,
+        }
+    }
+
+    /// What: the lanes of a stack are contiguous nonempty ranges that cover
+    /// every block once in order, each less than one cut step above the mean,
+    /// the longer first where the steps are equal; the whole members of a
+    /// lane are single calls. They are cut at whole members while that costs
+    /// at most one dispatch, else at any block, at every member count; blocks
+    /// are placed only where few coarse ones gain more than their dispatches.
+    #[test]
+    fn lanes_are_contiguous_ranges_within_one_step_of_the_mean() {
+        let members_of = |weights: &[u64]| -> Vec<u64> {
+            let sums = weights.iter().scan(0, |sum, w| {
+                *sum += w;
+                Some(*sum)
+            });
+            std::iter::once(0).chain(sums).collect()
+        };
+        for blocks in [&[1][..], &[7, 5], &[512, 729, 512], &[1, 60, 3, 3, 1]] {
+            let order: Vec<usize> = (0..blocks.len()).collect();
+            let weights = members_of(blocks);
+            let member = weights[blocks.len()];
+            for (members, lanes) in (1..60).flat_map(|b| [1, 2, 7, 12, 96].map(|l| (b, l))) {
+                let units = units(&weights, &order, members);
+                let steps = [
+                    (1, blocks.iter().copied().max().unwrap()),
+                    (blocks.len(), member),
+                ];
+                for (step, heaviest_step) in steps {
+                    let label = format!("{blocks:?} x {members} on {lanes} by {step}");
+                    let mut cuts = Vec::new();
+                    let heaviest = if step == 1 {
+                        units.cut_blocks(lanes, &mut cuts)
+                    } else {
+                        units.cut_members(lanes, &mut cuts)
+                    };
+                    assert_eq!(cuts.len() - 1, lanes.min(units.count() / step), "{label}");
+                    assert_eq!((cuts[0], cuts[cuts.len() - 1]), (0, units.count()));
+                    let loads: Vec<u64> = cuts
+                        .windows(2)
+                        .map(|cut| {
+                            assert!(cut[0] < cut[1] && cut[1] % step == 0, "{label}: {cuts:?}");
+                            units.weight(cut[1]) - units.weight(cut[0])
+                        })
+                        .collect();
+                    assert_eq!(loads.iter().max(), Some(&heaviest), "{label}");
+                    let above = heaviest * lanes as u64 - member * members as u64;
+                    assert!(above < heaviest_step * lanes as u64, "{label}: {loads:?}");
+                    assert!(heaviest >= units.least_lane(lanes), "{label}");
+                    if step == blocks.len() {
+                        assert!(loads.is_sorted_by(|a, b| a >= b), "{label}: {loads:?}");
+                    }
+                    let mut next = 0;
+                    for cut in cuts.windows(2) {
+                        let mut parts = 0;
+                        units
+                            .calls(cut[0]..cut[1], |(first, count), range| {
+                                assert_eq!(first * blocks.len() + range.start, next, "{label}");
+                                assert!(count <= units.window, "{label}");
+                                parts += usize::from(range.len() < blocks.len());
+                                next += (count - 1) * blocks.len() + range.len();
+                                Ok::<_, ()>(())
+                            })
+                            .unwrap();
+                        assert!(parts <= 2, "{label}: {parts} members in part");
+                    }
+                    assert_eq!(next, units.count(), "{label}");
+                }
+            }
+        }
+
+        let pool = crate::Pool::builder().threads(4).build().unwrap();
+        CpuEngine::new(pool)
+            .with_contraction_exec(|exec, _, _| {
+                let round = exec
+                    .token_ref()
+                    .dispatch_cost(NonZeroUsize::new(4).unwrap());
+                let (weights, order) = (members_of(&[7, 5]), [0, 1]);
+                let mut cuts = Vec::new();
+                for members in 2..40 {
+                    let units = units(&weights, &order, members);
+                    // At most one dispatch in all: whole members.
+                    assert!(units.divide(exec, round, 4, &mut cuts), "{members}");
+                    assert!(cuts.iter().all(|cut| cut % 2 == 0), "{members}: {cuts:?}");
+                }
+                let many = units(&weights, &order, 1001);
+                assert!(many.divide(exec, round * 2000, 4, &mut cuts));
+                assert!(cuts.iter().any(|cut| cut % 2 == 1), "{cuts:?}");
+                let few = units(&weights, &order, 3);
+                assert!(!few.divide(exec, round * 1000, 4, &mut cuts));
+                Ok(())
+            })
+            .unwrap();
+    }
 }
