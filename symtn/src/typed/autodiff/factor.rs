@@ -104,14 +104,14 @@ where
         super::eigh::record_eigh(engines, t, hermitian_tol)
     }
 
-    fn eigh_full_stack(
+    fn factor_stack<O: super::super::batched::StackOp<R, D>>(
         _: ExecToken,
         _: &mut Engines<'_>,
         _: &StackedTensorMap<R, D, Self>,
-        _: &super::super::batched::EighRoutes<R>,
-        _: HermitianTol,
-    ) -> Result<super::super::batched::StackEigh<R, D, Self>, BatchError> {
-        Err(unsupported("a stacked eigh_full").into())
+        _: &super::super::batched::StackRoutes<R>,
+        _: &O,
+    ) -> Result<super::super::batched::StackPayloads<Self, Self::Spectrum>, BatchError> {
+        Err(unsupported(O::NAME).into())
     }
 }
 

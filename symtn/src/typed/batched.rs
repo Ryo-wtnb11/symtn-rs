@@ -28,7 +28,7 @@ use super::{
     owned_repr, require_restriction_set, restricted_space, restriction_runs,
     BoundDynamicFusionMapSpace, FactorExec, FactorizationScalar, FusionMode, LegSelection, RealOf,
     SectorSpectrum, TensorMap, TensorScalar, TypedData, TypedSectorAdmission, TypedTensorBody,
-    TypedTensorRepr, TypedTensorRootDispatch, TypedTensorTransformDispatch,
+    TypedTensorRepr, TypedTensorRootDispatch,
 };
 use crate::tensor_product::internal_layout_error;
 use crate::Error;
@@ -39,10 +39,9 @@ mod contract_batch;
 pub(in crate::typed) use contract_batch::{stacked_len, StackContractExec};
 
 mod eigh;
-#[cfg(feature = "cuda")]
-pub(in crate::typed) use eigh::eigh_stack_cuda;
-pub use eigh::EighRoutes;
-pub(in crate::typed) use eigh::{eigh_stack_host, StackEigh};
+mod factor;
+pub(in crate::typed) use factor::factor_stack_host;
+pub use factor::{StackOp, StackPayloads, StackRoutes};
 
 #[cfg(test)]
 mod tests;

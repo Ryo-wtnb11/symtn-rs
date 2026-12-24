@@ -109,7 +109,9 @@ pub use executor::{
     DenseExecutor, DenseFactorization, DenseGemmBatchJob, DenseLinalgScopeBody, MatrixOp,
 };
 #[doc(hidden)]
-pub use factor_dest::{finite_eigenvalues, EIGH_EIGENVALUE_CHECK};
+pub use factor_dest::{
+    destination_outputs, finite_eigenvalues, DestinationOutput, EIGH_EIGENVALUE_CHECK,
+};
 pub use factor_dest::{FactorDest, FactorFailure, FactorGauge, FactorPlacement};
 #[doc(hidden)]
 pub use factor_gauge::{first_largest_row, gauge_eigenvectors};

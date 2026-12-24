@@ -578,6 +578,20 @@ pub fn symtn_dense::DenseWrite<'_>::dtype(&self) -> symtn_dense::DenseDType
 pub fn symtn_dense::DenseWrite<'_>::shape(&self) -> &[usize]
 impl<'a> core::fmt::Debug for symtn_dense::DenseWrite<'a>
 pub fn symtn_dense::DenseWrite<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub enum symtn_dense::DestinationOutput
+pub symtn_dense::DestinationOutput::Factor([usize; 2])
+pub symtn_dense::DestinationOutput::Spectrum(usize)
+impl core::clone::Clone for symtn_dense::DestinationOutput
+pub fn symtn_dense::DestinationOutput::clone(&self) -> symtn_dense::DestinationOutput
+impl core::clone::TrivialClone for symtn_dense::DestinationOutput
+impl core::cmp::Eq for symtn_dense::DestinationOutput
+pub fn symtn_dense::DestinationOutput::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_dense::DestinationOutput
+pub fn symtn_dense::DestinationOutput::eq(&self, &symtn_dense::DestinationOutput) -> bool
+impl core::fmt::Debug for symtn_dense::DestinationOutput
+pub fn symtn_dense::DestinationOutput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::DestinationOutput
+impl core::marker::StructuralPartialEq for symtn_dense::DestinationOutput
 pub enum symtn_dense::FactorFailure
 pub symtn_dense::FactorFailure::Output(symtn_dense::DenseError)
 pub symtn_dense::FactorFailure::Solver(symtn_dense::DenseError)
@@ -998,6 +1012,7 @@ pub fn symtn_dense::DefaultDenseExecutor::triangular_solve_batch_into(&mut self,
 pub fn symtn_dense::DefaultDenseExecutor::with_linalg_scope(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut symtn_dense::DenseLinalgScopeBody<'_>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::arity_mismatch(&'static str, usize, usize) -> symtn_dense::DenseError
 pub fn symtn_dense::check_contiguous_output(&'static str, usize, &[usize], &[usize]) -> core::result::Result<usize, symtn_dense::DenseError>
+pub fn symtn_dense::destination_outputs(symtn_dense::DenseFactorization, [usize; 2]) -> core::result::Result<[core::option::Option<symtn_dense::DestinationOutput>; 3], symtn_dense::DenseError>
 pub fn symtn_dense::finite_eigenvalues<R: core::convert::Into<f64>>(impl core::iter::traits::collect::IntoIterator<Item = R>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::first_largest_row(impl core::iter::traits::collect::IntoIterator<Item = num_complex::Complex64>) -> core::option::Option<usize>
 pub fn symtn_dense::gauge_eigenvectors(&mut symtn_dense::DenseWrite<'_>) -> core::result::Result<(), symtn_dense::DenseError>

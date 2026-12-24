@@ -118,33 +118,33 @@ impl ContextLease {
     }
 }
 
-/// The solver's output buffers of a stacked eigendecomposition with payload
-/// `D`, kept by the caller's CPU engine between calls ([`crate::scratch`]).
+/// The solver's output buffers of a stacked factorization with payload `D`,
+/// kept by the caller's CPU engine between calls ([`crate::scratch`]).
 /// A slot of its own beside [`ContextLease`]: the factorization uses no
 /// transform or contraction lane.
-pub(crate) struct EighStackScratch<D: FactorScalar> {
-    vectors: Vec<D>,
-    values: Vec<D::Real>,
+pub(crate) struct StackFactorScratch<D: FactorScalar> {
+    payload: Vec<D>,
+    real: Vec<D::Real>,
 }
 
-impl<D: FactorScalar> EighStackScratch<D> {
-    /// Runs `f` on the engine with buffers of `vectors` and `values`
+impl<D: FactorScalar> StackFactorScratch<D> {
+    /// Runs `f` on the engine with buffers of `payload` and `real`
     /// elements of unspecified content, and returns them to the engine
     /// whatever `f` returns. A panic drops them.
     pub(crate) fn with_engine<T>(
         engine: &mut dyn Engine,
-        (vectors, values): (usize, usize),
+        (payload, real): (usize, usize),
         f: impl FnOnce(&mut dyn Engine, &mut [D], &mut [D::Real]) -> T,
     ) -> T {
         let mut scratch =
             symtn_dense::engine_slot::checkout::<Self>(engine).unwrap_or_else(|| Self {
-                vectors: Vec::new(),
-                values: Vec::new(),
+                payload: Vec::new(),
+                real: Vec::new(),
             });
         let result = f(
             engine,
-            Self::prefix(&mut scratch.vectors, vectors),
-            Self::prefix(&mut scratch.values, values),
+            Self::prefix(&mut scratch.payload, payload),
+            Self::prefix(&mut scratch.real, real),
         );
         symtn_dense::engine_slot::checkin(engine, scratch, Self::charge, Self::shed);
         result
@@ -162,16 +162,16 @@ impl<D: FactorScalar> EighStackScratch<D> {
     }
 
     fn charge(scratch: &Self) -> usize {
-        std::mem::size_of_val(scratch.vectors.as_slice())
-            .saturating_add(std::mem::size_of_val(scratch.values.as_slice()))
+        std::mem::size_of_val(scratch.payload.as_slice())
+            .saturating_add(std::mem::size_of_val(scratch.real.as_slice()))
     }
 
-    /// Releases the eigenvectors, never the smaller buffer, then the values
-    /// if they still exceed `budget`.
+    /// Releases the factors, never the smaller buffer, then the spectra if
+    /// they still exceed `budget`.
     fn shed(scratch: &mut Self, budget: usize) {
-        scratch.vectors = Vec::new();
+        scratch.payload = Vec::new();
         if Self::charge(scratch) > budget {
-            scratch.values = Vec::new();
+            scratch.real = Vec::new();
         }
     }
 }
