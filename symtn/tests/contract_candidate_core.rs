@@ -955,6 +955,9 @@ fn large_output_from_small_operands_copies_the_operands_not_c() {
             });
         drop(result);
         eprintln!("U(1) {name}: {calls} calls, {bytes} B, {admissions} cold admissions, dim(C) {output_bytes} B");
+        // What: both operands are copied, not the output: the cold call
+        // admits its route and one transformer per operand.
+        assert_eq!(admissions, 3, "{name}: not the operand-copying route");
         // What: the output is the only `dim(C)`-sized allocation, no `dim(C)`
         // temporary as well. The copied operands are smaller per-call scratch
         // (no execution pool is kept), so total bytes are not the
