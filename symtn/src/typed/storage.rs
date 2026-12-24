@@ -4,6 +4,11 @@
 use super::*;
 
 pub(super) mod sealed {
+    /// Why no [`ExecToken`], though a `ContractExec` bound reaches these
+    /// methods from outside: none runs a kernel or skips an admission.
+    /// `admit_shortcut_engine` only checks; `resolve` returns an engine the
+    /// caller itself put in the set; `finish_adjoint` returns its argument, or
+    /// records the adjoint of a tracked tensor as `TensorMap::adjoint` does.
     pub trait Sealed: Sized {
         /// Admits the caller's engine for an operation that returns without
         /// any work (an identity permutation, a unit twist): the refusal the
@@ -36,12 +41,12 @@ pub(super) mod sealed {
         }
     }
 
-    /// The proof that a family kernel is called from inside this crate.
+    /// The proof that a method is called from inside this crate, for the
+    /// traits a caller reaches through a bound it can name.
     ///
     /// Why not sealing alone: sealing stops external impls, not external
-    /// calls through `<S as XExec<R, D>>::method`, and a kernel skips the
-    /// admission its typed body owns (`PreparedExec::lease_members` would
-    /// hand out the device lease). The field is private and [`EXEC`] is
+    /// calls through `<S as ContractExec<R, D>>::method`, and a kernel skips
+    /// the admission its typed body owns. The field is private and [`EXEC`] is
     /// `pub(crate)`, so no value of this type exists outside the crate.
     #[derive(Clone, Copy)]
     pub struct ExecToken(());
@@ -65,12 +70,21 @@ impl<D> sealed::Sealed for Vec<D> {
 /// dispatch pattern is described in the "Operation dispatch" section of the
 /// module documentation of `typed.rs`.
 ///
-/// No family trait has a public path, and every method takes an `ExecToken`
-/// that only this crate can construct, so external code cannot call a kernel
-/// it reaches through a bound:
+/// `ContractExec` and `TransformExec`, which `symtn-network` names, bring this
+/// trait into a caller's bounds, so the methods of the three take an
+/// `ExecToken` that only this crate can construct:
 ///
-/// ```compile_fail,E0432
-/// use symtn::PreparedExec;
+/// ```compile_fail,E0061
+/// use symtn::{TensorMap, __network::ContractExec};
+/// fn call<R, S: ContractExec<R, f64>>(t: TensorMap<R, f64>) { let _ = S::from_host(t); }
+/// ```
+///
+/// The other family traits have no path and are in no bound a caller can
+/// name, so their kernels do not resolve at all:
+///
+/// ```compile_fail,E0599
+/// use symtn::__network::ContractExec;
+/// fn call<R, S: ContractExec<R, f64>>() { let _ = S::lease_members; }
 /// ```
 pub trait TypedStorage<R, D>: TensorStorage<D> + sealed::Sealed + Sized + 'static {
     /// The compact-representation bridge: `Some(t)` on Host, `None` on CUDA.

@@ -257,17 +257,16 @@ where
     type Norm = <D as FactorScalar>::Real;
     type Inner = D;
 
-    fn host_norm(_: ExecToken, _: <D as FactorScalar>::Real) -> Result<Self::Norm, Error> {
+    fn host_norm(_: <D as FactorScalar>::Real) -> Result<Self::Norm, Error> {
         Err(Error::Internal("a device tensor has no compact arm"))
     }
 
-    fn host_inner(_: ExecToken, _: D) -> Result<D, Error> {
+    fn host_inner(_: D) -> Result<D, Error> {
         Err(Error::Internal("a device tensor has no compact arm"))
     }
 
     fn dense_norm(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         p: f64,
     ) -> Result<Self::Norm, Error> {
@@ -282,7 +281,6 @@ where
 
     fn dense_inner(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         x: &TensorMap<R, D, Self>,
         y: &TensorMap<R, D, Self>,
     ) -> Result<D, Error> {
@@ -300,7 +298,6 @@ where
 {
     fn zeros(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
         let required_len = t.logical_space().space().required_len();
@@ -311,7 +308,6 @@ where
 
     fn combine(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         x: &TensorMap<R, D, Self>,
         alpha: D,
         y: Option<(&TensorMap<R, D, Self>, D)>,
@@ -358,7 +354,6 @@ where
     /// for `beta = 0`).
     fn axpby_into(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         x: &TensorMap<R, D, Self>,
         destination: &mut TensorMap<R, D, Self>,
         alpha: D,

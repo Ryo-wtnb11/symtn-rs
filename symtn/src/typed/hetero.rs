@@ -700,7 +700,6 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Ve
 
     fn place_tensor<R>(
         by: &mut By<'_, F>,
-        _: ExecToken,
         tensor: &TensorMap<R, D>,
     ) -> Result<TensorMap<R, D, Mixed<D>>, Error> {
         map_payloads(tensor, |body| {
@@ -724,7 +723,6 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Ve
 
     fn place_stack<R>(
         _: &mut By<'_, F>,
-        _: ExecToken,
         _: &StackedTensorMap<R, D>,
     ) -> Result<StackedTensorMap<R, D, Mixed<D>>, Error> {
         Err(no_mixed_stack())
@@ -736,7 +734,6 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Cu
 
     fn place_tensor<R>(
         by: &mut By<'_, F>,
-        _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Mixed<D>>, Error> {
         map_payloads(tensor, |body| {
@@ -752,7 +749,6 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Cu
 
     fn place_stack<R>(
         _: &mut By<'_, F>,
-        _: ExecToken,
         _: &StackedTensorMap<R, D, Self>,
     ) -> Result<StackedTensorMap<R, D, Mixed<D>>, Error> {
         Err(no_mixed_stack())
@@ -764,7 +760,6 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Mi
 
     fn place_tensor<R>(
         by: &mut By<'_, F>,
-        _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
         let body = tensor.storage_body();
@@ -790,7 +785,6 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Mi
 
     fn place_stack<R>(
         _: &mut By<'_, F>,
-        _: ExecToken,
         _: &StackedTensorMap<R, D, Self>,
     ) -> Result<StackedTensorMap<R, D, Self>, Error> {
         Err(no_mixed_stack())
@@ -802,7 +796,6 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for Mixed<D> {
 
     fn place_tensor<R>(
         engine: &mut CpuEngine,
-        _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D>, Error> {
         admit_host_engine(&mut Engines::single(engine))?;
@@ -832,7 +825,6 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for Mixed<D> {
 
     fn place_stack<R>(
         _: &mut CpuEngine,
-        _: ExecToken,
         _: &StackedTensorMap<R, D, Self>,
     ) -> Result<StackedTensorMap<R, D>, Error> {
         Err(no_mixed_stack())
@@ -844,7 +836,6 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Mixed<D> {
 
     fn place_tensor<R>(
         engine: &mut CudaEngine,
-        _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, CudaStorage<D>>, Error> {
         let mut cuda = crate::engine_lease::cuda_context(engine)?;
@@ -878,7 +869,6 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Mixed<D> {
 
     fn place_stack<R>(
         _: &mut CudaEngine,
-        _: ExecToken,
         _: &StackedTensorMap<R, D, Self>,
     ) -> Result<StackedTensorMap<R, D, CudaStorage<D>>, Error> {
         Err(no_mixed_stack())

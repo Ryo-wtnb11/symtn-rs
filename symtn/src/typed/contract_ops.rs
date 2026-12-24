@@ -1408,7 +1408,6 @@ pub trait PreparedExec<R, D>: TypedStorage<R, D> {
     /// allocated; it owns none of that state either. The engine is the one of
     /// the set that runs `operand`, the left stack's payload.
     fn lease_members<'e>(
-        _: ExecToken,
         engines: &'e mut Engines<'_>,
         operand: &Self,
         workspace: &mut ContractWorkspace<R, D, Self>,
@@ -1417,7 +1416,6 @@ pub trait PreparedExec<R, D>: TypedStorage<R, D> {
     /// A zeroed payload of `members` members of `member_len` elements each
     /// (`total` in all).
     fn zeroed_members(
-        _: ExecToken,
         lease: &mut Self::MembersLease<'_>,
         total: usize,
         member_len: usize,
@@ -1429,7 +1427,6 @@ pub trait PreparedExec<R, D>: TypedStorage<R, D> {
     /// `dst = alpha · contract(lhs, rhs) + init(dst)` per member.
     #[allow(clippy::too_many_arguments)]
     fn contract_members(
-        _: ExecToken,
         plan: &ContractPlan<R, D, Self>,
         workspace: &mut ContractWorkspace<R, D, Self>,
         lease: &mut Self::MembersLease<'_>,
@@ -1444,21 +1441,20 @@ pub trait PreparedExec<R, D>: TypedStorage<R, D> {
     /// Whether `buffer` belongs to the lease's engine (always on Host). A
     /// retained output is reused, and an operand or destination admitted,
     /// only then: a workspace used with another engine drops its outputs.
-    fn owns_output(_: ExecToken, lease: &Self::MembersLease<'_>, buffer: &Self) -> bool;
+    fn owns_output(lease: &Self::MembersLease<'_>, buffer: &Self) -> bool;
 
     /// The workspace's retained device scratch (none on Host).
-    fn retained_scratch_bytes(_: ExecToken, workspace: &ContractWorkspace<R, D, Self>) -> usize;
+    fn retained_scratch_bytes(workspace: &ContractWorkspace<R, D, Self>) -> usize;
 
     /// The retained bytes of one workspace-owned output payload of `len`
     /// elements.
-    fn retained_payload_bytes(_: ExecToken, payload: &Self, len: usize) -> usize;
+    fn retained_payload_bytes(payload: &Self, len: usize) -> usize;
 }
 
 impl<R, D: TensorScalar> PreparedExec<R, D> for Vec<D> {
     type MembersLease<'e> = &'e mut dyn Engine;
 
     fn lease_members<'e>(
-        _: ExecToken,
         engines: &'e mut Engines<'_>,
         _: &Self,
         _: &mut ContractWorkspace<R, D>,
@@ -1467,7 +1463,6 @@ impl<R, D: TensorScalar> PreparedExec<R, D> for Vec<D> {
     }
 
     fn zeroed_members(
-        _: ExecToken,
         _lease: &mut &mut dyn Engine,
         total: usize,
         _member_len: usize,
@@ -1477,7 +1472,6 @@ impl<R, D: TensorScalar> PreparedExec<R, D> for Vec<D> {
     }
 
     fn contract_members(
-        _: ExecToken,
         plan: &ContractPlan<R, D>,
         workspace: &mut ContractWorkspace<R, D>,
         engine: &mut &mut dyn Engine,
@@ -1506,15 +1500,15 @@ impl<R, D: TensorScalar> PreparedExec<R, D> for Vec<D> {
         Ok(())
     }
 
-    fn owns_output(_: ExecToken, _: &&mut dyn Engine, _: &Self) -> bool {
+    fn owns_output(_: &&mut dyn Engine, _: &Self) -> bool {
         true
     }
 
-    fn retained_scratch_bytes(_: ExecToken, _workspace: &ContractWorkspace<R, D>) -> usize {
+    fn retained_scratch_bytes(_workspace: &ContractWorkspace<R, D>) -> usize {
         0
     }
 
-    fn retained_payload_bytes(_: ExecToken, payload: &Self, _len: usize) -> usize {
+    fn retained_payload_bytes(payload: &Self, _len: usize) -> usize {
         payload.capacity().saturating_mul(std::mem::size_of::<D>())
     }
 }

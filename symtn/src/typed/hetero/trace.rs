@@ -148,7 +148,6 @@ where
 {
     fn trace_owned(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         structure: &TensorTraceFusionStructure<f64>,
         dst_nout: usize,
         compact: Option<D>,
@@ -180,7 +179,6 @@ where
 
     fn trace_into(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         structure: &TensorTraceFusionStructure<f64>,
         compact: Option<D>,
         source: &TensorMap<R, D, Self>,

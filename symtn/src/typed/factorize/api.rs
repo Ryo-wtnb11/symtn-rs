@@ -288,8 +288,8 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Qr<Self>, Error> {
-        S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
-            S::qr_compact(engines, EXEC, t)
+        S::with_factor_view(engines, self, rows, cols, |t, engines| {
+            S::qr_compact(engines, t)
         })
     }
 
@@ -443,8 +443,8 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Svd<Self, SpectrumMap<R, D, S>>, Error> {
-        S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
-            S::svd_compact(engines, EXEC, t)
+        S::with_factor_view(engines, self, rows, cols, |t, engines| {
+            S::svd_compact(engines, t)
         })
     }
 
@@ -544,7 +544,7 @@ where
         R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
     {
         let engines = &mut cx.engines();
-        S::svd_trunc(engines, EXEC, self, rows, cols, truncation)
+        S::svd_trunc(engines, self, rows, cols, truncation)
     }
 
     /// Returns the Hermitian eigendecomposition `self = v * d * v^H` as an
@@ -694,8 +694,8 @@ where
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Self, SpectrumMap<R, D, S>>, Error> {
-        S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
-            S::eigh_full(engines, EXEC, t, hermitian_tol)
+        S::with_factor_view(engines, self, rows, cols, |t, engines| {
+            S::eigh_full(engines, t, hermitian_tol)
         })
     }
 }
@@ -841,7 +841,7 @@ where
         cols: &[usize],
     ) -> Result<Lq<Self>, Error> {
         let engines = &mut cx.engines();
-        S::lq_compact(engines, EXEC, self, rows, cols)
+        S::lq_compact(engines, self, rows, cols)
     }
 }
 
@@ -1651,7 +1651,7 @@ where
         cols: &[usize],
     ) -> Result<LeftPolar<Self>, Error> {
         let engines = &mut cx.engines();
-        S::left_polar(engines, EXEC, self, rows, cols)
+        S::left_polar(engines, self, rows, cols)
     }
 
     /// Returns the right polar decomposition `self = p * wh` as a
@@ -1681,7 +1681,7 @@ where
         cols: &[usize],
     ) -> Result<RightPolar<Self>, Error> {
         let engines = &mut cx.engines();
-        S::right_polar(engines, EXEC, self, rows, cols)
+        S::right_polar(engines, self, rows, cols)
     }
 }
 

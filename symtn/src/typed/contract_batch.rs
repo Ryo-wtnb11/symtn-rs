@@ -323,10 +323,7 @@ where
     /// Refuses a call whose operand or destination belongs to another engine
     /// than the lease's, before any output, template or scratch upload.
     fn admit_members(lease: &S::MembersLease<'_>, buffers: &[&S]) -> Result<(), Error> {
-        if buffers
-            .iter()
-            .all(|buffer| S::owns_output(EXEC, lease, buffer))
-        {
+        if buffers.iter().all(|buffer| S::owns_output(lease, buffer)) {
             Ok(())
         } else {
             Err(Error::PlacementMismatch)
@@ -390,7 +387,7 @@ where
     ) -> Result<&'a StackedTensorMap<R, D, S>, Error> {
         self.check_workspace(workspace)?;
         // First, so no later error of this call keeps another engine's state.
-        let mut lease = match S::lease_members(EXEC, engines, &lhs.storage, workspace) {
+        let mut lease = match S::lease_members(engines, &lhs.storage, workspace) {
             Ok(lease) => lease,
             Err(error) => return Err(workspace.output.hide(error)),
         };
@@ -409,14 +406,13 @@ where
             None => StackedTensorMap {
                 space: self.space.clone(),
                 signature: self.output_signature.clone(),
-                storage: S::zeroed_members(EXEC, &mut lease, total, self.member_len, members)?,
+                storage: S::zeroed_members(&mut lease, total, self.member_len, members)?,
                 members,
                 member_len: self.member_len,
                 _payload: PhantomData,
             },
         };
         let result = S::contract_members(
-            EXEC,
             self,
             workspace,
             &mut lease,
@@ -470,7 +466,7 @@ where
         let (dst, alpha, beta) = dst.into_parts();
         self.check_workspace(workspace)?;
         // First, so no later error of this call keeps another engine's state.
-        let mut lease = match S::lease_members(EXEC, engines, &lhs.storage, workspace) {
+        let mut lease = match S::lease_members(engines, &lhs.storage, workspace) {
             Ok(lease) => lease,
             Err(error) => return Err(workspace.output.hide(error)),
         };
@@ -478,7 +474,6 @@ where
             self.check_destination(dst, members)?;
             Self::admit_members(&lease, &[&lhs.storage, &rhs.storage, &dst.storage])?;
             S::contract_members(
-                EXEC,
                 self,
                 workspace,
                 &mut lease,
@@ -670,13 +665,12 @@ impl<R, D, S: PreparedExec<R, D>> ContractWorkspace<R, D, S> {
     pub fn retained_bytes(&self) -> usize {
         self.members.retained_bytes()
             + self.host_context.dense_scratch_bytes()
-            + S::retained_scratch_bytes(EXEC, self)
+            + S::retained_scratch_bytes(self)
             + self
                 .output
                 .buffers()
                 .map(|output| {
                     S::retained_payload_bytes(
-                        EXEC,
                         &output.storage,
                         output.members.saturating_mul(output.member_len),
                     )

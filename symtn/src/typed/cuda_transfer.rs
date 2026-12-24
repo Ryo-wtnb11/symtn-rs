@@ -66,7 +66,6 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
 
     fn place_tensor<R>(
         engine: &mut CudaEngine,
-        _: ExecToken,
         tensor: &TensorMap<R, D>,
     ) -> Result<TensorMap<R, D, CudaStorage<D>>, Error> {
         let cuda = crate::engine_lease::cuda_context(engine)?;
@@ -105,7 +104,6 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
 
     fn place_stack<R>(
         engine: &mut CudaEngine,
-        _: ExecToken,
         stack: &StackedTensorMap<R, D>,
     ) -> Result<StackedTensorMap<R, D, CudaStorage<D>>, Error> {
         let cuda = crate::engine_lease::cuda_context(engine)?;
@@ -125,7 +123,6 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
 
     fn place_tensor<R>(
         engine: &mut CudaEngine,
-        _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
         let cuda = crate::engine_lease::cuda_context(engine)?;
@@ -138,7 +135,6 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
 
     fn place_stack<R>(
         engine: &mut CudaEngine,
-        _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
     ) -> Result<StackedTensorMap<R, D, Self>, Error> {
         let mut cuda = crate::engine_lease::cuda_context(engine)?;
@@ -183,7 +179,6 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for CudaStorage<D> {
 
     fn place_tensor<R>(
         engine: &mut CpuEngine,
-        _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D>, Error> {
         admit_host_engine(&mut Engines::single(engine))?;
@@ -206,7 +201,6 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for CudaStorage<D> {
 
     fn place_stack<R>(
         engine: &mut CpuEngine,
-        _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
     ) -> Result<StackedTensorMap<R, D>, Error> {
         admit_host_engine(&mut Engines::single(engine))?;
@@ -288,7 +282,6 @@ where
 {
     fn materialize(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         source: &Self,
         map: Option<&symtn_tensors::AdjointBlockMap<'_>>,
@@ -339,7 +332,6 @@ where
 {
     fn restrict_leg(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D, Self>, Error> {
@@ -369,7 +361,6 @@ where
 
     fn embed_leg(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D, Self>, Error> {

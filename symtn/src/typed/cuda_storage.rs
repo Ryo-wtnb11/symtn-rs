@@ -76,7 +76,6 @@ where
 
     fn convert(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, To, CudaStorage<To>>, Error> {
         // Why materialize rather than convert the parent and keep the view:

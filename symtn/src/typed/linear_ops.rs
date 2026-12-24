@@ -160,7 +160,7 @@ where
             )?;
             return sum.lazy_adjoint_on(&x.adjoint);
         }
-        S::combine(engines, EXEC, self, alpha, Some((other, beta)))
+        S::combine(engines, self, alpha, Some((other, beta)))
     }
 
     /// Returns `factor * self`: `factor` a payload scalar, or on tracked
@@ -178,7 +178,7 @@ where
         factor: impl ScaleFactor<R, D, S>,
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
-        factor.scale_tensor(engines, EXEC, self)
+        factor.scale_tensor(engines, self)
     }
 
     fn scale_impl(&self, engines: &mut Engines<'_>, factor: D) -> Result<Self, Error> {
@@ -204,7 +204,7 @@ where
                 .scale(&mut *engines, FactorScalar::adjoint(factor))?;
             return parent.lazy_adjoint_on(&view.adjoint);
         }
-        S::combine(engines, EXEC, self, factor, None)
+        S::combine(engines, self, factor, None)
     }
 
     /// `destination = alpha * self + beta * destination`: BLAS `axpby`,
@@ -432,7 +432,6 @@ pub trait ElementwiseExec<R, D>: TypedStorage<R, D> {
     /// A fresh exact-zero dense payload on an owned dense `t`'s space.
     fn zeros(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self>, Error>;
 
@@ -442,7 +441,6 @@ pub trait ElementwiseExec<R, D>: TypedStorage<R, D> {
     /// is owned.
     fn combine(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         x: &TensorMap<R, D, Self>,
         alpha: D,
         y: Option<(&TensorMap<R, D, Self>, D)>,
@@ -452,7 +450,6 @@ pub trait ElementwiseExec<R, D>: TypedStorage<R, D> {
     /// destination: same space, owned dense, unaliased, unique.
     fn axpby_into(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         x: &TensorMap<R, D, Self>,
         destination: &mut TensorMap<R, D, Self>,
         alpha: D,
@@ -461,11 +458,7 @@ pub trait ElementwiseExec<R, D>: TypedStorage<R, D> {
 }
 
 impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
-    fn zeros(
-        engines: &mut Engines<'_>,
-        _: ExecToken,
-        t: &TensorMap<R, D>,
-    ) -> Result<TensorMap<R, D>, Error> {
+    fn zeros(engines: &mut Engines<'_>, t: &TensorMap<R, D>) -> Result<TensorMap<R, D>, Error> {
         admit_host_engine(engines)?;
         let len = t
             .owned_body()
@@ -480,7 +473,6 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
 
     fn combine(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         x: &TensorMap<R, D>,
         alpha: D,
         y: Option<(&TensorMap<R, D>, D)>,
@@ -532,7 +524,6 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
 
     fn axpby_into(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         x: &TensorMap<R, D>,
         destination: &mut TensorMap<R, D>,
         alpha: D,
@@ -943,7 +934,7 @@ where
         &x.storage_body().data,
         x.logical_space().space(),
     )?;
-    S::axpby_into(engines, EXEC, x, destination, alpha, beta)
+    S::axpby_into(engines, x, destination, alpha, beta)
 }
 
 /// What [`TensorMap::scale`] multiplies by: a payload scalar `D` on every
@@ -962,7 +953,6 @@ where
     fn scale_tensor(
         self,
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, Error>;
 }
@@ -977,7 +967,6 @@ where
     fn scale_tensor(
         self,
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, Error> {
         t.scale_impl(engines, self)

@@ -230,7 +230,7 @@ where
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
-        S::restrict_leg(engines, EXEC, self, legs)
+        S::restrict_leg(engines, self, legs)
     }
 
     /// Embeds each listed leg back into the parent leg of its selection,
@@ -283,7 +283,7 @@ where
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
-        S::embed_leg(engines, EXEC, self, legs)
+        S::embed_leg(engines, self, legs)
     }
 }
 
@@ -299,7 +299,6 @@ where
     /// [`TensorMap::restrict_leg`] of `t`.
     fn restrict_leg(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D, Self>, Error>;
@@ -307,7 +306,6 @@ where
     /// [`TensorMap::embed_leg`] of `t`.
     fn embed_leg(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D, Self>, Error>;
@@ -321,7 +319,6 @@ where
 {
     fn restrict_leg(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D>, Error> {
@@ -330,7 +327,6 @@ where
 
     fn embed_leg(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D>, Error> {

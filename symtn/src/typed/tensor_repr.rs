@@ -1205,7 +1205,7 @@ impl<R, D, S> TensorMap<R, D, S> {
         D: PayloadConversion<To>,
         S: ConvertExec<R, D, To>,
     {
-        S::convert(&mut cx.engines(), EXEC, self)
+        S::convert(&mut cx.engines(), self)
     }
 }
 
@@ -1219,7 +1219,6 @@ pub trait ConvertExec<R, D, To>: TypedStorage<R, D> {
     /// `t` converted elementwise, owned, on `t`'s logical space.
     fn convert(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, To, Self::Output>, Error>;
 }
@@ -1230,11 +1229,7 @@ where
 {
     type Output = Vec<To>;
 
-    fn convert(
-        engines: &mut Engines<'_>,
-        _: ExecToken,
-        t: &TensorMap<R, D>,
-    ) -> Result<TensorMap<R, To>, Error> {
+    fn convert(engines: &mut Engines<'_>, t: &TensorMap<R, D>) -> Result<TensorMap<R, To>, Error> {
         t.convert_payload(engines, |value| value.convert_value(EXEC))
     }
 }

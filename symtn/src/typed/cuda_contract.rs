@@ -13,7 +13,6 @@ where
     /// no `beta` pass is submitted.
     fn trace_owned(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
         _dst_nout: usize,
         compact: Option<D>,
@@ -46,7 +45,6 @@ where
     /// rejected replay leaves the caller's destination byte-identical.
     fn trace_into(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
         compact: Option<D>,
         source: &TensorMap<R, D, Self>,
@@ -103,7 +101,6 @@ where
     type MembersLease<'e> = CudaMembersLease<'e>;
 
     fn lease_members<'e>(
-        _: ExecToken,
         engines: &'e mut Engines<'_>,
         operand: &Self,
         workspace: &mut ContractWorkspace<R, D, Self>,
@@ -123,7 +120,6 @@ where
     }
 
     fn zeroed_members(
-        _: ExecToken,
         lease: &mut CudaMembersLease<'_>,
         total: usize,
         member_len: usize,
@@ -138,7 +134,6 @@ where
     }
 
     fn contract_members(
-        _: ExecToken,
         plan: &ContractPlan<R, D, Self>,
         workspace: &mut ContractWorkspace<R, D, Self>,
         lease: &mut CudaMembersLease<'_>,
@@ -165,15 +160,15 @@ where
         Ok(())
     }
 
-    fn owns_output(_: ExecToken, lease: &CudaMembersLease<'_>, buffer: &Self) -> bool {
+    fn owns_output(lease: &CudaMembersLease<'_>, buffer: &Self) -> bool {
         ensure_cuda_owns(&lease.0, "prepared_contract", &[&buffer.0]).is_ok()
     }
 
-    fn retained_scratch_bytes(_: ExecToken, workspace: &ContractWorkspace<R, D, Self>) -> usize {
+    fn retained_scratch_bytes(workspace: &ContractWorkspace<R, D, Self>) -> usize {
         workspace.members_cuda.retained_bytes()
     }
 
-    fn retained_payload_bytes(_: ExecToken, _payload: &Self, len: usize) -> usize {
+    fn retained_payload_bytes(_payload: &Self, len: usize) -> usize {
         len.saturating_mul(std::mem::size_of::<D>())
     }
 }
