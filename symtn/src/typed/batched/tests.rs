@@ -11,27 +11,6 @@ use super::StructureSignature;
 #[cfg(feature = "cgc-gen")]
 use crate::typed::representation_gates::su_irrep;
 
-#[test]
-fn spectra_publication_failure_does_not_publish_factors() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let x = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1).unwrap();
-    let x_adjoint = &x.adjoint(engine).unwrap();
-    let input = x.axpby(engine, 1.0, x_adjoint, 1.0).unwrap();
-    let stack = super::StackedTensorMap::pack(&[input]).unwrap();
-    let mut plan =
-        super::EighFullPlan::new(engine, &stack, &[0], &[1], super::HermitianTol::DEFAULT).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    plan.routes.label_routes[0] = Some(usize::MAX);
-
-    assert!(matches!(
-        plan.execute(engine, &stack, &mut workspace),
-        Err(super::BatchError::Operation(crate::typed::Error::Internal(reason)))
-            if reason.contains("coupled sector has no route")
-    ));
-    assert!(workspace.take_output().is_none());
-}
-
 fn hash_of<T: Hash>(value: &T) -> u64 {
     let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);

@@ -537,6 +537,8 @@ pub struct SectorSpectrum<S, V = f64> {
     pub sector: S,
     /// That sector's values. Public diagonal construction preserves this order;
     /// factorization outputs separately use descending magnitude order.
+    /// [`StackedTensorMap::diagview`] puts every member's values here, one
+    /// member after the other.
     pub values: Vec<V>,
 }
 

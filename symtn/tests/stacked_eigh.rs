@@ -1,6 +1,6 @@
-//! Host gates of `EighFullPlan`.
+//! Host gates of `StackedTensorMap::eigh_full` and `StackedTensorMap::diagview`.
 //!
-//! Per member the plan must equal Host eager `eigh_full` (gauge-fixed, so
+//! Per member the stack must equal Host eager `eigh_full` (gauge-fixed, so
 //! the eigenvectors themselves are compared) and the dense Jacobi oracle of
 //! `prepared/eigh.rs`, over U(1), SU(2) and fZ2xU(1) with several coupled
 //! sectors and degeneracies above one. Complex members (c32, c64) are also
@@ -21,13 +21,11 @@ use symtn::bounds::FactorScalar;
 use symtn::HermitianTol;
 
 use num_complex::{Complex32, Complex64};
-use symtn::error::{BatchError, MemberFault, OperationError, SignatureField};
+use symtn::error::{BatchError, MemberFault, OperationError};
 use symtn::sector::{
     charge, CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec, U1FusionRule,
 };
-use symtn::{
-    Eigh, EighFullPlan, EighFullWorkspace, Error, GradedSpace, StackedTensorMap, TensorMap,
-};
+use symtn::{Eigh, Error, GradedSpace, StackedTensorMap, TensorMap};
 
 use prepared::eigh::{
     check_member, degenerate_entry, has_degenerate_group, has_plus_minus_tie, hermitian_members,
@@ -44,10 +42,10 @@ use fixtures::{codomain_axes, domain_axes};
 
 const MEMBER_COUNTS: [usize; 3] = [1, 2, 7];
 
-/// Runs the plan on `inputs` and checks every member against Host eager
-/// and the oracle. At `B = 1` the factors must equal eager bit for bit
-/// (IEEE `==`); at any `B` the Host plan runs eager's solver and gauge on
-/// every block, so its `v` equals eager's within the numerics rule.
+/// Decomposes the stack of `inputs` and checks every member against Host
+/// eager and the oracle. At `B = 1` the factors must equal eager bit for bit
+/// (IEEE `==`); at any `B` the stack runs eager's solver and gauge on every
+/// block, so its `v` equals eager's within the numerics rule.
 fn check_batch<R>(label: &str, inputs: &[TensorMap<R, f64>])
 where
     R: symtn::sector::TypedSectorAdmission<
@@ -61,21 +59,19 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let stack = StackedTensorMap::pack(inputs).unwrap();
-    let plan = EighFullPlan::new(
-        engine,
-        &stack,
-        &codomain_axes(&inputs[0]),
-        &domain_axes(&inputs[0]),
-        HermitianTol::DEFAULT,
-    )
-    .unwrap();
-    let mut ws = plan.workspace().unwrap();
-    let output = plan.execute(engine, &stack, &mut ws).unwrap();
+    let output = stack
+        .eigh_full(
+            engine,
+            &codomain_axes(&inputs[0]),
+            &domain_axes(&inputs[0]),
+            HermitianTol::DEFAULT,
+        )
+        .unwrap();
     assert_eq!(
         (output.d.len(), output.v.len()),
         (inputs.len(), inputs.len())
     );
-    assert_eq!(output.spectra.len(), inputs.len());
+    let spectra = output.d.diagview(engine).unwrap();
     for (member, input) in inputs.iter().enumerate() {
         let what = format!("{label} member {member}/{}", inputs.len());
         let Eigh {
@@ -123,7 +119,7 @@ where
             eager_d.materialize(engine).unwrap().dense_data().unwrap(),
             terms,
         );
-        // The plan's spectra come from the factorization with vectors, eager
+        // The stack's spectra come from the factorization with vectors, eager
         // `eigh_vals` from the values-only driver call; the sectors match
         // exactly and the values to the numerics rule.
         let eager_spectra = input
@@ -135,15 +131,20 @@ where
             )
             .unwrap();
         assert_eq!(
-            output.spectra[member].len(),
+            spectra.len(),
             eager_spectra.len(),
             "{what}: spectra sectors"
         );
-        for (got, want) in output.spectra[member].iter().zip(&eager_spectra) {
-            assert!(got.sector == want.sector, "{what}: spectra sector order");
+        for want in &eager_spectra {
+            // `diagview` lists the bond's sectors, `eigh_vals` the source's.
+            let got = spectra
+                .iter()
+                .find(|got| got.sector == want.sector)
+                .unwrap();
+            let n = got.values.len() / inputs.len();
             numerics::assert_slices_close(
                 &format!("{what}: spectra"),
-                &got.values,
+                &got.values[member * n..][..n],
                 &want.values,
                 terms,
             );
@@ -175,89 +176,6 @@ fn host_members_equal_host_eager_and_the_dense_oracle() {
     equivalence("u1", u1_legs().0);
     equivalence("su2", su2_legs().0);
     equivalence("fz2u1", fz2u1_legs().0);
-}
-
-#[test]
-fn plan_supports_independent_workspaces_changing_b_and_rejects_foreign_workspace() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let (leg, _) = u1_legs();
-    let inputs = hermitian_members(&[&leg], 4, 3);
-    let four = StackedTensorMap::pack(&inputs).unwrap();
-    let two = StackedTensorMap::pack(&inputs[..2]).unwrap();
-    let plan = EighFullPlan::new(engine, &four, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut first = plan.workspace().unwrap();
-    let mut second = plan.workspace().unwrap();
-
-    assert_eq!(plan.execute(engine, &four, &mut first).unwrap().d.len(), 4);
-    let first_bytes = first.retained_bytes();
-    assert_eq!(plan.execute(engine, &two, &mut second).unwrap().d.len(), 2);
-    assert!(second.retained_bytes() > 0);
-    assert_eq!(plan.execute(engine, &two, &mut first).unwrap().d.len(), 2);
-    assert_ne!(
-        first.retained_bytes(),
-        first_bytes,
-        "workspace capacity follows B"
-    );
-
-    let foreign = EighFullPlan::new(engine, &four, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut foreign_workspace = foreign.workspace().unwrap();
-    foreign
-        .execute(engine, &four, &mut foreign_workspace)
-        .unwrap();
-    assert!(matches!(
-        plan.execute(engine, &four, &mut foreign_workspace),
-        Err(symtn::error::BatchError::Operation(symtn::Error::InvalidArgument(reason)))
-            if reason.contains("another plan")
-    ));
-    assert!(
-        foreign_workspace.take_output().is_some(),
-        "identity rejection leaves another plan's workspace untouched"
-    );
-}
-
-#[test]
-fn plan_workspace_failure_hides_output_and_recovers() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let (leg, _) = u1_legs();
-    let good = hermitian_members(&[&leg], 3, 11);
-    let mut bad = good.clone();
-    bad[1] = members::<_, f64>(&[&leg], &[&leg], 1, 12).remove(0);
-    let good_stack = StackedTensorMap::pack(&good).unwrap();
-    let bad_stack = StackedTensorMap::pack(&bad).unwrap();
-    let plan = EighFullPlan::new(engine, &good_stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-
-    plan.execute(engine, &good_stack, &mut workspace).unwrap();
-    assert!(matches!(
-        plan.execute(engine, &bad_stack, &mut workspace).map(|_| ()),
-        Err(BatchError::MemberRejected { .. })
-    ));
-    assert!(workspace.take_output().is_none());
-
-    let output = plan.execute(engine, &good_stack, &mut workspace).unwrap();
-    for (member, input) in good.iter().enumerate() {
-        let Eigh { d, v } = input
-            .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
-            .unwrap();
-        assert!(
-            output
-                .d
-                .member(engine, member)
-                .unwrap()
-                .dense_data()
-                .unwrap()
-                == d.materialize(engine).unwrap().dense_data().unwrap()
-        );
-        assert!(
-            output
-                .v
-                .member(engine, member)
-                .unwrap()
-                .dense_data()
-                .unwrap()
-                == v.dense_data().unwrap()
-        );
-    }
 }
 
 #[test]
@@ -317,9 +235,9 @@ where
     })
 }
 
-fn rejected_members(result: Result<(), BatchError>) -> Vec<(usize, MemberFault)> {
+fn rejected_members<T>(result: Result<T, BatchError>) -> Vec<(usize, MemberFault)> {
     match result {
-        Ok(()) => Vec::new(),
+        Ok(_) => Vec::new(),
         Err(BatchError::MemberRejected { members }) => members,
         Err(other) => panic!("unexpected batch error {other:?}"),
     }
@@ -368,9 +286,7 @@ fn mixed_scale_admission_verdicts_equal_eager_per_member() {
     );
     assert!(expected.len() < inputs.len(), "and admits others");
     let stack = StackedTensorMap::pack(&inputs).unwrap();
-    let plan = EighFullPlan::new(engine, &stack, &[0, 1], &[2, 3], HermitianTol::DEFAULT).unwrap();
-    let mut ws = plan.workspace().unwrap();
-    let got = rejected_members(plan.execute(engine, &stack, &mut ws).map(|_| ()));
+    let got = rejected_members(stack.eigh_full(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT));
     assert_eq!(got, expected);
 }
 
@@ -384,15 +300,9 @@ fn every_non_hermitian_or_non_finite_member_is_named() {
     inputs[4] = x;
     inputs[5] = inputs[5].scale(engine, f64::NAN).unwrap();
     let stack = StackedTensorMap::pack(&inputs).unwrap();
-    let plan = EighFullPlan::new(engine, &stack, &[0, 1], &[2, 3], HermitianTol::DEFAULT).unwrap();
-    let mut ws = plan.workspace().unwrap();
-    let got = rejected_members(plan.execute(engine, &stack, &mut ws).map(|_| ()));
+    let got = rejected_members(stack.eigh_full(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT));
     let fault = MemberFault::NotHermitian;
     assert_eq!(got, vec![(1, fault), (4, fault), (5, fault)]);
-    assert!(
-        ws.take_output().is_none(),
-        "no output after a rejected batch"
-    );
 }
 
 #[test]
@@ -420,10 +330,8 @@ fn a_non_finite_eigenvalue_rejects_its_members() {
         "eager rejects the overflowing members"
     );
     let stack = StackedTensorMap::pack(&inputs).unwrap();
-    let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut ws = plan.workspace().unwrap();
     assert_eq!(
-        rejected_members(plan.execute(engine, &stack, &mut ws).map(|_| ())),
+        rejected_members(stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)),
         expected
     );
 }
@@ -445,9 +353,7 @@ fn first_failing_sector_decides_each_member() {
             .unwrap()
         });
         let stack = StackedTensorMap::pack(&inputs).unwrap();
-        let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-        let mut ws = plan.workspace().unwrap();
-        plan.execute(engine, &stack, &mut ws).map(|_| ())
+        stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
     };
     let (one, huge) = (1.0, f64::MAX / 1.5);
     let good = [one; 3];
@@ -465,163 +371,28 @@ fn first_failing_sector_decides_each_member() {
 }
 
 #[test]
-fn other_splits_signatures_and_non_endomorphisms_are_typed_errors() {
+fn other_splits_and_non_endomorphisms_are_typed_errors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (v, w) = u1_legs();
     let inputs = hermitian_members(&[&v], 2, 1);
     let stack = StackedTensorMap::pack(&inputs).unwrap();
     assert!(matches!(
-        EighFullPlan::new(engine, &stack, &[1], &[0], HermitianTol::DEFAULT),
-        Err(Error::InvalidArgument(_))
+        stack.eigh_full(engine, &[1], &[0], HermitianTol::DEFAULT),
+        Err(BatchError::Operation(Error::InvalidArgument(_)))
     ));
-    let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut ws = plan.workspace().unwrap();
-    let other = StackedTensorMap::pack(&hermitian_members(&[&w], 2, 1)).unwrap();
-    assert!(matches!(
-        plan.execute(engine, &other, &mut ws).map(|_| ()),
-        Err(BatchError::Operation(Error::BatchSignatureMismatch {
-            member: None,
-            field: SignatureField::HomSpace
-        }))
-    ));
-    let rectangular = members::<_, f64>(&[&v], &[&w], 1, 1);
-    assert!(EighFullPlan::new(
-        engine,
-        &StackedTensorMap::pack(&rectangular).unwrap(),
-        &[0],
-        &[1],
-        HermitianTol::DEFAULT
-    )
-    .unwrap_err()
-    .report()
-    .contains("eigh requires an endomorphism"));
+    let rectangular = StackedTensorMap::pack(&members::<_, f64>(&[&v], &[&w], 1, 1)).unwrap();
+    let Err(BatchError::Operation(error)) =
+        rectangular.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
+    else {
+        panic!("a rectangular stack has no eigendecomposition")
+    };
+    assert!(error.report().contains("eigh requires an endomorphism"));
 }
 
-#[test]
-fn warm_calls_reuse_the_outputs() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let (leg, _) = fz2u1_legs();
-    let inputs = hermitian_members(&[&leg, &leg], 3, 2);
-    let stack = StackedTensorMap::pack(&inputs).unwrap();
-    let plan = EighFullPlan::new(engine, &stack, &[0, 1], &[2, 3], HermitianTol::DEFAULT).unwrap();
-    let mut ws = plan.workspace().unwrap();
-    let first = plan
-        .execute(engine, &stack, &mut ws)
-        .unwrap()
-        .v
-        .member(engine, 2)
-        .unwrap();
-    let retained = ws.retained_bytes();
-    assert!(retained > 0);
-    let second = plan
-        .execute(engine, &stack, &mut ws)
-        .unwrap()
-        .v
-        .member(engine, 2)
-        .unwrap();
-    assert!(
-        first.dense_data().unwrap() == second.dense_data().unwrap(),
-        "deterministic replay"
-    );
-    assert_eq!(ws.retained_bytes(), retained, "flat on a warm call");
-    let (d, v) = ws.take_output().unwrap();
-    assert_eq!((d.len(), v.len()), (3, 3));
-    assert!(ws.retained_bytes() < retained);
-}
-
-/// Every member of `output` equals Host eager bit for bit (the Host plan
-/// runs eager's solver on every block), so `d` is exactly zero off its diagonal.
-fn assert_equals_eager<R>(
-    what: &str,
-    plan: &EighFullPlan<R, f64>,
-    ws: &mut EighFullWorkspace<R, f64>,
-    inputs: &[TensorMap<R, f64>],
-    stack: &StackedTensorMap<R, f64>,
-) where
-    R: symtn::sector::TypedSectorAdmission<
-            Sector = <R as symtn::sector::SectorCodec>::Sector,
-            Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
-        > + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + SectorCodec,
-{
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let output = plan.execute(engine, stack, ws).unwrap();
-    for (member, input) in inputs.iter().enumerate() {
-        let Eigh { d, v } = input
-            .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
-            .unwrap();
-        assert!(
-            output
-                .d
-                .member(engine, member)
-                .unwrap()
-                .dense_data()
-                .unwrap()
-                == d.materialize(engine).unwrap().dense_data().unwrap(),
-            "{what}: d {member}"
-        );
-        assert!(
-            output
-                .v
-                .member(engine, member)
-                .unwrap()
-                .dense_data()
-                .unwrap()
-                == v.dense_data().unwrap(),
-            "{what}: v {member}"
-        );
-    }
-}
-
-#[test]
-fn a_failed_batch_leaves_no_observable_output_and_the_next_call_is_whole() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: after a non-finite or non-Hermitian rejection `take_output` is
-    // `None`; the reused buffers of the next successful call hold exactly
-    // eager's factors, `d` zero off its diagonal; the same after
-    // `take_output` and after a change of `B`.
-    let (leg, _) = u1_legs();
-    let good = single_leg(&leg, 4, |member, i, j| {
-        1.0 + (i + j + member) as f64 / 4.0 + f64::from(u8::from(i == j))
-    });
-    let mut overflowing = good.clone();
-    overflowing[2] = overflowing[2].scale(engine, f64::MAX / 1.5).unwrap();
-    let mut skewed = good.clone();
-    skewed[1] = members::<_, f64>(&[&leg], &[&leg], 1, 3).remove(0);
-    let stack = |inputs: &[TensorMap<_, f64>]| StackedTensorMap::pack(inputs).unwrap();
-    let plan = EighFullPlan::new(engine, &stack(&good), &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut ws = plan.workspace().unwrap();
-    assert_equals_eager("first", &plan, &mut ws, &good, &stack(&good));
-
-    let failed = plan
-        .execute(engine, &stack(&overflowing), &mut ws)
-        .map(|_| ());
-    assert!(matches!(failed, Err(BatchError::MemberRejected { .. })));
-    assert!(
-        ws.take_output().is_none(),
-        "no output after a non-finite rejection"
-    );
-    assert_equals_eager("after non-finite", &plan, &mut ws, &good, &stack(&good));
-
-    let failed = plan.execute(engine, &stack(&skewed), &mut ws).map(|_| ());
-    assert!(matches!(failed, Err(BatchError::MemberRejected { .. })));
-    assert!(
-        ws.take_output().is_none(),
-        "no output after a non-Hermitian rejection"
-    );
-    assert_equals_eager("after non-Hermitian", &plan, &mut ws, &good, &stack(&good));
-
-    assert!(ws.take_output().is_some());
-    assert_equals_eager("after take_output", &plan, &mut ws, &good, &stack(&good));
-    assert_equals_eager("B change", &plan, &mut ws, &good[..2], &stack(&good[..2]));
-}
-
-/// Bit-identity pin: through one workspace, at `B = 1, 2, 17, 1`
-/// (buffers reallocated on every change of `B`), every member's `d`, `v` and
-/// spectra equal Host eager `eigh_full` of that member exactly, over
-/// U(1), SU(2) and fZ2xU(1).
+/// Bit-identity pin: on one engine, whose scratch a larger or smaller stack
+/// used before, every member's `d` and `v` equal Host eager `eigh_full` of
+/// that member exactly, and the diagonals of `d` are eager's
+/// `TensorMap::diagview`, over U(1), SU(2) and fZ2xU(1).
 fn bitwise_across_member_counts<R>(label: &str, leg: GradedSpace<R>)
 where
     R: symtn::sector::TypedSectorAdmission<
@@ -635,14 +406,13 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let all = hermitian_members(&[&leg, &leg], 17, 21);
-    let stack = StackedTensorMap::pack(&all[..1]).unwrap();
-    let plan = EighFullPlan::new(engine, &stack, &[0, 1], &[2, 3], HermitianTol::DEFAULT).unwrap();
-    let mut ws = plan.workspace().unwrap();
     for count in [1, 2, 17, 1] {
         let inputs = &all[..count];
-        let output = plan
-            .execute(engine, &StackedTensorMap::pack(inputs).unwrap(), &mut ws)
+        let output = StackedTensorMap::pack(inputs)
+            .unwrap()
+            .eigh_full(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
             .unwrap();
+        let spectra = output.d.diagview(engine).unwrap();
         for (member, input) in inputs.iter().enumerate() {
             let what = format!("{label} B={count} member {member}");
             let Eigh { d, v } = input
@@ -664,27 +434,17 @@ where
                     == v.dense_data().unwrap(),
                 "{what}: v"
             );
-            // The spectra are `d`'s diagonal: equal nonzero bit patterns as
-            // multisets (`d` has no other nonzero entry), each ascending.
-            let mut spectra: Vec<u64> = output.spectra[member]
-                .iter()
-                .inspect(|entry| {
-                    assert!(entry.values.is_sorted(), "{what}: ascending");
-                })
-                .flat_map(|entry| entry.values.iter())
-                .filter(|value| **value != 0.0)
-                .map(|value| value.to_bits())
-                .collect();
-            let mut diagonal: Vec<u64> = d
-                .dense_data()
-                .unwrap()
-                .iter()
-                .filter(|value| **value != 0.0)
-                .map(|value| value.to_bits())
-                .collect();
-            spectra.sort_unstable();
-            diagonal.sort_unstable();
-            assert!(spectra == diagonal, "{what}: spectra");
+            let diagonal = d.diagview(engine).unwrap();
+            assert_eq!(spectra.len(), diagonal.len(), "{what}: sectors");
+            for (got, want) in spectra.iter().zip(&diagonal) {
+                let n = want.values.len();
+                assert!(got.sector == want.sector, "{what}: sector order");
+                assert_eq!(got.values.len(), n * count, "{what}: one flat buffer");
+                assert!(
+                    got.values[member * n..][..n] == want.values,
+                    "{what}: values"
+                );
+            }
         }
     }
 }
@@ -763,8 +523,8 @@ fn check_complex_member<R, D>(
     check_spectral(what, input, d, v, oracle);
 }
 
-/// Through one workspace, at `B = 1, 2, 17` and for two different inputs at
-/// each `B`, every member of the plan's output passes
+/// At `B = 1, 2, 17` and for two different inputs at each `B`, every member
+/// of the factors passes
 /// [`check_complex_member`].
 fn complex_case<R, D>(label: &str, leg: GradedSpace<R>)
 where
@@ -779,21 +539,13 @@ where
     D: ComplexPayload,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let (first, _) = spectral_members::<R, D>(&leg, 1, 0);
-    let plan = EighFullPlan::new(
-        engine,
-        &StackedTensorMap::pack(&first).unwrap(),
-        &[0],
-        &[1],
-        HermitianTol::DEFAULT,
-    )
-    .unwrap();
-    let mut ws = plan.workspace().unwrap();
     for count in [1, 2, 17] {
         for salt in [0, 1] {
             let (inputs, oracles) = spectral_members::<R, D>(&leg, count, salt);
             let stack = StackedTensorMap::pack(&inputs).unwrap();
-            let output = plan.execute(engine, &stack, &mut ws).unwrap();
+            let output = stack
+                .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
+                .unwrap();
             for (member, input) in inputs.iter().enumerate() {
                 check_complex_member(
                     &format!("{label} {} B={count} input {salt} member {member}", D::NAME),
@@ -839,9 +591,9 @@ where
     let stack = StackedTensorMap::pack(&inputs).unwrap();
     let rows = codomain_axes(&inputs[0]);
     let cols = domain_axes(&inputs[0]);
-    let plan = EighFullPlan::new(engine, &stack, &rows, &cols, HermitianTol::DEFAULT).unwrap();
-    let mut ws = plan.workspace().unwrap();
-    let output = plan.execute(engine, &stack, &mut ws).unwrap();
+    let output = stack
+        .eigh_full(engine, &rows, &cols, HermitianTol::DEFAULT)
+        .unwrap();
     for (member, input) in inputs.iter().enumerate() {
         check_complex_member(
             &format!("{label} {} member {member}", D::NAME),
@@ -876,19 +628,80 @@ fn complex_symmetric_member_is_rejected<D: ComplexPayload>() {
     })
     .unwrap();
     let stack = StackedTensorMap::pack(&inputs).unwrap();
-    let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut ws = plan.workspace().unwrap();
     assert_eq!(
-        rejected_members(plan.execute(engine, &stack, &mut ws).map(|_| ())),
+        rejected_members(stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)),
         vec![(1, MemberFault::NotHermitian)],
         "{}",
         D::NAME
     );
-    assert!(ws.take_output().is_none(), "{}: no output", D::NAME);
 }
 
 #[test]
 fn a_complex_symmetric_non_hermitian_member_is_rejected() {
     complex_symmetric_member_is_rejected::<Complex64>();
     complex_symmetric_member_is_rejected::<Complex32>();
+}
+
+/// A leg with a sector of dimension zero, and one with nothing else: the
+/// empty sector takes part in no solve, and members equal eager.
+#[test]
+fn zero_dimensional_sectors_equal_eager() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    for legs in [vec![(charge(0), 2), (charge(1), 0)], vec![(charge(0), 0)]] {
+        let leg = GradedSpace::new(U1FusionRule, legs).unwrap();
+        let inputs = hermitian_members(&[&leg], 3, 1);
+        let output = StackedTensorMap::pack(&inputs)
+            .unwrap()
+            .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
+            .unwrap();
+        let spectra = output.d.diagview(engine).unwrap();
+        for (member, input) in inputs.iter().enumerate() {
+            let Eigh { d, v } = input
+                .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
+                .unwrap();
+            assert_eq!(
+                output
+                    .v
+                    .member(engine, member)
+                    .unwrap()
+                    .dense_data()
+                    .unwrap(),
+                v.dense_data().unwrap()
+            );
+            let want = d.diagview(engine).unwrap();
+            assert_eq!(spectra.len(), want.len());
+            for (got, want) in spectra.iter().zip(&want) {
+                let n = want.values.len();
+                assert_eq!(got.values.len(), 3 * n);
+                assert_eq!(got.values[member * n..][..n], want.values);
+            }
+        }
+    }
+}
+
+/// `diagview` of any stack of one-leg maps, here with rectangular blocks,
+/// is each member's, and other ranks are refused as eager refuses them.
+#[test]
+fn diagview_equals_each_members() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let (v, w) = u1_legs();
+    let inputs = members::<_, Complex64>(&[&v], &[&w], 3, 2);
+    let stacked = StackedTensorMap::pack(&inputs)
+        .unwrap()
+        .diagview(engine)
+        .unwrap();
+    for (member, input) in inputs.iter().enumerate() {
+        let want = input.diagview(engine).unwrap();
+        assert_eq!(stacked.len(), want.len());
+        for (got, want) in stacked.iter().zip(&want) {
+            assert_eq!(got.sector, want.sector);
+            let n = want.values.len();
+            assert_eq!(got.values[member * n..][..n], want.values);
+        }
+    }
+    let wide = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], 2, 1)).unwrap();
+    assert!(matches!(
+        wide.diagview(engine),
+        Err(Error::InvalidArgument(_))
+    ));
 }

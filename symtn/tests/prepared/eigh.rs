@@ -1,4 +1,4 @@
-//! Fixtures and the independent oracle for the `EighFullPlan` gates.
+//! Fixtures and the independent oracle for the stacked `eigh_full` gates.
 //!
 //! The oracle reads tensors only through the public block API. Each coupled
 //! sector's matrix is assembled from its fusion-tree blocks (rows and columns

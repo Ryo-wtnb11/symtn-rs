@@ -1,5 +1,5 @@
 //! Complex fixtures and the spectral oracle shared by the Host and device
-//! `EighFullPlan` gates.
+//! stacked `eigh_full` gates.
 //!
 //! Each coupled sector is a hand-made Hermitian `H = U diag(λ) Uᴴ`. A factor
 //! pair is checked through quantities that hold in every gauge: the
@@ -19,7 +19,7 @@ use crate::truncation_oracle::Matrix;
 
 use crate::prepared::members;
 
-/// Complex members: the bounds of a payload the Host plan factors.
+/// Complex members: the bounds of a payload a stack factors.
 pub trait ComplexPayload:
     crate::common::Payload + symtn::bounds::FactorizationScalar + FactorScalar<Real: Numeric>
 {

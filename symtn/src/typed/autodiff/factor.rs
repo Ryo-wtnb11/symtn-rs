@@ -107,15 +107,11 @@ where
     fn eigh_full_stack(
         _: ExecToken,
         _: &mut Engines<'_>,
-        _: &EighFullPlan<R, D, Self>,
         _: &StackedTensorMap<R, D, Self>,
-        _: &mut Option<super::super::batched::StackPair<R, D, Self>>,
-        _: &mut EighFullWorkspace<R, D, Self>,
-    ) -> Result<(), BatchError>
-    where
-        R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
-    {
-        Err(unsupported("EighFullPlan").into())
+        _: &super::super::batched::EighRoutes<R>,
+        _: HermitianTol,
+    ) -> Result<super::super::batched::StackEigh<R, D, Self>, BatchError> {
+        Err(unsupported("a stacked eigh_full").into())
     }
 }
 

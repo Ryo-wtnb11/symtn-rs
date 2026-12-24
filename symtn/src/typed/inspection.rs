@@ -418,27 +418,28 @@ where
 
 /// One block's diagonal in a dense rank-(1,1) payload: `count` entries from
 /// `offset`, `step` elements apart.
-pub(super) struct BlockDiagonal {
+#[doc(hidden)]
+pub struct BlockDiagonal {
     pub(super) sector: SectorId,
     pub(super) offset: usize,
     pub(super) step: usize,
     pub(super) count: usize,
 }
 
-/// The diagonal of each block of `t`'s dense rank-(1,1) layout (a
+/// The diagonal of each block of `space`'s dense rank-(1,1) layout (a
 /// rectangular `m_c x n_c` block has `min(m_c, n_c)` entries), in canonical
 /// bond-sector order, as compact storage keeps it. Shared by the Host read
 /// and the device gather, so both placements read the same entries in the
 /// same order.
-pub(super) fn dense_diagonals<R, D, S>(
-    t: &TensorMap<R, D, S>,
+pub(super) fn dense_diagonals<R>(
+    space: &BoundDynamicFusionMapSpace<R>,
     operation: &str,
 ) -> Result<Vec<BlockDiagonal>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
 {
-    let structure = t.logical_space().space().structure();
+    let structure = space.space().structure();
     let mut diagonals = Vec::with_capacity(structure.block_count());
     for index in 0..structure.block_count() {
         let block = structure.block(index).map_err(Error::from)?;
@@ -467,10 +468,10 @@ where
     Ok(diagonals)
 }
 
-/// `raw` with each sector decoded to the provider label of `t`'s rule; a
+/// `raw` with each sector decoded to the provider label of `space`'s rule; a
 /// label the provider cannot decode fails the whole read.
-pub(super) fn labelled_spectra<R, D, S>(
-    t: &TensorMap<R, D, S>,
+pub(super) fn labelled_spectra<R, D>(
+    space: &BoundDynamicFusionMapSpace<R>,
     raw: Vec<symtn_matrixalgebra::SectorSpectrum<D>>,
 ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, Error>
 where
@@ -480,17 +481,30 @@ where
     raw.into_iter()
         .map(|entry| {
             Ok(SectorSpectrum {
-                sector: TypedSectorAdmission::try_decode_label(
-                    t.logical_space().provider(),
-                    entry.sector,
-                )
-                .map_err(|error| {
-                    <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
-                })?,
+                sector: TypedSectorAdmission::try_decode_label(space.provider(), entry.sector)
+                    .map_err(|error| {
+                        <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
+                    })?,
                 values: entry.values,
             })
         })
         .collect()
+}
+
+/// Refuses `space` unless it is that of a one-leg map `W_out <- W_in`.
+pub(super) fn require_bond_map<R: TypedSectorAdmission>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    operation: &str,
+) -> Result<(), Error> {
+    let homspace = space.space().homspace();
+    if homspace.codomain().len() != 1 || homspace.domain().len() != 1 {
+        return Err(Error::InvalidArgument(format!(
+            "{operation} requires a rank-(1,1) bond <- bond map, got rank {}|{}",
+            homspace.codomain().len(),
+            homspace.domain().len()
+        )));
+    }
+    Ok(())
 }
 
 impl<R, D> TensorMap<R, D>
@@ -499,20 +513,6 @@ where
     R::Mode: TypedTensorRootDispatch<R>,
     D: TensorScalar,
 {
-    /// The leg of a `bond <- bond` endomorphism, after proving that is what
-    /// the receiver is.
-    fn require_bond_map(&self, operation: &str) -> Result<(), Error> {
-        let homspace = self.logical_space().space().homspace();
-        if homspace.codomain().len() != 1 || homspace.domain().len() != 1 {
-            return Err(Error::InvalidArgument(format!(
-                "{operation} requires a rank-(1,1) bond <- bond map, got rank {}|{}",
-                homspace.codomain().len(),
-                homspace.domain().len()
-            )));
-        }
-        Ok(())
-    }
-
     /// Returns the per-coupled-sector diagonal of a one-leg `W_out <- W_in`
     /// map.
     ///
@@ -569,13 +569,13 @@ where
                 "diagview requires an owned tensor, not a lazy adjoint".to_string(),
             )
         })?;
-        self.require_bond_map("diagview")?;
+        require_bond_map(self.logical_space(), "diagview")?;
         let raw: Vec<symtn_matrixalgebra::SectorSpectrum<D>> = match body.data.as_ref() {
             TypedData::Diagonal(spectrum) => spectrum.clone(),
             TypedData::Dense(_) => {
                 let payload = body.materialized_dense_data();
                 let data: &[D] = &payload;
-                dense_diagonals(self, "diagview")?
+                dense_diagonals(self.logical_space(), "diagview")?
                     .into_iter()
                     .map(|diagonal| symtn_matrixalgebra::SectorSpectrum {
                         sector: diagonal.sector,
@@ -586,7 +586,7 @@ where
                     .collect()
             }
         };
-        labelled_spectra(self, raw)
+        labelled_spectra(self.logical_space(), raw)
     }
 
     /// Returns the compact diagonal spectrum without materializing dense data.
@@ -603,7 +603,7 @@ where
         &self,
     ) -> Result<Option<Vec<SectorSpectrum<R::Sector, D>>>, Error> {
         self.spectrum()
-            .map(|spectrum| labelled_spectra(self, spectrum.to_vec()))
+            .map(|spectrum| labelled_spectra(self.logical_space(), spectrum.to_vec()))
             .transpose()
     }
 }

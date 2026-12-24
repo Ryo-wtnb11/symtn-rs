@@ -10,8 +10,8 @@ use symtn::Dest;
 
 use symtn::sector::U1FusionRule;
 use symtn::{
-    ContractSpec, Direction, Eigh, EighFullPlan, GradedSpace, HermitianTol, LegSelection, Qr,
-    StackedTensorMap, Svd, TensorMap,
+    ContractSpec, Direction, Eigh, GradedSpace, HermitianTol, LegSelection, Qr, StackedTensorMap,
+    Svd, TensorMap,
 };
 
 #[test]
@@ -118,7 +118,7 @@ fn unified_methods_resolve_in_path_form() {
         );
     }
 
-    // Stacked member movement and the prepared eigh.
+    // Stacked member movement and eigendecomposition.
     let pair = StackedTensorMap::select(&stack, engine, &[0, 0]).unwrap();
     assert_eq!(pair.len(), 2);
     assert_eq!(
@@ -132,8 +132,8 @@ fn unified_methods_resolve_in_path_form() {
         corner.member(engine, 0).unwrap().dense_data().unwrap(),
         &[1.0]
     );
-    let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    let out = EighFullPlan::execute(&plan, engine, &stack, &mut workspace).unwrap();
-    assert_eq!(out.spectra[0][0].values, [1.0, 1.0]);
+    let Eigh { d, .. } =
+        StackedTensorMap::eigh_full(&stack, engine, &[0], &[1], HermitianTol::DEFAULT).unwrap();
+    let spectra = StackedTensorMap::diagview(&d, engine).unwrap();
+    assert_eq!(spectra[0].values, [1.0, 1.0]);
 }

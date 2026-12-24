@@ -50,7 +50,7 @@
 //! | Factorization results | [`Svd`], [`Qr`], [`Lq`], [`LeftPolar`], [`RightPolar`], [`Eigh`], [`Eig`], [`SectorSpectrum`], [`TruncatedSelection`] |
 //! | Reading blocks and files | [`CoupledBlock`], [`CoupledBlockPayload`], [`BlockFusionTrees`], [`FusionTreeLabels`], [`MultiplicityIndex`], [`PersistedScalar`] |
 //! | Failures | [`Error`] |
-//! | Many tensors of one structure | [`StackedTensorMap`], [`StructureSignature`], and the prepared [`EighFullPlan`] with [`EighFullWorkspace`] and [`EighStackOutput`] |
+//! | Many tensors of one structure | [`StackedTensorMap`], [`StructureSignature`] |
 //! | Feature `cuda` | `CudaEngine`, `CudaDeviceId`, `CudaStorage`; `ContractPlan` and `ComposePlan` with `ContractWorkspace` for stacks on a device; `HeteroEngine` with `By`, `BlockShape`, `Mixed` and `Residency` for a payload split between Host and devices |
 //! | Feature `autodiff` | `AdRuntime`, `AdSession`, `AdScalar`, `Tracked`, `DegeneracyPolicy`, `FactorizationAdTol`, `Caution`: gradients in TensorKit's dimension-weighted inner product, which differentiate again for higher derivatives |
 //!
@@ -157,9 +157,9 @@ pub use typed::{
 };
 pub use typed::{
     BlockFusionTrees, ContractSpec, CoupledBlock, CoupledBlockPayload, DecodeLimits, Dest,
-    Direction, Duality, EighFullPlan, EighFullWorkspace, EighStackOutput, Engines, ExecContext,
-    FusionTreeLabels, GradedSpace, LegSelection, PersistedScalar, PhysicalDense, SectorSpectrum,
-    Side, StackedTensorMap, StructureSignature, TensorMap, TruncatedSelection,
+    Direction, Duality, Engines, ExecContext, FusionTreeLabels, GradedSpace, LegSelection,
+    PersistedScalar, PhysicalDense, SectorSpectrum, Side, StackedTensorMap, StructureSignature,
+    TensorMap, TruncatedSelection,
 };
 #[cfg(feature = "cuda")]
 pub use typed::{

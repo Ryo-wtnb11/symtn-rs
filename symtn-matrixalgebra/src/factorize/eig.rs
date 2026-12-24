@@ -1097,7 +1097,8 @@ pub fn order_eigh_sector_into<D: FactorScalar>(
     Ok(())
 }
 
-/// The finite-input admission of [`op::EighFull`](super::op::EighFull), for a prepared caller.
+/// The finite-input admission of [`op::EighFull`](super::op::EighFull), for a caller
+/// that admits its input before it records the operation.
 #[doc(hidden)]
 pub fn require_finite_eigh_input<D: FactorScalar>(data: &[D]) -> Result<(), OperationError> {
     require_finite_factor_input(data, FactorFamily::Eigh)

@@ -1,24 +1,20 @@
-//! The failure rule of the batched Host eigh plan under an injected
-//! dense fault: a failed `execute` leaves `take_output() == None`, and the
-//! next valid call on the same workspace succeeds and equals eager per
-//! member. The oracle is eager per member without injection, over the same
-//! member data.
+//! A stacked Host `eigh_full` under an injected dense fault: the call fails
+//! as a whole, and the next one on the same engine equals eager per member.
+//! The oracle is eager per member without injection, over the same member
+//! data.
 
 use super::*;
 use crate::sector::charge;
-use crate::typed::{BatchError, EighFullPlan, StackedTensorMap};
+use crate::typed::{BatchError, StackedTensorMap};
 
 const COUNT: usize = 3;
 
-fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
-    (
-        GradedSpace::new(
-            U1FusionRule,
-            [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
-        )
-        .unwrap(),
-        GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap(),
+fn u1_leg() -> GradedSpace<U1FusionRule> {
+    GradedSpace::new(
+        U1FusionRule,
+        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
     )
+    .unwrap()
 }
 
 /// `count` tensors `codomain <- domain` with dyadic entries, distinct per
@@ -95,7 +91,7 @@ fn assert_members(label: &str, stack: &StackedTensorMap<U1FusionRule, f64>, expe
 #[test]
 fn an_executor_numerical_failure_is_not_a_member_fault() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    let (v, _) = u1_legs();
+    let v = u1_leg();
     let counts = Arc::new(SpyCounts::default());
     let spy = SpyExecutor::counting(&counts).failing_numerically(
         Kernel::EIGH,
@@ -104,10 +100,8 @@ fn an_executor_numerical_failure_is_not_a_member_fault() {
     );
     let _dense = probe::inject_dense(Box::new(spy));
     let stack = StackedTensorMap::pack(&hermitian_members(&[&v], COUNT, 7)).unwrap();
-    let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut workspace = plan.workspace().unwrap();
     assert!(matches!(
-        plan.execute(engine, &stack, &mut workspace).map(|_| ()),
+        stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT),
         Err(BatchError::Operation(Error::Operation(error)))
             if matches!(
                 *error,
@@ -115,13 +109,12 @@ fn an_executor_numerical_failure_is_not_a_member_fault() {
             )
     ));
     assert!(counts.of(Kernel::EIGH) > 0, "the fault was the executor's");
-    assert!(workspace.take_output().is_none());
 }
 
 #[test]
-fn eigh_failures_leave_no_output_and_the_next_call_recovers() {
+fn the_call_after_a_failed_eigh_equals_eager() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    let (v, _) = u1_legs();
+    let v = u1_leg();
     let expected: Vec<_> = hermitian_members(&[&v], COUNT, 7)
         .iter()
         .map(|input| {
@@ -140,43 +133,15 @@ fn eigh_failures_leave_no_output_and_the_next_call_recovers() {
         .collect();
     let (counts, _dense) = inject_fault(Kernel::EIGH);
     let stack = StackedTensorMap::pack(&hermitian_members(&[&v], COUNT, 7)).unwrap();
-    let other = StackedTensorMap::pack(&members(&[&v], &[&u1_legs().1], 2, 9)).unwrap();
-    let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    let check = |label: &str,
-                 d: &StackedTensorMap<U1FusionRule, f64>,
-                 v: &StackedTensorMap<U1FusionRule, f64>| {
-        let (ds, vs): (Vec<_>, Vec<_>) = expected.iter().cloned().unzip();
-        assert_members(&format!("{label} d"), d, &ds);
-        assert_members(&format!("{label} v"), v, &vs);
-    };
-
-    assert_eq!(counts.of(Kernel::EIGH), 0);
     assert!(matches!(
-        plan.execute(engine, &stack, &mut workspace).map(|_| ()),
+        stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT),
         Err(BatchError::Operation(_))
     ));
     assert!(counts.of(Kernel::EIGH) > 0, "the fault was the backend's");
-    assert!(workspace.take_output().is_none(), "backend error");
-    let output = plan.execute(engine, &stack, &mut workspace).unwrap();
-    check("after backend error", output.d, output.v);
-
-    assert!(matches!(
-        plan.execute(engine, &other, &mut workspace).map(|_| ()),
-        Err(BatchError::Operation(Error::BatchSignatureMismatch {
-            member: None,
-            ..
-        }))
-    ));
-    assert!(workspace.take_output().is_none(), "signature mismatch");
-    let bytes = workspace.retained_bytes();
-    let output = plan.execute(engine, &stack, &mut workspace).unwrap();
-    check("after mismatch", output.d, output.v);
-    assert_eq!(
-        workspace.retained_bytes(),
-        bytes,
-        "a rejected stack of another member count keeps the buffers"
-    );
-    let (d, v) = workspace.take_output().unwrap();
-    check("taken", &d, &v);
+    let Eigh { d, v } = stack
+        .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
+        .unwrap();
+    let (ds, vs): (Vec<_>, Vec<_>) = expected.into_iter().unzip();
+    assert_members("d", &d, &ds);
+    assert_members("v", &v, &vs);
 }

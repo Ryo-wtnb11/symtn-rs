@@ -12,7 +12,7 @@ use symtn::Dest;
 use num_complex::{Complex32, Complex64};
 
 use symtn::sector::U1FusionRule;
-use symtn::{ComposePlan, ContractPlan, ContractSpec, Error, StackedTensorMap, TensorMap};
+use symtn::{ComposePlan, ContractPlan, ContractSpec, StackedTensorMap, TensorMap};
 
 use prepared::{members, u1_legs};
 
@@ -75,9 +75,7 @@ fn eager_members(
 #[cfg(feature = "cuda")]
 mod cuda {
     use super::*;
-    use crate::prepared::eigh::hermitian_members;
-    use symtn::error::BatchError;
-    use symtn::{CudaStorage, EighFullPlan, Engine, HermitianTol};
+    use symtn::{CudaStorage, Engine};
 
     fn host_members(
         engine: &mut dyn Engine,
@@ -151,50 +149,5 @@ mod cuda {
             plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
             assert!(workspace.take_output().is_some(), "{label} recovered");
         }
-    }
-
-    #[test]
-    #[ignore = "requires a real CUDA device"]
-    fn cuda_eigh_failures_leave_no_output() {
-        let engine = &mut symtn::CpuEngine::serial();
-        let cuda = &mut crate::common::cuda_engine();
-        let (v, w) = u1_legs();
-        let good = hermitian_members(&[&v], COUNT, 7);
-        let mut bad = good.clone();
-        bad[1] = members::<_, f64>(&[&v], &[&v], 1, 12).remove(0);
-        let good = StackedTensorMap::pack(&good).unwrap().place(cuda).unwrap();
-        let bad = StackedTensorMap::pack(&bad).unwrap().place(cuda).unwrap();
-        let other = StackedTensorMap::pack(&members::<_, f64>(&[&v], &[&w], 2, 9))
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-        let plan = EighFullPlan::new(cuda, &good, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-        let mut workspace = plan.workspace().unwrap();
-        let first = {
-            let output = plan.execute(cuda, &good, &mut workspace).unwrap();
-            (
-                host_members(engine, output.d),
-                host_members(engine, output.v),
-            )
-        };
-        assert!(matches!(
-            plan.execute(cuda, &other, &mut workspace).map(|_| ()),
-            Err(BatchError::Operation(Error::BatchSignatureMismatch { .. }))
-        ));
-        assert!(workspace.take_output().is_none(), "signature mismatch");
-        plan.execute(cuda, &good, &mut workspace).unwrap();
-        assert!(matches!(
-            plan.execute(cuda, &bad, &mut workspace).map(|_| ()),
-            Err(BatchError::MemberRejected { .. })
-        ));
-        assert!(workspace.take_output().is_none(), "member rejection");
-        let output = plan.execute(cuda, &good, &mut workspace).unwrap();
-        assert_eq!(
-            (
-                host_members(engine, output.d),
-                host_members(engine, output.v)
-            ),
-            first
-        );
     }
 }

@@ -579,19 +579,15 @@ where
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error>;
 
-    /// [`EighFullPlan::execute`]'s solve of every member of `source` into
-    /// `buffers` (allocated when `None`) and `workspace`'s sorted spectra,
-    /// after the plan checked the workspace and the source signature.
+    /// [`StackedTensorMap::eigh_full`] of every member of `source`, whose
+    /// structure `routes` admitted.
     fn eigh_full_stack(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        plan: &EighFullPlan<R, D, Self>,
         source: &StackedTensorMap<R, D, Self>,
-        buffers: &mut Option<super::batched::StackPair<R, D, Self>>,
-        workspace: &mut EighFullWorkspace<R, D, Self>,
-    ) -> Result<(), BatchError>
-    where
-        R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec;
+        routes: &super::batched::EighRoutes<R>,
+        hermitian_tol: HermitianTol,
+    ) -> Result<super::batched::StackEigh<R, D, Self>, BatchError>;
 }
 
 /// The spectrum factor (`s`, `d`) of a decomposition of a
@@ -824,14 +820,10 @@ where
     fn eigh_full_stack(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        plan: &EighFullPlan<R, D>,
         source: &StackedTensorMap<R, D>,
-        buffers: &mut Option<super::batched::StackPair<R, D, Self>>,
-        workspace: &mut EighFullWorkspace<R, D>,
-    ) -> Result<(), BatchError>
-    where
-        R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
-    {
-        plan.run_host(engines, source, buffers, workspace)
+        routes: &super::batched::EighRoutes<R>,
+        hermitian_tol: HermitianTol,
+    ) -> Result<super::batched::StackEigh<R, D, Self>, BatchError> {
+        super::batched::eigh_stack_host(engines, source, routes, hermitian_tol)
     }
 }

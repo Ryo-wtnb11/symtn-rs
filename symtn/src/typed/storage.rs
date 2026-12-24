@@ -261,7 +261,7 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 /// | [`flip`](TensorMap::flip) | `CudaStorage`, `Mixed` | a function over the concrete storage |
 /// | [`materialize`](TensorMap::materialize) | `Tracked`, whose [`adjoint`](TensorMap::adjoint) is already materialized | a function over the concrete storage |
 /// | [`place`](TensorMap::place) | `Tracked` | place at the caller, around the generic function; it names a concrete engine |
-/// | [`StackedTensorMap`] and the prepared plans | `Mixed`, `Tracked` | a function over the concrete storage |
+/// | [`StackedTensorMap`], its methods and the prepared plans | `Mixed`, `Tracked` | a function over the concrete storage |
 ///
 /// Constructors, `otimes`, `cat`, `exp`, `solve` and the other methods of
 /// `TensorMap<R, D>` alone are Host operations: build on the Host, then place

@@ -131,8 +131,8 @@ use crate::tensor_product::{
 
 mod batched;
 pub use batched::{
-    BatchError, EighFullPlan, EighFullWorkspace, EighStackOutput, MemberFault,
-    PayloadRepresentation, SignatureField, StackedTensorMap, StructureSignature,
+    BatchError, MemberFault, PayloadRepresentation, SignatureField, StackedTensorMap,
+    StructureSignature,
 };
 #[cfg(feature = "cuda")]
 pub use batched::{ComposePlan, ContractPlan, ContractWorkspace};
