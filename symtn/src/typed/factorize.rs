@@ -7,6 +7,7 @@ mod exp_solve;
 mod inverse;
 mod mode;
 
+pub(super) use inverse::{admit_rcond, swapped_space};
 pub use mode::FusionMode;
 use mode::{AdjointRule, FactorOp};
 
@@ -636,6 +637,50 @@ where
         vh: S::restrict_leg(engines, &vh, &vh_legs)?,
     };
     Ok((kept, found))
+}
+
+/// One stage of per-sector products in one batched GEMM: per job,
+/// `ops[0](lhs block) · ops[1](rhs block)` overwrites its block of `dst`,
+/// every block a dense column-major one of the flat buffers at its job's
+/// offset, for each of `members` members `strides` elements apart in `dst`,
+/// `lhs` and `rhs`. Callers leave out jobs with an empty extent (their blocks
+/// stay as the callers' buffers hold them); with no job no dense call is made.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn products<D: TensorScalar + symtn_operations::DenseBlockScalar>(
+    engine: &mut dyn symtn_dense::Engine,
+    executor: &mut (dyn symtn_dense::DenseExecutor + Send),
+    (lhs, rhs): (&[D], &[D]),
+    ops: [symtn_dense::MatrixOp; 2],
+    jobs: &[symtn_dense::DenseGemmBatchJob],
+    (members, strides): (usize, [usize; 3]),
+    dst: &mut [D],
+) -> Result<(), symtn_dense::DenseError> {
+    use symtn_dense::{DenseView, DenseViewMut};
+    if jobs.is_empty() {
+        return Ok(());
+    }
+    let runs = symtn_dense::strided_batch_runs(jobs);
+    let (lhs_len, rhs_len, dst_len) = ([lhs.len()], [rhs.len()], [dst.len()]);
+    let lhs = D::dense_read(DenseView::new(lhs, &lhs_len, &[1], 0)?);
+    let rhs = D::dense_read(DenseView::new(rhs, &rhs_len, &[1], 0)?);
+    let dst = D::dense_write(DenseViewMut::new(dst, &dst_len, &[1], 0)?);
+    let (one, zero) = (
+        <D as FactorScalar>::from_real(1.0),
+        <D as FactorScalar>::from_real(0.0),
+    );
+    executor.matmul_batch_axpby_into(
+        engine,
+        dst,
+        lhs,
+        rhs,
+        jobs,
+        &runs,
+        members,
+        strides,
+        ops,
+        one.dense_scalar(),
+        zero.dense_scalar(),
+    )
 }
 
 /// The kernel of the factorization `O` on one storage, for the operations

@@ -594,6 +594,32 @@ where
     where
         V: SpectrumMagnitude,
     {
+        let (spectra, decision) = self.decide_truncation(spectra, 1, truncation)?;
+        Ok(TruncatedSelection {
+            selection: self.masked(&spectra, &decision.kept)?,
+            error: decision.errors[0],
+        })
+    }
+
+    /// The decision of [`Self::find_truncated`] for a stack: each spectrum
+    /// holds its sector's values of `members >= 1` members one after another.
+    /// Returns the spectrum of each mask of the decision, by ascending sector.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn decide_truncation<V>(
+        &self,
+        spectra: &[SectorSpectrum<R::Sector, V>],
+        members: usize,
+        truncation: &Truncation,
+    ) -> Result<
+        (
+            Vec<symtn_matrixalgebra::SectorSpectrum<V>>,
+            symtn_matrixalgebra::seam::BondTruncation,
+        ),
+        Error,
+    >
+    where
+        V: SpectrumMagnitude,
+    {
         let expected = self.leg.sectors().len();
         if spectra.len() != expected {
             return Err(Error::InvalidArgument(format!(
@@ -613,7 +639,7 @@ where
                     entry.sector
                 ))
             })?;
-            if entry.values.len() != degeneracy {
+            if entry.values.len() != degeneracy * members {
                 return Err(Error::InvalidArgument(format!(
                     "spectrum for sector {:?} has {} values, expected the leg degeneracy {degeneracy}",
                     entry.sector,
@@ -639,25 +665,31 @@ where
             EXEC,
             self.rule(),
             &encoded,
+            members,
             truncation,
         )?;
+        Ok((encoded, decision))
+    }
+
+    /// The states `kept` of the `spectra` of this leg, by ascending sector.
+    pub(super) fn masked<V>(
+        &self,
+        spectra: &[symtn_matrixalgebra::SectorSpectrum<V>],
+        kept: &[Vec<bool>],
+    ) -> Result<LegSelection<R>, Error> {
         // An all-discarded sector is omitted; a decision that discards
         // everything is the ordinary bond leg with no sectors.
-        let selection = LegSelection::from_runs(
+        LegSelection::from_runs(
             self,
-            encoded
+            spectra
                 .iter()
-                .zip(&decision.kept)
+                .zip(kept)
                 .filter_map(|(entry, mask)| {
                     let runs = kept_runs(mask);
                     (!runs.is_empty()).then_some((entry.sector, runs))
                 })
                 .collect(),
-        )?;
-        Ok(TruncatedSelection {
-            selection,
-            error: decision.error,
-        })
+        )
     }
 }
 

@@ -1,6 +1,45 @@
 use super::*;
 use symtn_matrixalgebra::seam::FactorSpaceAuthority;
 
+/// Refuses a relative cutoff that [`TensorMap::pinv`] cannot apply.
+pub(in crate::typed) fn admit_rcond(rcond: f64) -> Result<(), Error> {
+    if rcond.is_finite() && rcond >= 0.0 {
+        return Ok(());
+    }
+    Err(Error::InvalidArgument(
+        "pinv rcond must be finite and non-negative".to_string(),
+    ))
+}
+
+/// The mode's output space of `homspace` on the provider of `space`.
+fn output_space<R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    homspace: FusionTreeHomSpace,
+) -> Result<BoundDynamicFusionMapSpace<R>, Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+{
+    <R::Mode as symtn_matrixalgebra::seam::FactorMode<R>>::authority(space)
+        .output_space(homspace)
+        .map_err(|error| R::Mode::map_root_error(EXEC, error))
+}
+
+/// `domain <- codomain` of `space`: the output space of a pseudo-inverse.
+pub(in crate::typed) fn swapped_space<R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+) -> Result<BoundDynamicFusionMapSpace<R>, Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+{
+    let homspace = space.space().homspace();
+    output_space(
+        space,
+        FusionTreeHomSpace::new(homspace.domain().clone(), homspace.codomain().clone()),
+    )
+}
+
 impl<R, D> TensorMap<R, D>
 where
     R: TypedSectorAdmission,
@@ -51,11 +90,7 @@ where
         // the seam repeat this check for their own expert callers, but its
         // compact arm relies on this one, as on the compact admission below.
         // TensorKit's `pinv` has no space check.
-        if !rcond.is_finite() || rcond < 0.0 {
-            return Err(Error::InvalidArgument(
-                "pinv rcond must be finite and non-negative".to_string(),
-            ));
-        }
+        admit_rcond(rcond)?;
         // A lazy adjoint is never compact; the dense stage reads its parent.
         const {
             assert!(matches!(
@@ -128,24 +163,18 @@ where
         }))
     }
 
+    /// `domain <- codomain`: the output of the inverse and pseudo-inverse.
+    fn swapped_output_space(&self) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
+        swapped_space(self.logical_space())
+    }
+
     /// The mode's output space of `homspace` on this tensor's provider: the
     /// space TensorKit's `similar(t, T, homspace)` allocates.
     pub(super) fn factor_output_space(
         &self,
         homspace: FusionTreeHomSpace,
     ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
-        <R::Mode as symtn_matrixalgebra::seam::FactorMode<R>>::authority(self.logical_space())
-            .output_space(homspace)
-            .map_err(|error| R::Mode::map_root_error(EXEC, error))
-    }
-
-    /// `domain <- codomain`: the output of the inverse and pseudo-inverse.
-    fn swapped_output_space(&self) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
-        let homspace = self.logical_space().space().homspace();
-        self.factor_output_space(FusionTreeHomSpace::new(
-            homspace.domain().clone(),
-            homspace.codomain().clone(),
-        ))
+        output_space(self.logical_space(), homspace)
     }
 
     /// The one admission of a compact diagonal's elementwise matrix

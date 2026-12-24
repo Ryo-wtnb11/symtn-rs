@@ -475,6 +475,20 @@ pub fn select_truncation(
     })
 }
 
+/// The error of keeping the positions `kept` of `spectra`:
+/// [`TruncationDecision::error`] of a decision with that mask, summed in the
+/// same order.
+pub(crate) fn discarded_weight(
+    spectra: &[WeightedSpectrum<'_>],
+    kept: &[Vec<bool>],
+    order_key: impl Fn(SectorId) -> SectorOrderKey,
+) -> f64 {
+    let mut order: Vec<usize> = (0..spectra.len()).collect();
+    order.sort_by_cached_key(|&index| (order_key(spectra[index].sector), spectra[index].sector));
+    let sorted: Vec<WeightedSpectrum<'_>> = order.iter().map(|&index| spectra[index]).collect();
+    weighted_norm(&sorted, |sector, position| !kept[order[sector]][position])
+}
+
 fn decide(spectra: &[WeightedSpectrum<'_>], truncation: &Policy) -> TruncationDecision {
     let kept = kept_masks(spectra, truncation);
     let error = discarded_norm(spectra, &kept);

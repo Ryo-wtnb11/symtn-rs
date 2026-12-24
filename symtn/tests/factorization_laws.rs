@@ -1,7 +1,7 @@
 //! One table of the factorizations with a stacked form: how to run each on a
 //! tensor and on a stack, and the law of its result in any valid gauge. The
 //! laws hold for the tensor form, and each member of a stack is the tensor
-//! form's result bit for bit on a serial engine, and on a device where its
+//! form's result, bit for bit on a serial engine for a factorization, and on a device where its
 //! small-block kernels solve. Where the device's provider solves, a member
 //! meets the laws; for QR and LQ blocks of full rank these determine the
 //! compact factors, so they are the Host's.
@@ -10,17 +10,17 @@ use crate::common::{for_each_index, linear, Payload};
 use crate::prepared::{fz2u1_legs, su2_legs, u1_legs};
 use num_complex::Complex64;
 use std::cmp::Ordering;
-use symtn::bounds::{FactorScalar, FactorizationScalar};
+use symtn::bounds::{AdvancedLinalgScalar, FactorScalar};
 use symtn::error::{BatchError, FusionAlgebraError, OperationError};
 use symtn::sector::{
     charge, CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols,
-    SectorCodec, TypedSectorAdmission, U1FusionRule,
+    SectorCodec, TypedSectorAdmission, U1FusionRule, U1Irrep,
 };
 #[cfg(feature = "cuda")]
 use symtn::{expert::cuda_transfer_stats, CudaEngine};
 use symtn::{
     CpuEngine, Eigh, Error, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar,
-    StackedTensorMap, Svd, TensorMap,
+    StackedTensorMap, Svd, TensorMap, Truncation,
 };
 #[cfg(feature = "cuda")]
 use symtn_dense::{cost::CudaSmallFactorCosts, set_cuda_small_factor_costs};
@@ -51,7 +51,7 @@ use symtn::bounds::CudaFactorizationPayload as DeviceScalar;
 #[cfg(not(feature = "cuda"))]
 use symtn::bounds::FactorizationScalar as DeviceScalar;
 
-trait Scalar: Payload + FactorizationScalar + DeviceScalar + FactorScalar<Real = f64> {
+trait Scalar: Payload + AdvancedLinalgScalar + DeviceScalar + FactorScalar<Real = f64> {
     /// A spectrum factor as a tensor of the payload's scalar.
     fn spectrum<R: Rule>(
         engine: &mut CpuEngine,
@@ -248,6 +248,7 @@ fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
                 assert!(values.is_sorted(), "{what} {sector:?}: ascending {values:?}");
             }
         }),
+        row!(pinv(RCOND), p => [p], Any, [], |engine, what, t, f| moore_penrose(engine, what, t, &f[0])),
     ]
 }
 
@@ -316,6 +317,34 @@ fn singular_values<R: Rule, D: Scalar>(
                 assert!(holds, "{what} {sector:?}: ({i}, {j}) = {value}");
             }
         }
+    }
+}
+
+/// A relative cutoff that discards some singular values of the members.
+const RCOND: f64 = 0.4;
+
+/// The four Moore-Penrose conditions of `p` on `t` without its singular
+/// values below the cutoff, which is relative to the largest of all sectors.
+fn moore_penrose<R: Rule, D: Scalar>(
+    engine: &mut CpuEngine,
+    what: &str,
+    t: &TensorMap<R, D>,
+    p: &TensorMap<R, D>,
+) {
+    let (rows, cols) = split(t);
+    let truncation = Truncation::relative_inf_cutoff(RCOND);
+    let (Svd { u, s, vh }, _) = t.svd_trunc(engine, &rows, &cols, &truncation).unwrap();
+    let s = D::spectrum(engine, s).unwrap();
+    let us = u.compose(engine, &s).unwrap();
+    let kept = us.compose(engine, &vh).unwrap();
+
+    let onto_rows = kept.compose(engine, p).unwrap();
+    let onto_cols = p.compose(engine, &kept).unwrap();
+    product(engine, what, &onto_rows, &kept, &kept);
+    product(engine, what, &onto_cols, p, p);
+    for projector in [onto_rows, onto_cols] {
+        let adjoint = dagger(engine, &projector);
+        close(engine, &format!("{what} Hermitian"), &adjoint, &projector);
     }
 }
 
@@ -547,6 +576,11 @@ fn check_members<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Ten
                         actual.structure_signature() == expected.structure_signature(),
                         "{what}: space"
                     );
+                    if row.name == "pinv" {
+                        // The products of a stack are another kernel's.
+                        close(engine, &what, actual, expected);
+                        continue;
+                    }
                     let (actual, expected) = (actual.dense_data(), expected.dense_data());
                     assert!(actual.unwrap() == expected.unwrap(), "{what}: bits");
                 }
@@ -671,12 +705,187 @@ fn check_cuda_members<R: Rule, D: Scalar>(
     }
 }
 
+/// Every member on the common bond is its own truncated SVD to that space,
+/// and discards no more than under its own decision. `$cx` runs the SVDs of
+/// what `$to` places there, and `$home` brings a factor back.
+macro_rules! check_common_bond {
+    ($what:ident, $members:expr, $engine:ident, $cx:ident, |$x:ident| $to:expr, |$y:ident| $home:expr) => {{
+        let members = $members;
+        let (rows, cols) = split(&members[0]);
+        let stack = StackedTensorMap::pack(members).unwrap();
+        let stack = {
+            let $x = &stack;
+            $to
+        };
+        let truncations = [
+            Truncation::rank(3),
+            Truncation::relative_error(0.5),
+            Truncation::rank(0),
+        ];
+        for truncation in truncations {
+            let (Svd { u, s, vh }, kept) = stack.svd_trunc($cx, &rows, &cols, &truncation).unwrap();
+            let [u, vh] = [u, vh].map(|$y| $home);
+            let s = {
+                let $y = s;
+                $home
+            };
+            let bond = Truncation::space(kept.selection.subspace().truncspace());
+            for (i, t) in members.iter().enumerate() {
+                let what = format!("{} {truncation:?} member {i}", $what);
+                let t = {
+                    let $x = t;
+                    $to
+                };
+                let (expected, on_bond) = t.svd_trunc($cx, &rows, &cols, &bond).unwrap();
+                let (_, alone) = t.svd_trunc($cx, &rows, &cols, &truncation).unwrap();
+                assert_eq!(kept.errors[i], on_bond.error, "{what}");
+                assert!(kept.errors[i] <= alone.error, "{what}");
+                assert!(
+                    kept.members[i].subspace() == alone.selection.subspace(),
+                    "{what}"
+                );
+
+                let s = s.member($engine, i).unwrap();
+                let s = D::spectrum($engine, s).unwrap();
+                let actual = [
+                    u.member($engine, i).unwrap(),
+                    s,
+                    vh.member($engine, i).unwrap(),
+                ];
+                let [expected_u, expected_vh] = [expected.u, expected.vh].map(|$y| $home);
+                let s = {
+                    let $y = expected.s;
+                    $home
+                };
+                let s = s.materialize($engine).unwrap();
+                let s = D::spectrum($engine, s).unwrap();
+                for (actual, expected) in actual.iter().zip([&expected_u, &s, &expected_vh]) {
+                    assert!(
+                        actual.structure_signature() == expected.structure_signature(),
+                        "{what}: space"
+                    );
+                    assert!(
+                        actual.dense_data().unwrap() == expected.dense_data().unwrap(),
+                        "{what}: bits"
+                    );
+                }
+            }
+        }
+    }};
+}
+
+fn check_host_common_bond<R: Rule, D: Scalar>(what: &str, _: bool, members: &[TensorMap<R, D>]) {
+    let (engine, cx) = (&mut CpuEngine::serial(), &mut CpuEngine::serial());
+    check_common_bond!(what, members, engine, cx, |x| x, |x| x);
+}
+
+/// The kernels solve, so a member's bits do not depend on the others. The
+/// member count changes no number of transfers or launches.
+#[cfg(feature = "cuda")]
+fn check_cuda_common_bond<R: Rule, D: Scalar>(
+    cuda: &mut CudaEngine,
+    what: &str,
+    _: bool,
+    members: &[TensorMap<R, D>],
+) {
+    let engine = &mut CpuEngine::serial();
+    set_cuda_small_factor_costs(cuda, Some(CudaSmallFactorCosts::ALL_KERNEL));
+    check_common_bond!(
+        what,
+        members,
+        engine,
+        cuda,
+        |x| x.place(cuda).unwrap(),
+        |x| x.place(engine).unwrap()
+    );
+
+    let (rows, cols) = split(&members[0]);
+    let counts = [1, members.len()].map(|count| {
+        let packed = StackedTensorMap::pack(&members[..count]).unwrap();
+        let packed = packed.place(cuda).unwrap();
+        let before = cuda_transfer_stats();
+        let _ = packed
+            .svd_trunc(cuda, &rows, &cols, &Truncation::rank(3))
+            .unwrap();
+        let after = cuda_transfer_stats();
+        [
+            after.h2d_calls - before.h2d_calls,
+            after.d2h_calls - before.d2h_calls,
+            after.device_allocs - before.device_allocs,
+            after.move_launches - before.move_launches,
+            after.small_factor_launches - before.small_factor_launches,
+        ]
+    });
+    assert_eq!(counts[0], counts[1], "svd_trunc {what}: submissions");
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_stacked_svd_trunc_members() {
+    let cuda = &mut crate::common::cuda_engine();
+    for_each_group!(check_cuda_common_bond, cuda);
+}
+
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn cuda_stack_members() {
     let cuda = &mut crate::common::cuda_engine();
     for_each_group!(check_cuda_members, cuda);
+}
+
+#[test]
+fn stacked_svd_trunc_members() {
+    for_each_group!(check_host_common_bond);
+}
+
+/// Every member decides alone, a tie going to the earlier sector, and the
+/// common bond keeps the largest rank in each sector.
+#[test]
+fn common_bond_of_tied_spectra() {
+    let engine = &mut CpuEngine::serial();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 3)]).unwrap();
+    let mut diagonal = |values: [[f64; 3]; 2]| -> TensorMap<_, f64> {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+            let sector = usize::from(*trees.coupled() == U1Irrep::new(1).unwrap());
+            if at[0] == at[1] {
+                values[sector][at[0]]
+            } else {
+                0.0
+            }
+        })
+        .unwrap()
+    };
+    let members = [
+        // The second state is a tie of both sectors.
+        diagonal([[2.0, 1.0, 1.0], [1.0, 1.0, 1.0]]),
+        // The first two are one of each sector.
+        diagonal([[3.0, 1.0, 0.5], [3.0, 1.0, 0.0]]),
+        // All of the first sector ties with the last of the second.
+        diagonal([[1.0, 1.0, 1.0], [1.0, 1.0, 0.0]]),
+    ];
+    let stack = StackedTensorMap::pack(&members).unwrap();
+    let (_, kept) = stack
+        .svd_trunc(engine, &[0], &[1], &Truncation::rank(2))
+        .unwrap();
+    let states = |zero, one| {
+        GradedSpace::new(
+            U1FusionRule,
+            [(charge(0), zero), (charge(1), one)]
+                .into_iter()
+                .filter(|&(_, n)| n > 0),
+        )
+        .unwrap()
+    };
+    let own: Vec<_> = kept.members.iter().map(|m| m.subspace().clone()).collect();
+    assert_eq!(own, [states(2, 0), states(1, 1), states(2, 0)]);
+    assert_eq!(kept.selection.subspace(), &states(2, 1));
+    // One state of sector 0 and two of sector 1 are discarded.
+    let expected = [3.0, 0.25 + 1.0, 1.0 + 1.0].map(f64::sqrt);
+    for (error, expected) in kept.errors.iter().zip(expected) {
+        assert!((error - expected).abs() < 1e-14, "{error} {expected}");
+    }
 }
 
 #[test]
@@ -687,15 +896,25 @@ fn stack_refuses_another_split() {
     let stack = StackedTensorMap::pack(&[t]).unwrap();
     for row in table() {
         let result = row.stack.unwrap()(engine, &stack, (&[1], &[0]));
-        assert!(
-            matches!(
-                result,
-                Err(BatchError::Operation(Error::InvalidArgument(_)))
-            ),
-            "{}",
-            row.name
-        );
+        refused_split(row.name, result.err());
     }
+    let result = stack.svd_trunc(engine, &[1], &[0], &Truncation::rank(1));
+    refused_split("svd_trunc", result.err());
+    // The leg roles come before the cutoff, as for a tensor.
+    let result = stack.pinv(engine, &[1], &[0], f64::NAN);
+    refused_split("pinv", result.err());
+}
+
+/// The refusal names the called method.
+fn refused_split(name: &str, error: Option<BatchError>) {
+    assert!(
+        matches!(
+            &error,
+            Some(BatchError::Operation(Error::InvalidArgument(message)))
+                if message.contains(&format!("stacked {name} "))
+        ),
+        "{name}: {error:?}"
+    );
 }
 
 /// The error of the tensor form on the non-finite member. `eigh_full` names

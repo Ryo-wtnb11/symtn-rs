@@ -9,10 +9,9 @@
 //! hand-written `2j + 1`.
 
 use super::*;
-use crate::seam::decide_bond_truncation;
+use crate::seam::{decide_bond_truncation, BondTruncation};
 #[cfg(test)]
 use crate::su2::su2_rule;
-use crate::TruncationDecision;
 use std::collections::BTreeMap;
 use symtn_core::MultiplicityFreeAdmissionMode;
 
@@ -22,10 +21,11 @@ fn checked_decision(
     provider: &InfallibleGeneric<'_, Su2Generic>,
     spectra: &[SectorSpectrum<f64>],
     truncation: &Truncation,
-) -> TruncationDecision {
+) -> BondTruncation {
     decide_bond_truncation::<CheckedGenericAdmissionMode, _, _>(
         provider,
         spectra,
+        1,
         truncation,
         &CheckedGenericFusion::rule_identity(provider),
         |sector| CheckedGenericFusion::sector_order_key(provider, sector),
@@ -190,6 +190,7 @@ fn multiplicity_free_and_infallible_generic_take_one_rank_decision() {
         let mf = decide_bond_truncation::<MultiplicityFreeAdmissionMode, _, _>(
             &su2_provider_rule,
             &spectra,
+            1,
             &truncation,
             &FusionRule::rule_identity(&su2_provider_rule),
             |sector| FusionRule::sector_order_key(&su2_provider_rule, sector),
@@ -198,8 +199,8 @@ fn multiplicity_free_and_infallible_generic_take_one_rank_decision() {
         let generic = checked_decision(&provider, &spectra, &truncation);
         assert_eq!(mf.kept, generic.kept, "budget {budget}");
         assert_eq!(
-            mf.error.to_bits(),
-            generic.error.to_bits(),
+            mf.errors[0].to_bits(),
+            generic.errors[0].to_bits(),
             "budget {budget}"
         );
     }

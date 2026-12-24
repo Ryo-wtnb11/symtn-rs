@@ -132,8 +132,8 @@ use crate::tensor_product::{
 
 mod batched;
 pub use batched::{
-    BatchError, MemberFault, PayloadRepresentation, SignatureField, StackedTensorMap,
-    StructureSignature,
+    BatchError, MemberFault, PayloadRepresentation, SignatureField, StackTruncation,
+    StackedTensorMap, StructureSignature,
 };
 
 #[cfg(test)]

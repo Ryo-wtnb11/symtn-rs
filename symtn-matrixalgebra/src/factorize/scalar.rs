@@ -214,6 +214,7 @@ pub enum FactorFamily {
     Null,
     Eig,
     Eigh,
+    Pinv,
 }
 
 /// The one finite-input stage of every factorization: a NaN or an
@@ -265,6 +266,8 @@ pub fn nonfinite_factor_input(family: FactorFamily) -> OperationError {
             FactorFamily::Null => "null input components must be finite",
             FactorFamily::Eig => "eig input components must be finite",
             FactorFamily::Eigh => "eigh input components must be finite",
+            // Shared with the compact route, which reads singular values.
+            FactorFamily::Pinv => "pinv singular values must be finite",
         },
     }
 }

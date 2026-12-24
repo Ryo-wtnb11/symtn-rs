@@ -19,6 +19,22 @@ pub enum Read {
     Transposed,
 }
 
+/// The coupled-sector regions of `space`, in sector order.
+pub(super) fn regions_of<R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+) -> Result<Arc<[CoupledSectorRegion]>, Error> {
+    let space = space.space();
+    space
+        .structure()
+        .coupled_sector_regions(space.nout())?
+        .filter(|regions| regions.is_sorted_by_key(CoupledSectorRegion::coupled))
+        .ok_or_else(|| {
+            internal_layout_error(
+                "a factorization needs packed coupled-sector regions in sector order",
+            )
+        })
+}
+
 /// The routes of an operation whose factors, in `kernel`'s output order, have
 /// the spaces `factors`, and whose spectrum, if the kernel has one, lies on
 /// the diagonals of `spectrum`. A source block is solved when the first factor
@@ -30,30 +46,22 @@ pub(super) fn factor_routes<R>(
     factors: impl IntoIterator<Item = BoundDynamicFusionMapSpace<R>>,
     spectrum: Option<BoundDynamicFusionMapSpace<R>>,
 ) -> Result<StackRoutes<R>, Error> {
-    let regions_of = |space: &BoundDynamicFusionMapSpace<R>| {
-        let space = space.space();
-        space
-            .structure()
-            .coupled_sector_regions(space.nout())?
-            .filter(|regions| regions.is_sorted_by_key(CoupledSectorRegion::coupled))
-            .ok_or_else(|| {
-                internal_layout_error(
-                    "a factorization needs packed coupled-sector regions in sector order",
-                )
-            })
-    };
     let placed = |[rows, cols]: [usize; 2]| match read {
         Read::Block => [rows, cols],
         Read::Transposed => [cols, rows],
     };
     let source_regions = regions_of(source)?;
-    // Each source region's place among the solved blocks, given by the first
-    // factor.
-    let mut solved = vec![None; source_regions.len()];
     let mut shapes = Vec::with_capacity(source_regions.len());
-    let mut sources = Vec::with_capacity(source_regions.len());
-    let mut payload = Vec::with_capacity(2);
-    for (index, space) in factors.into_iter().enumerate() {
+    let mut sources: Vec<MemberBlock> = Vec::with_capacity(source_regions.len());
+    // Every region list is in sector order, so solved block `block`, if a
+    // region has a solve, is the next one of `sources`.
+    let solves = |sources: &[MemberBlock], block: usize, region: &CoupledSectorRegion| {
+        let next = sources.get(block).map(|source| source.offset);
+        !region.range().is_empty() && next == Some(region.range().start)
+    };
+    let factors = factors.into_iter();
+    let mut payload = Vec::with_capacity(factors.size_hint().0);
+    for (index, space) in factors.enumerate() {
         let regions = regions_of(&space)?;
         let is_left = (index == 0) == (read == Read::Block);
         let mut blocks = Vec::with_capacity(regions.len());
@@ -63,18 +71,17 @@ pub(super) fn factor_routes<R>(
             let from = source_regions
                 .binary_search_by_key(&region.coupled(), CoupledSectorRegion::coupled)
                 .ok()
-                .filter(|&at| !source_regions[at].range().is_empty());
-            if let (0, Some(at)) = (index, from) {
-                let from = &source_regions[at];
-                solved[at] = Some(shapes.len());
+                .map(|at| &source_regions[at])
+                .filter(|from| !from.range().is_empty());
+            if let (0, Some(from)) = (index, from) {
                 shapes.push(placed([from.rows(), from.cols()]));
                 sources.push(MemberBlock {
                     offset: from.range().start,
                     strides: placed([1, from.rows()]),
                 });
             }
-            let Some((from, block)) = from.and_then(|at| Some((&source_regions[at], solved[at]?)))
-            else {
+            let block = blocks.len();
+            let Some(from) = from.filter(|from| solves(&sources, block, from)) else {
                 if region.rows() != region.cols() {
                     return Err(internal_layout_error(
                         "a factor block without a solve is not square",
@@ -105,8 +112,6 @@ pub(super) fn factor_routes<R>(
                 strides: placed([1, region.rows()]),
             });
         }
-        // Both region lists are in sector order, so an equal count puts
-        // `blocks` in the order of `shapes`.
         if blocks.len() != shapes.len() {
             return Err(internal_layout_error("a solved block has no factor block"));
         }
@@ -121,9 +126,11 @@ pub(super) fn factor_routes<R>(
             let diagonals =
                 crate::typed::inspection::dense_diagonals(&space, "a factorization spectrum")?;
             let mut blocks = Vec::with_capacity(shapes.len());
-            for (region, block) in source_regions.iter().zip(&solved) {
-                let Some(block) = *block else { continue };
-                let [rows, cols]: [usize; 2] = shapes[block];
+            for region in source_regions.iter() {
+                if !solves(&sources, blocks.len(), region) {
+                    continue;
+                }
+                let [rows, cols]: [usize; 2] = shapes[blocks.len()];
                 let diagonal = diagonals
                     .binary_search_by_key(&region.coupled(), |diagonal| diagonal.sector)
                     .ok()

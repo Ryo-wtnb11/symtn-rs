@@ -41,10 +41,11 @@ use symtn_matrixalgebra::seam::ExecutorLease;
 
 use super::super::contract::ContractOp;
 use super::super::factor::{
-    checked_log, hash_tol, judge, products, read_spectrum, regions, ByCoupled, Finding,
+    checked_log, hash_tol, judge, read_spectrum, regions, ByCoupled, Finding,
 };
 use super::super::spectral::Check;
 use super::super::*;
+use crate::typed::factorize::products;
 
 pub(in crate::typed::autodiff) const SYLVESTER_FAMILY: &str = "symtn.sylvester.v1";
 
@@ -343,6 +344,7 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
                         ($lhs, $rhs),
                         [$lhs_op, $rhs_op],
                         $jobs,
+                        (1, [0; 3]),
                         $dst,
                     )
                     .map_err(|error| fail(&error))?

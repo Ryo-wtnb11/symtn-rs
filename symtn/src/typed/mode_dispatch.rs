@@ -54,8 +54,9 @@ where
         _: ExecToken,
         provider: &R,
         spectra: &[symtn_matrixalgebra::SectorSpectrum<V>],
+        members: usize,
         truncation: &Truncation,
-    ) -> Result<symtn_matrixalgebra::TruncationDecision, Error>
+    ) -> Result<symtn_matrixalgebra::seam::BondTruncation, Error>
     where
         V: SpectrumMagnitude,
     {
@@ -63,6 +64,7 @@ where
         symtn_matrixalgebra::seam::decide_bond_truncation::<Self, _, _>(
             provider,
             spectra,
+            members,
             truncation,
             &symtn_core::FusionRule::rule_identity(provider),
             |sector| symtn_core::FusionRule::sector_order_key(provider, sector),
@@ -82,14 +84,16 @@ where
         _: ExecToken,
         provider: &R,
         spectra: &[symtn_matrixalgebra::SectorSpectrum<V>],
+        members: usize,
         truncation: &Truncation,
-    ) -> Result<symtn_matrixalgebra::TruncationDecision, Error>
+    ) -> Result<symtn_matrixalgebra::seam::BondTruncation, Error>
     where
         V: SpectrumMagnitude,
     {
         symtn_matrixalgebra::seam::decide_bond_truncation::<Self, _, _>(
             provider,
             spectra,
+            members,
             truncation,
             &CheckedGenericFusion::rule_identity(provider),
             |sector| CheckedGenericFusion::sector_order_key(provider, sector),
