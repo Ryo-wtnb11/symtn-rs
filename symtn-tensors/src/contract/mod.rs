@@ -24,7 +24,6 @@ pub(crate) use dynamic::{
 #[doc(hidden)]
 pub use route_cuda::{
     execute_storage_contract_members_cuda, execute_storage_contract_resolution_on_cuda,
-    CudaContractMembersWorkspace,
 };
 mod dynamic_space;
 mod fusion;

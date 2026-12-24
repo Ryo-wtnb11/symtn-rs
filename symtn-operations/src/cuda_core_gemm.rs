@@ -18,7 +18,6 @@
 //! keyed by exactly that content.
 
 use core::any::TypeId;
-use std::sync::Arc;
 
 use symtn_dense::cost::CudaGroupedGemmCosts;
 use symtn_dense::{
@@ -425,61 +424,6 @@ where
         })
 }
 
-/// A shared handle to one step's prepared core GEMMs: the job table and the
-/// individual job list, for the plan, payload dtype and engine it was
-/// prepared from. A prepared member workspace keeps one, so its warm replays
-/// never consult, re-split or re-upload through the engine's bounded cache,
-/// whatever evicts there.
-///
-/// Its bytes are charged once. [`CudaCoreGemmTables`] charges them while it
-/// holds the same state; [`Self::retained_bytes`] reports them only when this
-/// handle is the last holder (the cache evicted it).
-#[doc(hidden)]
-#[derive(Clone)]
-pub struct CudaCoreGemmHandle(Arc<PreparedCoreGemm>);
-
-impl CudaCoreGemmHandle {
-    /// `dst = α·coef·op(lhs)·op(rhs) + β·dst` over every block a job of
-    /// `plan` writes, for each of `members` members (`None`: one), on the
-    /// context's stream: one grouped launch for the grouped jobs, then one
-    /// cuBLAS GEMM per individual job in plan order. `β = 0` never reads the
-    /// destination; `α = 0` writes `β·dst` without reading the operands.
-    /// Blocks no job writes are the caller's. Every check (operand lengths
-    /// against every job's extent at every member, identity ops for members)
-    /// runs before the first submission. `plan` must be the plan this state
-    /// was prepared from.
-    #[allow(clippy::too_many_arguments)]
-    pub fn execute<D, C>(
-        &self,
-        ctx: &mut CudaDenseContext,
-        plan: &FusionBlockContractPlan<C>,
-        dst: &mut CudaDenseStorage,
-        lhs: &CudaDenseStorage,
-        rhs: &CudaDenseStorage,
-        members: Option<CudaGemmMembers>,
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError>
-    where
-        D: CudaScalar + RecouplingCoefficientAction<C>,
-        C: Copy + PartialEq + num_traits::One,
-    {
-        self.0
-            .execute(ctx, plan, dst, lhs, rhs, members, alpha, beta)
-    }
-
-    /// Device and host bytes this handle alone keeps alive: the state's bytes
-    /// when no cache entry holds it any longer, else 0 (the cache charges
-    /// them).
-    pub fn retained_bytes(&self) -> usize {
-        if Arc::strong_count(&self.0) == 1 {
-            self.0.device_bytes().saturating_add(self.0.host_bytes())
-        } else {
-            0
-        }
-    }
-}
-
 /// One held state and the complete content it is a function of.
 struct CoreGemmEntry {
     hash: u64,
@@ -487,7 +431,7 @@ struct CoreGemmEntry {
     context: u64,
     ops: [MatrixOp; 2],
     jobs: Vec<JobKey>,
-    prepared: Arc<PreparedCoreGemm>,
+    prepared: PreparedCoreGemm,
 }
 
 impl CoreGemmEntry {
@@ -538,13 +482,12 @@ impl CudaCoreGemmTables {
     }
 
     /// The state this cache holds for `plan`'s content, `D` and the context's
-    /// engine, prepared (and its table uploaded) on the first request and
-    /// shared with every later one.
-    pub fn prepare<D, C>(
+    /// engine, prepared (and its table uploaded) on the first request.
+    fn prepare<D, C>(
         &mut self,
         ctx: &mut CudaDenseContext,
         plan: &FusionBlockContractPlan<C>,
-    ) -> Result<CudaCoreGemmHandle, OperationError>
+    ) -> Result<&PreparedCoreGemm, OperationError>
     where
         D: CudaScalar + RecouplingCoefficientAction<C> + 'static,
         C: Copy + PartialEq + num_traits::One,
@@ -567,10 +510,9 @@ impl CudaCoreGemmTables {
                 && entry.jobs.iter().copied().eq(job_keys::<D, C>(plan))
         });
         if let Some(index) = found {
-            let entry = self.entries.remove(index);
-            let handle = CudaCoreGemmHandle(Arc::clone(&entry.prepared));
-            self.entries.push(entry);
-            return Ok(handle);
+            // Most recently used last.
+            self.entries[index..].rotate_left(1);
+            return Ok(&self.entries[self.entries.len() - 1].prepared);
         }
         let entry = CoreGemmEntry {
             hash,
@@ -578,9 +520,8 @@ impl CudaCoreGemmTables {
             context,
             ops,
             jobs: job_keys::<D, C>(plan).collect(),
-            prepared: Arc::new(PreparedCoreGemm::prepare::<D, C>(ctx, plan)?),
+            prepared: PreparedCoreGemm::prepare::<D, C>(ctx, plan)?,
         };
-        let handle = CudaCoreGemmHandle(Arc::clone(&entry.prepared));
         self.device_bytes = self.device_bytes.saturating_add(entry.device_bytes());
         self.entry_host_bytes = self.entry_host_bytes.saturating_add(entry.host_bytes());
         self.entries.push(entry);
@@ -595,11 +536,17 @@ impl CudaCoreGemmTables {
             self.device_bytes = self.device_bytes.saturating_sub(evicted.device_bytes());
             self.entry_host_bytes = self.entry_host_bytes.saturating_sub(evicted.host_bytes());
         }
-        Ok(handle)
+        Ok(&self.entries[self.entries.len() - 1].prepared)
     }
 
-    /// [`CudaCoreGemmHandle::execute`] with the state [`Self::prepare`]
-    /// returns for `plan`.
+    /// `dst = α·coef·op(lhs)·op(rhs) + β·dst` over every block a job of
+    /// `plan` writes, for each of `members` members (`None`: one), on the
+    /// context's stream: one grouped launch for the grouped jobs, then one
+    /// cuBLAS GEMM per individual job in plan order. `β = 0` never reads the
+    /// destination; `α = 0` writes `β·dst` without reading the operands.
+    /// Blocks no job writes are the caller's. Every check (operand lengths
+    /// against every job's extent at every member, identity ops for members)
+    /// runs before the first submission.
     #[allow(clippy::too_many_arguments)]
     pub fn execute<D, C>(
         &mut self,

@@ -17,7 +17,7 @@
 use std::num::NonZeroUsize;
 
 use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
-use symtn::{ContractSpec, CpuEngine, CudaEngine, TensorMap};
+use symtn::{ContractSpec, CpuEngine, CudaEngine, StackedTensorMap, TensorMap};
 use tenferro_runtime::{ExecutionEngine, ExtensionCacheSelector};
 
 use crate::legs::su2_leg_2_2_1;
@@ -277,6 +277,61 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
     );
     assert_eq!(bits(&first), reference);
     assert_eq!(bits(&again), reference);
+}
+
+/// A stack whose contraction buffers do not fit the store limit: every call
+/// allocates them and releases them at its end, the uploaded coefficients
+/// stay, and the members do not change.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn a_stack_over_the_store_limit_sheds_its_buffers_and_stays_correct() {
+    let _serial = crate::counting_alloc::serial();
+    let host = &mut CpuEngine::serial();
+    let cuda = &mut engine();
+    // Both operands and the output are transformed.
+    let case = crate::contract_cases::u1_reordered::<f64>(host);
+    let mut stack = |tensor| {
+        StackedTensorMap::pack(&[tensor; 5])
+            .unwrap()
+            .place(cuda)
+            .unwrap()
+    };
+    let (lhs, rhs) = (stack(&case.lhs), stack(&case.rhs));
+    let run = |cuda: &mut CudaEngine| uploads(|| lhs.contract(cuda, &rhs, case.spec()).unwrap());
+    let payload = |stack: &StackedTensorMap<_, f64, Device>| -> Vec<Vec<u64>> {
+        let host = &mut CpuEngine::serial();
+        let stack = stack.place(host).unwrap();
+        (0..5)
+            .map(|i| {
+                let member = stack.member(host, i).unwrap();
+                let data = member.dense_data().unwrap();
+                data.iter().map(|x| x.to_bits()).collect()
+            })
+            .collect()
+    };
+    let reference = payload(&run(cuda).0);
+    assert_eq!(run(cuda).1, OUTPUT_ONLY, "everything fits");
+    report(cuda, "warm");
+
+    // One byte below what the device slots need next to every other entry.
+    let (cache, scratch) = (slot(cuda, CACHE_SLOT), slot(cuda, SCRATCH_SLOT));
+    let limit = store_bytes(cuda) - slot(cuda, HOST_SLOT).1 - 1;
+    symtn::scratch::trim(cuda);
+    set_byte_limit(cuda, limit);
+    run(cuda);
+    let costs = [(); 2].map(|()| {
+        let (output, cost) = run(cuda);
+        report(cuda, "over the limit");
+        assert_eq!(payload(&output), reference);
+        assert_eq!(slot(cuda, CACHE_SLOT), cache, "the coefficients stay");
+        assert!(slot(cuda, SCRATCH_SLOT).1 < scratch.1, "the buffers go");
+        assert!(store_bytes(cuda) <= limit);
+        cost
+    });
+    assert_eq!(costs[0], costs[1], "every call costs the same");
+    let [h2d_calls, h2d_bytes, allocs] = costs[0];
+    assert_eq!((h2d_calls, h2d_bytes), (0, 0));
+    assert!(allocs > OUTPUT_ONLY[2], "the buffers are allocated again");
 }
 
 /// `trim` releases everything; the next call is cold and its result is

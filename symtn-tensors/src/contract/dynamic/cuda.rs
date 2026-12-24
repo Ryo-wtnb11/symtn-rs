@@ -1,7 +1,6 @@
-//! The eager device contraction scratch: the buffers
-//! [`execute_storage_contract_resolution_on_cuda`](crate::execute_storage_contract_resolution_on_cuda)
-//! materializes transformed operands and a core destination into. The stage
-//! sequence that uses them is `contract/route_cuda.rs`.
+//! The device contraction scratch: the buffers an eager contraction and a
+//! stacked one materialize transformed operands and a core destination into.
+//! The stage sequence that uses them is `contract/route_cuda.rs`.
 
 use std::any::{Any, TypeId};
 
@@ -12,13 +11,16 @@ use crate::OperationError;
 
 /// Device scratch a general contraction materializes its transformed operands
 /// and its core result into: two source buffers and one core-destination
-/// buffer per (payload dtype, device context), grown monotonically.
+/// buffer per (payload dtype, device context), grown monotonically. A stacked
+/// contraction holds its `B` members in the same buffers.
 ///
 /// It is execution scratch, not a semantic cache. A source buffer is written
 /// in overwrite mode before it is read (every active block assigned, every
 /// inactive layout zeroed), so it never needs a reset; the core-destination
-/// buffer has its active blocks written by the core GEMMs and exactly the
-/// plan's inactive destination blocks zeroed after them, on every call.
+/// buffer has its active blocks written by the core GEMMs and the plan's
+/// inactive destination blocks zeroed after them. An eager call zeroes them
+/// every time; a stacked one skips blocks its predecessor left zero
+/// ([`ScratchEntry::core_zeros`]).
 /// Dropping it changes nothing but the cost of
 /// the next contraction.
 ///
@@ -39,6 +41,10 @@ pub(in crate::contract) struct ScratchEntry {
     scalar: TypeId,
     context: u64,
     bytes: usize,
+    /// Blocks of the core-destination buffer that hold zeros, each with a
+    /// trailing member axis: what the last stacked contraction left. Emptied
+    /// before any other write to that buffer.
+    core_zeros: Vec<CudaRegion>,
     /// `ScratchBuffers<D>` for the entry's `scalar`: a device buffer carries
     /// its payload dtype, so one entry per dtype.
     buffers: Box<dyn Any + Send>,
@@ -60,7 +66,7 @@ impl CudaContractScratch {
     }
 
     /// Host bytes the scratch keeps: the entry list, each entry's boxed
-    /// buffer handles, and the zero-region list with its regions' heap.
+    /// buffer handles, and the zero-region lists with their regions' heap.
     pub fn host_bytes(&self) -> usize {
         let entries = self
             .entries
@@ -71,14 +77,17 @@ impl CudaContractScratch {
                     .len()
                     .saturating_mul(size_of::<ScratchBuffers<f64>>()),
             );
-        self.zero_regions.iter().fold(
-            entries.saturating_add(
-                self.zero_regions
-                    .capacity()
-                    .saturating_mul(size_of::<CudaRegion>()),
-            ),
-            |total, region| total.saturating_add(region.retained_heap_bytes()),
-        )
+        self.entries
+            .iter()
+            .map(|entry| &entry.core_zeros)
+            .chain([&self.zero_regions])
+            .fold(entries, |total, regions| {
+                regions.iter().fold(
+                    total
+                        .saturating_add(regions.capacity().saturating_mul(size_of::<CudaRegion>())),
+                    |total, region| total.saturating_add(region.retained_heap_bytes()),
+                )
+            })
     }
 
     /// Releases every scratch buffer. A memory decision, never a correctness
@@ -89,10 +98,18 @@ impl CudaContractScratch {
     }
 }
 
+/// The scratch of one payload dtype and context, borrowed for a stage.
+pub(in crate::contract) struct ScratchSlots<'a, D: CudaScalar> {
+    pub(in crate::contract) bytes: &'a mut usize,
+    /// [`ScratchEntry::core_zeros`].
+    pub(in crate::contract) core_zeros: &'a mut Vec<CudaRegion>,
+    pub(in crate::contract) buffers: &'a mut ScratchBuffers<D>,
+}
+
 pub(in crate::contract) fn scratch_entry<D: CudaScalar + 'static>(
     entries: &mut Vec<ScratchEntry>,
     context: u64,
-) -> Result<(&mut usize, &mut ScratchBuffers<D>), OperationError> {
+) -> Result<ScratchSlots<'_, D>, OperationError> {
     {
         let scalar = TypeId::of::<D>();
         let index = match entries
@@ -105,6 +122,7 @@ pub(in crate::contract) fn scratch_entry<D: CudaScalar + 'static>(
                     scalar,
                     context,
                     bytes: 0,
+                    core_zeros: Vec::new(),
                     buffers: Box::new(ScratchBuffers::<D> {
                         lhs: None,
                         rhs: None,
@@ -114,14 +132,23 @@ pub(in crate::contract) fn scratch_entry<D: CudaScalar + 'static>(
                 entries.len() - 1
             }
         };
-        let ScratchEntry { bytes, buffers, .. } = &mut entries[index];
+        let ScratchEntry {
+            bytes,
+            core_zeros,
+            buffers,
+            ..
+        } = &mut entries[index];
         let buffers =
             buffers
                 .downcast_mut::<ScratchBuffers<D>>()
                 .ok_or(OperationError::InvalidArgument {
                     message: "device contraction scratch entry holds another payload dtype",
                 })?;
-        Ok((bytes, buffers))
+        Ok(ScratchSlots {
+            bytes,
+            core_zeros,
+            buffers,
+        })
     }
 }
 
@@ -140,6 +167,7 @@ impl CudaContractScratch {
                 continue;
             };
             if let Some(dst) = buffers.dst.as_mut() {
+                entry.core_zeros.clear();
                 let (capacity, active) = (dst.0.capacity(), dst.0.len());
                 let mut fresh = CudaStorage::<D>::upload_owned(ctx, vec![value; capacity]).unwrap();
                 fresh.0.set_active_len(active).unwrap();
@@ -151,15 +179,17 @@ impl CudaContractScratch {
     }
 }
 
-/// Makes `slot` hold at least `len` elements and narrows it to exactly `len`.
+/// Makes `slot` hold at least `len` elements and narrows it to exactly `len`;
+/// `true` when the buffer is new, so every element is zero.
 pub(in crate::contract) fn grow<'a, D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     slot: &'a mut Option<CudaStorage<D>>,
     bytes: &mut usize,
     len: usize,
-) -> Result<&'a mut CudaStorage<D>, OperationError> {
+) -> Result<(&'a mut CudaStorage<D>, bool), OperationError> {
     let capacity = slot.as_ref().map(|buffer| buffer.0.capacity());
-    if capacity.is_none_or(|capacity| capacity < len) {
+    let fresh = capacity.is_none_or(|capacity| capacity < len);
+    if fresh {
         // Why zeroed although every element a replay reads is written
         // first: Tenferro's uninitialized allocation yields an owned tensor
         // only through `unsafe` `UninitOutput::assume_init`, so growth pays
@@ -178,5 +208,5 @@ pub(in crate::contract) fn grow<'a, D: CudaScalar>(
         .0
         .set_active_len(len)
         .map_err(OperationError::Dense)?;
-    Ok(buffer)
+    Ok((buffer, fresh))
 }

@@ -404,7 +404,7 @@ impl StorageContractResolution<f64> {
     /// transform stage must be unconjugated nonzero Single moves.
     #[doc(hidden)]
     pub fn admit_cuda_members(&self) -> Result<(), OperationError> {
-        use symtn_operations::cuda_transform::CudaSingleMemberRegions;
+        use super::route_cuda::admit_member_transform;
         match &self.route {
             ContractRoute::Core { plan, .. } => {
                 plan.require_identity_signed_direct_replay()?;
@@ -412,7 +412,7 @@ impl StorageContractResolution<f64> {
             }
             ContractRoute::CopyC(copy) => {
                 copy.core.require_identity_signed_direct_replay()?;
-                CudaSingleMemberRegions::admit(&copy.transform)?;
+                admit_member_transform(&copy.transform, &[])?;
                 self.admit_cuda_inactive_regions()
             }
             ContractRoute::Part(_) => Err(PART_IS_PLANNED_WHOLE),
@@ -425,11 +425,11 @@ impl StorageContractResolution<f64> {
                     (artifact.rhs_borrowed, &artifact.rhs_transform, rhs_scales),
                 ] {
                     if let (false, Some(structure)) = (borrowed, &transform.transform_structure) {
-                        CudaSingleMemberRegions::admit_scaled(structure, scales)?;
+                        admit_member_transform(structure, scales)?;
                     }
                 }
                 if let Some(output) = &artifact.core_dst {
-                    CudaSingleMemberRegions::admit(&output.output_transform_structure)?;
+                    admit_member_transform(&output.output_transform_structure, &[])?;
                 }
                 Ok(())
             }

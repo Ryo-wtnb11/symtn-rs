@@ -124,7 +124,11 @@ struct GemmArgs<D> {
 
 /// The extent `count` members at `stride` need from an operand whose member
 /// needs `bound`: `(count - 1)·stride + bound`, or nothing when `bound` is 0.
-fn member_extent(bound: usize, stride: usize, count: usize) -> Result<usize, DenseError> {
+pub(super) fn member_extent(
+    bound: usize,
+    stride: usize,
+    count: usize,
+) -> Result<usize, DenseError> {
     if bound == 0 {
         return Ok(0);
     }

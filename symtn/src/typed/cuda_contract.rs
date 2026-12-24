@@ -1,5 +1,6 @@
 use super::cuda_storage::CudaAdmission;
 use super::*;
+use crate::typed::batched::{stacked_len, StackContractExec};
 
 /// The device trace kernel: the terms compiled on the Host, replayed on the
 /// caller's CUDA engine, the placement checked first. Device coefficients
@@ -201,4 +202,80 @@ fn cuda_contract_operand<R, D: CudaPayload>(
         TypedData::Dense(storage) => Ok(storage),
         TypedData::Diagonal(_) => Err(internal_layout_error("CUDA tensors hold no compact data")),
     }
+}
+
+/// The device member replay. Its transformed operands and core destination
+/// live in the engine's contraction scratch, as an eager contraction's do.
+impl<R, D> StackContractExec<R, D> for CudaStorage<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: CudaAdmission<R>,
+    D: CudaPayload,
+{
+    fn contract_members_owned(
+        engines: &mut Engines<'_>,
+        replay: ContractReplay<'_, D, f64>,
+        members: usize,
+        lhs: &Self,
+        rhs: &Self,
+    ) -> Result<Self, TransformExecError> {
+        stacked_len::<D>(replay.destination_len, members)?;
+        let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, lhs))?;
+        ensure_cuda_owns(&lease, "contract", &[&lhs.0, &rhs.0])?;
+        replay.resolution.admit_cuda_members()?;
+        // Zeroed: an output no transform writes keeps its inactive blocks.
+        let mut dst = CudaStorage::zeros_members(&mut lease, replay.destination_len, members)?;
+        let init = symtn_tensors::ContractDestinationInit::Zeroed;
+        let one = D::from_real(1.0);
+        replay_members(&mut lease, &replay, members, &mut dst, lhs, rhs, one, init)?;
+        drop(lease);
+        Ok(dst)
+    }
+
+    /// The route and every region are admitted before the first write to `dst`,
+    /// so a rejected replay leaves the caller's destination byte-identical.
+    fn contract_members_into(
+        engines: &mut Engines<'_>,
+        replay: ContractReplay<'_, D, f64>,
+        members: usize,
+        dst: &mut Self,
+        lhs: &Self,
+        rhs: &Self,
+        alpha: D,
+        beta: D,
+    ) -> Result<(), TransformExecError> {
+        let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, lhs))?;
+        ensure_cuda_owns(&lease, "contract_into", &[&lhs.0, &rhs.0, &dst.0])?;
+        replay.resolution.admit_cuda_members()?;
+        let init = symtn_tensors::ContractDestinationInit::Axpby(beta);
+        replay_members(&mut lease, &replay, members, dst, lhs, rhs, alpha, init)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn replay_members<D: CudaPayload>(
+    lease: &mut crate::engine_lease::CudaCall<'_>,
+    replay: &ContractReplay<'_, D, f64>,
+    members: usize,
+    dst: &mut CudaStorage<D>,
+    lhs: &CudaStorage<D>,
+    rhs: &CudaStorage<D>,
+    alpha: D,
+    init: symtn_tensors::ContractDestinationInit<D>,
+) -> Result<(), TransformExecError> {
+    let (cuda, transforms, scratch, core_gemms) = lease.split_contract();
+    symtn_tensors::execute_storage_contract_members_cuda(
+        cuda,
+        transforms,
+        scratch,
+        core_gemms,
+        replay.resolution,
+        (replay.destination, dst),
+        (replay.lhs, lhs),
+        (replay.rhs, rhs),
+        members,
+        alpha,
+        init,
+    )
+    .map_err(TransformExecError::Replay)
 }

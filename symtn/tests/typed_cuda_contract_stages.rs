@@ -1,6 +1,6 @@
 //! The CUDA contraction stage sequence: eager `contract` /
-//! `contract_into` on every route (Core, CopyC, DynamicTree) and member
-//! replays of one `ContractPlan` on every route.
+//! `contract_into` on every route (Core, CopyC, DynamicTree) and stacked
+//! `contract` / `contract_into` on every route.
 //!
 //! The fixtures are exact in binary: dyadic entries, unit U(1) recoupling and
 //! ±1 fermionic twists, scaled by dyadic factors. Every product and partial
@@ -13,9 +13,9 @@
 //! The transfer and submission counters
 //! `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, core GEMM submissions
 //! (gemm_calls + grouped_gemm_launches), copy_calls, elementwise_calls,
-//! move_launches)` are held to the documented costs of `TensorMap::contract`,
-//! `TensorMap::contract_into`, `ContractPlan::execute` and
-//! `ContractPlan::execute_into`, not to counts recorded at a base revision.
+//! move_launches)` are held to the documented costs of `contract` and
+//! `contract_into` of a `TensorMap` and of a `StackedTensorMap`, not to counts
+//! recorded at a base revision.
 //!
 //! `cargo test -p symtn --no-default-features --features cuda,cpu-faer
 //! --test integration typed_cuda_contract_stages:: -- --ignored --test-threads=1`.
@@ -32,7 +32,7 @@ use contract_cases::{
     poisoned_destination, u1_inactive_cases, u1_non_self_dual, u1_reordered, Case, FermionU1,
 };
 use num_complex::Complex64;
-use symtn::{ContractPlan, GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{GradedSpace, StackedTensorMap, TensorMap};
 
 /// `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, core GEMM submissions
 /// (gemm_calls + grouped_gemm_launches), copy_calls, elementwise_calls,
@@ -278,46 +278,15 @@ fn eager_device_routes_are_bit_equal_to_the_host_within_documented_costs() {
     eager_routes::<Complex64>(cuda, engine);
 }
 
-fn rescaled<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::Engine,
-    case: &Case<R, D>,
-    call: usize,
-    member: usize,
-) -> Case<R, D> {
-    let (call, member) = (call as f64, member as f64);
-    Case {
-        name: case.name,
-        lhs: case
-            .lhs
-            .scale(
-                engine,
-                D::entry(
-                    -0.75 - call / 8.0 + member / 64.0,
-                    (call + 1.0) / 16.0 - member / 128.0,
-                ),
-            )
-            .unwrap(),
-        rhs: case
-            .rhs
-            .scale(engine, D::entry(1.5 + call / 4.0 + member / 32.0, 0.0))
-            .unwrap(),
-        lhs_axes: case.lhs_axes.clone(),
-        rhs_axes: case.rhs_axes.clone(),
-        output_axes: case.output_axes.clone(),
-        dense: case.dense,
-    }
-}
-
-/// One member plan over the B sequences 1, 2, 17, 1 and 4, 2, 4
-/// with fresh values on every call: `execute` (twice, the second warm, on
-/// changed inputs after a rejected call) and `execute_into` a NaN-poisoned
-/// destination through a second workspace.
-/// Every member is bit-equal to the Host stacked `contract` and
-/// to eager device `contract`, within the documented costs: `execute` at a
-/// new member count allocates its zeroed output, and a reused output transfers
-/// nothing; `execute_into` transfers nothing below the member count's high
-/// water; nothing is downloaded; and the submissions of each call do not
-/// depend on `B`.
+/// Stacked calls over the B sequences 1, 2, 17, 1 and 4, 2, 4 with fresh
+/// values on every call: `contract` (first on stale values, then warm after a
+/// rejected call) and `contract_into` a NaN-poisoned destination. Every member
+/// is bit-equal to the Host stacked `contract` and to eager device `contract`,
+/// whose own use of the engine's scratch falls between the stacked calls.
+///
+/// Costs: a warm `contract` allocates its output alone, a `contract_into` at
+/// or below the member count's high water nothing; neither transfers; and the
+/// submissions of either do not depend on `B`.
 fn members<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
@@ -326,69 +295,34 @@ fn members<R: DeviceRule, D: DevicePayload>(
 ) {
     let spec = case.spec();
     // Per call form, the counters of every call.
-    let mut submissions: [Vec<Counters>; 3] = Default::default();
-    let host_one =
-        |pick: fn(&Case<R, D>) -> &TensorMap<R, D>| StackedTensorMap::pack(&[pick(case)]).unwrap();
-    let lhs_one = host_one(|m| &m.lhs);
-    let rhs_one = host_one(|m| &m.rhs);
-    let plan = ContractPlan::new(
-        engine,
-        &lhs_one.place(cuda).unwrap(),
-        &rhs_one.place(cuda).unwrap(),
-        spec,
-    )
-    .unwrap();
+    let mut submissions: [Vec<Counters>; 2] = Default::default();
     for sequence in [&[1usize, 2, 17, 1][..], &[4, 2, 4]] {
+        symtn::scratch::trim(cuda);
         let mut high_water = 0;
-        let mut workspace = plan.workspace().unwrap();
-        let mut into = plan.workspace().unwrap();
         for (call, &count) in sequence.iter().enumerate() {
             let key = format!(
                 "{family} {} {} seq={sequence:?} call={call} B={count}",
                 case.name,
                 D::NAME
             );
-            let cases: Vec<_> = (0..count)
-                .map(|i| rescaled(engine, case, call, i))
+            let cases: Vec<_> = (0..count).map(|i| case.rescaled(engine, call, i)).collect();
+            let stale: Vec<_> = (0..count)
+                .map(|i| case.rescaled(engine, call + 8, i))
                 .collect();
-            let stack = |pick: fn(&Case<R, D>) -> &TensorMap<R, D>| {
+            let stack = |cases: &[Case<R, D>], pick: fn(&Case<R, D>) -> &TensorMap<R, D>| {
                 StackedTensorMap::pack(&cases.iter().map(pick).collect::<Vec<_>>()).unwrap()
             };
-            let (host_lhs, host_rhs) = (stack(|m| &m.lhs), stack(|m| &m.rhs));
+            let (host_lhs, host_rhs) = (stack(&cases, |m| &m.lhs), stack(&cases, |m| &m.rhs));
             let (lhs, rhs) = (host_lhs.place(cuda).unwrap(), host_rhs.place(cuda).unwrap());
-            // The first call writes stale values (a later call's scaling) into
-            // the output the warm call reuses; a rejected call in between keeps
-            // that buffer as the spare.
-            let stale: Vec<_> = (0..count)
-                .map(|i| rescaled(engine, case, call + 8, i))
-                .collect();
-            let stale_stack =
-                |cuda: &mut symtn::CudaEngine, pick: fn(&Case<R, D>) -> &TensorMap<R, D>| {
-                    StackedTensorMap::pack(&stale.iter().map(pick).collect::<Vec<_>>())
-                        .unwrap()
-                        .place(cuda)
-                        .unwrap()
-                };
-            let (stale_lhs, stale_rhs) =
-                (stale_stack(cuda, |m| &m.lhs), stale_stack(cuda, |m| &m.rhs));
+            let stale_lhs = stack(&stale, |m| &m.lhs).place(cuda).unwrap();
+            let stale_rhs = stack(&stale, |m| &m.rhs).place(cuda).unwrap();
             let longer = StackedTensorMap::pack(&vec![&case.rhs; count + 1])
                 .unwrap()
                 .place(cuda)
                 .unwrap();
-            let (_, first) = delta(|| {
-                plan.execute(cuda, &stale_lhs, &stale_rhs, &mut workspace)
-                    .unwrap();
-            });
-            assert!(plan.execute(cuda, &lhs, &longer, &mut workspace).is_err());
-            assert!(workspace.take_output().is_none());
-            let (_, warm) = delta(|| {
-                plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
-            });
-            let returned = workspace
-                .take_output()
-                .unwrap()
-                .place(&mut symtn::CpuEngine::serial())
-                .unwrap();
+            let (_, first) = delta(|| stale_lhs.contract(cuda, &stale_rhs, spec).unwrap());
+            assert!(lhs.contract(cuda, &longer, spec).is_err());
+            let (returned, warm) = delta(|| lhs.contract(cuda, &rhs, spec).unwrap());
             let poison: Vec<_> = cases
                 .iter()
                 .map(|case| poisoned_destination(engine, case))
@@ -397,11 +331,12 @@ fn members<R: DeviceRule, D: DevicePayload>(
                 .unwrap()
                 .place(cuda)
                 .unwrap();
-            let (_, written_counters) = delta(|| {
-                plan.execute_into(cuda, &lhs, &rhs, &mut into, Dest::overwrite(&mut dst))
+            let (_, into) = delta(|| {
+                lhs.contract_into(cuda, &rhs, spec, Dest::overwrite(&mut dst))
                     .unwrap();
             });
-            let written = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
+            let host = &mut symtn::CpuEngine::serial();
+            let (returned, written) = (returned.place(host).unwrap(), dst.place(host).unwrap());
             let expected = host_lhs.contract(engine, &host_rhs, spec).unwrap();
             for (i, member) in cases.iter().enumerate() {
                 let rhs_device = member.rhs.place(cuda).unwrap();
@@ -411,10 +346,10 @@ fn members<R: DeviceRule, D: DevicePayload>(
                     .unwrap()
                     .contract(cuda, &rhs_device, spec)
                     .unwrap()
-                    .place(&mut symtn::CpuEngine::serial())
+                    .place(host)
                     .unwrap();
                 let host = expected.member(engine, i).unwrap();
-                for (form, actual) in [("execute", &returned), ("execute_into", &written)] {
+                for (form, actual) in [("contract", &returned), ("contract_into", &written)] {
                     let actual = actual.member(engine, i).unwrap();
                     for (reference, value) in [("host member", &host), ("eager", &eager)] {
                         assert_bit_equal(
@@ -425,27 +360,19 @@ fn members<R: DeviceRule, D: DevicePayload>(
                     }
                 }
             }
-            // Consecutive counts differ, so `first` meets a new member count
-            // and allocates its zeroed output on the device.
-            assert!(
-                first[3] >= 1 && first[2] == 0,
-                "{key} execute first: {first:?}"
-            );
-            assert_eq!(warm[..4], [0; 4], "{key} execute warm");
-            assert_eq!(written_counters[2], 0, "{key} execute_into downloads");
+            assert_eq!(first[2], 0, "{key} contract first downloads");
+            assert_eq!(warm[..4], [0, 0, 0, 1], "{key} contract warm");
+            assert_eq!(into[2], 0, "{key} contract_into downloads");
             if count <= high_water {
-                assert_eq!(written_counters[..4], [0; 4], "{key} execute_into");
+                assert_eq!(into[..4], [0; 4], "{key} contract_into");
             }
             high_water = high_water.max(count);
-            for (form, counters) in submissions.iter_mut().zip([first, warm, written_counters]) {
+            for (form, counters) in submissions.iter_mut().zip([warm, into]) {
                 form.push(counters);
             }
         }
     }
-    for (form, counters) in ["execute first", "execute warm", "execute_into"]
-        .iter()
-        .zip(&submissions)
-    {
+    for (form, counters) in ["contract", "contract_into"].iter().zip(&submissions) {
         assert!(
             counters.iter().all(|c| c[4..] == counters[0][4..]),
             "{family} {} {}: {form} submissions depend on B: {counters:?}",
@@ -458,8 +385,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
 fn member_routes<D: DevicePayload>(engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine) {
     let [_, identity_output, output_transform] = u1_inactive_cases::<D>(engine);
     members(engine, cuda, "member", &identity_output);
-    // `ContractPlan` resolves this geometry to CopyC (an output transform
-    // over a direct core with one inactive block).
+    // CopyC: an output transform over a direct core with one inactive block.
     members(engine, cuda, "member", &output_transform);
     let host_result = u1_reordered::<D>(engine);
     members(engine, cuda, "member", &host_result);

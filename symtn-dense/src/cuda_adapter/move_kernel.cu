@@ -56,6 +56,7 @@ template <typename T> struct Args {
   const T* src; T* dst; T* ws_src; const T* ws_dst; const T* coef; const i64* table;
   const T* src2; T* dst2; const T* coef2;
   i64 seg_base; i64 seg_count;
+  i64 members; i64 stride_src; i64 stride_dst; i64 stride_src2; i64 stride_dst2;
   T alpha; T beta;
   int beta_mode; int alpha_zero;
 };
@@ -315,12 +316,36 @@ __device__ void recouple_tile(const Args<T>& a) {
   recouple_element<T, R>(a, items + 8 * (i64)l, geom, g - prefix[l]);
 }
 
-extern "C" __global__ void __launch_bounds__(256) symtn_recouple_f32(Args<float> a) { recouple_tile<float, float>(a); }
-extern "C" __global__ void __launch_bounds__(256) symtn_recouple_f64(Args<double> a) { recouple_tile<double, double>(a); }
-extern "C" __global__ void __launch_bounds__(256) symtn_recouple_c32(Args<Cx<float>> a) { recouple_tile<Cx<float>, float>(a); }
-extern "C" __global__ void __launch_bounds__(256) symtn_recouple_c64(Args<Cx<double>> a) { recouple_tile<Cx<double>, double>(a); }
+// The launch's operands at member m: the table describes one member, and m
+// moves the operand bases by m strides.
+template <typename T> __device__ inline Args<T> at_member(Args<T> a, i64 m) {
+  a.src += m * a.stride_src; a.dst += m * a.stride_dst;
+  a.src2 += m * a.stride_src2; a.dst2 += m * a.stride_dst2;
+  return a;
+}
 
-extern "C" __global__ void __launch_bounds__(256) symtn_move_f32(Args<float> a) { move_tile<float, float>(a); }
-extern "C" __global__ void __launch_bounds__(256) symtn_move_f64(Args<double> a) { move_tile<double, double>(a); }
-extern "C" __global__ void __launch_bounds__(256) symtn_move_c32(Args<Cx<float>> a) { move_tile<Cx<float>, float>(a); }
-extern "C" __global__ void __launch_bounds__(256) symtn_move_c64(Args<Cx<double>> a) { move_tile<Cx<double>, double>(a); }
+// The grid's x-dimension is the tiles of one member and its y-dimension the
+// members, which the loop strides over when they outnumber the grid's limit.
+// The barrier keeps one member's shared arrays from the next one's.
+template <typename T, typename R> __device__ void recouple_members(const Args<T>& a) {
+  for (i64 m = blockIdx.y; m < a.members; m += gridDim.y) {
+    recouple_tile<T, R>(at_member(a, m));
+    __syncthreads();
+  }
+}
+template <typename T, typename R> __device__ void move_members(const Args<T>& a) {
+  for (i64 m = blockIdx.y; m < a.members; m += gridDim.y) {
+    move_tile<T, R>(at_member(a, m));
+    __syncthreads();
+  }
+}
+
+extern "C" __global__ void __launch_bounds__(256) symtn_recouple_f32(Args<float> a) { recouple_members<float, float>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_recouple_f64(Args<double> a) { recouple_members<double, double>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_recouple_c32(Args<Cx<float>> a) { recouple_members<Cx<float>, float>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_recouple_c64(Args<Cx<double>> a) { recouple_members<Cx<double>, double>(a); }
+
+extern "C" __global__ void __launch_bounds__(256) symtn_move_f32(Args<float> a) { move_members<float, float>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_move_f64(Args<double> a) { move_members<double, double>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_move_c32(Args<Cx<float>> a) { move_members<Cx<float>, float>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_move_c64(Args<Cx<double>> a) { move_members<Cx<double>, double>(a); }

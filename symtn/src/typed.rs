@@ -30,7 +30,8 @@
 //!   `TwistExec`, `FlipExec`, `FactorExec`, `LqExec`, `PolarExec`, `RestrictExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
 //!   `MaterializeExec` and `StackExec` (all subtraits of `TypedStorage`
 //!   except `StackExec`, which is payload-only) supply only the storage kernels
-//!   the shared body calls. `ScaleByInverse` is implemented by the type a
+//!   the shared body calls. `StackContractExec`, a subtrait of `ContractExec`,
+//!   supplies the member replay of a stack. `ScaleByInverse` is implemented by the type a
 //!   storage's `norm` returns, which scales its tensor for `normalize`.
 //!
 //! Neither axis has a public path; the exceptions are the traits
@@ -43,7 +44,8 @@
 //! methods in one of two ways:
 //!
 //! - it is `pub(crate)`, which makes them private to a caller
-//!   (`ElementwiseExec`, `TwistExec`, `TraceExec`, `ScaleByInverse`);
+//!   (`ElementwiseExec`, `TwistExec`, `TraceExec`, `StackContractExec`,
+//!   `ScaleByInverse`);
 //! - its methods take an `ExecToken` (`storage.rs`), a value only this crate
 //!   can construct. Why not `pub(crate)` everywhere: a caller cannot use a
 //!   public method whose signature names an associated type of a private
@@ -134,8 +136,6 @@ pub use batched::{
     BatchError, MemberFault, PayloadRepresentation, SignatureField, StackedTensorMap,
     StructureSignature,
 };
-#[cfg(feature = "cuda")]
-pub use batched::{ComposePlan, ContractPlan, ContractWorkspace};
 
 #[cfg(test)]
 mod lazy_adjoint_tests;

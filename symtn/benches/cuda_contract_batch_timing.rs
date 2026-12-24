@@ -1,4 +1,4 @@
-//! Timing harness for the CUDA `ContractPlan` batch (Core, SwappedCore,
+//! Timing harness for stacked `contract` on CUDA (Core, SwappedCore,
 //! signed Core and DynamicTree routes) against the eager per-member loop.
 //! Run on a free GPU with `cargo bench -p symtn --no-default-features
 //! --features cuda,cpu-faer --bench cuda_contract_batch_timing`.
@@ -7,8 +7,7 @@
 //! submission without an explicit device synchronization, so they are not GPU
 //! completion times. Host allocation counts cover the calling thread and CUDA
 //! counters cover symtn's submission boundary, not provider-internal kernels
-//! or allocations. Fresh output is already zeroed, so warm minus cold GEMM
-//! submissions counts inactive-region zero writes.
+//! or allocations.
 
 #[path = "../../tests/support/su2.rs"]
 mod su2;
@@ -37,9 +36,7 @@ use contract_cases::{
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
-use symtn::{
-    ContractPlan, CpuEngine, CudaDeviceId, CudaEngine, Engine, StackedTensorMap, TensorMap,
-};
+use symtn::{CpuEngine, CudaDeviceId, CudaEngine, Engine, StackedTensorMap, TensorMap};
 
 #[global_allocator]
 static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAllocator;
@@ -102,72 +99,60 @@ fn median(mut samples: Vec<Observation>) -> Observation {
     samples[samples.len() / 2]
 }
 
-fn dynamic_tree_release_measurement() {
-    fn run<R: DeviceRule>(cpu: &mut dyn Engine, cuda: &mut symtn::CudaEngine, case: &Case<R, f64>) {
-        for count in [1, 2, 17] {
-            let left: Vec<_> = (0..count)
-                .map(|i| case.lhs.scale(&mut *cpu, 1.0 + i as f64 / 8.0).unwrap())
-                .collect();
-            let right: Vec<_> = (0..count)
-                .map(|i| case.rhs.scale(&mut *cpu, 1.0 - i as f64 / 32.0).unwrap())
-                .collect();
-            let lhs = StackedTensorMap::pack(&left).unwrap().place(cuda).unwrap();
-            let rhs = StackedTensorMap::pack(&right).unwrap().place(cuda).unwrap();
-            let (plan, compile) =
-                observe(|| ContractPlan::new(&mut *cuda, &lhs, &rhs, case.spec()).unwrap());
-            let (mut workspace, reserve) = observe(|| plan.workspace().unwrap());
-            let (_, cold) = observe(|| {
-                black_box(
-                    plan.execute(&mut *cuda, &lhs, &rhs, &mut workspace)
-                        .unwrap(),
-                );
-            });
-            let median_of =
-                |run: &mut dyn FnMut()| median((0..11).map(|_| observe(&mut *run).1).collect());
-            let warm = median_of(&mut || {
-                black_box(
-                    plan.execute(&mut *cuda, &lhs, &rhs, &mut workspace)
-                        .unwrap(),
-                );
-            });
-            let dest = case.host(&mut *cpu);
-            let mut dst = StackedTensorMap::pack(&vec![&dest; count])
-                .unwrap()
-                .place(&mut *cuda)
+fn run<R: DeviceRule>(cpu: &mut dyn Engine, cuda: &mut CudaEngine, case: &Case<R, f64>) {
+    let median_of = |run: &mut dyn FnMut()| median((0..11).map(|_| observe(&mut *run).1).collect());
+    for count in [1, 2, 17] {
+        let left: Vec<_> = (0..count)
+            .map(|i| case.lhs.scale(&mut *cpu, 1.0 + i as f64 / 8.0).unwrap())
+            .collect();
+        let right: Vec<_> = (0..count)
+            .map(|i| case.rhs.scale(&mut *cpu, 1.0 - i as f64 / 32.0).unwrap())
+            .collect();
+        let lhs = StackedTensorMap::pack(&left).unwrap().place(cuda).unwrap();
+        let rhs = StackedTensorMap::pack(&right).unwrap().place(cuda).unwrap();
+        // The cold call plans the route and uploads its device state.
+        symtn::cache::clear();
+        symtn::scratch::trim(cuda);
+        let (_, cold) = observe(|| {
+            black_box(lhs.contract(cuda, &rhs, case.spec()).unwrap());
+        });
+        let warm = median_of(&mut || {
+            black_box(lhs.contract(cuda, &rhs, case.spec()).unwrap());
+        });
+        let dest = case.host(&mut *cpu);
+        let mut dst = StackedTensorMap::pack(&vec![&dest; count])
+            .unwrap()
+            .place(cuda)
+            .unwrap();
+        let warm_into = median_of(&mut || {
+            lhs.contract_into(cuda, &rhs, case.spec(), Dest::overwrite(&mut dst))
                 .unwrap();
-            let warm_into = median_of(&mut || {
-                plan.execute_into(
-                    &mut *cuda,
-                    &lhs,
-                    &rhs,
-                    &mut workspace,
-                    Dest::overwrite(&mut dst),
-                )
-                .unwrap();
-            });
-            let eager_inputs: Vec<_> = left
-                .iter()
-                .zip(&right)
-                .map(|(a, b)| (a.place(&mut *cuda).unwrap(), b.place(&mut *cuda).unwrap()))
-                .collect();
-            let eager = median_of(&mut || {
-                for (a, b) in &eager_inputs {
-                    black_box(a.contract(&mut *cuda, b, case.spec()).unwrap());
-                }
-            });
-            eprintln!(
-                "{} B={count} f64: compile={compile}; workspace={reserve}; cold={cold}; warm={warm}; warm_into={warm_into}; eager_members={eager}; retained_workspace_bytes={}",
-                case.name,
-                workspace.retained_bytes()
-            );
-        }
+        });
+        let retained = symtn::scratch::engine_stats(cuda).retained_bytes;
+        let eager_inputs: Vec<_> = left
+            .iter()
+            .zip(&right)
+            .map(|(a, b)| (a.place(cuda).unwrap(), b.place(cuda).unwrap()))
+            .collect();
+        let eager = median_of(&mut || {
+            for (a, b) in &eager_inputs {
+                black_box(a.contract(cuda, b, case.spec()).unwrap());
+            }
+        });
+        eprintln!(
+            "{} B={count} f64: cold={cold}; warm={warm}; warm_into={warm_into}; eager_members={eager}; engine_retained_bytes={retained}",
+            case.name
+        );
     }
+}
+
+fn main() {
     let cpu = &mut CpuEngine::serial();
     let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
-    let case = &u1_inactive_cases::<f64>(cpu)[1];
-    run(cpu, cuda, case);
-    let case = u1_reordered::<f64>(cpu);
-    run(cpu, cuda, &case);
+    let [_, inactive, _] = u1_inactive_cases::<f64>(cpu);
+    run(cpu, cuda, &inactive);
+    let reordered = u1_reordered::<f64>(cpu);
+    run(cpu, cuda, &reordered);
     for case in fermionic_twist_roles::<FermionU1, f64>(
         cpu,
         &fermion_u1(),
@@ -181,242 +166,26 @@ fn dynamic_tree_release_measurement() {
     ) {
         run(cpu, cuda, &case);
     }
-}
-
-fn direct_core_release_measurement() {
-    let cpu = &mut CpuEngine::serial();
-    let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
     for (case, _) in candidate_core_probes::<_, f64>(cpu, &su2()) {
-        if !matches!(case.name, "C1" | "C2") {
-            continue;
-        }
-        for count in [1, 2, 17] {
-            let left: Vec<_> = (0..count)
-                .map(|i| case.lhs.scale(&mut *cpu, 1.0 + i as f64 / 8.0).unwrap())
-                .collect();
-            let right: Vec<_> = (0..count)
-                .map(|i| case.rhs.scale(&mut *cpu, 1.0 - i as f64 / 32.0).unwrap())
-                .collect();
-            let ((host_lhs, host_rhs), pack) = observe(|| {
-                (
-                    StackedTensorMap::pack(&left).unwrap(),
-                    StackedTensorMap::pack(&right).unwrap(),
-                )
-            });
-            let ((lhs, rhs), upload) = observe(|| {
-                (
-                    host_lhs.place(&mut *cuda).unwrap(),
-                    host_rhs.place(&mut *cuda).unwrap(),
-                )
-            });
-            let (plan, compile) =
-                observe(|| ContractPlan::new(&mut *cuda, &lhs, &rhs, case.spec()).unwrap());
-            let (mut workspace, reserve) = observe(|| plan.workspace().unwrap());
-            let (_, cold_returned) = observe(|| {
-                black_box(
-                    plan.execute(&mut *cuda, &lhs, &rhs, &mut workspace)
-                        .unwrap(),
-                );
-            });
-            let warm_returned = median(
-                (0..11)
-                    .map(|_| {
-                        observe(|| {
-                            black_box(
-                                plan.execute(&mut *cuda, &lhs, &rhs, &mut workspace)
-                                    .unwrap(),
-                            );
-                        })
-                        .1
-                    })
-                    .collect(),
-            );
-            let dest = case.host(&mut *cpu);
-            let mut dst = StackedTensorMap::pack(&vec![&dest; count])
-                .unwrap()
-                .place(&mut *cuda)
-                .unwrap();
-            let (_, first_into) = observe(|| {
-                plan.execute_into(
-                    &mut *cuda,
-                    &lhs,
-                    &rhs,
-                    &mut workspace,
-                    Dest::overwrite(&mut dst),
-                )
-                .unwrap();
-                black_box(&dst);
-            });
-            let warm_into = median(
-                (0..11)
-                    .map(|_| {
-                        observe(|| {
-                            plan.execute_into(
-                                &mut *cuda,
-                                &lhs,
-                                &rhs,
-                                &mut workspace,
-                                Dest::overwrite(&mut dst),
-                            )
-                            .unwrap();
-                            black_box(&dst);
-                        })
-                        .1
-                    })
-                    .collect(),
-            );
-            let eager_inputs: Vec<_> = left
-                .iter()
-                .zip(&right)
-                .map(|(a, b)| (a.place(&mut *cuda).unwrap(), b.place(&mut *cuda).unwrap()))
-                .collect();
-            let eager = median(
-                (0..11)
-                    .map(|_| {
-                        observe(|| {
-                            for (a, b) in &eager_inputs {
-                                black_box(a.contract(&mut *cuda, b, case.spec()).unwrap());
-                            }
-                        })
-                        .1
-                    })
-                    .collect(),
-            );
-            let retained = workspace.retained_bytes();
-            let (_, teardown) = observe(|| {
-                drop(workspace);
-                drop(plan);
-            });
-            let zero_submissions = warm_returned.cuda.gemm_calls - cold_returned.cuda.gemm_calls;
-            eprintln!("{} B={count} f64 CUDA0: pack={pack}; upload={upload}; compile={compile}; workspace={reserve}; cold_returned={cold_returned}; warm_returned={warm_returned}; first_into={first_into}; warm_into={warm_into}; eager_members={eager}; zero_region_submissions_per_warm={zero_submissions}; retained_workspace_bytes={retained}; teardown={teardown}", case.name);
+        if matches!(case.name, "C1" | "C2") {
+            run(cpu, cuda, &case);
         }
     }
-}
-
-fn signed_core_release_measurement() {
-    let cpu = &mut CpuEngine::serial();
-    let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
     let space = fermion_u1();
     let dual = space.dual().unwrap();
-    let a = TensorMap::<_, f64>::from_subblock_fn(&mut *cpu, [&space], [&dual], fill(201)).unwrap();
-    let b = TensorMap::<_, f64>::from_subblock_fn(&mut *cpu, [&dual], [&space], fill(202)).unwrap();
+    let a = TensorMap::<_, f64>::from_subblock_fn(cpu, [&space], [&dual], fill(201)).unwrap();
+    let b = TensorMap::<_, f64>::from_subblock_fn(cpu, [&dual], [&space], fill(202)).unwrap();
     for swapped in [false, true] {
+        let (lhs, rhs) = if swapped { (&b, &a) } else { (&a, &b) };
         let case = Case {
-            name: if swapped {
-                "signed swapped"
-            } else {
-                "signed direct"
-            },
-            lhs: if swapped { b.clone() } else { a.clone() },
-            rhs: if swapped { a.clone() } else { b.clone() },
+            name: ["signed direct", "signed swapped"][usize::from(swapped)],
+            lhs: lhs.clone(),
+            rhs: rhs.clone(),
             lhs_axes: vec![usize::from(!swapped)],
             rhs_axes: vec![usize::from(swapped)],
             output_axes: if swapped { vec![1, 0] } else { vec![0, 1] },
             dense: false,
         };
-        for count in [1, 2, 17] {
-            let left: Vec<_> = (0..count)
-                .map(|i| case.lhs.scale(&mut *cpu, 1.0 + i as f64 / 8.0).unwrap())
-                .collect();
-            let right: Vec<_> = (0..count)
-                .map(|i| case.rhs.scale(&mut *cpu, 1.0 - i as f64 / 32.0).unwrap())
-                .collect();
-            let ((host_lhs, host_rhs), pack) = observe(|| {
-                (
-                    StackedTensorMap::pack(&left).unwrap(),
-                    StackedTensorMap::pack(&right).unwrap(),
-                )
-            });
-            let ((lhs, rhs), upload) = observe(|| {
-                (
-                    host_lhs.place(&mut *cuda).unwrap(),
-                    host_rhs.place(&mut *cuda).unwrap(),
-                )
-            });
-            let (plan, compile) =
-                observe(|| ContractPlan::new(&mut *cuda, &lhs, &rhs, case.spec()).unwrap());
-            let (mut workspace, reserve) = observe(|| plan.workspace().unwrap());
-            let (_, cold) = observe(|| {
-                black_box(
-                    plan.execute(&mut *cuda, &lhs, &rhs, &mut workspace)
-                        .unwrap(),
-                );
-            });
-            let warm = median(
-                (0..11)
-                    .map(|_| {
-                        observe(|| {
-                            black_box(
-                                plan.execute(&mut *cuda, &lhs, &rhs, &mut workspace)
-                                    .unwrap(),
-                            );
-                        })
-                        .1
-                    })
-                    .collect(),
-            );
-            let dest = case.host(&mut *cpu);
-            let mut dst = StackedTensorMap::pack(&vec![&dest; count])
-                .unwrap()
-                .place(&mut *cuda)
-                .unwrap();
-            let (_, first_into) = observe(|| {
-                plan.execute_into(
-                    &mut *cuda,
-                    &lhs,
-                    &rhs,
-                    &mut workspace,
-                    Dest::overwrite(&mut dst),
-                )
-                .unwrap()
-            });
-            let warm_into = median(
-                (0..11)
-                    .map(|_| {
-                        observe(|| {
-                            plan.execute_into(
-                                &mut *cuda,
-                                &lhs,
-                                &rhs,
-                                &mut workspace,
-                                Dest::overwrite(&mut dst),
-                            )
-                            .unwrap();
-                        })
-                        .1
-                    })
-                    .collect(),
-            );
-            let eager_inputs: Vec<_> = left
-                .iter()
-                .zip(&right)
-                .map(|(a, b)| (a.place(&mut *cuda).unwrap(), b.place(&mut *cuda).unwrap()))
-                .collect();
-            let eager = median(
-                (0..11)
-                    .map(|_| {
-                        observe(|| {
-                            for (a, b) in &eager_inputs {
-                                black_box(a.contract(&mut *cuda, b, case.spec()).unwrap());
-                            }
-                        })
-                        .1
-                    })
-                    .collect(),
-            );
-            let retained = workspace.retained_bytes();
-            let (_, teardown) = observe(|| {
-                drop(workspace);
-                drop(plan);
-            });
-            eprintln!("{} B={count} f64 CUDA0 unsynchronized_host_submission: pack={pack}; upload={upload}; compile={compile}; workspace={reserve}; cold={cold}; warm_median={warm}; first_into={first_into}; warm_into_median={warm_into}; eager_members={eager}; retained_workspace_bytes={retained}; teardown={teardown}",
-                case.name);
-        }
+        run(cpu, cuda, &case);
     }
-}
-
-fn main() {
-    dynamic_tree_release_measurement();
-    direct_core_release_measurement();
-    signed_core_release_measurement();
 }

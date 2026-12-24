@@ -392,7 +392,7 @@ pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
         // that holds at one member and not at several, so the submission
         // structure of a member replay would depend on its member count.
         // The region scale is one submission over every member at any count,
-        // and a prepared member workspace keeps the templates it reads.
+        // and the engine keeps the templates it reads.
         return cuda_region_scale::<D>(ctx, dst, &dst_region, beta);
     }
     let stride =

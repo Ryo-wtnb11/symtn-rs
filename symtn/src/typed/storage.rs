@@ -68,7 +68,7 @@ impl<D> sealed::Sealed for Vec<D> {
 ///
 /// The family execution traits (e.g. `ReduceExec`) are its subtraits. The
 /// CUDA impls admit the rules of either admission mode with `f64` categorical
-/// coefficients; prepared plans keep multiplicity-free bounds. A rule or
+/// coefficients; stacks keep multiplicity-free bounds. A rule or
 /// payload outside a family's bound has no device method for it at all. The
 /// dispatch pattern is described in the "Operation dispatch" section of the
 /// module documentation of `typed.rs`.
@@ -261,7 +261,7 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 /// | [`flip`](TensorMap::flip) | `CudaStorage`, `Mixed` | a function over the concrete storage |
 /// | [`materialize`](TensorMap::materialize) | `Tracked`, whose [`adjoint`](TensorMap::adjoint) is already materialized | a function over the concrete storage |
 /// | [`place`](TensorMap::place) | `Tracked` | place at the caller, around the generic function; it names a concrete engine |
-/// | [`StackedTensorMap`], its methods and the prepared plans | `Mixed`, `Tracked` | a function over the concrete storage |
+/// | [`StackedTensorMap`] and its methods | `Mixed`, `Tracked` | a function over the concrete storage |
 ///
 /// Constructors, `otimes`, `cat`, `exp`, `solve` and the other methods of
 /// `TensorMap<R, D>` alone are Host operations: build on the Host, then place

@@ -861,6 +861,10 @@ impl<R, D, S> symtn::StackedTensorMap<R, D, S> where R: symtn_sectors::algebra::
 pub fn symtn::StackedTensorMap<R, D, S>::restrict_leg(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &[(usize, &symtn::LegSelection<R>)]) -> core::result::Result<Self, symtn::Error> where <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::__network::TypedTensorRootDispatch<R>
 impl<R, D, S> symtn::StackedTensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission<Sector = <R as symtn_sectors::algebra::SectorCodec>::Sector, Error = symtn_sectors::algebra::FusionAlgebraError, Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::bounds::FactorizationScalar, S: symtn::typed::factorize::FactorExec<R, D> + symtn::typed::batched::StackExec<D>
 pub fn symtn::StackedTensorMap<R, D, S>::eigh_full(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &[usize], &[usize], symtn_matrixalgebra::factorize::eig::HermitianTol) -> core::result::Result<symtn_matrixalgebra::results::Eigh<Self, symtn::StackedTensorMap<R, <D as symtn_matrixalgebra::factorize::scalar::FactorScalar>::Real, <S as symtn::typed::factorize::FactorExec>::Spectrum>>, symtn::error::BatchError>
+impl<R, D, S> symtn::StackedTensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission<Sector = <R as symtn_sectors::algebra::SectorCodec>::Sector, Error = symtn_sectors::algebra::FusionAlgebraError, Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::bounds::TensorScalar, S: StackContractExec<R, D>
+pub fn symtn::StackedTensorMap<R, D, S>::compose(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &Self) -> core::result::Result<Self, symtn::Error>
+pub fn symtn::StackedTensorMap<R, D, S>::contract(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &Self, symtn::ContractSpec<'_>) -> core::result::Result<Self, symtn::Error>
+pub fn symtn::StackedTensorMap<R, D, S>::contract_into(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &Self, symtn::ContractSpec<'_>, symtn::Dest<'_, Self, D>) -> core::result::Result<(), symtn::Error>
 impl<R, D, S> symtn::StackedTensorMap<R, D, S>
 pub fn symtn::StackedTensorMap<R, D, S>::len(&self) -> usize
 pub fn symtn::StackedTensorMap<R, D, S>::signature(&self) -> &symtn::StructureSignature
@@ -869,10 +873,6 @@ pub fn symtn::StackedTensorMap<R, D, S>::place<E>(&self, &mut E) -> core::result
 impl<R, D> symtn::StackedTensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, D: core::marker::Copy
 pub fn symtn::StackedTensorMap<R, D>::member(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, usize) -> core::result::Result<symtn::TensorMap<R, D>, symtn::Error>
 pub fn symtn::StackedTensorMap<R, D>::pack<T: core::convert::AsRef<symtn::TensorMap<R, D>>>(&[T]) -> core::result::Result<Self, symtn::Error>
-impl<R, D> symtn::StackedTensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission<Sector = <R as symtn_sectors::algebra::SectorCodec>::Sector, Error = symtn_sectors::algebra::FusionAlgebraError, Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::bounds::TensorScalar
-pub fn symtn::StackedTensorMap<R, D>::compose(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &Self) -> core::result::Result<Self, symtn::Error>
-pub fn symtn::StackedTensorMap<R, D>::contract(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &Self, symtn::ContractSpec<'_>) -> core::result::Result<Self, symtn::Error>
-pub fn symtn::StackedTensorMap<R, D>::contract_into(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &Self, symtn::ContractSpec<'_>, symtn::Dest<'_, Self, D>) -> core::result::Result<(), symtn::Error>
 impl<R, D, S> core::fmt::Debug for symtn::StackedTensorMap<R, D, S>
 pub fn symtn::StackedTensorMap<R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::StructureSignature

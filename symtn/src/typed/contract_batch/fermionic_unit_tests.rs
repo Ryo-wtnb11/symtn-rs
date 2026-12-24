@@ -326,6 +326,7 @@ fn cuda_dynamic_tree_admission_is_single_only() {
         .unwrap()
     };
     let v = u1(&[(0, 1), (1, 2), (2, 1)]);
+    let vd = v.dual().unwrap();
     let w = u1(&[(0, 2), (1, 1)]);
     let x = u1(&[(-1, 1), (0, 2), (1, 2)]);
     for (name, codomains, domains, lhs_axes, rhs_axes, output) in [
@@ -344,6 +345,14 @@ fn cuda_dynamic_tree_admission_is_single_only() {
             &[3, 2],
             &[0, 1],
             &[1, 0, 2],
+        ),
+        (
+            "U(1) rhs with both legs in its codomain",
+            [&[&v], &[&v, &vd]],
+            [&[&v], &[]],
+            &[1],
+            &[0],
+            &[0, 1],
         ),
     ] {
         let (dynamic, admitted) =

@@ -239,7 +239,7 @@ fn assert_regions_cover<R, D>(
 }
 
 /// The zero regions the CUDA member stage builds for a composition's core
-/// (`MemberCudaStage::prepare` → `CudaMemberZeroRegions::prepare` over the
+/// (`MemberCudaStage::admit` → `CudaMemberZeroRegions::prepare` over the
 /// core plan's inactive blocks), without a device: the resolution does not
 /// depend on the placement.
 #[cfg(feature = "cuda")]

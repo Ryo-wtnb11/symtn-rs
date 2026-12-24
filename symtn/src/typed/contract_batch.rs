@@ -4,7 +4,8 @@
 //! member axis as a dense stride: [`contract_stacks`] stages and routes one
 //! member through the eager body, so the route comes from the process-wide
 //! route cache and the scratch from the caller's engine, and the kernel
-//! replays that route over every member.
+//! replays that route over every member. The kernel ([`StackContractExec`]) is
+//! the one part that depends on the storage.
 
 use super::*;
 use crate::typed::checked_generic_contract::contract_resident_or_staged_multiplicity_free;
@@ -15,7 +16,7 @@ use crate::typed::{
 use symtn_tensors::ContractDestinationInit;
 
 /// The payload length of `members` members of `len` elements.
-pub(super) fn stacked_len<D>(len: usize, members: usize) -> Result<usize, Error> {
+pub(in crate::typed) fn stacked_len<D>(len: usize, members: usize) -> Result<usize, Error> {
     let total = len
         .checked_mul(members)
         .ok_or_else(|| Error::InvalidArgument("stacked payload length overflows usize".into()))?;
@@ -25,7 +26,7 @@ pub(super) fn stacked_len<D>(len: usize, members: usize) -> Result<usize, Error>
 }
 
 /// The braiding admission of [`TensorMap::contract`].
-pub(super) fn admit_contraction<R, D, S>(stack: &StackedTensorMap<R, D, S>) -> Result<(), Error>
+fn admit_contraction<R, D, S>(stack: &StackedTensorMap<R, D, S>) -> Result<(), Error>
 where
     R: MultiplicityFreeRigidSymbols,
 {
@@ -36,7 +37,7 @@ where
 }
 
 /// The member count of two operand stacks, which must agree.
-pub(super) fn common_members<R, D, S>(
+fn common_members<R, D, S>(
     lhs: &StackedTensorMap<R, D, S>,
     rhs: &StackedTensorMap<R, D, S>,
 ) -> Result<usize, Error> {
@@ -59,7 +60,7 @@ fn one_member<R, D, S>(stack: &StackedTensorMap<R, D, S>) -> ContractInput<'_, R
 /// Routes the contraction `spec` (a composition without one) of one member
 /// of `lhs` with one of `rhs`, into `target`'s space when there is one, and
 /// runs `kernel` on the route. Returns the output space.
-pub(super) fn contract_stacks<R, D, S, T>(
+fn contract_stacks<R, D, S, T>(
     engines: &mut Engines<'_>,
     lhs: &StackedTensorMap<R, D, S>,
     rhs: &StackedTensorMap<R, D, S>,
@@ -87,6 +88,75 @@ where
         || Ok(()),
         |engines, replay, ()| kernel(engines, replay),
     )
+}
+
+/// The member replay of a stacked contraction for one storage: the route is
+/// planned and the shapes are checked, and `lhs` and `rhs` hold `members`
+/// member-major members.
+///
+/// Why `pub(crate)`: a kernel skips the admission the typed body owns, and no
+/// caller names this trait.
+pub(crate) trait StackContractExec<R, D>: ContractExec<R, D> {
+    /// The contraction of every member in a new buffer.
+    fn contract_members_owned(
+        engines: &mut Engines<'_>,
+        replay: ContractReplay<'_, D, f64>,
+        members: usize,
+        lhs: &Self,
+        rhs: &Self,
+    ) -> Result<Self, TransformExecError>;
+
+    /// `dst = alpha · contraction + beta · dst` for every member.
+    #[allow(clippy::too_many_arguments)]
+    fn contract_members_into(
+        engines: &mut Engines<'_>,
+        replay: ContractReplay<'_, D, f64>,
+        members: usize,
+        dst: &mut Self,
+        lhs: &Self,
+        rhs: &Self,
+        alpha: D,
+        beta: D,
+    ) -> Result<(), TransformExecError>;
+}
+
+impl<R, D: TensorScalar> StackContractExec<R, D> for Vec<D> {
+    fn contract_members_owned(
+        engines: &mut Engines<'_>,
+        replay: ContractReplay<'_, D, f64>,
+        members: usize,
+        lhs: &Self,
+        rhs: &Self,
+    ) -> Result<Self, TransformExecError> {
+        let len = stacked_len::<D>(replay.destination_len, members)?;
+        let mut output = symtn_tensors::zeroed_payload(len);
+        let init = ContractDestinationInit::Zeroed;
+        replay_members(
+            engines,
+            replay,
+            members,
+            &mut output,
+            lhs,
+            rhs,
+            D::one(),
+            init,
+        )?;
+        Ok(output)
+    }
+
+    fn contract_members_into(
+        engines: &mut Engines<'_>,
+        replay: ContractReplay<'_, D, f64>,
+        members: usize,
+        dst: &mut Self,
+        lhs: &Self,
+        rhs: &Self,
+        alpha: D,
+        beta: D,
+    ) -> Result<(), TransformExecError> {
+        let init = ContractDestinationInit::Axpby(beta);
+        replay_members(engines, replay, members, dst, lhs, rhs, alpha, init)
+    }
 }
 
 /// Replays a route over every member of two Host stacks, in the leased
@@ -119,7 +189,8 @@ fn replay_members<D: TensorScalar>(
         .map_err(TransformExecError::Replay)
 }
 
-impl<R, D> StackedTensorMap<R, D>
+#[allow(private_bounds)]
+impl<R, D, S> StackedTensorMap<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -129,6 +200,7 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
     D: TensorScalar,
+    S: StackContractExec<R, D>,
 {
     /// Contracts every member of `self` with the same member of `other`:
     /// member `i` of the result is [`TensorMap::contract`] of the two members
@@ -145,17 +217,31 @@ where
     /// The route is the one `TensorMap::contract` resolves, from the same
     /// structure cache ([`crate::cache`]), once per call whatever the member
     /// count. The GEMMs of all members are submitted together. One output
-    /// buffer is allocated. The scratch (transformed operands, the core
-    /// destination and the GEMM job list, all proportional to the member
-    /// count) stays in the caller's CPU engine between calls while it fits
-    /// the engine's limit ([`crate::scratch`]); beyond the limit it is
-    /// allocated per call. The engine keeps one job list per payload type,
-    /// so alternating between two stacked contractions rebuilds it.
+    /// buffer is allocated. The scratch (transformed operands and the core
+    /// destination, proportional to the member count) stays in the caller's
+    /// engine between calls while it fits the engine's limit
+    /// ([`crate::scratch`]); beyond the limit it is allocated per call.
+    ///
+    /// Host: the GEMM job list is scratch too, also proportional to the
+    /// member count. The engine keeps one per payload type, so alternating
+    /// between two stacked contractions rebuilds it.
+    ///
+    /// CUDA: the member count and strides are arguments of every submission,
+    /// so the submissions of a call do not grow with the member count. An
+    /// operand or output transform is one kernel launch, whatever the number
+    /// of blocks; the core GEMMs are those of one eager call. A repeated call whose device state fits the engine's
+    /// limit uploads nothing, downloads nothing and allocates its output
+    /// alone; no call waits for the device.
     ///
     /// # Errors
     ///
     /// Those of [`TensorMap::contract`], and [`Error::InvalidArgument`] for
     /// stacks of different member counts, checked after the braiding.
+    ///
+    /// CUDA: [`Error::UnsupportedOnDevice`], before any device work, for a
+    /// route with a recoupling (as non-Abelian leg permutations have) or a
+    /// zero coefficient in an operand or output transform. The eager device
+    /// contraction of each member covers those.
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
@@ -214,19 +300,7 @@ where
         let members = common_members(self, other)?;
         let (space, storage) =
             contract_stacks(engines, self, other, spec, None, |engines, replay| {
-                let len = stacked_len::<D>(replay.destination_len, members)?;
-                let mut output = symtn_tensors::zeroed_payload(len);
-                replay_members(
-                    engines,
-                    replay,
-                    members,
-                    &mut output,
-                    &self.storage,
-                    &other.storage,
-                    D::one(),
-                    ContractDestinationInit::Zeroed,
-                )?;
-                Ok(output)
+                S::contract_members_owned(engines, replay, members, &self.storage, &other.storage)
             })?;
         self.with_space(space, storage)
     }
@@ -237,8 +311,10 @@ where
     /// count, `beta == 0` never reads it, and a block no GEMM reaches becomes
     /// `beta * destination`. It admits the contractions of [`Self::contract`].
     ///
-    /// A repeated call on a serial engine allocates nothing while its scratch
-    /// fits the engine's limit; see [`Self::contract`].
+    /// A repeated call on a serial CPU engine or a CUDA engine allocates no
+    /// payload while its scratch fits the engine's limit; see
+    /// [`Self::contract`]. On CUDA, a `beta` other than 0 and 1 keeps a zero
+    /// template in the engine, grown at a new largest fill.
     ///
     /// # Errors
     ///
@@ -246,8 +322,10 @@ where
     /// `UnsupportedContractionBraiding`, [`Error::RuleMismatch`], the
     /// contraction's own errors, and `SpaceMismatch` for a destination of
     /// another space. [`Error::InvalidArgument`] for operands or a
-    /// destination of different member counts. The destination is unchanged
-    /// after each of them, and unspecified after a backend error.
+    /// destination of different member counts. CUDA: also the refusals of
+    /// [`Self::contract`], and [`Error::PlacementMismatch`] for a destination
+    /// of another engine. The destination is unchanged after each of them,
+    /// and unspecified after a backend error.
     pub fn contract_into(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -277,7 +355,7 @@ where
             Some(spec),
             Some(space),
             |engines, replay| {
-                replay_members(
+                S::contract_members_into(
                     engines,
                     replay,
                     members,
@@ -285,7 +363,7 @@ where
                     &self.storage,
                     &other.storage,
                     alpha,
-                    ContractDestinationInit::Axpby(beta),
+                    beta,
                 )
             },
         )

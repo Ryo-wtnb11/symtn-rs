@@ -34,17 +34,20 @@
 //! - a cache slot: the prepared tree-transform structures (each structure's
 //!   coefficients and recoupling matrices converted to the payload dtype and
 //!   uploaded, and its move table per θ list), bounded inside by 16 MiB of
-//!   coefficients and tables and 256 structures, and the scalar operand
-//!   templates;
+//!   coefficients and tables and 256 structures (a stack's transform shares
+//!   the entry of one tensor's), the core GEMM job tables, and the scalar
+//!   operand templates;
 //! - a scratch slot: the tree-transform pack/scatter workspaces and the
-//!   general contraction's transformed-operand and core-destination buffers.
+//!   transformed-operand and core-destination buffers of contractions, a
+//!   stack's included: those hold every member.
 //!
 //! An eager transform or contraction also leases the Host staging context
 //! around its device call, the same slot a CPU engine keeps; on a CUDA engine
 //! it is kept too, and checked in after the device slots.
 //!
-//! A repeated eager transform or contraction on a warm CUDA engine therefore
-//! uploads none of them, only its owned output. A dropped structure's entry is
+//! A repeated eager transform, or contraction of tensors or of stacks, on a
+//! warm CUDA engine therefore uploads nothing and allocates only its owned
+//! output. A dropped structure's entry is
 //! purged on the next miss of that engine; [`crate::cache::clear`] does not
 //! reach engines, and [`trim`] releases everything at once.
 //!
@@ -75,8 +78,11 @@
 //! it dropped, and that workload stays correct and cold (it allocates all its
 //! scratch on every call). [`engine_stats`] counts every shed and every drop. On a
 //! CUDA engine the cache slot is checked in before the scratch slot, so an
-//! oversized device scratch is dropped while the prepared structures and
-//! templates stay warm. A warm repeated eager contraction allocates no
+//! oversized device scratch sheds its contraction buffers, and is dropped only
+//! if the transform workspace alone does not fit, while the prepared
+//! structures, coefficients and templates stay warm: a stack larger than the
+//! limit allocates its buffers on every call and uploads nothing again. Raise
+//! the store's limit to keep them. A warm repeated eager contraction allocates no
 //! operand or core scratch **when the engine's retained ledger, including
 //! that call's payload type, fits the extension store's limits**.
 //!

@@ -163,8 +163,8 @@ fn identity_adjoint_operands_are_borrowed_by_the_device_dynamic_tree() {
 }
 
 /// Device `contract` / `contract_into` take TensorKit's `copyC`
-/// (`blas_contract!`, `tensoroperations.jl:436-446` @cfaa073) where the batched
-/// `ContractPlan` does: the zero-copy core into the core-destination scratch,
+/// (`blas_contract!`, `tensoroperations.jl:436-446` @cfaa073) where a stacked
+/// `contract` does: the zero-copy core into the core-destination scratch,
 /// then one permute. Values only: the call-local scratch is not observable.
 #[test]
 #[ignore = "requires a real CUDA device"]

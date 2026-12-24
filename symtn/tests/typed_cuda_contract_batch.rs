@@ -1,4 +1,7 @@
-//! Public C1/Core and C2/SwappedCore CUDA batch gates. Run on A100 with
+//! Stacked `contract` / `contract_into` on CUDA against oracles that share no
+//! code with the replay, the refusals, and the `Dest` modes. The counters of
+//! every route are in `typed_cuda_contract_stages.rs`, `compose` in
+//! `stacked_compose_cuda.rs`. Run on a CUDA host with
 //! `cargo test -p symtn --no-default-features --features cuda,cpu-faer
 //! --test serial typed_cuda_contract_batch:: -- --ignored --test-threads=1`.
 #![cfg(feature = "cuda")]
@@ -8,360 +11,266 @@ use crate::common;
 use symtn::Dest;
 
 use crate::contract_cases;
+use crate::fixtures::counted_with;
 use crate::numerics;
 
 use braiding_probe::{ProbeSector, RealBraidingProbe};
 use common::{DevicePayload, DeviceRule};
 use contract_cases::{
-    blas_contract_oracle, candidate_core_probes, dense_oracle, fermion_su2, fermion_u1,
+    blas_contract_oracle, candidate_core_probes, fermion_su2, fermion_u1,
     fermionic_blas_contract_oracle, fermionic_blas_contract_oracle_partitioned,
     fermionic_canonical_nonuniform, fermionic_twist_roles, fill, poisoned_destination, su2,
-    su2_bent, u1, u1_inactive_cases, u1_non_self_dual, u1_reordered, Case, FermionU1, TwistRole,
+    su2_bent, su2_reordered, u1, u1_inactive_cases, u1_non_self_dual, u1_reordered, Case,
+    FermionU1, TwistRole,
 };
-use num_complex::Complex64;
-use std::hint::black_box;
+use num_complex::{Complex32, Complex64};
 use std::sync::Arc;
-use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
+use symtn::expert::CudaTransferStats;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::{
-    ContractPlan, ContractSpec, ContractWorkspace, CudaStorage, Direction, Error, GradedSpace,
+    ContractSpec, CpuEngine, CudaEngine, CudaStorage, Direction, Engine, Error, GradedSpace,
     StackedTensorMap, TensorMap,
 };
 
-fn check_signed_core<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::Engine,
-    cuda: &mut symtn::CudaEngine,
+type DeviceStack<R, D> = StackedTensorMap<R, D, CudaStorage<D>>;
+
+fn stack<'a, R: DeviceRule, D: DevicePayload>(
+    cuda: &mut CudaEngine,
+    members: impl IntoIterator<Item = &'a TensorMap<R, D>>,
+) -> DeviceStack<R, D> {
+    StackedTensorMap::pack(&members.into_iter().collect::<Vec<_>>())
+        .unwrap()
+        .place(cuda)
+        .unwrap()
+}
+
+/// Every member's payload.
+fn payloads<R: DeviceRule, D: DevicePayload>(
+    engine: &mut dyn Engine,
+    stack: &DeviceStack<R, D>,
+) -> Vec<Vec<D>> {
+    let host = stack.place(&mut CpuEngine::serial()).unwrap();
+    (0..host.len())
+        .map(|i| {
+            host.member(engine, i)
+                .unwrap()
+                .dense_data()
+                .unwrap()
+                .to_vec()
+        })
+        .collect()
+}
+
+/// `[h2d_calls, d2h_calls, device_allocs]`.
+fn transfers(stats: &CudaTransferStats) -> [u64; 3] {
+    [stats.h2d_calls, stats.d2h_calls, stats.device_allocs]
+}
+
+/// Kernel submissions: core GEMMs (grouped launches and individual calls),
+/// copies, elementwise kernels and region moves.
+fn launches(stats: &CudaTransferStats) -> [u64; 4] {
+    [
+        stats.gemm_calls + stats.grouped_gemm_launches,
+        stats.copy_calls,
+        stats.elementwise_calls,
+        stats.move_launches,
+    ]
+}
+
+/// Both call forms at several member counts, with values of their own per
+/// call and member: every member equals `oracle`, the eager device result
+/// and the Host stacked one, over a NaN-poisoned destination too. A repeated
+/// call transfers nothing and allocates at most its output, and its
+/// submissions do not depend on the member count.
+fn check<R: DeviceRule, D: DevicePayload>(
+    engine: &mut dyn Engine,
+    cuda: &mut CudaEngine,
+    case: &Case<R, D>,
+    oracle: impl Fn(&mut dyn Engine, &Case<R, D>) -> TensorMap<R, D>,
+) {
+    let spec = case.spec();
+    let mut submissions = Vec::new();
+    for (call, count) in [1, 2, 17, 3].into_iter().enumerate() {
+        let what = format!("{} {} B={count}", case.name, D::NAME);
+        let members: Vec<_> = (0..count).map(|i| case.rescaled(engine, call, i)).collect();
+        let lhs = stack(cuda, members.iter().map(|m| &m.lhs));
+        let rhs = stack(cuda, members.iter().map(|m| &m.rhs));
+        let poison: Vec<_> = members
+            .iter()
+            .map(|member| poisoned_destination(engine, member))
+            .collect();
+
+        let first = lhs.contract(cuda, &rhs, spec).unwrap();
+        let (returned, owned) = counted_with(|| lhs.contract(cuda, &rhs, spec).unwrap());
+        assert_eq!(transfers(&owned), [0, 0, 1], "{what}: contract");
+        let mut into = None;
+        let mut written = Vec::new();
+        for _ in 0..2 {
+            let mut dst = stack(cuda, &poison);
+            let (result, stats) =
+                counted_with(|| lhs.contract_into(cuda, &rhs, spec, Dest::overwrite(&mut dst)));
+            result.unwrap();
+            into = Some(stats);
+            written.push(dst);
+        }
+        let into = into.unwrap();
+        assert_eq!(transfers(&into), [0, 0, 0], "{what}: contract_into");
+        submissions.push([launches(&owned), launches(&into)]);
+
+        let host = StackedTensorMap::pack(&members.iter().map(|m| &m.lhs).collect::<Vec<_>>())
+            .unwrap()
+            .contract(
+                engine,
+                &StackedTensorMap::pack(&members.iter().map(|m| &m.rhs).collect::<Vec<_>>())
+                    .unwrap(),
+                spec,
+            )
+            .unwrap();
+        let actual =
+            [&first, &returned, &written[0], &written[1]].map(|stack| payloads(engine, stack));
+        for (i, member) in members.iter().enumerate() {
+            let rhs = member.rhs.place(cuda).unwrap();
+            let eager = member.lhs.place(cuda).unwrap().contract(cuda, &rhs, spec);
+            let eager = eager.unwrap().place(&mut CpuEngine::serial()).unwrap();
+            let references = [
+                oracle(engine, member),
+                eager,
+                host.member(engine, i).unwrap(),
+            ];
+            for actual in &actual {
+                for reference in &references {
+                    numerics::assert_nonzero_slices_close(
+                        &format!("{what} member {i}"),
+                        &actual[i],
+                        reference.dense_data().unwrap(),
+                        member.terms(),
+                    );
+                }
+            }
+        }
+    }
+    assert!(submissions[0][0][0] > 0, "{}: the core submits", case.name);
+    assert!(
+        submissions.iter().all(|row| row == &submissions[0]),
+        "{} {}: [contract, contract_into] submissions per member count {submissions:?}",
+        case.name,
+        D::NAME
+    );
+}
+
+/// `member` of [`signed_core_case`] by the TensorKit sequence in the order its
+/// core GEMM runs, `A · B` whichever operand the caller passed first, with the
+/// supertrace twist on `role`.
+fn signed_core_oracle<R: DeviceRule, D: DevicePayload>(
+    engine: &mut dyn Engine,
+    member: &Case<R, D>,
+    swapped: bool,
+    role: TwistRole,
+) -> TensorMap<R, D> {
+    let (a, b) = if swapped {
+        (&member.rhs, &member.lhs)
+    } else {
+        (&member.lhs, &member.rhs)
+    };
+    let core = Case {
+        name: member.name,
+        lhs: a.clone(),
+        rhs: b.clone(),
+        lhs_axes: vec![1],
+        rhs_axes: vec![0],
+        output_axes: vec![0, 1],
+        dense: false,
+    };
+    fermionic_blas_contract_oracle_partitioned(engine, &core, role, 1, |engine, tensor, legs| {
+        tensor.twist(engine, legs, Direction::Forward).unwrap()
+    })
+}
+
+/// A contraction whose core GEMMs carry the twist as signs: the core's `B`
+/// contracts a dual leg. `swapped` passes `(B, A)`, where the caller's order
+/// contracts no dual leg, so only the core order shows the twist. The twist
+/// changes the result, and the Host contraction equals the twisted oracle.
+fn signed_core_case<R: DeviceRule, D: DevicePayload>(
+    engine: &mut dyn Engine,
     space: &GradedSpace<R>,
     swapped: bool,
-) {
+) -> Case<R, D> {
     let dual = space.dual().unwrap();
     let a = TensorMap::<R, D>::from_subblock_fn(engine, [space], [&dual], fill(201)).unwrap();
     let b = TensorMap::<R, D>::from_subblock_fn(engine, [&dual], [space], fill(202)).unwrap();
-    let base = Case {
-        name: "signed CUDA core",
-        lhs: if swapped { b.clone() } else { a.clone() },
-        rhs: if swapped { a } else { b },
+    let (lhs, rhs) = if swapped { (b, a) } else { (a, b) };
+    let case = Case {
+        name: "signed core",
+        lhs,
+        rhs,
         lhs_axes: vec![usize::from(!swapped)],
         rhs_axes: vec![usize::from(swapped)],
         output_axes: if swapped { vec![1, 0] } else { vec![0, 1] },
         dense: false,
     };
-    let first_lhs = StackedTensorMap::pack(&[&base.lhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let first_rhs = StackedTensorMap::pack(&[&base.rhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, base.spec()).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    let mut other = plan.workspace().unwrap();
-    let mut expected_gemms = None;
-    for count in [1, 2, 17] {
-        let members: Vec<_> = (0..count)
-            .map(|i| Case {
-                name: base.name,
-                lhs: base
-                    .lhs
-                    .scale(engine, D::entry(1.0 + i as f64 / 8.0, i as f64 / 16.0))
-                    .unwrap(),
-                rhs: base
-                    .rhs
-                    .scale(engine, D::entry(1.0 - i as f64 / 32.0, 0.0))
-                    .unwrap(),
-                lhs_axes: base.lhs_axes.clone(),
-                rhs_axes: base.rhs_axes.clone(),
-                output_axes: base.output_axes.clone(),
-                dense: false,
-            })
-            .collect();
-        let left: Vec<_> = members.iter().map(|m| &m.lhs).collect();
-        let right: Vec<_> = members.iter().map(|m| &m.rhs).collect();
-        let lhs = StackedTensorMap::pack(&left).unwrap().place(cuda).unwrap();
-        let rhs = StackedTensorMap::pack(&right).unwrap().place(cuda).unwrap();
-        let (_, cold) = observe(|| plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap());
-        assert!(cold.cuda.device_allocs >= 1);
-        assert_eq!(
-            (cold.cuda.grouped_gemm_launches, cold.cuda.gemm_calls),
-            (1, 0),
-            "the three signed structural jobs of this fixture share one grouped launch"
-        );
-        let (_, warm) = observe(|| {
-            plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
-        });
-        assert_eq!(warm.cuda.h2d_calls, 0);
-        assert_eq!(warm.cuda.d2h_calls, 0);
-        let result = plan
-            .execute(cuda, &lhs, &rhs, &mut workspace)
-            .unwrap()
-            .place(&mut symtn::CpuEngine::serial())
-            .unwrap();
-        let gemms = core(&warm.cuda);
-        assert_eq!(
-            gemms,
-            core(&cold.cuda),
-            "a reused output is born zero and not refilled"
-        );
-        if let Some(expected) = expected_gemms {
-            assert_eq!(gemms, expected);
-        }
-        expected_gemms = Some(gemms);
-        for (i, member) in members.iter().enumerate() {
-            let twist =
-                |engine: &mut dyn symtn::Engine, tensor: &TensorMap<R, D>, legs: &[usize]| {
-                    tensor.twist(engine, legs, Direction::Forward).unwrap()
-                };
-            let role = if swapped { TwistRole::A } else { TwistRole::B };
-            let oracle = fermionic_blas_contract_oracle_partitioned(engine, member, role, 1, twist);
-            let selected = if swapped {
-                Case {
-                    name: "selected signed swapped dispatch",
-                    lhs: member.rhs.clone(),
-                    rhs: member.lhs.clone(),
-                    lhs_axes: vec![1],
-                    rhs_axes: vec![0],
-                    output_axes: vec![0, 1],
-                    dense: false,
-                }
-            } else {
-                Case {
-                    name: member.name,
-                    lhs: member.lhs.clone(),
-                    rhs: member.rhs.clone(),
-                    lhs_axes: member.lhs_axes.clone(),
-                    rhs_axes: member.rhs_axes.clone(),
-                    output_axes: member.output_axes.clone(),
-                    dense: false,
-                }
-            };
-            let selected_oracle = fermionic_blas_contract_oracle_partitioned(
-                engine,
-                &selected,
-                TwistRole::B,
-                1,
-                twist,
-            );
-            let untwisted = fermionic_blas_contract_oracle_partitioned(
-                engine,
-                &selected,
-                TwistRole::None,
-                1,
-                twist,
-            );
-            let expected = oracle.dense_data().unwrap();
-            numerics::assert_nonzero_slices_close(
-                base.name,
-                expected,
-                selected_oracle.dense_data().unwrap(),
-                member.terms(),
-            );
-            let selected_data = selected_oracle.dense_data().unwrap();
-            let scale = selected_data
-                .iter()
-                .map(|x| x.magnitude())
-                .fold(0.0, f64::max);
-            let tolerance = 64.0 * (member.terms().max(1) as f64).sqrt() * D::EPS * (1.0 + scale);
-            assert!(
-                selected_data
-                    .iter()
-                    .zip(untwisted.dense_data().unwrap())
-                    .any(|(&x, &y)| x.distance(y) > tolerance),
-                "twist must change signed {}",
-                D::NAME
-            );
-            numerics::assert_nonzero_slices_close(
-                base.name,
-                result.member(engine, i).unwrap().dense_data().unwrap(),
-                expected,
-                member.terms(),
-            );
-            let rhs_device = member.rhs.place(cuda).unwrap();
-            let eager = member
-                .lhs
-                .place(cuda)
-                .unwrap()
-                .contract(cuda, &rhs_device, member.spec())
-                .unwrap()
-                .place(&mut symtn::CpuEngine::serial())
-                .unwrap();
-            numerics::assert_nonzero_slices_close(
-                base.name,
-                result.member(engine, i).unwrap().dense_data().unwrap(),
-                eager.dense_data().unwrap(),
-                member.terms(),
-            );
-        }
-        let poisoned: Vec<_> = members
+    let what = format!("signed core {} swapped={swapped}", D::NAME);
+    let [signed, untwisted] = [TwistRole::B, TwistRole::None]
+        .map(|role| signed_core_oracle(engine, &case, swapped, role));
+    let (signed, untwisted) = (
+        signed.dense_data().unwrap(),
+        untwisted.dense_data().unwrap(),
+    );
+    assert!(
+        signed
             .iter()
-            .map(|case| poisoned_destination(engine, case))
-            .collect();
-        let mut dst = StackedTensorMap::pack(&poisoned.iter().collect::<Vec<_>>())
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-        // The first `execute_into` on this engine uploads the one-element
-        // zero its inactive-block fills read, which `execute` never reads;
-        // the engine keeps it for later calls.
-        let mut reserve = StackedTensorMap::pack(&poisoned.iter().collect::<Vec<_>>())
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-        let (_, first_into) = observe(|| {
-            plan.execute_into(cuda, &lhs, &rhs, &mut other, Dest::overwrite(&mut reserve))
-                .unwrap()
-        });
-        let (_, into) = observe(|| {
-            plan.execute_into(cuda, &lhs, &rhs, &mut other, Dest::overwrite(&mut dst))
-                .unwrap()
-        });
-        assert_eq!(into.cuda.h2d_calls, 0);
-        assert_eq!(into.cuda.d2h_calls, 0);
-        assert_eq!(core(&into.cuda), core(&first_into.cuda));
-        assert!(core(&into.cuda) >= gemms);
-        let written = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
-        for (i, member) in members.iter().enumerate() {
-            numerics::assert_nonzero_slices_close(
-                base.name,
-                written.member(engine, i).unwrap().dense_data().unwrap(),
-                result.member(engine, i).unwrap().dense_data().unwrap(),
-                member.terms(),
-            );
-        }
-        if count == 2 {
-            let before = payload_snapshot(engine, &dst);
-            let short_rhs = rhs.select(cuda, &[0]).unwrap();
-            assert!(plan
-                .execute_into(
-                    cuda,
-                    &lhs,
-                    &short_rhs,
-                    &mut other,
-                    Dest::overwrite(&mut dst)
-                )
-                .is_err());
-            assert_eq!(payload_snapshot(engine, &dst), before);
-            let mut wrong_dst = dst.select(cuda, &[0]).unwrap();
-            let wrong_before = payload_snapshot(engine, &wrong_dst);
-            assert!(plan
-                .execute_into(
-                    cuda,
-                    &lhs,
-                    &rhs,
-                    &mut other,
-                    Dest::overwrite(&mut wrong_dst)
-                )
-                .is_err());
-            assert_eq!(payload_snapshot(engine, &wrong_dst), wrong_before);
-            assert_eq!(payload_snapshot(engine, &dst), before);
-        }
-        let role = if swapped { TwistRole::A } else { TwistRole::B };
-        check_changed_input_reuse(
-            engine,
-            cuda,
-            &plan,
-            &members,
-            &mut [&mut workspace, &mut other],
-            |engine, member| {
-                fermionic_blas_contract_oracle_partitioned(
-                    engine,
-                    member,
-                    role,
-                    1,
-                    |engine, tensor, legs| tensor.twist(engine, legs, Direction::Forward).unwrap(),
-                )
-            },
-        );
-    }
-    drop(plan);
-    drop(workspace);
-    drop(other);
+            .zip(untwisted)
+            .any(|(&x, &y)| x.distance(y) > 1e-3),
+        "{what}: the twist must change the result"
+    );
+    numerics::assert_nonzero_slices_close(
+        &what,
+        case.host(engine).dense_data().unwrap(),
+        signed,
+        case.terms(),
+    );
+    case
 }
 
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn signed_core_and_swapped_core_all_device_dtypes() {
-    let engine = &mut symtn::CpuEngine::serial();
+    let engine = &mut CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    macro_rules! cases {
-        ($engine:ident, $dtype:ty) => {
-            for swapped in [false, true] {
-                check_signed_core::<_, $dtype>(engine, cuda, &fermion_u1(), swapped);
-                check_signed_core::<_, $dtype>(engine, cuda, &fermion_su2(), swapped);
-            }
-        };
+    fn run<D: DevicePayload>(engine: &mut dyn Engine, cuda: &mut CudaEngine) {
+        for swapped in [false, true] {
+            let case = signed_core_case::<_, D>(engine, &fermion_u1(), swapped);
+            check(engine, cuda, &case, |engine, member| {
+                signed_core_oracle(engine, member, swapped, TwistRole::B)
+            });
+            let case = signed_core_case::<_, D>(engine, &fermion_su2(), swapped);
+            check(engine, cuda, &case, |engine, member| {
+                signed_core_oracle(engine, member, swapped, TwistRole::B)
+            });
+        }
     }
-    cases!(engine, f32);
-    cases!(engine, num_complex::Complex32);
-    cases!(engine, f64);
-    cases!(engine, Complex64);
+    run::<f32>(engine, cuda);
+    run::<Complex32>(engine, cuda);
+    run::<f64>(engine, cuda);
+    run::<Complex64>(engine, cuda);
 }
 
 #[test]
 fn signed_fixture_twist_is_nonvacuous_without_a_device() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    for space in [fermion_u1()] {
-        let dual = space.dual().unwrap();
-        let a =
-            TensorMap::<_, f64>::from_subblock_fn(engine, [&space], [&dual], fill(201)).unwrap();
-        let b =
-            TensorMap::<_, f64>::from_subblock_fn(engine, [&dual], [&space], fill(202)).unwrap();
+    fn run<D: DevicePayload>(engine: &mut dyn Engine) {
         for swapped in [false, true] {
-            let case = Case {
-                name: "signed fixture",
-                lhs: if swapped { b.clone() } else { a.clone() },
-                rhs: if swapped { a.clone() } else { b.clone() },
-                lhs_axes: vec![usize::from(!swapped)],
-                rhs_axes: vec![usize::from(swapped)],
-                output_axes: if swapped { vec![1, 0] } else { vec![0, 1] },
-                dense: false,
-            };
-            let twist =
-                |engine: &mut dyn symtn::Engine, tensor: &TensorMap<_, f64>, legs: &[usize]| {
-                    tensor.twist(engine, legs, Direction::Forward).unwrap()
-                };
-            let selected = if swapped {
-                Case {
-                    name: "selected signed swapped dispatch",
-                    lhs: case.rhs.clone(),
-                    rhs: case.lhs.clone(),
-                    lhs_axes: vec![1],
-                    rhs_axes: vec![0],
-                    output_axes: vec![0, 1],
-                    dense: false,
-                }
-            } else {
-                case
-            };
-            let actual = fermionic_blas_contract_oracle_partitioned(
-                engine,
-                &selected,
-                TwistRole::B,
-                1,
-                twist,
-            );
-            let absent = fermionic_blas_contract_oracle_partitioned(
-                engine,
-                &selected,
-                TwistRole::None,
-                1,
-                twist,
-            );
-            assert!(
-                actual
-                    .dense_data()
-                    .unwrap()
-                    .iter()
-                    .zip(absent.dense_data().unwrap())
-                    .any(|(&x, &y)| (x - y).abs() > 1e-10),
-                "swapped={swapped}"
-            );
+            signed_core_case::<_, D>(engine, &fermion_u1(), swapped);
+            signed_core_case::<_, D>(engine, &fermion_su2(), swapped);
         }
     }
+    run::<f32>(engine);
+    run::<Complex32>(engine);
+    run::<f64>(engine);
+    run::<Complex64>(engine);
     let odd = GradedSpace::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
         [(
@@ -402,7 +311,7 @@ fn signed_fixture_twist_is_nonvacuous_without_a_device() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn signed_core_zeroes_inactive_blocks_after_poisoning() {
+fn a_signed_core_keeps_inactive_blocks_zero() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
@@ -451,654 +360,21 @@ fn signed_core_zeroes_inactive_blocks_after_poisoning() {
         output_axes: vec![0, 1],
         dense: false,
     };
-    let oracle = case.host(engine);
-    let expected = oracle.dense_data().unwrap();
-    assert!(expected.contains(&0.0));
-    assert!(expected.iter().any(|&x| x != 0.0));
-    let lhs = StackedTensorMap::pack(&[&case.lhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let rhs = StackedTensorMap::pack(&[&case.rhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let plan = ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    let poison = poisoned_destination(engine, &case);
-    for count in [1, 2, 17] {
-        let lhs = StackedTensorMap::pack(&vec![&case.lhs; count])
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-        let rhs = StackedTensorMap::pack(&vec![&case.rhs; count])
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-        for _ in 0..2 {
-            let mut dst = StackedTensorMap::pack(&vec![&poison; count])
-                .unwrap()
-                .place(cuda)
-                .unwrap();
-            plan.execute_into(cuda, &lhs, &rhs, &mut workspace, Dest::overwrite(&mut dst))
-                .unwrap();
-            let result = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
-            for i in 0..count {
-                numerics::assert_nonzero_slices_close(
-                    case.name,
-                    result.member(engine, i).unwrap().dense_data().unwrap(),
-                    expected,
-                    case.terms(),
-                );
-            }
-        }
-        let members: Vec<_> = (0..count)
-            .map(|_| Case {
-                name: case.name,
-                lhs: case.lhs.clone(),
-                rhs: case.rhs.clone(),
-                lhs_axes: case.lhs_axes.clone(),
-                rhs_axes: case.rhs_axes.clone(),
-                output_axes: case.output_axes.clone(),
-                dense: case.dense,
-            })
-            .collect();
-        check_changed_input_reuse(
+    assert!(case.host(engine).dense_data().unwrap().contains(&0.0));
+    check(engine, cuda, &case, |engine, member| {
+        fermionic_blas_contract_oracle_partitioned(
             engine,
-            cuda,
-            &plan,
-            &members,
-            &mut [&mut workspace],
-            |engine, member| member.host(engine),
-        );
-    }
-}
-
-fn payload_snapshot<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::Engine,
-    stack: &StackedTensorMap<R, D, CudaStorage<D>>,
-) -> String {
-    let host = stack.place(&mut symtn::CpuEngine::serial()).unwrap();
-    format!(
-        "{:?}",
-        (0..host.len())
-            .map(|i| host
-                .member(engine, i)
-                .unwrap()
-                .dense_data()
-                .unwrap()
-                .to_vec())
-            .collect::<Vec<_>>()
-    )
-}
-
-/// Changed-input workspace reuse. Every workspace in `workspaces` has
-/// already executed this member count with `members`. Each member is
-/// rescaled by its own negative factor, and both execution forms run again
-/// through those same workspaces; `execute_into` writes a NaN-poisoned
-/// destination. Each downloaded member must match `oracle` on the rescaled
-/// Host operands. A stale output or scratch value would still have the old
-/// value, which has the opposite sign.
-fn check_changed_input_reuse<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::Engine,
-    cuda: &mut symtn::CudaEngine,
-    plan: &ContractPlan<R, D>,
-    members: &[Case<R, D>],
-    workspaces: &mut [&mut ContractWorkspace<R, D>],
-    oracle: impl Fn(&mut dyn symtn::Engine, &Case<R, D>) -> TensorMap<R, D>,
-) {
-    let changed: Vec<_> = members
-        .iter()
-        .enumerate()
-        .map(|(i, member)| Case {
-            name: member.name,
-            lhs: member
-                .lhs
-                .scale(engine, D::entry(-0.5 - i as f64 / 64.0, i as f64 / 32.0))
-                .unwrap(),
-            rhs: member
-                .rhs
-                .scale(engine, D::entry(1.25 + i as f64 / 16.0, 0.0))
-                .unwrap(),
-            lhs_axes: member.lhs_axes.clone(),
-            rhs_axes: member.rhs_axes.clone(),
-            output_axes: member.output_axes.clone(),
-            dense: member.dense,
-        })
-        .collect();
-    let stack = |cuda: &mut symtn::CudaEngine, pick: fn(&Case<R, D>) -> &TensorMap<R, D>| {
-        StackedTensorMap::pack(&changed.iter().map(pick).collect::<Vec<_>>())
-            .unwrap()
-            .place(cuda)
-            .unwrap()
-    };
-    let (lhs, rhs) = (stack(cuda, |m| &m.lhs), stack(cuda, |m| &m.rhs));
-    let expected: Vec<_> = changed.iter().map(|case| oracle(engine, case)).collect();
-    let poison: Vec<_> = changed
-        .iter()
-        .map(|case| poisoned_destination(engine, case))
-        .collect();
-    for workspace in workspaces.iter_mut() {
-        let returned = plan
-            .execute(cuda, &lhs, &rhs, workspace)
-            .unwrap()
-            .place(&mut symtn::CpuEngine::serial())
-            .unwrap();
-        let mut dst = StackedTensorMap::pack(&poison.iter().collect::<Vec<_>>())
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-        plan.execute_into(cuda, &lhs, &rhs, workspace, Dest::overwrite(&mut dst))
-            .unwrap();
-        let written = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
-        for (i, (member, expected)) in changed.iter().zip(&expected).enumerate() {
-            for actual in [&returned, &written] {
-                numerics::assert_nonzero_slices_close(
-                    member.name,
-                    actual.member(engine, i).unwrap().dense_data().unwrap(),
-                    expected.dense_data().unwrap(),
-                    member.terms(),
-                );
-            }
-        }
-    }
-}
-
-use crate::counting_alloc;
-
-#[derive(Clone, Copy)]
-struct Observation {
-    host_calls: usize,
-    host_bytes: usize,
-    cuda: CudaTransferStats,
-}
-
-impl std::fmt::Display for Observation {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} alloc/{} bytes/{:?}",
-            self.host_calls, self.host_bytes, self.cuda
+            member,
+            TwistRole::B,
+            1,
+            |engine, tensor, legs| tensor.twist(engine, legs, Direction::Forward).unwrap(),
         )
-    }
-}
-
-fn observe<T>(run: impl FnOnce() -> T) -> (T, Observation) {
-    let ((value, before, after), host) = counting_alloc::measure(|| {
-        let before = cuda_transfer_stats();
-        let value = run();
-        (value, before, cuda_transfer_stats())
     });
-    let (host_calls, host_bytes) = (host.calls as usize, host.bytes as usize);
-    let cuda = crate::fixtures::delta(after, before);
-    (
-        value,
-        Observation {
-            host_calls,
-            host_bytes,
-            cuda,
-        },
-    )
-}
-
-fn check<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::Engine,
-    cuda: &mut symtn::CudaEngine,
-    case: Case<R, D>,
-) {
-    let first_lhs = StackedTensorMap::pack(&[&case.lhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let first_rhs = StackedTensorMap::pack(&[&case.rhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, case.spec()).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    let mut second = plan.workspace().unwrap();
-    let mut warm_gemms = None;
-    for count in [1, 2, 17] {
-        let members: Vec<_> = (0..count)
-            .map(|i| {
-                let lhs = case
-                    .lhs
-                    .scale(engine, D::entry(1.0 + i as f64 / 8.0, i as f64 / 16.0))
-                    .unwrap();
-                let rhs = case
-                    .rhs
-                    .scale(engine, D::entry(1.0 - i as f64 / 32.0, 0.0))
-                    .unwrap();
-                (lhs, rhs)
-            })
-            .collect();
-        let left: Vec<_> = members.iter().map(|(lhs, _)| lhs).collect();
-        let right: Vec<_> = members.iter().map(|(_, rhs)| rhs).collect();
-        let lhs = StackedTensorMap::pack(&left).unwrap().place(cuda).unwrap();
-        let rhs = StackedTensorMap::pack(&right).unwrap().place(cuda).unwrap();
-        let cold_before = cuda_transfer_stats();
-        let device_output = plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
-        let cold_after = cuda_transfer_stats();
-        let cold_allocs = cold_after.device_allocs - cold_before.device_allocs;
-        let cold_gemms = core(&cold_after) - core(&cold_before);
-        assert!(cold_allocs >= 1, "new B needs a zeroed output allocation");
-        assert!(cold_gemms > 0, "direct core must submit work");
-        let output = device_output
-            .place(&mut symtn::CpuEngine::serial())
-            .unwrap();
-        let warm_before = cuda_transfer_stats();
-        plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
-        let warm_after = cuda_transfer_stats();
-        assert_eq!(warm_after.h2d_calls - warm_before.h2d_calls, 0);
-        assert_eq!(warm_after.d2h_calls - warm_before.d2h_calls, 0);
-        let submitted = core(&warm_after) - core(&warm_before);
-        assert!(submitted >= cold_gemms);
-        if let Some(expected) = warm_gemms {
-            assert_eq!(submitted, expected, "one submission count for every B");
-        } else {
-            warm_gemms = Some(submitted);
-        }
-        for (i, (left, right)) in members.iter().enumerate() {
-            let member_case = Case {
-                name: case.name,
-                lhs: left.clone(),
-                rhs: right.clone(),
-                lhs_axes: case.lhs_axes.clone(),
-                rhs_axes: case.rhs_axes.clone(),
-                output_axes: case.output_axes.clone(),
-                dense: case.dense,
-            };
-            let oracle = blas_contract_oracle(engine, &member_case);
-            let right_device = right.place(cuda).unwrap();
-            let eager = left
-                .place(cuda)
-                .unwrap()
-                .contract(cuda, &right_device, case.spec())
-                .unwrap()
-                .place(&mut symtn::CpuEngine::serial())
-                .unwrap();
-            let actual = output.member(engine, i).unwrap();
-            assert_eq!(actual.codomain_rank(), eager.codomain_rank());
-            numerics::assert_nonzero_slices_close(
-                case.name,
-                actual.dense_data().unwrap(),
-                oracle.dense_data().unwrap(),
-                case.terms(),
-            );
-            numerics::assert_nonzero_slices_close(
-                case.name,
-                actual.dense_data().unwrap(),
-                eager.dense_data().unwrap(),
-                case.terms(),
-            );
-        }
-        let poison: Vec<_> = (0..count)
-            .map(|_| poisoned_destination(engine, &case))
-            .collect();
-        let mut dst = StackedTensorMap::pack(&poison)
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-        let before = cuda_transfer_stats();
-        plan.execute_into(cuda, &lhs, &rhs, &mut second, Dest::overwrite(&mut dst))
-            .unwrap();
-        let after = cuda_transfer_stats();
-        assert_eq!(after.h2d_calls - before.h2d_calls, 0);
-        assert_eq!(after.d2h_calls - before.d2h_calls, 0);
-        assert_eq!(core(&after) - core(&before), submitted);
-        assert_eq!(after.copy_calls - before.copy_calls, 0);
-        let result = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
-        for i in 0..count {
-            numerics::assert_nonzero_slices_close(
-                case.name,
-                result.member(engine, i).unwrap().dense_data().unwrap(),
-                output.member(engine, i).unwrap().dense_data().unwrap(),
-                case.terms(),
-            );
-        }
-        let wrong_indices: &[usize] = if count == 1 { &[0, 0] } else { &[0] };
-        let mut wrong_dst = dst.select(cuda, wrong_indices).unwrap();
-        assert_ne!(wrong_dst.len(), count);
-        let before = payload_snapshot(engine, &wrong_dst);
-        assert!(matches!(
-            plan.execute_into(
-                cuda,
-                &lhs,
-                &rhs,
-                &mut second,
-                Dest::overwrite(&mut wrong_dst)
-            ),
-            Err(Error::InvalidArgument(_))
-        ));
-        assert_eq!(payload_snapshot(engine, &wrong_dst), before);
-        assert!(workspace.retained_bytes() > 0);
-        let member_cases: Vec<_> = members
-            .iter()
-            .map(|(lhs, rhs)| Case {
-                name: case.name,
-                lhs: lhs.clone(),
-                rhs: rhs.clone(),
-                lhs_axes: case.lhs_axes.clone(),
-                rhs_axes: case.rhs_axes.clone(),
-                output_axes: case.output_axes.clone(),
-                dense: case.dense,
-            })
-            .collect();
-        check_changed_input_reuse(
-            engine,
-            cuda,
-            &plan,
-            &member_cases,
-            &mut [&mut workspace, &mut second],
-            blas_contract_oracle,
-        );
-    }
-    drop(plan);
-    drop(workspace);
-    drop(second);
 }
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn public_core_and_swapped_core_match_independent_oracle() {
-    let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
-    for (case, _) in candidate_core_probes::<_, f64>(engine, &u1_non_self_dual()) {
-        if matches!(case.name, "C1" | "C2") {
-            check(engine, cuda, case);
-        }
-    }
-    for (case, _) in candidate_core_probes::<_, Complex64>(engine, &u1_non_self_dual()) {
-        if matches!(case.name, "C1" | "C2") {
-            check(engine, cuda, case);
-        }
-    }
-    for (case, _) in candidate_core_probes::<_, f64>(engine, &su2()) {
-        if matches!(case.name, "C1" | "C2") {
-            check(engine, cuda, case);
-        }
-    }
-    for (case, _) in candidate_core_probes::<_, Complex64>(engine, &su2()) {
-        if matches!(case.name, "C1" | "C2") {
-            check(engine, cuda, case);
-        }
-    }
-}
-
-#[test]
-#[ignore = "requires a real CUDA device"]
-fn swapped_core_uses_rhs_stride_and_nondefault_split() {
-    let engine = &mut symtn::CpuEngine::serial();
-    let cuda = &mut crate::common::cuda_engine();
-    let _serial = crate::counting_alloc::serial();
-    let v = u1(&[(0, 2), (1, 1)]);
-    let w = u1(&[(0, 1), (1, 2)]);
-    let x = u1(&[(0, 2), (1, 3)]);
-    let lhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&w], fill(171)).unwrap();
-    let rhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&x, &x], [&v], fill(172)).unwrap();
-    let spec = ContractSpec::new(&[0], &[2], &[1, 2], &[0]);
-    let left = StackedTensorMap::pack(&[&lhs, &lhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let right = StackedTensorMap::pack(&[&rhs, &rhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let plan = ContractPlan::new(engine, &left, &right, spec).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    let actual = plan
-        .execute(cuda, &left, &right, &mut workspace)
-        .unwrap()
-        .place(&mut symtn::CpuEngine::serial())
-        .unwrap();
-    let oracle = rhs.compose(engine, &lhs).unwrap();
-    for i in 0..2 {
-        let member = actual.member(engine, i).unwrap();
-        assert_eq!(member.codomain_rank(), 2);
-        numerics::assert_nonzero_slices_close(
-            "swapped stride",
-            member.dense_data().unwrap(),
-            oracle.dense_data().unwrap(),
-            64,
-        );
-    }
-}
-
-#[test]
-#[ignore = "requires a real CUDA device"]
-fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
-    let engine = &mut symtn::CpuEngine::serial();
-    let cuda = &mut crate::common::cuda_engine();
-    let _serial = crate::counting_alloc::serial();
-    let case = u1_inactive_cases::<f64>(engine).into_iter().next().unwrap();
-    let first_lhs = StackedTensorMap::pack(&[&case.lhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let first_rhs = StackedTensorMap::pack(&[&case.rhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, case.spec()).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    let oracle = blas_contract_oracle(engine, &case);
-    // Template allocations of the first `execute_into` per B on this fresh
-    // engine: the zero fill reads one resident zero, allocated zeroed on the
-    // device (no upload) once at B = 1 whatever the member count. `execute`
-    // reads none.
-    for (count, template_allocs) in [(1, 1), (2, 0), (17, 0), (1, 0)] {
-        let left = StackedTensorMap::pack(&vec![&case.lhs; count])
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-        let right = StackedTensorMap::pack(&vec![&case.rhs; count])
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-        let poison = poisoned_destination(engine, &case);
-        let mut dst = StackedTensorMap::pack(&vec![&poison; count])
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-        let before = cuda_transfer_stats();
-        plan.execute(cuda, &left, &right, &mut workspace).unwrap();
-        let after = cuda_transfer_stats();
-        let core_calls = core(&after) - core(&before);
-        assert!(core_calls > 0);
-        let before = cuda_transfer_stats();
-        plan.execute(cuda, &left, &right, &mut workspace).unwrap();
-        let after = cuda_transfer_stats();
-        assert_eq!(
-            core(&after) - core(&before),
-            core_calls,
-            "the reused output's inactive region stays zero"
-        );
-        assert_eq!(after.h2d_calls - before.h2d_calls, 0);
-        assert_eq!(after.d2h_calls - before.d2h_calls, 0);
-        let before = cuda_transfer_stats();
-        plan.execute_into(
-            cuda,
-            &left,
-            &right,
-            &mut workspace,
-            Dest::overwrite(&mut dst),
-        )
-        .unwrap();
-        let after = cuda_transfer_stats();
-        assert_eq!(
-            (
-                core(&after) - core(&before),
-                after.copy_calls - before.copy_calls
-            ),
-            (core_calls, 1),
-            "one inactive region is zeroed once over all B members, by a copy"
-        );
-        assert_eq!(after.h2d_calls - before.h2d_calls, 0);
-        assert_eq!(after.device_allocs - before.device_allocs, template_allocs);
-        assert_eq!(after.d2h_calls - before.d2h_calls, 0);
-        let actual = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
-        for i in 0..count {
-            numerics::assert_nonzero_slices_close(
-                case.name,
-                actual.member(engine, i).unwrap().dense_data().unwrap(),
-                oracle.dense_data().unwrap(),
-                case.terms(),
-            );
-        }
-        let members: Vec<_> = (0..count)
-            .map(|_| Case {
-                name: case.name,
-                lhs: case.lhs.clone(),
-                rhs: case.rhs.clone(),
-                lhs_axes: case.lhs_axes.clone(),
-                rhs_axes: case.rhs_axes.clone(),
-                output_axes: case.output_axes.clone(),
-                dense: case.dense,
-            })
-            .collect();
-        check_changed_input_reuse(
-            engine,
-            cuda,
-            &plan,
-            &members,
-            &mut [&mut workspace],
-            blas_contract_oracle,
-        );
-    }
-}
-
-/// A workspace keeps its device state for the engine that created it: used
-/// with a second engine (another allocation domain on the same device), it
-/// rebuilds that state there instead of submitting the first engine's
-/// buffers. The scalar templates its fills read belong to each engine, so
-/// the second engine allocates its own, and returning to the first engine finds
-/// that engine's templates still resident.
-#[test]
-#[ignore = "requires a real CUDA device"]
-fn a_workspace_moved_to_another_engine_rebuilds_its_device_state() {
-    let engine = &mut symtn::CpuEngine::serial();
-    let first = &mut crate::common::cuda_engine();
-    let second = &mut crate::common::cuda_engine();
-    let case = u1_inactive_cases::<f64>(engine).into_iter().next().unwrap();
-    let oracle = blas_contract_oracle(engine, &case);
-    let stacks = |cuda: &mut symtn::CudaEngine| {
-        let mut pack = |tensor: &TensorMap<U1FusionRule, f64>| {
-            StackedTensorMap::pack(&[tensor, tensor])
-                .unwrap()
-                .place(cuda)
-                .unwrap()
-        };
-        (pack(&case.lhs), pack(&case.rhs))
-    };
-    let poison = poisoned_destination(engine, &case);
-    let (lhs, rhs) = stacks(first);
-    let plan = ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    let mut run = |cuda: &mut symtn::CudaEngine| {
-        let (lhs, rhs) = stacks(cuda);
-        let mut dst = StackedTensorMap::pack(&[&poison, &poison])
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-        let before = cuda_transfer_stats();
-        plan.execute_into(cuda, &lhs, &rhs, &mut workspace, Dest::overwrite(&mut dst))
-            .unwrap();
-        let allocs = cuda_transfer_stats().device_allocs - before.device_allocs;
-        let written = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
-        for i in 0..2 {
-            numerics::assert_nonzero_slices_close(
-                case.name,
-                written.member(engine, i).unwrap().dense_data().unwrap(),
-                oracle.dense_data().unwrap(),
-                case.terms(),
-            );
-        }
-        allocs
-    };
-    assert!(run(first) >= 1, "cold on the first engine");
-    assert_eq!(run(first), 0, "warm on the first engine");
-    assert!(
-        run(second) >= 1,
-        "the second engine builds its own templates"
-    );
-    assert_eq!(run(second), 0, "warm on the second engine");
-    assert_eq!(run(first), 0, "the first engine kept its templates");
-}
-
-#[test]
-#[ignore = "requires a real CUDA device"]
-fn invalid_bindings_preserve_poisoned_destination() {
-    let engine = &mut symtn::CpuEngine::serial();
-    let cuda = &mut crate::common::cuda_engine();
-    let _serial = crate::counting_alloc::serial();
-    let case = candidate_core_probes::<_, f64>(engine, &u1_non_self_dual())
-        .into_iter()
-        .find(|(case, _)| case.name == "C1")
-        .unwrap()
-        .0;
-    let lhs = StackedTensorMap::pack(&[&case.lhs, &case.lhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let rhs = StackedTensorMap::pack(&[&case.rhs, &case.rhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let plan = ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap();
-    let other = ContractPlan::new(engine, &lhs, &rhs, case.spec()).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    let mut foreign = other.workspace().unwrap();
-    let poison = poisoned_destination(engine, &case);
-    let mut dst = StackedTensorMap::pack(&[&poison, &poison])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let before = payload_snapshot(engine, &dst);
-    let short = lhs.select(cuda, &[0]).unwrap();
-    assert!(plan
-        .execute_into(
-            cuda,
-            &short,
-            &rhs,
-            &mut workspace,
-            Dest::overwrite(&mut dst)
-        )
-        .is_err());
-    let other_space = u1(&[(0, 2)]);
-    let wrong_tensor = TensorMap::<_, f64>::zeros(
-        engine,
-        [&other_space, &other_space],
-        [&other_space, &other_space],
-    )
-    .unwrap();
-    let wrong_signature = StackedTensorMap::pack(&[&wrong_tensor, &wrong_tensor])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    assert!(plan
-        .execute_into(
-            cuda,
-            &wrong_signature,
-            &rhs,
-            &mut workspace,
-            Dest::overwrite(&mut dst)
-        )
-        .is_err());
-    assert!(plan
-        .execute_into(cuda, &lhs, &rhs, &mut foreign, Dest::overwrite(&mut dst))
-        .is_err());
-    assert_eq!(payload_snapshot(engine, &dst), before);
-    drop(plan);
-    drop(other);
-    drop(workspace);
-    drop(foreign);
-}
-
-#[test]
-#[ignore = "requires a real CUDA device"]
-fn negative_only_signed_core_matches_literal_twist() {
+fn a_negative_only_signed_core_matches_the_oracle() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
@@ -1124,611 +400,103 @@ fn negative_only_signed_core_matches_literal_twist() {
         output_axes: vec![0, 1],
         dense: false,
     };
-    let twist = |engine: &mut dyn symtn::Engine, tensor: &TensorMap<_, f64>, legs: &[usize]| {
-        tensor.twist(engine, legs, Direction::Forward).unwrap()
-    };
-    let oracle = fermionic_blas_contract_oracle_partitioned(engine, &case, TwistRole::B, 1, twist);
-    let untwisted =
-        fermionic_blas_contract_oracle_partitioned(engine, &case, TwistRole::None, 1, twist);
-    let expected = oracle.dense_data().unwrap();
-    assert!(expected
-        .iter()
-        .zip(untwisted.dense_data().unwrap())
-        .any(|(&x, &y)| (x - y).abs() > 1e-10));
-    numerics::assert_nonzero_slices_close(
-        case.name,
-        case.host(engine).dense_data().unwrap(),
-        expected,
-        case.terms(),
-    );
-    let left = StackedTensorMap::pack(&[&case.lhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let right = StackedTensorMap::pack(&[&case.rhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let plan = ContractPlan::new(engine, &left, &right, case.spec()).unwrap();
-    let actual = plan
-        .execute(cuda, &left, &right, &mut plan.workspace().unwrap())
-        .unwrap()
-        .place(&mut symtn::CpuEngine::serial())
-        .unwrap();
-    numerics::assert_nonzero_slices_close(
-        case.name,
-        actual.member(engine, 0).unwrap().dense_data().unwrap(),
-        expected,
-        case.terms(),
-    );
+    check(engine, cuda, &case, |engine, member| {
+        fermionic_blas_contract_oracle_partitioned(
+            engine,
+            member,
+            TwistRole::B,
+            1,
+            |engine, tensor, legs| tensor.twist(engine, legs, Direction::Forward).unwrap(),
+        )
+    });
 }
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn copy_c_nonzero_single_public_admission() {
+fn public_core_and_swapped_core_match_independent_oracle() {
     let cuda = &mut crate::common::cuda_engine();
-    let engine = &mut symtn::CpuEngine::serial();
+    let engine = &mut CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    fn check<D: DevicePayload>(engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine) {
+    fn run<R: DeviceRule, D: DevicePayload>(
+        engine: &mut dyn Engine,
+        cuda: &mut CudaEngine,
+        space: &GradedSpace<R>,
+    ) {
+        for (case, _) in candidate_core_probes::<_, D>(engine, space) {
+            if matches!(case.name, "C1" | "C2") {
+                check(engine, cuda, &case, blas_contract_oracle);
+            }
+        }
+    }
+    run::<_, f64>(engine, cuda, &u1_non_self_dual());
+    run::<_, Complex64>(engine, cuda, &u1_non_self_dual());
+    run::<_, f64>(engine, cuda, &su2());
+    run::<_, Complex64>(engine, cuda, &su2());
+}
+
+/// The operands swap in the core, whose output split is the `rhs` rank's.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn swapped_core_uses_rhs_stride_and_nondefault_split() {
+    let engine = &mut CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    let _serial = crate::counting_alloc::serial();
+    let v = u1(&[(0, 2), (1, 1)]);
+    let w = u1(&[(0, 1), (1, 2)]);
+    let x = u1(&[(0, 2), (1, 3)]);
+    let lhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&w], fill(171)).unwrap();
+    let rhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&x, &x], [&v], fill(172)).unwrap();
+    let spec = ContractSpec::new(&[0], &[2], &[1, 2], &[0]);
+    let (left, right) = (stack(cuda, [&lhs, &lhs]), stack(cuda, [&rhs, &rhs]));
+    let actual = left.contract(cuda, &right, spec).unwrap();
+    let oracle = rhs.compose(engine, &lhs).unwrap();
+    let host = actual.place(&mut CpuEngine::serial()).unwrap();
+    assert_eq!(host.member(engine, 0).unwrap().codomain_rank(), 2);
+    for member in payloads(engine, &actual) {
+        numerics::assert_nonzero_slices_close(
+            "swapped stride",
+            &member,
+            oracle.dense_data().unwrap(),
+            64,
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn copy_c_routes_match_the_oracle() {
+    let cuda = &mut crate::common::cuda_engine();
+    let engine = &mut CpuEngine::serial();
+    let _serial = crate::counting_alloc::serial();
+    fn run<D: DevicePayload>(engine: &mut dyn Engine, cuda: &mut CudaEngine) {
         let v = su2();
         let a = TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v, &v], fill(3)).unwrap();
         let b = TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v, &v], fill(4)).unwrap();
-        for (lhs_axes, rhs_axes, output) in [
+        for (lhs_axes, rhs_axes, output_axes) in [
             ([2, 3], [0, 1], [1, 0, 2, 3]),
             ([0, 1], [2, 3], [3, 2, 1, 0]),
         ] {
             let case = Case {
-                name: "nonzero Single CUDA CopyC",
+                name: "SU(2) output transform",
                 lhs: a.clone(),
                 rhs: b.clone(),
                 lhs_axes: lhs_axes.to_vec(),
                 rhs_axes: rhs_axes.to_vec(),
-                output_axes: output.to_vec(),
-                dense: lhs_axes == [2, 3],
+                output_axes: output_axes.to_vec(),
+                dense: false,
             };
-            let first_lhs = StackedTensorMap::pack(&[&case.lhs])
-                .unwrap()
-                .place(cuda)
-                .unwrap();
-            let first_rhs = StackedTensorMap::pack(&[&case.rhs])
-                .unwrap()
-                .place(cuda)
-                .unwrap();
-            let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, case.spec())
-                .expect("nonzero Single CopyC must be admitted");
-            let mut workspace = plan.workspace().unwrap();
-            let mut other = plan.workspace().unwrap();
-            let mut expected_gemms = None;
-            for count in [1, 2, 17] {
-                let members: Vec<_> = (0..count)
-                    .map(|i| Case {
-                        name: case.name,
-                        lhs: case
-                            .lhs
-                            .scale(engine, D::entry(1.0 + i as f64 / 8.0, i as f64 / 16.0))
-                            .unwrap(),
-                        rhs: case
-                            .rhs
-                            .scale(engine, D::entry(1.0 - i as f64 / 32.0, 0.0))
-                            .unwrap(),
-                        lhs_axes: case.lhs_axes.clone(),
-                        rhs_axes: case.rhs_axes.clone(),
-                        output_axes: case.output_axes.clone(),
-                        dense: case.dense,
-                    })
-                    .collect();
-                let lhs =
-                    StackedTensorMap::pack(&members.iter().map(|m| &m.lhs).collect::<Vec<_>>())
-                        .unwrap()
-                        .place(cuda)
-                        .unwrap();
-                let rhs =
-                    StackedTensorMap::pack(&members.iter().map(|m| &m.rhs).collect::<Vec<_>>())
-                        .unwrap()
-                        .place(cuda)
-                        .unwrap();
-                let (_, cold) = observe(|| plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap());
-                assert!(cold.cuda.copy_calls > 0, "exact +1 moves remain copies");
-                let (_, warm) = observe(|| {
-                    plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
-                });
-                assert_eq!(warm.cuda.copy_calls, cold.cuda.copy_calls);
-                assert_eq!(warm.cuda.h2d_calls, 0);
-                assert_eq!(warm.cuda.d2h_calls, 0);
-                assert!(core(&warm.cuda) > 0);
-                if let Some(gemms) = expected_gemms {
-                    assert_eq!(core(&warm.cuda), gemms);
-                }
-                expected_gemms = Some(core(&warm.cuda));
-                let output = plan
-                    .execute(cuda, &lhs, &rhs, &mut workspace)
-                    .unwrap()
-                    .place(&mut symtn::CpuEngine::serial())
-                    .unwrap();
-                for (i, member) in members.iter().enumerate() {
-                    let actual = output.member(engine, i).unwrap();
-                    let oracle = blas_contract_oracle(engine, member);
-                    numerics::assert_nonzero_slices_close(
-                        case.name,
-                        actual.dense_data().unwrap(),
-                        oracle.dense_data().unwrap(),
-                        member.terms(),
-                    );
-                    let rhs_device = member.rhs.place(cuda).unwrap();
-                    let eager = member
-                        .lhs
-                        .place(cuda)
-                        .unwrap()
-                        .contract(cuda, &rhs_device, member.spec())
-                        .unwrap()
-                        .place(&mut symtn::CpuEngine::serial())
-                        .unwrap();
-                    numerics::assert_nonzero_slices_close(
-                        case.name,
-                        actual.dense_data().unwrap(),
-                        eager.dense_data().unwrap(),
-                        member.terms(),
-                    );
-                    if member.dense {
-                        let (_, physical) = dense_oracle(engine, member);
-                        numerics::assert_nonzero_slices_close(
-                            case.name,
-                            &actual.to_physical_dense(engine).unwrap().data,
-                            &physical,
-                            member.terms(),
-                        );
-                    }
-                }
-                let poison: Vec<_> = members
-                    .iter()
-                    .map(|case| poisoned_destination(engine, case))
-                    .collect();
-                let mut dst = StackedTensorMap::pack(&poison.iter().collect::<Vec<_>>())
-                    .unwrap()
-                    .place(cuda)
-                    .unwrap();
-                let (_, into) = observe(|| {
-                    plan.execute_into(cuda, &lhs, &rhs, &mut other, Dest::overwrite(&mut dst))
-                        .unwrap()
-                });
-                assert_eq!(into.cuda.copy_calls, cold.cuda.copy_calls);
-                assert!(
-                    into.cuda.device_allocs >= 1,
-                    "cold second workspace allocates its temporary"
-                );
-                assert_eq!(into.cuda.d2h_calls, 0);
-                let (_, warm_into) = observe(|| {
-                    plan.execute_into(cuda, &lhs, &rhs, &mut other, Dest::overwrite(&mut dst))
-                        .unwrap()
-                });
-                assert_eq!(warm_into.cuda.copy_calls, cold.cuda.copy_calls);
-                assert_eq!(warm_into.cuda.h2d_calls, 0);
-                assert_eq!(warm_into.cuda.d2h_calls, 0);
-                let eager_inputs: Vec<_> = members
-                    .iter()
-                    .map(|member| {
-                        (
-                            member.lhs.place(cuda).unwrap(),
-                            member.rhs.place(cuda).unwrap(),
-                            member.spec(),
-                        )
-                    })
-                    .collect();
-                let (_, eager) = observe(|| {
-                    for (left, right, spec) in &eager_inputs {
-                        black_box(left.contract(cuda, right, *spec).unwrap());
-                    }
-                });
-                eprintln!(
-                    "CopyC {} swapped={} B={count} cold_into_allocs={}/{} warm_into_allocs={}/{} eager_allocs={}/{} cold_into_cuda={:?} warm_into_cuda={:?} eager_cuda={:?} retained_into_workspace_bytes={}",
-                    D::NAME, lhs_axes == [0, 1],
-                    into.host_calls, into.host_bytes, warm_into.host_calls, warm_into.host_bytes,
-                    eager.host_calls, eager.host_bytes, into.cuda, warm_into.cuda, eager.cuda,
-                    other.retained_bytes(),
-                );
-                let written = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
-                for (i, member) in members.iter().enumerate() {
-                    numerics::assert_nonzero_slices_close(
-                        case.name,
-                        written.member(engine, i).unwrap().dense_data().unwrap(),
-                        output.member(engine, i).unwrap().dense_data().unwrap(),
-                        member.terms(),
-                    );
-                }
-                if count == 2 {
-                    let mut invalid = StackedTensorMap::pack(&poison.iter().collect::<Vec<_>>())
-                        .unwrap()
-                        .place(cuda)
-                        .unwrap();
-                    let before = payload_snapshot(engine, &invalid);
-                    let short_rhs = rhs.select(cuda, &[0]).unwrap();
-                    let (rejected, metrics) = observe(|| {
-                        plan.execute_into(
-                            cuda,
-                            &lhs,
-                            &short_rhs,
-                            &mut other,
-                            Dest::overwrite(&mut invalid),
-                        )
-                    });
-                    assert!(rejected.is_err());
-                    assert_eq!(core(&metrics.cuda), 0);
-                    assert_eq!(metrics.cuda.copy_calls, 0);
-                    assert_eq!(payload_snapshot(engine, &invalid), before);
-                }
-                check_changed_input_reuse(
-                    engine,
-                    cuda,
-                    &plan,
-                    &members,
-                    &mut [&mut workspace, &mut other],
-                    blas_contract_oracle,
-                );
-            }
-            check_high_water(engine, cuda, &plan, &case, &blas_contract_oracle);
-            drop(other);
-            drop(workspace);
-            drop(plan);
+            check(engine, cuda, &case, blas_contract_oracle);
         }
     }
-    check::<f32>(engine, cuda);
-    check::<num_complex::Complex32>(engine, cuda);
-    check::<f64>(engine, cuda);
-    check::<Complex64>(engine, cuda);
-}
-
-/// The core GEMM submissions of an observed span: the grouped launches and
-/// the individual cuBLAS GEMMs.
-fn core(stats: &CudaTransferStats) -> u64 {
-    stats.gemm_calls + stats.grouped_gemm_launches
-}
-
-/// Batch-independent submission counts of one warm call.
-fn submissions(observation: &Observation) -> (u64, u64) {
-    (core(&observation.cuda), observation.cuda.copy_calls)
-}
-
-/// One transformed-tree (DynamicTree) case at B=1/2/17: every member equals
-/// eager CUDA `contract` and the independent `oracle`; warm calls move no
-/// payload across the Host boundary and submit the same work for every B;
-/// a poisoned destination is fully overwritten through a second workspace.
-/// `physical` returns `(actual, expected)` physical-basis arrays where the
-/// provider has a physical basis.
-fn check_dynamic_tree<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::Engine,
-    cuda: &mut symtn::CudaEngine,
-    case: &Case<R, D>,
-    oracle: impl Fn(&mut dyn symtn::Engine, &Case<R, D>) -> TensorMap<R, D>,
-    physical: impl Fn(&mut dyn symtn::Engine, &Case<R, D>, &TensorMap<R, D>) -> Option<(Vec<D>, Vec<D>)>,
-) {
-    let stack = |cuda: &mut symtn::CudaEngine, members: &[Case<R, D>], lhs: bool| {
-        StackedTensorMap::pack(
-            &members
-                .iter()
-                .map(|m| if lhs { &m.lhs } else { &m.rhs })
-                .collect::<Vec<_>>(),
-        )
-        .unwrap()
-        .place(cuda)
-        .unwrap()
-    };
-    let one = [Case {
-        name: case.name,
-        lhs: case.lhs.clone(),
-        rhs: case.rhs.clone(),
-        lhs_axes: case.lhs_axes.clone(),
-        rhs_axes: case.rhs_axes.clone(),
-        output_axes: case.output_axes.clone(),
-        dense: case.dense,
-    }];
-    let plan = ContractPlan::new(
-        engine,
-        &stack(cuda, &one, true),
-        &stack(cuda, &one, false),
-        case.spec(),
-    )
-    .unwrap_or_else(|error| panic!("{}: DynamicTree must be admitted: {error:?}", case.name));
-    let mut workspace = plan.workspace().unwrap();
-    let mut other = plan.workspace().unwrap();
-    let mut warm_counts = None;
-    let mut into_counts = None;
-    for count in [1, 2, 17] {
-        let members: Vec<_> = (0..count)
-            .map(|i| Case {
-                name: case.name,
-                lhs: case
-                    .lhs
-                    .scale(engine, D::entry(1.0 + i as f64 / 8.0, i as f64 / 16.0))
-                    .unwrap(),
-                rhs: case
-                    .rhs
-                    .scale(engine, D::entry(1.0 - i as f64 / 32.0, 0.0))
-                    .unwrap(),
-                lhs_axes: case.lhs_axes.clone(),
-                rhs_axes: case.rhs_axes.clone(),
-                output_axes: case.output_axes.clone(),
-                dense: case.dense,
-            })
-            .collect();
-        let (lhs, rhs) = (stack(cuda, &members, true), stack(cuda, &members, false));
-        let (_, cold) = observe(|| {
-            plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
-        });
-        assert!(core(&cold.cuda) > 0, "{}: core must submit", case.name);
-        let (_, warm) = observe(|| {
-            plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
-        });
-        assert_eq!(
-            (
-                warm.cuda.h2d_calls,
-                warm.cuda.d2h_calls,
-                warm.cuda.device_allocs
-            ),
-            (0, 0, 0),
-            "{}: warm batch must not transfer or allocate",
-            case.name
-        );
-        assert_eq!(
-            *warm_counts.get_or_insert(submissions(&warm)),
-            submissions(&warm),
-            "{}: submissions independent of B",
-            case.name
-        );
-        let output = plan
-            .execute(cuda, &lhs, &rhs, &mut workspace)
-            .unwrap()
-            .place(&mut symtn::CpuEngine::serial())
-            .unwrap();
-        for (i, member) in members.iter().enumerate() {
-            let actual = output.member(engine, i).unwrap();
-            let rhs_device = member.rhs.place(cuda).unwrap();
-            let eager = member
-                .lhs
-                .place(cuda)
-                .unwrap()
-                .contract(cuda, &rhs_device, member.spec())
-                .unwrap()
-                .place(&mut symtn::CpuEngine::serial())
-                .unwrap();
-            let expected = oracle(engine, member);
-            for reference in [&eager, &expected] {
-                assert_eq!(actual.codomain_rank(), reference.codomain_rank());
-                numerics::assert_nonzero_slices_close(
-                    case.name,
-                    actual.dense_data().unwrap(),
-                    reference.dense_data().unwrap(),
-                    member.terms(),
-                );
-            }
-            if let Some((actual, expected)) = physical(engine, member, &actual) {
-                numerics::assert_nonzero_slices_close(
-                    case.name,
-                    &actual,
-                    &expected,
-                    member.terms(),
-                );
-            }
-        }
-        let poison: Vec<_> = members
-            .iter()
-            .map(|case| poisoned_destination(engine, case))
-            .collect();
-        let mut dst = StackedTensorMap::pack(&poison.iter().collect::<Vec<_>>())
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-        plan.execute_into(cuda, &lhs, &rhs, &mut other, Dest::overwrite(&mut dst))
-            .unwrap();
-        let (_, warm_into) = observe(|| {
-            plan.execute_into(cuda, &lhs, &rhs, &mut other, Dest::overwrite(&mut dst))
-                .unwrap();
-        });
-        assert_eq!(
-            (
-                warm_into.cuda.h2d_calls,
-                warm_into.cuda.d2h_calls,
-                warm_into.cuda.device_allocs
-            ),
-            (0, 0, 0),
-            "{}: warm into must not transfer or allocate",
-            case.name
-        );
-        assert_eq!(
-            *into_counts.get_or_insert(submissions(&warm_into)),
-            submissions(&warm_into),
-            "{}: into submissions independent of B",
-            case.name
-        );
-        let written = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
-        for (i, member) in members.iter().enumerate() {
-            numerics::assert_nonzero_slices_close(
-                case.name,
-                written.member(engine, i).unwrap().dense_data().unwrap(),
-                output.member(engine, i).unwrap().dense_data().unwrap(),
-                member.terms(),
-            );
-        }
-        if count == 2 {
-            let mut invalid = StackedTensorMap::pack(&poison.iter().collect::<Vec<_>>())
-                .unwrap()
-                .place(cuda)
-                .unwrap();
-            let before = payload_snapshot(engine, &invalid);
-            let short_rhs = rhs.select(cuda, &[0]).unwrap();
-            let (rejected, metrics) = observe(|| {
-                plan.execute_into(
-                    cuda,
-                    &lhs,
-                    &short_rhs,
-                    &mut other,
-                    Dest::overwrite(&mut invalid),
-                )
-            });
-            assert!(rejected.is_err());
-            assert_eq!(submissions(&metrics), (0, 0));
-            assert_eq!(payload_snapshot(engine, &invalid), before);
-        }
-        check_changed_input_reuse(
-            engine,
-            cuda,
-            &plan,
-            &members,
-            &mut [&mut workspace, &mut other],
-            &oracle,
-        );
-        let eager_inputs: Vec<_> = members
-            .iter()
-            .map(|m| (m.lhs.place(cuda).unwrap(), m.rhs.place(cuda).unwrap()))
-            .collect();
-        let (_, eager) = observe(|| {
-            for (left, right) in &eager_inputs {
-                black_box(left.contract(cuda, right, case.spec()).unwrap());
-            }
-        });
-        eprintln!(
-            "DynamicTree {} {} B={count}: cold={cold}; warm={warm}; warm_into={warm_into}; eager_members={eager}; retained_workspace_bytes={}",
-            case.name,
-            D::NAME,
-            workspace.retained_bytes()
-        );
-    }
-    check_high_water(engine, cuda, &plan, case, &oracle);
-}
-
-/// High-water member stacks across B changes: the DynamicTree
-/// workspace stacks and the CopyC temporary. Fresh workspaces run
-/// B = 4, 2, 4 and B = 1, 17, 3 with new values at every call, so a stale
-/// stack region left by an earlier, larger B would show. Each member of
-/// `execute` and of `execute_into` (NaN-poisoned destination, so every
-/// inactive output block must be written zero on device) matches `oracle`.
-/// Through `execute_into`, which owns no output, a B at or below the high
-/// water allocates and uploads nothing and keeps the retained bytes; through
-/// `execute` the only allocation is the zeroed owned output of the new B.
-fn check_high_water<R: DeviceRule, D: DevicePayload>(
-    engine: &mut dyn symtn::Engine,
-    cuda: &mut symtn::CudaEngine,
-    plan: &ContractPlan<R, D>,
-    case: &Case<R, D>,
-    oracle: &impl Fn(&mut dyn symtn::Engine, &Case<R, D>) -> TensorMap<R, D>,
-) {
-    let stack = |cuda: &mut symtn::CudaEngine,
-                 members: &[Case<R, D>],
-                 pick: fn(&Case<R, D>) -> &TensorMap<R, D>| {
-        StackedTensorMap::pack(&members.iter().map(pick).collect::<Vec<_>>())
-            .unwrap()
-            .place(cuda)
-            .unwrap()
-    };
-    for sequence in [[4, 2, 4], [1, 17, 3]] {
-        let mut workspace = plan.workspace().unwrap();
-        let mut into = plan.workspace().unwrap();
-        let (mut high_water, mut high_bytes) = (0, 0);
-        for (call, count) in sequence.into_iter().enumerate() {
-            let call = call as f64;
-            let members: Vec<_> = (0..count)
-                .map(|i| Case {
-                    name: case.name,
-                    lhs: case
-                        .lhs
-                        .scale(
-                            engine,
-                            D::entry(
-                                -0.75 - call / 8.0 + i as f64 / 64.0,
-                                (call + 1.0) / 16.0 - i as f64 / 128.0,
-                            ),
-                        )
-                        .unwrap(),
-                    rhs: case
-                        .rhs
-                        .scale(engine, D::entry(1.5 + call / 4.0 + i as f64 / 32.0, 0.0))
-                        .unwrap(),
-                    lhs_axes: case.lhs_axes.clone(),
-                    rhs_axes: case.rhs_axes.clone(),
-                    output_axes: case.output_axes.clone(),
-                    dense: case.dense,
-                })
-                .collect();
-            let (lhs, rhs) = (
-                stack(cuda, &members, |m| &m.lhs),
-                stack(cuda, &members, |m| &m.rhs),
-            );
-            let (_, owned) = observe(|| {
-                plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
-            });
-            let returned = plan
-                .execute(cuda, &lhs, &rhs, &mut workspace)
-                .unwrap()
-                .place(&mut symtn::CpuEngine::serial())
-                .unwrap();
-            let poison: Vec<_> = members
-                .iter()
-                .map(|case| poisoned_destination(engine, case))
-                .collect();
-            let mut dst = StackedTensorMap::pack(&poison.iter().collect::<Vec<_>>())
-                .unwrap()
-                .place(cuda)
-                .unwrap();
-            let (_, written_metrics) = observe(|| {
-                plan.execute_into(cuda, &lhs, &rhs, &mut into, Dest::overwrite(&mut dst))
-                    .unwrap();
-            });
-            let written = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
-            for (i, member) in members.iter().enumerate() {
-                let expected = oracle(engine, member);
-                for actual in [&returned, &written] {
-                    numerics::assert_nonzero_slices_close(
-                        case.name,
-                        actual.member(engine, i).unwrap().dense_data().unwrap(),
-                        expected.dense_data().unwrap(),
-                        member.terms(),
-                    );
-                }
-            }
-            let into_counts = (
-                written_metrics.cuda.h2d_calls,
-                written_metrics.cuda.device_allocs,
-            );
-            if count <= high_water {
-                assert_eq!(
-                    into_counts,
-                    (0, 0),
-                    "{}: B={count} under high water {high_water} must not allocate",
-                    case.name
-                );
-                assert_eq!(
-                    into.retained_bytes(),
-                    high_bytes,
-                    "{}: B={count} keeps the high-water stacks",
-                    case.name
-                );
-                assert_eq!(
-                    (owned.cuda.h2d_calls, owned.cuda.device_allocs),
-                    (0, 1),
-                    "{}: B={count} execute allocates only its zeroed owned output",
-                    case.name
-                );
-            } else {
-                assert!(
-                    into_counts.1 >= 1,
-                    "{}: B={count} grows the stacks",
-                    case.name
-                );
-                assert!(into.retained_bytes() > high_bytes);
-                (high_water, high_bytes) = (count, into.retained_bytes());
-            }
-            eprintln!(
-                "high water {} {} B={count} (high water {high_water}): execute={owned}; execute_into={written_metrics}; retained_into_bytes={}",
-                case.name,
-                D::NAME,
-                into.retained_bytes()
-            );
-        }
-    }
+    run::<f32>(engine, cuda);
+    run::<Complex32>(engine, cuda);
+    run::<f64>(engine, cuda);
+    run::<Complex64>(engine, cuda);
 }
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn dynamic_tree_single_transform_routes_are_admitted() {
+fn dynamic_tree_routes_match_the_oracle() {
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
@@ -1738,20 +506,7 @@ fn dynamic_tree_single_transform_routes_are_admitted() {
         // u1_reordered adds an output transform.
         let inactive = u1_inactive_cases::<D>(engine).into_iter().nth(1).unwrap();
         for case in [inactive, u1_reordered::<D>(engine)] {
-            check_dynamic_tree(
-                engine,
-                cuda,
-                &case,
-                blas_contract_oracle,
-                |engine, member, actual| {
-                    member.dense.then(|| {
-                        (
-                            actual.to_physical_dense(engine).unwrap().data,
-                            dense_oracle(engine, member).1,
-                        )
-                    })
-                },
-            );
+            check(engine, cuda, &case, blas_contract_oracle);
         }
     }
     fn fermionic<D: DevicePayload>(cuda: &mut symtn::CudaEngine, engine: &mut dyn symtn::Engine) {
@@ -1782,13 +537,9 @@ fn dynamic_tree_single_transform_routes_are_admitted() {
             TwistRole::A,
         )]);
         for (case, role) in roles {
-            check_dynamic_tree(
-                engine,
-                cuda,
-                &case,
-                |engine, member| fermionic_blas_contract_oracle(engine, member, role, twist),
-                |_, _, _| None,
-            );
+            check(engine, cuda, &case, |engine, member| {
+                fermionic_blas_contract_oracle(engine, member, role, twist)
+            });
         }
     }
     bosonic::<f32>(cuda, engine);
@@ -1801,41 +552,198 @@ fn dynamic_tree_single_transform_routes_are_admitted() {
     fermionic::<Complex64>(cuda, engine);
 }
 
+/// Eager and stacked calls of routes with different inactive core blocks
+/// share the engine's core destination: none reads what another left there.
+/// The output transform of `A · B` with its open legs exchanged, and the
+/// operand transform of a `B` that keeps both legs in its codomain, over a leg
+/// of `sectors` charges: one move per charge.
+fn transformed_cases(engine: &mut dyn Engine, sectors: i32) -> [Case<U1FusionRule, f64>; 2] {
+    let v = u1(&(0..sectors).map(|charge| (charge, 2)).collect::<Vec<_>>());
+    let dual = v.dual().unwrap();
+    let a = TensorMap::from_subblock_fn(engine, [&v], [&v], fill(301)).unwrap();
+    let b = TensorMap::from_subblock_fn(engine, [&v], [&v], fill(302)).unwrap();
+    let none: [&GradedSpace<U1FusionRule>; 0] = [];
+    let bent = TensorMap::from_subblock_fn(engine, [&v, &dual], none, fill(303)).unwrap();
+    let case = |name, rhs, output_axes| Case {
+        name,
+        lhs: a.clone(),
+        rhs,
+        lhs_axes: vec![1],
+        rhs_axes: vec![0],
+        output_axes,
+        dense: false,
+    };
+    [
+        case("output transform", b, vec![1, 0]),
+        case("operand transform", bent, vec![0, 1]),
+    ]
+}
+
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn dynamic_tree_multi_transform_stays_unsupported() {
-    let engine = &mut symtn::CpuEngine::serial();
+fn a_transform_is_one_launch_whatever_the_number_of_blocks() {
+    let engine = &mut CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    let _serial = crate::counting_alloc::serial();
+    for sectors in [1, 40] {
+        for case in transformed_cases(engine, sectors) {
+            check(engine, cuda, &case, blas_contract_oracle);
+            let lhs = stack(cuda, [&case.lhs, &case.lhs]);
+            let rhs = stack(cuda, [&case.rhs, &case.rhs]);
+            let spec = case.spec();
+            lhs.contract(cuda, &rhs, spec).unwrap();
+            let (_, stats) = counted_with(|| lhs.contract(cuda, &rhs, spec).unwrap());
+            assert_eq!(
+                launches(&stats)[1..],
+                [0, 0, 1],
+                "{} of {sectors} sectors: [copies, elementwise, moves]",
+                case.name
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn routes_sharing_the_core_destination_keep_their_inactive_blocks_zero() {
+    let engine = &mut CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    let _serial = crate::counting_alloc::serial();
+    let [_, a, b] = u1_inactive_cases::<f64>(engine);
+    let c = u1_reordered::<f64>(engine);
+    // `(case, member count)`; no count is an eager call.
+    let calls = [
+        (&a, Some(3)),
+        (&b, Some(2)),
+        (&a, Some(3)),
+        (&c, None),
+        (&a, Some(1)),
+        (&b, None),
+        (&b, Some(3)),
+        (&c, Some(2)),
+        (&b, Some(2)),
+        (&b, Some(3)),
+        (&c, None),
+        (&b, Some(2)),
+    ];
+    for (call, (case, count)) in calls.into_iter().enumerate() {
+        let members: Vec<_> = (0..count.unwrap_or(1))
+            .map(|i| case.rescaled(engine, call, i))
+            .collect();
+        let actual = if count.is_some() {
+            let lhs = stack(cuda, members.iter().map(|m| &m.lhs));
+            let rhs = stack(cuda, members.iter().map(|m| &m.rhs));
+            let output = lhs.contract(cuda, &rhs, case.spec()).unwrap();
+            payloads(engine, &output)
+        } else {
+            let rhs = members[0].rhs.place(cuda).unwrap();
+            let lhs = members[0].lhs.place(cuda).unwrap();
+            let output = lhs.contract(cuda, &rhs, case.spec()).unwrap();
+            let output = output.place(&mut CpuEngine::serial()).unwrap();
+            vec![output.dense_data().unwrap().to_vec()]
+        };
+        for (actual, member) in actual.iter().zip(&members) {
+            numerics::assert_nonzero_slices_close(
+                &format!("call {call}: {}", case.name),
+                actual,
+                blas_contract_oracle(engine, member).dense_data().unwrap(),
+                member.terms(),
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn refused_calls_submit_nothing_and_keep_the_destination() {
+    let engine = &mut CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    let _serial = crate::counting_alloc::serial();
+    let case = u1_reordered::<f64>(engine);
+    let host = case.host(engine);
+    let (lhs, rhs) = (stack(cuda, [&case.lhs; 2]), stack(cuda, [&case.rhs; 2]));
+    let mut dst = stack(cuda, [&host; 2]);
+    let one_rhs = stack(cuda, [&case.rhs]);
+    let mut one_dst = stack(cuda, [&host]);
+    // The space of the operand, not of the output.
+    let mut other_dst = stack(cuda, [&case.lhs; 2]);
+    let spec = case.spec();
+    let (refusals, stats) = counted_with(|| {
+        [
+            lhs.contract(cuda, &one_rhs, spec).map(drop),
+            lhs.contract_into(cuda, &one_rhs, spec, Dest::overwrite(&mut dst)),
+            lhs.contract_into(cuda, &rhs, spec, Dest::overwrite(&mut one_dst)),
+            lhs.contract_into(cuda, &rhs, spec, Dest::overwrite(&mut other_dst)),
+        ]
+    });
+    assert_eq!((transfers(&stats), launches(&stats)), ([0; 3], [0; 4]));
+    let [operands, operands_into, destination, space] = refusals;
+    for refusal in [operands, operands_into, destination] {
+        assert!(
+            matches!(refusal, Err(Error::InvalidArgument(_))),
+            "{refusal:?}"
+        );
+    }
+    let rhs_one = case.rhs.place(cuda).unwrap();
+    let mut other = case.lhs.place(cuda).unwrap();
+    let eager = case.lhs.place(cuda).unwrap().contract_into(
+        cuda,
+        &rhs_one,
+        spec,
+        Dest::overwrite(&mut other),
+    );
+    assert_eq!(
+        format!("{:?}", space.unwrap_err()),
+        format!("{:?}", eager.unwrap_err()),
+        "a destination of another space fails as the eager call"
+    );
+    for (dst, before) in [(&dst, &host), (&one_dst, &host), (&other_dst, &case.lhs)] {
+        for member in payloads(engine, dst) {
+            assert_eq!(member, before.dense_data().unwrap());
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn a_recoupling_operand_transform_is_refused_before_device_work() {
+    let engine = &mut CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let case = su2_bent::<f64>(engine);
-    let left = StackedTensorMap::pack(&[&case.lhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let right = StackedTensorMap::pack(&[&case.rhs])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    assert!(matches!(
-        ContractPlan::new(engine, &left, &right, case.spec()),
-        Err(Error::UnsupportedOnDevice(_))
-    ));
+    let host = case.host(engine);
+    let (lhs, rhs) = (stack(cuda, [&case.lhs]), stack(cuda, [&case.rhs]));
+    let mut dst = stack(cuda, [&host]);
+    let (refusals, stats) = counted_with(|| {
+        [
+            lhs.contract(cuda, &rhs, case.spec()).map(drop),
+            lhs.contract_into(cuda, &rhs, case.spec(), Dest::overwrite(&mut dst)),
+        ]
+    });
+    assert_eq!((transfers(&stats), launches(&stats)), ([0; 3], [0; 4]));
+    for refusal in refusals {
+        assert!(
+            matches!(refusal, Err(Error::UnsupportedOnDevice(_))),
+            "{refusal:?}"
+        );
+    }
+    assert_eq!(payloads(engine, &dst)[0], host.dense_data().unwrap());
 }
 
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn nonsymmetric_braiding_is_rejected_before_cuda_execution() {
-    let engine = &mut symtn::CpuEngine::serial();
+    let engine = &mut CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let leg = symtn::GradedSpace::new(RealBraidingProbe::<true>, [(ProbeSector, 2)]).unwrap();
+    let leg = GradedSpace::new(RealBraidingProbe::<true>, [(ProbeSector, 2)]).unwrap();
     let tensor = TensorMap::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap();
     let stack = StackedTensorMap::pack(&[tensor])
         .unwrap()
         .place(cuda)
         .unwrap();
     let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
-    assert!(matches!(ContractPlan::new(engine, &stack, &stack, spec),
+    assert!(matches!(stack.contract(cuda, &stack, spec),
     Err(Error::Operation(error)) if matches!(*error,
         symtn::error::OperationError::UnsupportedContractionBraiding {
             operation: symtn::error::BraidingOp::Contraction,
@@ -1844,39 +752,28 @@ fn nonsymmetric_braiding_is_rejected_before_cuda_execution() {
 }
 
 /// The device form of `assert_dest_modes` (typed_contract_batch.rs): one
-/// `execute_into` per `(alpha, beta)` on device stacks, each element against
+/// `contract_into` per `(alpha, beta)` on device stacks, each element against
 /// `alpha · op + beta · before` per member with `op` the eager Host
-/// contraction (or composition). A `beta = 0` destination starts as NaN, and
-/// `alpha = 0` drops the `op` term exactly, so a NaN operand must not reach
-/// the result. Each mode runs once to warm the workspace and is measured on
-/// a second, already uploaded destination: the warm call transfers and
-/// allocates nothing. Returns each mode's warm GEMM and copy submissions.
-#[allow(clippy::too_many_arguments)]
+/// contraction. A `beta = 0` destination starts as NaN, and `alpha = 0` drops
+/// the `op` term exactly, so a NaN operand must not reach the result. Each
+/// mode runs once to warm the engine and is measured on a second, already
+/// uploaded destination: the warm call transfers and allocates nothing.
+/// Returns each mode's warm submissions.
 fn assert_dest_modes_on_device<R: DeviceRule, D: DevicePayload>(
-    engine: &mut symtn::CpuEngine,
-    cuda: &mut symtn::CudaEngine,
+    engine: &mut CpuEngine,
+    cuda: &mut CudaEngine,
     what: &str,
     lhs: &[TensorMap<R, D>],
     rhs: &[TensorMap<R, D>],
-    spec: Option<ContractSpec<'_>>,
+    spec: ContractSpec<'_>,
     modes: &[(D, D)],
-) -> Vec<(u64, u64)> {
+) -> Vec<[u64; 4]> {
     let (zero, one) = (D::entry(0.0, 0.0), D::entry(1.0, 0.0));
     let nan = D::entry(f64::NAN, f64::NAN);
-    let mut submissions = Vec::new();
-    let pack = |cuda: &mut symtn::CudaEngine, members: &[TensorMap<R, D>]| {
-        StackedTensorMap::pack(&members.iter().collect::<Vec<_>>())
-            .unwrap()
-            .place(cuda)
-            .unwrap()
-    };
     let eager: Vec<_> = lhs
         .iter()
         .zip(rhs)
-        .map(|(a, b)| match spec {
-            Some(spec) => a.contract(engine, b, spec).unwrap(),
-            None => a.compose(engine, b).unwrap(),
-        })
+        .map(|(a, b)| a.contract(engine, b, spec).unwrap())
         .collect();
     let before: Vec<_> = eager
         .iter()
@@ -1887,16 +784,8 @@ fn assert_dest_modes_on_device<R: DeviceRule, D: DevicePayload>(
                 .unwrap()
         })
         .collect();
-    let (lhs, rhs) = (pack(cuda, lhs), pack(cuda, rhs));
-    let contract = spec.map(|spec| ContractPlan::new(engine, &lhs, &rhs, spec).unwrap());
-    let compose = spec
-        .is_none()
-        .then(|| symtn::ComposePlan::new(engine, &lhs, &rhs).unwrap());
-    let mut workspace = match (&contract, &compose) {
-        (Some(plan), _) => plan.workspace().unwrap(),
-        (_, Some(plan)) => plan.workspace().unwrap(),
-        _ => unreachable!(),
-    };
+    let (lhs, rhs) = (stack(cuda, lhs), stack(cuda, rhs));
+    let mut submissions = Vec::new();
     for &(alpha, beta) in modes {
         let initial: Vec<_> = if beta == zero {
             before
@@ -1906,10 +795,7 @@ fn assert_dest_modes_on_device<R: DeviceRule, D: DevicePayload>(
         } else {
             before.clone()
         };
-        let mut warm_up = pack(cuda, &initial);
-        let mut dst = pack(cuda, &initial);
-        let mut stats = None;
-        for dst in [&mut warm_up, &mut dst] {
+        let run = |cuda: &mut CudaEngine, dst: &mut DeviceStack<R, D>| {
             let dest = if (alpha, beta) == (one, zero) {
                 Dest::overwrite(dst)
             } else if (alpha, beta) == (one, one) {
@@ -1917,31 +803,23 @@ fn assert_dest_modes_on_device<R: DeviceRule, D: DevicePayload>(
             } else {
                 Dest::scaled(dst, alpha, beta)
             };
-            let start = cuda_transfer_stats();
-            match (&contract, &compose) {
-                (Some(plan), _) => plan.execute_into(cuda, &lhs, &rhs, &mut workspace, dest),
-                (_, Some(plan)) => plan.execute_into(cuda, &lhs, &rhs, &mut workspace, dest),
-                _ => unreachable!(),
-            }
-            .unwrap();
-            stats = Some((start, cuda_transfer_stats()));
-        }
-        let (start, end) = stats.unwrap();
+            lhs.contract_into(cuda, &rhs, spec, dest).unwrap();
+        };
+        let mut warm_up = stack(cuda, &initial);
+        run(cuda, &mut warm_up);
+        let mut dst = stack(cuda, &initial);
+        let ((), stats) = counted_with(|| run(cuda, &mut dst));
         assert_eq!(
-            (
-                end.h2d_calls - start.h2d_calls,
-                end.d2h_calls - start.d2h_calls,
-                end.device_allocs - start.device_allocs,
-            ),
-            (0, 0, 0),
+            transfers(&stats),
+            [0; 3],
             "{what} ({alpha:?}, {beta:?}): a warm call transfers and allocates nothing"
         );
-        submissions.push((core(&end) - core(&start), end.copy_calls - start.copy_calls));
-        let dst = dst.place(&mut symtn::CpuEngine::serial()).unwrap();
-        for (i, (op, before)) in eager.iter().zip(&before).enumerate() {
-            let actual = dst.member(engine, i).unwrap();
-            let actual = actual.dense_data().unwrap();
-            let (op, before) = (op.dense_data().unwrap(), before.dense_data().unwrap());
+        submissions.push(launches(&stats));
+        for (i, actual) in payloads(engine, &dst).iter().enumerate() {
+            let (op, before) = (
+                eager[i].dense_data().unwrap(),
+                before[i].dense_data().unwrap(),
+            );
             assert_eq!(actual.len(), op.len(), "{what}");
             for k in 0..actual.len() {
                 let term = if alpha == zero { zero } else { alpha * op[k] };
@@ -1959,72 +837,65 @@ fn assert_dest_modes_on_device<R: DeviceRule, D: DevicePayload>(
 }
 
 /// Every `Dest` mode on device stacks over the Host test's geometry except
-/// its Multi scatter, which the CUDA member replay rejects: the U(1)
-/// inactive-block routes, SU(2) recoupling by Single moves, composition,
-/// real and complex dtypes, and a NaN operand under `alpha = 0`; warm calls
+/// its recoupling scatter, which a CUDA stack refuses: the U(1)
+/// inactive-block routes, an SU(2) reordering, a composition's geometry, real
+/// and complex dtypes, and a NaN operand under `alpha = 0`; warm calls
 /// transfer nothing and submit as many kernels at every member count.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn prepared_execute_into_applies_every_dest_mode_per_member_on_device() {
+fn contract_into_applies_every_dest_mode_per_member_on_device() {
+    let _serial = crate::counting_alloc::serial();
     fn check<R: DeviceRule, D: DevicePayload>(
-        engine: &mut symtn::CpuEngine,
-        cuda: &mut symtn::CudaEngine,
+        engine: &mut CpuEngine,
+        cuda: &mut CudaEngine,
         case: &Case<R, D>,
-        compose: bool,
         modes: &[(D, D)],
     ) {
         let nan = D::entry(f64::NAN, f64::NAN);
-        let members =
-            |engine: &mut symtn::CpuEngine, t: &TensorMap<R, D>, salt: f64, count: usize| {
-                (0..count)
-                    .map(|i| {
-                        t.scale(
-                            engine,
-                            D::entry(1.0 + salt + i as f64 / 4.0, i as f64 / 8.0),
-                        )
-                        .unwrap()
-                    })
-                    .collect::<Vec<_>>()
-            };
-        // One member replays on the same member route as several, and the
-        // warm submissions of every mode do not grow with the member count.
-        let mut per_count = Vec::new();
-        for count in [1, 3] {
-            let lhs = members(engine, &case.lhs, 0.0, count);
-            let rhs = members(engine, &case.rhs, 0.5, count);
-            let spec = (!compose).then(|| case.spec());
-            per_count.push(assert_dest_modes_on_device(
-                engine, cuda, case.name, &lhs, &rhs, spec, modes,
-            ));
+        let zero_alpha: Vec<_> = modes
+            .iter()
+            .filter(|(alpha, _)| *alpha == D::entry(0.0, 0.0))
+            .copied()
+            .collect();
+        let per_count = [1, 3].map(|count| {
+            let (lhs, rhs): (Vec<_>, Vec<_>) = (0..count)
+                .map(|i| case.rescaled(engine, 0, i))
+                .map(|member| (member.lhs, member.rhs))
+                .unzip();
+            let submissions = assert_dest_modes_on_device(
+                engine,
+                cuda,
+                case.name,
+                &lhs,
+                &rhs,
+                case.spec(),
+                modes,
+            );
             let poisoned: Vec<_> = lhs.iter().map(|t| t.scale(engine, nan).unwrap()).collect();
-            let zero_alpha: Vec<_> = modes
-                .iter()
-                .filter(|(alpha, _)| *alpha == D::entry(0.0, 0.0))
-                .copied()
-                .collect();
             assert_dest_modes_on_device(
                 engine,
                 cuda,
                 case.name,
                 &poisoned,
                 &rhs,
-                spec,
+                case.spec(),
                 &zero_alpha,
             );
-        }
+            submissions
+        });
         assert_eq!(
             per_count[0], per_count[1],
-            "{}: warm (GEMM, copy) submissions per mode at B = 1 and B = 3",
+            "{}: warm submissions per mode at B = 1 and B = 3",
             case.name
         );
     }
-    fn run<D: DevicePayload>(cuda: &mut symtn::CudaEngine, modes: &[(D, D)]) {
-        let engine = &mut symtn::CpuEngine::serial();
+    fn run<D: DevicePayload>(cuda: &mut CudaEngine, modes: &[(D, D)]) {
+        let engine = &mut CpuEngine::serial();
         for case in u1_inactive_cases::<D>(engine) {
-            check(engine, cuda, &case, false, modes);
+            check(engine, cuda, &case, modes);
         }
-        let su2 = contract_cases::su2_reordered::<D>(engine);
-        check(engine, cuda, &su2, false, modes);
+        let su2 = su2_reordered::<D>(engine);
+        check(engine, cuda, &su2, modes);
         let v = u1(&[(0, 2), (1, 2)]);
         let w = u1(&[(0, 1), (1, 3)]);
         let compose = Case {
@@ -2036,7 +907,7 @@ fn prepared_execute_into_applies_every_dest_mode_per_member_on_device() {
             output_axes: vec![0, 1, 2],
             dense: false,
         };
-        check(engine, cuda, &compose, true, modes);
+        check(engine, cuda, &compose, modes);
     }
     let cuda = &mut crate::common::cuda_engine();
     run::<f64>(
