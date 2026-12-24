@@ -519,14 +519,10 @@ where
     fn eigh_full_stack(
         _: ExecToken,
         _: &mut Engines<'_>,
-        _: &EighFullPlan<R, D, Self>,
         _: &StackedTensorMap<R, D, Self>,
-        _: &mut Option<super::super::batched::StackPair<R, D, Self>>,
-        _: &mut EighFullWorkspace<R, D, Self>,
-    ) -> Result<(), BatchError>
-    where
-        R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
-    {
+        _: &super::super::batched::EighRoutes<R>,
+        _: HermitianTol,
+    ) -> Result<super::super::batched::StackEigh<R, D, Self>, BatchError> {
         // Unreachable: a stack is never placed as Mixed, so no Mixed stack
         // exists to factor.
         Err(BatchError::from(Error::UnsupportedOnDevice(

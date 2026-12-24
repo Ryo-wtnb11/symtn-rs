@@ -23,11 +23,10 @@ use symtn::Dest;
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1FusionRule;
 use symtn::{
-    ComposePlan, ContractPlan, ContractSpec, CpuEngine, CudaStorage, Direction, EighFullPlan,
-    Engine, GradedSpace, HermitianTol, StackedTensorMap, TensorMap,
+    ComposePlan, ContractPlan, ContractSpec, CpuEngine, CudaStorage, Direction, Engine,
+    GradedSpace, StackedTensorMap, TensorMap,
 };
 
-use crate::prepared::eigh::hermitian_members;
 use crate::prepared::{members, u1_legs};
 
 type Host = TensorMap<U1FusionRule, f64>;
@@ -254,43 +253,6 @@ fn a_prepared_contraction_follows_the_engine_of_each_call() {
     );
 }
 
-/// What: one EIGH workspace driven A -> B -> A at a fixed member count
-/// returns the same spectra and factors every time: `(d, v)` retained for
-/// one engine are dropped on the other before any solver work.
-#[test]
-#[ignore = "requires a real CUDA device"]
-fn a_prepared_eigh_follows_the_engine_of_each_call() {
-    let engine = &mut CpuEngine::serial();
-    let first = &mut crate::common::cuda_engine();
-    let second = &mut crate::common::cuda_engine();
-    let (v, _) = u1_legs();
-    let source = StackedTensorMap::pack(&hermitian_members(&[&v], MEMBERS, 7)).unwrap();
-    let (source_a, source_b) = (source.place(first).unwrap(), source.place(second).unwrap());
-    let plan = EighFullPlan::new(engine, &source_a, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    let mut runs = Vec::new();
-    for (what, on_b) in [("A", false), ("B", true), ("A again", false)] {
-        let (cuda, source): (&mut dyn Engine, _) = if on_b {
-            (&mut *second, &source_b)
-        } else {
-            (&mut *first, &source_a)
-        };
-        let output = plan.execute(cuda, source, &mut workspace).unwrap();
-        let spectra: Vec<f64> = output
-            .spectra
-            .iter()
-            .flatten()
-            .flat_map(|entry| entry.values.clone())
-            .collect();
-        let d = output.d.place(&mut symtn::CpuEngine::serial()).unwrap();
-        runs.push((what, spectra, stack_values(engine, &d)));
-    }
-    for (what, spectra, d) in &runs[1..] {
-        assert_close(what, spectra, &runs[0].1);
-        assert_close(what, d, &runs[0].2);
-    }
-}
-
 /// What: a workspace warmed on engine A and then called on engine B with a
 /// call that fails — a stack of another signature, or A's own operands —
 /// keeps nothing of A: its retained bytes are those of a fresh workspace (no
@@ -299,7 +261,6 @@ fn a_prepared_eigh_follows_the_engine_of_each_call() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_failed_call_on_another_engine_keeps_no_device_state() {
-    let engine = &mut CpuEngine::serial();
     let first = &mut crate::common::cuda_engine();
     let second = &mut crate::common::cuda_engine();
     let (v, w) = u1_legs();
@@ -334,33 +295,6 @@ fn a_failed_call_on_another_engine_keeps_no_device_state() {
     }
     plan.execute(second, &lhs_b, &rhs_b, &mut workspace)
         .unwrap();
-
-    let source = StackedTensorMap::pack(&hermitian_members(&[&v], MEMBERS, 7)).unwrap();
-    let other = StackedTensorMap::pack(&hermitian_members(&[&w], MEMBERS, 9)).unwrap();
-    let (source_a, other_b) = (source.place(first).unwrap(), other.place(second).unwrap());
-    let eigh = EighFullPlan::new(engine, &source_a, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut workspace = eigh.workspace().unwrap();
-    let payload = {
-        let output = eigh.execute(first, &source_a, &mut workspace).unwrap();
-        let mut bytes = |stack: &StackedTensorMap<U1FusionRule, f64, CudaStorage<f64>>| {
-            stack_values(engine, &stack.place(&mut CpuEngine::serial()).unwrap()).len() * 8
-        };
-        bytes(output.d) + bytes(output.v)
-    };
-    let warm = workspace.retained_bytes();
-    assert!(eigh.execute(second, &other_b, &mut workspace).is_err());
-    assert_eq!(
-        workspace.retained_bytes(),
-        warm - payload,
-        "EIGH factors of A dropped"
-    );
-    eigh.execute(first, &source_a, &mut workspace).unwrap();
-    assert!(eigh.execute(engine, &source_a, &mut workspace).is_err());
-    assert_eq!(
-        workspace.retained_bytes(),
-        warm - payload,
-        "a CPU engine owns none"
-    );
 }
 
 #[test]

@@ -1,12 +1,12 @@
 //! The eigh Hermiticity admission at its default and an explicit tolerance,
 //! through every multiplicity-free Host entry: dense and compact
-//! diagonal `eigh_vals`/`eigh_full`, and the prepared [`EighFullPlan`]. The
+//! diagonal `eigh_vals`/`eigh_full`, and the stacked `eigh_full`. The
 //! checked Generic counterpart is in `checked_generic_facade/eig.rs`.
 
 use num_complex::Complex64;
 use symtn::error::{BatchError, MemberFault};
 use symtn::sector::{charge, U1FusionRule};
-use symtn::{EighFullPlan, GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
+use symtn::{GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
 
 fn leg() -> GradedSpace<U1FusionRule> {
     GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap()
@@ -97,19 +97,16 @@ fn an_explicit_tolerance_replaces_the_default() {
 }
 
 #[test]
-fn a_prepared_plan_fixes_its_tolerance() {
+fn a_stack_takes_the_tolerance_of_each_call() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tol = 1.0e-3;
     let near = dense(0.5 * tol * 10.0_f64.sqrt());
     let stack = StackedTensorMap::pack(&[near]).unwrap();
-    let explicit =
-        EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::relative(tol)).unwrap();
-    let mut workspace = explicit.workspace().unwrap();
-    assert!(explicit.execute(engine, &stack, &mut workspace).is_ok());
-    let default = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut workspace = default.workspace().unwrap();
+    assert!(stack
+        .eigh_full(engine, &[0], &[1], HermitianTol::relative(tol))
+        .is_ok());
     assert!(matches!(
-        default.execute(engine, &stack, &mut workspace),
+        stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT),
         Err(BatchError::MemberRejected { members }) if members == [(0, MemberFault::NotHermitian)]
     ));
 }
@@ -117,7 +114,7 @@ fn a_prepared_plan_fixes_its_tolerance() {
 #[test]
 fn an_invalid_tolerance_is_rejected_by_every_entry_that_takes_it() {
     // What: `HermitianTol::relative` takes any value; dense and diagonal
-    // eager eigh and the prepared plan reject an out-of-domain one, also on
+    // eager eigh and the stacked one reject an out-of-domain one, also on
     // exactly Hermitian input.
     let engine = &mut symtn_dense::CpuEngine::serial();
     let is_tol_error = |error: &symtn::Error| {
@@ -142,9 +139,9 @@ fn an_invalid_tolerance_is_rejected_by_every_entry_that_takes_it() {
         assert!(is_tol_error(&error), "{error:?}");
         let error = compact.eigh_full(engine, &[0], &[1], tol).unwrap_err();
         assert!(is_tol_error(&error), "{error:?}");
-        let error = EighFullPlan::new(engine, &stack, &[0], &[1], tol)
-            .map(drop)
-            .unwrap_err();
+        let Err(BatchError::Operation(error)) = stack.eigh_full(engine, &[0], &[1], tol) else {
+            panic!("a stack takes no invalid tolerance")
+        };
         assert!(is_tol_error(&error), "{error:?}");
     }
 }

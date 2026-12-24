@@ -481,7 +481,7 @@ on Host. Built-in and `CategoryRule` providers use the same public bounds.
 - Multiplicity-free real-symbol rules admit supported `f32`, `f64`,
   `Complex32` and `Complex64` payloads. Checked Generic execution uses the
   checked fusion, rigid, pivotal and symbol traits named by each operation;
-  on CUDA it has the operations listed above, not prepared plans.
+  on CUDA it has the operations listed above, not prepared plans or stacked methods.
 - A table `CategoryRule` uses `Complex64` coefficients and payloads. Its Host scope
   includes transformations, composition, planar contraction, reductions,
   structural degeneracy operations and blockwise factorizations; see the
@@ -501,7 +501,7 @@ on Host. Built-in and `CategoryRule` providers use the same public bounds.
   return a typed error before querying the provider.
 - Uploading a complex-symbol payload with `place` provides storage only.
   Device operation bounds require `Scalar = f64`, excluding table rules and
-  checked Generic execution. On Host, prepared batched `EighFullPlan`
+  checked Generic execution. On Host, the stacked `eigh_full`
   supports the same table rules as eager `eigh_full`.
 
 ## Validating a new category

@@ -277,13 +277,18 @@ Complex-symbol table operations are Host-only. Uploading a table payload does no
 operations. Per-method bounds remain authoritative; see the
 [provider interface](provider_interface.md#current-typed-api-boundaries).
 
-The prepared `EighFullPlan` solves each coupled sector of all members with
-one Tenferro `eigh` call. Tenferro launches cuSOLVER `XsyevBatched` for it
+A stacked `eigh_full` solves each coupled sector of all members with one
+Tenferro `eigh` call. Tenferro launches cuSOLVER `XsyevBatched` for it
 only on cuSOLVER 11.7.1 or newer; on an older library it loops one `syevd`
 per member, and exposes no way to require or detect the batched routine.
 A real batch accepts that fallback. A complex batch of more than one member
 is refused with `DenseError::Unsupported` before device work; a single
 complex member takes the per-matrix solver, as eager `eigh_full` does.
+Per call it transfers, whatever the member count: the admission table up and
+the verdicts down, the raw eigenvalues down, and the ordered eigenvalues and
+one index table per sector up. Its `d` and `v` are one zeroed device
+allocation each, and `diagview` of a device stack is one gather and one
+download.
 
 ## Parallel execution
 
@@ -435,7 +440,7 @@ with the same placement. A forced batch policy (`Inner`, `Outer`,
 placed by the same largest-first baseline over its lanes and each block run
 on its lane's whole share (`Inner`: every block on the whole engine). A
 stacked `contract`, `contract_into` or `compose` of any member count runs its
-grouped core batches the same way. A prepared Host `EighFullPlan` call is one
+grouped core batches the same way. A stacked Host `eigh_full` call is one
 batch of one block per coupled sector, each the strided `[n, n, B]` input of
 all `B` members.
 
@@ -953,7 +958,9 @@ reduce in another order at another width (faer's matrix-vector route splits
 the contraction over its threads), so results agree within rounding.
 
 Factorizations build execution scratch for the call and drop it on return; a
-prepared plan's workspace keeps its scratch for its replays. Eager Host contractions
+stacked Host `eigh_full` alone keeps the solver's output buffers in an entry of
+its own of the store described next, and a prepared plan's workspace keeps its
+scratch for its replays. Eager Host contractions
 (`contract`, `contract_into`, `compose` of tensors and of stacks, the planar
 contractions and every network step) and eager Host tree transforms (`permute`, `braid`, `transpose`,
 `repartition` and their `_into` forms, at every engine width) use one shared context

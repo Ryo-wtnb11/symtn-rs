@@ -1,6 +1,7 @@
 use super::*;
 use crate::Engines;
 use symtn_dense::Engine;
+use symtn_matrixalgebra::FactorScalar;
 
 /// The execution scratch of one operation (tree-transform and contraction
 /// lanes), checked out of the caller's CPU or CUDA engine for a transform or
@@ -114,6 +115,64 @@ impl ContextLease {
     /// The context for one call.
     pub(crate) fn context(&mut self) -> &mut TensorExecutionContext {
         &mut self.0
+    }
+}
+
+/// The solver's output buffers of a stacked eigendecomposition with payload
+/// `D`, kept by the caller's CPU engine between calls ([`crate::scratch`]).
+/// A slot of its own beside [`ContextLease`]: the factorization uses no
+/// transform or contraction lane.
+pub(crate) struct EighStackScratch<D: FactorScalar> {
+    vectors: Vec<D>,
+    values: Vec<D::Real>,
+}
+
+impl<D: FactorScalar> EighStackScratch<D> {
+    /// Runs `f` on the engine with buffers of `vectors` and `values`
+    /// elements of unspecified content, and returns them to the engine
+    /// whatever `f` returns. A panic drops them.
+    pub(crate) fn with_engine<T>(
+        engine: &mut dyn Engine,
+        (vectors, values): (usize, usize),
+        f: impl FnOnce(&mut dyn Engine, &mut [D], &mut [D::Real]) -> T,
+    ) -> T {
+        let mut scratch =
+            symtn_dense::engine_slot::checkout::<Self>(engine).unwrap_or_else(|| Self {
+                vectors: Vec::new(),
+                values: Vec::new(),
+            });
+        let result = f(
+            engine,
+            Self::prefix(&mut scratch.vectors, vectors),
+            Self::prefix(&mut scratch.values, values),
+        );
+        symtn_dense::engine_slot::checkin(engine, scratch, Self::charge, Self::shed);
+        result
+    }
+
+    /// The first `len` elements of `buffer`, replaced when too short by
+    /// fresh zero pages, which the solving lanes then touch first. The old
+    /// buffer is freed before the new one is allocated.
+    fn prefix<E: FactorScalar>(buffer: &mut Vec<E>, len: usize) -> &mut [E] {
+        if buffer.len() < len {
+            *buffer = Vec::new();
+            *buffer = symtn_tensors::zeroed_payload(len);
+        }
+        &mut buffer[..len]
+    }
+
+    fn charge(scratch: &Self) -> usize {
+        std::mem::size_of_val(scratch.vectors.as_slice())
+            .saturating_add(std::mem::size_of_val(scratch.values.as_slice()))
+    }
+
+    /// Releases the eigenvectors, never the smaller buffer, then the values
+    /// if they still exceed `budget`.
+    fn shed(scratch: &mut Self, budget: usize) {
+        scratch.vectors = Vec::new();
+        if Self::charge(scratch) > budget {
+            scratch.values = Vec::new();
+        }
     }
 }
 

@@ -137,11 +137,13 @@ starts; each method documents its error guarantees.
 members, not a required container for ordinary operations. Host stacks
 contract by plain methods with the names of `TensorMap` (`contract`,
 `compose`, `contract_into`): the route comes from the structure cache the
-eager contraction uses, and the scratch from the caller's engine.
+eager contraction uses, and the scratch from the caller's engine. Host and
+CUDA stacks have `eigh_full` in the same form: it derives its routes per call,
+as eager does, and returns the stacks `d` and `v`; `diagview` reads the
+eigenvalues, one flat buffer per sector.
 
-Prepared APIs are operation-specific. `EighFullPlan` has `EighFullWorkspace`;
-for CUDA stacks only (feature `cuda`), `ContractPlan` and `ComposePlan` share
-`ContractWorkspace`. Immutable plans hold structural assumptions; workspaces
+Prepared APIs are operation-specific: for CUDA stacks only (feature `cuda`),
+`ContractPlan` and `ComposePlan` share `ContractWorkspace`. Immutable plans hold structural assumptions; workspaces
 hold execution scratch and output buffers where documented. Bindings are
 checked per call. There is no general public work
 graph or symtn-owned second CPU scheduler.

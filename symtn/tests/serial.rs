@@ -43,7 +43,6 @@ static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAl
 
 mod adjoint_operand_allocations;
 mod adjoint_view_allocations;
-mod batched_failure_allocations;
 mod checked_staged_structure_allocations;
 mod compact_factor_plan_allocations;
 mod compact_mode_parity;
@@ -70,7 +69,6 @@ mod lazy_adjoint_factorization_allocations;
 mod permute_overwrite_allocations;
 mod planar_contract_allocations;
 mod precision_conversions;
-mod prepared_eigh_allocations;
 mod repartition_allocations;
 mod restrict_leg_allocations;
 mod single_precision_allocations;

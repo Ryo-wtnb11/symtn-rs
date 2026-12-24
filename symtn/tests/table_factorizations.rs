@@ -27,8 +27,8 @@ use symtn::Engine;
 
 use num_complex::Complex64;
 use symtn::{
-    ContractSpec, EighFullPlan, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar,
-    SectorSpectrum, StackedTensorMap, Svd, TensorMap, Truncation,
+    ContractSpec, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, SectorSpectrum,
+    StackedTensorMap, Svd, TensorMap, Truncation,
 };
 
 use crate::tables::*;
@@ -1213,9 +1213,9 @@ fn a_non_real_quantum_dimension_is_refused_by_truncation() {
 }
 
 #[test]
-fn a_prepared_batched_eigh_equals_eager_on_table_rule_members() {
+fn a_stacked_eigh_equals_eager_on_table_rule_members() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // TableCategoryRule tensors are `Complex64`; on Host each member of the plan is
+    // TableCategoryRule tensors are `Complex64`; on Host each member of the stack is
     // the eager `eigh_full` of that member (IEEE `==` on every entry).
     let case = Case::ising();
     let members = ["t", "u"].map(|tag| {
@@ -1225,9 +1225,9 @@ fn a_prepared_batched_eigh_equals_eager_on_table_rule_members() {
             .unwrap()
     });
     let stack = StackedTensorMap::pack(&members).unwrap();
-    let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    let output = plan.execute(engine, &stack, &mut workspace).unwrap();
+    let output = stack
+        .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
+        .unwrap();
     for (member, h) in members.iter().enumerate() {
         let eager = h
             .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)

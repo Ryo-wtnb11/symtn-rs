@@ -7,10 +7,9 @@
 //! payload placement. The payload dtype is the type parameter `D` of every
 //! consumer and is therefore checked by the compiler, not here.
 //!
-//! # Failure rule of every batched plan
+//! # Failure rule of the CUDA contraction plans
 //!
-//! [`EighFullPlan`] (Host and CUDA) and the CUDA `ContractPlan` and
-//! `ComposePlan` share one rule. A workspace created by another plan is
+//! `ContractPlan` and `ComposePlan` share one rule. A workspace created by another plan is
 //! rejected before it is touched. Otherwise a failed `execute` or `execute_into` (a validation
 //! error, a signature mismatch or a backend error) leaves no observable
 //! workspace output: `take_output` returns `None` until the next successful
@@ -53,8 +52,10 @@ mod cuda_contract_plan;
 pub use cuda_contract_plan::{ComposePlan, ContractPlan, ContractWorkspace};
 
 mod eigh;
-pub(in crate::typed) use eigh::StackPair;
-pub use eigh::{EighFullPlan, EighFullWorkspace, EighStackOutput};
+#[cfg(feature = "cuda")]
+pub(in crate::typed) use eigh::eigh_stack_cuda;
+pub use eigh::EighRoutes;
+pub(in crate::typed) use eigh::{eigh_stack_host, StackEigh};
 
 #[cfg(test)]
 mod tests;
@@ -297,11 +298,11 @@ impl<R, D, S> StackedTensorMap<R, D, S> {
 
     /// A stack of this one's member count over `space`, holding `storage`;
     /// the placement is read from `storage`.
-    fn with_space<T: TensorStorage<D>>(
+    fn with_space<E, T: TensorStorage<E>>(
         &self,
         space: BoundDynamicFusionMapSpace<R>,
         storage: T,
-    ) -> Result<StackedTensorMap<R, D, T>, Error>
+    ) -> Result<StackedTensorMap<R, E, T>, Error>
     where
         R: TypedSectorAdmission,
     {
@@ -436,7 +437,7 @@ impl<R, D, S: StackExec<D>> StackedTensorMap<R, D, S> {
     /// [`Error::InvalidArgument`], because a stack is never empty. Both are
     /// checked before anything is allocated.
     ///
-    /// This is how a caller drops the members a batched handle rejected, or
+    /// This is how a caller drops the members a batched call rejected, or
     /// splits a stack into groups whose truncated signatures agree.
     ///
     /// # Cost
@@ -523,11 +524,76 @@ where
     }
 }
 
-/// The member-movement kernels of a stack for one storage:
-/// [`StackedTensorMap::select`] and [`StackedTensorMap::restrict_leg`] own
-/// the index checks and the result space, and call one of these, last. Each
-/// returns the finished stack, so a storage's resource scope (the Host pool,
-/// the device lease) spans exactly what it spanned before.
+impl<R, D, S> StackedTensorMap<R, D, S>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R>,
+    D: TensorScalar,
+    S: StackExec<D>,
+{
+    /// The diagonal of every member of a stack of one-leg maps
+    /// `W_out <- W_in`, on the host: [`TensorMap::diagview`] of all members.
+    /// It is how the eigenvalues of a stacked [`Self::eigh_full`] are read.
+    ///
+    /// One entry per coupled sector, in the order of `TensorMap::diagview`.
+    /// Its `values` hold that sector's diagonal of every member in member
+    /// order: with `n = values.len() / self.len()`, member `i` has
+    /// `values[i * n..(i + 1) * n]`.
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
+    ///
+    /// let engine = &mut symtn::CpuEngine::serial();
+    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let member = |engine: &mut _, x: f64| {
+    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| x + at[0] as f64)
+    /// };
+    /// let stack = StackedTensorMap::pack(&[member(engine, 1.0)?, member(engine, 5.0)?])?;
+    /// let diagonals = stack.diagview(engine)?;
+    /// assert_eq!(diagonals[0].values, [1.0, 2.0, 5.0, 6.0]);
+    /// # Ok::<(), symtn::Error>(())
+    /// ```
+    ///
+    /// # Cost
+    ///
+    /// `O(B · Σ k)` reads for `k` diagonal entries per sector, and one
+    /// allocation per sector whatever the member count `B`. CUDA: one move
+    /// table upload, one gather launch into a buffer of `B · Σ k` elements
+    /// and one download of it, which waits for the work queued before it;
+    /// nothing when the diagonals are empty.
+    ///
+    /// # Errors
+    ///
+    /// Those of `TensorMap::diagview`: [`Error::InvalidArgument`] for
+    /// members that are not rank-(1,1) maps, and the rule's own error for a
+    /// sector it cannot decode.
+    pub fn diagview(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+    ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, Error> {
+        const OPERATION: &str = "diagview";
+        super::inspection::require_bond_map(&self.space, OPERATION)?;
+        let diagonals = super::inspection::dense_diagonals(&self.space, OPERATION)?;
+        let values = S::member_diagonals(&mut cx.engines(), self, &diagonals)?;
+        super::inspection::labelled_spectra(
+            &self.space,
+            diagonals
+                .iter()
+                .zip(values)
+                .map(|(diagonal, values)| symtn_matrixalgebra::SectorSpectrum {
+                    sector: diagonal.sector,
+                    values,
+                })
+                .collect(),
+        )
+    }
+}
+
+/// The member kernels of a stack for one storage:
+/// [`StackedTensorMap::select`], [`StackedTensorMap::restrict_leg`] and
+/// [`StackedTensorMap::diagview`] own the checks and the result's structure,
+/// and call one of these.
 ///
 /// Why not a subtrait of [`super::TypedStorage`]: these kernels move member
 /// elements and never read the rule, and the CUDA `TypedStorage` impl is
@@ -554,6 +620,14 @@ pub trait StackExec<D>: TensorStorage<D> + super::storage::sealed::Sealed + Size
     ) -> Result<StackedTensorMap<R, D, Self>, Error>
     where
         D: TensorScalar;
+
+    /// Per entry of `diagonals`, that diagonal of every member of `stack`,
+    /// in member order.
+    fn member_diagonals<R>(
+        engines: &mut Engines<'_>,
+        stack: &StackedTensorMap<R, D, Self>,
+        diagonals: &[super::inspection::BlockDiagonal],
+    ) -> Result<Vec<Vec<D>>, Error>;
 }
 
 impl<D: Copy> StackExec<D> for Vec<D> {
@@ -592,10 +666,32 @@ impl<D: Copy> StackExec<D> for Vec<D> {
         .map_err(Error::from)?;
         stack.with_space(destination, data)
     }
+
+    fn member_diagonals<R>(
+        engines: &mut Engines<'_>,
+        stack: &StackedTensorMap<R, D>,
+        diagonals: &[super::inspection::BlockDiagonal],
+    ) -> Result<Vec<Vec<D>>, Error> {
+        super::admit_host_engine(engines)?;
+        Ok(diagonals
+            .iter()
+            .map(|diagonal| {
+                let mut values = Vec::with_capacity(diagonal.count * stack.members);
+                for member in 0..stack.members {
+                    let start = member * stack.member_len + diagonal.offset;
+                    values.extend(
+                        (0..diagonal.count).map(|i| stack.storage[start + i * diagonal.step]),
+                    );
+                }
+                values
+            })
+            .collect())
+    }
 }
 
 /// The workspace-owned output of a batched plan under the module's failure
 /// rule: at most one of `output` and `spare` is set.
+#[cfg(feature = "cuda")]
 struct OutputSlot<T> {
     /// The output of the last successful call: the only observable one.
     output: Option<T>,
@@ -604,6 +700,7 @@ struct OutputSlot<T> {
     spare: Option<T>,
 }
 
+#[cfg(feature = "cuda")]
 impl<T> Default for OutputSlot<T> {
     fn default() -> Self {
         Self {
@@ -613,6 +710,7 @@ impl<T> Default for OutputSlot<T> {
     }
 }
 
+#[cfg(feature = "cuda")]
 impl<T> OutputSlot<T> {
     fn take_output(&mut self) -> Option<T> {
         self.output.take()
@@ -632,7 +730,6 @@ impl<T> OutputSlot<T> {
     }
 
     /// Hides the output after a failed call that did not take the buffers.
-    #[cfg(feature = "cuda")]
     fn hide<E>(&mut self, error: E) -> E {
         let buffers = self.take();
         self.fail(buffers, error)
@@ -644,7 +741,6 @@ impl<T> OutputSlot<T> {
     }
 
     /// Publishes `buffers` after a successful call, or keeps them as the spare.
-    #[cfg(feature = "cuda")]
     fn settle<E>(&mut self, buffers: T, result: Result<(), E>) -> Result<&T, E> {
         match result {
             Ok(()) => Ok(self.publish(buffers)),
@@ -669,7 +765,7 @@ pub enum MemberFault {
     NonFiniteEigenvalue,
 }
 
-/// The error of a prepared batched factorization. A batch fails as a whole:
+/// The error of a stacked factorization. A batch fails as a whole:
 /// no member's output is returned when any member fails.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -786,5 +882,19 @@ impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
             "restrict_leg",
         )?;
         stack.with_space(destination, storage)
+    }
+
+    fn member_diagonals<R>(
+        engines: &mut Engines<'_>,
+        stack: &StackedTensorMap<R, D, Self>,
+        diagonals: &[super::inspection::BlockDiagonal],
+    ) -> Result<Vec<Vec<D>>, Error> {
+        super::cuda_ops::cuda_diagonals(
+            engines,
+            &stack.storage,
+            (stack.member_len, stack.members),
+            diagonals,
+            "diagview",
+        )
     }
 }

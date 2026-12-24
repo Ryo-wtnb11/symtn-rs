@@ -906,6 +906,61 @@ pub(crate) fn cuda_qr_compact_regions<D: CudaFactorizationPayload>(
     Ok((left_data, right_data))
 }
 
+/// Per entry of `diagonals`, that diagonal of each of the `members` members
+/// of `member_len` elements in `source`, in member order, on the host: one
+/// move launch gathers them all into one device buffer, and one download
+/// brings that buffer over, after the work queued before it. Nothing is
+/// launched or downloaded when there is no entry.
+pub(super) fn cuda_diagonals<D: CudaPayload>(
+    engines: &mut Engines<'_>,
+    source: &CudaStorage<D>,
+    (member_len, members): (usize, usize),
+    diagonals: &[super::inspection::BlockDiagonal],
+    operation: &'static str,
+) -> Result<Vec<Vec<D>>, Error> {
+    let mut len = 0usize;
+    let mut items = Vec::with_capacity(diagonals.len());
+    for diagonal in diagonals.iter().filter(|diagonal| diagonal.count > 0) {
+        let mut item = symtn_dense::CudaMoveItem {
+            kind: symtn_dense::CudaMoveKind::Move,
+            dims: vec![diagonal.count],
+            dst_strides: vec![1],
+            src_strides: vec![diagonal.step],
+            dst_offset: len,
+            src_offset: diagonal.offset,
+            coefficient: None,
+            theta_bits: None,
+            conjugate: false,
+            sources: None,
+        };
+        if members > 1 {
+            item.dims.push(members);
+            item.dst_strides.push(diagonal.count);
+            item.src_strides.push(member_len);
+        }
+        items.push(item);
+        len += diagonal.count * members;
+    }
+    if len == 0 {
+        return Ok(vec![Vec::new(); diagonals.len()]);
+    }
+    let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
+    let cuda = &mut *lease;
+    ensure_cuda_owns(cuda, operation, &[&source.0])?;
+    let values = super::cuda_transfer::cuda_unit_moves(cuda, source, len, None, &items, operation)?
+        .download(cuda)
+        .map_err(Error::from)?;
+    let mut rest = values.as_slice();
+    Ok(diagonals
+        .iter()
+        .map(|diagonal| {
+            let values;
+            (values, rest) = rest.split_at(diagonal.count * members);
+            values.to_vec()
+        })
+        .collect())
+}
+
 impl<R, D> TensorMap<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission,
@@ -923,48 +978,19 @@ where
     ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, Error> {
         const OPERATION: &str = "svd_trunc";
         let source = self.direct_cuda_storage(OPERATION)?;
-        let diagonals = super::inspection::dense_diagonals(self, OPERATION)?;
-        let mut len = 0usize;
-        let mut items = Vec::with_capacity(diagonals.len());
-        for diagonal in diagonals.iter().filter(|diagonal| diagonal.count > 0) {
-            items.push(symtn_dense::CudaMoveItem {
-                kind: symtn_dense::CudaMoveKind::Move,
-                dims: vec![diagonal.count],
-                dst_strides: vec![1],
-                src_strides: vec![diagonal.step],
-                dst_offset: len,
-                src_offset: diagonal.offset,
-                coefficient: None,
-                theta_bits: None,
-                conjugate: false,
-                sources: None,
-            });
-            len += diagonal.count;
-        }
-        let values = if len == 0 {
-            Vec::new()
-        } else {
-            let mut lease =
-                crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
-            let cuda = &mut *lease;
-            ensure_cuda_owns(cuda, OPERATION, &[&source.0])?;
-            Self::validate_cuda_owned_len(
-                self.logical_space().space().required_len(),
-                source.len(),
-            )?;
-            super::cuda_transfer::cuda_unit_moves(cuda, source, len, None, &items, OPERATION)?
-                .download(cuda)
-                .map_err(Error::from)?
-        };
-        let mut values = values.into_iter();
+        let len = self.logical_space().space().required_len();
+        Self::validate_cuda_owned_len(len, source.len())?;
+        let diagonals = super::inspection::dense_diagonals(self.logical_space(), OPERATION)?;
+        let values = cuda_diagonals(engines, source, (len, 1), &diagonals, OPERATION)?;
         let raw = diagonals
-            .into_iter()
-            .map(|diagonal| symtn_matrixalgebra::SectorSpectrum {
+            .iter()
+            .zip(values)
+            .map(|(diagonal, values)| symtn_matrixalgebra::SectorSpectrum {
                 sector: diagonal.sector,
-                values: values.by_ref().take(diagonal.count).collect(),
+                values,
             })
             .collect();
-        super::inspection::labelled_spectra(self, raw)
+        super::inspection::labelled_spectra(self.logical_space(), raw)
     }
 }
 
@@ -1040,20 +1066,10 @@ where
     fn eigh_full_stack(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        plan: &EighFullPlan<R, D, Self>,
         source: &StackedTensorMap<R, D, Self>,
-        buffers: &mut Option<super::batched::StackPair<R, D, Self>>,
-        workspace: &mut EighFullWorkspace<R, D, Self>,
-    ) -> Result<(), BatchError>
-    where
-        R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
-    {
-        plan.run_cuda(
-            engines,
-            source,
-            buffers,
-            &mut workspace.sorted,
-            &mut workspace.orders,
-        )
+        routes: &super::batched::EighRoutes<R>,
+        hermitian_tol: HermitianTol,
+    ) -> Result<super::batched::StackEigh<R, D, Self>, BatchError> {
+        super::batched::eigh_stack_cuda(engines, source, routes, hermitian_tol)
     }
 }

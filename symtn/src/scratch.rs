@@ -17,6 +17,12 @@
 //! coefficients, dense staging and movement widths. A repeated transform on a
 //! warm engine therefore allocates none of that scratch.
 //!
+//! A stacked Host eigendecomposition
+//! ([`StackedTensorMap::eigh_full`](crate::StackedTensorMap::eigh_full)) keeps
+//! the solver's eigenvectors and eigenvalues, one buffer each, in a slot of
+//! its own per payload type. Every other factorization builds its scratch per
+//! call.
+//!
 //! Movement width selection keeps its calibration result, including a failed
 //! attempt and its retry schedule, in a separate typed slot
 //! ([`crate::expert::movement_calibration_status`] reports it). [`trim`]
