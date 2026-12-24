@@ -142,12 +142,12 @@ fn cuda_pair<R>(
         after_cached.workspace_reuses > before_cached.workspace_reuses,
         "the warm replay must reuse the leased workspace, not build a new one"
     );
-    // The engine keeps at most one idle workspace per plan and payload type.
-    assert!(
-        after_cached.idle_workspaces >= 1
-            && after_cached.idle_workspaces <= plan_cache::stats().entries,
-        "idle workspaces {} outside the per-plan bound",
-        after_cached.idle_workspaces,
+    // The engine keeps one idle workspace per plan and payload type. Rules
+    // share a plan, but not a payload type.
+    assert_eq!(
+        after_cached.idle_workspaces - before_cached.idle_workspaces,
+        1,
+        "one idle workspace for this payload type"
     );
 }
 
