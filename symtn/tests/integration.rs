@@ -7,6 +7,8 @@
 mod su2;
 use num_complex::{Complex32, Complex64};
 use symtn_core as sector_types;
+#[path = "../../tests/support/alternating_category.rs"]
+mod alternating_category;
 #[path = "../../tests/support/tables.rs"]
 mod tables;
 
@@ -74,6 +76,7 @@ mod checked_generic_trace_duality;
 mod checked_generic_trace_oracle;
 mod compact_spectrum_axpby_lazy_adjoint;
 mod complex_symbol_lazy_adjoint;
+mod complex_symbol_trace;
 mod contract_into_reordered_overwrite;
 mod contract_spec_split;
 mod contraction_output_init;

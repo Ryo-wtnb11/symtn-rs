@@ -20,6 +20,13 @@ use super::*;
 /// [`TensorMap::to_physical_dense`] needs a multiplicity-free rule with a
 /// [`PhysicalFusionBasis`].
 ///
+/// The payload must hold the rule's coefficients: a rule with `f64` symbols
+/// satisfies the bound for every `D`, a multiplicity-free rule with `Complex64`
+/// symbols (Fibonacci, Ising and the other tables) for `D = Complex64`. A
+/// checked Generic rule needs `f64` symbols. The bound admits the operation's
+/// types, not its categorical requirements: a trace or contraction that needs
+/// symmetric braiding still returns its typed error for an anyonic rule.
+///
 /// `R: TensorRule<D>` does not imply `R: TensorRule<D::Real>`: generic code
 /// that composes two spectra (real tensors) names that bound as well.
 ///
@@ -54,6 +61,12 @@ use super::*;
 /// // A checked Generic rule satisfies the same bound.
 /// fn generic_over<R: TensorRule<f64>>() {}
 /// generic_over::<LieGroupFusionRule>();
+///
+/// // A table category does at `Complex64`.
+/// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
+/// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+/// fn complex_over<R: TensorRule<symtn::Complex64>>() {}
+/// complex_over::<Table>();
 /// # Ok::<(), symtn::Error>(())
 /// ```
 pub trait TensorRule<D: TensorScalar>:
@@ -618,14 +631,13 @@ where
 {
     /// Stages the destination of `source`'s admitted trace (read through its
     /// storage body) and runs the one owned trace into it: the compile, the
-    /// storage's [`TraceExec::trace_owned`] kernel — given `read`'s answer
-    /// for a single-scalar destination (a compact spectrum) — then the
-    /// commit.
+    /// storage's [`TraceExec::trace_owned`] kernel — given the compact arm's
+    /// answer for a single-scalar destination (a compact spectrum) — then
+    /// the commit.
     fn trace<S: TraceExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
-        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
@@ -641,7 +653,6 @@ where
         _: ExecToken,
         engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
-        read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
         destination: &mut TensorMap<R, D, S>,

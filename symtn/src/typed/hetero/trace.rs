@@ -19,13 +19,13 @@ use super::*;
 
 /// The restriction of `structure` to every device in `targets`, and each
 /// one's source buffer; every restriction is built before any staging.
-fn subsets<'a, D: CudaPayload>(
+fn subsets<'a, D: CudaPayload, C: Copy + Send + Sync + 'static>(
     engines: &mut Engines<'_>,
-    structure: &TensorTraceFusionStructure<f64>,
+    structure: &TensorTraceFusionStructure<C>,
     destination: &Residency,
     source: &'a Mixed<D>,
     targets: &[Device],
-) -> Result<Vec<Restricted<'a, D, TraceSubset<f64>>>, Error> {
+) -> Result<Vec<Restricted<'a, D, TraceSubset<C>>>, Error> {
     let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
     let (dst, src) = (
         region_devices(destination),
@@ -47,10 +47,10 @@ fn subsets<'a, D: CudaPayload>(
 /// Runs every part's restricted trace where it lives: `alpha · trace` into
 /// a fresh part, or `alpha · trace + beta · destination` into the
 /// destination's part.
-fn trace_parts<D: CudaPayload>(
+fn trace_parts<D: CudaPayload + RecouplingCoefficientAction<C>, C: Copy + Send + Sync + 'static>(
     engines: &mut Engines<'_>,
     residency: &Residency,
-    parts: Vec<(Device, RestrictedPart<'_, D, TraceSubset<f64>>)>,
+    parts: Vec<(Device, RestrictedPart<'_, D, TraceSubset<C>>)>,
     alpha: D,
     beta: D,
 ) -> Result<Vec<(Device, PartOut<D>)>, Error> {
@@ -146,14 +146,17 @@ where
     R::Mode: CudaAdmission<R>,
     D: CudaPayload,
 {
-    fn trace_owned(
+    fn trace_owned<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
-        structure: &TensorTraceFusionStructure<f64>,
+        structure: &TensorTraceFusionStructure<C>,
         dst_nout: usize,
         compact: Option<D>,
         source: &TensorMap<R, D, Self>,
         alpha: D,
-    ) -> Result<Self, TransformExecError> {
+    ) -> Result<Self, TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>,
+    {
         if compact.is_some() {
             return Err(internal_layout_error("Mixed tensors hold no compact data").into());
         }
@@ -177,15 +180,18 @@ where
         Ok(collect(&residency, outputs))
     }
 
-    fn trace_into(
+    fn trace_into<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
-        structure: &TensorTraceFusionStructure<f64>,
+        structure: &TensorTraceFusionStructure<C>,
         compact: Option<D>,
         source: &TensorMap<R, D, Self>,
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<(), TransformExecError> {
+    ) -> Result<(), TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>,
+    {
         if compact.is_some() {
             return Err(internal_layout_error("Mixed tensors hold no compact data").into());
         }

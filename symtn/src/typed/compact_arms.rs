@@ -620,8 +620,8 @@ where
 /// whose block is not this spectrum's (`get`, coupled sector, square shape
 /// of the spectrum's length) declines, and the dense route executes in the
 /// same transaction.
-pub(super) fn full_trace_terms<D: TensorScalar>(
-    structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
+pub(super) fn full_trace_terms<C: Copy, D: TensorScalar + RecouplingCoefficientAction<C>>(
+    structure: &symtn_tensors::TensorTraceFusionStructure<C>,
     source: &symtn_core::BlockStructure,
     spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
 ) -> Option<D> {

@@ -2,7 +2,18 @@ use super::cuda_storage::CudaAdmission;
 use super::*;
 
 /// The device trace kernel: the terms compiled on the Host, replayed on the
-/// caller's CUDA engine, the placement checked first.
+/// caller's CUDA engine, the placement checked first. Device coefficients
+/// are `f64`, so a rule with complex symbols does not compile here:
+///
+/// ```compile_fail,E0599
+/// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
+/// use symtn::{Complex64, CudaStorage, Engine, TensorMap};
+/// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+///
+/// fn no_table_device_trace(engine: &mut dyn Engine, t: &TensorMap<Table, Complex64, CudaStorage<Complex64>>) {
+///     let _ = t.trace_pairs(engine, &[(0, 1)]);
+/// }
+/// ```
 impl<R, D> TraceExec<R, D> for CudaStorage<D>
 where
     R: TypedSectorAdmission,
@@ -11,14 +22,17 @@ where
 {
     /// The zeroed device output, then every term accumulates (`beta = 1`), so
     /// no `beta` pass is submitted.
-    fn trace_owned(
+    fn trace_owned<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
-        structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
+        structure: &symtn_tensors::TensorTraceFusionStructure<C>,
         _dst_nout: usize,
         compact: Option<D>,
         source: &TensorMap<R, D, Self>,
         alpha: D,
-    ) -> Result<Self, TransformExecError> {
+    ) -> Result<Self, TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>,
+    {
         let src = cuda_trace_source(source, compact)?;
         let required_len = structure.dst_structure().required_len();
         let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, src))?;
@@ -43,15 +57,18 @@ where
 
     /// The executor admits every region before its first submission, so a
     /// rejected replay leaves the caller's destination byte-identical.
-    fn trace_into(
+    fn trace_into<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
-        structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
+        structure: &symtn_tensors::TensorTraceFusionStructure<C>,
         compact: Option<D>,
         source: &TensorMap<R, D, Self>,
         destination: &mut Self,
         alpha: D,
         beta: D,
-    ) -> Result<(), TransformExecError> {
+    ) -> Result<(), TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>,
+    {
         let src = cuda_trace_source(source, compact)?;
         let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, src))?;
         let cuda = &mut *lease;

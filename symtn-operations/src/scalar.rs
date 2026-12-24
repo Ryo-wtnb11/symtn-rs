@@ -47,11 +47,6 @@ impl ConjugateValue for Complex64 {
     }
 }
 
-pub trait RealStructuralCoefficient: Copy {}
-
-impl RealStructuralCoefficient for f32 {}
-impl RealStructuralCoefficient for f64 {}
-
 pub trait TreeTransformScalar:
     Copy
     + Add<Self, Output = Self>

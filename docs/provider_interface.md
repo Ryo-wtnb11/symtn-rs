@@ -487,7 +487,12 @@ on Host. Built-in and `CategoryRule` providers use the same public bounds.
   structural degeneracy operations and blockwise factorizations; see the
   [planar](../symtn/tests/table_planar_contract.rs) and
   [factorization](../symtn/tests/table_factorizations.rs) tests. Weighted
-  reductions and truncation reject non-real quantum dimensions.
+  reductions and truncation reject non-real quantum dimensions. A
+  multiplicity-free table rule satisfies `TensorRule<Complex64>`, so code
+  generic over that bound accepts it.
+- `trace_pairs` runs over the rule's own scalar and requires symmetric
+  braiding; an anyonic or fusion-only table is refused with
+  `UnsupportedContractionBraiding`.
 - Ordinary arbitrary-axis `contract` requires symmetric braiding. For
   anyonic rules use `planar_contract` with a crossing-free specification,
   or explicit `transpose` followed by `compose`. General table-rule network
