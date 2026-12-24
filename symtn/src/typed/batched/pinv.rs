@@ -61,7 +61,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
 {
-    let ([u, vh], Some(s)) = (&routes.payload[..], routes.real) else {
+    let ([u, vh], Some(s)) = (&routes.payload[..], routes.spectrum) else {
         return Err(missing_factor());
     };
 
@@ -165,7 +165,7 @@ where
         factors: StackPayloads<Self, Self::Spectrum>,
         rcond: f64,
     ) -> Result<Self, Error> {
-        let (Ok([u, mut vh]), Some(s)) = (<[Self; 2]>::try_from(factors.payload), factors.real)
+        let (Ok([u, mut vh]), Some(s)) = (<[Self; 2]>::try_from(factors.payload), factors.spectrum)
         else {
             return Err(missing_factor());
         };

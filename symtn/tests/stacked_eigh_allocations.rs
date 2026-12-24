@@ -1,6 +1,6 @@
-//! Allocation contract of a stacked Host `eigh_full`, `pinv` and `diagview` on
-//! a warm serial engine: neither the member count nor members times sectors
-//! adds an allocation, and the engine's limit bounds the scratch it keeps. The
+//! Allocation contract of a stacked Host `eigh_full`, `eigh_vals`, `pinv` and
+//! `diagview` on a warm serial engine: neither the member count nor members times
+//! sectors adds an allocation, and the engine's limit bounds the scratch it keeps. The
 //! allocation target shares one counting allocator; every dense kernel runs
 //! on the caller thread, so the counter sees all of them.
 
@@ -30,8 +30,8 @@ fn factors(engine: &mut CpuEngine, stack: &Stack) -> Eigh<Stack, Stack> {
 }
 
 /// `(calls, bytes beyond the output payloads)` of one warm `eigh_full` over
-/// `count` members, and the calls of `diagview` of its `d`.
-fn warm(count: usize) -> (u64, u64, u64) {
+/// `count` members, and the calls of `diagview` of its `d` and of `eigh_vals`.
+fn warm(count: usize) -> (u64, u64, [u64; 2]) {
     let engine = &mut CpuEngine::serial();
     let stack = stack(count);
     let Eigh { d, v } = factors(engine, &stack);
@@ -42,7 +42,13 @@ fn warm(count: usize) -> (u64, u64, u64) {
     let output = payload(&d) + payload(&v);
     let (_, eigh) = counting_alloc::measure(|| black_box(factors(engine, &stack)));
     let (_, view) = counting_alloc::measure(|| black_box(d.diagview(engine).unwrap()));
-    (eigh.calls, eigh.bytes - output, view.calls)
+    let mut values = || {
+        stack
+            .eigh_vals(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
+            .unwrap()
+    };
+    let (_, values) = counting_alloc::measure(|| black_box(values()));
+    (eigh.calls, eigh.bytes - output, [view.calls, values.calls])
 }
 
 #[test]
@@ -51,7 +57,7 @@ fn warm_allocations_do_not_grow_with_members() {
     assert_eq!(
         warm(2),
         warm(8),
-        "(calls, bytes beyond the outputs, diagview calls) at B = 2 and B = 8"
+        "(calls, bytes beyond the outputs, diagview and eigh_vals calls) at B = 2 and B = 8"
     );
 }
 

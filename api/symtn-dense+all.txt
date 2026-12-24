@@ -1334,7 +1334,7 @@ pub fn symtn_dense::cuda_small_qr_launch<D: symtn_dense::CudaScalar>(&mut symtn_
 pub fn symtn_dense::cuda_small_svd_launch<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaSmallFactorTable, &symtn_dense::CudaDenseStorage, &mut symtn_dense::CudaDenseStorage, &mut symtn_dense::CudaDenseStorage, &mut symtn_dense::CudaDenseStorage) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_svd_region<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, usize, usize, usize, usize, usize, symtn_dense::CudaSvdForm) -> core::result::Result<(symtn_dense::CudaDenseStorage, symtn_dense::CudaSpectrum, symtn_dense::CudaDenseStorage), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_transfer_stats() -> symtn_dense::CudaTransferStats
-pub fn symtn_dense::destination_outputs(symtn_dense::DenseFactorization, [usize; 2]) -> core::result::Result<[core::option::Option<symtn_dense::DestinationOutput>; 3], symtn_dense::DenseError>
+pub fn symtn_dense::destination_outputs(symtn_dense::DenseFactorization, [usize; 2]) -> [core::option::Option<symtn_dense::DestinationOutput>; 3]
 pub fn symtn_dense::finite_eigenvalues<R: core::convert::Into<f64>>(impl core::iter::traits::collect::IntoIterator<Item = R>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::first_largest_row(impl core::iter::traits::collect::IntoIterator<Item = num_complex::Complex64>) -> core::option::Option<usize>
 pub fn symtn_dense::gauge_eigenvectors(&mut symtn_dense::DenseWrite<'_>) -> core::result::Result<(), symtn_dense::DenseError>

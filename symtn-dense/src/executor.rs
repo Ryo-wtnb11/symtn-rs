@@ -226,13 +226,11 @@ pub trait DenseExecutor: sealed::AsDynDenseExecutor {
         Err(unsupported("factorize_batch", "factorizations"))
     }
 
-    /// [`Self::factorize_batch`] of the compact QR, compact LQ, full QR, QR
-    /// null basis, compact or full SVD or Hermitian eigendecomposition `op`
-    /// with each input's outputs written into its caller-owned destination
-    /// `dests[i]` (see [`FactorDest`] for the shapes, dtypes and
-    /// [`crate::FactorPlacement`]), and the destination-only left and right
-    /// polar decompositions, Hermitian exponential and inverse; any other
-    /// `op` is [`DenseError::Unsupported`].
+    /// [`Self::factorize_batch`] with each input's outputs written into its
+    /// caller-owned destination `dests[i]` (see [`FactorDest`] for the
+    /// shapes, dtypes and [`crate::FactorPlacement`]), and the
+    /// destination-only left and right polar decompositions, Hermitian
+    /// exponential and inverse.
     ///
     /// Every destination is validated before any input is solved or any
     /// destination written: the count, each destination's outputs, then

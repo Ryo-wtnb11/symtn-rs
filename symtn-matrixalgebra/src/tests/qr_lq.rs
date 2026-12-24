@@ -1352,7 +1352,7 @@ fn a_stacked_solve_refuses_another_number_of_sources_outputs_or_slabs() {
         offset: 0,
         strides: [1, 1],
     };
-    let output = symtn_dense::destination_outputs(kernel, [1, 1]).unwrap();
+    let output = symtn_dense::destination_outputs(kernel, [1, 1]);
     for (counts, refused) in [
         ([1, 2, 2], 1),
         ([3, 2, 2], 3),
@@ -1363,7 +1363,7 @@ fn a_stacked_solve_refuses_another_number_of_sources_outputs_or_slabs() {
     ] {
         let [sources, outputs, solved] = counts;
         let mut factors = [0.0; 6];
-        let (mut payload, mut real) = (&mut factors[..], &mut [][..]);
+        let (mut payload, mut spectra) = (&mut factors[..], &mut [0.0; 0][..]);
         let result = factor_stack_into(
             engine,
             &mut symtn_dense::DefaultDenseExecutor::new(),
@@ -1373,7 +1373,7 @@ fn a_stacked_solve_refuses_another_number_of_sources_outputs_or_slabs() {
             &shapes,
             &vec![source; sources],
             &vec![output; outputs],
-            (0..solved).map(|_| Solved::cut(&output, 1, &mut payload, &mut real)),
+            (0..solved).map(|_| Solved::cut(&output, 1, &mut payload, &mut spectra)),
             |_, error| Err(error),
         );
         assert!(

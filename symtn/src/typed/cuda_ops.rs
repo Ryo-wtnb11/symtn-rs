@@ -538,8 +538,10 @@ where
                     Ok(TensorMap::published(output.space, data))
                 },
                 || {
-                    let (output, data) =
-                        routes.real.zip(factors.real).ok_or_else(missing_factor)?;
+                    let (output, data) = routes
+                        .spectrum
+                        .zip(factors.spectrum)
+                        .ok_or_else(missing_factor)?;
                     Ok(TensorMap::published(output.space, data))
                 },
             )

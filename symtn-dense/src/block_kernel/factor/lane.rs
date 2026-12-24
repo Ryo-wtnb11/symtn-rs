@@ -468,17 +468,12 @@ fn factor_into_typed<F: FactorInto, T: Scalar>(
                 &mut Sweep::Team(&mut *exec),
             );
         }
-        Ok(solved.map_err(|error| match error {
-            JobError::Provider(err) => FactorFailure::Solver(F::provider_failure(err, shape)),
-            JobError::Gemm(err) => FactorFailure::Solver(err),
-            JobError::Output(err) => FactorFailure::Output(err),
-        }))
+        Ok(solved.map_err(|error| error.into_failure::<F>(shape)))
     })
     .map_err(FactorFailure::Solver)?
 }
 
-/// The destination batch's dispatch over the ops with a destination form;
-/// the caller validated `op` and `dests`.
+/// The destination batch's dispatch; the caller validated `dests`.
 pub(crate) fn factorize_into(
     engine: &mut dyn tenferro_tensor::Engine,
     op: crate::DenseFactorization,
@@ -499,7 +494,10 @@ pub(crate) fn factorize_into(
         Op::RightPolar => factorize_into_batch::<Polar<false>>(engine, op, inputs, dests, sink),
         Op::ExpViaEigh => factorize_into_batch::<ExpViaEigh>(engine, op, inputs, dests, sink),
         Op::Inv => factorize_into_batch::<Inv>(engine, op, inputs, dests, sink),
-        _ => unreachable!("validation admits the ops with a destination form only"),
+        Op::EighVals => factorize_into_batch::<EighVals>(engine, op, inputs, dests, sink),
+        Op::SvdVals => factorize_into_batch::<SvdVals>(engine, op, inputs, dests, sink),
+        Op::Eig => factorize_into_batch::<Eig>(engine, op, inputs, dests, sink),
+        Op::EigVals => factorize_into_batch::<EigVals>(engine, op, inputs, dests, sink),
     }
 }
 

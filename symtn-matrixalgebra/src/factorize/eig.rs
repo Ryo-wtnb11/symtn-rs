@@ -291,7 +291,7 @@ where
         .map(CoupledSectorRegion::rows)
         .max()
         .unwrap_or(0);
-    let mut scratch = EighScratch::for_order(max_n);
+    let mut scratch = EigenScratch::for_order(max_n);
     // A zero-order sector is not solved; its spectrum stays empty.
     let mut eigenvalues = plan
         .routes
@@ -869,29 +869,50 @@ where
     eig_vals_spectra(engine, dense, &matricizations)
 }
 
-/// Reorder scratch of [`order_eigh_sector`], sized for the largest sector.
+/// Reorder scratch of [`order_eigh_sector`] and [`order_eig_sector`], sized
+/// for the largest sector: the eigenvectors' scalar and the eigenvalues'.
 #[doc(hidden)]
-pub struct EighScratch<D: FactorScalar> {
+pub struct EigenScratch<F, V> {
     order: Vec<usize>,
     visited: Vec<bool>,
-    column: Vec<D>,
+    column: Vec<F>,
     /// Grows only when a solver returns an unordered spectrum.
-    values: Vec<D::Real>,
+    values: Vec<V>,
 }
 
-impl<D: FactorScalar> EighScratch<D> {
+impl<F: FactorScalar, V: Copy> EigenScratch<F, V> {
     pub fn for_order(max_n: usize) -> Self {
         Self {
             order: Vec::with_capacity(max_n),
             visited: vec![false; max_n],
-            column: vec![D::zero(); max_n],
+            column: vec![F::zero(); max_n],
             values: Vec::new(),
+        }
+    }
+
+    /// Sorts one sector's `values` by `cmp`, stably and in place, and its
+    /// eigenvector columns with them; ordered values are only read.
+    fn sort(
+        &mut self,
+        values: &mut [V],
+        vectors: &mut [F],
+        cmp: impl Fn(&V, &V) -> std::cmp::Ordering,
+    ) {
+        let n = values.len();
+        self.order.clear();
+        self.order.resize(n, 0);
+        if stable_ascending_order(values, &mut self.order, cmp) {
+            let order = &self.order;
+            reorder_columns_in_place(vectors, n, order, &mut self.visited, &mut self.column);
+            self.values.clear();
+            self.values.extend(order.iter().map(|&index| values[index]));
+            values.copy_from_slice(&self.values);
         }
     }
 }
 
 /// Orders one solved sector in place: validates the solver's `values` and
-/// reorders them and the `n x n` eigenvectors to [`ascending_eigh_order`]
+/// reorders them and the eigenvectors to [`ascending_eigh_order`]
 /// (only when the solver's order is not already ascending: tlinalg's and
 /// every LAPACK-family solver's is, so this is an O(n) check). Its only
 /// error is a non-finite eigenvalue ([`EIGH_EIGENVALUE_CHECK`]).
@@ -904,25 +925,61 @@ impl<D: FactorScalar> EighScratch<D> {
 pub fn order_eigh_sector<D: FactorScalar>(
     values: &mut [D::Real],
     vectors: &mut [D],
-    n: usize,
-    scratch: &mut EighScratch<D>,
+    scratch: &mut EigenScratch<D, D::Real>,
 ) -> Result<(), OperationError> {
     validate_real_eigenvalues(values)?;
-    let EighScratch {
-        order,
-        visited,
-        column,
-        values: sorted,
-    } = scratch;
-    order.clear();
-    order.resize(n, 0);
-    if ascending_eigh_order(values, order) {
-        reorder_columns_in_place(vectors, n, order, visited, column);
-        sorted.clear();
-        sorted.extend(order.iter().map(|&index| values[index]));
-        values.copy_from_slice(sorted);
-    }
+    scratch.sort(values, vectors, real_total_cmp);
     Ok(())
+}
+
+/// [`order_eigh_sector`] of the eigenvalues alone.
+#[doc(hidden)]
+#[inline]
+pub fn order_eigh_values<V: Copy + Into<f64>>(values: &mut [V]) -> Result<(), OperationError> {
+    validate_real_eigenvalues(values)?;
+    sort_spectrum(values, real_total_cmp);
+    Ok(())
+}
+
+/// Finishes one solved sector of a general eigendecomposition in place: its
+/// eigenvalues in [`lexicographic_eig_order`] and its eigenvectors with them,
+/// at unit 2-norm and in MatrixAlgebraKit's `gaugefix!(eig_full!)` phase.
+///
+/// Result checks, in this order: eigenvalues finite
+/// ([`validate_complex_eigenvalues`]), then every eigenvector entry finite
+/// ([`validate_eigenvectors`]). Both are the solver's numerical failure on an
+/// admitted finite input; faer's back-substitution overflows to NaN on large
+/// Jordan blocks where LAPACK `xTREVC` rescales, and a nonfinite column has
+/// no unit-norm representative to publish.
+#[doc(hidden)]
+pub fn order_eig_sector<E: FactorScalar>(
+    values: &mut [E],
+    vectors: &mut [E],
+    scratch: &mut EigenScratch<E, E>,
+) -> Result<(), OperationError> {
+    validate_complex_eigenvalues(values)?;
+    validate_eigenvectors(vectors)?;
+    let n = values.len();
+    for column in vectors.chunks_exact_mut(n.max(1)) {
+        unit_norm_column(column);
+    }
+    symtn_dense::gauge_eigenvectors(&mut dest_write(vectors, &matrix_layout(n, n))?)
+        .map_err(OperationError::Dense)?;
+    scratch.sort(values, vectors, widened_eig_cmp);
+    Ok(())
+}
+
+/// [`order_eig_sector`] of the eigenvalues alone.
+#[doc(hidden)]
+pub fn order_eig_values<E: FactorScalar>(values: &mut [E]) -> Result<(), OperationError> {
+    validate_complex_eigenvalues(values)?;
+    sort_spectrum(values, widened_eig_cmp);
+    Ok(())
+}
+
+/// [`lexicographic_eig_cmp`] of the widened values.
+fn widened_eig_cmp<E: FactorScalar>(left: &E, right: &E) -> std::cmp::Ordering {
+    lexicographic_eig_cmp(&left.widen_complex(), &right.widen_complex())
 }
 
 /// Hermitian eigendecompositions of the `n x n` column-major sectors
@@ -938,7 +995,7 @@ fn eigh_sectors_staged<E, D>(
     dense: &mut E,
     blocks: &[(&[D], usize, usize)],
     vectors: Vec<&mut [D]>,
-    scratch: &mut EighScratch<D>,
+    scratch: &mut EigenScratch<D, D::Real>,
     mut stage: impl FnMut(usize, Vec<D::Real>, &mut [D]) -> Result<(), OperationError>,
 ) -> Result<(), OperationError>
 where
@@ -977,11 +1034,10 @@ where
         &mut dests,
         |index, dest, outcome| {
             outcome.map_err(|failure| OperationError::Dense(failure.into_error()))?;
-            let n = blocks[index].1;
             let [values, vectors, _] = dest.outputs_mut();
             let real_values = dest_data::<D::Real>(values, "eigh_into")?;
             let vectors = dest_data::<D>(vectors, "eigh_into")?;
-            order_eigh_sector(real_values, vectors, n, scratch)?;
+            order_eigh_sector(real_values, vectors, scratch)?;
             stage(index, real_values.to_vec(), vectors)
         },
     )
@@ -996,16 +1052,8 @@ pub fn require_finite_eigh_input<D: FactorScalar>(data: &[D]) -> Result<(), Oper
 
 /// General eigendecompositions of the `n x n` column-major endomorphism
 /// sectors `blocks` (`(data, n, n)`) as one executor batch, shared by both
-/// fusion modes: `stage` receives, in sector order, each sector's values in
-/// [`lexicographic_eig_order`] and its eigenvectors reordered to match,
-/// scaled to unit 2-norm and phase-gauged.
-///
-/// Result checks per sector, in this order: eigenvalues finite
-/// ([`validate_complex_eigenvalues`]), then every eigenvector entry finite
-/// ([`validate_eigenvectors`]). Both are the solver's numerical failure on an
-/// admitted finite input; faer's back-substitution overflows to NaN on large
-/// Jordan blocks where LAPACK `xTREVC` rescales, and a nonfinite column has
-/// no unit-norm representative to publish.
+/// fusion modes: `stage` receives, in sector order, each sector's values and
+/// eigenvectors as [`order_eig_sector`] finishes them.
 ///
 /// Borrowed contract: MatrixAlgebraKit 0.6.8 `eig_full_qr_iteration!`
 /// (<https://github.com/QuantumKitHub/MatrixAlgebraKit.jl/blob/33d77fdf032d5ffa36310a04c21aef0c51a554f3/src/implementations/eig.jl#L117>)
@@ -1028,6 +1076,8 @@ where
 {
     let mut layouts = Vec::new();
     let inputs = col_major_reads(blocks, &mut layouts)?;
+    let max_n = blocks.iter().map(|block| block.1).max().unwrap_or(0);
+    let mut scratch = EigenScratch::for_order(max_n);
     factorize_batch_staged(
         engine,
         dense,
@@ -1035,49 +1085,27 @@ where
         &inputs,
         |index, outcome| {
             let n = blocks[index].1;
-            let outputs = outcome.map_err(OperationError::Dense)?;
-            if outputs.len() != 2 {
-                return Err(OperationError::Dense(arity_mismatch(
-                    "eig",
-                    2,
-                    outputs.len(),
-                )));
-            }
+            let outputs: [DenseTensor; 2] = outcome
+                .map_err(OperationError::Dense)?
+                .try_into()
+                .map_err(|outputs: Vec<_>| {
+                    OperationError::Dense(arity_mismatch("eig", 2, outputs.len()))
+                })?;
             validate_dense_shape(outputs[0].shape(), &[n])?;
             validate_dense_shape(outputs[1].shape(), &[n, n])?;
-            let values = <D::Eig as DenseIo>::dense_slice(DENSE_IO, &outputs[0])
+            let [values, vectors] = outputs;
+            let mut values = <D::Eig as DenseIo>::dense_into_vec(DENSE_IO, values)
                 .map_err(OperationError::Dense)?;
-            let vectors = <D::Eig as DenseIo>::dense_slice(DENSE_IO, &outputs[1])
+            let mut vectors = <D::Eig as DenseIo>::dense_into_vec(DENSE_IO, vectors)
                 .map_err(OperationError::Dense)?;
-            let complex_values: Vec<Complex64> =
-                values.iter().map(|&value| value.widen_complex()).collect();
-            validate_complex_eigenvalues(&complex_values)?;
-            validate_eigenvectors(vectors)?;
-            let mut order = vec![0; n];
-            lexicographic_eig_order(&complex_values, &mut order);
-            let sorted_values: Vec<Complex64> =
-                order.iter().map(|&index| complex_values[index]).collect();
-            let mut sorted_vectors = vec![<D::Eig as num_traits::Zero>::zero(); n * n];
-            for (position, &index) in order.iter().enumerate() {
-                unit_norm_column_into(
-                    &vectors[index * n..(index + 1) * n],
-                    &mut sorted_vectors[position * n..(position + 1) * n],
-                );
-            }
-            gauge_eigenvectors(&mut sorted_vectors, n)?;
-            stage(index, sorted_values, sorted_vectors)
+            order_eig_sector(&mut values, &mut vectors, &mut scratch)?;
+            let values = values.iter().map(|value| value.widen_complex()).collect();
+            stage(index, values, vectors)
         },
     )
 }
 
-/// [`symtn_dense::gauge_eigenvectors`] of the compact column-major `n x n`
-/// `vectors`: MatrixAlgebraKit `gaugefix!(eigh_full!)` / `gaugefix!(eig_full!)`.
-fn gauge_eigenvectors<D: FactorScalar>(vectors: &mut [D], n: usize) -> Result<(), OperationError> {
-    symtn_dense::gauge_eigenvectors(&mut dest_write(vectors, &matrix_layout(n, n))?)
-        .map_err(OperationError::Dense)
-}
-
-/// Writes `source / ‖source‖₂` into `dest`: LAPACK `geev`'s unit 2-norm
+/// Scales `column` to `column / ‖column‖₂`: LAPACK `geev`'s unit 2-norm
 /// eigenvector columns, which MAK `eig_full_qr_iteration!` publishes before
 /// `gaugefix!`. Providers that already normalize (LAPACK) are
 /// unchanged up to rounding; faer does not normalize. The phase gauge runs
@@ -1087,22 +1115,21 @@ fn gauge_eigenvectors<D: FactorScalar>(vectors: &mut [D], n: usize) -> Result<()
 /// runs in `f64`, so neither huge nor tiny finite columns overflow or
 /// underflow, at single precision too. The caller has rejected nonfinite
 /// entries ([`validate_eigenvectors`]); an all-zero column (no eigenvector)
-/// is copied unscaled rather than turned into NaN.
-fn unit_norm_column_into<D: FactorScalar>(source: &[D], dest: &mut [D]) {
-    let largest = source.iter().fold(0.0f64, |largest, value| {
+/// is left unscaled rather than turned into NaN.
+fn unit_norm_column<D: FactorScalar>(column: &mut [D]) {
+    let largest = column.iter().fold(0.0f64, |largest, value| {
         largest.max(value.widen_complex().norm())
     });
     if !(largest > 0.0 && largest.is_finite()) {
-        dest.copy_from_slice(source);
         return;
     }
-    let relative_norm = source
+    let relative_norm = column
         .iter()
         .map(|value| (value.widen_complex() / largest).norm_sqr())
         .sum::<f64>()
         .sqrt();
-    for (slot, &value) in dest.iter_mut().zip(source) {
-        *slot = D::from_complex64(value.widen_complex() / largest / relative_norm);
+    for value in column {
+        *value = D::from_complex64(value.widen_complex() / largest / relative_norm);
     }
 }
 
@@ -1132,8 +1159,7 @@ where
             let mut sorted = <D::Real as DenseIo>::dense_into_vec(DENSE_IO, values_tensor)
                 .map_err(OperationError::Dense)?;
             sorted.truncate(n);
-            validate_real_eigenvalues(&sorted)?;
-            sort_spectrum(&mut sorted, real_total_cmp);
+            order_eigh_values(&mut sorted)?;
             eigenvalues.push(SectorSpectrum {
                 sector: sectors[index],
                 values: sorted,
@@ -1168,15 +1194,12 @@ where
             let values_tensor = single_output(outcome, "eig_vals")?;
             let n = blocks[index].1;
             validate_dense_shape(values_tensor.shape(), &[n])?;
-            let values = <D::Eig as DenseIo>::dense_slice(DENSE_IO, &values_tensor)
+            let mut sorted = <D::Eig as DenseIo>::dense_into_vec(DENSE_IO, values_tensor)
                 .map_err(OperationError::Dense)?;
-            let mut sorted: Vec<Complex64> =
-                values[..n].iter().map(|&v| v.widen_complex()).collect();
-            validate_complex_eigenvalues(&sorted)?;
-            sort_spectrum(&mut sorted, lexicographic_eig_cmp);
+            order_eig_values(&mut sorted)?;
             eigenvalues.push(SectorSpectrum {
                 sector: sectors[index],
-                values: sorted,
+                values: sorted.iter().map(|value| value.widen_complex()).collect(),
             });
             Ok(())
         },
@@ -1485,11 +1508,13 @@ fn validate_eigenvectors<D: FactorScalar>(vectors: &[D]) -> Result<(), Operation
     }
 }
 
-pub(super) fn validate_complex_eigenvalues(values: &[Complex64]) -> Result<(), OperationError> {
-    if values
-        .iter()
-        .all(|value| value.re.is_finite() && value.im.is_finite() && value.norm().is_finite())
-    {
+pub(super) fn validate_complex_eigenvalues<E: FactorScalar>(
+    values: &[E],
+) -> Result<(), OperationError> {
+    if values.iter().all(|value| {
+        let value = value.widen_complex();
+        value.re.is_finite() && value.im.is_finite() && value.norm().is_finite()
+    }) {
         Ok(())
     } else {
         Err(invalid_eigenvalues(EIG_EIGENVALUE_CHECK))
@@ -1530,7 +1555,7 @@ where
         let geometry: &[CoupledSectorRegion] = &matrices.regions;
         geometry.iter().map(SectorGeometry::rows).max().unwrap_or(0)
     };
-    let mut scratch = EighScratch::for_order(max_n);
+    let mut scratch = EigenScratch::for_order(max_n);
     let mut eigenvalues = Vec::with_capacity(matrices.len());
     let mut pairs = Vec::with_capacity(matrices.len());
     let mut packed = Vec::new();

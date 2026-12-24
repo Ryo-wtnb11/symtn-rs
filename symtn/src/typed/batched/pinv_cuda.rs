@@ -75,7 +75,8 @@ where
         factors: StackPayloads<Self, Self::Spectrum>,
         rcond: f64,
     ) -> Result<Self, Error> {
-        let (Ok([u, vh]), Some(s)) = (<[Self; 2]>::try_from(factors.payload), factors.real) else {
+        let (Ok([u, vh]), Some(s)) = (<[Self; 2]>::try_from(factors.payload), factors.spectrum)
+        else {
             return Err(missing_factor());
         };
         let &PinvPlan {

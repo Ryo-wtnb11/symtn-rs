@@ -20,8 +20,7 @@ pub enum FactorPlacement {
     /// spectrum unchanged. QR of `A` is placed as the LQ of `A^H`
     /// (`l = R^H`, `q = Q^H`); the compact SVD of `A` as the compact SVD of
     /// `A^H` (`u = Vh^H`, `s`, `vt = U^H`), and the full SVD likewise.
-    /// Hermitian eigendecompositions, LQ, full QR, the QR null basis, the polar decompositions, the
-    /// Hermitian exponential and the inverse refuse it.
+    /// Every other op refuses it.
     Adjoint,
 }
 
@@ -99,11 +98,13 @@ impl FactorFailure {
 /// owned output order: `Qr` and `QrFull` `[q, r, -]`, `QrNull` `[n, -, -]`,
 /// `Lq` `[l, q, -]`, `Svd` and `SvdFull` `[u, s, vt]`, `Eigh` `[values, vectors, -]`,
 /// `LeftPolar` `[w, p, -]`, `RightPolar` `[p, wh, -]`, `ExpViaEigh`
-/// `[exp, -, -]`, `Inv` `[inv, -, -]` (`-` is `None`).
+/// `[exp, -, -]`, `Inv` `[inv, -, -]`, `Eig` `[values, vectors, -]`,
+/// `SvdVals`, `EighVals` and `EigVals` `[values, -, -]` (`-` is `None`).
 ///
 /// Each factor view has the input's dtype and each spectrum (`s`, eigh
 /// `values`) the input's real counterpart (`f32` for `f32`/`c32`, `f64` for
-/// `f64`/`c64`), exactly what the owned batch returns. Every view is
+/// `f64`/`c64`), exactly what the owned batch returns; every output of `Eig`
+/// and `EigVals` has the input's complex counterpart. Every view is
 /// compact column-major with the output's shape, which [`FactorPlacement`]
 /// sets: for an `m x n` input with trailing batch dimensions `b..` and
 /// `k = min(m, n)`, `AsComputed` QR is `[m, k, b..]`, `[k, n, b..]` and
@@ -111,7 +112,8 @@ impl FactorFailure {
 /// `[k, n, b..]`; full QR is `[m, m, b..]`, `[m, n, b..]` and the QR null
 /// basis `[m, m - k, b..]`; SVD adds `s` of shape
 /// `[k, b..]` between them, and full SVD is `[m, m, b..]`, `[k, b..]`,
-/// `[n, n, b..]` (`Adjoint`: `[n, n, b..]`, `[k, b..]`, `[m, m, b..]`); eigh of `n x n` is `[n, b..]`, `[n, n, b..]`;
+/// `[n, n, b..]` (`Adjoint`: `[n, n, b..]`, `[k, b..]`, `[m, m, b..]`); eigh and eig of `n x n` are `[n, b..]`, `[n, n, b..]`; a
+/// values-only op has its full form's spectrum alone;
 /// left polar is `[m, n, b..]`, `[n, n, b..]`, right polar
 /// `[m, m, b..]`, `[m, n, b..]` and the Hermitian exponential and the
 /// inverse of `n x n` `[n, n, b..]`.
@@ -223,25 +225,24 @@ impl<'a> FactorDest<'a> {
 
 const ENTRY: &str = "factorize_batch_into";
 
-/// The outputs `op` delivers into a destination, or `Unsupported` for an op
-/// without a destination form.
+/// The number of outputs `op` delivers into a destination.
 #[inline]
-fn arity(op: DenseFactorization) -> Result<usize, DenseError> {
+fn arity(op: DenseFactorization) -> usize {
     match op {
-        DenseFactorization::QrNull | DenseFactorization::ExpViaEigh | DenseFactorization::Inv => {
-            Ok(1)
-        }
+        DenseFactorization::QrNull
+        | DenseFactorization::ExpViaEigh
+        | DenseFactorization::Inv
+        | DenseFactorization::SvdVals
+        | DenseFactorization::EighVals
+        | DenseFactorization::EigVals => 1,
         DenseFactorization::Qr
         | DenseFactorization::Lq
         | DenseFactorization::QrFull
         | DenseFactorization::Eigh
+        | DenseFactorization::Eig
         | DenseFactorization::LeftPolar
-        | DenseFactorization::RightPolar => Ok(2),
-        DenseFactorization::Svd | DenseFactorization::SvdFull => Ok(3),
-        _ => Err(DenseError::Unsupported {
-            op: ENTRY,
-            message: format!("{op:?} has no destination form"),
-        }),
+        | DenseFactorization::RightPolar => 2,
+        DenseFactorization::Svd | DenseFactorization::SvdFull => 3,
     }
 }
 
@@ -251,6 +252,14 @@ fn real_of(dtype: DenseDType) -> Option<DenseDType> {
         DenseDType::F32 | DenseDType::C32 => Some(DenseDType::F32),
         DenseDType::F64 | DenseDType::C64 => Some(DenseDType::F64),
         _ => None,
+    }
+}
+
+/// The complex counterpart of a real floating dtype.
+fn complex_of(real: DenseDType) -> DenseDType {
+    match real {
+        DenseDType::F32 => DenseDType::C32,
+        _ => DenseDType::C64,
     }
 }
 
@@ -267,9 +276,11 @@ fn head(
     let k = m.min(n);
     let adjoint = placement == FactorPlacement::Adjoint;
     match (op, index, adjoint) {
-        (DenseFactorization::Eigh, 0, _) => ([m, 0], 1),
-        (DenseFactorization::Eigh, _, _) => ([m, m], 2),
-        (DenseFactorization::Svd | DenseFactorization::SvdFull, 1, _) => ([k, 0], 1),
+        (DenseFactorization::EighVals | DenseFactorization::EigVals, _, _)
+        | (DenseFactorization::Eigh | DenseFactorization::Eig, 0, _) => ([m, 0], 1),
+        (DenseFactorization::Eigh | DenseFactorization::Eig, _, _) => ([m, m], 2),
+        (DenseFactorization::SvdVals, _, _)
+        | (DenseFactorization::Svd | DenseFactorization::SvdFull, 1, _) => ([k, 0], 1),
         // `Adjoint` places `U^H` last.
         (DenseFactorization::SvdFull, 0, false) | (DenseFactorization::SvdFull, 2, true) => {
             ([m, m], 2)
@@ -290,47 +301,34 @@ fn head(
     }
 }
 
-/// One output of a [`FactorDest`], per batch item.
+/// One output of a [`FactorDest`], per batch item, in the dtype
+/// [`FactorDest`] gives it.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DestinationOutput {
-    /// A real spectrum of this length.
+    /// A spectrum of this length.
     Spectrum(usize),
-    /// A `[rows, cols]` factor of the input's dtype.
+    /// A `[rows, cols]` factor.
     Factor([usize; 2]),
 }
 
 /// The outputs `op` writes into an `AsComputed` [`FactorDest`] for an input
-/// of extents `shape`, in the destination's order, or `Unsupported` for an
-/// op without a destination form.
+/// of extents `shape`, in the destination's order.
 #[doc(hidden)]
 #[inline]
 pub fn destination_outputs(
     op: DenseFactorization,
     shape: [usize; 2],
-) -> Result<[Option<DestinationOutput>; 3], DenseError> {
-    let arity = arity(op)?;
-    Ok(std::array::from_fn(|index| {
-        (index < arity).then(|| {
-            let (extents, _) = head(op, FactorPlacement::AsComputed, shape, index);
-            if is_spectrum(op, index) {
-                DestinationOutput::Spectrum(extents[0])
-            } else {
-                DestinationOutput::Factor(extents)
-            }
-        })
-    }))
-}
-
-/// Whether output `index` of `op` is a spectrum (real counterpart dtype).
-#[inline]
-fn is_spectrum(op: DenseFactorization, index: usize) -> bool {
-    matches!(
-        (op, index),
-        (DenseFactorization::Eigh, 0)
-            | (DenseFactorization::Svd, 1)
-            | (DenseFactorization::SvdFull, 1)
-    )
+) -> [Option<DestinationOutput>; 3] {
+    let arity = arity(op);
+    std::array::from_fn(|index| {
+        (index < arity).then(
+            || match head(op, FactorPlacement::AsComputed, shape, index) {
+                ([len, _], 1) => DestinationOutput::Spectrum(len),
+                (extents, _) => DestinationOutput::Factor(extents),
+            },
+        )
+    })
 }
 
 fn write_strides<'b>(write: &'b DenseWrite<'_>) -> (&'b [usize], usize) {
@@ -400,7 +398,7 @@ pub(crate) fn validate(
     inputs: &[DenseRead<'_>],
     dests: &[FactorDest<'_>],
 ) -> Result<(), DenseError> {
-    let arity = arity(op)?;
+    let arity = arity(op);
     if dests.len() != inputs.len() {
         return Err(arity_mismatch(ENTRY, inputs.len(), dests.len()));
     }
@@ -413,17 +411,11 @@ pub(crate) fn validate(
         if present != arity || dest.outputs[..arity].iter().any(Option::is_none) {
             return Err(arity_mismatch(ENTRY, arity, present));
         }
-        if matches!(
-            op,
-            DenseFactorization::Eigh
-                | DenseFactorization::Lq
-                | DenseFactorization::QrFull
-                | DenseFactorization::QrNull
-                | DenseFactorization::LeftPolar
-                | DenseFactorization::RightPolar
-                | DenseFactorization::ExpViaEigh
-                | DenseFactorization::Inv
-        ) && dest.placement == FactorPlacement::Adjoint
+        if dest.placement == FactorPlacement::Adjoint
+            && !matches!(
+                op,
+                DenseFactorization::Qr | DenseFactorization::Svd | DenseFactorization::SvdFull
+            )
         {
             return Err(DenseError::Unsupported {
                 op: ENTRY,
@@ -457,14 +449,24 @@ pub(crate) fn validate(
         };
         if matches!(
             op,
-            DenseFactorization::Eigh | DenseFactorization::ExpViaEigh | DenseFactorization::Inv
+            DenseFactorization::Eigh
+                | DenseFactorization::EighVals
+                | DenseFactorization::Eig
+                | DenseFactorization::EigVals
+                | DenseFactorization::ExpViaEigh
+                | DenseFactorization::Inv
         ) && m != n
         {
             continue;
         }
         for (index, output) in dest.outputs[..arity].iter().enumerate() {
             let output = output.as_ref().expect("the pattern was checked");
-            let expected = if is_spectrum(op, index) { real } else { dtype };
+            let (dims, rank) = head(op, dest.placement, [*m, *n], index);
+            let expected = match op {
+                DenseFactorization::Eig | DenseFactorization::EigVals => complex_of(real),
+                _ if rank == 1 => real,
+                _ => dtype,
+            };
             if output.dtype() != expected {
                 return Err(DenseError::DTypeMismatch {
                     op: ENTRY,
@@ -472,7 +474,6 @@ pub(crate) fn validate(
                     actual: output.dtype(),
                 });
             }
-            let (dims, rank) = head(op, dest.placement, [*m, *n], index);
             check_shape(output.shape(), &dims[..rank], batch)?;
             check_compact(output.shape(), write_strides(output).0)?;
         }

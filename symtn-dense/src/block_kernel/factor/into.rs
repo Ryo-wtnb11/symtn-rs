@@ -17,17 +17,26 @@ pub(crate) trait FactorInto: Factor {
         None
     }
 
-    /// tlinalg's workspace bytes for `batch` items of `dims` on `exec`.
+    /// tlinalg's workspace bytes for `batch` items of `dims` on `exec`: none
+    /// for a provider entry that allocates its own.
     fn workspace<T: Scalar>(
-        dims: [usize; 2],
-        batch: usize,
-        exec: &Exec<'_>,
-    ) -> tlinalg::Result<usize>;
+        _dims: [usize; 2],
+        _batch: usize,
+        _exec: &Exec<'_>,
+    ) -> tlinalg::Result<usize> {
+        Ok(0)
+    }
 
     /// The typed scratch elements one input needs: the factors it stages
     /// before writing its destinations, such as the provider-shaped factors
     /// under [`FactorPlacement::Adjoint`].
-    fn scratch_len<T: Scalar>(dims: [usize; 2], batch: usize, placement: FactorPlacement) -> usize;
+    fn scratch_len<T: Scalar>(
+        _dims: [usize; 2],
+        _batch: usize,
+        _placement: FactorPlacement,
+    ) -> usize {
+        0
+    }
 
     /// The real scratch elements one input needs: a spectrum it consumes
     /// instead of writing it to a destination.
@@ -116,6 +125,17 @@ pub(crate) enum JobError {
     Output(DenseError),
 }
 
+impl JobError {
+    /// The delivered failure of an input of `shape` under `F`.
+    pub(super) fn into_failure<F: Factor>(self, shape: &[usize]) -> FactorFailure {
+        match self {
+            Self::Provider(err) => FactorFailure::Solver(F::provider_failure(err, shape)),
+            Self::Gemm(err) => FactorFailure::Solver(err),
+            Self::Output(err) => FactorFailure::Output(err),
+        }
+    }
+}
+
 impl From<tlinalg::Error> for JobError {
     fn from(error: tlinalg::Error) -> Self {
         Self::Provider(error)
@@ -135,6 +155,14 @@ fn spectrum<'b, T: Scalar>(
     output
         .as_mut()
         .and_then(T::spectrum_slot)
+        .expect("validation checked the destination dtype")
+}
+
+/// The payload of a general eigendecomposition's output.
+fn eig_slot<'b, T: Scalar>(output: &'b mut Option<DenseWrite<'_>>) -> &'b mut [T::EigScalar] {
+    output
+        .as_mut()
+        .and_then(<T::EigScalar as Element>::compact)
         .expect("validation checked the destination dtype")
 }
 
@@ -245,10 +273,6 @@ impl FactorInto for QrFull {
             return Qr::workspace::<T>(dims, batch, exec);
         }
         householder::apply_reflectors_workspace::<T>(reflector_shape(m, n, m), batch, false, exec)
-    }
-
-    fn scratch_len<T: Scalar>(_: [usize; 2], _: usize, _: FactorPlacement) -> usize {
-        0
     }
 
     fn coeff_len([m, n]: [usize; 2], batch: usize) -> usize {
@@ -461,10 +485,6 @@ impl FactorInto for Eigh {
         tlinalg::eigh::eigh_workspace::<T>(n, true, batch, exec)
     }
 
-    fn scratch_len<T: Scalar>(_: [usize; 2], _: usize, _: FactorPlacement) -> usize {
-        0
-    }
-
     fn factor_into<T: Scalar>(
         raw: RawStridedRef<'_, T>,
         _: [usize; 2],
@@ -488,6 +508,92 @@ impl FactorInto for Eigh {
             workspace,
             exec,
         )?)
+    }
+}
+
+// Why the destination forms of the values-only ops and of `Eig` copy: tlinalg
+// has only `MaybeUninit` destinations for them, and lending an initialized
+// slab as one would need `unsafe`. The copy is one pass over the outputs; the
+// owned form publishes the same `Vec`s.
+
+impl FactorInto for EighVals {
+    fn factor_into<T: Scalar>(
+        raw: RawStridedRef<'_, T>,
+        _: [usize; 2],
+        _: usize,
+        outputs: &mut [Option<DenseWrite<'_>>; 3],
+        _: FactorPlacement,
+        _: &mut [MaybeUninit<u8>],
+        _: &mut [T],
+        _: &mut [<T as Element>::Spectrum],
+        _: &mut Vec<T>,
+        _: &Plans,
+        exec: &mut Exec<'_>,
+    ) -> Result<(), JobError> {
+        let values = Self::solve::<T>(raw, exec)?;
+        spectrum::<T>(&mut outputs[0]).copy_from_slice(&values);
+        Ok(())
+    }
+}
+
+impl FactorInto for SvdVals {
+    fn factor_into<T: Scalar>(
+        raw: RawStridedRef<'_, T>,
+        _: [usize; 2],
+        _: usize,
+        outputs: &mut [Option<DenseWrite<'_>>; 3],
+        _: FactorPlacement,
+        _: &mut [MaybeUninit<u8>],
+        _: &mut [T],
+        _: &mut [<T as Element>::Spectrum],
+        _: &mut Vec<T>,
+        _: &Plans,
+        exec: &mut Exec<'_>,
+    ) -> Result<(), JobError> {
+        let values = Self::solve::<T>(raw, exec)?;
+        spectrum::<T>(&mut outputs[0]).copy_from_slice(&values);
+        Ok(())
+    }
+}
+
+impl FactorInto for EigVals {
+    fn factor_into<T: Scalar>(
+        raw: RawStridedRef<'_, T>,
+        _: [usize; 2],
+        _: usize,
+        outputs: &mut [Option<DenseWrite<'_>>; 3],
+        _: FactorPlacement,
+        _: &mut [MaybeUninit<u8>],
+        _: &mut [T],
+        _: &mut [<T as Element>::Spectrum],
+        _: &mut Vec<T>,
+        _: &Plans,
+        exec: &mut Exec<'_>,
+    ) -> Result<(), JobError> {
+        let values = Self::solve::<T>(raw, exec)?;
+        eig_slot::<T>(&mut outputs[0]).copy_from_slice(&values);
+        Ok(())
+    }
+}
+
+impl FactorInto for Eig {
+    fn factor_into<T: Scalar>(
+        raw: RawStridedRef<'_, T>,
+        [n, _]: [usize; 2],
+        batch: usize,
+        outputs: &mut [Option<DenseWrite<'_>>; 3],
+        _: FactorPlacement,
+        _: &mut [MaybeUninit<u8>],
+        _: &mut [T],
+        _: &mut [<T as Element>::Spectrum],
+        _: &mut Vec<T>,
+        _: &Plans,
+        exec: &mut Exec<'_>,
+    ) -> Result<(), JobError> {
+        let (values, vectors) = Self::solve::<T>(raw, n, batch, exec)?;
+        eig_slot::<T>(&mut outputs[0]).copy_from_slice(&values);
+        eig_slot::<T>(&mut outputs[1]).copy_from_slice(&vectors);
+        Ok(())
     }
 }
 
@@ -731,10 +837,6 @@ impl FactorInto for Inv {
         exec: &Exec<'_>,
     ) -> tlinalg::Result<usize> {
         tlinalg::lu::lu_solve_workspace::<T>(n, n, false, batch, exec)
-    }
-
-    fn scratch_len<T: Scalar>(_: [usize; 2], _: usize, _: FactorPlacement) -> usize {
-        0
     }
 
     // A singular item leaves its destination item holding `I_n`.

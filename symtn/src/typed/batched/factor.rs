@@ -3,10 +3,10 @@
 //! kernel, and supplies the per-member checks; the body here owns the views,
 //! the scratch, the batched solve, the failure rule and the copies.
 
-use super::routes::Read;
+use super::routes::{Read, RoutedOp};
 use super::*;
 use crate::engine_lease::StackFactorScratch;
-use crate::typed::dispatch::TypedTensorTransformDispatch;
+use crate::typed::dispatch::{TypedTensorRootDispatch, TypedTensorTransformDispatch};
 use crate::typed::{ExecContext, ExecToken, EXEC};
 use symtn_dense::{destination_outputs, DenseFactorization, DestinationOutput, FactorGauge};
 use symtn_matrixalgebra::seam::{
@@ -44,10 +44,10 @@ pub struct StackRoutes<R> {
     #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
     pub(super) read: Read,
     pub(super) sources: Vec<MemberBlock>,
-    /// The factors of the payload's scalar, in the kernel's output order.
+    /// The factors, in the kernel's output order.
     pub(in crate::typed) payload: Vec<StackOutput<R>>,
     /// The spectrum factor, if the kernel has one.
-    pub(in crate::typed) real: Option<StackOutput<R>>,
+    pub(in crate::typed) spectrum: Option<StackOutput<R>>,
 }
 
 /// The member-major payloads of a finished factorization, as
@@ -55,42 +55,12 @@ pub struct StackRoutes<R> {
 #[doc(hidden)]
 pub struct StackPayloads<S, V> {
     pub(in crate::typed) payload: Vec<S>,
-    pub(in crate::typed) real: Option<V>,
+    pub(in crate::typed) spectrum: Option<V>,
 }
 
-/// The factor stacks of a finished factorization, built as they are taken.
-#[doc(hidden)]
-pub struct StackFactors<'a, R, D, S>
-where
-    R: TypedSectorAdmission,
-    R::Mode: FusionMode<R>,
-    D: FactorScalar,
-    S: FactorExec<R, D>,
-{
-    source: &'a StackedTensorMap<R, D, S>,
-    payload: std::iter::Zip<std::vec::IntoIter<StackOutput<R>>, std::vec::IntoIter<S>>,
-    real: Option<(StackOutput<R>, S::Spectrum)>,
-}
-
-impl<R, D, S> StackFactors<'_, R, D, S>
-where
-    R: TypedSectorAdmission,
-    R::Mode: FusionMode<R>,
-    D: FactorScalar,
-    S: FactorExec<R, D>,
-{
-    /// The next factor of the payload's scalar, in the kernel's order.
-    pub(super) fn payload(&mut self) -> Result<StackedTensorMap<R, D, S>, Error> {
-        let (output, storage) = self.payload.next().ok_or_else(missing_factor)?;
-        self.source.with_space(output.space, storage)
-    }
-
-    /// The spectrum factor.
-    pub(super) fn real(&mut self) -> Result<StackedTensorMap<R, RealOf<D>, S::Spectrum>, Error> {
-        let (output, storage) = self.real.take().ok_or_else(missing_factor)?;
-        self.source.with_space(output.space, storage)
-    }
-}
+/// The Host payloads of the operation `O` on a payload `D`.
+type HostPayloads<R, D, O> =
+    StackPayloads<Vec<<O as StackOp<R, D>>::Factor>, Vec<<O as StackOp<R, D>>::Spectrum>>;
 
 pub(super) fn missing_factor() -> Error {
     internal_layout_error("a stacked factorization takes a factor its routes do not have")
@@ -110,8 +80,10 @@ where
     const KERNEL: (DenseFactorization, FactorGauge);
     /// The family a refused input is reported as.
     const FAMILY: FactorFamily;
-    /// The method's result on storage `S`.
-    type Output<S: FactorExec<R, D>>;
+    /// The scalar of the factors the solver writes.
+    type Factor: FactorScalar;
+    /// The scalar of the spectrum the solver writes.
+    type Spectrum: FactorScalar;
 
     /// Admits the structure of a member over `source` and derives the
     /// routes.
@@ -133,34 +105,30 @@ where
         None
     }
 
-    /// The post-pass of the solved blocks, one call per block and member with
-    /// the block's `[rows, cols]`: checks and reorders in place. `shapes`
+    /// The post-pass of the solved blocks, one call per block and member:
+    /// checks and reorders in place. `shapes`
     /// lists every block's extents, to size scratch once per call. By default
     /// a solved block is final.
     fn settle(
         &self,
         _: &[[usize; 2]],
-    ) -> impl FnMut([usize; 2], &mut Solved<'_, D>) -> Result<(), MemberFault> + Send {
-        |_, _: &mut Solved<'_, D>| Ok(())
+    ) -> impl FnMut(&mut Solved<'_, Self::Factor, Self::Spectrum>) -> Result<(), MemberFault> + Send
+    {
+        |_: &mut Solved<'_, Self::Factor, Self::Spectrum>| Ok(())
     }
-
-    /// The result from its factor stacks.
-    fn finish<S: FactorExec<R, D>>(
-        &self,
-        factors: StackFactors<'_, R, D, S>,
-    ) -> Result<Self::Output<S>, Error>;
 }
 
-/// A storage whose stacks have factorizations. Every `O` has a body on it: the
-/// bound gates the storage alone, and a device refuses a kernel it does not
-/// have with [`Error::UnsupportedOnDevice`].
+/// A storage whose stacks have factorizations of factors in the payload's
+/// scalar and a real spectrum. Every such `O` has a body on it: the bound
+/// gates the storage alone, and a device refuses a kernel it does not have
+/// with [`Error::UnsupportedOnDevice`].
 #[doc(hidden)]
 pub trait StackFactorExec<R, D, O>: FactorExec<R, D> + StackExec<D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
     D: FactorScalar,
-    O: StackOp<R, D>,
+    O: StackOp<R, D, Factor = D, Spectrum = RealOf<D>>,
 {
     /// The payloads of `op` on every member of `source`, whose structure
     /// `routes` admitted.
@@ -178,7 +146,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
-    O: StackOp<R, D>,
+    O: StackOp<R, D, Factor = D, Spectrum = RealOf<D>>,
 {
     fn factor_stack(
         _: ExecToken,
@@ -197,7 +165,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + super::super::cuda_storage::CudaAdmission<R>,
     D: CudaFactorizationPayload,
-    O: StackOp<R, D>,
+    O: StackOp<R, D, Factor = D, Spectrum = RealOf<D>>,
 {
     fn factor_stack(
         _: ExecToken,
@@ -219,28 +187,30 @@ where
 {
     /// `op` of every member's matrix view `rows <- cols`, which must be the
     /// current split.
-    pub(super) fn factor<O: StackOp<R, D>>(
+    #[allow(clippy::type_complexity)]
+    pub(super) fn factor<O>(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
         op: &O,
-    ) -> Result<O::Output<S>, BatchError>
+    ) -> Result<O::Output<Self, StackedTensorMap<R, RealOf<D>, S::Spectrum>>, BatchError>
     where
+        O: RoutedOp,
         S: StackFactorExec<R, D, O>,
     {
-        let (routes, StackPayloads { payload, real }) = self.solve(cx, rows, cols, op)?;
-        Ok(op.finish(StackFactors {
-            source: self,
-            payload: routes.payload.into_iter().zip(payload),
-            real: routes.real.zip(real),
-        })?)
+        let solved = self.solve(cx, rows, cols, op)?;
+        let (mut factors, spectrum) = self.stacks(solved)?;
+        Ok(O::output(
+            || factors.next().ok_or_else(missing_factor),
+            || spectrum.ok_or_else(missing_factor),
+        )?)
     }
 
     /// The payloads [`Self::factor`] builds its result from, with their
     /// routes, for an operation that has more to do with them.
     #[allow(clippy::type_complexity)]
-    pub(super) fn solve<O: StackOp<R, D>>(
+    pub(super) fn solve<O>(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
@@ -248,12 +218,40 @@ where
         op: &O,
     ) -> Result<(StackRoutes<R>, StackPayloads<S, S::Spectrum>), BatchError>
     where
+        O: StackOp<R, D, Factor = D, Spectrum = RealOf<D>>,
         S: StackFactorExec<R, D, O>,
     {
-        self.admit_split(O::NAME, rows, cols)?;
-        let routes = op.routes(&self.space)?;
+        let routes = self.routes(rows, cols, op)?;
         let payloads = S::factor_stack(EXEC, &mut cx.engines(), self, &routes, op)?;
         Ok((routes, payloads))
+    }
+
+    /// The factor stacks, in the kernel's output order, and the spectrum
+    /// stack of a finished factorization of this one.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn stacks<E, F, V, W>(
+        &self,
+        (routes, payloads): (StackRoutes<R>, StackPayloads<F, W>),
+    ) -> Result<
+        (
+            std::vec::IntoIter<StackedTensorMap<R, E, F>>,
+            Option<StackedTensorMap<R, V, W>>,
+        ),
+        Error,
+    >
+    where
+        F: TensorStorage<E>,
+        W: TensorStorage<V>,
+    {
+        let factors = routes.payload.into_iter().zip(payloads.payload);
+        let factors = factors
+            .map(|(output, storage)| self.with_space(output.space, storage))
+            .collect::<Result<Vec<_>, _>>()?;
+        let spectrum = routes.spectrum.zip(payloads.spectrum);
+        let spectrum = spectrum
+            .map(|(output, storage)| self.with_space(output.space, storage))
+            .transpose()?;
+        Ok((factors.into_iter(), spectrum))
     }
 
     /// Refuses leg roles of the method `name` other than the current split.
@@ -273,6 +271,71 @@ where
             "a stacked {name} supports only the members' current split; \
              permute the members before pack"
         )))
+    }
+
+    /// The routes of `op` on the matrix view `rows <- cols`.
+    fn routes<O: StackOp<R, D>>(
+        &self,
+        rows: &[usize],
+        cols: &[usize],
+        op: &O,
+    ) -> Result<StackRoutes<R>, Error> {
+        self.admit_split(O::NAME, rows, cols)?;
+        op.routes(&self.space)
+    }
+}
+
+impl<R, D> StackedTensorMap<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D> + TypedTensorRootDispatch<R>,
+    D: FactorizationScalar,
+{
+    /// [`Self::solve`] on the Host, whatever the scalars of `op`'s outputs.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn solve_host<O: StackOp<R, D>>(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rows: &[usize],
+        cols: &[usize],
+        op: &O,
+    ) -> Result<(StackRoutes<R>, HostPayloads<R, D, O>), BatchError> {
+        let routes = self.routes(rows, cols, op)?;
+        let payloads = factor_stack_host(&mut cx.engines(), self, &routes, op)?;
+        Ok((routes, payloads))
+    }
+
+    /// The spectra of the values-only `op`, each value published by `publish`:
+    /// one entry per coupled sector in label order, as eager lists them, with
+    /// the members' values one after the other.
+    pub(super) fn values<O: StackOp<R, D>, V: Send>(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rows: &[usize],
+        cols: &[usize],
+        op: &O,
+        publish: impl Fn(O::Spectrum) -> V + Sync,
+    ) -> Result<Vec<SectorSpectrum<R::Sector, V>>, BatchError> {
+        let routes = self.routes(rows, cols, op)?;
+        let mut solved = Vec::with_capacity(routes.shapes.len());
+        solve_stack_host(&mut cx.engines(), self, &routes, op, |_, block| {
+            solved.push(block.spectra.iter().map(|&value| publish(value)).collect());
+        })?;
+        let mut solved = solved.into_iter();
+        let regions = routes.source_regions.iter();
+        let raw = regions
+            .map(|region| {
+                let values = match region.range().is_empty() {
+                    true => Vec::new(),
+                    false => solved.next().ok_or_else(missing_factor)?,
+                };
+                let sector = region.coupled();
+                Ok(symtn_matrixalgebra::SectorSpectrum { sector, values })
+            })
+            .collect::<Result<_, Error>>()?;
+        let mut spectra = crate::typed::inspection::labelled_spectra(&self.space, raw)?;
+        spectra.sort_by(|left, right| left.sector.cmp(&right.sector));
+        Ok(spectra)
     }
 }
 
@@ -332,14 +395,73 @@ fn write_identities<R, D: FactorScalar>(output: &StackOutput<R>, data: &mut [D])
     }
 }
 
-/// The Host body: the solver writes the engine's scratch, from which each
-/// member's block is settled and copied into the outputs.
+/// The Host body of an operation with factors: every block lands in the
+/// member-major outputs.
 fn factor_stack_host<R, D, O>(
     engines: &mut Engines<'_>,
     source: &StackedTensorMap<R, D>,
     routes: &StackRoutes<R>,
     op: &O,
-) -> Result<StackPayloads<Vec<D>, Vec<RealOf<D>>>, BatchError>
+) -> Result<HostPayloads<R, D, O>, BatchError>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+    O: StackOp<R, D>,
+{
+    let members = source.members;
+    let mut payload: Vec<Vec<O::Factor>> = routes
+        .payload
+        .iter()
+        .map(|output| symtn_tensors::zeroed_payload(output.member_len() * members))
+        .collect();
+    let mut spectrum = routes
+        .spectrum
+        .as_ref()
+        .map(|output| symtn_tensors::zeroed_payload(output.member_len() * members));
+    for (output, data) in routes.payload.iter().zip(&mut payload) {
+        write_identities(output, data);
+    }
+    // The body borrows only the tables and the payloads: it is `Send`, the
+    // bound spaces are not.
+    let mut factors_out: Vec<_> = routes
+        .payload
+        .iter()
+        .zip(&mut payload)
+        .map(|(output, data)| Landing::new(output, data))
+        .collect();
+    let mut spectrum_out = routes
+        .spectrum
+        .as_ref()
+        .zip(spectrum.as_mut())
+        .map(|(output, data)| Landing::new(output, data));
+    solve_stack_host(engines, source, routes, op, |block, solved| {
+        for ((out, factor), shape) in factors_out
+            .iter_mut()
+            .zip(&solved.payload)
+            .zip(solved.shapes)
+        {
+            out.write(block, shape, factor);
+        }
+        if let Some(out) = &mut spectrum_out {
+            out.write(block, [solved.spectrum, 1], solved.spectra);
+        }
+    })?;
+    drop((factors_out, spectrum_out));
+    Ok(StackPayloads { payload, spectrum })
+}
+
+/// The one Host solve: every member is admitted, the solver writes the
+/// engine's scratch, and each member's block is settled there. `land` takes
+/// the solved blocks in order, each of all members; after a failure what it
+/// took is void.
+fn solve_stack_host<R, D, O>(
+    engines: &mut Engines<'_>,
+    source: &StackedTensorMap<R, D>,
+    routes: &StackRoutes<R>,
+    op: &O,
+    mut land: impl FnMut(usize, &Solved<'_, O::Factor, O::Spectrum>) + Send,
+) -> Result<(), BatchError>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -361,14 +483,15 @@ where
         return Err(BatchError::MemberRejected { members: rejected });
     }
 
-    let mut outputs = Vec::with_capacity(routes.shapes.len());
-    for &shape in &routes.shapes {
-        outputs.push(
-            destination_outputs(O::KERNEL.0, shape)
-                .map_err(OperationError::Dense)
-                .map_err(Error::from)?,
-        );
+    if routes.shapes.is_empty() {
+        return Ok(());
     }
+
+    let outputs: Vec<_> = routes
+        .shapes
+        .iter()
+        .map(|&shape| destination_outputs(O::KERNEL.0, shape))
+        .collect();
     let mut scratch_lens = (0, 0);
     for output in outputs.iter().flatten().flatten() {
         match *output {
@@ -376,49 +499,23 @@ where
             DestinationOutput::Spectrum(len) => scratch_lens.1 += len * members,
         }
     }
-    let mut payload: Vec<Vec<D>> = routes
-        .payload
-        .iter()
-        .map(|output| symtn_tensors::zeroed_payload(output.member_len() * members))
-        .collect();
-    let mut real = routes
-        .real
-        .as_ref()
-        .map(|output| symtn_tensors::zeroed_payload::<RealOf<D>>(output.member_len() * members));
-    for (output, data) in routes.payload.iter().zip(&mut payload) {
-        write_identities(output, data);
-    }
-    if routes.shapes.is_empty() {
-        return Ok(StackPayloads { payload, real });
-    }
     // The scope body is `Send`; the bound spaces are not, so it borrows only
-    // the tables and the payloads.
-    let mut payload_out: Vec<_> = routes
-        .payload
-        .iter()
-        .zip(&mut payload)
-        .map(|(output, data)| Landing::new(output, data))
-        .collect();
-    let mut real_out = routes
-        .real
-        .as_ref()
-        .zip(real.as_mut())
-        .map(|(output, data)| Landing::new(output, data));
+    // the tables.
     let storage = source.storage.as_slice();
     let (shapes, sources) = (routes.shapes.as_slice(), routes.sources.as_slice());
     let mut settle = op.settle(shapes);
     let mut dense = crate::engine_lease::lease_dense();
-    let faults = StackFactorScratch::<D>::with_engine(
+    let faults = StackFactorScratch::<O::Factor, O::Spectrum>::with_engine(
         crate::typed::host_engine(engines),
         scratch_lens,
-        |engine, payload_slab, real_slab| {
+        |engine, payload_slab, spectra_slab| {
             // One linear-algebra scope for the batch: eager opens one per
             // member.
             symtn_matrixalgebra::seam::in_linalg_scope(engine, dense.dense(), |dense, engine| {
                 let mut failures = Vec::new();
                 // One slab per block and output, first touched by the solving
                 // lanes.
-                let (mut payload, mut real) = (&mut *payload_slab, &mut *real_slab);
+                let (mut payload, mut spectra) = (&mut *payload_slab, &mut *spectra_slab);
                 factor_stack_into(
                     engine,
                     dense,
@@ -430,7 +527,7 @@ where
                     &outputs,
                     outputs
                         .iter()
-                        .map(|outputs| Solved::cut(outputs, members, &mut payload, &mut real)),
+                        .map(|outputs| Solved::cut(outputs, members, &mut payload, &mut spectra)),
                     |block, error| {
                         failures.push((block, error));
                         Ok(())
@@ -441,9 +538,9 @@ where
                 // first failing block decides, so a member listed here is not
                 // read in the later blocks.
                 let mut faults: Vec<(usize, MemberFault)> = Vec::new();
-                let (mut payload, mut real) = (payload_slab, real_slab);
+                let (mut payload, mut spectra) = (payload_slab, spectra_slab);
                 for (index, outputs) in outputs.iter().enumerate() {
-                    let mut solved = Solved::cut(outputs, members, &mut payload, &mut real);
+                    let mut solved = Solved::cut(outputs, members, &mut payload, &mut spectra);
                     let failure = failures.next_if(|&(block, _)| block == index);
                     let resolve = failure.is_some();
                     // The solver's own failure is the operation's error, not a
@@ -479,22 +576,12 @@ where
                                 |_, error| Err(error),
                             )?;
                         }
-                        if let Err(fault) = settle(shapes[index], &mut block) {
+                        if let Err(fault) = settle(&mut block) {
                             faults.insert(at, (member, fault));
                         }
                     }
-                    if !faults.is_empty() {
-                        continue;
-                    }
-                    for ((out, solved), shape) in payload_out
-                        .iter_mut()
-                        .zip(&solved.payload)
-                        .zip(solved.shapes)
-                    {
-                        out.write(index, shape, solved);
-                    }
-                    if let Some(out) = &mut real_out {
-                        out.write(index, [solved.spectrum, 1], solved.real);
+                    if faults.is_empty() {
+                        land(index, &solved);
                     }
                 }
                 Ok(faults)
@@ -505,6 +592,5 @@ where
     if !faults.is_empty() {
         return Err(BatchError::MemberRejected { members: faults });
     }
-    drop((payload_out, real_out));
-    Ok(StackPayloads { payload, real })
+    Ok(())
 }
