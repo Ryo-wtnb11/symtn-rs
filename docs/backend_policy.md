@@ -437,8 +437,28 @@ on its lane's whole share (`Inner`: every block on the whole engine). Prepared
 `ContractPlan`/`ComposePlan` workspaces of any member count run their
 grouped core batches the same way. A prepared Host `EighFullPlan` call is one
 batch of one block per coupled sector, each the strided `[n, n, B]` input of
-all `B` members; the driver places whole inputs, and tlinalg splits an
-input's members over the threads its lane holds. Every block runs up to the first one refused before the engine is entered
+all `B` members.
+
+A block of a destination batch whose input has a batch axis is divisible. Its
+serial time is the provider's estimate times its item count, and when the
+batch runs on L > 1 lanes (the lane count of the same rule, with every entry
+of the batch axis counted as a block) each such block is cut along that axis
+into L near-equal pieces, or one per entry if fewer, and the pieces are placed
+as blocks of their own: sub-views of the input and disjoint chunks of the
+compact destinations. This holds for a block alone in its call too, under
+`Auto` and the forced policies. Blocks stay whole where the batch runs on one
+lane (a serial engine, `Inner`, `Sequential`, or too little estimated time),
+and where whole blocks already load every lane to within one part in L of the
+mean, since each piece costs a registration. A cut block still has one
+outcome, the failure of its lowest failing piece. With several batch axes the
+outermost one of more than one entry is cut. On a pooled engine the solver may
+give a piece another thread width than the whole input, which can change the
+last ULPs; the result is fixed for a given engine. Owned batches (the
+values-only forms and the general eigendecomposition) have no destination to
+divide, so there tlinalg splits an input's items over the threads its lane
+holds.
+
+Every block runs up to the first one refused before the engine is entered
 (an unsupported dtype or a malformed view), and keeps its own outcome; the
 outcomes, then that refusal, reach the operation in block order, where the
 operation applies its error precedence, and nothing is returned on error.

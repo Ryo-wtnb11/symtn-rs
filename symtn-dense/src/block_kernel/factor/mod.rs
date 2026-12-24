@@ -34,6 +34,12 @@
 //! in place, as tenferro's `solve_read_into` does from a copied right-hand
 //! side.
 //!
+//! A destination batch's input with a batch axis is cut along it into pieces,
+//! each a block of its own, when the driver runs the batch on more than one
+//! lane (`driver::cuts`); its one outcome is its lowest failing piece's. An
+//! owned input is not: its factors are one fresh `Vec` per output, so pieces
+//! would have to be copied together.
+//!
 //! A single-matrix block's lane model is its provider's own width decision
 //! ([`grant`]) over its serial time. A composite job (polar, Hermitian
 //! exponential) is priced per sequential stage
@@ -65,7 +71,7 @@ use crate::factor_dest::{
     project_hermitian_items, scale_exp_factor, scale_polar_factor, Element, FactorSink,
 };
 use crate::factor_gauge::{self, GaugeScalar, Sweep};
-use crate::lanes::{GrantKey, LaneTables};
+use crate::lanes::{self, GrantKey, LaneTables};
 use crate::layout::strides_to_isize;
 use crate::tenferro_adapter::{
     tenferro_error, tenferro_solve_error, tenferro_view, NOT_A_CPU_ENGINE,
@@ -76,6 +82,7 @@ use crate::{
 };
 use tlinalg::householder::{self, ReflectorShape};
 
+mod cut;
 mod into;
 mod lane;
 mod model;

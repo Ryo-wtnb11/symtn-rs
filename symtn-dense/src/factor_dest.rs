@@ -3,6 +3,7 @@
 //! the element arithmetic of the native placement and post-processing.
 
 use num_complex::{Complex32, Complex64};
+use tenferro_tensor::ShapeVec;
 
 use crate::executor::arity_mismatch;
 use crate::{DenseDType, DenseError, DenseFactorization, DenseRead, DenseViewMut, DenseWrite};
@@ -167,6 +168,51 @@ impl<'a> FactorDest<'a> {
     /// The outputs in the op's owned order, `None` past the op's arity.
     pub fn outputs_mut(&mut self) -> &mut [Option<DenseWrite<'a>>; 3] {
         &mut self.outputs
+    }
+
+    /// This destination for a shorter borrow.
+    pub(crate) fn reborrow(&mut self) -> FactorDest<'_> {
+        FactorDest {
+            outputs: self
+                .outputs
+                .each_mut()
+                .map(|output| output.as_mut().map(DenseWrite::reborrow)),
+            eigenbasis: self
+                .eigenbasis
+                .as_mut()
+                .map(|basis| basis.each_mut().map(DenseWrite::reborrow)),
+            placement: self.placement,
+            gauge: self.gauge,
+        }
+    }
+
+    /// The views present, in output order, then the eigenbasis.
+    pub(crate) fn views(&self) -> impl Iterator<Item = &DenseWrite<'a>> {
+        self.outputs
+            .iter()
+            .flatten()
+            .chain(self.eigenbasis.iter().flatten())
+    }
+
+    /// Splits the leading `shapes` entries (one shape per [`Self::views`]) off
+    /// every compact view of this destination (see [`DenseWrite::split_front`]).
+    pub(crate) fn split_front(&mut self, shapes: &'a [ShapeVec]) -> Self {
+        let mut shapes = shapes.iter();
+        let mut split = |view: &mut DenseWrite<'a>| {
+            view.split_front(shapes.next().expect("one shape per view"))
+        };
+        Self {
+            outputs: self
+                .outputs
+                .each_mut()
+                .map(|output| output.as_mut().map(&mut split)),
+            eigenbasis: self
+                .eigenbasis
+                .as_mut()
+                .map(|basis| basis.each_mut().map(&mut split)),
+            placement: self.placement,
+            gauge: self.gauge,
+        }
     }
 
     /// The `[vh, s]` of [`Self::with_eigenbasis`], if requested.

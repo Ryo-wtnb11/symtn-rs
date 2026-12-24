@@ -180,6 +180,31 @@ impl DenseRead<'_> {
     }
 }
 
+impl<'a> DenseRead<'a> {
+    /// The entries of this view from index `start` of `axis` on, as many as
+    /// `shape` (this shape but for its `axis` extent) holds.
+    pub(crate) fn narrow(self, axis: usize, start: usize, shape: &'a [usize]) -> Self {
+        fn view<'a, T>(
+            view: DenseView<'a, T>,
+            axis: usize,
+            start: usize,
+            shape: &'a [usize],
+        ) -> DenseView<'a, T> {
+            let offset = view.offset + start * view.strides[axis];
+            DenseView::new_trusted(view.data, shape, view.strides, offset)
+        }
+        match self {
+            Self::F32(v) => Self::F32(view(v, axis, start, shape)),
+            Self::F64(v) => Self::F64(view(v, axis, start, shape)),
+            Self::I32(v) => Self::I32(view(v, axis, start, shape)),
+            Self::I64(v) => Self::I64(view(v, axis, start, shape)),
+            Self::Bool(v) => Self::Bool(view(v, axis, start, shape)),
+            Self::C32(v) => Self::C32(view(v, axis, start, shape)),
+            Self::C64(v) => Self::C64(view(v, axis, start, shape)),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum DenseWrite<'a> {
     F32(DenseViewMut<'a, f32>),
@@ -189,6 +214,28 @@ pub enum DenseWrite<'a> {
     Bool(DenseViewMut<'a, bool>),
     C32(DenseViewMut<'a, Complex32>),
     C64(DenseViewMut<'a, Complex64>),
+}
+
+impl<'a> DenseWrite<'a> {
+    /// Splits the leading `shape` entries off this compact view, whose
+    /// payload then starts after them; its own shape is left as it was.
+    pub(crate) fn split_front(&mut self, shape: &'a [usize]) -> Self {
+        fn view<'a, T>(rest: &mut DenseViewMut<'a, T>, shape: &'a [usize]) -> DenseViewMut<'a, T> {
+            let (_, data) = std::mem::take(&mut rest.data).split_at_mut(rest.offset);
+            let (front, back) = data.split_at_mut(shape.iter().product());
+            (rest.data, rest.offset) = (back, 0);
+            DenseViewMut::new_trusted(front, shape, rest.strides, 0)
+        }
+        match self {
+            Self::F32(v) => Self::F32(view(v, shape)),
+            Self::F64(v) => Self::F64(view(v, shape)),
+            Self::I32(v) => Self::I32(view(v, shape)),
+            Self::I64(v) => Self::I64(view(v, shape)),
+            Self::Bool(v) => Self::Bool(view(v, shape)),
+            Self::C32(v) => Self::C32(view(v, shape)),
+            Self::C64(v) => Self::C64(view(v, shape)),
+        }
+    }
 }
 
 impl DenseWrite<'_> {
