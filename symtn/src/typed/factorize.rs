@@ -820,6 +820,6 @@ where
     where
         R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     {
-        plan.run_host(engines, source, buffers, &mut workspace.sorted)
+        plan.run_host(engines, source, buffers, workspace)
     }
 }

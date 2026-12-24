@@ -74,11 +74,13 @@ where
 ///   each member agrees with device eager within `eigh_full`'s contract
 ///   (eigenvalues and eigenvector projectors, to rounding): eager solves
 ///   its small sectors with symtn's Jacobi kernel, this plan with cuSOLVER.
-/// - **Host**: after the whole batch is admitted, each member runs eager's
-///   per-sector solver stage, gauge-fixed exactly as Host eager (the
-///   largest-magnitude entry of each eigenvector real and positive), and is
-///   written straight into its slice of the output stacks; results are bit
-///   for bit eager's at every `B`.
+/// - **Host**: after the whole batch is admitted, each coupled sector of all
+///   members is one strided batch input of eager's solver, all sectors in one
+///   executor batch, gauge-fixed exactly as Host eager (the
+///   largest-magnitude entry of each eigenvector real and positive), then
+///   copied into the output stacks. On a serial engine results are bit
+///   for bit eager's at every `B`; on a pooled one they may differ in the last
+///   ULPs where the solver runs a block on another thread width than eager.
 ///
 /// # Supported scope
 ///
@@ -97,7 +99,8 @@ where
 ///
 /// # Retained state and shared effects
 ///
-/// Each workspace owns its output stacks and host spectra, reported by
+/// Each workspace owns its output stacks, host spectra and, on Host, the
+/// solver's output buffer (as large as `v` plus the eigenvalues), reported by
 /// [`EighFullWorkspace::retained_bytes`] and freed on drop.
 ///
 /// ```
@@ -151,6 +154,10 @@ where
     spectra: Vec<Vec<SectorSpectrum<<R as SectorCodec>::Sector, D::Real>>>,
     /// Every member's ascending eigenvalues, member-major (`Σ n` each).
     pub(in crate::typed) sorted: Vec<D::Real>,
+    /// Host solver output of every member, sector-major: each route's
+    /// `[n, n, B]` eigenvectors and `[n, B]` eigenvalues.
+    vector_slab: Vec<D>,
+    value_slab: Vec<D::Real>,
     /// The solver-to-ascending column order of `sorted`'s entries.
     #[cfg(feature = "cuda")]
     pub(in crate::typed) orders: Vec<usize>,
@@ -192,6 +199,8 @@ pub(super) struct EighRoutePlan<R> {
     /// `(offset, n)` of every source coupled sector, for admission.
     #[cfg(feature = "cuda")]
     admission: Vec<(usize, usize)>,
+    /// Each route's coupled sector in a source member, `(offset, n)`.
+    sectors: Vec<(usize, usize)>,
     /// First eigenvalue of each route in a member's concatenated spectra.
     spectrum_offsets: Vec<usize>,
     /// For each of the plan's `labels`, its route; `None` for an empty
@@ -206,8 +215,9 @@ pub(super) struct EighRoutePlan<R> {
     /// Each route's diagonal in `d`: `(offset, step)` within a member.
     diagonals: Vec<(usize, usize)>,
     /// Each route's `(source row, target row, rows)` copies within its
-    /// target region: one whole-region copy (see `route_copies`).
-    pub(super) copies: Vec<Vec<(usize, usize, usize)>>,
+    /// target region: one whole-region copy, the regions being aligned.
+    #[cfg(feature = "cuda")]
+    copies: Vec<Vec<(usize, usize, usize)>>,
     d_len: usize,
     v_len: usize,
     d_signature: StructureSignature,
@@ -332,7 +342,7 @@ where
     }
 
     /// Bytes retained exclusively by this workspace: output payloads, host
-    /// spectra, and Host/CUDA staging buffers. The shared plan and backend
+    /// spectra, the Host solver's output buffer, and staging buffers. The shared plan and backend
     /// context resources are not included.
     pub fn retained_bytes(&self) -> usize {
         let payloads = self
@@ -358,11 +368,13 @@ where
                 })
                 .sum::<usize>();
         let sorted = self.sorted.capacity() * std::mem::size_of::<D::Real>();
+        let slabs = self.vector_slab.capacity() * std::mem::size_of::<D>()
+            + self.value_slab.capacity() * std::mem::size_of::<D::Real>();
         #[cfg(feature = "cuda")]
         let device_scratch = self.orders.capacity() * std::mem::size_of::<usize>();
         #[cfg(not(feature = "cuda"))]
         let device_scratch = 0;
-        payloads + spectra + sorted + device_scratch
+        payloads + spectra + sorted + slabs + device_scratch
     }
 }
 
@@ -464,6 +476,8 @@ where
             output: OutputSlot::default(),
             spectra: Vec::new(),
             sorted: Vec::new(),
+            vector_slab: Vec::new(),
+            value_slab: Vec::new(),
             #[cfg(feature = "cuda")]
             orders: Vec::new(),
         })
@@ -476,16 +490,19 @@ where
     ///
     /// Every member is admitted (the eager Hermitian rule, per coupled
     /// sector, one read of its `Σ n²` region entries) before any member is
-    /// solved; then each member runs eager's finite-input check and, per
-    /// coupled sector, eager's solver stage, compiled once by [`Self::new`].
-    /// The stage's eigenvectors are written straight into the member's
-    /// slice of `v` (one copy of `Σ n²` per member, from the solver's own
-    /// output buffer) and its ascending values onto `d`'s diagonal and the
-    /// spectra. Per member symtn allocates nothing: the only per-member
-    /// allocations are the dense solver's outputs, one set per coupled
-    /// sector. The outputs are allocated zeroed when absent or when `B`
-    /// changes and reused otherwise: `v` is overwritten, and `d` only on its
-    /// diagonal, since the workspace never writes `d` elsewhere.
+    /// solved, and then passes eager's finite-input check. The solve is one
+    /// executor batch of `R` inputs, `R` the nonempty coupled sectors: sector
+    /// `c` of all members is one `[n_c, n_c, B]` input read in place from the
+    /// source stack. The solver writes a workspace buffer of `B · Σ n²`
+    /// eigenvector entries and `B · Σ n` eigenvalues, from which each block is
+    /// checked, ordered ascending and copied into `v`, `d`'s diagonal and the
+    /// spectra. A warm call at the same `B` makes the same allocations at
+    /// every `B` on a serial engine: `R` input records and the solver's
+    /// scratch. The outputs and the solver
+    /// buffer are allocated zeroed when `B` changes (the outputs also after
+    /// [`EighFullWorkspace::take_output`]) and reused otherwise: `v` is
+    /// overwritten, and `d` only on its diagonal, since the workspace never
+    /// writes `d` elsewhere.
     ///
     /// # CUDA
     ///
@@ -514,7 +531,13 @@ where
     /// stack of another signature; [`BatchError::MemberRejected`] listing
     /// every non-Hermitian member (before any solve) or, after the solves,
     /// every member with a non-finite eigenvalue; otherwise the eager
-    /// operation's errors as [`BatchError::Operation`]. A workspace from
+    /// operation's errors as [`BatchError::Operation`]. On Host every
+    /// member's finite-input check precedes every solve. Each member's first
+    /// failing coupled sector decides, as in eager: a non-finite eigenvalue
+    /// rejects the member, and an eigensolver that does not converge is the
+    /// eager error of the whole call. The solver does not say which member of
+    /// a sector failed, so when members are already rejected the sector is
+    /// solved again for each of the others. A workspace from
     /// another plan is rejected before it is touched. Once the workspace is
     /// bound to this plan, any execution error leaves no observable output.
     ///
@@ -565,7 +588,7 @@ where
     D: FactorizationScalar,
 {
     /// The Host call into `buffers`, allocated zeroed when absent; writes
-    /// every member's ascending eigenvalues into `sorted`. `d`'s
+    /// every member's ascending eigenvalues into `workspace.sorted`. `d`'s
     /// off-diagonal entries are never written, so a reused `d` needs only
     /// its diagonals.
     pub(in crate::typed) fn run_host(
@@ -573,7 +596,7 @@ where
         engines: &mut Engines<'_>,
         source: &StackedTensorMap<R, D>,
         buffers: &mut Option<StackPair<R, D, Vec<D>>>,
-        sorted: &mut Vec<RealOf<D>>,
+        workspace: &mut EighFullWorkspace<R, D>,
     ) -> Result<(), BatchError> {
         self.admit_stack_source(source, buffers)?;
         let members = source.members;
@@ -626,8 +649,24 @@ where
             return Err(internal_layout_error("eigh output stacks are missing").into());
         };
         let total = plan.spectrum_len;
+        let EighFullWorkspace {
+            sorted,
+            vector_slab,
+            value_slab,
+            ..
+        } = workspace;
         sorted.clear();
         sorted.resize(total * members, RealOf::<D>::from_real(0.0));
+        // Fresh zero pages, so the solving lanes touch them first; the old
+        // slab is freed before the new one is allocated.
+        if vector_slab.len() != plan.v_len * members {
+            *vector_slab = Vec::new();
+            *vector_slab = symtn_tensors::zeroed_payload(plan.v_len * members);
+        }
+        if value_slab.len() != total * members {
+            *value_slab = Vec::new();
+            *value_slab = vec![RealOf::<D>::from_real(0.0); total * members];
+        }
         let mut scratch = symtn_matrixalgebra::seam::EighScratch::<D>::for_order(plan.max_n);
         // The scope body is `Send`; the bound spaces are not, so it borrows
         // only the plan's tables and the payloads.
@@ -635,70 +674,102 @@ where
         let (d_len, v_len) = (plan.d_len, plan.v_len);
         let (d_storage, v_storage) = (d.storage.as_mut_slice(), v.storage.as_mut_slice());
         let EighRoutePlan {
-            source_regions,
-            routes,
+            sectors,
             spectrum_offsets,
             targets,
-            copies,
             diagonals,
             ..
         } = plan;
-        // Each member streams on the whole engine.
         let mut dense = crate::engine_lease::lease_dense();
         // One linear-algebra scope for the batch: eager opens one per member.
         let faults = symtn_matrixalgebra::seam::in_linalg_scope(
             crate::typed::host_engine(engines),
             dense.dense(),
             |dense, engine| {
-                let mut faults = Vec::new();
                 for member in 0..members {
-                    let data = &storage[member * len..(member + 1) * len];
-                    symtn_matrixalgebra::seam::require_finite_eigh_input(data)?;
-                    let values = &mut sorted[member * total..(member + 1) * total];
-                    let d_member = &mut d_storage[member * d_len..(member + 1) * d_len];
-                    let v_member = &mut v_storage[member * v_len..(member + 1) * v_len];
-                    for (index, route) in routes.iter().enumerate() {
-                        let n = route.rank();
-                        let region = &source_regions[route.source_region()];
-                        let values = &mut values[spectrum_offsets[index]..][..n];
-                        let vectors = match symtn_matrixalgebra::seam::eigh_sector_into(
-                            engine,
-                            dense,
-                            &data[region.range()],
+                    symtn_matrixalgebra::seam::require_finite_eigh_input(
+                        &storage[member * len..][..len],
+                    )?;
+                }
+                let mut failures = Vec::new();
+                symtn_matrixalgebra::seam::eigh_stack_into(
+                    engine,
+                    dense,
+                    storage,
+                    len,
+                    members,
+                    sectors,
+                    vector_slab,
+                    value_slab,
+                    |sector, error| {
+                        failures.push((sector, error));
+                        Ok(())
+                    },
+                )?;
+                let mut failures = failures.into_iter().peekable();
+                // In member order, one per member. As in eager, a member's
+                // first failing sector decides, so a member listed here is not
+                // read in the later sectors.
+                let mut faults: Vec<(usize, MemberFault)> = Vec::new();
+                let (mut vectors, mut values) = (&mut vector_slab[..], &mut value_slab[..]);
+                for (index, &(source, n)) in sectors.iter().enumerate() {
+                    let failure = failures.next_if(|&(sector, _)| sector == index);
+                    let resolve = failure.is_some();
+                    // The solver's own failure is the operation's error, not a
+                    // member fault. It names no member: with no member
+                    // rejected yet it is final; otherwise a rejected member
+                    // may have caused it, and the others are solved again one
+                    // by one.
+                    if let Some((_, error)) = failure
+                        && faults.is_empty()
+                    {
+                        return Err(error);
+                    }
+                    let target = targets[index].0.start;
+                    let (offset, step) = diagonals[index];
+                    for member in 0..members {
+                        let (solved, block);
+                        (solved, values) = values.split_at_mut(n);
+                        (block, vectors) = vectors.split_at_mut(n * n);
+                        let Err(at) = faults.binary_search_by_key(&member, |fault| fault.0) else {
+                            continue;
+                        };
+                        if resolve {
+                            symtn_matrixalgebra::seam::eigh_stack_into(
+                                engine,
+                                dense,
+                                storage,
+                                len,
+                                1,
+                                &[(member * len + source, n)],
+                                block,
+                                solved,
+                                |_, error| Err(error),
+                            )?;
+                        }
+                        let sorted = &mut sorted[member * total + spectrum_offsets[index]..][..n];
+                        match symtn_matrixalgebra::seam::order_eigh_sector_into(
+                            solved,
+                            block,
                             n,
                             &mut scratch,
-                            values,
+                            sorted,
                         ) {
-                            Ok(vectors) => vectors,
-                            // The eager rejection of a non-finite eigenvalue;
-                            // every other member is still solved so all of them
-                            // are named. An executor's own numerical failure is
-                            // not a member fault.
+                            Ok(()) => {}
                             Err(OperationError::Dense(
                                 symtn_dense::DenseError::NumericalFailure {
                                     op: symtn_matrixalgebra::seam::EIGH_EIGENVALUE_CHECK,
                                     ..
                                 },
                             )) => {
-                                faults.push((member, MemberFault::NonFiniteEigenvalue));
-                                break;
-                            }
-                            Err(other) => return Err(other),
-                        };
-                        let (ref range, target_rows) = targets[index];
-                        let target = &mut v_member[range.clone()];
-                        for &(source_row, target_row, rows) in &copies[index] {
-                            if rows == n && target_rows == n {
-                                target.copy_from_slice(&vectors);
+                                faults.insert(at, (member, MemberFault::NonFiniteEigenvalue));
                                 continue;
                             }
-                            for column in 0..n {
-                                target[column * target_rows + target_row..][..rows]
-                                    .copy_from_slice(&vectors[column * n + source_row..][..rows]);
-                            }
+                            Err(other) => return Err(other),
                         }
-                        let (offset, step) = diagonals[index];
-                        for (position, &value) in values.iter().enumerate() {
+                        v_storage[member * v_len + target..][..n * n].copy_from_slice(block);
+                        let d_member = &mut d_storage[member * d_len..][..d_len];
+                        for (position, &value) in sorted.iter().enumerate() {
                             d_member[offset + position * step] = value;
                         }
                     }
@@ -834,7 +905,7 @@ where
             .map(|(sector, _)| routes.iter().position(|route| route.sector() == *sector))
             .collect();
         let max_n = routes.iter().map(|route| route.rank()).max().unwrap_or(0);
-        let targets = routes
+        let targets: Vec<(std::ops::Range<usize>, usize)> = routes
             .iter()
             .map(|route| {
                 let region = &plan.left_regions()[left_region(route)?];
@@ -848,13 +919,30 @@ where
             .map(|region| (region.range().start, region.rows()))
             .collect();
         let mut spectrum_offsets = Vec::with_capacity(routes.len());
-        let mut copies = Vec::with_capacity(routes.len());
         let mut spectrum_len = 0usize;
         for route in &routes {
             spectrum_offsets.push(spectrum_len);
             spectrum_len += route.rank();
-            copies.push(route_copies(&plan, route)?);
+            // Owned facade storage is canonical, so an eigenvector region
+            // is the solver's block as it is, on both placements.
+            if !plan.left_preserves_trees(route) {
+                return Err(internal_layout_error(
+                    "an EIGH eigenvector region does not reproduce its source tree layout",
+                ));
+            }
         }
+        let sectors = routes
+            .iter()
+            .map(|route| {
+                let region = &plan.source_regions()[route.source_region()];
+                (region.range().start, route.rank())
+            })
+            .collect();
+        #[cfg(feature = "cuda")]
+        let copies = targets
+            .iter()
+            .map(|&(_, rows)| vec![(0, 0, rows)])
+            .collect();
         let diagonals = route_diagonals(&routes, &middle_space)?;
         let placement = source.signature.placement;
         let d_signature = StructureSignature::of_space(&middle_space, placement);
@@ -868,12 +956,14 @@ where
             middle_space,
             #[cfg(feature = "cuda")]
             admission,
+            sectors,
             spectrum_offsets,
             label_routes,
             targets,
             max_n,
             spectrum_len,
             diagonals,
+            #[cfg(feature = "cuda")]
             copies,
             d_len,
             v_len,
@@ -881,25 +971,6 @@ where
             v_signature,
         })
     }
-}
-
-/// A route's `(source row, target row, rows)` copies within its target region:
-/// owned facade storage is canonical, so the plan proves every eigenvector
-/// region layout-aligned and it is one whole-region copy, as in eager.
-fn route_copies(
-    plan: &symtn_matrixalgebra::seam::CompactFactorPlan,
-    route: &symtn_matrixalgebra::seam::CompactFactorRoute,
-) -> Result<Vec<(usize, usize, usize)>, Error> {
-    if !plan.left_preserves_trees(route) {
-        return Err(internal_layout_error(
-            "an EIGH eigenvector region does not reproduce its source tree layout",
-        ));
-    }
-    Ok(vec![(
-        0,
-        0,
-        plan.left_regions()[left_region(route)?].rows(),
-    )])
 }
 
 /// An executed route's eigenvector region.

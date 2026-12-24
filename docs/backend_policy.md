@@ -430,7 +430,10 @@ with the same placement. A forced batch policy (`Inner`, `Outer`,
 placed by the same largest-first baseline over its lanes and each block run
 on its lane's whole share (`Inner`: every block on the whole engine). Prepared
 `ContractPlan`/`ComposePlan` workspaces of any member count run their
-grouped core batches the same way. Every block runs up to the first one refused before the engine is entered
+grouped core batches the same way. A prepared Host `EighFullPlan` call is one
+batch of one block per coupled sector, each the strided `[n, n, B]` input of
+all `B` members; the driver places whole inputs, and tlinalg splits an
+input's members over the threads its lane holds. Every block runs up to the first one refused before the engine is entered
 (an unsupported dtype or a malformed view), and keeps its own outcome; the
 outcomes, then that refusal, reach the operation in block order, where the
 operation applies its error precedence, and nothing is returned on error.

@@ -22,7 +22,9 @@ use symtn::HermitianTol;
 
 use num_complex::{Complex32, Complex64};
 use symtn::error::{BatchError, MemberFault, OperationError, SignatureField};
-use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
+use symtn::sector::{
+    charge, CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec, U1FusionRule,
+};
 use symtn::{
     Eigh, EighFullPlan, EighFullWorkspace, Error, GradedSpace, StackedTensorMap, TensorMap,
 };
@@ -44,8 +46,8 @@ const MEMBER_COUNTS: [usize; 3] = [1, 2, 7];
 
 /// Runs the plan on `inputs` and checks every member against Host eager
 /// and the oracle. At `B = 1` the factors must equal eager bit for bit
-/// (IEEE `==`); at any `B` the Host plan runs the eager code per member,
-/// so its gauge-fixed `v` equals eager's within the numerics rule.
+/// (IEEE `==`); at any `B` the Host plan runs eager's solver and gauge on
+/// every block, so its `v` equals eager's within the numerics rule.
 fn check_batch<R>(label: &str, inputs: &[TensorMap<R, f64>])
 where
     R: symtn::sector::TypedSectorAdmission<
@@ -426,6 +428,42 @@ fn a_non_finite_eigenvalue_rejects_its_members() {
     );
 }
 
+/// Coupled sectors of order 2, 2 and 3 filled with one scale each. At
+/// `s = f64::MAX / 1.5` the eigenvalue `2 s` of an order-2 sector overflows,
+/// which rejects the member, and the solver does not converge on the order-3
+/// sector, which eager reports as the operation's error.
+#[test]
+fn first_failing_sector_decides_each_member() {
+    let engine = &mut symtn::CpuEngine::new(symtn::Pool::builder().threads(2).build().unwrap());
+    let legs = [(charge(0), 2), (charge(1), 2), (charge(2), 3)];
+    let leg = GradedSpace::new(U1FusionRule, legs).unwrap();
+    let mut run = |scales: [[f64; 3]; 4]| {
+        let inputs = scales.map(|scales| {
+            TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
+                scales[trees.coupled().charge() as usize]
+            })
+            .unwrap()
+        });
+        let stack = StackedTensorMap::pack(&inputs).unwrap();
+        let plan = EighFullPlan::new(engine, &stack, &[0], &[1], HermitianTol::DEFAULT).unwrap();
+        let mut ws = plan.workspace().unwrap();
+        plan.execute(engine, &stack, &mut ws).map(|_| ())
+    };
+    let (one, huge) = (1.0, f64::MAX / 1.5);
+    let good = [one; 3];
+    let fault = MemberFault::NonFiniteEigenvalue;
+    // Member 2 fails in every sector, member 1 in the second one only.
+    assert_eq!(
+        rejected_members(run([good, [one, huge, one], [huge; 3], good])),
+        vec![(1, fault), (2, fault)]
+    );
+    // Member 3 fails first where the solver does not converge.
+    assert!(matches!(
+        run([good, good, [huge; 3], [one, one, huge]]),
+        Err(BatchError::Operation(Error::Operation(_)))
+    ));
+}
+
 #[test]
 fn other_splits_signatures_and_non_endomorphisms_are_typed_errors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -492,7 +530,7 @@ fn warm_calls_reuse_the_outputs() {
 }
 
 /// Every member of `output` equals Host eager bit for bit (the Host plan
-/// runs the eager per-member code), so `d` is exactly zero off its diagonal.
+/// runs eager's solver on every block), so `d` is exactly zero off its diagonal.
 fn assert_equals_eager<R>(
     what: &str,
     plan: &EighFullPlan<R, f64>,

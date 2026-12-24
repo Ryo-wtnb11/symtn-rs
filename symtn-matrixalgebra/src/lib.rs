@@ -57,15 +57,16 @@ pub mod seam {
     pub use crate::factorize::{
         admit_compact_diagonal, ascending_eigh_order, axpby_axis_by_spectrum_into,
         compact_factor_routes, coupled_sector_block_dimensions_generic_checked,
-        decide_bond_truncation, diagonal_bond_data, eigh_full_regions, eigh_sector_into, factor,
-        in_linalg_scope, nonfinite_factor_input, op, polar_factor_spaces, qr_compact_regions,
-        rectangular_diagonal_bond_tensor, require_finite_eigh_input, require_finite_factor_input,
-        scale_axis_by_spectrum_mapped, spectrum_bond, svd_compact_regions,
-        validate_endomorphism_region_stacking, validate_hermitian_regions, BoundDynamicTensorRef,
-        CheckedGenericFactorPlanError, CompactFactorPlan, CompactFactorRoute, EigFullDyn,
-        EighFullDyn, EighScratch, EndomorphismFamily, ExecutorLease, FactorFamily, FactorMode,
-        FactorOp, FactorOutput, FactorSource, FactorSpaceAuthority, SvdFactorsDyn,
-        EIGH_EIGENVALUE_CHECK, EIGH_NOT_HERMITIAN, EIGH_NOT_SQUARE,
+        decide_bond_truncation, diagonal_bond_data, eigh_full_regions, eigh_stack_into, factor,
+        in_linalg_scope, nonfinite_factor_input, op, order_eigh_sector_into, polar_factor_spaces,
+        qr_compact_regions, rectangular_diagonal_bond_tensor, require_finite_eigh_input,
+        require_finite_factor_input, scale_axis_by_spectrum_mapped, spectrum_bond,
+        svd_compact_regions, validate_endomorphism_region_stacking, validate_hermitian_regions,
+        BoundDynamicTensorRef, CheckedGenericFactorPlanError, CompactFactorPlan,
+        CompactFactorRoute, EigFullDyn, EighFullDyn, EighScratch, EndomorphismFamily,
+        ExecutorLease, FactorFamily, FactorMode, FactorOp, FactorOutput, FactorSource,
+        FactorSpaceAuthority, SvdFactorsDyn, EIGH_EIGENVALUE_CHECK, EIGH_NOT_HERMITIAN,
+        EIGH_NOT_SQUARE,
     };
     pub use crate::matrix_functions::{matrix_function, MatrixFunctionOp, MatrixFunctionSource};
     pub use crate::truncation::rescaled_power_norm;
