@@ -1,11 +1,10 @@
-//! The one failure rule of every batched plan: a failed `execute` or
-//! `execute_into` (validation error, signature mismatch, injected backend
-//! error) leaves `take_output() == None`, and the next valid call on the same
-//! workspace succeeds and equals eager per member. Backend errors are injected
-//! through the shared `SpyExecutor`; the oracle is eager without the spy
-//! over the same member data.
+//! The one failure rule of every batched CUDA plan: a failed `execute` or
+//! `execute_into` leaves `take_output() == None`, and the next valid call on
+//! the same workspace succeeds and equals eager per member. Backend faults
+//! cannot be injected into the CUDA provider, so these cover validation and
+//! member rejection, the errors a device call can be driven into from the
+//! public API.
 
-use crate::common::ErrorKind as _;
 use crate::prepared;
 use symtn::Dest;
 
@@ -14,15 +13,8 @@ use num_complex::{Complex32, Complex64};
 
 use symtn::sector::U1FusionRule;
 use symtn::{ComposePlan, ContractPlan, ContractSpec, Error, StackedTensorMap, TensorMap};
-use symtn_dense::{
-    DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError, DenseExecutor,
-    DenseFactorization, DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite,
-    FactorDest, FactorFailure, MatrixOp,
-};
 
 use prepared::{members, u1_legs};
-
-include!("common/spy_executor.rs");
 
 const COUNT: usize = 3;
 
@@ -32,19 +24,6 @@ fn assert_close(label: &str, actual: &[f64], expected: &[f64]) {
         assert!(
             (a - e).abs() <= 1e-12 * (1.0 + e.abs()),
             "{label}: {a} vs {e}"
-        );
-    }
-}
-
-fn assert_members(label: &str, stack: &StackedTensorMap<U1FusionRule, f64>, expected: &[Vec<f64>]) {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    assert_eq!(stack.len(), expected.len(), "{label}");
-    for (member, expected) in expected.iter().enumerate() {
-        let actual = stack.member(engine, member).unwrap();
-        assert_close(
-            &format!("{label} member {member}"),
-            actual.dense_data().unwrap(),
-            expected,
         );
     }
 }
@@ -93,103 +72,8 @@ fn eager_members(
         .collect()
 }
 
-#[test]
-fn compose_failures_leave_no_output_and_the_next_call_recovers() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let expected = eager_members(|a, b| a.compose(engine, b).unwrap());
-    let (lhs, rhs) = operands();
-    let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
-
-    assert!(matches!(
-        plan.execute(engine, &rhs, &lhs, &mut workspace),
-        Err(Error::BatchSignatureMismatch { member: None, .. })
-    ));
-    assert!(workspace.take_output().is_none(), "signature mismatch");
-    assert!(workspace.retained_bytes() > 0, "the buffer is kept");
-    assert_members(
-        "after mismatch",
-        plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap(),
-        &expected,
-    );
-
-    let mut short = short_destination([0, 1]);
-    assert!(plan
-        .execute_into(
-            engine,
-            &lhs,
-            &rhs,
-            &mut workspace,
-            Dest::overwrite(&mut short)
-        )
-        .is_invalid_argument("member count"));
-    assert!(
-        workspace.take_output().is_none(),
-        "execute_into validation error"
-    );
-    plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
-    assert_members("taken", &workspace.take_output().unwrap(), &expected);
-}
-
-fn contract_case(codomain: [usize; 2], label: &str) {
-    let spec = ContractSpec::new(&[2], &[0], &codomain, &[2]);
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let expected = eager_members(|a, b| a.contract(engine, b, spec).unwrap());
-    let (lhs, rhs) = operands();
-    let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
-
-    assert!(matches!(
-        plan.execute(engine, &rhs, &lhs, &mut workspace),
-        Err(Error::BatchSignatureMismatch { member: None, .. })
-    ));
-    assert!(
-        workspace.take_output().is_none(),
-        "{label}: signature mismatch"
-    );
-    assert!(
-        workspace.retained_bytes() > 0,
-        "{label}: the buffer is kept"
-    );
-    assert_members(
-        label,
-        plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap(),
-        &expected,
-    );
-
-    let order = codomain;
-    let mut short = short_destination(order);
-    assert!(plan
-        .execute_into(
-            engine,
-            &lhs,
-            &rhs,
-            &mut workspace,
-            Dest::overwrite(&mut short)
-        )
-        .is_invalid_argument("member count"));
-    assert!(
-        workspace.take_output().is_none(),
-        "{label}: execute_into validation error"
-    );
-    plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
-    assert_members(label, &workspace.take_output().unwrap(), &expected);
-}
-
-#[test]
-fn contract_failures_leave_no_output_and_the_next_call_recovers() {
-    // The direct Core route and the CopyC route (a permuted codomain).
-    contract_case([0, 1], "direct");
-    contract_case([1, 0], "copyC");
-}
-
 #[cfg(feature = "cuda")]
 mod cuda {
-    //! Device forms. Backend faults cannot be injected into the CUDA
-    //! provider, so these cover validation and member rejection, the errors
-    //! a device call can be driven into from the public API.
     use super::*;
     use crate::prepared::eigh::hermitian_members;
     use symtn::error::BatchError;

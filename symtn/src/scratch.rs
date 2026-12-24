@@ -1,12 +1,13 @@
 //! Execution scratch, movement calibration and eager device state kept in the
 //! caller's CPU or CUDA engine between calls.
 //!
-//! An eager Host contraction ([`TensorMap::contract`](crate::TensorMap::contract),
-//! `contract_into`, `compose`, the planar contractions, and every step of a
-//! `symtn-network` network) takes its execution scratch from the engine it
+//! A Host contraction ([`TensorMap::contract`](crate::TensorMap::contract),
+//! `contract_into`, `compose`, the planar contractions, every step of a
+//! `symtn-network` network, and the contractions of a
+//! [`StackedTensorMap`](crate::StackedTensorMap)) takes its execution scratch from the engine it
 //! runs on and returns it afterwards: the transformed operands, one core
 //! destination (shared by the `copyC` temporary and a `DynamicTree` core), the
-//! tree-transform workspaces, the planning scratch and the
+//! GEMM job list of the last stacked core, the tree-transform workspaces, the planning scratch and the
 //! dense staging, for every payload type the engine has run. A repeated
 //! contraction on a warm engine therefore allocates no operand or core
 //! scratch, only its owned output.
@@ -61,7 +62,7 @@
 //! When a contraction or transform returns, its Host scratch is kept whole
 //! if its ledger fits those limits next to every other entry. Otherwise it
 //! sheds payload-sized buffers (the transformed operands, the core
-//! destination, the transform packs), largest first, until it fits, and is
+//! destination, the stacked job list, the transform packs), largest first, until it fits, and is
 //! kept with its structure-derived state (planning scratch, coefficient
 //! packs, replay bookkeeping): the next call allocates only the buffers that
 //! were shed. Only when the rest alone does not fit is

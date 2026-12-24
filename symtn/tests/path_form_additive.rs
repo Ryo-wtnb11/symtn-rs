@@ -10,8 +10,8 @@ use symtn::Dest;
 
 use symtn::sector::U1FusionRule;
 use symtn::{
-    ComposePlan, ContractPlan, ContractSpec, ContractWorkspace, Direction, Eigh, EighFullPlan,
-    GradedSpace, HermitianTol, LegSelection, Qr, StackedTensorMap, Svd, TensorMap,
+    ContractSpec, Direction, Eigh, EighFullPlan, GradedSpace, HermitianTol, LegSelection, Qr,
+    StackedTensorMap, Svd, TensorMap,
 };
 
 #[test]
@@ -102,55 +102,21 @@ fn unified_methods_resolve_in_path_form() {
     TensorMap::trace_pairs_into(&t, engine, &[(0, 1)], Dest::scaled(&mut into, 2.0, 0.0)).unwrap();
     assert_eq!(into.scalar(engine).unwrap(), 4.0);
 
-    // Prepared contract over a one-member stack of `t`.
+    // The same over a one-member stack of `t`.
     let stack = StackedTensorMap::pack(&[&t]).unwrap();
     let mut dst = StackedTensorMap::pack(&[&zero]).unwrap();
-    let plan = ContractPlan::new(engine, &stack, &stack, spec).unwrap();
-    let mut workspace = ContractPlan::workspace(&plan).unwrap();
-    let out = ContractPlan::execute(&plan, engine, &stack, &stack, &mut workspace).unwrap();
-    assert_eq!(
-        out.member(engine, 0).unwrap().dense_data().unwrap(),
-        t.dense_data().unwrap()
-    );
-    ContractPlan::execute_into(
-        &plan,
-        engine,
-        &stack,
-        &stack,
-        &mut workspace,
-        Dest::overwrite(&mut dst),
-    )
-    .unwrap();
-    assert_eq!(
-        dst.member(engine, 0).unwrap().dense_data().unwrap(),
-        t.dense_data().unwrap()
-    );
-    assert!(ContractWorkspace::retained_bytes(&workspace) > 0);
-    let plan = ComposePlan::new(engine, &stack, &stack).unwrap();
-    let mut workspace = ComposePlan::workspace(&plan).unwrap();
-    let out = ComposePlan::execute(&plan, engine, &stack, &stack, &mut workspace).unwrap();
-    assert_eq!(
-        out.member(engine, 0).unwrap().dense_data().unwrap(),
-        t.dense_data().unwrap()
-    );
-    ComposePlan::execute_into(
-        &plan,
-        engine,
-        &stack,
-        &stack,
-        &mut workspace,
-        Dest::overwrite(&mut dst),
-    )
-    .unwrap();
-    assert_eq!(
-        dst.member(engine, 0).unwrap().dense_data().unwrap(),
-        t.dense_data().unwrap()
-    );
-    let taken = ContractWorkspace::take_output(&mut workspace).unwrap();
-    assert_eq!(
-        taken.member(engine, 0).unwrap().dense_data().unwrap(),
-        t.dense_data().unwrap()
-    );
+    StackedTensorMap::contract_into(&stack, engine, &stack, spec, Dest::overwrite(&mut dst))
+        .unwrap();
+    for out in [
+        StackedTensorMap::contract(&stack, engine, &stack, spec).unwrap(),
+        StackedTensorMap::compose(&stack, engine, &stack).unwrap(),
+        dst,
+    ] {
+        assert_eq!(
+            out.member(engine, 0).unwrap().dense_data().unwrap(),
+            t.dense_data().unwrap()
+        );
+    }
 
     // Stacked member movement and the prepared eigh.
     let pair = StackedTensorMap::select(&stack, engine, &[0, 0]).unwrap();

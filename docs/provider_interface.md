@@ -496,7 +496,7 @@ on Host. Built-in and `CategoryRule` providers use the same public bounds.
 - Ordinary arbitrary-axis `contract` requires symmetric braiding. For
   anyonic rules use `planar_contract` with a crossing-free specification,
   or explicit `transpose` followed by `compose`. General table-rule network
-  execution and prepared contraction/composition plans are not supported.
+  execution and stacked contraction and composition are not supported.
 - A fusion-only table reports `NoBraiding`. Operations needing R or twist
   return a typed error before querying the provider.
 - Uploading a complex-symbol payload with `place` provides storage only.

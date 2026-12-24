@@ -542,9 +542,9 @@ fn payload_snapshot<R: DeviceRule, D: DevicePayload>(
 fn check_changed_input_reuse<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    plan: &ContractPlan<R, D, CudaStorage<D>>,
+    plan: &ContractPlan<R, D>,
     members: &[Case<R, D>],
-    workspaces: &mut [&mut ContractWorkspace<R, D, CudaStorage<D>>],
+    workspaces: &mut [&mut ContractWorkspace<R, D>],
     oracle: impl Fn(&mut dyn symtn::Engine, &Case<R, D>) -> TensorMap<R, D>,
 ) {
     let changed: Vec<_> = members
@@ -1607,7 +1607,7 @@ fn check_dynamic_tree<R: DeviceRule, D: DevicePayload>(
 fn check_high_water<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    plan: &ContractPlan<R, D, CudaStorage<D>>,
+    plan: &ContractPlan<R, D>,
     case: &Case<R, D>,
     oracle: &impl Fn(&mut dyn symtn::Engine, &Case<R, D>) -> TensorMap<R, D>,
 ) {
@@ -2070,7 +2070,7 @@ fn prepared_execute_into_applies_every_dest_mode_per_member_on_device() {
 /// call refuses the engine before any write.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn prepared_host_empty_product_accumulate_refuses_a_cuda_engine() {
+fn stacked_host_empty_product_accumulate_refuses_a_cuda_engine() {
     let good = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (q0, q1) = (u1(&[(0, 2)]), u1(&[(1, 2)]));
@@ -2079,13 +2079,12 @@ fn prepared_host_empty_product_accumulate_refuses_a_cuda_engine() {
     assert_eq!((a.subblock_count(), b.subblock_count()), (0, 0));
     let lhs = StackedTensorMap::pack(&[&a, &a]).unwrap();
     let rhs = StackedTensorMap::pack(&[&b, &b]).unwrap();
-    let plan = symtn::ComposePlan::new(good, &lhs, &rhs).unwrap();
-    let mut workspace = plan.workspace().unwrap();
+    let spec = symtn::ContractSpec::new(&[1], &[0], &[0], &[1]);
     let member = TensorMap::<_, f64>::rand_with_seed(good, [&q0], [&q0], 9).unwrap();
     let mut dst = StackedTensorMap::pack(&[&member, &member]).unwrap();
     let before = member.dense_data().unwrap().to_vec();
-    assert!(plan
-        .execute_into(cuda, &lhs, &rhs, &mut workspace, Dest::accumulate(&mut dst))
+    assert!(lhs
+        .contract_into(cuda, &rhs, spec, Dest::accumulate(&mut dst))
         .is_err());
     for i in 0..2 {
         assert_eq!(dst.member(good, i).unwrap().dense_data().unwrap(), before);

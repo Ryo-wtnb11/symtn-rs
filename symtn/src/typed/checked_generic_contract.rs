@@ -974,7 +974,7 @@ enum MultiplicityFreeDestination<'t, 's, R> {
 /// structure. A hit needs every stored length to be its space's, which the
 /// staging otherwise reports.
 #[allow(private_bounds)]
-fn contract_resident_or_staged_multiplicity_free<'a, R, D, S, X, T>(
+pub(super) fn contract_resident_or_staged_multiplicity_free<'a, R, D, S, X, T>(
     engines: &mut Engines<'_>,
     [lhs, rhs]: [ContractInput<'a, R>; 2],
     request: symtn_tensors::ContractRequest<'a>,

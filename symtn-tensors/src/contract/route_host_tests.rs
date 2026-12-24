@@ -10,7 +10,6 @@
 //! (`symtn/tests/engine_suites/contract.rs`, `contract_cases::fermionic_general`).
 
 use super::*;
-use crate::contract::fusion_block::FusionBlockContractWorkspace;
 #[cfg(test)]
 use crate::su2::su2_rule;
 use crate::tests::close;
@@ -83,7 +82,7 @@ where
 pub(super) fn run_members(
     artifact: &DynamicTreeExecutionArtifact<f64>,
     dst_structure: &Arc<symtn_core::BlockStructure>,
-    workspace: &mut crate::contract::HostContractMembersWorkspace<f64>,
+    workspace: &mut crate::contract::route_host::MemberScratch<f64>,
     dst: &mut [f64],
     lhs: &[f64],
     rhs: &[f64],
@@ -122,7 +121,7 @@ where
     let len = dst.space().required_len();
     let lhs_len = case.lhs.space().required_len();
     let rhs_len = case.rhs.space().required_len();
-    let mut workspace = crate::contract::HostContractMembersWorkspace::default();
+    let mut workspace = crate::contract::route_host::MemberScratch::default();
     for (call, members) in [1, 2, 1].into_iter().enumerate() {
         let lhs = (0..members)
             .flat_map(|member| host_data(case.lhs.space(), 1 + 2 * member + call))
@@ -213,7 +212,7 @@ fn dynamic_tree_member_replays_match_each_members_contraction() {
 fn member_pack_builds<R>(
     case: &Case<R>,
     artifact: &DynamicTreeExecutionArtifact<f64>,
-    workspace: &mut crate::contract::HostContractMembersWorkspace<f64>,
+    workspace: &mut crate::contract::route_host::MemberScratch<f64>,
     members: usize,
 ) -> [usize; 3]
 where
@@ -234,7 +233,7 @@ where
     )
     .unwrap();
     assert!(out.iter().all(|value| value.is_finite()));
-    workspace.coefficient_pack_builds()
+    std::array::from_fn(|stage| workspace.0[stage].coefficient_pack_builds())
 }
 
 #[test]
@@ -265,7 +264,7 @@ fn a_warm_one_member_replay_converts_no_coefficient_pack() {
         };
         assert!(artifact.test_has_core_dst(), "{what}");
         assert_eq!(artifact.borrowed_sources(), (false, false), "{what}");
-        let mut workspace = crate::contract::HostContractMembersWorkspace::default();
+        let mut workspace = crate::contract::route_host::MemberScratch::default();
         let cold = member_pack_builds(case, artifact, &mut workspace, 1);
         assert!(cold.iter().any(|&builds| builds > 0), "{what}: {cold:?}");
         assert!(cold.iter().all(|&builds| builds <= 1), "{what}: {cold:?}");
@@ -370,57 +369,31 @@ fn a_warm_eager_contraction_converts_no_coefficient_pack() {
 }
 
 #[test]
-fn one_workspace_refills_its_core_destination_only_on_a_replay_change() {
-    // Plan and member-count changes on one workspace, B = 1 included:
-    // only a new replay (cold, B change, plan change) fills the inactive
-    // core-destination blocks; values are checked per member each call.
+fn stale_core_destination_never_reaches_an_inactive_block() {
+    // One scratch across plan and member-count changes, B = 1 included: the
+    // core destination of one replay holds the previous one's values.
     let mut cases = overwrite_cases();
-    let (_, workspace_dst, _) = cases.pop().unwrap();
+    let (_, scratch_dst, _) = cases.pop().unwrap();
     let (_, caller_dst, _) = cases.remove(1);
-    let workspace_artifact = members_artifact(&workspace_dst);
+    let scratch_artifact = members_artifact(&scratch_dst);
     let caller_artifact = members_artifact(&caller_dst);
-    let mut ws = crate::contract::HostContractMembersWorkspace::default();
-    let mut fills = |case, artifact, members, salt| {
-        replay_members_checked(case, artifact, &mut ws, members, salt)
-    };
-    let a = (&workspace_dst, &*workspace_artifact);
+    assert!(scratch_artifact.test_has_core_dst());
+    assert!(!caller_artifact.test_has_core_dst());
+    let mut scratch = crate::contract::route_host::MemberScratch::default();
+    let a = (&scratch_dst, &*scratch_artifact);
     let b = (&caller_dst, &*caller_artifact);
-    for ((case, artifact), members, expected) in [
-        (a, 2, 1),
-        (a, 17, 1),
-        (a, 17, 0),
-        (a, 1, 1),
-        (a, 1, 0),
-        (a, 2, 1),
-        (b, 2, 1),
-        (b, 1, 1),
-        (a, 1, 1),
-        (a, 1, 0),
-    ] {
-        assert_eq!(fills(case, artifact, members, 3 + members), expected);
+    for ((case, artifact), members) in [(a, 2), (a, 17), (a, 17), (a, 1), (a, 2), (b, 2), (a, 1)] {
+        if let Some(stale) = scratch.1.dst_data_mut() {
+            stale.fill(f64::NAN);
+        }
+        replay_members_checked(case, artifact, &mut scratch, members, 3 + members);
     }
 }
 
 #[test]
-fn a_failed_one_member_replay_rezeroes_on_retry() {
-    let (_, case, _) = overwrite_cases().pop().unwrap();
-    let artifact = members_artifact(&case);
-    let mut ws = crate::contract::HostContractMembersWorkspace::default();
-    assert_eq!(replay_members_checked(&case, &artifact, &mut ws, 1, 3), 1);
-    assert_eq!(replay_members_checked(&case, &artifact, &mut ws, 1, 9), 0);
-    let fresh = members_artifact(&case);
-    ws.poison_dst_then_fail();
-    assert!(try_replay_members_checked(&case, &fresh, &mut ws, 1, 5).is_err());
-    assert_eq!(replay_members_checked(&case, &fresh, &mut ws, 1, 5), 1);
-    assert_eq!(replay_members_checked(&case, &fresh, &mut ws, 1, 7), 0);
-}
-
-#[test]
-fn member_replays_need_a_member_stage_and_a_core_slot_before_writes() {
+fn member_replays_need_a_member_stage_before_writes() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    use crate::contract::route_host::{
-        execute_dynamic_tree_route_host, EagerTreeStage, HostRouteScratch,
-    };
+    use crate::contract::route_host::{execute_dynamic_tree_route_host, EagerTreeStage};
     let (_, case, _) = overwrite_cases().pop().unwrap();
     let artifact = members_artifact(&case);
     let dst = case.dst();
@@ -431,23 +404,14 @@ fn member_replays_need_a_member_stage_and_a_core_slot_before_writes() {
     let mut tree_workspaces = <[symtn_operations::TreeTransformWorkspace<f64>; 3]>::default();
     let mut backend = DenseTreeTransformOperations::default();
     let mut backend_workspace = crate::contract::backend::TensorContractWorkspace::default();
-    let mut slot = crate::contract::route_host::CoreSlot::default();
-    let (mut a, mut b, mut c) = Default::default();
-    // Each row names the boundary that must reject it. The eager stage
-    // replays exactly one member for every alpha and destination init.
-    const EAGER: &str = "eager Host contraction replays exactly one member";
-    for (alpha, init, with_slot, expected) in [
-        (2.0, ContractDestinationInit::Axpby(0.0), true, EAGER),
-        (1.0, ContractDestinationInit::Axpby(1.0), true, EAGER),
-        (1.0, ContractDestinationInit::Axpby(0.0), true, EAGER),
-        (1.0, ContractDestinationInit::Zeroed, true, EAGER),
-        // A member replay needs a caller-owned core slot.
-        (
-            1.0,
-            ContractDestinationInit::Axpby(0.0),
-            false,
-            "member contraction needs a caller-owned core slot",
-        ),
+    let mut scratch = DynamicFusionScratchWorkspace::default();
+    // The eager stage replays exactly one member for every alpha and
+    // destination init.
+    for (alpha, init) in [
+        (2.0, ContractDestinationInit::Axpby(0.0)),
+        (1.0, ContractDestinationInit::Axpby(1.0)),
+        (1.0, ContractDestinationInit::Axpby(0.0)),
+        (1.0, ContractDestinationInit::Zeroed),
     ] {
         let mut out = vec![f64::NAN; 2 * len];
         let error = execute_dynamic_tree_route_host(
@@ -461,12 +425,7 @@ fn member_replays_need_a_member_stage_and_a_core_slot_before_writes() {
                 &mut backend_workspace,
             ),
             &mut crate::contract::fusion_block::FusionBlockContractWorkspace::default(),
-            HostRouteScratch {
-                lhs: &mut a,
-                rhs: &mut b,
-                core_dst: &mut c,
-                core: with_slot.then_some(&mut slot),
-            },
+            scratch.route_scratch(),
             &artifact,
             (dst.space().structure(), &mut out),
             &lhs,
@@ -480,7 +439,7 @@ fn member_replays_need_a_member_stage_and_a_core_slot_before_writes() {
             matches!(
                 error,
                 crate::OperationError::Internal { message }
-                    if message == expected
+                    if message == "eager Host contraction replays exactly one member"
             ),
             "{error:?}"
         );

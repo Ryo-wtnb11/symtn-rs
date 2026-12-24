@@ -556,12 +556,12 @@ fn compact_arms_refuse_a_broken_engine_before_any_write() {
     assert!(a.adjoint(engine).is_ok());
 }
 
-/// A prepared composition whose operands have no blocks runs no GEMM, and
+/// A stacked contraction whose operands have no blocks runs no GEMM, and
 /// `Dest::accumulate` keeps every (inactive) destination block, so nothing
 /// opens an execution section; the engine is still admitted, as the eager
-/// composition does, and a broken one is refused before any write.
+/// contraction does, and a broken one is refused before any write.
 #[test]
-fn prepared_empty_product_accumulate_refuses_a_broken_engine() {
+fn stacked_empty_product_accumulate_refuses_a_broken_engine() {
     let _serial = crate::counting_alloc::serial();
     let good = &mut CpuEngine::serial();
     let u1 = |q| GradedSpace::new(U1FusionRule, [(charge(q), 2)]).unwrap();
@@ -571,8 +571,7 @@ fn prepared_empty_product_accumulate_refuses_a_broken_engine() {
     assert_eq!((a.subblock_count(), b.subblock_count()), (0, 0));
     let lhs = symtn::StackedTensorMap::pack(&[&a, &a]).unwrap();
     let rhs = symtn::StackedTensorMap::pack(&[&b, &b]).unwrap();
-    let plan = symtn::ComposePlan::new(good, &lhs, &rhs).unwrap();
-    let mut workspace = plan.workspace().unwrap();
+    let spec = symtn::ContractSpec::new(&[1], &[0], &[0], &[1]);
     let member = TensorMap::<_, f64>::rand_with_seed(good, [&q0], [&q0], 9).unwrap();
     let mut dst = symtn::StackedTensorMap::pack(&[&member, &member]).unwrap();
     let before = member.dense_data().unwrap().to_vec();
@@ -584,20 +583,14 @@ fn prepared_empty_product_accumulate_refuses_a_broken_engine() {
         }));
         assert!(panicked.is_err() && engine.is_broken());
         assert!(
-            plan.execute_into(
-                &mut engine,
-                &lhs,
-                &rhs,
-                &mut workspace,
-                Dest::accumulate(&mut dst)
-            )
-            .is_backend_failure(),
+            lhs.contract_into(&mut engine, &rhs, spec, Dest::accumulate(&mut dst))
+                .is_backend_failure(),
             "width {threads}"
         );
         for i in 0..2 {
             assert_eq!(dst.member(good, i).unwrap().dense_data().unwrap(), before);
         }
     }
-    plan.execute_into(good, &lhs, &rhs, &mut workspace, Dest::accumulate(&mut dst))
+    lhs.contract_into(good, &rhs, spec, Dest::accumulate(&mut dst))
         .unwrap();
 }

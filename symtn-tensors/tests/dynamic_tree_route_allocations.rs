@@ -4,11 +4,12 @@
 //! - a warm member replay allocates nothing, at B = 1 and B = 17;
 //! - a warm eager call and a warm member replay build no GEMM plan (the
 //!   geometry-plan cache's misses do not move);
-//! - a warm eager call and a member workspace's cold call make as many
+//! - a warm eager call and a new context's cold member call make as many
 //!   allocation calls on a larger structure of the same fixture (more
 //!   sectors, so more blocks and block geometries) as on the small one:
 //!   their cost is per call, not per block;
-//! - dropping a member workspace frees no more than its `retained_bytes`.
+//! - dropping a context that ran a member replay frees no more than the bytes
+//!   it reports.
 //!
 //! Exact counts and bytes are printed, not pinned: they move with platform
 //! and dependency internals.
@@ -22,7 +23,7 @@ use symtn_core::{
     StructureCacheKind, U1FusionRule, U1Irrep,
 };
 use symtn_tensors::{
-    BoundDynamicFusionMapSpace, FusionOperand, HostContractMembersWorkspace, OutputAxisOrder,
+    BoundDynamicFusionMapSpace, FusionOperand, OutputAxisOrder,
     TensorContractFusionExecutionContext,
 };
 
@@ -187,8 +188,7 @@ where
     let eager_warm = eager(&mut context, &mut out);
     let mut warm_plan_builds = plan_builds() - builds;
 
-    let mut context = Context::default();
-    let resolution = context
+    let resolution = Context::default()
         .plan_contract::<_>(
             engine,
             &dst,
@@ -201,7 +201,7 @@ where
         .unwrap();
     assert!(resolution.is_dynamic_tree());
     let mut out = vec![0.0; 17 * dst_len];
-    let mut member = |members: usize, workspace: &mut HostContractMembersWorkspace<f64>| {
+    let mut member = |members: usize, context: &mut Context| {
         let out = &mut out[..members * dst_len];
         counting_alloc::measure(|| {
             context
@@ -211,7 +211,6 @@ where
                     (dst.space().structure(), out),
                     (case.lhs.space().structure(), &lhs[..members * lhs_len]),
                     (case.rhs.space().structure(), &rhs[..members * rhs_len]),
-                    workspace,
                     members,
                     1.0,
                     symtn_tensors::ContractDestinationInit::Axpby(0.0),
@@ -221,23 +220,22 @@ where
         .1
         .calls
     };
-    // A throwaway workspace per member count admits that count's plans and
-    // sizes the context's GEMM staging, so a cold call below measures only
-    // what a new workspace allocates for itself.
-    let cold_warm =
-        |members: usize,
-         member: &mut dyn FnMut(usize, &mut HostContractMembersWorkspace<f64>) -> u64| {
-            member(members, &mut HostContractMembersWorkspace::default());
-            let mut workspace = HostContractMembersWorkspace::<f64>::default();
-            let cold = member(members, &mut workspace);
-            let builds = plan_builds();
-            let warm = member(members, &mut workspace);
-            (cold, warm, plan_builds() - builds, workspace)
-        };
-    let (member1_cold, member1_warm, builds1, workspace) = cold_warm(1, &mut member);
-    let retained = workspace.retained_bytes();
-    let ((), dropped) = counting_alloc::measure(|| drop(workspace));
-    let (member17_cold, member17_warm, builds17, _) = cold_warm(17, &mut member);
+    // A throwaway context per member count admits that count's GEMM plans, so
+    // a cold call below measures only what a new context allocates for itself.
+    let cold_warm = |members: usize, member: &mut dyn FnMut(usize, &mut Context) -> u64| {
+        member(members, &mut Context::default());
+        let mut context = Context::default();
+        let cold = member(members, &mut context);
+        let builds = plan_builds();
+        let warm = member(members, &mut context);
+        (cold, warm, plan_builds() - builds, context)
+    };
+    let (member1_cold, member1_warm, builds1, _) = cold_warm(1, &mut member);
+    let (member17_cold, member17_warm, builds17, context) = cold_warm(17, &mut member);
+    let retained = context.retained_bytes()
+        + context.tree_context().backend().dense().retained_bytes()
+        + context.contract_backend().dense().retained_bytes();
+    let ((), dropped) = counting_alloc::measure(|| drop(context));
     warm_plan_builds += builds1 + builds17;
     Row {
         blocks: dst.space().structure().block_count(),
@@ -276,7 +274,7 @@ fn dynamic_tree_route_allocations_follow_their_contracts() {
         assert!(large.blocks > small.blocks, "{name}: premise");
         for row in [small, large] {
             // What: warm member replays allocate nothing; no warm call
-            // builds a GEMM plan; a dropped workspace frees what it charges.
+            // builds a GEMM plan; a dropped context frees what it charges.
             assert_eq!(
                 (row.member1_warm, row.member17_warm),
                 (0, 0),
@@ -285,7 +283,7 @@ fn dynamic_tree_route_allocations_follow_their_contracts() {
             assert_eq!(row.warm_plan_builds, 0, "{name}: {row:?}");
             assert!(row.freed as usize <= row.retained, "{name}: {row:?}");
         }
-        // What: the warm eager call and a workspace's cold calls cost per
+        // What: the warm eager call and a context's cold calls cost per
         // call, not per block: the larger structure adds fewer calls than
         // it adds blocks (amortized growth of reused buffers may add a few).
         let added = large.blocks - small.blocks;

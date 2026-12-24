@@ -282,9 +282,8 @@ fn dynamic_artifact_replays_host_members() {
     let lhs_len = case.lhs.space().required_len();
     let rhs_len = case.rhs.space().required_len();
     let member_len = destination.space().required_len();
-    let mut workspace = super::HostContractMembersWorkspace::default();
-    let mut independent = super::HostContractMembersWorkspace::default();
-    let mut first_bytes = 0;
+    let mut workspace = super::route_host::MemberScratch::default();
+    let mut independent = super::route_host::MemberScratch::default();
     let mut b2_submissions = 0;
     for (pass, members) in [1, 2, 2, 17, 1].into_iter().enumerate() {
         let lhs = (0..members)
@@ -352,7 +351,6 @@ fn dynamic_artifact_replays_host_members() {
             assert!(dense.dense().submissions.is_empty());
             assert!(backend.dense_mut().submissions.is_empty());
         }
-        let builds_before = current.core_replay_builds();
         let engine =
             &mut symtn_operations::host_pool::test_engine(if members == 1 { 2 } else { 1 });
         super::route_host::execute_dynamic_tree_execution_artifact_members_host(
@@ -370,10 +368,6 @@ fn dynamic_artifact_replays_host_members() {
             members,
         )
         .unwrap();
-        assert_eq!(
-            current.core_replay_builds(),
-            builds_before + usize::from(pass != 2)
-        );
         let submissions = dense.dense().submissions.len() + backend.dense_mut().submissions.len();
         if members == 2 {
             b2_submissions = submissions;
@@ -394,12 +388,6 @@ fn dynamic_artifact_replays_host_members() {
                 .any(|&jobs| jobs >= members));
         }
         assert!(actual.iter().all(|x| x.is_finite()));
-        if pass == 0 {
-            first_bytes = current.retained_bytes();
-        }
-        if pass == 3 {
-            assert!(current.retained_bytes() < 100 * first_bytes.max(1));
-        }
         for member in 0..members {
             let left = &lhs[member * lhs_len..(member + 1) * lhs_len];
             let right = &rhs[member * rhs_len..(member + 1) * rhs_len];
@@ -443,7 +431,7 @@ fn dynamic_artifact_complex_members_match_eager() {
     let super::resolution::ContractRoute::DynamicTree(artifact) = resolution.route else {
         panic!("fixture must select DynamicTree");
     };
-    let mut workspace = super::HostContractMembersWorkspace::default();
+    let mut workspace = super::route_host::MemberScratch::default();
     let lhs_len = case.lhs.space().required_len();
     let rhs_len = case.rhs.space().required_len();
     let dst_len = destination.space().required_len();
@@ -531,7 +519,7 @@ fn dynamic_artifact_overwrites_inactive_u1_members() {
         &mut crate::contract::fusion_block::FusionBlockContractWorkspace::default(),
         &artifact,
         destination.space().structure(),
-        &mut super::HostContractMembersWorkspace::default(),
+        &mut super::route_host::MemberScratch::default(),
         &mut actual,
         &lhs,
         &rhs,
@@ -555,25 +543,14 @@ fn dynamic_artifact_overwrites_inactive_u1_members() {
 }
 
 /// Replays `members` copies of `case` through `artifact` into a NaN-poisoned
-/// caller destination, checks every value against the eager replay, and
-/// returns how many inactive-core fills the replay performed.
+/// caller destination and checks every value against the eager replay.
 fn replay_members_checked(
     case: &Case<U1FusionRule>,
     artifact: &DynamicTreeExecutionArtifact<f64>,
-    workspace: &mut super::HostContractMembersWorkspace<f64>,
+    workspace: &mut super::route_host::MemberScratch<f64>,
     members: usize,
     salt: usize,
-) -> usize {
-    try_replay_members_checked(case, artifact, workspace, members, salt).unwrap()
-}
-
-fn try_replay_members_checked(
-    case: &Case<U1FusionRule>,
-    artifact: &DynamicTreeExecutionArtifact<f64>,
-    workspace: &mut super::HostContractMembersWorkspace<f64>,
-    members: usize,
-    salt: usize,
-) -> Result<usize, symtn_operations::OperationError> {
+) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let destination = case.dst();
     let lhs_len = case.lhs.space().required_len();
@@ -586,7 +563,6 @@ fn try_replay_members_checked(
         .flat_map(|i| host_data(case.rhs.space(), salt + 5 + 3 * i))
         .collect::<Vec<_>>();
     let mut actual = vec![f64::NAN; members * dst_len];
-    let before = workspace.core_inactive_fills();
     super::route_host::execute_dynamic_tree_execution_artifact_members_host(
         engine,
         &mut DenseTreeTransformOperations::default(),
@@ -600,7 +576,8 @@ fn try_replay_members_checked(
         &lhs,
         &rhs,
         members,
-    )?;
+    )
+    .unwrap();
     for member in 0..members {
         let expected = eager_host(
             case,
@@ -615,7 +592,6 @@ fn try_replay_members_checked(
             assert!((found - want).abs() < 1e-9 * (1.0 + want.abs()));
         }
     }
-    Ok(workspace.core_inactive_fills() - before)
 }
 
 fn members_artifact(case: &Case<U1FusionRule>) -> Arc<DynamicTreeExecutionArtifact<f64>> {
@@ -633,82 +609,6 @@ fn members_artifact(case: &Case<U1FusionRule>) -> Arc<DynamicTreeExecutionArtifa
         panic!("fixture must select DynamicTree");
     };
     artifact
-}
-
-#[test]
-fn a_retained_workspace_core_destination_is_not_rezeroed_on_warm_replay() {
-    let mut cases = overwrite_cases();
-    let (_, workspace_dst, _) = cases.pop().unwrap();
-    let (_, caller_dst, _) = cases.remove(1);
-    let workspace_artifact = members_artifact(&workspace_dst);
-    let caller_artifact = members_artifact(&caller_dst);
-    assert!(workspace_artifact.test_has_core_dst());
-    assert!(!caller_artifact.test_has_core_dst());
-
-    // Workspace-owned core destination: only a new replay (cold, B change,
-    // plan change) fills the inactive blocks; an unchanged replay does not.
-    let mut ws = super::HostContractMembersWorkspace::default();
-    assert_eq!(
-        replay_members_checked(&workspace_dst, &workspace_artifact, &mut ws, 2, 3),
-        1
-    );
-    assert_eq!(
-        replay_members_checked(&workspace_dst, &workspace_artifact, &mut ws, 2, 9),
-        0
-    );
-    assert_eq!(
-        replay_members_checked(&workspace_dst, &workspace_artifact, &mut ws, 2, 14),
-        0
-    );
-    assert_eq!(
-        replay_members_checked(&workspace_dst, &workspace_artifact, &mut ws, 3, 4),
-        1
-    );
-    assert_eq!(
-        replay_members_checked(&workspace_dst, &workspace_artifact, &mut ws, 3, 8),
-        0
-    );
-    // Plan change: a caller-destination artifact replaces the core, then the
-    // original returns and must refill because its replay is new again.
-    assert_eq!(
-        replay_members_checked(&caller_dst, &caller_artifact, &mut ws, 3, 6),
-        1
-    );
-    assert_eq!(
-        replay_members_checked(&workspace_dst, &workspace_artifact, &mut ws, 3, 2),
-        1
-    );
-    assert_eq!(
-        replay_members_checked(&workspace_dst, &workspace_artifact, &mut ws, 3, 5),
-        0
-    );
-
-    // Caller-owned destination (identity output): every call fills, even
-    // for an unchanged replay into freshly poisoned memory.
-    let mut ws = super::HostContractMembersWorkspace::default();
-    for salt in [3, 9, 14] {
-        assert_eq!(
-            replay_members_checked(&caller_dst, &caller_artifact, &mut ws, 2, salt),
-            1
-        );
-    }
-}
-
-#[test]
-fn a_failed_replay_into_a_dirtied_workspace_destination_rezeroes_on_retry() {
-    // Why: a new plan installs its replay, then a later step fails; the
-    // workspace destination may hold the previous plan's active results in
-    // this plan's inactive blocks, so the retry must fill them again.
-    let (_, case, _) = overwrite_cases().pop().unwrap();
-    let artifact = members_artifact(&case);
-    let mut ws = super::HostContractMembersWorkspace::default();
-    assert_eq!(replay_members_checked(&case, &artifact, &mut ws, 2, 3), 1);
-    assert_eq!(replay_members_checked(&case, &artifact, &mut ws, 2, 9), 0);
-    let fresh = members_artifact(&case);
-    ws.poison_dst_then_fail();
-    assert!(try_replay_members_checked(&case, &fresh, &mut ws, 2, 5).is_err());
-    assert_eq!(replay_members_checked(&case, &fresh, &mut ws, 2, 5), 1);
-    assert_eq!(replay_members_checked(&case, &fresh, &mut ws, 2, 7), 0);
 }
 
 #[test]
@@ -743,7 +643,7 @@ fn dynamic_artifact_rejects_malformed_twisted_members_before_writes() {
         &mut crate::contract::fusion_block::FusionBlockContractWorkspace::default(),
         &artifact,
         destination.space().structure(),
-        &mut super::HostContractMembersWorkspace::default(),
+        &mut super::route_host::MemberScratch::default(),
         &mut dst,
         &lhs,
         &rhs,
@@ -1546,7 +1446,7 @@ where
             "{what}: element {index} is {forced}/{replayed}, eager Host {production}"
         );
     }
-    let mut first_workspace = super::HostContractMembersWorkspace::default();
+    let mut first_workspace = super::route_host::MemberScratch::default();
     let mut first_dense = DenseTreeTransformOperations::new(CountingDense::default());
     let mut first_backend = DenseTreeTransformOperations::new(CountingDense::default());
     let mut first_backend_workspace = crate::contract::backend::TensorContractWorkspace::default();
@@ -1568,7 +1468,7 @@ where
     .unwrap();
     assert_eq!(first_backend.dense_mut().submissions.len(), 1);
     let jobs_per_member = first_backend.dense_mut().submissions[0];
-    let mut member_workspace = super::HostContractMembersWorkspace::default();
+    let mut member_workspace = super::route_host::MemberScratch::default();
     let mut dense = DenseTreeTransformOperations::new(CountingDense::default());
     let mut backend = DenseTreeTransformOperations::new(CountingDense::default());
     let mut backend_workspace = crate::contract::backend::TensorContractWorkspace::default();

@@ -3,9 +3,9 @@ use crate::Engines;
 use symtn_dense::Engine;
 
 /// The execution scratch of one operation (tree-transform and contraction
-/// lanes): kept by a prepared workspace for its replays, or checked out of the
-/// caller's CPU or CUDA engine for an eager transform or contraction and checked back
-/// in ([`crate::scratch`]).
+/// lanes), checked out of the caller's CPU or CUDA engine for a transform or
+/// contraction, of one tensor or a stack, and checked back in
+/// ([`crate::scratch`]).
 /// It holds only the lanes the operation used (the first inline, any later
 /// one boxed; see [`Ctxs`]), structural state and scratch; the operation runs
 /// on the caller's engine.
@@ -114,11 +114,6 @@ impl ContextLease {
     /// The context for one call.
     pub(crate) fn context(&mut self) -> &mut TensorExecutionContext {
         &mut self.0
-    }
-
-    /// Bytes of call scratch the context's dense executors keep.
-    pub(crate) fn dense_scratch_bytes(&self) -> usize {
-        self.0.dense_scratch_bytes()
     }
 }
 

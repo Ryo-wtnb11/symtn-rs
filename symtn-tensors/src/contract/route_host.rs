@@ -1,8 +1,8 @@
 //! The one Host executor of every contraction route — Core, CopyC and
 //! DynamicTree, and one device's part of any of them (eager only).
 //!
-//! Eager and member replays run the same stage sequence: install the core
-//! slot, source transforms, core GEMMs, output transform. An eager call is a
+//! Eager and member replays run the same stage sequence: source transforms,
+//! core GEMMs, output transform. An eager call is a
 //! one-member replay. The member count `B` matters only at two seams, each a
 //! structural identity at `B = 1` (a trailing member axis of extent one
 //! addresses the same elements):
@@ -23,7 +23,6 @@ use std::ops::Neg;
 use std::sync::Arc;
 use symtn_dense::Engine;
 
-use num_traits::One;
 use symtn_core::{BlockStructure, Placement, TensorStorage};
 use symtn_dense::DenseExecutor;
 use symtn_operations::fusion_replay::FusionBlockContractPlan;
@@ -40,12 +39,9 @@ use crate::{
     TreeTransformBackend, TreeTransformStructure,
 };
 
-use super::backend::TensorContractWorkspace;
 use super::dynamic::{DynamicFusionTransformedSourceEntry, DynamicTreeExecutionArtifact};
-use super::fusion_block::{BackendRank2Gemm, FusionBlockContractWorkspace};
-use super::resolution::{
-    ContractRoute, PartSource, StorageContractResolution, PART_IS_PLANNED_WHOLE,
-};
+use super::fusion_block::FusionBlockContractWorkspace;
+use super::resolution::{ContractRoute, PartSource, StorageContractResolution};
 
 /// One tree-transform stage of a route; each owns its member workspace.
 #[derive(Clone, Copy, Debug)]
@@ -263,8 +259,8 @@ where
 /// The member stage: each stage replays into its own workspace at every `B`,
 /// so a warm replay finds each stage's coefficient pack installed.
 pub(super) struct MemberTreeStage<'a, E, D> {
-    backend: &'a mut DenseTreeTransformOperations<E>,
-    workspaces: &'a mut [TreeTransformWorkspace<D>; 3],
+    pub(super) backend: &'a mut DenseTreeTransformOperations<E>,
+    pub(super) workspaces: &'a mut [TreeTransformWorkspace<D>; 3],
 }
 
 impl<E, D, C> HostTreeStage<D, C> for MemberTreeStage<'_, E, D>
@@ -413,94 +409,16 @@ impl<D> symtn_core::HostWritableStorage<D> for WriteSlice<'_, D> {
     }
 }
 
-/// The core replay installed in a workspace: the plan itself at `B = 1`,
-/// its member expansion at `B > 1`.
-enum CoreReplay<C> {
-    Empty,
-    Plan(Arc<FusionBlockContractPlan<C>>),
-    Stacked(StackedDirectReplay<C>),
-}
-
-impl<C: Copy + PartialEq + One> CoreReplay<C> {
-    fn replays(&self, plan: &Arc<FusionBlockContractPlan<C>>, members: usize) -> bool {
-        match self {
-            Self::Empty => false,
-            Self::Plan(installed) => members == 1 && Arc::ptr_eq(installed, plan),
-            Self::Stacked(replay) => {
-                replay.members() == members && Arc::ptr_eq(replay.plan(), plan)
-            }
-        }
-    }
-}
-
-/// A caller-owned core replay and the proof that its workspace core
-/// destination's inactive blocks are zero.
-///
-/// `inactive_zero` holds the core-destination length the proof covers. It is
-/// cleared whenever a different replay is installed and set only after a
-/// successful core replay into the workspace core destination. GEMMs never
-/// write inactive blocks, so a later failure keeps it valid. A core writing
-/// the caller's destination never consults it.
-pub(super) struct CoreSlot<C> {
-    replay: CoreReplay<C>,
-    inactive_zero: Option<usize>,
-    #[cfg(test)]
-    builds: usize,
-    #[cfg(test)]
-    inactive_fills: usize,
-    /// `B = 1` output transforms that ran the overwrite kernel (`Zeroed`).
-    #[cfg(test)]
-    output_overwrites: usize,
-    /// Test fault point: the next replay dirties the core destination (as a
-    /// previous plan's active results would) and fails before the core.
-    #[cfg(test)]
-    poison_dst_then_fail: bool,
-}
-
-impl<C> Default for CoreSlot<C> {
-    fn default() -> Self {
-        Self {
-            replay: CoreReplay::Empty,
-            inactive_zero: None,
-            #[cfg(test)]
-            builds: 0,
-            #[cfg(test)]
-            inactive_fills: 0,
-            #[cfg(test)]
-            output_overwrites: 0,
-            #[cfg(test)]
-            poison_dst_then_fail: false,
-        }
-    }
-}
-
-impl<C: Copy + PartialEq + One> CoreSlot<C> {
-    fn install(&mut self, replay: CoreReplay<C>) {
-        self.replay = replay;
-        self.inactive_zero = None;
-        #[cfg(test)]
-        {
-            self.builds += 1;
-        }
-    }
-
-    fn retained_bytes(&self) -> usize {
-        match &self.replay {
-            CoreReplay::Stacked(replay) => replay.retained_bytes(),
-            CoreReplay::Empty | CoreReplay::Plan(_) => 0,
-        }
-    }
-}
-
 /// The Host scratch one route replay writes: owned source copies, the core
-/// destination of a non-identity output, and — for a caller-owned member
-/// workspace — the core slot. Eager scratch carries no slot, so the inactive
-/// blocks of its core destination are written with zeros on every call.
+/// destination of a non-identity output, and the member expansion the last
+/// `B > 1` replay used, which an equal replay reuses. Nothing proves the
+/// core destination's inactive blocks zero, so the core writes them on every
+/// call.
 pub(super) struct HostRouteScratch<'a, D, C> {
     pub(super) lhs: &'a mut HostScratchBuffer<D>,
     pub(super) rhs: &'a mut HostScratchBuffer<D>,
     pub(super) core_dst: &'a mut HostScratchBuffer<D>,
-    pub(super) core: Option<&'a mut CoreSlot<C>>,
+    pub(super) stacked: &'a mut Option<StackedDirectReplay<C>>,
 }
 
 /// Makes the initialized prefix `[..len]` available: kept as is when it is
@@ -753,8 +671,8 @@ impl<C> RouteView<'_, C> {
 /// the destination or a temporary, `tensoradd!` the temporary into the
 /// destination.
 ///
-/// `B > 1` needs a caller-owned core slot and checks every structure,
-/// length and transform before the first write. At `B = 1` each stage
+/// `B > 1` checks every structure, length and transform before the first
+/// write. At `B = 1` each stage
 /// validates its inputs before its first write and only the last stage writes
 /// `dst`, so a validation error leaves `dst` unchanged at every `B`.
 ///
@@ -802,7 +720,7 @@ where
         lhs: lhs_scratch,
         rhs: rhs_scratch,
         core_dst,
-        mut core,
+        stacked,
     } = scratch;
     let (lhs_core, rhs_core) = (route.lhs_core, route.rhs_core);
     let dst_structure = route.part_structures.map_or(dst_structure, |(dst, _)| dst);
@@ -824,11 +742,7 @@ where
         (alpha, D::one())
     };
 
-    let mut stacked = None;
     if members != 1 {
-        let slot = core.as_deref_mut().ok_or(OperationError::Internal {
-            message: "member contraction needs a caller-owned core slot",
-        })?;
         let dst_len = member_len::<D>(dst_structure, members)?;
         for (source, core, data) in [
             (&route.lhs_source, lhs_core, lhs_data),
@@ -840,10 +754,13 @@ where
             exact_len(data.len(), member_len::<D>(payload, members)?)?;
         }
         exact_len(dst_data.as_deref().map_or(0, <[D]>::len), dst_len)?;
-        let replay = match &slot.replay {
-            CoreReplay::Stacked(replay) if slot.replay.replays(plan, members) => replay,
-            _ => stacked.insert(stage.stacked_replay(plan, members)?),
+        let replay = match stacked.take() {
+            Some(replay) if replay.members() == members && Arc::ptr_eq(replay.plan(), plan) => {
+                replay
+            }
+            _ => stage.stacked_replay(plan, members)?,
         };
+        let replay = stacked.insert(replay);
         let (left_structure, right_structure) = route.core_order(lhs_core, rhs_core);
         // The stacked lengths above are the plan's own, so the structures
         // are the remaining check.
@@ -881,45 +798,20 @@ where
         }
     }
 
-    // A different replay is installed before any write and clears the proof.
-    if let Some(slot) = core.as_deref_mut() {
-        if let Some(replay) = stacked {
-            slot.install(CoreReplay::Stacked(replay));
-        } else if !slot.replay.replays(plan, members) {
-            slot.install(CoreReplay::Plan(Arc::clone(plan)));
-        }
-    }
-
     if route.lhs_source.is_some() {
         prepare(lhs_scratch, lhs_core_len);
     }
     if route.rhs_source.is_some() {
         prepare(rhs_scratch, rhs_core_len);
     }
-    // Workspace core destination: refill its inactive blocks unless the slot
-    // proves them zero for this replay and length.
+    // The scratch core destination's inactive blocks hold an earlier call's
+    // values, so the core writes them.
     let core_init = if route.output.is_none() {
         init
     } else {
-        let proved = core
-            .as_deref()
-            .is_some_and(|slot| slot.inactive_zero == Some(core_dst_len));
         prepare(core_dst, core_dst_len);
-        if proved {
-            ContractDestinationInit::Zeroed
-        } else {
-            ContractDestinationInit::Axpby(D::zero())
-        }
+        ContractDestinationInit::Axpby(D::zero())
     };
-    #[cfg(test)]
-    if let Some(slot) = core.as_deref_mut() {
-        if std::mem::take(&mut slot.poison_dst_then_fail) {
-            core_dst.fill(D::zero() + D::one());
-            return Err(OperationError::InvalidArgument {
-                message: "injected fault before the core replay",
-            });
-        }
-    }
 
     if let Some(source) = &route.lhs_source {
         overwrite_stage(
@@ -968,10 +860,6 @@ where
     } else {
         dst_data.as_deref_mut()
     };
-    #[cfg(test)]
-    if let Some(slot) = core.as_deref_mut() {
-        slot.inactive_fills += usize::from(matches!(core_init, ContractDestinationInit::Axpby(_)));
-    }
     if members == 1 {
         let mut kernels = crate::StridedHostKernelAdapter::default();
         let Some(core_out) = core_out else {
@@ -1021,7 +909,7 @@ where
             ),
         }?;
     } else {
-        let Some(CoreReplay::Stacked(replay)) = core.as_deref().map(|slot| &slot.replay) else {
+        let Some(replay) = stacked else {
             return Err(OperationError::Internal {
                 message: "member contraction lost its installed stacked replay",
             });
@@ -1045,14 +933,6 @@ where
     let Some((transform, _)) = route.output else {
         return Ok(());
     };
-    if let Some(slot) = core {
-        slot.inactive_zero = Some(core_dst_len);
-        #[cfg(test)]
-        {
-            slot.output_overwrites +=
-                usize::from(members == 1 && matches!(init, ContractDestinationInit::Zeroed));
-        }
-    }
     if members != 1 {
         let Some(dst_data) = dst_data else {
             return Err(EAGER_IS_ONE_MEMBER);
@@ -1214,171 +1094,26 @@ where
     )
 }
 
-/// Caller-owned Host payload and replay state for the member replays of one
-/// contraction route at varying `B`: owned source copies, the workspace core
-/// destination (a DynamicTree core destination or the CopyC temporary), the
-/// core slot, and one transform workspace per stage. Dense GEMM plans are not
-/// workspace state: the block GEMM kernel keeps them in the process-global
-/// geometry-plan cache, shared with eager calls.
-#[doc(hidden)]
-pub struct HostContractMembersWorkspace<D, C = f64> {
-    lhs: HostScratchBuffer<D>,
-    rhs: HostScratchBuffer<D>,
-    core_dst: HostScratchBuffer<D>,
-    core: CoreSlot<C>,
-    /// Per-stage workspaces, indexed by [`Stage`].
-    transforms: [TreeTransformWorkspace<D>; 3],
-}
-
-impl<D, C> Default for HostContractMembersWorkspace<D, C> {
-    fn default() -> Self {
-        Self {
-            lhs: HostScratchBuffer::default(),
-            rhs: HostScratchBuffer::default(),
-            core_dst: HostScratchBuffer::default(),
-            core: CoreSlot::default(),
-            transforms: Default::default(),
-        }
-    }
-}
-
-impl<D, C: Copy + PartialEq + One> HostContractMembersWorkspace<D, C> {
-    /// Owned scratch and replay state: payload scratch, the core slot's
-    /// member expansion and the transform workspaces. Saturates at
-    /// `usize::MAX`.
-    pub fn retained_bytes(&self) -> usize {
-        (self.lhs.capacity() + self.rhs.capacity() + self.core_dst.capacity())
-            .saturating_mul(std::mem::size_of::<D>())
-            .saturating_add(self.core.retained_bytes())
-            .saturating_add(
-                self.transforms
-                    .iter()
-                    .map(TreeTransformWorkspace::retained_bytes)
-                    .fold(0, usize::saturating_add),
-            )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn core_replay_builds(&self) -> usize {
-        self.core.builds
-    }
-
-    #[cfg(test)]
-    pub(crate) fn core_inactive_fills(&self) -> usize {
-        self.core.inactive_fills
-    }
-
-    #[cfg(test)]
-    pub(crate) fn output_overwrites(&self) -> usize {
-        self.core.output_overwrites
-    }
-
-    #[cfg(test)]
-    pub(crate) fn poison_dst_then_fail(&mut self) {
-        self.core.poison_dst_then_fail = true;
-    }
-
-    #[cfg(test)]
-    pub(crate) fn coefficient_pack_builds(&self) -> [usize; 3] {
-        std::array::from_fn(|stage| self.transforms[stage].coefficient_pack_builds())
-    }
-}
-
-/// The member route view: the resolved route, or a test's lone artifact.
-pub(super) enum MemberRoute<'r, C> {
-    Resolution {
-        resolution: &'r StorageContractResolution<C>,
-        lhs: &'r Arc<BlockStructure>,
-        rhs: &'r Arc<BlockStructure>,
-    },
-    #[cfg(test)]
-    DynamicTree(&'r DynamicTreeExecutionArtifact<C>),
-}
-
-/// Replays one route over uniform member-major Host stacks through the
-/// route executor, with this workspace's slot and per-stage transform
-/// workspaces: `dst = contract(lhs, rhs)` per member. `init` is `Zeroed`
-/// only for a destination whose inactive blocks are already zero, else
-/// `Axpby(0)`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn execute_members_host<E, EC, D, C>(
-    engine: &mut dyn Engine,
-    tree_backend: &mut DenseTreeTransformOperations<E>,
-    contract_backend: &mut DenseTreeTransformOperations<EC>,
-    contract_workspace: &mut TensorContractWorkspace<D>,
-    fusion_block_workspace: &mut FusionBlockContractWorkspace,
-    route: MemberRoute<'_, C>,
-    dst_structure: &Arc<BlockStructure>,
-    workspace: &mut HostContractMembersWorkspace<D, C>,
-    dst: &mut [D],
-    lhs: &[D],
-    rhs: &[D],
-    members: usize,
-    alpha: D,
-    init: ContractDestinationInit<D>,
-) -> Result<(), OperationError>
-where
-    E: DenseExecutor,
-    EC: DenseExecutor,
-    D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
-    C: DenseBlockScalar + Neg<Output = C>,
-{
-    let HostContractMembersWorkspace {
-        lhs: lhs_scratch,
-        rhs: rhs_scratch,
-        core_dst,
-        core,
-        transforms,
-    } = workspace;
-    let route = match route {
-        MemberRoute::Resolution {
-            resolution,
-            lhs,
-            rhs,
-        } => {
-            if matches!(resolution.route, ContractRoute::Part(_)) {
-                return Err(PART_IS_PLANNED_WHOLE);
-            }
-            RouteView::of(&resolution.route, lhs, rhs)
-        }
-        #[cfg(test)]
-        MemberRoute::DynamicTree(artifact) => RouteView::dynamic_tree(artifact),
-    };
-    execute_route_view(
-        engine,
-        &mut MemberTreeStage {
-            backend: tree_backend,
-            workspaces: transforms,
-        },
-        &mut BackendRank2Gemm::<_, _, C>::new(contract_backend, contract_workspace),
-        fusion_block_workspace,
-        HostRouteScratch {
-            lhs: lhs_scratch,
-            rhs: rhs_scratch,
-            core_dst,
-            core: Some(core),
-        },
-        route,
-        (dst_structure, RouteDestination::Into(dst, init)),
-        lhs,
-        rhs,
-        members,
-        alpha,
-    )
-}
+/// A test's own stage workspaces and route scratch, which a lane holds in
+/// production.
+#[cfg(test)]
+pub(crate) type MemberScratch<D> = (
+    [TreeTransformWorkspace<D>; 3],
+    super::scratch::DynamicFusionScratchWorkspace<D>,
+);
 
 /// The member replay of one DynamicTree artifact (a test seam).
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn execute_dynamic_tree_execution_artifact_members_host<E, EC, D, C>(
+pub(crate) fn execute_dynamic_tree_execution_artifact_members_host<E, EC, D>(
     engine: &mut dyn Engine,
     tree_backend: &mut DenseTreeTransformOperations<E>,
     contract_backend: &mut DenseTreeTransformOperations<EC>,
-    contract_workspace: &mut TensorContractWorkspace<D>,
+    contract_workspace: &mut super::backend::TensorContractWorkspace<D>,
     fusion_block_workspace: &mut FusionBlockContractWorkspace,
-    artifact: &DynamicTreeExecutionArtifact<C>,
+    artifact: &DynamicTreeExecutionArtifact<f64>,
     dst_structure: &Arc<BlockStructure>,
-    workspace: &mut HostContractMembersWorkspace<D, C>,
+    (workspaces, scratch): &mut MemberScratch<D>,
     dst: &mut [D],
     lhs: &[D],
     rhs: &[D],
@@ -1387,19 +1122,22 @@ pub(crate) fn execute_dynamic_tree_execution_artifact_members_host<E, EC, D, C>(
 where
     E: DenseExecutor,
     EC: DenseExecutor,
-    D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
-    C: DenseBlockScalar + Neg<Output = C>,
+    D: DenseRecouplingScalar + RecouplingCoefficientAction<f64>,
 {
-    execute_members_host(
+    execute_dynamic_tree_route_host(
         engine,
-        tree_backend,
-        contract_backend,
-        contract_workspace,
+        &mut MemberTreeStage {
+            backend: tree_backend,
+            workspaces,
+        },
+        &mut super::fusion_block::BackendRank2Gemm::<_, _, f64>::new(
+            contract_backend,
+            contract_workspace,
+        ),
         fusion_block_workspace,
-        MemberRoute::DynamicTree(artifact),
-        dst_structure,
-        workspace,
-        dst,
+        scratch.route_scratch(),
+        artifact,
+        (dst_structure, dst),
         lhs,
         rhs,
         members,

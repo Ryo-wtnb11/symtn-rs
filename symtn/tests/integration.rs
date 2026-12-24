@@ -67,6 +67,7 @@ static ALLOCATOR: nan_poison_alloc::NanPoisonAllocator = nan_poison_alloc::NanPo
 
 mod axis_error_matrix;
 mod axpby_dense_oracle;
+#[cfg(feature = "cuda")]
 mod batched_failure_contract;
 mod c64_compose_contract_identity;
 mod capability_markers;
@@ -115,7 +116,6 @@ mod null_space_nonabelian;
 mod path_form_additive;
 mod physical_dense;
 mod predicate_chains;
-mod prepared_compose;
 mod prepared_compose_cuda;
 mod prepared_eigh;
 mod prepared_eigh_cuda;
@@ -131,6 +131,7 @@ mod single_precision_advanced_linalg;
 mod single_precision_base;
 mod single_precision_factorizations;
 mod spectrum_dtype;
+mod stacked_compose;
 mod stacked_restrict_leg;
 mod stacked_restrict_leg_cuda;
 mod stacked_select_cuda;

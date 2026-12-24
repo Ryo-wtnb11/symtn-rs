@@ -26,14 +26,13 @@ nor one affine run, with or without transposed or adjoint operands, runs on symt
 block GEMM kernel: one `tcontract::Plan` per distinct block geometry (scalar
 type, extents, effective strides, conjugation). The plans live in the
 process-global structure cache `StructureCacheKind::GemmPlans`, shared by
-every call, engine and prepared workspace: a warm call, eager or
-prepared, of any member count, looks each geometry up once and prepares no
-plan. The call's staging (O(J) job records, the geometry index, plan
+every call and engine: a warm call, of one tensor or of a stack of any
+member count, looks each geometry up once and prepares no plan. The call's staging (O(J) job records, the geometry index, plan
 handles, costs and the lane table) belongs to the dense executor that runs
-it: an eager call's executor lives for the call, while a prepared
-`ContractPlan`/`ComposePlan` workspace keeps its executor, so a warm replay
-on a serial engine allocates nothing; that staging keeps its high-water
-capacity and is part of `ContractWorkspace::retained_bytes`. A pooled
+it. A contraction, of tensors or stacks, takes its executor from the
+engine's kept scratch, so a warm `contract_into` on a serial engine allocates
+nothing; that staging keeps its high-water capacity and is part of
+`symtn::scratch::engine_stats`. A pooled
 engine's multi-lane fork still hands its lanes their jobs per call. Offsets, payloads, `alpha`/`beta` and the engine's width and
 policy are execute-time inputs, not part of the key. Each entry is charged
 the plan's own retained bytes as tcontract reports them, plus its key and
@@ -229,8 +228,8 @@ the executor's kept scratch and its output into its result part, as on one
 device, with no per-call temporary (all-Host `Mixed` always folds). Else the
 output transform runs as a second stage from the core result, a temporary
 on the GEMM sites allocated per call, as the tree transforms do. alpha and
-beta ride the stage that writes the destination, as on one device. `planar_contract` stays Host only, and prepared contraction
-plans and stacks have no `Mixed` implementation.
+beta ride the stage that writes the destination, as on one device. `planar_contract` stays Host only, and
+stacks have no `Mixed` implementation.
 `Network::contract`, `PlannedNetwork::execute` and `contract!` accept
 `Mixed` operands: each step is that eager contraction, so every
 intermediate and the result lie where the rule above puts them. A step
@@ -303,7 +302,8 @@ An owned output (`permute`, `contract`, a factorization's factors) is a new
 allocation on every call. To repeat an operation of the same shape, use its
 destination form (`permute_into`, `braid_into`, `transpose_into`,
 `repartition_into`, `contract_into`, `planar_contract_into`, `trace_pairs_into`,
-`axpby_into`, or a prepared plan's `execute_into`) with a destination kept
+`axpby_into`, a stack's `contract_into`, or a prepared plan's
+`execute_into`) with a destination kept
 between calls. symtn's owned outputs come from the process allocator, not
 from the engine's buffer pool; that pool holds Tenferro's own recycled
 buffers and contraction scratch, and `CpuEngine::set_buffer_pool_limit_bytes`, `buffer_pool_stats`
@@ -433,8 +433,8 @@ before its key is copied, and with a budget of zero every call searches,
 with the same placement. A forced batch policy (`Inner`, `Outer`,
 `Split`, `Sequential`) reserves its batch decision's threads, the blocks
 placed by the same largest-first baseline over its lanes and each block run
-on its lane's whole share (`Inner`: every block on the whole engine). Prepared
-`ContractPlan`/`ComposePlan` workspaces of any member count run their
+on its lane's whole share (`Inner`: every block on the whole engine). A
+stacked `contract`, `contract_into` or `compose` of any member count runs its
 grouped core batches the same way. A prepared Host `EighFullPlan` call is one
 batch of one block per coupled sector, each the strided `[n, n, B]` input of
 all `B` members.
@@ -950,8 +950,8 @@ the contraction over its threads), so results agree within rounding.
 
 Factorizations build execution scratch for the call and drop it on return; a
 prepared plan's workspace keeps its scratch for its replays. Eager Host contractions
-(`contract`, `contract_into`, `compose`, the planar contractions and every
-network step) and eager Host tree transforms (`permute`, `braid`, `transpose`,
+(`contract`, `contract_into`, `compose` of tensors and of stacks, the planar
+contractions and every network step) and eager Host tree transforms (`permute`, `braid`, `transpose`,
 `repartition` and their `_into` forms, at every engine width) use one shared context
 entry of the caller's `CpuEngine` extension store, kept between calls under that
 store's entry and byte limits (64 MiB by default) and released by

@@ -1,14 +1,18 @@
-//! Allocation contracts of the Host Core and CopyC routes,
-//! eager (`contract_into`) and `ContractPlan` members (B = 1, 17), on one
-//! thread:
+//! Allocation contracts of the Host Core and CopyC routes, of one tensor
+//! (`TensorMap::contract_into`) and of a stack
+//! (`StackedTensorMap::{contract, compose, contract_into}` at B = 1, 17), on
+//! one thread:
 //!
-//! - a warm member call allocates nothing, at B = 1 and B = 17;
-//! - a warm eager call and a warm member call build no GEMM plan (the
-//!   geometry-plan cache's misses do not move);
-//! - a warm eager call and a new workspace's cold call cost per call, not per
-//!   block: a larger structure of the same family (more sectors, so more
-//!   blocks) adds fewer allocation calls than it adds blocks;
-//! - dropping a warmed workspace frees no more than its `retained_bytes`;
+//! - a warm stacked `contract_into` allocates nothing, at B = 1 and B = 17;
+//! - a warm stacked `contract` or `compose` allocates its output payload and
+//!   nothing else that grows with B;
+//! - no warm call builds a GEMM plan (the geometry-plan cache's misses do not
+//!   move);
+//! - a warm eager call, and a stacked call on an engine without scratch, cost
+//!   per call, not per block: a larger structure of the same family (more
+//!   sectors, so more blocks) adds fewer allocation calls than it adds blocks;
+//! - an engine reports all of a stack's scratch, and keeps no more
+//!   than its limit;
 //! - an eager complex CopyC call takes its output-sized scratch zeroed from
 //!   the allocator, never from an element loop;
 //!
@@ -16,14 +20,14 @@
 //! dependency internals. The blocks stay small enough that the dense
 //! provider's GEMM needs no packing buffer of its own: on targets without
 //! AVX2, tcontract's faer route allocates one per large GEMM, which no
-//! workspace of symtn can own.
+//! scratch of symtn can own.
 
 use std::sync::Arc;
 use symtn::Dest;
 
 use symtn::cache::StructureCacheKind;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::{ContractPlan, ContractSpec, GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{ContractSpec, GradedSpace, StackedTensorMap, TensorMap};
 
 use crate::counting_alloc;
 use crate::counting_alloc::calls;
@@ -46,9 +50,13 @@ struct Row {
     member1_warm: u64,
     member17_cold: u64,
     member17_warm: u64,
+    /// Calls, and bytes besides the output payload, of a warm owned
+    /// contraction and composition at B = 1 and 17.
+    owned: [[(u64, u64); 2]; 2],
     /// GEMM plans built by the warm eager and warm member calls.
     warm_plan_builds: u64,
-    /// `retained_bytes` and the bytes its drop frees, at B = 1 and 17.
+    /// The engine's reported scratch and the bytes its release frees, at
+    /// B = 1 and 17, less what an eager call's scratch frees unreported.
     retained: [usize; 2],
     freed: [u64; 2],
 }
@@ -96,47 +104,57 @@ fn row(codomain: &[usize], reach: i32) -> Row {
             .unwrap()
     });
     let mut warm_plan_builds = plan_builds() - builds;
+    // The engine's own bookkeeping, which it frees but does not report.
+    let retained = symtn::scratch::engine_stats(engine).retained_bytes;
+    let ((), trimmed) = counting_alloc::measure(|| symtn::scratch::trim(engine));
+    let unreported = trimmed.freed_bytes - retained as u64;
 
     let mut member = |members: usize| {
         let lhs = StackedTensorMap::pack(&vec![&a; members]).unwrap();
         let rhs = StackedTensorMap::pack(&vec![&b; members]).unwrap();
-        let plan = ContractPlan::new(engine, &lhs, &rhs, spec).unwrap();
-        // A first workspace admits the plans, so the cold call below
-        // measures only what a new workspace allocates for itself.
-        let mut workspace = plan.workspace().unwrap();
-        plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
-        let mut dst = workspace.take_output().unwrap();
-        let mut workspace = plan.workspace().unwrap();
-        let cold = calls(|| {
-            plan.execute_into(
-                engine,
-                &lhs,
-                &rhs,
-                &mut workspace,
-                Dest::overwrite(&mut dst),
-            )
-            .unwrap()
-        });
+        // A first call fills the process-wide caches, so the cold call below
+        // measures only what an engine without scratch allocates.
+        let mut dst = lhs.contract(engine, &rhs, spec).unwrap();
+        symtn::scratch::trim(engine);
+        let mut into = |engine: &mut symtn_dense::CpuEngine| {
+            calls(|| {
+                lhs.contract_into(engine, &rhs, spec, Dest::overwrite(&mut dst))
+                    .unwrap()
+            })
+        };
+        let cold = into(engine);
         builds = plan_builds();
-        let warm = calls(|| {
-            plan.execute_into(
-                engine,
-                &lhs,
-                &rhs,
-                &mut workspace,
-                Dest::overwrite(&mut dst),
-            )
-            .unwrap()
+        let warm = into(engine);
+        let payload = std::mem::size_of_val(out.dense_data().unwrap()) * members;
+        let owned = [true, false].map(|contract| {
+            let run = |engine: &mut symtn_dense::CpuEngine| {
+                if contract {
+                    lhs.contract(engine, &rhs, spec)
+                } else {
+                    lhs.compose(engine, &rhs)
+                }
+                .unwrap()
+            };
+            run(engine);
+            let builds = plan_builds();
+            let (output, allocs) = counting_alloc::measure(|| run(engine));
+            assert_eq!(plan_builds(), builds, "a warm owned call built a plan");
+            assert_eq!(output.len(), members);
+            (allocs.calls, allocs.bytes - payload as u64)
         });
         warm_plan_builds += plan_builds() - builds;
-        // Dropped while the plan, which shares its replay with the
-        // workspace, is alive: the plan's own data is not the workspace's.
-        let retained = workspace.retained_bytes();
-        let ((), dropped) = counting_alloc::measure(|| drop(workspace));
-        (cold, warm, retained, dropped.freed_bytes)
+        let retained = symtn::scratch::engine_stats(engine).retained_bytes;
+        let ((), dropped) = counting_alloc::measure(|| symtn::scratch::trim(engine));
+        (
+            cold,
+            warm,
+            owned,
+            retained,
+            dropped.freed_bytes - unreported,
+        )
     };
-    let (member1_cold, member1_warm, retained, freed) = member(1);
-    let (member17_cold, member17_warm, retained17, freed17) = member(17);
+    let (member1_cold, member1_warm, owned1, retained, freed) = member(1);
+    let (member17_cold, member17_warm, owned17, retained17, freed17) = member(17);
     Row {
         blocks: out.blocks().unwrap().len(),
         eager_warm,
@@ -144,6 +162,7 @@ fn row(codomain: &[usize], reach: i32) -> Row {
         member1_warm,
         member17_cold,
         member17_warm,
+        owned: [owned1, owned17],
         warm_plan_builds,
         retained: [retained, retained17],
         freed: [freed, freed17],
@@ -158,19 +177,22 @@ fn core_and_copy_c_route_allocations_follow_their_contracts() {
         eprintln!("{name}: small {small:?}\n{name}: large {large:?}");
         assert!(large.blocks > small.blocks, "{name}: premise");
         for row in [small, large] {
-            // What: warm member calls allocate nothing; no warm call builds
-            // a GEMM plan; a dropped workspace frees what it charges.
+            // What: a warm stacked `contract_into` allocates nothing, and an
+            // owned one the same besides its payload at every B; no warm call
+            // builds a GEMM plan; the engine reports every byte of
+            // the scratch.
             assert_eq!(
                 (row.member1_warm, row.member17_warm),
                 (0, 0),
                 "{name}: {row:?}"
             );
+            assert_eq!(row.owned[0], row.owned[1], "{name}: {row:?}");
             assert_eq!(row.warm_plan_builds, 0, "{name}: {row:?}");
             for (freed, retained) in row.freed.into_iter().zip(row.retained) {
                 assert!(freed as usize <= retained, "{name}: {row:?}");
             }
         }
-        // What: the warm eager call and a workspace's cold calls cost per
+        // What: the warm eager call and the cold stacked calls cost per
         // call, not per block (amortized growth of reused buffers may add a
         // few calls).
         let added = large.blocks - small.blocks;
@@ -184,6 +206,48 @@ fn core_and_copy_c_route_allocations_follow_their_contracts() {
                 "{name}: {what} grows with the block count: {small} -> {large} calls for {added} added blocks"
             );
         }
+    }
+}
+
+#[test]
+fn stacked_scratch_over_the_limit_is_shed_and_the_call_stays_right() {
+    use std::num::NonZeroUsize;
+    use tenferro_runtime::ExecutionEngine;
+    // What: the CopyC temporary and the GEMM job list of a stack grow with
+    // B; under a limit they exceed, the engine sheds them and keeps no more
+    // than the limit, and every call returns the unlimited engine's values.
+    let _serial = crate::counting_alloc::serial();
+    let free = &mut symtn_dense::CpuEngine::serial();
+    let v = GradedSpace::new(U1FusionRule, [(charge(-1), 4), (charge(0), 5)]).unwrap();
+    let a = TensorMap::<_, f64>::rand_with_seed(free, [&v, &v], [&v], 5).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(free, [&v], [&v], 6).unwrap();
+    let lhs = StackedTensorMap::pack(&vec![&a; 256]).unwrap();
+    let rhs = StackedTensorMap::pack(&vec![&b; 256]).unwrap();
+    let spec = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
+    let expected = lhs.contract(free, &rhs, spec).unwrap();
+    let limit = symtn::scratch::engine_stats(free).retained_bytes / 2;
+
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let mut store = engine.take_extension_caches();
+    store.set_limits(
+        store
+            .limits()
+            .with_max_retained_bytes(NonZeroUsize::new(limit).unwrap()),
+    );
+    engine.restore_extension_caches(store);
+    for call in 0..3 {
+        let output = lhs.contract(engine, &rhs, spec).unwrap();
+        for member in [0, 255] {
+            assert_eq!(
+                output.member(free, member).unwrap().dense_data().unwrap(),
+                expected.member(free, member).unwrap().dense_data().unwrap(),
+                "call {call} member {member}"
+            );
+        }
+        let stats = symtn::scratch::engine_stats(engine);
+        assert!(stats.retained_bytes <= limit, "call {call}: {stats:?}");
+        assert_eq!(stats.shed_checkins, call + 1, "{stats:?}");
+        assert_eq!(stats.dropped_checkins, 0, "{stats:?}");
     }
 }
 

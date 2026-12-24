@@ -1,124 +1,72 @@
-//! Restricted binding for one ordinary contraction over owned-dense stacks.
+//! Contraction and composition of stacked tensors.
+//!
+//! A stacked contraction is the eager contraction of one member with the
+//! member axis as a dense stride: [`contract_stacks`] stages and routes one
+//! member through the eager body, so the route comes from the process-wide
+//! route cache and the scratch from the caller's engine, and the kernel
+//! replays that route over every member.
 
 use super::*;
-#[cfg(test)]
-use crate::su2::{su2_irrep, su2_rule};
-use crate::typed::Engines;
-use crate::typed::PreparedExec;
-use crate::typed::{Dest, ExecContext};
-use symtn_tensors::{HostContractMembersWorkspace, OutputAxisOrder, StorageContractResolution};
+use crate::typed::checked_generic_contract::contract_resident_or_staged_multiplicity_free;
+use crate::typed::{
+    contract_or_compose_request, host_engine, ContractExec, ContractInput, ContractReplay,
+    ContractSpec, Dest, Engines, ExecContext, TransformExecError,
+};
+use symtn_tensors::ContractDestinationInit;
 
-#[cfg(test)]
-#[path = "compose_plan_tests.rs"]
-mod compose_plan_tests;
-#[cfg(test)]
-#[path = "contract_batch_copy_c.rs"]
-mod copy_c;
-#[cfg(test)]
-#[path = "contract_batch_members.rs"]
-mod members;
-
-/// Immutable contraction structure for owned-dense Host or CUDA stacks.
-///
-/// The route is the contraction planner's (`plan_contract`), the one the
-/// device [`TensorMap::contract`] replays. This binding admits Core, CopyC
-/// and owned-source transformed-tree routes whose core is fully direct with
-/// exact +1/-1 coefficients, checked once at construction so the admitted
-/// set does not depend on the member count. CUDA admits CopyC when every
-/// output move is an unconjugated nonzero Single task, and transformed-tree
-/// routes whose source and output moves are all such tasks over a unit-alpha
-/// direct core. Direct
-/// composition is served by [`ComposePlan`]. The plan fixes structure and
-/// axes, but not member count. On CUDA the member axis is a dense stride of
-/// every submission, so the GEMMs, region moves and zero fills of a call do
-/// not depend on the member count.
-pub struct ContractPlan<R, D, S = Vec<D>> {
-    lhs: StructureSignature,
-    rhs: StructureSignature,
-    output_signature: StructureSignature,
-    pub(in crate::typed) space: BoundDynamicFusionMapSpace<R>,
-    pub(in crate::typed) resolution: Arc<StorageContractResolution<f64>>,
-    member_len: usize,
-    _payload: PhantomData<(D, S)>,
+/// The payload length of `members` members of `len` elements.
+pub(super) fn stacked_len<D>(len: usize, members: usize) -> Result<usize, Error> {
+    let total = len
+        .checked_mul(members)
+        .ok_or_else(|| Error::InvalidArgument("stacked payload length overflows usize".into()))?;
+    std::alloc::Layout::array::<D>(total)
+        .map_err(|_| Error::InvalidArgument("stacked payload allocation overflows usize".into()))?;
+    Ok(total)
 }
 
-impl<R, D, S> core::fmt::Debug for ContractPlan<R, D, S> {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter
-            .debug_struct("ContractPlan")
-            .field("output_signature", &self.output_signature)
-            .field("member_len", &self.member_len)
-            .finish_non_exhaustive()
+/// The braiding admission of [`TensorMap::contract`].
+pub(super) fn admit_contraction<R, D, S>(stack: &StackedTensorMap<R, D, S>) -> Result<(), Error>
+where
+    R: MultiplicityFreeRigidSymbols,
+{
+    Ok(symtn_tensors::admit_braiding(
+        symtn_tensors::BraidingOp::Contraction,
+        stack.space.provider().braiding_style(),
+    )?)
+}
+
+/// The member count of two operand stacks, which must agree.
+pub(super) fn common_members<R, D, S>(
+    lhs: &StackedTensorMap<R, D, S>,
+    rhs: &StackedTensorMap<R, D, S>,
+) -> Result<usize, Error> {
+    if lhs.members != rhs.members {
+        return Err(Error::InvalidArgument(
+            "operand stacks have different member counts".into(),
+        ));
     }
+    Ok(lhs.members)
 }
 
-/// Caller-owned output and execution resources for a [`ContractPlan`].
-///
-/// The workspace-owned output's inactive blocks (those no core GEMM writes)
-/// are zero for the buffer's whole life, so `execute` never refills them.
-/// This is a Rust-specific deviation: TensorKit `mul!` rescales
-/// every block with no product by `β` on each call, because its destination
-/// is the caller's; here the workspace owns the buffer, and its inactive
-/// blocks are provably zero: the buffer is born zero, and a changed member
-/// count replaces it with a fresh zero buffer; the inactive set is fixed,
-/// because the workspace is bound to one resolution (`Arc::ptr_eq`); a route
-/// whose core writes the output directly (Core and DynamicTree identity
-/// output) has GEMMs that write only the active blocks, a disjoint tiling, so a failure
-/// part-way leaves only partial active writes, which the next call
-/// overwrites; a CopyC or DynamicTree output transform overwrites the whole
-/// destination; and the caller never reaches the buffer mutably until
-/// `take_output` moves it out for good. `execute_into` cannot rely on any of
-/// this for a caller's destination. `execute_into` instead zeroes inactive
-/// destination blocks when β = 0, scales them by β when β ∉ {0, 1}, and leaves
-/// them unchanged when β = 1 (`Dest::accumulate`).
-///
-/// On Host with the faer provider, the dense GEMM plans of the grouped core
-/// submissions are not workspace state: the block GEMM kernel takes them
-/// from the process-global geometry-plan cache
-/// ([`StructureCacheKind::GemmPlans`](crate::cache::StructureCacheKind::GemmPlans)),
-/// shared by every workspace, member count and eager call, so a warm call
-/// prepares no grouped core plan while the cache keeps it. The workspace's
-/// dense executor keeps the kernel's per-call staging, so a warm call on a
-/// serial engine allocates nothing; [`Self::retained_bytes`] includes that
-/// staging, which keeps its high-water capacity. One-job and affine
-/// core batches keep Tenferro's binary-plan cache, whose misses are outside
-/// this guarantee.
-pub struct ContractWorkspace<R, D, S = Vec<D>> {
-    binding: Arc<StorageContractResolution<f64>>,
-    pub(super) output: OutputSlot<StackedTensorMap<R, D, S>>,
-    pub(in crate::typed) members: HostContractMembersWorkspace<D>,
-    /// The Host replay's execution scratch (tree and contract lanes), kept
-    /// for this workspace's replays instead of rebuilt per call.
-    pub(in crate::typed) host_context: crate::engine_lease::ContextLease,
-    #[cfg(feature = "cuda")]
-    pub(in crate::typed) members_cuda: symtn_tensors::CudaContractMembersWorkspace<S>,
-    /// The engine ([`symtn_dense::CudaDenseContext::identity`]) the device
-    /// state above belongs to; `None` while it holds none.
-    #[cfg(feature = "cuda")]
-    pub(in crate::typed) cuda_engine: Option<u64>,
+/// One member of `stack` as a contraction operand.
+fn one_member<R, D, S>(stack: &StackedTensorMap<R, D, S>) -> ContractInput<'_, R> {
+    ContractInput::Source(
+        symtn_tensors::FusionSource::Direct(&stack.space),
+        stack.member_len,
+    )
 }
 
-impl<R, D, S: PreparedExec<R, D>> core::fmt::Debug for ContractWorkspace<R, D, S> {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter
-            .debug_struct("ContractWorkspace")
-            .field("retained_bytes", &self.retained_bytes())
-            .finish_non_exhaustive()
-    }
-}
-
-#[cfg(feature = "cuda")]
-impl<R, D, S> ContractWorkspace<R, D, S> {
-    /// Drops the outputs, the spare and the member scratch and templates, and
-    /// binds the emptied workspace to `engine`.
-    pub(in crate::typed) fn drop_device_state(&mut self, engine: Option<u64>) {
-        self.output = OutputSlot::default();
-        self.members_cuda = Default::default();
-        self.cuda_engine = engine;
-    }
-}
-
-impl<R, D, S> ContractPlan<R, D, S>
+/// Routes the contraction `spec` (a composition without one) of one member
+/// of `lhs` with one of `rhs`, into `target`'s space when there is one, and
+/// runs `kernel` on the route. Returns the output space.
+pub(super) fn contract_stacks<R, D, S, T>(
+    engines: &mut Engines<'_>,
+    lhs: &StackedTensorMap<R, D, S>,
+    rhs: &StackedTensorMap<R, D, S>,
+    spec: Option<ContractSpec<'_>>,
+    target: Option<&BoundDynamicFusionMapSpace<R>>,
+    kernel: impl FnOnce(&mut Engines<'_>, ContractReplay<'_, D, f64>) -> Result<T, TransformExecError>,
+) -> Result<(BoundDynamicFusionMapSpace<R>, T), Error>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -128,438 +76,243 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
     D: TensorScalar,
-    S: PreparedExec<R, D>,
+    S: ContractExec<R, D>,
 {
-    /// Fixes an ordinary contraction without reading operand payloads.
-    /// CUDA admits exact-sign direct Core/SwappedCore, nonzero Single CopyC,
-    /// and transformed-tree routes whose transforms are nonzero Single moves.
+    let output_axes = spec.map(ContractSpec::output_axes);
+    contract_resident_or_staged_multiplicity_free::<R, D, S, _, _>(
+        engines,
+        [one_member(lhs), one_member(rhs)],
+        contract_or_compose_request(spec, &output_axes),
+        target,
+        || Ok(()),
+        |engines, replay, ()| kernel(engines, replay),
+    )
+}
+
+/// Replays a route over every member of two Host stacks, in the leased
+/// context: `dst = alpha · op(lhs, rhs) + init(dst)`.
+#[allow(clippy::too_many_arguments)]
+fn replay_members<D: TensorScalar>(
+    engines: &mut Engines<'_>,
+    replay: ContractReplay<'_, D, f64>,
+    members: usize,
+    dst: &mut [D],
+    lhs: &[D],
+    rhs: &[D],
+    alpha: D,
+    init: ContractDestinationInit<D>,
+) -> Result<(), TransformExecError> {
+    replay
+        .lease
+        .context()
+        .multiplicity_free_lane::<D>()?
+        .execute_storage_contract_members_host(
+            host_engine(engines),
+            replay.resolution,
+            (replay.destination, dst),
+            (replay.lhs, lhs),
+            (replay.rhs, rhs),
+            members,
+            alpha,
+            init,
+        )
+        .map_err(TransformExecError::Replay)
+}
+
+impl<R, D> StackedTensorMap<R, D>
+where
+    R: TypedSectorAdmission<
+            Sector = <R as SectorCodec>::Sector,
+            Error = symtn_core::FusionAlgebraError,
+            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+        > + MultiplicityFreeRigidSymbols<Scalar = f64>
+        + CheckedFusionAlgebra
+        + SectorCodec,
+    D: TensorScalar,
+{
+    /// Contracts every member of `self` with the same member of `other`:
+    /// member `i` of the result is [`TensorMap::contract`] of the two members
+    /// `i` with `spec`, to rounding. Axes, output order, twists and the
+    /// admitted braidings are that method's.
+    ///
+    /// # Cost
+    ///
+    /// The route is the one `TensorMap::contract` resolves, from the same
+    /// structure cache ([`crate::cache`]), once per call whatever the member
+    /// count. The GEMMs of all members are submitted together. One output
+    /// buffer is allocated. The scratch (transformed operands, the core
+    /// destination and the GEMM job list, all proportional to the member
+    /// count) stays in the caller's CPU engine between calls while it fits
+    /// the engine's limit ([`crate::scratch`]); beyond the limit it is
+    /// allocated per call. The engine keeps one job list per payload type,
+    /// so alternating between two stacked contractions rebuilds it.
     ///
     /// # Errors
     ///
-    /// [`Error::UnsupportedOnDevice`] on CUDA stacks whose transforms need a
-    /// recoupling or zero-coefficient move; the Host plan replays them.
-    pub fn new(
+    /// Those of [`TensorMap::contract`], and [`Error::InvalidArgument`] for
+    /// stacks of different member counts, checked after the braiding.
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::{ContractSpec, Dest, GradedSpace, StackedTensorMap, TensorMap};
+    ///
+    /// let engine = &mut symtn::CpuEngine::serial();
+    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+    /// let a = [1, 2].map(|seed| TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], seed));
+    /// let [a0, a1] = a;
+    /// let a = StackedTensorMap::pack(&[a0?, a1?])?;
+    ///
+    /// let swap = ContractSpec::new(&[1], &[0], &[1], &[0]);
+    /// let mut out = a.contract(engine, &a, swap)?;
+    /// let member = a.member(engine, 1)?;
+    /// let eager = member.contract(engine, &member, swap)?;
+    /// let difference = out.member(engine, 1)?.axpby(engine, 1.0, &eager, -1.0)?;
+    /// assert!(difference.norm(engine)? < 1e-12);
+    ///
+    /// // The same into a kept stack.
+    /// a.contract_into(engine, &a, swap, Dest::overwrite(&mut out))?;
+    /// # Ok::<(), symtn::Error>(())
+    /// ```
+    pub fn contract(
+        &self,
         cx: &mut (impl ExecContext + ?Sized),
-        lhs: &StackedTensorMap<R, D, S>,
-        rhs: &StackedTensorMap<R, D, S>,
-        spec: super::super::ContractSpec<'_>,
+        other: &Self,
+        spec: ContractSpec<'_>,
     ) -> Result<Self, Error> {
-        let engines = &mut cx.engines();
-        Self::new_impl(engines, lhs, rhs, spec)
+        admit_contraction(self)?;
+        self.contract_owned(&mut cx.engines(), other, Some(spec))
     }
 
-    fn new_impl(
-        engines: &mut Engines<'_>,
-        lhs: &StackedTensorMap<R, D, S>,
-        rhs: &StackedTensorMap<R, D, S>,
-        spec: super::super::ContractSpec<'_>,
-    ) -> Result<Self, Error> {
-        Self::prepare(engines, lhs, rhs, Some(spec))
-    }
-
-    /// The one constructor of both prepared operations: `Some(spec)` is the
-    /// contraction ([`Self::new`]), `None` the composition
-    /// ([`ComposePlan::new`]). The kind is fixed here, before planning,
-    /// because a fermionic composition and the contraction over the same
-    /// legs differ by the supertrace twist.
-    fn prepare(
-        engines: &mut Engines<'_>,
-        lhs: &StackedTensorMap<R, D, S>,
-        rhs: &StackedTensorMap<R, D, S>,
-        spec: Option<super::super::ContractSpec<'_>>,
-    ) -> Result<Self, Error> {
-        if lhs.members != rhs.members {
-            return Err(Error::InvalidArgument(
-                "operand stacks have different member counts".into(),
-            ));
-        }
-        let placement = lhs.signature.placement;
-        if rhs.signature.placement != placement {
-            return Err(Error::PlacementMismatch);
-        }
-        let operands = (
-            FusionOperand::direct(lhs.space.space()),
-            FusionOperand::direct(rhs.space.space()),
-        );
-        let (space, resolution) = match spec {
-            Some(spec) => {
-                symtn_tensors::admit_braiding(
-                    symtn_tensors::BraidingOp::Contraction,
-                    lhs.space.provider().braiding_style(),
-                )?;
-                let output_axes = spec.output_axes();
-                let order = OutputAxisOrder::from_axes(&output_axes);
-                let space = BoundDynamicFusionMapSpace::contracted_multiplicity_free_partitioned(
-                    &lhs.space,
-                    &rhs.space,
-                    spec.lhs,
-                    spec.rhs,
-                    order,
-                    spec.codomain.len(),
-                )?;
-                let mut lease = crate::engine_lease::ContextLease::new();
-                let lane = lease.context().multiplicity_free_lane::<D>()?;
-                let resolution = lane.plan_contract::<_>(
-                    crate::typed::resolve_engine::<S>(engines),
-                    &space,
-                    operands.0,
-                    operands.1,
-                    spec.lhs,
-                    spec.rhs,
-                    &output_axes,
-                )?;
-                (space, resolution)
-            }
-            None => {
-                // The composition's core needs no context state, so planning
-                // it builds no execution context.
-                let (left, right) = (lhs.space.space(), rhs.space.space());
-                let lhs_axes: Vec<usize> = (left.nout()..left.nout() + left.nin()).collect();
-                let rhs_axes: Vec<usize> = (0..right.nout()).collect();
-                let space = BoundDynamicFusionMapSpace::contracted_multiplicity_free(
-                    &lhs.space, &rhs.space, &lhs_axes, &rhs_axes,
-                )?;
-                let resolution = symtn_tensors::plan_compose::<_>(&space, operands.0, operands.1)?;
-                (space, resolution)
-            }
-        };
-        // One admission for every route and member count: a plan accepted at
-        // B = 1 replays at any B.
-        resolution
-            .core_plan()
-            .require_identity_signed_direct_replay()?;
-        #[cfg(feature = "cuda")]
-        if matches!(placement, Placement::Cuda(_)) {
-            resolution.admit_cuda_members()?;
-        }
-        let member_len = space.space().required_len();
-        Ok(Self {
-            lhs: lhs.signature.clone(),
-            rhs: rhs.signature.clone(),
-            output_signature: StructureSignature::of_space(&space, placement),
-            space,
-            resolution: Arc::new(resolution),
-            member_len,
-            _payload: PhantomData,
-        })
-    }
-
-    #[cfg(test)]
-    fn copy_c(&self) -> Option<&symtn_tensors::CopyCRoute<f64>> {
-        self.resolution.copy_c()
-    }
-
-    /// Signature required of every output member.
-    pub fn output_signature(&self) -> &StructureSignature {
-        &self.output_signature
-    }
-
-    fn check_workspace(&self, workspace: &ContractWorkspace<R, D, S>) -> Result<(), Error> {
-        if Arc::ptr_eq(&self.resolution, &workspace.binding) {
-            Ok(())
-        } else {
-            Err(Error::InvalidArgument(
-                "workspace belongs to another plan".into(),
-            ))
-        }
-    }
-
-    /// Checks both operand stacks and returns their common member count.
-    fn check(
+    /// Composes every member of `self` with the same member of `other`:
+    /// member `i` of the result is [`TensorMap::compose`] of the two members
+    /// `i`, to rounding. No twist is applied and every braiding style is
+    /// admitted. Cost as for [`Self::contract`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`TensorMap::compose`], and [`Error::InvalidArgument`] for
+    /// stacks of different member counts.
+    pub fn compose(
         &self,
-        lhs: &StackedTensorMap<R, D, S>,
-        rhs: &StackedTensorMap<R, D, S>,
-    ) -> Result<usize, Error> {
-        for (actual, expected) in [(&lhs.signature, &self.lhs), (&rhs.signature, &self.rhs)] {
-            if let Some(field) = expected.first_mismatch(actual) {
-                return Err(Error::BatchSignatureMismatch {
-                    member: None,
-                    field,
-                });
-            }
-        }
-        if lhs.members != rhs.members {
-            return Err(Error::InvalidArgument(
-                "operand stacks have different member counts".into(),
-            ));
-        }
-        for (len, actual) in [
-            (lhs.member_len, lhs.storage.len()),
-            (rhs.member_len, rhs.storage.len()),
-        ] {
-            if actual != self.total_len(len, lhs.members)? {
-                return Err(internal_layout_error(
-                    "stacked payload length differs from its structure",
-                ));
-            }
-        }
-        Ok(lhs.members)
+        cx: &mut (impl ExecContext + ?Sized),
+        other: &Self,
+    ) -> Result<Self, Error> {
+        self.contract_owned(&mut cx.engines(), other, None)
     }
 
-    fn check_destination(
+    fn contract_owned(
         &self,
-        dst: &StackedTensorMap<R, D, S>,
-        members: usize,
+        engines: &mut Engines<'_>,
+        other: &Self,
+        spec: Option<ContractSpec<'_>>,
+    ) -> Result<Self, Error> {
+        let members = common_members(self, other)?;
+        let (space, storage) =
+            contract_stacks(engines, self, other, spec, None, |engines, replay| {
+                let len = stacked_len::<D>(replay.destination_len, members)?;
+                let mut output = symtn_tensors::zeroed_payload(len);
+                replay_members(
+                    engines,
+                    replay,
+                    members,
+                    &mut output,
+                    &self.storage,
+                    &other.storage,
+                    D::one(),
+                    ContractDestinationInit::Zeroed,
+                )?;
+                Ok(output)
+            })?;
+        self.with_space(space, storage)
+    }
+
+    /// `destination = alpha * self.contract(other, spec) + beta * destination`
+    /// for every member ([`Dest`]), as [`TensorMap::contract_into`]:
+    /// `destination` has the space of that result and the operands' member
+    /// count, `beta == 0` never reads it, and a block no GEMM reaches becomes
+    /// `beta * destination`.
+    ///
+    /// A repeated call on a serial engine allocates nothing while its scratch
+    /// fits the engine's limit; see [`Self::contract`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`TensorMap::contract_into`] that a stack can raise:
+    /// `UnsupportedContractionBraiding`, [`Error::RuleMismatch`], the
+    /// contraction's own errors, and `SpaceMismatch` for a destination of
+    /// another space. [`Error::InvalidArgument`] for operands or a
+    /// destination of different member counts. The destination is unchanged
+    /// after each of them, and unspecified after a backend error.
+    pub fn contract_into(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        other: &Self,
+        spec: ContractSpec<'_>,
+        destination: Dest<'_, Self, D>,
     ) -> Result<(), Error> {
-        if let Some(field) = self.output_signature.first_mismatch(&dst.signature) {
-            return Err(Error::BatchSignatureMismatch {
-                member: None,
-                field,
-            });
+        let (destination, alpha, beta) = destination.into_parts();
+        admit_contraction(self)?;
+        let identity = self.space.space().rule_identity();
+        if identity != other.space.space().rule_identity()
+            || identity != destination.space.space().rule_identity()
+        {
+            return Err(Error::RuleMismatch);
         }
-        if dst.members != members {
+        let members = common_members(self, other)?;
+        if destination.members != members {
             return Err(Error::InvalidArgument(
                 "destination member count differs from operands".into(),
             ));
         }
-        if dst.storage.len() != self.total_len(self.member_len, members)? {
-            return Err(internal_layout_error(
-                "destination payload length differs from its structure",
-            ));
-        }
-        Ok(())
-    }
-
-    /// Refuses a call whose operand or destination belongs to another engine
-    /// than the lease's, before any output, template or scratch upload.
-    fn admit_members(lease: &S::MembersLease<'_>, buffers: &[&S]) -> Result<(), Error> {
-        if buffers.iter().all(|buffer| S::owns_output(lease, buffer)) {
-            Ok(())
-        } else {
-            Err(Error::PlacementMismatch)
-        }
-    }
-
-    fn total_len(&self, len: usize, members: usize) -> Result<usize, Error> {
-        let total = len.checked_mul(members).ok_or_else(|| {
-            Error::InvalidArgument("stacked payload length overflows usize".into())
-        })?;
-        std::alloc::Layout::array::<D>(total).map_err(|_| {
-            Error::InvalidArgument("stacked payload allocation overflows usize".into())
-        })?;
-        Ok(total)
-    }
-
-    /// Creates independent mutable state; member count can change later. It
-    /// allocates nothing: device buffers are created by the first execution
-    /// that needs them.
-    pub fn workspace(&self) -> Result<ContractWorkspace<R, D, S>, Error> {
-        Ok(ContractWorkspace {
-            binding: Arc::clone(&self.resolution),
-            output: OutputSlot::default(),
-            members: HostContractMembersWorkspace::default(),
-            host_context: crate::engine_lease::ContextLease::new(),
-            #[cfg(feature = "cuda")]
-            members_cuda: Default::default(),
-            #[cfg(feature = "cuda")]
-            cuda_engine: None,
-        })
-    }
-
-    /// Overwrites the workspace-owned output and borrows it until the next
-    /// call. Any error follows the batched module's failure rule. The
-    /// output's inactive blocks are not rewritten: they are already zero
-    /// (see [`ContractWorkspace`]).
-    ///
-    /// On CUDA a new member count, or an engine other than the one the
-    /// retained output belongs to, allocates one zeroed output buffer;
-    /// an output of another engine is dropped, never written or kept. A
-    /// reused buffer, including one kept after a failed call, transfers no
-    /// payload. Operands of another engine are refused
-    /// ([`Error::PlacementMismatch`]) before any allocation.
-    pub fn execute<'a>(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-        lhs: &StackedTensorMap<R, D, S>,
-        rhs: &StackedTensorMap<R, D, S>,
-        workspace: &'a mut ContractWorkspace<R, D, S>,
-    ) -> Result<&'a StackedTensorMap<R, D, S>, Error> {
-        let engines = &mut cx.engines();
-        self.execute_impl(engines, lhs, rhs, workspace)
-    }
-
-    fn execute_impl<'a>(
-        &self,
-        engines: &mut Engines<'_>,
-        lhs: &StackedTensorMap<R, D, S>,
-        rhs: &StackedTensorMap<R, D, S>,
-        workspace: &'a mut ContractWorkspace<R, D, S>,
-    ) -> Result<&'a StackedTensorMap<R, D, S>, Error> {
-        self.check_workspace(workspace)?;
-        // First, so no later error of this call keeps another engine's state.
-        let mut lease = match S::lease_members(engines, &lhs.storage, workspace) {
-            Ok(lease) => lease,
-            Err(error) => return Err(workspace.output.hide(error)),
-        };
-        let buffers = workspace.output.take();
-        let prepared = self.check(lhs, rhs).and_then(|members| {
-            let total = self.total_len(self.member_len, members)?;
-            Self::admit_members(&lease, &[&lhs.storage, &rhs.storage])?;
-            Ok((members, total))
-        });
-        let (members, total) = match prepared {
-            Ok(prepared) => prepared,
-            Err(error) => return Err(workspace.output.fail(buffers, error)),
-        };
-        let mut output = match buffers.filter(|output| output.members == members) {
-            Some(output) => output,
-            None => StackedTensorMap {
-                space: self.space.clone(),
-                signature: self.output_signature.clone(),
-                storage: S::zeroed_members(&mut lease, total, self.member_len, members)?,
-                members,
-                member_len: self.member_len,
-                _payload: PhantomData,
-            },
-        };
-        let result = S::contract_members(
+        let StackedTensorMap { space, storage, .. } = destination;
+        contract_stacks(
+            &mut cx.engines(),
             self,
-            workspace,
-            &mut lease,
-            &mut output.storage,
-            (lhs.space.space().structure(), &lhs.storage),
-            (rhs.space.space().structure(), &rhs.storage),
-            members,
-            D::one(),
-            symtn_tensors::ContractDestinationInit::Zeroed,
-        );
-        drop(lease);
-        workspace.output.settle(output, result)
-    }
-
-    /// Writes every member's contraction into a checked caller destination,
-    /// `out = alpha · contract(lhs, rhs) + beta · out` per member ([`Dest`]).
-    /// `alpha` and `beta` ride the same GEMM and output-transform epilogues
-    /// as [`Self::execute`], so no mode adds a pass; each block no GEMM
-    /// writes becomes `beta · out` (a zero fill for `beta = 0`, nothing for
-    /// `beta = 1`). `beta = 0` never reads `out`.
-    ///
-    /// Validation and capability errors leave the destination unchanged;
-    /// after a backend error its payload may be partially overwritten while
-    /// its metadata stays valid. Any error follows the batched module's
-    /// failure rule.
-    ///
-    /// On CUDA the first call that zero-fills an inactive region uploads the
-    /// workspace's one-element zero; with a `beta` other than 0 and 1, the
-    /// first call at a new high-water member count grows the zero template it
-    /// scales from. Later calls transfer nothing.
-    pub fn execute_into(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-        lhs: &StackedTensorMap<R, D, S>,
-        rhs: &StackedTensorMap<R, D, S>,
-        workspace: &mut ContractWorkspace<R, D, S>,
-        dst: Dest<'_, StackedTensorMap<R, D, S>, D>,
-    ) -> Result<(), Error> {
-        let engines = &mut cx.engines();
-        self.execute_into_impl(engines, lhs, rhs, dst, workspace)
-    }
-
-    fn execute_into_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        lhs: &StackedTensorMap<R, D, S>,
-        rhs: &StackedTensorMap<R, D, S>,
-        dst: Dest<'_, StackedTensorMap<R, D, S>, D>,
-        workspace: &mut ContractWorkspace<R, D, S>,
-    ) -> Result<(), Error> {
-        let (dst, alpha, beta) = dst.into_parts();
-        self.check_workspace(workspace)?;
-        // First, so no later error of this call keeps another engine's state.
-        let mut lease = match S::lease_members(engines, &lhs.storage, workspace) {
-            Ok(lease) => lease,
-            Err(error) => return Err(workspace.output.hide(error)),
-        };
-        let result = self.check(lhs, rhs).and_then(|members| {
-            self.check_destination(dst, members)?;
-            Self::admit_members(&lease, &[&lhs.storage, &rhs.storage, &dst.storage])?;
-            S::contract_members(
-                self,
-                workspace,
-                &mut lease,
-                &mut dst.storage,
-                (lhs.space.space().structure(), &lhs.storage),
-                (rhs.space.space().structure(), &rhs.storage),
-                members,
-                alpha,
-                symtn_tensors::ContractDestinationInit::Axpby(beta),
-            )
-        });
-        result.map_err(|error| workspace.output.hide(error))
+            other,
+            Some(spec),
+            Some(space),
+            |engines, replay| {
+                replay_members(
+                    engines,
+                    replay,
+                    members,
+                    storage,
+                    &self.storage,
+                    &other.storage,
+                    alpha,
+                    ContractDestinationInit::Axpby(beta),
+                )
+            },
+        )
+        .map(drop)
     }
 }
 
-/// Immutable structural plan for composing every member pair of two stacks.
-///
-/// Per member it is the eager [`TensorMap::compose`]: TensorKit `mul!`
-/// (`linalg.jl:330-370` @cfaa073), `A`'s domain against `B`'s codomain in
-/// order, with no twist, for every braiding style. It is a [`ContractPlan`]
-/// whose kind is fixed to composition before planning, so it shares that
-/// plan's planner, executors, workspace and failure rule; the composition
-/// always resolves to the canonical fully-direct core with unit
-/// coefficients, compiled once here for every member count. The member
-/// axis exists only as a dense stride:
-///
-/// - **CUDA**: one batched GEMM per coupled sector per call, independent of
-///   the member count `B`.
-/// - **Host**: one grouped GEMM submission per call over all `B × blocks`
-///   matrices, through the caller's CPU engine.
-///
-/// The plan is independent of `B` and can be shared across threads. Each
-/// caller owns a separate [`ContractWorkspace`] for the mutable output,
-/// replay layout and CUDA templates. Inputs and an optional
-/// destination are bound and validated on every call.
-///
-/// # Supported scope
-///
-/// Identity orientation only: an adjoint operand must be materialized before
-/// it is packed.
-///
-/// [`Self::workspace`] creates the B-dependent state. On CUDA each workspace
-/// also keeps the zero and `1` templates of its fills, bound to the engine
-/// that created them: used with another engine, it drops its device state,
-/// retained outputs included, and rebuilds it there.
-///
-/// ```
-/// use std::sync::Arc;
-/// use symtn::sector::{charge, U1FusionRule};
-/// use symtn::{ComposePlan, Dest, Error, GradedSpace, StackedTensorMap, TensorMap};
-///
-/// # fn main() -> Result<(), Error> {
-/// let engine = &mut symtn::CpuEngine::serial();
-/// let rule = Arc::new(U1FusionRule);
-/// let v = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)])?;
-/// let w = GradedSpace::new(rule, [(charge(0), 3)])?;
-/// let lhs = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(
-///     engine, [&v, &v], [&w],
-/// )?])?;
-/// let rhs = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(
-///     engine, [&w], [&v],
-/// )?])?;
-/// let mut destination = StackedTensorMap::pack(&[TensorMap::<_, f64>::zeros(
-///     engine, [&v, &v], [&v],
-/// )?])?;
-///
-/// let plan = ComposePlan::new(engine, &lhs, &rhs)?;
-/// let mut workspace = plan.workspace()?;
-/// let _output = plan.execute(engine, &lhs, &rhs, &mut workspace)?;
-/// plan.execute_into(engine, &lhs, &rhs, &mut workspace, Dest::overwrite(&mut destination))?;
-/// # Ok(())
-/// # }
-/// ```
-pub struct ComposePlan<R, D, S = Vec<D>>(ContractPlan<R, D, S>);
+#[cfg(test)]
+#[path = "contract_batch/compose_tests.rs"]
+mod compose_tests;
+#[cfg(test)]
+#[path = "contract_batch_copy_c.rs"]
+mod copy_c;
+#[cfg(test)]
+#[path = "contract_batch/fermionic_unit_tests.rs"]
+mod fermionic_unit_tests;
+#[cfg(test)]
+#[path = "contract_batch_members.rs"]
+mod members;
 
-impl<R, D, S> core::fmt::Debug for ComposePlan<R, D, S> {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter
-            .debug_struct("ComposePlan")
-            .field("output_signature", &self.0.output_signature)
-            .field("member_len", &self.0.member_len)
-            .finish_non_exhaustive()
-    }
-}
-
-impl<R, D, S> ComposePlan<R, D, S>
+/// The route the methods replay for `spec` (a composition without one), and
+/// the output space.
+#[cfg(test)]
+fn route<R, D>(
+    engine: &mut dyn symtn_dense::Engine,
+    lhs: &TensorMap<R, D>,
+    rhs: &TensorMap<R, D>,
+    spec: Option<ContractSpec<'_>>,
+) -> (
+    symtn_tensors::StorageContractResolution<f64>,
+    BoundDynamicFusionMapSpace<R>,
+)
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -569,120 +322,16 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
     D: TensorScalar,
-    S: PreparedExec<R, D>,
 {
-    /// Prepares the composition of stacks with `lhs`'s and `rhs`'s
-    /// signatures. Their payloads are not read, and `B` is not fixed.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::PlacementMismatch`] for operands of different placements;
-    /// [`Error::InvalidArgument`] for stacks of different member counts; the
-    /// eager composition's structural errors for spaces that do not compose;
-    /// and [`Error::UnsupportedOnDevice`] on CUDA stacks whose transforms need
-    /// a recoupling or zero-coefficient move, which the Host plan replays.
-    pub fn new(
-        cx: &mut (impl ExecContext + ?Sized),
-        lhs: &StackedTensorMap<R, D, S>,
-        rhs: &StackedTensorMap<R, D, S>,
-    ) -> Result<Self, Error> {
-        ContractPlan::prepare(&mut cx.engines(), lhs, rhs, None).map(Self)
-    }
-
-    /// The signature of every output member.
-    pub fn output_signature(&self) -> &StructureSignature {
-        self.0.output_signature()
-    }
-
-    /// Creates independent mutable execution state for this plan; on CUDA,
-    /// the B-dependent output and zero-fill buffers, created by the first
-    /// execution that needs them.
-    pub fn workspace(&self) -> Result<ContractWorkspace<R, D, S>, Error> {
-        self.0.workspace()
-    }
-
-    /// Composes every member pair into the workspace-owned output and borrows
-    /// it for the workspace borrow's lifetime; [`ContractPlan::execute`]. On
-    /// CUDA: one batched GEMM per coupled sector, and no transfer on a warm
-    /// call.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::BatchSignatureMismatch`] with `member: None` for a stack of
-    /// another signature, and [`Error::InvalidArgument`] for operand stacks
-    /// of different member counts, all before any work. Any error follows
-    /// the batched module's failure rule.
-    pub fn execute<'a>(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-        lhs: &StackedTensorMap<R, D, S>,
-        rhs: &StackedTensorMap<R, D, S>,
-        workspace: &'a mut ContractWorkspace<R, D, S>,
-    ) -> Result<&'a StackedTensorMap<R, D, S>, Error> {
-        self.0.execute_impl(&mut cx.engines(), lhs, rhs, workspace)
-    }
-
-    /// Composes every member pair into the caller's `dst`,
-    /// `out = alpha · compose(lhs, rhs) + beta · out` per member;
-    /// [`ContractPlan::execute_into`]. `dst` must carry
-    /// [`Self::output_signature`] and the operands' member count. The blocks
-    /// no GEMM writes become `beta · out` on every call (a zero fill for
-    /// `beta = 0`; on CUDA one fill per inactive block over all members).
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::execute`], plus the same typed errors for `dst`, before
-    /// any write; any error follows the batched module's failure rule.
-    pub fn execute_into(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-        lhs: &StackedTensorMap<R, D, S>,
-        rhs: &StackedTensorMap<R, D, S>,
-        workspace: &mut ContractWorkspace<R, D, S>,
-        dst: Dest<'_, StackedTensorMap<R, D, S>, D>,
-    ) -> Result<(), Error> {
-        self.0
-            .execute_into_impl(&mut cx.engines(), lhs, rhs, dst, workspace)
-    }
+    let [lhs, rhs] = [lhs, rhs].map(|tensor| StackedTensorMap::pack(&[tensor]).unwrap());
+    let (space, resolution) = contract_stacks(
+        &mut engine.engines(),
+        &lhs,
+        &rhs,
+        spec,
+        None,
+        |_, replay| Ok(replay.resolution.clone()),
+    )
+    .unwrap();
+    (resolution, space)
 }
-
-impl<R, D, S> ContractWorkspace<R, D, S> {
-    /// Moves the output of the last successful call to the caller; `None`
-    /// after a failed call (the batched module's failure rule).
-    pub fn take_output(&mut self) -> Option<StackedTensorMap<R, D, S>> {
-        self.output.take_output()
-    }
-}
-
-impl<R, D, S: PreparedExec<R, D>> ContractWorkspace<R, D, S> {
-    /// Retained output payload and replay scratch (on CUDA, device payload
-    /// and Host layout scratch), plus on Host the dense executors' kept GEMM
-    /// staging (job records, geometry index, plan-handle slots, costs and
-    /// lane tables, charged by capacity). GEMM plans are not counted: they
-    /// live in the process-global geometry-plan cache. On CUDA the zero and
-    /// `1` templates of the fills are not counted: they are bounded by the
-    /// largest fill of one call, not by what the member count sizes.
-    pub fn retained_bytes(&self) -> usize {
-        self.members.retained_bytes()
-            + self.host_context.dense_scratch_bytes()
-            + S::retained_scratch_bytes(self)
-            + self
-                .output
-                .buffers()
-                .map(|output| {
-                    S::retained_payload_bytes(
-                        &output.storage,
-                        output.members.saturating_mul(output.member_len),
-                    )
-                })
-                .sum::<usize>()
-    }
-}
-
-#[cfg(test)]
-#[path = "contract_batch/failure_tests.rs"]
-mod failure_tests;
-
-#[cfg(test)]
-#[path = "contract_batch/fermionic_unit_tests.rs"]
-mod fermionic_unit_tests;

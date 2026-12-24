@@ -226,7 +226,7 @@ pub(crate) fn execute_dynamic_tree_execution_artifact<BT, BC, D, C>(
     contract_backend: &mut BC,
     contract_workspace: &mut BC::Workspace,
     fusion_block_workspace: &mut FusionBlockContractWorkspace,
-    scratch: &mut DynamicFusionScratchWorkspace<D>,
+    scratch: &mut DynamicFusionScratchWorkspace<D, C>,
     artifact: &DynamicTreeExecutionArtifact<C>,
     dst_structure: &Arc<BlockStructure>,
     dst_data: &mut [D],

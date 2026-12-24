@@ -382,14 +382,14 @@ impl Eq for Residency {}
 ///
 /// ```compile_fail
 /// use symtn::sector::U1FusionRule;
-/// use symtn::{ContractPlan, ContractSpec, HeteroEngine, Mixed, StackedTensorMap};
+/// use symtn::{ContractSpec, HeteroEngine, Mixed, StackedTensorMap};
 ///
-/// fn no_mixed_plan(
+/// fn no_mixed_stack(
 ///     hx: &mut HeteroEngine,
 ///     s: &StackedTensorMap<U1FusionRule, f64, Mixed<f64>>,
 ///     spec: ContractSpec<'_>,
 /// ) {
-///     let _ = ContractPlan::new(hx, s, s, spec);
+///     let _ = s.contract(hx, s, spec);
 /// }
 /// ```
 ///

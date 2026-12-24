@@ -189,7 +189,6 @@ pub(super) fn contract_request<'a>(
 
 /// The staged request of `spec`, or of a composition without one;
 /// `output_axes` is `spec`'s.
-#[cfg(feature = "autodiff")]
 pub(super) fn contract_or_compose_request<'a>(
     spec: Option<ContractSpec<'a>>,
     output_axes: &'a Option<SmallVec<[usize; 8]>>,
@@ -1386,131 +1385,6 @@ pub enum Contraction<'a> {
     Compose,
     /// [`TensorMap::planar_contract`] or [`TensorMap::planar_contract_into`].
     Planar,
-}
-
-/// The storage kernels of the prepared batches ([`ContractPlan`],
-/// [`ComposePlan`]): one plan body, with each storage supplying its lease,
-/// output payload, member replay and retained-bytes accounting. Kept apart
-/// from [`ContractExec`] so the eager execution traits carry no
-/// prepared-batch lifecycle.
-#[doc(hidden)]
-pub trait PreparedExec<R, D>: TypedStorage<R, D> {
-    /// What a prepared stack replay holds of the caller's engine from its
-    /// output allocation through its replay: the CUDA operation context on
-    /// CUDA; the engine itself on Host.
-    type MembersLease<'e>;
-
-    /// Opens one prepared replay on the caller's engine, right after the
-    /// workspace is checked against the plan and before any other check, and
-    /// drops the workspace's device state (outputs, spare, member scratch and
-    /// templates) of any other engine, so no later error of this call keeps
-    /// it. An engine of the wrong kind is refused here, before any output is
-    /// allocated; it owns none of that state either. The engine is the one of
-    /// the set that runs `operand`, the left stack's payload.
-    fn lease_members<'e>(
-        engines: &'e mut Engines<'_>,
-        operand: &Self,
-        workspace: &mut ContractWorkspace<R, D, Self>,
-    ) -> Result<Self::MembersLease<'e>, Error>;
-
-    /// A zeroed payload of `members` members of `member_len` elements each
-    /// (`total` in all).
-    fn zeroed_members(
-        lease: &mut Self::MembersLease<'_>,
-        total: usize,
-        member_len: usize,
-        members: usize,
-    ) -> Result<Self, Error>;
-
-    /// Replays `plan` on every member of the checked operands (each its
-    /// stored block structure and payload) into `dst`:
-    /// `dst = alpha · contract(lhs, rhs) + init(dst)` per member.
-    #[allow(clippy::too_many_arguments)]
-    fn contract_members(
-        plan: &ContractPlan<R, D, Self>,
-        workspace: &mut ContractWorkspace<R, D, Self>,
-        lease: &mut Self::MembersLease<'_>,
-        dst: &mut Self,
-        lhs: (&Arc<BlockStructure>, &Self),
-        rhs: (&Arc<BlockStructure>, &Self),
-        members: usize,
-        alpha: D,
-        init: symtn_tensors::ContractDestinationInit<D>,
-    ) -> Result<(), Error>;
-
-    /// Whether `buffer` belongs to the lease's engine (always on Host). A
-    /// retained output is reused, and an operand or destination admitted,
-    /// only then: a workspace used with another engine drops its outputs.
-    fn owns_output(lease: &Self::MembersLease<'_>, buffer: &Self) -> bool;
-
-    /// The workspace's retained device scratch (none on Host).
-    fn retained_scratch_bytes(workspace: &ContractWorkspace<R, D, Self>) -> usize;
-
-    /// The retained bytes of one workspace-owned output payload of `len`
-    /// elements.
-    fn retained_payload_bytes(payload: &Self, len: usize) -> usize;
-}
-
-impl<R, D: TensorScalar> PreparedExec<R, D> for Vec<D> {
-    type MembersLease<'e> = &'e mut dyn Engine;
-
-    fn lease_members<'e>(
-        engines: &'e mut Engines<'_>,
-        _: &Self,
-        _: &mut ContractWorkspace<R, D>,
-    ) -> Result<&'e mut dyn Engine, Error> {
-        Ok(host_engine(engines))
-    }
-
-    fn zeroed_members(
-        _lease: &mut &mut dyn Engine,
-        total: usize,
-        _member_len: usize,
-        _members: usize,
-    ) -> Result<Self, Error> {
-        Ok(symtn_tensors::zeroed_payload(total))
-    }
-
-    fn contract_members(
-        plan: &ContractPlan<R, D>,
-        workspace: &mut ContractWorkspace<R, D>,
-        engine: &mut &mut dyn Engine,
-        dst: &mut Self,
-        lhs: (&Arc<BlockStructure>, &Self),
-        rhs: (&Arc<BlockStructure>, &Self),
-        members: usize,
-        alpha: D,
-        init: symtn_tensors::ContractDestinationInit<D>,
-    ) -> Result<(), Error> {
-        workspace
-            .host_context
-            .context()
-            .multiplicity_free_lane::<D>()?
-            .execute_storage_contract_members_host(
-                &mut **engine,
-                &plan.resolution,
-                (plan.space.space().structure(), dst),
-                (lhs.0, lhs.1),
-                (rhs.0, rhs.1),
-                &mut workspace.members,
-                members,
-                alpha,
-                init,
-            )?;
-        Ok(())
-    }
-
-    fn owns_output(_: &&mut dyn Engine, _: &Self) -> bool {
-        true
-    }
-
-    fn retained_scratch_bytes(_workspace: &ContractWorkspace<R, D>) -> usize {
-        0
-    }
-
-    fn retained_payload_bytes(payload: &Self, _len: usize) -> usize {
-        payload.capacity().saturating_mul(std::mem::size_of::<D>())
-    }
 }
 
 impl<R, D: TensorScalar> ContractExec<R, D> for Vec<D> {

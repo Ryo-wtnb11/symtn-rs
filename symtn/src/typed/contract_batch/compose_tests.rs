@@ -1,6 +1,6 @@
-//! `ComposePlan` tests that need private plan and stack fields: the
-//! composition's route, the errors of corrupted stacks, and the CUDA zero
-//! regions of the inactive destination blocks against a hand derivation.
+//! Tests that need the route or private stack fields: the composition's
+//! route, the errors of corrupted stacks, and the CUDA zero regions of the
+//! inactive destination blocks against a hand derivation.
 
 #[cfg(feature = "cuda")]
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
@@ -38,11 +38,10 @@ fn su2_legs() -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
 
 /// The composition's route: the unswapped direct core with every job
 /// coefficient +1, never a candidate walk, `copyC` or `DynamicTree`.
-fn assert_unit_unswapped_core<R>(what: &str, plan: &ComposePlan<R, f64>)
-where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
-{
-    let resolution = &plan.0.resolution;
+fn assert_unit_unswapped_core(
+    what: &str,
+    resolution: &symtn_tensors::StorageContractResolution<f64>,
+) {
     assert!(
         resolution.copy_c().is_none() && !resolution.is_dynamic_tree(),
         "{what}"
@@ -62,13 +61,7 @@ fn composition_resolves_to_the_unswapped_unit_core() {
     let (v, w) = u1_legs();
     let lhs = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 1).unwrap();
     let rhs = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&v], 2).unwrap();
-    let plan = ComposePlan::new(
-        engine,
-        &StackedTensorMap::pack(&[&lhs]).unwrap(),
-        &StackedTensorMap::pack(&[&rhs]).unwrap(),
-    )
-    .unwrap();
-    assert_unit_unswapped_core("U1", &plan);
+    assert_unit_unswapped_core("U1", &route(engine, &lhs, &rhs, None).0);
 
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
@@ -82,99 +75,59 @@ fn composition_resolves_to_the_unswapped_unit_core() {
         .unwrap();
     let lhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&wd], |_, _| 1.0).unwrap();
     let rhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&wd], [&v], |_, _| 1.0).unwrap();
-    let left = StackedTensorMap::pack(&[&lhs]).unwrap();
-    let right = StackedTensorMap::pack(&[&rhs]).unwrap();
-    let plan = ComposePlan::new(engine, &left, &right).unwrap();
-    assert_unit_unswapped_core("fZ2xU1 dual leg", &plan);
-    assert!(!plan
-        .0
-        .resolution
+    let (compose, _) = route(engine, &lhs, &rhs, None);
+    assert_unit_unswapped_core("fZ2xU1 dual leg", &compose);
+    assert!(!compose
         .core_plan()
         .inactive_destination_regions()
         .is_empty());
-    let spec = super::super::super::ContractSpec::new(&[1], &[0], &[0], &[1]);
-    let contract = ContractPlan::new(engine, &left, &right, spec).unwrap();
-    let (core, swapped) = contract.resolution.direct_core().unwrap();
+    let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
+    let (contract, _) = route(engine, &lhs, &rhs, Some(spec));
+    let (core, swapped) = contract.direct_core().unwrap();
     assert!(!swapped);
     core.require_identity_signed_direct_replay().unwrap();
     assert!(core.require_identity_direct_replay().is_err());
 }
 
 #[test]
-fn corrupted_stack_errors_are_typed() {
+fn corrupted_stacks_fail_before_a_write_and_leave_the_engine_usable() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: a stack whose payload disagrees with its structure (reachable
-    // only through these private fields) is rejected with a typed error, and
-    // a destination likewise.
+    // What: a payload whose length disagrees with its structure (reachable
+    // only through these private fields) is a typed error on the direct Core
+    // and the CopyC route, writes no destination, and the engine's next call
+    // is right.
     let (v, w) = u1_legs();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
     let lhs = StackedTensorMap::pack(&[&a, &a]).unwrap();
     let rhs = StackedTensorMap::pack(&[&b, &b]).unwrap();
-    let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
-    let mut workspace = plan.workspace().unwrap();
-    plan.execute(engine, &lhs, &rhs, &mut workspace).unwrap();
-    let mut dst = workspace.take_output().unwrap();
-
-    // Length and structure shrunk together: only the executor sees it.
+    // Length and structure shrunk together, and the payload alone.
     let mut consistent = StackedTensorMap::pack(&[&a, &a]).unwrap();
     consistent.member_len -= 1;
     consistent
         .storage
         .truncate(consistent.member_len * consistent.members);
-    // Payload one entry short of its structure.
     let mut short = StackedTensorMap::pack(&[&a, &a]).unwrap();
     short.storage.pop();
-    let mut short_dst = StackedTensorMap::pack(&[&a, &a]).unwrap();
-    short_dst.space = dst.space.clone();
-    short_dst.signature = dst.signature.clone();
-    short_dst.member_len = dst.member_len;
-    short_dst.storage = vec![1.0; dst.storage.len() - 1];
-
-    let observed = [
-        plan.execute(engine, &consistent, &rhs, &mut workspace)
-            .map(|_| ()),
-        plan.execute(engine, &short, &rhs, &mut workspace)
-            .map(|_| ()),
-        plan.execute_into(
-            engine,
-            &short,
-            &rhs,
-            &mut workspace,
-            Dest::overwrite(&mut dst),
-        ),
-        plan.execute_into(
-            engine,
-            &lhs,
-            &rhs,
-            &mut workspace,
-            Dest::overwrite(&mut short_dst),
-        ),
-    ]
-    .map(Result::err);
-    assert!(short_dst.storage.iter().all(|&value| value == 1.0));
-    let payload = Error::Internal("stacked payload length differs from its structure");
-    // `ComposePlan` runs `ContractPlan`'s per-call checks (stricter
-    // than TensorKit): a payload whose length differs from its structure is
-    // an `Internal` error before any work. The consistent corruption reaches
-    // the route executor, which reports the operand's length (two members of
-    // 31) against the plan's (two of 32).
-    assert_eq!(
-        observed,
-        [
-            Some(Error::Operation(Box::new(
-                OperationError::ElementCountMismatch {
-                    expected: 64,
-                    actual: 62
-                }
-            ))),
-            Some(payload.clone()),
-            Some(payload),
-            Some(Error::Internal(
-                "destination payload length differs from its structure"
-            )),
-        ]
-    );
+    for codomain in [[0, 1], [1, 0]] {
+        let spec = ContractSpec::new(&[2], &[0], &codomain, &[2]);
+        let expected = lhs.contract(engine, &rhs, spec).unwrap();
+        let mut dst = lhs.contract(engine, &rhs, spec).unwrap();
+        dst.storage.fill(1.0);
+        for corrupt in [&consistent, &short] {
+            assert!(corrupt.contract(engine, &rhs, spec).is_err());
+            corrupt
+                .contract_into(engine, &rhs, spec, Dest::overwrite(&mut dst))
+                .unwrap_err();
+            assert!(dst.storage.iter().all(|&value| value == 1.0));
+        }
+        dst.storage.pop();
+        lhs.contract_into(engine, &rhs, spec, Dest::overwrite(&mut dst))
+            .unwrap_err();
+        assert!(dst.storage.iter().all(|&value| value == 1.0));
+        let again = lhs.contract(engine, &rhs, spec).unwrap();
+        assert_eq!(again.storage, expected.storage);
+    }
 }
 
 /// Every linear position of a strided region.
@@ -303,18 +256,13 @@ where
     let cpu = &mut crate::typed::CpuEngine::serial();
     let a = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &v], [&w], 11).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(cpu, [&w], [&v], 12).unwrap();
-    let plan = ComposePlan::new(
-        cpu,
-        &StackedTensorMap::pack(&[&a]).unwrap(),
-        &StackedTensorMap::pack(&[&b]).unwrap(),
-    )
-    .unwrap();
-    let resolution = &plan.0.resolution;
+    let (resolution, space) = route(cpu, &a, &b, None);
+    let member_len = space.space().required_len();
     resolution.admit_cuda_members().unwrap();
     for members in [1, 2, 17] {
         let regions = symtn_operations::cuda_transform::CudaMemberZeroRegions::prepare(
             resolution.core_plan().inactive_destination_regions(),
-            plan.0.member_len,
+            member_len,
             members,
         )
         .unwrap();

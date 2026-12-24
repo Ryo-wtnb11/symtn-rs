@@ -280,6 +280,7 @@ where
             + self.runs.capacity() * std::mem::size_of::<usize>()
             + self.negative_jobs.capacity() * std::mem::size_of::<Rank2GemmBatchJob>()
             + self.negative_runs.capacity() * std::mem::size_of::<usize>()
+            + self.inactive.capacity() * std::mem::size_of::<(Vec<usize>, Vec<isize>, isize)>()
             + self
                 .inactive
                 .iter()

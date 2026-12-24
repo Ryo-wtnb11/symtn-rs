@@ -133,12 +133,17 @@ Destination methods expose output reuse and validate layout, aliasing and
 ownership. They do not provide general transactional rollback after execution
 starts; each method documents its error guarantees.
 
-Prepared APIs are operation-specific. `ContractPlan` and `ComposePlan` share
-`ContractWorkspace`; `EighFullPlan` has `EighFullWorkspace`. Immutable plans
-hold structural assumptions; workspaces hold execution scratch and output
-buffers where documented. Bindings are checked per call. `StackedTensorMap`
-is an expert fixed-stride representation of homogeneous members, not a
-required container for ordinary operations. There is no general public work
+`StackedTensorMap` is an expert fixed-stride representation of homogeneous
+members, not a required container for ordinary operations. Host stacks
+contract by plain methods with the names of `TensorMap` (`contract`,
+`compose`, `contract_into`): the route comes from the structure cache the
+eager contraction uses, and the scratch from the caller's engine.
+
+Prepared APIs are operation-specific. `EighFullPlan` has `EighFullWorkspace`;
+for CUDA stacks only (feature `cuda`), `ContractPlan` and `ComposePlan` share
+`ContractWorkspace`. Immutable plans hold structural assumptions; workspaces
+hold execution scratch and output buffers where documented. Bindings are
+checked per call. There is no general public work
 graph or symtn-owned second CPU scheduler.
 
 Moving a whole tensor between storages is an explicit `place(&mut engine)`

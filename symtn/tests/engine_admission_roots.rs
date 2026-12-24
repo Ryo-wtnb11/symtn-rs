@@ -17,9 +17,7 @@
 
 use num_complex::Complex64;
 use symtn::sector::{charge, U1FusionRule};
-use symtn::{
-    ContractPlan, CpuEngine, Dest, GradedSpace, LegSelection, StackedTensorMap, TensorMap,
-};
+use symtn::{CpuEngine, Dest, GradedSpace, LegSelection, StackedTensorMap, TensorMap};
 use symtn_operations::host_pool::{eager_test_engine, test_engine};
 use symtn_operations::settle_movement_calibration;
 use tenferro_cpu::threadteam::ledger;
@@ -324,8 +322,6 @@ macro_rules! non_forking_ops_create_no_root {
             let stacked =
                 |t: &TensorMap<U1FusionRule, $d>| StackedTensorMap::pack(&[t, t]).unwrap();
             let (left, right) = (stacked(&lhs), stacked(&rhs));
-            let plan = ContractPlan::new(setup, &left, &right, COMPOSE).unwrap();
-            let mut workspace = plan.workspace().unwrap();
             let mut stacked_out = stacked(&out);
 
             let one = <$d>::from(1.0);
@@ -400,11 +396,10 @@ macro_rules! non_forking_ops_create_no_root {
                     cases.push((
                         "inactive stacked contraction",
                         roots_of(&mut engine, |e| {
-                            plan.execute_into(
+                            left.contract_into(
                                 e,
-                                &left,
                                 &right,
-                                &mut workspace,
+                                COMPOSE,
                                 Dest::scaled(&mut stacked_out, one, beta),
                             )
                             .unwrap()

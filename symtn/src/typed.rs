@@ -26,7 +26,7 @@
 //! - **Storage**, from the third parameter of [`TensorMap`]: `S` is `Vec<D>`
 //!   (Host), `CudaStorage<D>`, or `Tracked` (feature `autodiff`: a Host
 //!   payload recorded for automatic differentiation), and the sealed family traits
-//!   `TransformExec`, `ContractExec`, `PreparedExec`, `TraceExec`,
+//!   `TransformExec`, `ContractExec`, `TraceExec`,
 //!   `TwistExec`, `FlipExec`, `FactorExec`, `LqExec`, `PolarExec`, `RestrictExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
 //!   `MaterializeExec` and `StackExec` (all subtraits of `TypedStorage`
 //!   except `StackExec`, which is payload-only) supply only the storage kernels
@@ -131,10 +131,11 @@ use crate::tensor_product::{
 
 mod batched;
 pub use batched::{
-    BatchError, ComposePlan, ContractPlan, ContractWorkspace, EighFullPlan, EighFullWorkspace,
-    EighStackOutput, MemberFault, PayloadRepresentation, SignatureField, StackedTensorMap,
-    StructureSignature,
+    BatchError, EighFullPlan, EighFullWorkspace, EighStackOutput, MemberFault,
+    PayloadRepresentation, SignatureField, StackedTensorMap, StructureSignature,
 };
+#[cfg(feature = "cuda")]
+pub use batched::{ComposePlan, ContractPlan, ContractWorkspace};
 
 #[cfg(test)]
 mod lazy_adjoint_tests;
@@ -245,11 +246,11 @@ mod contract_ops;
 pub(crate) use checked_generic_contract::TraceExec;
 pub use contract_ops::ContractSpec;
 #[cfg(feature = "autodiff")]
-pub use contract_ops::PlannedRoute;
+use contract_ops::Contraction;
 #[cfg(feature = "autodiff")]
-use contract_ops::{contract_or_compose_request, Contraction};
-use contract_ops::{contract_request, ContractInput};
-pub use contract_ops::{ContractExec, ContractReplay, PreparedExec};
+pub use contract_ops::PlannedRoute;
+use contract_ops::{contract_or_compose_request, contract_request, ContractInput};
+pub use contract_ops::{ContractExec, ContractReplay};
 pub mod __network;
 #[cfg(feature = "cuda")]
 mod cuda_contract;

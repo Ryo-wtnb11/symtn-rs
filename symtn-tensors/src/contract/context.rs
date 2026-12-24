@@ -39,7 +39,7 @@ use super::planar::PlanarContractOrders;
 use super::resolution::try_compile_oriented_storage_contract_plan;
 use super::resolution::{
     try_compile_oriented_storage_contract_candidate_plan, ContractKind, ContractRoute, CopyCRoute,
-    CoreMiss, CoreRoute, StorageContractResolution,
+    CoreMiss, CoreRoute, StorageContractResolution, PART_IS_PLANNED_WHOLE,
 };
 use super::route_host::RouteDestination;
 use super::scratch::DynamicFusionScratchWorkspace;
@@ -61,7 +61,7 @@ pub struct TensorContractFusionExecutionContext<
     contract_backend: BC,
     contract_workspace: BC::Workspace,
     fusion_block_workspace: FusionBlockContractWorkspace,
-    fusion_scratch: DynamicFusionScratchWorkspace<D>,
+    fusion_scratch: DynamicFusionScratchWorkspace<D, C>,
     #[cfg(test)]
     last_top_level_resolution_was_core: bool,
     #[cfg(test)]
@@ -79,12 +79,12 @@ where
     D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     C: DenseBlockScalar,
 {
-    /// Replays an admitted route (Core, CopyC or DynamicTree) over uniform
-    /// member-major Host stacks through the one Host route executor, with
-    /// this lane's tree and contract resources and the caller's workspace:
-    /// `dst = alpha · contract(lhs, rhs) + init(dst)` per member. `init` is
-    /// [`ContractDestinationInit::Zeroed`] only when `dst`'s inactive blocks
-    /// are already zero.
+    /// Replays a whole route over uniform member-major Host stacks, in this
+    /// lane's scratch: `dst = alpha · contract(lhs, rhs) + init(dst)` per
+    /// member. `init` is [`ContractDestinationInit::Zeroed`] only when
+    /// `dst`'s inactive blocks are already zero. The core is admitted alike
+    /// at every member count: fully direct, untransformed operands, job
+    /// coefficients exactly +1 or -1.
     #[doc(hidden)]
     #[allow(clippy::too_many_arguments)]
     pub fn execute_storage_contract_members_host(
@@ -94,7 +94,6 @@ where
         dst: (&Arc<BlockStructure>, &mut [D]),
         lhs: (&Arc<BlockStructure>, &[D]),
         rhs: (&Arc<BlockStructure>, &[D]),
-        workspace: &mut super::route_host::HostContractMembersWorkspace<D, C>,
         members: usize,
         alpha: D,
         init: ContractDestinationInit<D>,
@@ -102,26 +101,30 @@ where
     where
         C: std::ops::Neg<Output = C>,
     {
-        let (tree_backend, _) = self.tree_context.backend_workspace_mut();
-        super::route_host::execute_members_host(
+        if matches!(resolution.route, ContractRoute::Part(_)) {
+            return Err(PART_IS_PLANNED_WHOLE);
+        }
+        resolution
+            .core_plan()
+            .require_identity_signed_direct_replay()?;
+        super::route_host::execute_route_host(
             engine,
-            tree_backend,
-            &mut self.contract_backend,
-            &mut self.contract_workspace,
-            &mut self.fusion_block_workspace,
-            super::route_host::MemberRoute::Resolution {
-                resolution,
-                lhs: lhs.0,
-                rhs: rhs.0,
+            &mut super::route_host::MemberTreeStage {
+                backend: self.tree_context.backend_mut(),
+                workspaces: &mut self.stage_workspaces,
             },
-            dst.0,
-            workspace,
-            dst.1,
-            lhs.1,
-            rhs.1,
+            &mut super::fusion_block::BackendRank2Gemm::<_, _, C>::new(
+                &mut self.contract_backend,
+                &mut self.contract_workspace,
+            ),
+            &mut self.fusion_block_workspace,
+            self.fusion_scratch.route_scratch(),
+            resolution,
+            (dst.0, RouteDestination::Into(dst.1, init)),
+            lhs,
+            rhs,
             members,
             alpha,
-            init,
         )
     }
 }
@@ -227,7 +230,7 @@ where
     BC: TensorContractBackend<D, C, Workspace = super::backend::TensorContractWorkspace<D>>,
 {
     /// Allocated Host capacity this lane retains between calls: the fusion
-    /// lhs/rhs/core-destination scratch, the fusion-core
+    /// lhs/rhs/core-destination scratch, the stacked core expansion, the fusion-core
     /// replay bookkeeping, the tree-transform workspaces (the tree
     /// context's and one per contraction stage, coefficient packs included),
     /// and the planning scratch. The dense executors'
@@ -246,8 +249,8 @@ where
     }
 
     /// Offers each payload-sized buffer of this lane to `shed` and releases
-    /// the ones it accepts: the fusion operand copies, the core destination
-    /// and the tree-transform packs. Structure-derived state (coefficient
+    /// the ones it accepts: the fusion operand copies, the core destination,
+    /// the stacked core expansion and the tree-transform packs. Structure-derived state (coefficient
     /// packs, planning scratch, replay bookkeeping) is never offered, so a
     /// lane that sheds rebuilds only payload buffers.
     #[doc(hidden)]
@@ -569,9 +572,9 @@ where
     /// rhs) + init(dst)`, the composition sibling of
     /// [`Self::tensorcontract_planned_into`]. A's domain against B's
     /// codomain, no fermionic supertrace twist, every braiding style. It
-    /// plans through [`plan_compose`], as `ComposePlan` does, so the
-    /// destination must have its space's canonical layout. Lazy adjoint
-    /// operands stay storage-conjugate; neither is materialized.
+    /// plans through [`plan_compose_in`], so the destination must have its
+    /// space's canonical layout. Lazy adjoint operands stay storage-conjugate;
+    /// neither is materialized.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn tensorcompose_planned_into<R>(
         &mut self,
@@ -669,8 +672,8 @@ where
 
     /// The contraction planner: TensorKit 0.17.0 (cfaa073) `contract!`
     /// (`tensoroperations.jl:314-357`) under `contract_memcost`
-    /// (`:358-368`). Every contraction route — Host eager, the device, `ContractPlan` and prepared
-    /// — is chosen here.
+    /// (`:358-368`). Every contraction route — of one tensor or a stack, Host or device — is
+    /// chosen by its ladder.
     ///
     /// The ladder: the canonical fully-direct core
     /// ([`try_compile_storage_contract_core_route`]), then
@@ -813,10 +816,9 @@ where
     /// `tensoradd!(C, Cnew, pAB, false, α, β)`. TensorKit allocates `Cnew` per
     /// call (`tensoralloc_add(..., Val(true))`); here the context, and with it
     /// the temporary, is reused: an eager call's context is kept in the
-    /// caller's CPU engine between calls (`symtn::scratch`), a prepared
-    /// context by its owner. Stale values are never read: eager scratch
-    /// carries no core slot, so the core writes the temporary with a
-    /// strong-zero `beta = 0`, inactive blocks included.
+    /// caller's CPU engine between calls (`symtn::scratch`). Stale values
+    /// are never read: the core writes the temporary with a strong-zero
+    /// `beta = 0`, inactive blocks included.
     #[cfg(any(test, feature = "testing"))]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn execute_contract_route_host(
@@ -1556,6 +1558,20 @@ where
     )
 }
 
+/// [`plan_compose_in`] for a multiplicity-free rule.
+#[cfg(test)]
+pub(crate) fn plan_compose<R>(
+    dst_space: &BoundDynamicFusionMapSpace<R>,
+    lhs: FusionOperand<'_>,
+    rhs: FusionOperand<'_>,
+) -> Result<StorageContractResolution<R::Scalar>, OperationError>
+where
+    R: MultiplicityFreeRigidSymbols,
+    R::Scalar: DenseBlockScalar,
+{
+    plan_compose_in::<MultiplicityFreeAdmissionMode, R>(PlanTarget::bound(dst_space), lhs, rhs)
+}
+
 /// The planner for a composition, TensorKit 0.17.0 (cfaa073) `mul!(C, A, B)`
 /// (`linalg.jl:330-370`): A's domain against B's codomain in
 /// order, the identity output, no twist and no candidate walk, resolved to
@@ -1570,20 +1586,6 @@ where
 ///
 /// Free function, not a context method: the core resolves entirely from
 /// the operands, so planning a composition takes no execution context.
-#[doc(hidden)]
-pub fn plan_compose<R>(
-    dst_space: &BoundDynamicFusionMapSpace<R>,
-    lhs: FusionOperand<'_>,
-    rhs: FusionOperand<'_>,
-) -> Result<StorageContractResolution<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: DenseBlockScalar,
-{
-    plan_compose_in::<MultiplicityFreeAdmissionMode, R>(PlanTarget::bound(dst_space), lhs, rhs)
-}
-
-/// [`plan_compose`] in either admission mode `M`.
 pub(crate) fn plan_compose_in<M, R>(
     target: PlanTarget<'_, R, M::SpaceAuthority<'_>>,
     lhs: FusionOperand<'_>,
