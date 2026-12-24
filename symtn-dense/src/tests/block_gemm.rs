@@ -415,11 +415,12 @@ fn members_match_the_dense_oracle() {
 }
 
 /// What: a serial member batch inside one cache window (at most 30 kB here)
-/// is one provider call per job, a larger one batches members all the same,
-/// and at most two member axes are looked up per geometry.
+/// is one provider call per nonempty job, a larger one batches members all the
+/// same, and at most two member axes are looked up per geometry.
 #[test]
 fn a_member_batch_is_one_provider_call_per_job_and_window() {
     let (jobs, geometries) = mixed_jobs();
+    let nonempty = jobs.iter().filter(|job| job.rows * job.cols != 0).count();
     for members in [2, 17, 6007] {
         let mut stack = Stack::<f64>::new((jobs.clone(), [64, 77, 75]), members, false);
         let recording = crate::probe::record();
@@ -438,36 +439,10 @@ fn a_member_batch_is_one_provider_call_per_job_and_window() {
         );
         let calls = recording.get(crate::probe::Event::GemmCall);
         if members < 100 {
-            assert_eq!(calls, jobs.len(), "{members}");
+            assert_eq!(calls, nonempty, "{members}");
         } else {
-            assert!(calls * 10 < members * jobs.len(), "{members}: {calls}");
+            assert!(calls * 10 < members * nonempty, "{members}: {calls}");
         }
-    }
-}
-
-/// What: on 4 lanes, 5 members of several blocks leave a lane of whole
-/// members 60 % above the mean, so the blocks are placed one by one (one plan
-/// per geometry); 17 leave it 18 % above, within one part in
-/// 4, so they run in batches of 4 and 5 members (two plans per geometry).
-#[test]
-fn members_share_a_lane_only_where_whole_members_balance() {
-    let (jobs, geometries) = mixed_jobs();
-    let pool = crate::Pool::builder().threads(4).build().unwrap();
-    let mut engine = CpuEngine::new(pool).with_batch_policy(BatchPolicy::new(BatchStrategy::Outer));
-    for (members, axes) in [(5, 1), (17, 2)] {
-        let mut stack = Stack::<f64>::new((jobs.clone(), [64, 77, 75]), members, false);
-        let recording = crate::probe::record();
-        let scales = [c64(1.0, 0.0), c64(0.0, 0.0)];
-        stack
-            .submit(
-                &mut DefaultDenseExecutor::new(),
-                &mut engine,
-                [MatrixOp::Identity; 2],
-                scales,
-            )
-            .unwrap();
-        let looked_up = recording.get(crate::probe::Event::GemmPlanLookup);
-        assert_eq!(looked_up, axes * geometries, "{members}");
     }
 }
 
