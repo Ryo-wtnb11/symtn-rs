@@ -256,14 +256,14 @@ where
         if let Some(spectrum) = S::as_host(EXEC, self).and_then(TensorMap::spectrum) {
             admit_host_engine(engines)?;
             let norm = compact_norm(spectrum, self.logical_space().provider(), p)?;
-            return S::host_norm(norm);
+            return S::host_norm(EXEC, norm);
         }
         // Every entrywise norm is adjoint invariant: reduce the parent's
         // payload without materializing the logical adjoint.
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
-            return S::dense_norm(engines, &view.parent_tensor(), p);
+            return S::dense_norm(EXEC, engines, &view.parent_tensor(), p);
         }
-        S::dense_norm(engines, self, p)
+        S::dense_norm(EXEC, engines, self, p)
     }
 
     /// Returns the quantum-dimension-weighted Frobenius inner product
@@ -331,13 +331,14 @@ where
                 admit_host_engine(engines)?;
             }
             if let Some(value) = lhs.compact_inner_arms(rhs)? {
-                return S::host_inner(value);
+                return S::host_inner(EXEC, value);
             }
         }
-        S::dense_inner(engines, self, other)
+        S::dense_inner(EXEC, engines, self, other)
     }
 }
 
+#[allow(private_bounds)]
 impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
@@ -430,7 +431,7 @@ pub(super) fn inverse_norm<F: FactorScalar + Into<f64>>(norm: F) -> Result<F, Er
 /// precision scales through [`TensorMap::scale`], a tracked scalar through
 /// the tracked scale by a scalar.
 #[doc(hidden)]
-pub trait ScaleByInverse<R, D, S>
+pub(crate) trait ScaleByInverse<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -519,16 +520,17 @@ where
 
     /// A compact arm's norm as [`Self::Norm`]. Reached only after `as_host`
     /// returned `Some`, so a storage without Host tensors never builds one.
-    fn host_norm(value: <D as FactorScalar>::Real) -> Result<Self::Norm, Error>
+    fn host_norm(_: ExecToken, value: <D as FactorScalar>::Real) -> Result<Self::Norm, Error>
     where
         D: FactorScalar;
 
     /// A compact arm's inner product as [`Self::Inner`], as
     /// [`Self::host_norm`].
-    fn host_inner(value: D) -> Result<Self::Inner, Error>;
+    fn host_inner(_: ExecToken, value: D) -> Result<Self::Inner, Error>;
 
     /// `norm(t, p)` of an owned dense tensor, `p` already validated.
     fn dense_norm(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         p: f64,
@@ -537,6 +539,7 @@ where
     /// `inner(x, y)` of two dense operands, owned or lazy adjoint, on one
     /// space.
     fn dense_inner(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         x: &TensorMap<R, D, Self>,
         y: &TensorMap<R, D, Self>,
@@ -552,15 +555,19 @@ where
     type Norm = <D as FactorScalar>::Real;
     type Inner = D;
 
-    fn host_norm(value: <D as FactorScalar>::Real) -> Result<<D as FactorScalar>::Real, Error> {
+    fn host_norm(
+        _: ExecToken,
+        value: <D as FactorScalar>::Real,
+    ) -> Result<<D as FactorScalar>::Real, Error> {
         Ok(value)
     }
 
-    fn host_inner(value: D) -> Result<D, Error> {
+    fn host_inner(_: ExecToken, value: D) -> Result<D, Error> {
         Ok(value)
     }
 
     fn dense_norm(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D>,
         p: f64,
@@ -585,6 +592,7 @@ where
     }
 
     fn dense_inner(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         x: &TensorMap<R, D>,
         y: &TensorMap<R, D>,
@@ -929,11 +937,11 @@ where
                 // `DiagonalTensorMap`, read straight off the stored values.
                 let weight_of = run_cached_dim(self.logical_space().provider());
                 let trace = spectrum_weighted_sum(spectrum, weight_of, |value| value)?;
-                return S::host_inner(trace);
+                return S::host_inner(EXEC, trace);
             }
             if let TypedTensorRepr::Adjoint(view) = &host.repr {
                 let parent = view.parent_tensor().tr(&mut *engines)?;
-                return S::host_inner(FactorScalar::adjoint(parent));
+                return S::host_inner(EXEC, FactorScalar::adjoint(parent));
             }
         }
         S::dense_tr(engines, self)

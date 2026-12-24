@@ -529,6 +529,7 @@ where
     /// A storage factors only through it, so the factorizations need no
     /// transform family: a storage without one refuses a moved split here.
     fn with_factor_view<T>(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
@@ -541,6 +542,7 @@ where
 
     /// Compact QR of `t`'s current split.
     fn qr_compact(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Qr<TensorMap<R, D, Self>>, Error>;
@@ -548,12 +550,14 @@ where
     /// Compact SVD of `t`'s current split.
     #[allow(clippy::type_complexity)]
     fn svd_compact(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Svd<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error>;
 
     /// [`TensorMap::svd_trunc`] of `t`'s matrix view `rows <- cols`.
     fn svd_trunc(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
@@ -569,6 +573,7 @@ where
     /// Hermitian eigendecomposition of `t`'s current split.
     #[allow(clippy::type_complexity)]
     fn eigh_full(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
@@ -578,6 +583,7 @@ where
     /// `buffers` (allocated when `None`) and `workspace`'s sorted spectra,
     /// after the plan checked the workspace and the source signature.
     fn eigh_full_stack(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         plan: &EighFullPlan<R, D, Self>,
         source: &StackedTensorMap<R, D, Self>,
@@ -751,6 +757,7 @@ where
     type Spectrum = Vec<RealOf<D>>;
 
     fn with_factor_view<T>(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D>,
         rows: &[usize],
@@ -765,6 +772,7 @@ where
     }
 
     fn qr_compact(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D>,
     ) -> Result<Qr<TensorMap<R, D>>, Error> {
@@ -776,6 +784,7 @@ where
     }
 
     fn svd_compact(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D>,
     ) -> Result<Svd<TensorMap<R, D>, TensorMap<R, RealOf<D>>>, Error> {
@@ -783,6 +792,7 @@ where
     }
 
     fn svd_trunc(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D>,
         rows: &[usize],
@@ -803,6 +813,7 @@ where
     }
 
     fn eigh_full(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D>,
         hermitian_tol: HermitianTol,
@@ -811,6 +822,7 @@ where
     }
 
     fn eigh_full_stack(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         plan: &EighFullPlan<R, D>,
         source: &StackedTensorMap<R, D>,

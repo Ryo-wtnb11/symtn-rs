@@ -257,15 +257,16 @@ where
     type Norm = <D as FactorScalar>::Real;
     type Inner = D;
 
-    fn host_norm(_: <D as FactorScalar>::Real) -> Result<Self::Norm, Error> {
+    fn host_norm(_: ExecToken, _: <D as FactorScalar>::Real) -> Result<Self::Norm, Error> {
         Err(Error::Internal("a device tensor has no compact arm"))
     }
 
-    fn host_inner(_: D) -> Result<D, Error> {
+    fn host_inner(_: ExecToken, _: D) -> Result<D, Error> {
         Err(Error::Internal("a device tensor has no compact arm"))
     }
 
     fn dense_norm(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         p: f64,
@@ -280,6 +281,7 @@ where
     }
 
     fn dense_inner(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         x: &TensorMap<R, D, Self>,
         y: &TensorMap<R, D, Self>,

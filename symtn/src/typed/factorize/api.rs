@@ -288,8 +288,8 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Qr<Self>, Error> {
-        S::with_factor_view(engines, self, rows, cols, |t, engines| {
-            S::qr_compact(engines, t)
+        S::with_factor_view(EXEC, engines, self, rows, cols, |t, engines| {
+            S::qr_compact(EXEC, engines, t)
         })
     }
 
@@ -443,8 +443,8 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Svd<Self, SpectrumMap<R, D, S>>, Error> {
-        S::with_factor_view(engines, self, rows, cols, |t, engines| {
-            S::svd_compact(engines, t)
+        S::with_factor_view(EXEC, engines, self, rows, cols, |t, engines| {
+            S::svd_compact(EXEC, engines, t)
         })
     }
 
@@ -544,7 +544,7 @@ where
         R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
     {
         let engines = &mut cx.engines();
-        S::svd_trunc(engines, self, rows, cols, truncation)
+        S::svd_trunc(EXEC, engines, self, rows, cols, truncation)
     }
 
     /// Returns the Hermitian eigendecomposition `self = v * d * v^H` as an
@@ -694,8 +694,8 @@ where
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Self, SpectrumMap<R, D, S>>, Error> {
-        S::with_factor_view(engines, self, rows, cols, |t, engines| {
-            S::eigh_full(engines, t, hermitian_tol)
+        S::with_factor_view(EXEC, engines, self, rows, cols, |t, engines| {
+            S::eigh_full(EXEC, engines, t, hermitian_tol)
         })
     }
 }

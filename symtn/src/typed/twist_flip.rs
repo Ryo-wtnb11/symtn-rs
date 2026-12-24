@@ -1,5 +1,6 @@
 use super::*;
 
+#[allow(private_bounds)]
 impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
@@ -208,7 +209,7 @@ pub(super) fn twist_block_factor<'a, C: CategoricalScalar + Copy>(
 /// admission, the representation arms and the θ authority, and calls this
 /// once, last, with the per-block factor.
 #[doc(hidden)]
-pub trait TwistExec<R, D>: TypedStorage<R, D> {
+pub(crate) trait TwistExec<R, D>: TypedStorage<R, D> {
     /// A fresh owned dense payload on owned `t`'s space with every block
     /// scaled by `factor_of(block key)`; `operation` names the call in a
     /// capability error.

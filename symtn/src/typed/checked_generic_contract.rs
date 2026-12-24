@@ -288,6 +288,7 @@ where
     }
 }
 
+#[allow(private_bounds)]
 impl<R, D> TypedTensorTraceDispatch<R, D> for MultiplicityFreeAdmissionMode
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
@@ -344,6 +345,7 @@ where
     }
 }
 
+#[allow(private_bounds)]
 impl<R, D> TypedTensorTraceDispatch<R, D> for CheckedGenericAdmissionMode
 where
     R: TypedSectorAdmission<
@@ -408,7 +410,7 @@ where
 /// [`TypedStorage::as_host`]); it is always `None` on a storage without
 /// compact data.
 #[doc(hidden)]
-pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
+pub(crate) trait TraceExec<R, D>: ElementwiseExec<R, D> {
     /// `alpha · trace(source)` into a fresh payload of `structure`'s destination
     /// (`dst_nout` its codomain rank), reading `source`'s stored payload (a
     /// lazy adjoint's parent).
@@ -682,6 +684,7 @@ where
     }))
 }
 
+#[allow(private_bounds)]
 impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,

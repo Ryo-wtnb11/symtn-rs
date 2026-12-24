@@ -3,6 +3,7 @@ use super::*;
 use crate::typed::ensure_cuda_owns;
 use crate::typed::Engines;
 use crate::typed::ExecContext;
+use crate::typed::EXEC;
 
 /// The factors of one [`EighFullPlan::execute`], borrowed from its workspace.
 ///
@@ -568,7 +569,8 @@ where
         // The stack call drops buffers of another engine before it checks
         // the source, so no error keeps them.
         let mut buffers = workspace.output.take();
-        if let Err(error) = S::eigh_full_stack(engines, self, source, &mut buffers, workspace) {
+        if let Err(error) = S::eigh_full_stack(EXEC, engines, self, source, &mut buffers, workspace)
+        {
             return Err(workspace.output.fail(buffers, error));
         }
         if let Err(error) = self.publish(workspace, source.members) {

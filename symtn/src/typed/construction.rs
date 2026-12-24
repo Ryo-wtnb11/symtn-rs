@@ -447,6 +447,7 @@ where
     }
 }
 
+#[allow(private_bounds)]
 impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,

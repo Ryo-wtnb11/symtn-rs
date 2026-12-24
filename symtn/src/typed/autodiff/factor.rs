@@ -28,6 +28,7 @@ where
     type Spectrum = Tracked;
 
     fn with_factor_view<T>(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
@@ -42,6 +43,7 @@ where
     }
 
     fn qr_compact(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Qr<TensorMap<R, D, Self>>, Error> {
@@ -50,6 +52,7 @@ where
     }
 
     fn svd_compact(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Svd<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
@@ -57,6 +60,7 @@ where
     }
 
     fn svd_trunc(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
@@ -92,6 +96,7 @@ where
     }
 
     fn eigh_full(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
@@ -100,6 +105,7 @@ where
     }
 
     fn eigh_full_stack(
+        _: ExecToken,
         _: &mut Engines<'_>,
         _: &EighFullPlan<R, D, Self>,
         _: &StackedTensorMap<R, D, Self>,

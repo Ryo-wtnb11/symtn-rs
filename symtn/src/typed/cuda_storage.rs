@@ -75,6 +75,7 @@ where
     type Output = CudaStorage<To>;
 
     fn convert(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, To, CudaStorage<To>>, Error> {

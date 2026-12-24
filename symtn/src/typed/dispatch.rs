@@ -624,6 +624,7 @@ where
 
 /// Partial categorical trace execution selected by provider-owned mode.
 #[doc(hidden)]
+#[allow(private_bounds)]
 pub trait TypedTensorTraceDispatch<R, D>: TypedTensorModeDispatch<R>
 where
     R: TypedSectorAdmission,

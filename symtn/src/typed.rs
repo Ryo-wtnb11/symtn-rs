@@ -37,13 +37,21 @@
 //! `symtn-network` names through `__network`. A method of a trait without a
 //! path is still reachable through a bound a caller can name, when the trait
 //! is a supertrait of it or bounds one of its associated types: `R::Mode` of a
-//! [`TensorRule`] reaches every `Typed*Dispatch` trait, and `ContractExec` and
-//! `TransformExec` reach `TypedStorage`. The methods of those traits, and of
-//! the ones `__network` names, therefore take an `ExecToken` (`storage.rs`), a
-//! value only this crate can construct: no caller skips the admission the
-//! typed body performs. The other family traits are reached by no such bound,
-//! so their kernels take none; a kernel trait that becomes nameable, or a
-//! supertrait of a nameable one, needs the token.
+//! [`TensorRule`] reaches every `Typed*Dispatch` trait, and a [`TensorStore`]
+//! reaches `TypedStorage` and the families all storages have. No caller may
+//! skip the admission the typed body performs, so such a trait closes its
+//! methods in one of two ways:
+//!
+//! - it is `pub(crate)`, which makes them private to a caller
+//!   (`ElementwiseExec`, `TwistExec`, `TraceExec`, `ScaleByInverse`);
+//! - its methods take an `ExecToken` (`storage.rs`), a value only this crate
+//!   can construct. Why not `pub(crate)` everywhere: a caller cannot use a
+//!   public method whose signature names an associated type of a private
+//!   trait, as `norm`, `inner`, `convert` and the factorizations do, and
+//!   another crate names the `__network` traits.
+//!
+//! The other family traits are reached by no such bound, so their kernels
+//! need neither; one that becomes reachable needs one of the two.
 //!
 //! **CUDA bounds** are stated per impl, not once: each rule-generic `CudaStorage`
 //! impl of a family trait (and each inherent CUDA
@@ -138,7 +146,7 @@ pub use serialization::{
 };
 
 mod scalar;
-pub use linear_ops::ElementwiseExec;
+pub(crate) use linear_ops::ElementwiseExec;
 use linear_ops::{
     axpby_into_checked, destination_precheck, destination_slice, destination_storage_mut,
     require_destination_space,
@@ -234,7 +242,7 @@ mod cat;
 mod compact_arms;
 mod construction;
 mod contract_ops;
-pub use checked_generic_contract::TraceExec;
+pub(crate) use checked_generic_contract::TraceExec;
 pub use contract_ops::ContractSpec;
 #[cfg(feature = "autodiff")]
 pub use contract_ops::PlannedRoute;
@@ -275,8 +283,8 @@ use restrict::restrict_payload;
 pub use restrict::RestrictExec;
 mod storage;
 pub(crate) use storage::sealed::{ExecToken, EXEC};
-pub use storage::TypedStorage;
 pub(crate) use storage::{admit_host_engine, host_engine, resolve_engine, with_context_lease};
+pub use storage::{TensorStore, TypedStorage};
 #[cfg(feature = "cuda")]
 mod cuda_storage;
 #[cfg(feature = "cuda")]
