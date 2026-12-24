@@ -448,8 +448,12 @@ as blocks of their own: sub-views of the input and disjoint chunks of the
 compact destinations. This holds for a block alone in its call too, under
 `Auto` and the forced policies. Blocks stay whole where the batch runs on one
 lane (a serial engine, `Inner`, `Sequential`, or too little estimated time),
-and where whole blocks already load every lane to within one part in L of the
-mean, since each piece costs a registration. A cut block still has one
+and where the whole blocks already balance: a cut may leave a lane up to
+`(L - 1) / L` of one item of every block above the mean load, so whole blocks
+whose fullest lane is no further above it are kept, unless it is more than one
+part in L above the mean. A forced policy applies no cost check to the items
+of a batch, as it applies none to separate blocks: under `Outer` a lone input
+of a few tiny items pays the fork, 1 to 2 µs. A cut block still has one
 outcome, the failure of its lowest failing piece. With several batch axes the
 outermost one of more than one entry is cut. On a pooled engine the solver may
 give a piece another thread width than the whole input, which can change the

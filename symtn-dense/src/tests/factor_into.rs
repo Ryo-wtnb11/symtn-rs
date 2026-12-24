@@ -76,6 +76,8 @@ fn strides(shape: &[usize]) -> Vec<usize> {
 /// One input's owned destination buffers and their layouts.
 struct Buffers<T: Elem> {
     factors: [Vec<T>; 2],
+    /// Where the first factor's view starts in its buffer.
+    offset: usize,
     spectrum: Vec<T::Real>,
     shapes: [Vec<usize>; 3],
     strides: [Vec<usize>; 3],
@@ -123,6 +125,7 @@ impl<T: Elem> Buffers<T> {
         };
         Self {
             factors: factor_shapes.map(|shape| vec![T::make(fill); len(shape)]),
+            offset: 0,
             spectrum: vec![
                 T::Real::make(fill);
                 if matches!(
@@ -152,49 +155,60 @@ impl<T: Elem> Buffers<T> {
 
     fn dest(&mut self, op: DenseFactorization, placement: FactorPlacement) -> FactorDest<'_> {
         let [a, b] = &mut self.factors;
-        let view = |data, index: usize| -> DenseViewMut<'_, _> {
-            DenseViewMut::new(data, &self.shapes[index], &self.strides[index], 0).unwrap()
+        let view = |data, index: usize, offset| -> DenseViewMut<'_, _> {
+            DenseViewMut::new(data, &self.shapes[index], &self.strides[index], offset).unwrap()
         };
         let outputs = match op {
             DenseFactorization::Svd | DenseFactorization::SvdFull => [
-                Some(T::write(view(a, 0))),
+                Some(T::write(view(a, 0, self.offset))),
                 Some(T::Real::write(
                     DenseViewMut::new(&mut self.spectrum, &self.shapes[1], &self.strides[1], 0)
                         .unwrap(),
                 )),
-                Some(T::write(view(b, 2))),
+                Some(T::write(view(b, 2, 0))),
             ],
             DenseFactorization::Eigh => [
                 Some(T::Real::write(
                     DenseViewMut::new(&mut self.spectrum, &self.shapes[0], &self.strides[0], 0)
                         .unwrap(),
                 )),
-                Some(T::write(view(a, 1))),
+                Some(T::write(view(a, 1, self.offset))),
                 None,
             ],
             DenseFactorization::QrNull
             | DenseFactorization::ExpViaEigh
-            | DenseFactorization::Inv => [Some(T::write(view(a, 0))), None, None],
-            _ => [Some(T::write(view(a, 0))), Some(T::write(view(b, 1))), None],
+            | DenseFactorization::Inv => [Some(T::write(view(a, 0, self.offset))), None, None],
+            _ => [
+                Some(T::write(view(a, 0, self.offset))),
+                Some(T::write(view(b, 1, 0))),
+                None,
+            ],
         };
         FactorDest::new(outputs, placement)
     }
 
     /// Every element, widened, in output order.
     fn widened(&self, op: DenseFactorization) -> Vec<Vec<Complex64>> {
-        let factor = |data: &Vec<T>| data.iter().map(|&value| value.to_c64()).collect();
+        let factor = |data: &[T]| data.iter().map(|&value| value.to_c64()).collect();
         let spectrum = self.spectrum.iter().map(|&value| value.to_c64()).collect();
         match op {
             DenseFactorization::Svd | DenseFactorization::SvdFull => {
-                vec![factor(&self.factors[0]), spectrum, factor(&self.factors[1])]
+                vec![
+                    factor(&self.factors[0][self.offset..]),
+                    spectrum,
+                    factor(&self.factors[1]),
+                ]
             }
-            DenseFactorization::Eigh => vec![spectrum, factor(&self.factors[0])],
+            DenseFactorization::Eigh => vec![spectrum, factor(&self.factors[0][self.offset..])],
             DenseFactorization::QrNull
             | DenseFactorization::ExpViaEigh
             | DenseFactorization::Inv => {
-                vec![factor(&self.factors[0])]
+                vec![factor(&self.factors[0][self.offset..])]
             }
-            _ => vec![factor(&self.factors[0]), factor(&self.factors[1])],
+            _ => vec![
+                factor(&self.factors[0][self.offset..]),
+                factor(&self.factors[1]),
+            ],
         }
     }
 }
@@ -1359,11 +1373,15 @@ fn run_batch_into_on<T: Elem>(
             } else {
                 vec![2, 2]
             };
-            Buffers::new(
+            let mut buffers = Buffers::new(
                 op,
                 dest_shapes(op, &shape, FactorPlacement::AsComputed),
                 7.0,
-            )
+            );
+            // A destination may start anywhere in its buffer.
+            buffers.factors[0].insert(0, T::make(Complex64::new(7.0, 0.0)));
+            buffers.offset = 1;
+            buffers
         })
         .collect();
     let mut dests: Vec<_> = buffers
@@ -1939,4 +1957,50 @@ fn cut_batch_inputs_hold_every_item() {
             assert_eq!(cut.widened(op), whole.widened(op), "{op:?}");
         }
     }
+}
+
+/// Purpose: which batch inputs the driver cuts, and that the pieces reach the
+/// lanes. Per batch: its inputs' (order, items), the blocks solved per
+/// input and the lanes, by hand from the rule on four lanes:
+/// - an input alone is one lane whole and four cut;
+/// - `40, 40, 40, 8` items load four lanes with up to 40, cut with 32;
+/// - eight equal inputs balance whole; seven are two lanes' 18 against a mean
+///   of 15.75, less than the one item per input a cut may leave;
+/// - four single matrices of eight times the item cost beside 30 items load a
+///   lane with 30 whole against a mean of 15.5.
+///
+/// Under Auto with fan-out from five items only, nine items would get four
+/// lanes but their four pieces one, so the input stays whole.
+#[test]
+fn unbalanced_batch_inputs_are_cut() {
+    use crate::block_kernel::factor::owners;
+    let check = |mut engine: CpuEngine, inputs: &[(usize, usize)], blocks: &[usize], lanes| {
+        let shapes: Vec<_> = inputs.iter().map(|&(n, items)| vec![n, n, items]).collect();
+        let data: Vec<Vec<f64>> = (shapes.iter().enumerate())
+            .map(|(seed, shape)| input_data(shape, true, seed))
+            .collect();
+        let mark = owners::mark();
+        let recording = crate::probe::record();
+        run_batch_into(&mut engine, DenseFactorization::Eigh, &shapes, &data);
+        let ran = recording.get(crate::probe::Event::BlockLanes);
+        assert_eq!(ran, lanes, "{inputs:?}");
+        let solved: Vec<_> = (data.iter().map(|data| data.as_ptr_range()))
+            .map(|range| owners::within(mark, range.start as usize..range.end as usize).len())
+            .collect();
+        assert_eq!(solved, blocks, "{inputs:?}");
+    };
+    let outer = || outer_engine(4);
+    check(outer(), &[(3, 9)], &[4], 4);
+    check(outer(), &[(3, 40), (3, 40), (3, 40), (3, 8)], &[4; 4], 4);
+    check(outer(), &[(3, 9); 8], &[1; 8], 4);
+    check(outer(), &[(3, 9); 7], &[1; 7], 4);
+    let single = (16, 1);
+    let mixed = [single, single, single, single, (8, 30)];
+    check(outer(), &mixed, &[1, 1, 1, 1, 4], 4);
+    let model = tcontract_exec::WorkModel::default()
+        .with_muladds_per_ns(1.0e-6)
+        .with_min_items(5);
+    let few = tcontract_exec::BatchPolicy::default().with_model(model);
+    let auto = super::block_svd::engine(4, few);
+    check(auto, &[(3, 9)], &[1], 1);
 }
