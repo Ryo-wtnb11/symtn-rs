@@ -32,7 +32,7 @@
 //! |---|---|
 //! | `symtn::` | spaces, tensors, their options and results, engines, [`Error`] |
 //! | [`sector`] | the fusion rules, their labels, and the rule traits |
-//! | [`bounds`] | the traits generic code writes as bounds, first of all [`TensorRule`](bounds::TensorRule) |
+//! | [`bounds`] | the traits generic code writes as bounds, first of all [`TensorRule`](bounds::TensorRule) for the rule and [`TensorStore`](bounds::TensorStore) for the storage |
 //! | [`error`] | the causes an [`Error`] carries |
 //! | [`expert`] | storage, raw block views and keys, transfer observability |
 //! | [`cache`], [`scratch`] | what the process and an engine keep between calls |

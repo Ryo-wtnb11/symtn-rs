@@ -1,10 +1,13 @@
-//! Traits a function generic over the rule or the scalar writes as bounds.
+//! Traits a function generic over the rule, the scalar or the storage writes
+//! as bounds.
 //!
 //! [`TensorRule<D>`](TensorRule) is the one bound a rule needs for the whole
 //! Host API at scalar `D`; the scalar takes [`TensorScalar`], or
-//! [`FactorizationScalar`] where the function factorizes. Code over concrete
-//! types names nothing from this module. [`TensorRule`] shows a complete
-//! generic function.
+//! [`FactorizationScalar`] where the function factorizes. A function that also
+//! serves device, mixed and tracked tensors adds
+//! [`S: TensorStore<R, D>`](TensorStore) for the operations every storage has.
+//! Code over concrete types names nothing from this module. [`TensorRule`] and
+//! [`TensorStore`] each show a complete generic function.
 //!
 //! The narrower rule traits, for a function that must also accept a rule
 //! without every operation, are in [`sector`](crate::sector).
@@ -13,7 +16,7 @@
 pub use crate::typed::{AdOperand, AdTangent, AdTracked};
 pub use crate::typed::{
     AdvancedLinalgScalar, FactorizationScalar, IntoRuleArc, PayloadConversion, TensorRule,
-    TensorScalar, TypedPersistenceCodec,
+    TensorScalar, TensorStore, TypedPersistenceCodec,
 };
 #[cfg(feature = "cuda")]
 pub use crate::typed::{CudaFactorizationPayload, CudaPayload};

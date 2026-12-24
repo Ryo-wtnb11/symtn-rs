@@ -619,3 +619,25 @@ fn tracked_sliced_execution_refused() {
     let after = plan_cache::stats();
     assert_eq!((after.hits, after.misses), (before.hits, before.misses));
 }
+
+/// The function set generic over the storage records on tracked tensors and
+/// gives the concrete Host values.
+#[test]
+fn generic_sweep_on_tracked() {
+    use tensor_store_tests::{assert_same, assert_table_store, fixture, sweep};
+    assert_table_store::<Tracked>();
+    let engine = &mut CpuEngine::serial();
+    let ([a, b, h], want) = fixture(engine);
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(symtn::FactorizationAdTol {
+        degeneracy_atol: 1e-12,
+        rank_atol: 1e-12,
+        gauge_atol: 1e-10,
+        policy: symtn::DegeneracyPolicy::Strict,
+    })
+    .unwrap();
+    let [a, b, h] = [&a, &b, &h].map(|t| s.variable(t).unwrap());
+    let got = sweep(s, [&a, &b, &h]).unwrap();
+    assert_same(&got.each_ref().map(|t| s.value(t).unwrap()), &want);
+}

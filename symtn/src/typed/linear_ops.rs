@@ -64,6 +64,7 @@ where
     }
 }
 
+#[allow(private_bounds)]
 impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
@@ -428,7 +429,7 @@ fn lazy_plus_spectrum<R, D: TensorScalar>(
 /// after every no-write check. A storage without a kernel for an operand
 /// representation returns [`Error::UnsupportedOnDevice`] there.
 #[doc(hidden)]
-pub trait ElementwiseExec<R, D>: TypedStorage<R, D> {
+pub(crate) trait ElementwiseExec<R, D>: TypedStorage<R, D> {
     /// A fresh exact-zero dense payload on an owned dense `t`'s space.
     fn zeros(
         engines: &mut Engines<'_>,

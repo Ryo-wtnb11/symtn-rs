@@ -55,6 +55,8 @@ mod leg_contract_tests;
 mod preflight;
 mod schedule;
 #[cfg(test)]
+mod tensor_store_tests;
+#[cfg(test)]
 mod typed_replay_tests;
 
 // Every child file is a sibling submodule of `network`: re-export each

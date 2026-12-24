@@ -94,6 +94,11 @@ staging limit); dropping the last such tensor synchronizes the stream. A missing
 a compile-time boundary or a typed unsupported error, never a silent Host
 fallback.
 
+A function generic over the storage bounds it by `symtn::bounds::TensorStore`,
+which holds the operations that Host, CUDA, `Mixed` and tracked tensors all
+have; its documentation lists them, and what to write for an operation one
+storage lacks.
+
 A `HeteroEngine` owns one `CpuEngine` and CUDA engines, at most one per
 ordinal, and is an execution context like any engine: a Host tensor runs on
 its CPU engine and a CUDA tensor on the engine of its ordinal. A CUDA tensor

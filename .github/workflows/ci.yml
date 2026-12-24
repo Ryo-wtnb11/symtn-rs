@@ -223,7 +223,7 @@ jobs:
         run: |
           cargo test --locked -p symtn --features autodiff --lib typed::autodiff::
           cargo test --locked -p symtn --features autodiff,cgc-gen --lib typed::autodiff::
-          cargo test --locked -p symtn --features autodiff --doc AdRuntime
+          cargo test --locked -p symtn --features autodiff --doc -- AdRuntime TensorStore
           cargo test --locked -p symtn-network --features autodiff --lib network::autodiff_tests::
           cargo test --locked -p symtn-network --features autodiff,cgc-gen --lib network::autodiff_tests::
         working-directory: symtn

@@ -977,6 +977,7 @@ where
     type Spectrum = CudaStorage<RealOf<D>>;
 
     fn with_factor_view<T>(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
@@ -991,6 +992,7 @@ where
     }
 
     fn qr_compact(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Qr<TensorMap<R, D, Self>>, Error> {
@@ -998,6 +1000,7 @@ where
     }
 
     fn svd_compact(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Svd<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
@@ -1005,6 +1008,7 @@ where
     }
 
     fn svd_trunc(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
@@ -1025,6 +1029,7 @@ where
     }
 
     fn eigh_full(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
@@ -1033,6 +1038,7 @@ where
     }
 
     fn eigh_full_stack(
+        _: ExecToken,
         engines: &mut Engines<'_>,
         plan: &EighFullPlan<R, D, Self>,
         source: &StackedTensorMap<R, D, Self>,
