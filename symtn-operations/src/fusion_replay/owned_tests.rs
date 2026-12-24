@@ -43,11 +43,15 @@ impl Rank2Gemm<f64> for ScriptedGemm {
         rhs: &[f64],
         jobs: &[Rank2GemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: f64,
         beta: f64,
     ) -> Result<(), OperationError> {
-        NaiveGemm.matmul_rank2_batch_axpby_into(engine, dst, lhs, rhs, jobs, runs, ops, alpha, beta)
+        NaiveGemm.matmul_rank2_batch_axpby_into(
+            engine, dst, lhs, rhs, jobs, runs, members, strides, ops, alpha, beta,
+        )
     }
 
     fn matmul_rank2_batch_fresh<'a>(
@@ -74,6 +78,8 @@ impl Rank2Gemm<f64> for ScriptedGemm {
                     ..*job
                 }],
                 &[1],
+                1,
+                [0; 3],
                 [MatrixOp::Identity; 2],
                 alpha,
                 0.0,

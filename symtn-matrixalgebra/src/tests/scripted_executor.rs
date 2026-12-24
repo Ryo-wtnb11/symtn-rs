@@ -435,14 +435,16 @@ impl<O: Observer> DenseExecutor for ScriptedExecutor<O> {
         rhs: DenseRead<'_>,
         jobs: &[DenseGemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
         self.script.enter(Op::MatmulBatch)?;
-        self.script
-            .inner
-            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
+        self.script.inner.matmul_batch_axpby_into(
+            engine, output, lhs, rhs, jobs, runs, members, strides, ops, alpha, beta,
+        )
     }
 
     /// `Forward` runs the wrapped executor's batch (the native lanes)

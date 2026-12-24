@@ -24,6 +24,9 @@ pub(crate) enum Event {
     /// The native block GEMM kernel prepared one geometry's `tcontract::Plan`
     /// (a geometry-plan cache miss).
     GemmPlanBuild,
+    /// The native block GEMM kernel made one provider call into an
+    /// initialized destination.
+    GemmCall,
     /// The lanes the block lane driver placed one batch on.
     BlockLanes,
     /// The lane parts the native runner lent one multi-lane placed batch.

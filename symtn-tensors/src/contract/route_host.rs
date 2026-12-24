@@ -8,9 +8,10 @@
 //! addresses the same elements):
 //!
 //! - the core: `B = 1` replays the plan's own jobs (`execute_raw*`); `B > 1`
-//!   replays its member expansion ([`StackedDirectReplay`]);
-//! - the transforms: `B = 1` is the ordinary replay; `B > 1` its member
-//!   expansion, which only the dense tree backend provides
+//!   submits the same jobs once with the member count
+//!   ([`StackedDirectReplay`]);
+//! - the transforms: `B = 1` is the ordinary replay; `B > 1` the member
+//!   replay, which only the dense tree backend provides
 //!   ([`HostTreeStage`]).
 //!
 //! Reference step order: TensorKit 0.17.0 (cfaa073) `blas_contract!`
@@ -54,7 +55,7 @@ pub(super) enum Stage {
 /// The tree-transform half of a Host route replay.
 ///
 /// Why a trait and not a branch: eager entries are generic over the public
-/// [`TreeTransformBackend`], while the member expansion (`B > 1`) needs the
+/// [`TreeTransformBackend`], while the member replay (`B > 1`) needs the
 /// dense executor only [`DenseTreeTransformOperations`] exposes. Widening the
 /// public trait for one internal caller is not justified.
 pub(super) trait HostTreeStage<D, C>
@@ -104,7 +105,7 @@ where
         beta: D,
     ) -> Result<(), OperationError>;
 
-    /// The `B > 1` member expansion of `plan`.
+    /// The `B > 1` replay of `plan`.
     fn stacked_replay(
         &mut self,
         plan: &Arc<FusionBlockContractPlan<C>>,
@@ -362,7 +363,6 @@ where
         let mut dst = StackedStorageViewMut::new::<D>(&mut dst, dst_len, members, dst_len)?;
         replay.execute_signed_host(
             engine,
-            &mut crate::StridedHostKernelAdapter::default(),
             gemm,
             &mut dst,
             &left,
@@ -410,8 +410,8 @@ impl<D> symtn_core::HostWritableStorage<D> for WriteSlice<'_, D> {
 }
 
 /// The Host scratch one route replay writes: owned source copies, the core
-/// destination of a non-identity output, and the member expansion the last
-/// `B > 1` replay used, which an equal replay reuses. Nothing proves the
+/// destination of a non-identity output, and the core replay the last
+/// `B > 1` call used, which an equal replay reuses. Nothing proves the
 /// core destination's inactive blocks zero, so the core writes them on every
 /// call.
 pub(super) struct HostRouteScratch<'a, D, C> {

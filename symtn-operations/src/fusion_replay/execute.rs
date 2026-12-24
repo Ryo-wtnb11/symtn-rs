@@ -202,6 +202,8 @@ where
             rhs,
             jobs,
             runs,
+            1,
+            [0; 3],
             [self.lhs_op, self.rhs_op],
             alpha,
             beta,

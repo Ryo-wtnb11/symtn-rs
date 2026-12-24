@@ -104,13 +104,16 @@ impl DenseExecutor for CountingDense {
         rhs: DenseRead<'_>,
         jobs: &[DenseGemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
         self.products += jobs.len();
-        self.inner
-            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
+        self.inner.matmul_batch_axpby_into(
+            engine, output, lhs, rhs, jobs, runs, members, strides, ops, alpha, beta,
+        )
     }
 }
 

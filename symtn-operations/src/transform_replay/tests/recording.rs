@@ -361,11 +361,14 @@ impl DenseExecutor for Forwarding {
         rhs: DenseRead<'_>,
         jobs: &[DenseGemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
         let _ = runs;
+        assert_eq!((members, strides), (1, [0; 3]));
         let mut output = output;
         // One job at a time, so a failing label stops the batch after the
         // jobs before it ran, as a per-GEMM executor would.
@@ -385,7 +388,7 @@ impl DenseExecutor for Forwarding {
                                 lhs,
                                 rhs,
                                 job,
-                                &[1],
+                                &[1], 1, [0; 3],
                                 ops,
                                 alpha,
                                 beta,

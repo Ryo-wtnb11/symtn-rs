@@ -445,6 +445,8 @@ fn execute_adapter<T: OrientedScalar>(
         T::dense_read(rhs),
         &fixture.jobs,
         &fixture.runs,
+        1,
+        [0; 3],
         [lhs_op, rhs_op],
         alpha.dense_scalar(),
         beta.dense_scalar(),

@@ -230,7 +230,7 @@ where
     BC: TensorContractBackend<D, C, Workspace = super::backend::TensorContractWorkspace<D>>,
 {
     /// Allocated Host capacity this lane retains between calls: the fusion
-    /// lhs/rhs/core-destination scratch, the stacked core expansion, the fusion-core
+    /// lhs/rhs/core-destination scratch, the stacked core replay, the fusion-core
     /// replay bookkeeping, the tree-transform workspaces (the tree
     /// context's and one per contraction stage, coefficient packs included),
     /// and the planning scratch. The dense executors'
@@ -249,9 +249,9 @@ where
     }
 
     /// Offers each payload-sized buffer of this lane to `shed` and releases
-    /// the ones it accepts: the fusion operand copies, the core destination,
-    /// the stacked core expansion and the tree-transform packs. Structure-derived state (coefficient
-    /// packs, planning scratch, replay bookkeeping) is never offered, so a
+    /// the ones it accepts: the fusion operand copies, the core destination and
+    /// the tree-transform packs. Structure-derived state (coefficient packs, the
+    /// stacked core replay, planning scratch, replay bookkeeping) is never offered, so a
     /// lane that sheds rebuilds only payload buffers.
     #[doc(hidden)]
     pub fn shed_payload_buffers(&mut self, shed: &mut dyn FnMut(usize) -> bool) {

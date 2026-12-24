@@ -13,8 +13,8 @@
 //! - a warm eager call, and a stacked call on an engine without scratch, cost
 //!   per call, not per block: a larger structure of the same family (more
 //!   sectors, so more blocks) adds fewer allocation calls than it adds blocks;
-//! - an engine reports all of a stack's scratch, and keeps no more
-//!   than its limit;
+//! - an engine reports all of a stack's scratch, which grows with B by the
+//!   CopyC temporary alone, and keeps no more than its limit;
 //! - an eager complex CopyC call takes its output-sized scratch zeroed from
 //!   the allocator, never from an element loop;
 //!
@@ -64,6 +64,10 @@ struct Row {
     /// B = 1 and 17, less what an eager call's scratch frees unreported.
     retained: [usize; 2],
     freed: [u64; 2],
+    /// How much more scratch the engine keeps at B = 170 than at B = 17, and
+    /// one output payload.
+    retained_growth: usize,
+    payload: usize,
 }
 
 /// `v` has U(1) charges `-reach..=reach` (degeneracies 4, 3, 4 on the
@@ -174,6 +178,7 @@ fn row(codomain: &[usize], reach: i32) -> Row {
     };
     let (member1_cold, member1_warm, owned1, retained, freed) = member(1);
     let (member17_cold, member17_warm, owned17, retained17, freed17) = member(17);
+    let (.., retained170, _) = member(170);
     Row {
         blocks: out.blocks().unwrap().len(),
         eager_warm,
@@ -186,6 +191,8 @@ fn row(codomain: &[usize], reach: i32) -> Row {
         warm_plan_builds,
         retained: [retained, retained17],
         freed: [freed, freed17],
+        retained_growth: retained170 - retained17,
+        payload: std::mem::size_of_val(out.dense_data().unwrap()),
     }
 }
 
@@ -208,6 +215,14 @@ fn core_and_copy_c_route_allocations_follow_their_contracts() {
             );
             assert_eq!(row.owned[0], row.owned[1], "{name}: {row:?}");
             assert_eq!(row.warm_plan_builds, 0, "{name}: {row:?}");
+            // What: the core writes the output in place, and CopyC keeps one
+            // temporary of it per member; nothing else kept depends on B.
+            let temporaries = if name == "core" { 0 } else { 170 - 17 };
+            assert_eq!(
+                row.retained_growth,
+                temporaries * row.payload,
+                "{name}: {row:?}"
+            );
             for (freed, retained) in row.freed.into_iter().zip(row.retained) {
                 assert!(freed as usize <= retained, "{name}: {row:?}");
             }
@@ -236,8 +251,8 @@ fn core_and_copy_c_route_allocations_follow_their_contracts() {
 fn stacked_scratch_over_the_limit_is_shed_and_the_call_stays_right() {
     use std::num::NonZeroUsize;
     use tenferro_runtime::ExecutionEngine;
-    // What: the CopyC temporary and the GEMM job list of a stack grow with
-    // B; under a limit they exceed, the engine sheds them and keeps no more
+    // What: the CopyC temporary of a stack grows with B; under a limit it
+    // exceeds, the engine sheds it and keeps no more
     // than the limit, and every call returns the unlimited engine's values.
     let _serial = crate::counting_alloc::serial();
     let free = &mut symtn_dense::CpuEngine::serial();

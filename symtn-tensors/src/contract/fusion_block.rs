@@ -385,6 +385,8 @@ where
         rhs: &[D],
         jobs: &[Rank2GemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: D,
         beta: D,
@@ -397,6 +399,8 @@ where
             rhs,
             jobs,
             runs,
+            members,
+            strides,
             ops,
             alpha,
             beta,
@@ -445,12 +449,15 @@ impl<D, G: Rank2Gemm<D>> Rank2Gemm<D> for ZeroThenInto<G> {
         rhs: &[D],
         jobs: &[Rank2GemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: D,
         beta: D,
     ) -> Result<(), OperationError> {
-        self.0
-            .matmul_rank2_batch_axpby_into(engine, dst, lhs, rhs, jobs, runs, ops, alpha, beta)
+        self.0.matmul_rank2_batch_axpby_into(
+            engine, dst, lhs, rhs, jobs, runs, members, strides, ops, alpha, beta,
+        )
     }
 }
 

@@ -137,7 +137,10 @@ starts; each method documents its error guarantees.
 members, not a required container for ordinary operations. Host and CUDA
 stacks contract by plain methods with the names of `TensorMap` (`contract`,
 `compose`, `contract_into`): the route comes from the structure cache the
-eager contraction uses, and the scratch from the caller's engine. Host and
+eager contraction uses, and the scratch from the caller's engine. The core
+submits one member's block jobs with the member count and strides, so neither
+its work list nor its kept scratch grows with the members; the dense kernel
+chooses the member order and the lanes. Host and
 CUDA stacks have `eigh_full` in the same form: it derives its routes per call,
 as eager does, and returns the stacks `d` and `v`; `diagview` reads the
 eigenvalues, one flat buffer per sector.

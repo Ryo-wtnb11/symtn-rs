@@ -30,15 +30,19 @@ where
     /// shared column-major buffers (see [`Rank2GemmBatchJob`]): each job's
     /// destination block receives
     /// `alpha * ops[0](lhs_block) * ops[1](rhs_block) + beta * dst_block`
-    /// (BLAS semantics). The caller guarantees the batch's destination ranges
-    /// are pairwise disjoint, so implementations may run jobs in any order or
-    /// concurrently. One GEMM is a one-job batch.
+    /// (BLAS semantics), for each of `members` stacked members, member `i` of
+    /// the destination, `lhs` and `rhs` lying `i * strides` elements after
+    /// member 0 (`strides` is not read for one member). The caller guarantees
+    /// that every job stays inside one member and a member's destination
+    /// ranges are pairwise disjoint, so implementations may run jobs and
+    /// members in any order or concurrently. One GEMM is a one-job batch of
+    /// one member.
     ///
     /// `runs` is the batch's plan-time run partition, a routing hint for
     /// backends that route runs.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the raw backend trait keeps shared buffers, jobs, run partition, operand ops and alpha/beta explicit"
+        reason = "the raw backend trait keeps shared buffers, jobs, run partition, members, operand ops and alpha/beta explicit"
     )]
     fn matmul_rank2_batch_axpby_into_raw(
         &mut self,
@@ -49,6 +53,8 @@ where
         rhs_data: &[D],
         jobs: &[Rank2GemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: D,
         beta: D,
@@ -116,22 +122,17 @@ where
         rhs_data: &[D],
         jobs: &[Rank2GemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: D,
         beta: D,
     ) -> Result<(), OperationError> {
         let dense = self.dense_mut();
         with_flat_batch_views(dst_data, lhs_data, rhs_data, |output, lhs, rhs| {
+            let (alpha, beta) = (alpha.dense_scalar(), beta.dense_scalar());
             dense.matmul_batch_axpby_into(
-                engine,
-                output,
-                lhs,
-                rhs,
-                jobs,
-                runs,
-                ops,
-                alpha.dense_scalar(),
-                beta.dense_scalar(),
+                engine, output, lhs, rhs, jobs, runs, members, strides, ops, alpha, beta,
             )
         })
     }

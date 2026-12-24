@@ -338,12 +338,15 @@ impl DenseExecutor for BatchRecorder {
         rhs: DenseRead<'_>,
         jobs: &[symtn_dense::DenseGemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [symtn_dense::MatrixOp; 2],
         alpha: symtn_dense::DenseScalar,
         beta: symtn_dense::DenseScalar,
     ) -> Result<(), DenseError> {
-        self.inner
-            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
+        self.inner.matmul_batch_axpby_into(
+            engine, output, lhs, rhs, jobs, runs, members, strides, ops, alpha, beta,
+        )
     }
 }
 

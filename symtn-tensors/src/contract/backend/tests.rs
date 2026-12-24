@@ -37,6 +37,8 @@ fn dense_tree_backend_executes_op_bearing_batch() {
             &[3.0],
             &jobs,
             &[1],
+            1,
+            [0; 3],
             [MatrixOp::Adjoint, MatrixOp::Identity],
             1.0,
             0.0,

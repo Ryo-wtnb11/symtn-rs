@@ -617,6 +617,8 @@ pub(super) fn products<D: TensorScalar + DenseBlockScalar>(
         rhs,
         jobs,
         &runs,
+        1,
+        [0; 3],
         ops,
         one.dense_scalar(),
         zero.dense_scalar(),

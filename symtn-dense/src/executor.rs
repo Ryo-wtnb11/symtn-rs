@@ -343,19 +343,26 @@ pub trait DenseExecutor: sealed::AsDynDenseExecutor {
     /// Batched accumulate-form rank-2 GEMM over shared flat buffers: for
     /// each job, the destination block receives
     /// `alpha * ops[0](lhs_block) * ops[1](rhs_block) + beta * dst_block`
-    /// (column-major, BLAS gemm semantics; see [`DenseGemmBatchJob`]). One
-    /// GEMM is a one-job batch.
+    /// (column-major, BLAS gemm semantics; see [`DenseGemmBatchJob`]), for each
+    /// of `members` stacked members: `jobs` address member 0, and member `i`
+    /// of the destination, the left and the right operand lies
+    /// `i * strides[0]`, `i * strides[1]` and `i * strides[2]` elements later.
+    /// With several members every job stays inside one member (its end is at
+    /// most the stride), so members are disjoint, and the executor chooses
+    /// the order and the lanes; `strides` is not read for one member. One
+    /// GEMM is a one-job batch of one member.
     ///
     /// `runs` is the plan-time run partition of `jobs` (see
     /// [`strided_batch_runs`]): consecutive run lengths summing
-    /// to `jobs.len()`. It is a routing hint only: the result is the per-job
+    /// to `jobs.len()`, or empty where the caller has none. It is a routing
+    /// hint only: the result is the per-job
     /// GEMM above for every `runs`. Backends that route runs differently read
     /// it to avoid recomputing the partition per replay, but must check that a
     /// run they batch is one same-shape, constant-stride run and otherwise
     /// execute its jobs individually.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the dense backend boundary keeps three buffers, batch metadata, operand ops and BLAS alpha/beta explicit"
+        reason = "the dense backend boundary keeps three buffers, batch metadata, members, operand ops and BLAS alpha/beta explicit"
     )]
     fn matmul_batch_axpby_into(
         &mut self,
@@ -365,6 +372,8 @@ pub trait DenseExecutor: sealed::AsDynDenseExecutor {
         rhs: DenseRead<'_>,
         jobs: &[DenseGemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,

@@ -452,7 +452,7 @@ impl DenseExecutor for SpyExecutor {
         lhs: DenseRead<'_>,
         rhs: DenseRead<'_>,
         jobs: &[DenseGemmBatchJob],
-        runs: &[usize],
+        runs: &[usize], members: usize, strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
@@ -463,6 +463,6 @@ impl DenseExecutor for SpyExecutor {
             .batch_jobs
             .fetch_add(jobs.len(), std::sync::atomic::Ordering::Relaxed);
         self.inner
-            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
+            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, members, strides, ops, alpha, beta)
     }
 }

@@ -123,6 +123,8 @@ impl<T: Scalar> Batch<T> {
                 T::read(DenseView::new(&self.rhs, &shapes[2], &[1], 0).unwrap()),
                 &self.jobs,
                 &[1, 1],
+                1,
+                [0; 3],
                 [self.ops[0], self.ops[1]],
                 T::dense(0.75, -0.5),
                 T::dense(0.0, 0.0),
