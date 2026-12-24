@@ -48,6 +48,8 @@ fn warm_multi_lane_grouped_batch_allocates_nothing() {
                     DenseRead::F64(DenseView::new(&rhs, &[warm_lanes::LEN], &[1], 0).unwrap()),
                     &jobs,
                     &runs,
+                    1,
+                    [0; 3],
                     [MatrixOp::Identity, MatrixOp::Identity],
                     DenseScalar::F64(1.0),
                     DenseScalar::F64(0.0),

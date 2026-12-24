@@ -149,11 +149,13 @@ impl symtn_dense::DenseExecutor for CountingDense {
         rhs: symtn_dense::DenseRead<'_>,
         jobs: &[symtn_dense::DenseGemmBatchJob],
         runs: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [symtn_dense::MatrixOp; 2],
         alpha: symtn_dense::DenseScalar,
         beta: symtn_dense::DenseScalar,
     ) -> Result<(), symtn_dense::DenseError> {
-        self.submissions.push((jobs.len(), 1));
+        self.submissions.push((jobs.len(), members));
         symtn_dense::DenseExecutor::matmul_batch_axpby_into(
             &mut self.inner,
             engine,
@@ -162,27 +164,11 @@ impl symtn_dense::DenseExecutor for CountingDense {
             rhs,
             jobs,
             runs,
+            members,
+            strides,
             ops,
             alpha,
             beta,
-        )
-    }
-    fn matmul_members_axpby_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: symtn_dense::DenseWrite<'_>,
-        lhs: symtn_dense::DenseRead<'_>,
-        rhs: symtn_dense::DenseRead<'_>,
-        jobs: &[symtn_dense::DenseGemmBatchJob],
-        members: usize,
-        strides: [usize; 3],
-        ops: [symtn_dense::MatrixOp; 2],
-        alpha: symtn_dense::DenseScalar,
-        beta: symtn_dense::DenseScalar,
-    ) -> Result<(), symtn_dense::DenseError> {
-        self.submissions.push((jobs.len(), members));
-        self.inner.matmul_members_axpby_into(
-            engine, output, lhs, rhs, jobs, members, strides, ops, alpha, beta,
         )
     }
 }

@@ -368,6 +368,8 @@ where
                 ..*job
             }],
             &[1],
+            1,
+            [0; 3],
             ops,
             alpha,
             T::scalar(T::default()),

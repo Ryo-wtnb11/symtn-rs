@@ -52,6 +52,8 @@ fn warm_fresh_op_bearing_batch_allocates_no_more_than_the_initialized_one() {
                 DenseRead::F64(DenseView::new(&rhs, &[8], &[1], 0).unwrap()),
                 &jobs,
                 &runs,
+                1,
+                [0; 3],
                 [ops[0], ops[1]],
                 DenseScalar::F64(1.0),
                 DenseScalar::F64(0.0),

@@ -263,11 +263,14 @@ impl DenseExecutor for ScalarLoop {
         rhs: DenseRead<'_>,
         jobs: &[DenseGemmBatchJob],
         _: &[usize],
+        members: usize,
+        strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
         assert!(beta.is_zero(), "the default fresh entry overwrites");
+        assert_eq!((members, strides), (1, [0; 3]));
         let call = self.calls;
         self.calls += 1;
         match self.fail_at {

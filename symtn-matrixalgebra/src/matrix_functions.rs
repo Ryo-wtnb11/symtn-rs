@@ -741,6 +741,8 @@ where
             D::dense_read(rhs),
             &[job],
             &[1],
+            1,
+            [0; 3],
             [MatrixOp::Identity; 2],
             D::one().dense_scalar(),
             D::zero().dense_scalar(),

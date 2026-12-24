@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use num_traits::{One, Zero};
 use symtn_core::{HostReadableStorage, HostWritableStorage, Placement, TensorStorage};
-use symtn_dense::{strided_batch_runs, Engine, MatrixOp};
+use symtn_dense::{Engine, MatrixOp};
 
 use crate::fusion_replay::{
     FusionBlockContractPlan, FusionScaleBlockLayout, Rank2Gemm, Rank2GemmBatchJob,
@@ -166,13 +166,11 @@ pub struct StackedDirectReplay<C = f64> {
 
 /// The jobs of one coefficient sign, then the inactive destination ranges
 /// this class writes, each a job without a contracted extent: `beta · dst`.
-/// The runs partition each part on its own, so either prefix is a batch.
 #[derive(Default)]
 struct SignClass {
     jobs: Vec<Rank2GemmBatchJob>,
-    runs: Vec<usize>,
-    /// The products: the lengths of `jobs` and `runs` without the ranges.
-    products: [usize; 2],
+    /// How many of `jobs` are products.
+    products: usize,
 }
 
 impl SignClass {
@@ -182,29 +180,22 @@ impl SignClass {
     ) -> Self {
         let mut jobs = Vec::with_capacity(products.clone().count() + inactive.len());
         jobs.extend(products);
-        let mut runs = strided_batch_runs(&jobs);
-        let products = [jobs.len(), runs.len()];
+        let products = jobs.len();
         jobs.extend_from_slice(inactive);
-        runs.extend(strided_batch_runs(inactive));
-        Self {
-            jobs,
-            runs,
-            products,
-        }
+        Self { jobs, products }
     }
 
-    /// The jobs and runs to submit, with or without the inactive ranges.
-    fn batch(&self, inactive: bool) -> (&[Rank2GemmBatchJob], &[usize]) {
-        if inactive {
-            return (&self.jobs, &self.runs);
-        }
-        let [jobs, runs] = self.products;
-        (&self.jobs[..jobs], &self.runs[..runs])
+    /// The jobs to submit, with or without the inactive ranges.
+    fn batch(&self, inactive: bool) -> &[Rank2GemmBatchJob] {
+        &self.jobs[..if inactive {
+            self.jobs.len()
+        } else {
+            self.products
+        }]
     }
 
     fn retained_bytes(&self) -> usize {
         self.jobs.capacity() * std::mem::size_of::<Rank2GemmBatchJob>()
-            + self.runs.capacity() * std::mem::size_of::<usize>()
     }
 }
 
@@ -405,7 +396,7 @@ where
         // `beta = 1` keeps the inactive layouts as they are.
         let positive = self.positive.batch(scale_inactive && beta != D::one());
         let negative = self.negative.batch(true);
-        for ((jobs, runs), sign) in [(positive, Some(D::one())), (negative, negative_alpha)] {
+        for (jobs, sign) in [(positive, Some(D::one())), (negative, negative_alpha)] {
             let Some(sign) = sign.filter(|_| !jobs.is_empty()) else {
                 continue;
             };
@@ -415,7 +406,7 @@ where
                 lhs.storage.as_slice(),
                 rhs.storage.as_slice(),
                 jobs,
-                runs,
+                &[],
                 self.members,
                 self.member_lens,
                 [MatrixOp::Identity; 2],

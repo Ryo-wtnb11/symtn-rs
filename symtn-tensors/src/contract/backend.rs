@@ -131,13 +131,8 @@ where
         let dense = self.dense_mut();
         with_flat_batch_views(dst_data, lhs_data, rhs_data, |output, lhs, rhs| {
             let (alpha, beta) = (alpha.dense_scalar(), beta.dense_scalar());
-            if members == 1 {
-                return dense.matmul_batch_axpby_into(
-                    engine, output, lhs, rhs, jobs, runs, ops, alpha, beta,
-                );
-            }
-            dense.matmul_members_axpby_into(
-                engine, output, lhs, rhs, jobs, members, strides, ops, alpha, beta,
+            dense.matmul_batch_axpby_into(
+                engine, output, lhs, rhs, jobs, runs, members, strides, ops, alpha, beta,
             )
         })
     }

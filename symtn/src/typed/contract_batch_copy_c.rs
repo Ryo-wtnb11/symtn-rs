@@ -154,8 +154,8 @@ mod tests {
     }
 
     /// What: the two primitives the executor replays a B > 1 CopyC route
-    /// with: the planned core's signed stacked replay submits one
-    /// member-expanded batch (jobs × B), and the member output transform,
+    /// with: the planned core's signed stacked replay submits one member's
+    /// jobs and the member count once, and the member output transform,
     /// whose selected route has no recoupling job, submits no product.
     /// Payload values are not checked here; the executor's member values
     /// are pinned against the base sequence and a dense oracle in

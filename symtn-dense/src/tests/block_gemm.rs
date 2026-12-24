@@ -141,6 +141,8 @@ fn run<T: Scalar>(
         T::read(DenseView::new(rhs, &shapes[2..], &[1], base[2]).unwrap()),
         jobs,
         &runs,
+        1,
+        [0; 3],
         [ops[0], ops[1]],
         T::dense(alpha),
         T::dense(beta),
@@ -262,12 +264,13 @@ impl<T: Scalar> Stack<T> {
         [alpha, beta]: [Complex64; 2],
     ) -> Result<(), DenseError> {
         let lens = [self.out.len(), self.lhs.len(), self.rhs.len()];
-        executor.matmul_members_axpby_into(
+        executor.matmul_batch_axpby_into(
             engine,
             T::write(DenseViewMut::new(&mut self.out, &lens[..1], &[1], 0).unwrap()),
             T::read(DenseView::new(&self.lhs, &lens[1..2], &[1], 0).unwrap()),
             T::read(DenseView::new(&self.rhs, &lens[2..], &[1], 0).unwrap()),
             &self.jobs,
+            &[],
             self.members,
             self.strides,
             ops,
@@ -336,38 +339,6 @@ fn repeated_jobs(
     (products.chain(scaled).collect(), strides)
 }
 
-/// The executor every wrapper without an entry of its own is: the trait's
-/// default member loop over the native batch entry.
-struct MemberLoop(DefaultDenseExecutor);
-
-impl DenseExecutor for MemberLoop {
-    fn dot_general_into(
-        &mut self,
-        _: &mut dyn Engine,
-        _: DenseWrite<'_>,
-        _: DenseRead<'_>,
-        _: DenseRead<'_>,
-        _: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        unreachable!("the batch entry is overridden")
-    }
-    fn matmul_batch_axpby_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        jobs: &[DenseGemmBatchJob],
-        runs: &[usize],
-        ops: [MatrixOp; 2],
-        alpha: DenseScalar,
-        beta: DenseScalar,
-    ) -> Result<(), DenseError> {
-        self.0
-            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
-    }
-}
-
 /// What: a member batch is every member's own batch, whatever the kernel
 /// chooses: unequal blocks with gaps, zero extents and out-of-order
 /// destinations; equal blocks filling the member (the kernel's longer batch
@@ -378,12 +349,18 @@ impl DenseExecutor for MemberLoop {
 fn members_match_the_dense_oracle() {
     let (jobs, _) = mixed_jobs();
     let mixed = (jobs, [64, 77, 75]);
+    let padded = |strides| (repeated_jobs(3, [8, 7, 6], 0).0, strides);
     let tiny = (0..3).map(|i| batch_job((1, 1, 1), (i, 2 - i, i)));
     let fixtures = [
         ("unequal", mixed),
         ("equal parts", repeated_jobs(3, [8, 7, 6], 0)),
         // Divisible strides, but the next member does not continue the run.
         ("member slack", repeated_jobs(3, [8, 7, 6], 3)),
+        ("indivisible strides", repeated_jobs(2, [8, 7, 6], 1)),
+        // One operand each whose next member does not continue the run.
+        ("padded destination", padded([27, 21, 18])),
+        ("padded lhs", padded([24, 24, 18])),
+        ("padded rhs", padded([24, 21, 21])),
         ("order 1", (tiny.collect(), [3, 3, 3])),
     ];
     fn check<T: Scalar>(
@@ -403,16 +380,13 @@ fn members_match_the_dense_oracle() {
         ] {
             let label = format!("{label} {members} members {ops:?} beta={beta}");
             let scales = [c64(0.75, -0.5), beta];
-            let stack = || Stack::<T>::new(fixture.clone(), members, beta == zero);
-            stack().check(
+            Stack::<T>::new(fixture.clone(), members, beta == zero).check(
                 &mut DefaultDenseExecutor::new(),
                 engine,
                 ops,
                 scales,
                 &label,
             );
-            let mut by_member = MemberLoop(DefaultDenseExecutor::new());
-            stack().check(&mut by_member, engine, ops, scales, &label);
         }
     }
     // More lanes than two members have equal parts.
@@ -473,8 +447,8 @@ fn a_member_batch_is_one_provider_call_per_job_and_window() {
 
 /// What: on 4 lanes, 5 members of several blocks leave a lane of whole
 /// members 60 % above the mean, so the blocks are placed one by one (one plan
-/// per geometry); 17 leave it 18 % above, within the quarter the lanes allow,
-/// so they run in batches of 4 and 5 members (two plans per geometry).
+/// per geometry); 17 leave it 18 % above, within one part in
+/// 4, so they run in batches of 4 and 5 members (two plans per geometry).
 #[test]
 fn members_share_a_lane_only_where_whole_members_balance() {
     let (jobs, geometries) = mixed_jobs();

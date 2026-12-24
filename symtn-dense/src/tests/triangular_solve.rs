@@ -172,6 +172,8 @@ impl DenseExecutor for Bare {
         _: DenseRead<'_>,
         _: &[DenseGemmBatchJob],
         _: &[usize],
+        _: usize,
+        _: [usize; 3],
         _: [MatrixOp; 2],
         _: DenseScalar,
         _: DenseScalar,

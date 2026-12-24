@@ -222,9 +222,9 @@ where
     /// engine between calls while it fits the engine's limit
     /// ([`crate::scratch`]); beyond the limit it is allocated per call.
     ///
-    /// Host: the GEMM job list is scratch too, also proportional to the
-    /// member count. The engine keeps one per payload type, so alternating
-    /// between two stacked contractions rebuilds it.
+    /// Host: one member's GEMM job list is scratch too, whatever the member
+    /// count. The engine keeps one per payload type, so alternating between
+    /// two stacked contractions rebuilds it.
     ///
     /// CUDA: the member count and strides are arguments of every submission,
     /// so the submissions of a call do not grow with the member count. An
