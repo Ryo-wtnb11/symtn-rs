@@ -5,9 +5,7 @@
 //!
 //! Run with `cargo run -p symtn --example tensors`.
 
-use symtn::sector::{
-    charge, spin, GroupId, LieGroupFusionRule, TrivialFusionRule, TrivialIrrep, U1FusionRule,
-};
+use symtn::sector::{charge, spin, GroupId, LieGroupFusionRule, TrivialFusionRule, U1FusionRule};
 use symtn::{Complex64, CpuEngine, Error, GradedSpace, TensorMap};
 
 fn main() -> Result<(), Error> {
@@ -47,7 +45,7 @@ fn main() -> Result<(), Error> {
     assert!((complex.norm(engine)? - a.norm(engine)?).abs() < 1e-12);
 
     // No symmetry: the physical array of a ℂ^2 <- ℂ^3 map is its one block.
-    let c = |n| GradedSpace::new(TrivialFusionRule, [(TrivialIrrep, n)]);
+    let c = |n: usize| GradedSpace::new(TrivialFusionRule, n);
     let m = TensorMap::<_, f64>::from_subblock_fn(engine, [&c(2)?], [&c(3)?], |_, ij| {
         (10 * ij[0] + ij[1]) as f64
     })?;

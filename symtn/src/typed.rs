@@ -217,7 +217,7 @@ use space::{
     embedded_space, require_embedding_set, require_restriction_set, restricted_space,
     restriction_runs, sector_of,
 };
-pub use space::{GradedSpace, IntoRuleArc, LegSelection, TruncatedSelection};
+pub use space::{GradedSpace, IntoDegeneracies, IntoRuleArc, LegSelection, TruncatedSelection};
 use symtn_core::IntoSector;
 mod fusion_tree;
 use fusion_tree::{

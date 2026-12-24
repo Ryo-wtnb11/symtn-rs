@@ -1,4 +1,5 @@
 use super::*;
+use symtn_core::{TrivialFusionRule, TrivialIrrep};
 
 /// A symmetry-graded vector space bound to one fusion-rule provider.
 ///
@@ -91,7 +92,8 @@ where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
 {
-    /// Creates a nondual space from `(sector label, degeneracy)` pairs.
+    /// Creates a nondual space from `(sector label, degeneracy)` pairs, or
+    /// from its dimension alone when the rule is [`TrivialFusionRule`].
     ///
     /// Each pair reads label first, degeneracy second: `(charge(1), 3)` is
     /// three copies of the charge-1 sector. A label is any value the rule
@@ -104,6 +106,28 @@ where
     /// does not affect the result: sectors are stored in the rule's
     /// [`crate::sector::SectorId`] order, and zero-degeneracy entries are
     /// omitted. Call [`Self::dual`] to construct the dual space.
+    ///
+    /// The trivial rule has one sector, so the dimension `n` alone gives
+    /// `ℂ^n`, the same space as the pair `[(TrivialIrrep, n)]`:
+    ///
+    /// ```
+    /// use symtn::sector::TrivialFusionRule;
+    /// use symtn::{Error, GradedSpace};
+    ///
+    /// let c3 = GradedSpace::new(TrivialFusionRule, 3)?;
+    /// assert_eq!(c3.degeneracies(), [3]);
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
+    /// Under any other rule a dimension does not say which sectors it counts,
+    /// and does not compile:
+    ///
+    /// ```compile_fail,E0277
+    /// use symtn::sector::U1FusionRule;
+    /// use symtn::GradedSpace;
+    ///
+    /// let _ = GradedSpace::new(U1FusionRule, 3);
+    /// ```
     ///
     /// The space retains `rule`, given by value or as an [`Arc`]. For a
     /// rule that carries tables, clone one [`Arc`] into several independently
@@ -133,18 +157,16 @@ where
     ///
     /// Returns the rule's label error for a value that names no label, and
     /// an error for duplicate labels or two labels with the same encoded id.
-    pub fn new<L, M>(
+    pub fn new<M>(
         rule: impl IntoRuleArc<R>,
-        pairs: impl IntoIterator<Item = (L, usize)>,
-    ) -> Result<Self, Error>
-    where
-        L: IntoSector<R, M>,
-    {
+        degeneracies: impl IntoDegeneracies<R, M>,
+    ) -> Result<Self, Error> {
         let rule = rule.into_rule_arc();
-        let pairs = pairs
-            .into_iter()
-            .map(|(label, degeneracy)| Ok((sector_of(rule.as_ref(), label)?, degeneracy)))
-            .collect::<Result<Vec<_>, Error>>()?;
+        let pairs = degeneracies
+            .into_degeneracies(rule.as_ref())
+            .map_err(|error| {
+                <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
+            })?;
         // Why duplicate detection precedes `SectorLeg::try_new`: the leg only
         // ever sees encoded ids, so its own duplicate error can only name a
         // `SectorId`. Diagnosing here lets the caller see the label it wrote,
@@ -660,6 +682,55 @@ impl<R: TypedSectorAdmission> IntoRuleArc<R> for R {
 impl<R: TypedSectorAdmission> IntoRuleArc<R> for Arc<R> {
     fn into_rule_arc(self) -> Arc<R> {
         self
+    }
+}
+
+/// What fixes the sectors of a space over rule `R`: the second argument of
+/// [`GradedSpace::new`].
+///
+/// Every rule accepts an iterator of `(label, degeneracy)` pairs, each label
+/// a value the rule accepts as one ([`IntoSector`]).
+/// [`TrivialFusionRule`], which has one sector, also accepts that sector's
+/// degeneracy as a `usize`.
+///
+/// `M` only lets inference tell the impls apart; callers never name it.
+// Why the marker parameter: `usize` may gain an `IntoIterator` impl upstream,
+// so without distinct markers the two impls overlap (E0119).
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not give the sectors of a space over `{R}`",
+    label = "expected `(label, degeneracy)` pairs",
+    note = "write the pairs, as in `GradedSpace::new(U1FusionRule, [(charge(0), 3)])`",
+    note = "only `TrivialFusionRule`, which has one sector, accepts a `usize` dimension alone"
+)]
+pub trait IntoDegeneracies<R: TypedSectorAdmission, M> {
+    /// The `(label, degeneracy)` pairs this value names under `rule`.
+    ///
+    /// # Errors
+    ///
+    /// The rule's label error when a value names no label of `rule`.
+    fn into_degeneracies(self, rule: &R) -> Result<Vec<(R::Sector, usize)>, R::Error>;
+}
+
+impl<R, I, L, M> IntoDegeneracies<R, (M,)> for I
+where
+    R: TypedSectorAdmission,
+    I: IntoIterator<Item = (L, usize)>,
+    L: IntoSector<R, M>,
+{
+    fn into_degeneracies(self, rule: &R) -> Result<Vec<(R::Sector, usize)>, R::Error> {
+        self.into_iter()
+            .map(|(label, degeneracy)| Ok((label.into_sector(rule)?, degeneracy)))
+            .collect()
+    }
+}
+
+impl IntoDegeneracies<TrivialFusionRule, ()> for usize {
+    fn into_degeneracies(
+        self,
+        _: &TrivialFusionRule,
+    ) -> Result<Vec<(TrivialIrrep, usize)>, <TrivialFusionRule as TypedSectorAdmission>::Error>
+    {
+        Ok(vec![(TrivialIrrep, self)])
     }
 }
 

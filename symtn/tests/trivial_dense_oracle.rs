@@ -30,7 +30,16 @@ impl Entry for Complex64 {
 }
 
 fn space(dim: usize) -> GradedSpace<TrivialFusionRule> {
-    GradedSpace::new(TrivialFusionRule, [(TrivialIrrep, dim)]).unwrap()
+    GradedSpace::new(TrivialFusionRule, dim).unwrap()
+}
+
+/// Dimension 0 included, whose pair is omitted.
+#[test]
+fn dimension_equals_trivial_sector_pair() {
+    for dim in [0, 3] {
+        let pair = GradedSpace::new(TrivialFusionRule, [(TrivialIrrep, dim)]).unwrap();
+        assert_eq!(space(dim), pair);
+    }
 }
 
 /// `a(i, j, k) = 1 + i + 10 j + 100 k + i (i j - k)`.

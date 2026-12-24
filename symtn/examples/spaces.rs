@@ -13,7 +13,7 @@ use symtn::{Error, GradedSpace};
 
 fn main() -> Result<(), Error> {
     // No symmetry: TensorKit's ℂ^3, one sector of degeneracy 3.
-    let c3 = GradedSpace::new(TrivialFusionRule, [(TrivialIrrep, 3)])?;
+    let c3 = GradedSpace::new(TrivialFusionRule, 3)?;
     assert_eq!(c3.dim()?, 3.0);
     assert_ne!(c3.dual()?, c3); // ℂ^3 and its dual are distinct, as in TensorKit
     assert_eq!(c3.fuse(&c3)?.degeneracy(TrivialIrrep)?, 9);
