@@ -293,17 +293,21 @@ Complex-symbol table operations are Host-only. Uploading a table payload does no
 operations. Per-method bounds remain authoritative; see the
 [provider interface](provider_interface.md#current-typed-api-boundaries).
 
-On the device, a stacked `eigh_full` solves each coupled sector of all members with one
-Tenferro `eigh` call. Tenferro launches cuSOLVER `XsyevBatched` for it
-only on cuSOLVER 11.7.1 or newer; on an older library it loops one `syevd`
-per member, and exposes no way to require or detect the batched routine.
-A real batch accepts that fallback. A complex batch of more than one member
-is refused with `DenseError::Unsupported` before device work; a single
-complex member takes the per-matrix solver, as eager `eigh_full` does.
-Per call it transfers, whatever the member count: the admission table up and
-the verdicts down, the raw eigenvalues down, and the ordered eigenvalues and
-one index table per sector up. Its `d` and `v` are one zeroed device
-allocation each, and `diagview` of a device stack is one gather and one
+On the device, a stacked `eigh_full` runs the device core of the eager factorizations
+(`qr_compact`, `svd_compact`, `eigh_full`), for which one tensor is a stack of
+one member: the small-factor rule splits one member's coupled sectors, so
+every member routes as it would alone whatever `B` (the rule's costs are not
+fitted for a stack's larger launch), and the blocks it takes are solved for
+all members in one kernel launch, one thread block and one status word per
+sector and member. Every other sector is one Tenferro `eigh` call on its
+`[n, n, B]` view. Tenferro launches cuSOLVER `XsyevBatched` for `B > 1` only
+on cuSOLVER 11.7.1 or newer; on an older library it loops one `syevd` per
+member inside that call. Real and complex stacks are admitted alike.
+Launches, host synchronizations and transfers per call do not grow with the
+member count: the admission table up and its verdicts down; the kernel's job
+table up and its statuses down, when it takes a sector; and the other sectors'
+raw eigenvalues down and their ordered ones up. Its `d` and `v` are one zeroed
+device allocation each, and `diagview` of a device stack is one gather and one
 download.
 
 ## Parallel execution

@@ -645,8 +645,8 @@ where
     ///   cross to the host, where they are put in the Host order (ascending;
     ///   `syevd` already returns it, so only an O(n) check runs); the
     ///   eigenvectors stay on the device and are copied into `v` (one copy
-    ///   per route), or gathered by a selector GEMM if some sector's order is
-    ///   not the identity. `v` carries the Host gauge above, fixed on the
+    ///   per route), through a column gather for a sector whose order is not
+    ///   the identity. `v` carries the Host gauge above, fixed on the
     ///   device without a transfer (`symtn_dense::cuda_column_gauge`): one
     ///   launch per route, with the Host's bits for the same raw
     ///   eigenvectors, counted in `CudaTransferStats::gauge_ops`.
@@ -671,8 +671,8 @@ where
     ///   kernel, its job table with the status words in one download.
     /// - Host to device: the `syevd` sectors' `Σ_c n_c` sorted eigenvalues in
     ///   one upload, copied onto the diagonal of the zeroed `d` with one
-    ///   strided device copy per block, and a packed selector upload only
-    ///   when some sector's solver order is not ascending (none for cuSOLVER
+    ///   strided device copy per block, and one column index upload per
+    ///   sector whose solver order is not ascending (none for cuSOLVER
     ///   `syevd`); and, when any sector took the small-block kernel, its job
     ///   table in one upload. `d` and `v` are zeroed device allocations (a
     ///   memset each, no H2D).

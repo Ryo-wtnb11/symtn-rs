@@ -2,7 +2,12 @@ use super::*;
 use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
+use crate::typed::cuda_factor::{
+    executed_routes, place_eigenpairs, require_converged, validate_cuda_svd_middle_regions,
+    CudaFactors, FactorFault, FactorJobs, KernelBlocks,
+};
 use crate::typed::probe::{Fault, Gauge};
+use symtn_dense::{CudaSmallFactorJob, CudaSmallFactorOp};
 
 /// A CUDA engine on device 0 whose factorizations split their blocks with
 /// `route` (`ALL_KERNEL` or `ALL_PER_BLOCK`).
@@ -12,29 +17,14 @@ fn cuda_engine_on(route: symtn_dense::cost::CudaSmallFactorCosts) -> crate::type
     engine
 }
 
-/// `(qr calls, factor copies, selector uploads, zeroed outputs, assembly
-/// GEMMs, live route scratch, peak route scratch)` in `recording`.
-fn qr_counts(recording: &probe::Recording) -> (usize, usize, usize, usize, usize, usize, usize) {
-    let (live, peak) = recording.gauge(Gauge::CudaQrScratch);
+/// `(provider calls, factor copies, zeroed outputs, live raw factors, peak
+/// raw factors)` of the device factorizations in `recording`.
+fn factor_counts(recording: &probe::Recording) -> (usize, usize, usize, usize, usize) {
+    let (live, peak) = recording.gauge(Gauge::CudaFactorScratch);
     (
-        recording.get(Event::CudaQrDecomposition),
+        recording.get(Event::CudaFactorDecomposition),
         recording.get(Event::CudaFactorCopy),
-        recording.get(Event::CudaSelectorUpload),
-        recording.get(Event::CudaQrZeroOutput),
-        recording.get(Event::CudaAssemblyGemm),
-        live,
-        peak,
-    )
-}
-
-/// `(successful results, spectrum scalars, zeroed outputs, live route
-/// scratch, peak route scratch)` of device SVD in `recording`.
-fn svd_counts(recording: &probe::Recording) -> (usize, usize, usize, usize, usize) {
-    let (live, peak) = recording.gauge(Gauge::CudaSvdScratch);
-    (
-        recording.get(Event::CudaSvdDecomposition),
-        recording.get(Event::CudaSvdSpectrumScalar),
-        recording.get(Event::CudaSvdZeroOutput),
+        recording.get(Event::CudaFactorZeroOutput),
         live,
         peak,
     )
@@ -373,7 +363,7 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
         Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK),
     );
     for failure in [("decomposition", 2), ("assembly", 2)] {
-        probe::arm(Fault::CudaEigh(failure.0), failure.1);
+        probe::arm(Fault::CudaFactor(failure.0), failure.1);
         assert!(device
             .eigh_full(
                 cuda,
@@ -420,8 +410,8 @@ fn typed_cuda_eigh_ascending_order_assembles_by_one_copy_per_sector() {
         // The per-block route, whose assembly this pins.
         &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK);
     // What: cuSOLVER's ascending order is the published one, so each route
-    // copies its eigenvectors once, with no selector upload and no GEMM,
-    // over multi-tree sectors, and every column pairs with its value
+    // copies its eigenvectors once, over multi-tree sectors, and every
+    // column pairs with its value
     // (`t v = v d`).
     let leg = GradedSpace::new(
         U1FusionRule,
@@ -454,9 +444,7 @@ fn typed_cuda_eigh_ascending_order_assembles_by_one_copy_per_sector() {
             HermitianTol::DEFAULT,
         )
         .unwrap();
-    assert_eq!(recording.get(Event::CudaSelectorUpload), 0);
-    let (_, factor_copies, _, _, assembly_gemms, _, _) = qr_counts(&recording);
-    assert_eq!((factor_copies, assembly_gemms), (sectors.len(), 0));
+    assert_eq!(recording.get(Event::CudaFactorCopy), sectors.len());
     let (d, v) = (
         d.place(&mut crate::typed::CpuEngine::serial()).unwrap(),
         v.place(&mut crate::typed::CpuEngine::serial()).unwrap(),
@@ -474,56 +462,87 @@ fn typed_cuda_eigh_ascending_order_assembles_by_one_copy_per_sector() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn typed_cuda_eigh_selector_assembly_applies_a_non_identity_order() {
-    let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        // The per-block route, whose selector this pins.
-        &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK);
-    // What: a solver order that is not ascending (cuSOLVER's normally is,
-    // but `total_cmp` still orders `-0.0` before `+0.0`) publishes column
-    // `c` of the sector's `v` as raw eigenvector `order[c]`. The selector is
-    // packed and read at a nonzero offset as `eigh_full` packs one per route.
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
-    let device = TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, _| 1.0)
-        .unwrap()
-        .place(cuda)
-        .unwrap();
-    let plan = device.compact_factor_plan().unwrap();
-    let (route, left, _) = executed_routes(&plan).next().unwrap();
-    let target = &plan.left_regions()[left];
-    let n = route.rank();
-    assert_eq!((n, target.rows(), target.range().start), (3, 3, 0));
-
-    let mut order = vec![0; n];
-    assert!(symtn_matrixalgebra::seam::ascending_eigh_order(
-        &[2.0, -1.0, 0.5],
-        &mut order
-    ));
-    assert_eq!(order, [1, 2, 0]);
-    let offset = 4;
+fn a_solver_order_that_is_not_ascending_is_reordered_per_member() {
+    // What: eigenpairs a solver returns in another order than ascending
+    // (cuSOLVER's normally is, but `total_cmp` still orders `-0.0` before
+    // `+0.0`) are published ascending, each column with its value, for every
+    // member. The SVD of a positive diagonal matrix stands in for such a
+    // solver: its pairs are eigenpairs, listed descending. Why not a public
+    // call on a block with a `+0.0`/`-0.0` pair: cuSOLVER specifies neither the
+    // order nor the signs of the zeros it returns.
+    let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let mut lease = crate::engine_lease::cuda_call(cuda).unwrap();
     let ctx = &mut *lease;
-    // Raw eigenvector `j` (column-major) is `[3j + 1, 3j + 2, 3j + 3]`.
-    let raw = CudaStorage::<f64>::upload_owned(ctx, (1..=9).map(f64::from).collect()).unwrap();
-    let selector = upload_selector(
+    let (n, members) = (3, 2);
+    let diagonals = [[3.0, 2.0, 1.0], [5.0, 6.0, 4.0]];
+    let mut source = vec![0.0; n * n * members];
+    for (member, diagonal) in diagonals.iter().enumerate() {
+        for (i, value) in diagonal.iter().enumerate() {
+            source[member * n * n + i * (n + 1)] = *value;
+        }
+    }
+    let uploaded = CudaDenseStorage::upload::<f64>(ctx, &source).unwrap();
+    let (vectors, spectrum, _) =
+        symtn_dense::cuda_svd_region::<f64>(ctx, &uploaded, 0, n, n, members, n * n).unwrap();
+    let block = CudaSmallFactorJob {
+        src_offset: 0,
+        rows: n,
+        cols: n,
+        left_offset: 0,
+        right_offset: 0,
+        diagonal_offset: 0,
+    };
+    let jobs = FactorJobs {
+        op: CudaSmallFactorOp::Eigh,
+        blocks: vec![(0, block)],
+        members,
+        source_len: n * n,
+        left_len: n * n,
+        right_len: 0,
+        middle_len: n * n,
+    };
+    let kernel = KernelBlocks {
+        routed: vec![false],
+        table: None,
+        jobs: Vec::new(),
+    };
+    let mut factors = CudaFactors::<f64> {
+        left: CudaStorage::zeros(ctx, n * n * members).unwrap(),
+        right: None,
+        middle: Some(CudaStorage::zeros(ctx, n * n * members).unwrap()),
+    };
+    place_eigenpairs(
         ctx,
-        offset + n * n,
-        1,
-        order
-            .iter()
-            .enumerate()
-            .map(|(column, &row)| (offset + row + n * column, 0, 1.0)),
+        &jobs,
+        &kernel,
+        vec![spectrum],
+        vec![(0, block, vectors)],
+        &mut factors,
     )
     .unwrap();
-    let mut v = CudaStorage::<f64>::upload_owned(ctx, vec![0.0; n * n]).unwrap();
-    assemble_aligned_left_factor(ctx, &mut v, target, &raw.0, n, &selector, offset, n).unwrap();
-    let v = v.download(ctx).unwrap();
-    let expected = [4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 1.0, 2.0, 3.0];
-    for (actual, expected) in v.iter().zip(expected) {
-        assert!(
-            (actual - expected).abs() <= 4.0 * f64::EPSILON * expected,
-            "{v:?}"
-        );
+    let v = factors.left.download(ctx).unwrap();
+    let d = factors.middle.unwrap().download(ctx).unwrap();
+    for (member, mut diagonal) in diagonals.into_iter().enumerate() {
+        let (v, d) = (&v[member * n * n..], &d[member * n * n..]);
+        diagonal.sort_by(f64::total_cmp);
+        let tolerance = 16.0 * f64::EPSILON * diagonal[n - 1];
+        for (i, want) in diagonal.iter().enumerate() {
+            let got = d[i * (n + 1)];
+            assert!((got - want).abs() <= tolerance, "member {member}: {got}");
+        }
+        // `v d vᵀ` is the member's diagonal matrix.
+        for i in 0..n {
+            for j in 0..n {
+                let got: f64 = (0..n)
+                    .map(|k| v[i + n * k] * d[k * (n + 1)] * v[j + n * k])
+                    .sum();
+                let want = source[member * n * n + i + n * j];
+                assert!(
+                    (got - want).abs() <= tolerance,
+                    "member {member} ({i}, {j}): {got} vs {want}"
+                );
+            }
+        }
     }
 }
 
@@ -572,16 +591,8 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         .unwrap()
         .pair();
     assert_eq!(
-        qr_counts(&recording),
-        (
-            nonempty,
-            2 * nonempty,
-            0,
-            2,
-            0,
-            0,
-            usize::from(nonempty != 0)
-        )
+        factor_counts(&recording),
+        (nonempty, 2 * nonempty, 2, 0, usize::from(nonempty != 0))
     );
 
     let malformed_storage = {
@@ -599,7 +610,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         malformed.qr_compact(cuda, &codomain_axes(&malformed), &domain_axes(&malformed)),
         Err(Error::Internal(what)) if what.contains("payload length")
     ));
-    assert_eq!(qr_counts(&recording), (0, 0, 0, 0, 0, 0, 0));
+    assert_eq!(factor_counts(&recording), (0, 0, 0, 0, 0));
 
     let stranded_storage = {
         let call = crate::engine_lease::cuda_call(cuda).unwrap();
@@ -616,7 +627,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         stranded.qr_compact(cpu, &codomain_axes(&stranded), &domain_axes(&stranded)),
         Err(error) if error_chain(&error).contains("CUDA engine")
     ));
-    assert_eq!(qr_counts(&recording), (0, 0, 0, 0, 0, 0, 0));
+    assert_eq!(factor_counts(&recording), (0, 0, 0, 0, 0));
 
     let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());
     let charge0 = GradedSpace::new(
@@ -638,7 +649,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         .qr_compact(cuda, &codomain_axes(&empty), &domain_axes(&empty))
         .unwrap()
         .pair();
-    assert_eq!(qr_counts(&recording), (0, 0, 0, 2, 0, 0, 0));
+    assert_eq!(factor_counts(&recording), (0, 0, 2, 0, 0));
 }
 
 #[test]
@@ -749,22 +760,25 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
 #[test]
 fn a_device_eigh_returns_the_lowest_failing_sectors_status() {
     // What: the sector whose error a call returns. Kernel jobs report a
-    // status per source region; the per-block loop stops at its first
-    // failing region, so a kernel failure below it wins and one above loses.
+    // status per source region and member; the provider's calls stop at
+    // their first failing region, so a kernel failure below it wins and one
+    // above loses.
     let cap = symtn_dense::STATUS_SWEEP_CAP;
     let jobs = [
-        (4, cap | (30 << 8)),
-        (1, 0),
-        (6, cap),
-        (2, symtn_dense::STATUS_NONFINITE),
+        ((4, 1), cap | (30 << 8)),
+        ((4, 0), 0),
+        ((1, 0), 0),
+        ((6, 0), cap),
+        ((2, 1), symtn_dense::STATUS_NONFINITE),
     ];
-    assert_eq!(first_status(&jobs, cap, 3), None);
-    assert_eq!(first_status(&jobs, cap, 5), Some(4));
-    assert_eq!(first_status(&jobs, cap, usize::MAX), Some(4));
-    assert_eq!(
-        first_status(&jobs, symtn_dense::STATUS_NONFINITE, usize::MAX),
-        Some(2)
-    );
+    let failing = |below| match require_converged(CudaSmallFactorOp::Eigh, 2, &jobs, below) {
+        Ok(()) => None,
+        Err(FactorFault::Solver { region, .. }) => Some(region),
+        Err(other) => panic!("{other:?}"),
+    };
+    assert_eq!(failing(3), None);
+    assert_eq!(failing(5), Some(4));
+    assert_eq!(failing(usize::MAX), Some(4));
 }
 
 /// A Hermitian `n`-block per U(1) charge with entries of `D`: diagonally
@@ -1021,15 +1035,15 @@ fn typed_cuda_svd_solves_fitting_blocks_in_one_launch_beside_cusolver() {
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_svd_returns_a_per_block_failure_beside_kernel_blocks() {
     // What: the per-block solve of the block over the cap fails while the
-    // kernel solved the others: the call returns that failure (no kernel
-    // job below it reached its cap) and no factors. Which of a kernel and a
-    // per-block failure wins is `first_status`'s rule, tested on its own.
+    // kernel solved the others: the call returns that failure and no factors.
+    // Which of a kernel and a per-block failure wins is `require_converged`'s
+    // rule, tested on its own.
     let over = svd_side_over_the_cap::<f64>();
     let host = svd_fixture::<f64>(&[3, over, 7], &[5, over, 2]);
     let cuda = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL);
     let device = host.place(cuda).unwrap();
     let before = symtn_dense::cuda_transfer_stats();
-    probe::arm(Fault::CudaSvd, 1);
+    probe::arm(Fault::CudaFactor("decomposition"), 1);
     let result = device.svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device));
     probe::disarm();
     let after = symtn_dense::cuda_transfer_stats();
@@ -1039,7 +1053,7 @@ fn typed_cuda_svd_returns_a_per_block_failure_beside_kernel_blocks() {
     );
     match result {
         Err(Error::InvalidArgument(message)) => {
-            assert!(message.contains("injected CUDA SVD"), "{message}")
+            assert!(message.contains("injected CUDA factorization"), "{message}")
         }
         other => panic!("expected the injected failure, got {:?}", other.map(drop)),
     }
@@ -1047,27 +1061,44 @@ fn typed_cuda_svd_returns_a_per_block_failure_beside_kernel_blocks() {
 
 #[test]
 fn a_kernel_job_at_its_sweep_cap_is_the_per_block_solvers_failure() {
-    // What: the variant a kernel job that reached its sweep cap returns is
-    // the one the same op's per-block solver failure reaches the caller as
-    // (a CUDA backend error labelled with the solver), naming the block.
+    // What: a kernel job that reached its sweep cap reaches the caller of one
+    // tensor as the same op's failed device solve does (a CUDA backend error
+    // labelled with the solver, naming the block), and the caller of a stack
+    // as a numerical failure of the real block, naming the member.
+    let cap = symtn_dense::STATUS_SWEEP_CAP;
     for (op, label) in [
-        (symtn_dense::CudaSmallFactorOp::Svd, "cuda_svd"),
-        (symtn_dense::CudaSmallFactorOp::Eigh, "cuda_eigh"),
+        (CudaSmallFactorOp::Svd, "cuda_svd"),
+        (CudaSmallFactorOp::Eigh, "cuda_eigh"),
     ] {
-        match sweep_cap_error(op, 3) {
-            Error::Operation(error) => match error.as_ref() {
-                symtn_tensors::OperationError::Dense(symtn_dense::DenseError::Backend {
+        let fault = |members, member| {
+            require_converged(op, members, &[((3, member), cap)], usize::MAX).unwrap_err()
+        };
+        let error = RegionError::from(fault(1, 0));
+        assert_eq!(error.region, Some(3));
+        assert!(
+            matches!(&error.error, Error::Operation(error) if matches!(
+                &**error,
+                OperationError::Dense(symtn_dense::DenseError::Backend {
                     backend: symtn_dense::DenseBackend::Cuda,
                     op: found,
                     message,
-                }) => {
-                    assert_eq!(*found, label);
-                    assert!(message.contains("source region 3"), "{message}");
-                }
-                other => panic!("{other:?}"),
-            },
-            other => panic!("{other:?}"),
-        }
+                }) if *found == label && message.contains("source region 3")
+            )),
+            "{error:?}"
+        );
+        let error = BatchError::from(fault(2, 1));
+        assert!(
+            matches!(&error, BatchError::Solver { block: 3, source: Error::Operation(source) }
+            if matches!(
+                &**source,
+                OperationError::Dense(symtn_dense::DenseError::NumericalFailure {
+                    op: found,
+                    message,
+                    ..
+                }) if *found == label && message.contains("member 1")
+            )),
+            "{error:?}"
+        );
     }
 }
 
@@ -1218,13 +1249,8 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
         .iter()
         .filter(|region| region.rows() != 0 && region.cols() != 0)
         .count();
-    let singular_values = regions
-        .iter()
-        .map(|region| region.rows().min(region.cols()))
-        .sum();
     let source_device = source.place(cuda).unwrap();
-    // Compact SVD assembles by the same whole-factor copies as QR and
-    // shares its copy/selector/GEMM observation.
+    // Compact SVD assembles by the same whole-factor copies as QR.
     let recording = probe::record();
     source_device
         .svd_compact(
@@ -1234,13 +1260,9 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
         )
         .unwrap();
     assert_eq!(
-        svd_counts(&recording),
-        (nonempty, singular_values, 3, 0, usize::from(nonempty != 0))
+        factor_counts(&recording),
+        (nonempty, 2 * nonempty, 3, 0, usize::from(nonempty != 0))
     );
-    // No device QR and no QR output upload happen here; the shared events
-    // record only this assembly's copies; the gauge scales on the device,
-    // so no selector is uploaded.
-    assert_eq!(qr_counts(&recording), (0, 2 * nonempty, 0, 0, 0, 0, 0));
 
     let malformed_storage = {
         let call = crate::engine_lease::cuda_call(cuda).unwrap();
@@ -1263,7 +1285,7 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
             malformed.svd_compact(cuda, &codomain_axes(&malformed), &domain_axes(&malformed))
         };
         assert!(rejected.is_err());
-        assert_eq!(svd_counts(&recording), (0, 0, 0, 0, 0));
+        assert_eq!(factor_counts(&recording), (0, 0, 0, 0, 0));
     }
 
     let stranded_storage = {
@@ -1280,7 +1302,7 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
     assert!(stranded
         .svd_compact(cpu, &codomain_axes(&stranded), &domain_axes(&stranded))
         .is_err());
-    assert_eq!(svd_counts(&recording), (0, 0, 0, 0, 0));
+    assert_eq!(factor_counts(&recording), (0, 0, 0, 0, 0));
 }
 
 /// Each nonempty coupled sector of a host tensor as `(sector, rows, cols,
@@ -1684,14 +1706,11 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
         let device = host.place(cuda).unwrap();
         let plan = device.compact_factor_plan().unwrap();
         let expected_ops = executed_routes(&plan).count() as u64;
-        let recording = probe::record();
         let before = symtn_dense::cuda_transfer_stats();
         device
             .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
             .unwrap();
         let after = symtn_dense::cuda_transfer_stats();
-        let (_, _, selector_uploads, _, _, _, _) = qr_counts(&recording);
-        assert_eq!(selector_uploads, 0);
         assert_eq!(after.gauge_ops - before.gauge_ops, expected_ops);
         // The finite-input scan's one scalar; nothing else.
         assert_eq!(after.d2h_calls - before.d2h_calls, 1);
@@ -2026,12 +2045,14 @@ where
         if region.rows() == 0 || region.cols() == 0 {
             continue;
         }
-        let (_, spectrum, _) = cuda_svd_region::<D>(
+        let (_, spectrum, _) = symtn_dense::cuda_svd_region::<D>(
             cuda,
             &source.0,
             region.range().start,
             region.rows(),
             region.cols(),
+            1,
+            0,
         )
         .unwrap();
         sectors.push(region.coupled());
@@ -2039,7 +2060,7 @@ where
     }
     let spectra: Vec<_> = sectors
         .into_iter()
-        .zip(cuda_download_spectra::<D>(cuda, &spectra).unwrap())
+        .zip(symtn_dense::cuda_download_spectra::<D>(cuda, &spectra).unwrap())
         .map(|(sector, values)| symtn_matrixalgebra::SectorSpectrum { sector, values })
         .collect();
     let mut host = vec![<RealOf<D> as symtn_dense::CudaScalar>::ZERO; s_len];

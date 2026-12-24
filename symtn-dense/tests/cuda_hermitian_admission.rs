@@ -20,7 +20,7 @@
 use num_complex::{Complex32, Complex64};
 use symtn_dense::{
     cuda_hermitian_regions, cuda_hermitian_regions_batched, cuda_transfer_stats, CudaDenseContext,
-    CudaDenseStorage, CudaRealScalar, CudaScalar, CudaTransferStats, DenseError,
+    CudaDenseStorage, CudaRealScalar, CudaScalar, CudaTransferStats,
 };
 
 /// The one-region case of [`cuda_hermitian_regions`] at the default
@@ -375,7 +375,7 @@ fn batched_matches_per_region_rule() {
     );
 }
 
-/// One member of a real stack: every region keeps its size across members,
+/// One member of a stack: every region keeps its size across members,
 /// while its content, scale and truth value change with `member`, so one
 /// region mixes accepted and rejected members of very different magnitudes.
 fn stack_member<D: Payload>(member: usize) -> Vec<Vec<Complex64>> {
@@ -493,6 +493,8 @@ fn stacks_match_single_rule() {
     let mut ctx = CudaDenseContext::new(&mut engine).expect("CUDA device 0");
     stack_case::<f32>(&mut ctx, "f32");
     stack_case::<f64>(&mut ctx, "f64");
+    stack_case::<Complex32>(&mut ctx, "Complex32");
+    stack_case::<Complex64>(&mut ctx, "Complex64");
 
     // An empty stack decides nothing, before any device work, whatever its
     // regions or stride.
@@ -517,38 +519,4 @@ fn stacks_match_single_rule() {
             "stride {member_stride}"
         );
     }
-
-    // A complex stack of more than one member is refused before any device
-    // work; a single complex member is decided as the per-region rule.
-    let (data, regions, stride) = stacked::<Complex64>(2, 0);
-    let src = CudaDenseStorage::upload::<Complex64>(&ctx, &data).expect("upload");
-    let (result, stats) = counted(|| {
-        cuda_hermitian_regions_batched::<Complex64>(
-            &mut ctx,
-            &src,
-            &regions,
-            2,
-            stride,
-            default_tolerance::<Complex64>(),
-        )
-    });
-    assert!(
-        matches!(result, Err(DenseError::Unsupported { .. })),
-        "{result:?}"
-    );
-    assert_eq!(stats, CudaTransferStats::default());
-    single_complex_member::<Complex32>(&mut ctx, "c32");
-    single_complex_member::<Complex64>(&mut ctx, "c64");
-}
-
-fn single_complex_member<D: Payload>(ctx: &mut CudaDenseContext, name: &str) {
-    let (data, regions, stride) = stacked::<D>(1, 0);
-    let src = CudaDenseStorage::upload::<D>(ctx, &data).expect("upload");
-    let tolerance = default_tolerance::<D>();
-    assert_eq!(
-        cuda_hermitian_regions_batched::<D>(ctx, &src, &regions, 1, stride, tolerance)
-            .expect("one complex member"),
-        oracle_decisions(&data, &regions, tolerance),
-        "{name}"
-    );
 }

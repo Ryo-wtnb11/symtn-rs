@@ -675,7 +675,7 @@ fn svd_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, rows: usize, cols: usize
     let (payload, wide) = fixture::<D>(rows, cols, 0.0);
     let src = upload::<D>(ctx, &payload);
 
-    let (u, values, vt) = cuda_svd_region::<D>(ctx, &src, 0, rows, cols)
+    let (u, values, vt) = cuda_svd_region::<D>(ctx, &src, 0, rows, cols, 1, 0)
         .unwrap_or_else(|err| panic!("{} SVD {rows}x{cols}: {err}", D::NAME));
     let values = download_spectrum::<D>(ctx, values);
     let u: Vec<Complex64> = download::<D>(ctx, &u).iter().map(|v| v.widen()).collect();
@@ -717,7 +717,7 @@ fn qr_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, rows: usize, cols: usize)
     let (payload, wide) = fixture::<D>(rows, cols, 0.0);
     let src = upload::<D>(ctx, &payload);
 
-    let (q, r) = cuda_qr_region::<D>(ctx, &src, 0, rows, cols)
+    let (q, r) = cuda_qr_region::<D>(ctx, &src, 0, rows, cols, 1, 0)
         .unwrap_or_else(|err| panic!("{} QR {rows}x{cols}: {err}", D::NAME));
     let q: Vec<Complex64> = download::<D>(ctx, &q).iter().map(|v| v.widen()).collect();
     let r: Vec<Complex64> = download::<D>(ctx, &r).iter().map(|v| v.widen()).collect();
@@ -775,7 +775,7 @@ fn eigh_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, n: usize) {
         D::NAME
     );
 
-    let (values, vectors) = cuda_eigh_region::<D>(ctx, &src, 0, n)
+    let (values, vectors) = cuda_eigh_region::<D>(ctx, &src, 0, n, 1, 0)
         .unwrap_or_else(|err| panic!("{} EIGH {n}x{n}: {err}", D::NAME));
     let values = download_spectrum::<D>(ctx, values);
     let vectors: Vec<Complex64> = download::<D>(ctx, &vectors)
@@ -920,7 +920,7 @@ fn spectrum_lane_case<D: ProbeScalar>(ctx: &mut CudaDenseContext) {
         .collect();
     let src = upload::<D>(ctx, &payload);
 
-    let (_, values, _) = cuda_svd_region::<D>(ctx, &src, 0, n, n).expect("svd");
+    let (_, values, _) = cuda_svd_region::<D>(ctx, &src, 0, n, n, 1, 0).expect("svd");
     let values = download_spectrum::<D>(ctx, values);
     let allowed = tolerance::<D>(n, 4.0);
     for (index, value) in values.iter().enumerate() {
@@ -932,7 +932,7 @@ fn spectrum_lane_case<D: ProbeScalar>(ctx: &mut CudaDenseContext) {
         );
     }
 
-    let (eigenvalues, _) = cuda_eigh_region::<D>(ctx, &src, 0, n).expect("eigh");
+    let (eigenvalues, _) = cuda_eigh_region::<D>(ctx, &src, 0, n, 1, 0).expect("eigh");
     let eigenvalues = download_spectrum::<D>(ctx, eigenvalues);
     let mut ascending = diagonal;
     ascending.sort_by(f64::total_cmp);

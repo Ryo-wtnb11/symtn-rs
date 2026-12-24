@@ -524,7 +524,7 @@ impl<'e> CudaDenseContext<'e> {
         )?;
         // cuSOLVER + cuBLAS: a 1x1 region is trivially Hermitian, so this is a
         // real `eigh` with no host-side precondition to fake.
-        let (values, _vectors) = cuda_eigh_region::<f64>(self, &lhs, 0, 1)?;
+        let (values, _vectors) = cuda_eigh_region::<f64>(self, &lhs, 0, 1, 1, 0)?;
         cuda_download_spectra::<f64>(self, &[values])?;
         Ok(())
     }

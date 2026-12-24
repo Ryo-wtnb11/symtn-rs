@@ -83,13 +83,6 @@ pub fn cuda_hermitian_regions<D: CudaScalar>(
 /// own power-of-two normalizers: members of one batch may differ by many
 /// orders of magnitude, and a normalizer shared across members would change
 /// the acceptance of the small ones.
-///
-/// A complex stack of more than one member returns [`DenseError::Unsupported`]
-/// before any device work. Why not admit it: the batched Hermitian solver it
-/// feeds falls back inside Tenferro to one solver launch per member when
-/// cuSOLVER lacks `XsyevBatched` (older than 11.7.1), and Tenferro offers no
-/// public way to require or detect the batched routine, so a complex batch
-/// could not keep its one-launch contract. Real stacks keep that fallback.
 #[doc(hidden)]
 pub fn cuda_hermitian_regions_batched<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
@@ -104,14 +97,6 @@ pub fn cuda_hermitian_regions_batched<D: CudaScalar>(
         stride: member_stride,
     };
     ensure_cuda_device(ctx.device, members.op(), &[("src", src.device)])?;
-    if D::IS_COMPLEX && members.count() > 1 {
-        return Err(DenseError::Unsupported {
-            op: members.op(),
-            message: "a complex stack of more than one member: Tenferro exposes no way to \
-                      require the batched Hermitian solver"
-                .into(),
-        });
-    }
     if members.count() == 0 {
         // An empty stack has no (member, region) pair to decide, as an empty
         // `regions` list has none: the empty result, with no device work.

@@ -38,7 +38,7 @@ impl CudaDenseStorage {
     /// `cuda/transfer.rs`), so borrowed data costs exactly one host copy
     /// here: the payload is duplicated into the host tensor that is then
     /// staged to the device. That copy is required by the backend contract,
-    /// not by symtn. A caller that already owns its buffer — a selector, a
+    /// not by symtn. A caller that already owns its buffer — a
     /// coefficient or diagonal vector — uses
     /// [`Self::upload_owned`] instead and pays none.
     pub fn upload<D: CudaScalar>(ctx: &CudaDenseContext, data: &[D]) -> Result<Self, DenseError> {

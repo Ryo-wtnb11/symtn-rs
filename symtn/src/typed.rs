@@ -79,9 +79,8 @@ use symtn_core::{
 use symtn_core::{HostReadableStorage, Placement, TensorStorage};
 #[cfg(feature = "cuda")]
 use symtn_dense::{
-    cuda_column_gauge, cuda_copy_region_into, cuda_eigh_region, cuda_gemm_region_into,
-    cuda_hermitian_regions as dense_cuda_hermitian_regions, cuda_qr_region as dense_cuda_qr_region,
-    cuda_svd_region as dense_cuda_svd_region, CudaDenseContext, CudaDenseStorage,
+    cuda_copy_region_into, cuda_hermitian_regions as dense_cuda_hermitian_regions,
+    CudaDenseContext, CudaDenseStorage,
 };
 use symtn_operations::scale_value;
 #[cfg(feature = "cuda")]
@@ -180,16 +179,8 @@ mod cuda_factor;
 #[cfg(all(feature = "cuda", test))]
 pub(crate) use cuda_factor::fill_diagonal_values;
 #[cfg(feature = "cuda")]
-pub(crate) use cuda_factor::{
-    assemble_aligned_left_factor, copy_whole_factor, cuda_download_spectra, cuda_hermitian_regions,
-    cuda_qr_region, cuda_svd_region, dense_err, ensure_cuda_owns, require_finite_cuda_input,
-    typed_cuda_eigh_region, upload_selector, write_diagonal_values,
-};
-#[cfg(feature = "cuda")]
 use cuda_factor::{
-    executed_routes, first_status, require_aligned_route, small_eigh_routes, small_qr_routes,
-    small_svd_routes, sweep_cap_error, validate_cuda_svd_middle_regions, RegionError,
-    TypedCudaQrScratch, TypedCudaSvdScratch,
+    cuda_hermitian_regions, dense_err, ensure_cuda_owns, require_finite_cuda_input, RegionError,
 };
 #[cfg(feature = "cuda")]
 use symtn_matrixalgebra::seam::{compact_factor_routes, CompactFactorPlan, CompactFactorRoute};

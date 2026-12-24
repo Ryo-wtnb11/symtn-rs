@@ -1,14 +1,10 @@
 #[cfg(feature = "cuda")]
-use super::factor::{CudaStackOp, StackPayloads};
+use super::factor::CudaStackOp;
 use super::factor::{StackFactorExec, StackFactors, StackOp, StackRoutes};
 use super::routes::{factor_routes, Read};
 use super::*;
-#[cfg(feature = "cuda")]
-use crate::typed::ensure_cuda_owns;
 use crate::typed::{Eigh, ExecContext};
 use symtn_dense::{DenseFactorization, FactorGauge};
-#[cfg(feature = "cuda")]
-use symtn_matrixalgebra::seam::MemberBlock;
 use symtn_matrixalgebra::seam::{op::EighFull, EighScratch, FactorFamily, Solved};
 
 impl<R, D, S> StackedTensorMap<R, D, S>
@@ -75,21 +71,26 @@ where
     /// number of allocations of a warm call does not grow with `B` on a
     /// serial engine.
     ///
-    /// **CUDA**: per call, whatever `B`: one admission upload, launch and
-    /// download; one Tenferro solver call per coupled sector (each reads its
-    /// solver status, a host barrier, inside the backend); one spectra
-    /// download, from which the host derives the ascending order; one upload
-    /// of the `B · Σ n` ordered eigenvalues and one strided copy per sector
-    /// onto `d`'s diagonals; and per sector one gauge launch, one column
-    /// gather with its `[B · n, 2]` index upload, and one strided copy into
-    /// `v`. `d` and `v` are one zeroed device allocation each (a memset, no
-    /// upload), made after the last solve. Every buffer is freed in the order
-    /// of the engine's stream, after the work submitted before, also when the
-    /// call fails. A solver call is one cuSOLVER `XsyevBatched` launch on
-    /// cuSOLVER 11.7.1 or newer; an older library runs one `syevd` per member
-    /// inside it. With `B > 1` the batched solver may differ from eager in
-    /// the last bits, so device results are deterministic for a fixed `B` but
-    /// not bit-stable across `B`.
+    /// **CUDA**: each member is solved as eager's CUDA route solves it, in
+    /// submissions shared by all members. Per call, whatever `B`: one
+    /// admission upload, launch and download; for the small blocks, one
+    /// upload of a job table (a block and member each), one launch of symtn's
+    /// small-block EIGH and one download of its statuses; for each other
+    /// coupled sector, one Tenferro solver call (which reads its solver
+    /// status, a host barrier, inside the backend), one strided copy of its
+    /// eigenvalues onto `d`'s diagonals, one gauge launch and one copy into
+    /// `v`; and for those sectors together one spectra download, from which
+    /// the host derives the ascending order, and one upload of the ordered
+    /// values. A sector whose solver order is not ascending takes its columns
+    /// through a gather, with a `[B · n, 2]` index upload, before that copy.
+    /// `d` and `v` are one zeroed device allocation each (a memset, no
+    /// upload). Every buffer is freed in the order of the engine's stream,
+    /// after the work submitted before, also when the call fails. A solver
+    /// call is one cuSOLVER `XsyevBatched` launch on cuSOLVER 11.7.1 or
+    /// newer; an older library runs one `syevd` per member inside it. With
+    /// `B > 1` that batched solver may differ from eager in the last bits, so
+    /// device results are deterministic for a fixed `B` but not bit-stable
+    /// across `B`.
     ///
     /// # Errors
     ///
@@ -107,10 +108,6 @@ where
     ///   again for each of the others.
     /// - [`BatchError::Solver`] on CUDA, when the solver reports a numerical
     ///   failure on a block.
-    ///
-    /// On CUDA a complex stack of more than one member is refused with
-    /// `OperationError::Dense(DenseError::Unsupported)` before any device
-    /// work, because Tenferro offers no way to require its batched solver.
     #[allow(clippy::type_complexity)]
     pub fn eigh_full(
         &self,
@@ -229,180 +226,7 @@ where
         + SectorCodec,
     D: FactorScalar,
 {
-    fn factor_cuda(
-        &self,
-        engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, CudaStorage<D>>,
-        routes: &StackRoutes<R>,
-    ) -> Result<StackPayloads<CudaStorage<D>, CudaStorage<RealOf<D>>>, BatchError>
-    where
-        R::Mode: super::super::cuda_storage::CudaAdmission<R>,
-        D: CudaFactorizationPayload,
-    {
-        eigh_stack_cuda(engines, source, routes, self.hermitian_tol)
+    fn hermitian_tol(&self) -> HermitianTol {
+        self.hermitian_tol
     }
-}
-
-/// The device kernel. Every buffer it drops, on any path, is freed in stream
-/// order by the runtime that owns it, so work already submitted on it
-/// finishes first.
-#[cfg(feature = "cuda")]
-fn eigh_stack_cuda<R, D>(
-    engines: &mut Engines<'_>,
-    source: &StackedTensorMap<R, D, CudaStorage<D>>,
-    routes: &StackRoutes<R>,
-    hermitian_tol: HermitianTol,
-) -> Result<StackPayloads<CudaStorage<D>, CudaStorage<RealOf<D>>>, BatchError>
-where
-    R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + super::super::cuda_storage::CudaAdmission<R>,
-    D: CudaFactorizationPayload,
-{
-    let payloads = |v, d| StackPayloads {
-        payload: vec![v],
-        real: Some(d),
-    };
-    let (members, len) = (source.members, source.member_len);
-    let mut lease =
-        crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, &source.storage))?;
-    let cuda = &mut *lease;
-    ensure_cuda_owns(cuda, "eigh_full", &[&source.storage.0])?;
-
-    let admission: Vec<(usize, usize)> = routes
-        .source_regions
-        .iter()
-        .map(|region| (region.range().start, region.rows()))
-        .collect();
-    let accepted = symtn_dense::cuda_hermitian_regions_batched::<D>(
-        cuda,
-        &source.storage.0,
-        &admission,
-        members,
-        len,
-        hermitian_tol
-            .resolve(<D as symtn_matrixalgebra::FactorScalar>::epsilon())
-            .map_err(Error::from)?,
-    )
-    .map_err(dense_err)?;
-    let rejected: Vec<_> = accepted
-        .chunks(admission.len().max(1))
-        .enumerate()
-        .filter(|(_, member)| member.contains(&false))
-        .map(|(member, _)| (member, MemberFault::NotHermitian))
-        .collect();
-    if !rejected.is_empty() {
-        return Err(BatchError::MemberRejected { members: rejected });
-    }
-
-    let ([vectors_out], Some(spectra_out)) = (routes.payload.as_slice(), &routes.real) else {
-        return Err(internal_layout_error("an EIGH has one factor and one spectrum").into());
-    };
-    let block_orders = || routes.shapes.iter().map(|shape| shape[0]);
-    let mut device_spectra = Vec::with_capacity(routes.shapes.len());
-    let mut vectors = Vec::with_capacity(routes.shapes.len());
-    for (n, &MemberBlock { offset, .. }) in block_orders().zip(&routes.sources) {
-        let (values, vector) = symtn_dense::cuda_eigh_region_batched::<D>(
-            cuda,
-            &source.storage.0,
-            offset,
-            n,
-            members,
-            len,
-        )
-        .map_err(|error| match error {
-            // Only the solver's own status names a block; argument,
-            // bounds and backend failures are the operation's.
-            error @ symtn_dense::DenseError::NumericalFailure { .. } => BatchError::Solver {
-                // The solved block's region: an empty one may share its start.
-                block: admission
-                    .iter()
-                    .position(|&region| region == (offset, n))
-                    .unwrap_or_default(),
-                source: dense_err(error),
-            },
-            other => BatchError::Operation(dense_err(other)),
-        })?;
-        device_spectra.push(values);
-        vectors.push(vector);
-    }
-    let raw = symtn_dense::cuda_download_batched_spectra::<D>(cuda, &device_spectra, members)
-        .map_err(dense_err)?;
-    drop(device_spectra);
-
-    // Per member and sector, eager's order (one authority).
-    let total: usize = block_orders().sum();
-    let mut sorted = vec![RealOf::<D>::from_real(0.0); total * members];
-    let mut orders = vec![0; total * members];
-    let mut faults = Vec::new();
-    for member in 0..members {
-        let mut finite = true;
-        let mut base = member * total;
-        for n in block_orders() {
-            let values = &raw[base..base + n];
-            finite &= values.iter().all(|&value| value.into().is_finite());
-            let order = &mut orders[base..base + n];
-            symtn_matrixalgebra::seam::ascending_eigh_order(values, order);
-            for (slot, &index) in sorted[base..base + n].iter_mut().zip(order.iter()) {
-                *slot = values[index];
-            }
-            base += n;
-        }
-        if !finite {
-            faults.push((member, MemberFault::NonFiniteEigenvalue));
-        }
-    }
-    if !faults.is_empty() {
-        return Err(BatchError::MemberRejected { members: faults });
-    }
-
-    let (d_len, v_len) = (spectra_out.member_len(), vectors_out.member_len());
-    let mut d_storage =
-        CudaStorage::<RealOf<D>>::zeros_members(cuda, d_len, members).map_err(Error::from)?;
-    // Zero-filled although every element is overwritten below: Tenferro's
-    // uninitialized allocation yields an owned tensor only through `unsafe`.
-    let mut v_storage =
-        CudaStorage::<D>::zeros_members(cuda, v_len, members).map_err(Error::from)?;
-    if total == 0 {
-        return Ok(payloads(v_storage, d_storage));
-    }
-    let values = CudaStorage::upload_owned(cuda, sorted).map_err(Error::from)?;
-    let region = |n: usize, strides: [usize; 2], offset: usize| {
-        symtn_dense::CudaRegion::new(vec![n, members], strides.to_vec(), offset).map_err(dense_err)
-    };
-    let mut spectrum = 0;
-    for (index, (n, mut gauged)) in block_orders().zip(vectors).enumerate() {
-        let MemberBlock {
-            offset,
-            strides: [step, _],
-        } = spectra_out.blocks[index];
-        symtn_dense::cuda_copy_strided_into::<RealOf<D>>(
-            cuda,
-            &values.0,
-            &region(n, [1, total], spectrum)?,
-            &mut d_storage.0,
-            &region(n, [step, d_len], offset)?,
-        )
-        .map_err(dense_err)?;
-        let columns: Vec<usize> = (0..members)
-            .flat_map(|member| orders[member * total + spectrum..][..n].iter().copied())
-            .collect();
-        // Eager's gauge, on every member's columns at once: the
-        // `[n, n, B]` buffer is one stacked factor.
-        symtn_dense::cuda_column_gauge::<D>(cuda, &mut gauged, None).map_err(dense_err)?;
-        symtn_dense::cuda_gather_columns_batched_into::<D>(
-            cuda,
-            &mut v_storage.0,
-            vectors_out.blocks[index].offset,
-            n,
-            v_len,
-            &gauged,
-            n,
-            members,
-            &columns,
-            &[(0, 0, n)],
-        )
-        .map_err(dense_err)?;
-        spectrum += n;
-    }
-    Ok(payloads(v_storage, d_storage))
 }

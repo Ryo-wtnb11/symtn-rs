@@ -1,12 +1,14 @@
 use super::*;
+use symtn_dense::{CudaSmallFactorJob, CudaSmallFactorOp, CudaSpectrum, DenseError};
 
 pub(crate) fn dense_err(err: symtn_dense::DenseError) -> Error {
     Error::from(symtn_tensors::OperationError::Dense(err))
 }
 
-/// A device factorization body's error, with the source region it concerns
-/// (its index in the whole plan) when the body knows it: a block's own solve,
-/// a kernel job's status, a block's non-finite eigenvalues. A part of a
+/// The error of one tensor's (or part's) device factorization, with the
+/// source region it concerns (its index in the whole plan) when the body
+/// knows it: a block's own solve, a kernel job's status, a block's non-finite
+/// eigenvalues. A part of a
 /// mixed-residency payload ranks its solve fault by that region, so the
 /// minimum across parts is the region one device reports; a single-device
 /// caller takes the error alone.
@@ -14,16 +16,6 @@ pub(crate) fn dense_err(err: symtn_dense::DenseError) -> Error {
 pub(crate) struct RegionError {
     pub(crate) region: Option<usize>,
     pub(crate) error: Error,
-}
-
-impl RegionError {
-    /// `error` at `region` of `plan` (a part's own index).
-    pub(crate) fn at(plan: &CompactFactorPlan, region: usize, error: impl Into<Error>) -> Self {
-        Self {
-            region: Some(plan.global_region(region)),
-            error: error.into(),
-        }
-    }
 }
 
 impl From<Error> for RegionError {
@@ -45,63 +37,6 @@ impl From<RegionError> for Error {
     fn from(error: RegionError) -> Self {
         error.error
     }
-}
-
-/// Uploads a small host-built selector matrix (`rows x cols`, column-major,
-/// zero except `entries`) used by the assembly GEMMs.
-pub(crate) fn upload_selector<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    rows: usize,
-    cols: usize,
-    entries: impl Iterator<Item = (usize, usize, D)>,
-) -> Result<CudaStorage<D>, Error> {
-    let mut data = vec![D::ZERO; rows * cols];
-    for (row, col, value) in entries {
-        data[row + rows * col] = value;
-    }
-    let selector = CudaStorage::upload_owned(cuda, data).map_err(Error::from)?;
-    #[cfg(test)]
-    probe::hit(probe::Event::CudaSelectorUpload);
-    Ok(selector)
-}
-
-#[inline]
-pub(crate) fn cuda_qr_region<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    source: &CudaDenseStorage,
-    offset: usize,
-    rows: usize,
-    cols: usize,
-) -> Result<(CudaDenseStorage, CudaDenseStorage), Error> {
-    let factors = dense_cuda_qr_region::<D>(cuda, source, offset, rows, cols).map_err(dense_err)?;
-    #[cfg(test)]
-    probe::hit(probe::Event::CudaQrDecomposition);
-    Ok(factors)
-}
-
-#[inline]
-pub(crate) fn cuda_svd_region<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    source: &CudaDenseStorage,
-    offset: usize,
-    rows: usize,
-    cols: usize,
-) -> Result<
-    (
-        CudaDenseStorage,
-        symtn_dense::CudaSpectrum,
-        CudaDenseStorage,
-    ),
-    Error,
-> {
-    let factors =
-        dense_cuda_svd_region::<D>(cuda, source, offset, rows, cols).map_err(dense_err)?;
-    #[cfg(test)]
-    {
-        probe::hit(probe::Event::CudaSvdDecomposition);
-        probe::add(probe::Event::CudaSvdSpectrumScalar, factors.1.len());
-    }
-    Ok(factors)
 }
 
 #[inline]
@@ -129,170 +64,8 @@ pub(crate) fn require_finite_cuda_input<D: CudaPayload>(
     }
 }
 
-#[inline]
-pub(crate) fn typed_cuda_eigh_region<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    source: &CudaDenseStorage,
-    offset: usize,
-    n: usize,
-) -> Result<(symtn_dense::CudaSpectrum, CudaDenseStorage), Error> {
-    cuda_eigh_region::<D>(cuda, source, offset, n).map_err(dense_err)
-}
-
-/// Downloads the device spectra of one factorization call with one transfer.
-#[inline]
-pub(crate) fn cuda_download_spectra<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    spectra: &[symtn_dense::CudaSpectrum],
-) -> Result<Vec<Vec<RealOf<D>>>, Error> {
-    symtn_dense::cuda_download_spectra::<D>(cuda, spectra).map_err(dense_err)
-}
-
-/// Writes `factor * selector` into a left-factor region with one GEMM.
-///
-/// Only valid on a route the plan proved layout-aligned: the target's
-/// codomain trees tile it exactly as the source's do.
-///
-/// Each selector column holds a single unit entry, so the product is
-/// mathematically a column permutation of `factor`; it is still a GEMM, so
-/// the result is not promised to be the source bits. Tenferro's `gather_read`
-/// reads a compact index view in place and would be bit-exact without GEMM
-/// FLOPs; this route stays a GEMM until a device measurement decides between
-/// them.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn assemble_aligned_left_factor<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    dst: &mut CudaStorage<D>,
-    target: &CoupledSectorRegion,
-    factor: &CudaDenseStorage,
-    k_full: usize,
-    selector: &CudaStorage<D>,
-    selector_offset: usize,
-    kept: usize,
-) -> Result<(), Error> {
-    if target.rows() == 0 {
-        return Ok(());
-    }
-    cuda_gemm_region_into::<D>(
-        cuda,
-        &mut dst.0,
-        target.range().start,
-        target.rows(),
-        factor,
-        0,
-        target.rows(),
-        &selector.0,
-        selector_offset,
-        k_full,
-        target.rows(),
-        k_full,
-        kept,
-        D::ONE,
-        D::ZERO,
-    )
-    .map_err(dense_err)?;
-    #[cfg(test)]
-    probe::hit(probe::Event::CudaAssemblyGemm);
-    Ok(())
-}
-
-/// Copies a whole compact device factor into its target sector region.
-///
-/// Only valid on a route the plan proved layout-aligned: the target region's
-/// tree sequence equals the source's (same trees, extents and offsets), so the
-/// region is exactly the compact factor and one device copy places it.
-pub(crate) fn copy_whole_factor<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    dst: &mut CudaStorage<D>,
-    target: &CoupledSectorRegion,
-    factor: &CudaDenseStorage,
-) -> Result<(), Error> {
-    // `cuda_copy_region_into` accepts a source at least as long as the region
-    // so one long buffer can serve every shorter region; this route instead
-    // promises the factor *is* the region, so assert that here rather
-    // than silently copying a prefix of a longer factor.
-    if factor.len() != target.rows().saturating_mul(target.cols()) {
-        return Err(internal_layout_error(
-            "device factor length does not match its aligned target region",
-        ));
-    }
-    cuda_copy_region_into::<D>(
-        cuda,
-        &mut dst.0,
-        target.range().start,
-        target.rows(),
-        factor,
-        target.rows(),
-        target.cols(),
-    )
-    .map_err(dense_err)?;
-    #[cfg(test)]
-    probe::hit(probe::Event::CudaFactorCopy);
-    Ok(())
-}
-
-/// Writes per-sector spectra onto the diagonals of `regions` (aligned square
-/// diagonals of a `W <- W` layout, at their offsets in `data`, a whole payload
-/// or a part) of a zeroed device buffer, mirroring the host
-/// `symtn_matrixalgebra::diagonal_bond_data`: one upload of the `Σ n` values
-/// and one strided copy per block, so the zero off-diagonal never crosses
-/// the bus.
-///
-/// Blocks of a sector in `skip` (written elsewhere, by the small-factor
-/// kernel) are passed over without a lookup.
-pub(crate) fn write_diagonal_values<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    regions: &[CoupledSectorRegion],
-    data: &mut CudaStorage<D>,
-    spectra: &[symtn_matrixalgebra::SectorSpectrum<D>],
-    skip: &HashSet<SectorId>,
-) -> Result<(), Error> {
-    let mut cursor = super::fusion_tree::SpectrumCursor::default();
-    let mut values = Vec::new();
-    let mut runs = Vec::new();
-    for region in regions {
-        let sector = region.coupled();
-        if skip.contains(&sector) {
-            continue;
-        }
-        let Some(entry) = cursor.find(spectra, sector) else {
-            continue;
-        };
-        if !region.has_aligned_diagonal() {
-            return Err(internal_layout_error(
-                "a diagonal factor region has no aligned diagonal",
-            ));
-        }
-        let count = region.rows().min(region.cols());
-        if count == 0 {
-            continue;
-        }
-        runs.push((values.len(), region.range().start, region.rows() + 1, count));
-        values.extend_from_slice(&entry.values[..count]);
-    }
-    if values.is_empty() {
-        return Ok(());
-    }
-    let values = CudaStorage::upload_owned(cuda, values)?;
-    for (source, offset, step, count) in runs {
-        let region = |stride: usize, offset: usize| {
-            symtn_dense::CudaRegion::new(vec![count], vec![stride], offset).map_err(dense_err)
-        };
-        symtn_dense::cuda_copy_strided_into::<D>(
-            cuda,
-            &values.0,
-            &region(1, source)?,
-            &mut data.0,
-            &region(step, offset)?,
-        )
-        .map_err(dense_err)?;
-    }
-    Ok(())
-}
-
 /// Fills the diagonal of a coupled-layout `W <- W` host buffer from
-/// per-sector spectra: the tests' host reference for
-/// [`write_diagonal_values`], kept as its own loop so it stays independent.
+/// per-sector spectra: the tests' host reference for the device's diagonals.
 #[cfg(test)]
 pub(crate) fn fill_diagonal_values<D: CudaPayload>(
     structure: &BlockStructure,
@@ -348,318 +121,632 @@ fn small_factor_real<D: CudaPayload>() -> usize {
     std::mem::size_of::<D>() / (1 + usize::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX))
 }
 
-/// Per route, whether it goes to the kernel; the kernel's jobs and, per
-/// job, the plan's source region.
-struct SmallFactorSplit {
-    routed: Vec<bool>,
-    jobs: Vec<symtn_dense::CudaSmallFactorJob>,
-    regions: Vec<usize>,
+/// The jobs of one device factorization call: every nonzero-rank coupled
+/// sector of one tensor's structure, for each of `members` tensors stored one
+/// after the other. One tensor, or one part of a mixed-residency payload, is
+/// a stack of one.
+pub(super) struct FactorJobs {
+    pub(super) op: CudaSmallFactorOp,
+    /// Per solved block, in source order: its index among the source's
+    /// coupled sectors, which an error names, and its extents and offsets in
+    /// one member.
+    pub(super) blocks: Vec<(usize, CudaSmallFactorJob)>,
+    pub(super) members: usize,
+    /// The elements between two members of the source and of each factor.
+    pub(super) source_len: usize,
+    pub(super) left_len: usize,
+    /// Zero for an EIGH, which has no right factor.
+    pub(super) right_len: usize,
+    /// Zero for a QR, which has no spectrum.
+    pub(super) middle_len: usize,
 }
 
-/// The split of a compact QR or SVD call's `routes` by the small-factor rule
-/// (`CudaSmallFactorCosts`, a block that fits one CTA's shared memory):
-/// whether each route goes to `op`'s kernel, and the kernel's jobs with
-/// their source regions. Each job's factor regions are checked to be the
-/// block's `m×k` and `k×n`; `diagonals` (SVD) gives each route's diagonal
-/// start in the bond-space factor.
-fn small_factor_jobs<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    op: symtn_dense::CudaSmallFactorOp,
-    plan: &CompactFactorPlan,
-    routes: &[(&CompactFactorRoute, usize, usize)],
-    diagonals: Option<&[usize]>,
-) -> Result<SmallFactorSplit, Error> {
-    let source_region = |route: &CompactFactorRoute| &plan.source_regions()[route.source_region()];
-    let shapes: Vec<[usize; 2]> = routes
-        .iter()
-        .map(|&(route, _, _)| [source_region(route).rows(), source_region(route).cols()])
-        .collect();
-    let costs = symtn_dense::cuda_small_factor_costs::<D>(cuda, op);
-    let device = symtn_dense::cuda_small_factor_device(cuda).map_err(dense_err)?;
-    let routed = costs.kernel_jobs(
-        op,
-        &shapes,
-        std::mem::size_of::<D>(),
-        small_factor_real::<D>(),
-        device,
-    );
-    let (mut jobs, mut regions) = (Vec::new(), Vec::new());
-    for (index, ((&(route, left, right), &[m, n]), _)) in routes
-        .iter()
-        .zip(&shapes)
-        .zip(&routed)
-        .enumerate()
-        .filter(|(_, (_, routed))| **routed)
-    {
-        let k = m.min(n);
-        let (left, right) = (&plan.left_regions()[left], &plan.right_regions()[right]);
-        if (left.rows(), left.cols()) != (m, k) || (right.rows(), right.cols()) != (k, n) {
-            return Err(internal_layout_error(
-                "a CUDA compact factor region does not match its source block",
+impl FactorJobs {
+    /// The jobs of one tensor (or part) over `source_len` elements from its
+    /// compact factor plan, whose factor regions must be the solver's own
+    /// compact factors. `middle` is the bond factor's regions and length for
+    /// an EIGH or SVD.
+    pub(super) fn of_plan(
+        op: CudaSmallFactorOp,
+        plan: &CompactFactorPlan,
+        source_len: usize,
+        middle: Option<(&[CoupledSectorRegion], usize)>,
+    ) -> Result<Self, Error> {
+        let diagonals = middle
+            .map(|(regions, _)| validate_cuda_svd_middle_regions(plan, regions))
+            .transpose()?;
+        let has_right = op != CudaSmallFactorOp::Eigh;
+        let mut blocks = Vec::with_capacity(plan.routes().len());
+        for (index, (route, left, right)) in executed_routes(plan).enumerate() {
+            let source = &plan.source_regions()[route.source_region()];
+            let (left, right) = (&plan.left_regions()[left], &plan.right_regions()[right]);
+            let (rows, cols, rank) = (source.rows(), source.cols(), route.rank());
+            if has_right {
+                require_aligned_route(plan, route)?;
+            } else if !plan.left_preserves_trees(route) {
+                return Err(internal_layout_error(
+                    "a CUDA EIGH eigenvector region does not reproduce its source tree layout",
+                ));
+            }
+            if rank != rows.min(cols)
+                || (left.rows(), left.cols()) != (rows, rank)
+                || (has_right && (right.rows(), right.cols()) != (rank, cols))
+            {
+                return Err(internal_layout_error(
+                    "a CUDA compact factor region does not match its source block",
+                ));
+            }
+            blocks.push((
+                plan.global_region(route.source_region()),
+                CudaSmallFactorJob {
+                    src_offset: source.range().start,
+                    rows,
+                    cols,
+                    left_offset: left.range().start,
+                    right_offset: if has_right { right.range().start } else { 0 },
+                    diagonal_offset: diagonals.as_ref().map_or(0, |starts| starts[index]),
+                },
             ));
         }
-        regions.push(route.source_region());
-        jobs.push(symtn_dense::CudaSmallFactorJob {
-            src_offset: source_region(route).range().start,
-            rows: m,
-            cols: n,
-            left_offset: left.range().start,
-            right_offset: right.range().start,
-            diagonal_offset: diagonals.map_or(0, |diagonals| diagonals[index]),
-        });
+        Ok(Self {
+            op,
+            blocks,
+            members: 1,
+            source_len,
+            left_len: plan.left_len(),
+            right_len: if has_right { plan.right_len() } else { 0 },
+            middle_len: middle.map_or(0, |(_, len)| len),
+        })
     }
-    Ok(SmallFactorSplit {
-        routed,
-        jobs,
-        regions,
+}
+
+/// The factors of one device factorization call, member-major: `Q`, `U` or
+/// `V`; `R` or `Vh` (empty for an EIGH); and the spectrum on the diagonals of
+/// the bond factor (empty for a QR).
+pub(super) struct CudaFactors<D: CudaFactorizationPayload> {
+    pub(super) left: CudaStorage<D>,
+    pub(super) right: Option<CudaStorage<D>>,
+    pub(super) middle: Option<CudaStorage<RealOf<D>>>,
+}
+
+/// Why a device factorization call fails.
+#[derive(Debug)]
+pub(super) enum FactorFault {
+    /// The solve of coupled sector `region` failed: the solver's own status,
+    /// from the provider or the kernel, is a [`DenseError::NumericalFailure`],
+    /// anything else a failure of the call.
+    Solver { region: usize, error: DenseError },
+    /// Every member with a non-finite eigenvalue, in member order, with its
+    /// first such coupled sector.
+    NonFinite(Vec<(usize, usize)>),
+    /// An error of the whole call.
+    Call(Error),
+}
+
+impl From<Error> for FactorFault {
+    fn from(error: Error) -> Self {
+        Self::Call(error)
+    }
+}
+
+impl From<DenseError> for FactorFault {
+    fn from(error: DenseError) -> Self {
+        Self::Call(dense_err(error))
+    }
+}
+
+impl From<FactorFault> for RegionError {
+    fn from(fault: FactorFault) -> Self {
+        let (region, error) = match fault {
+            // One tensor's caller learns the block from no variant, so its
+            // solver status is a backend error as every other failed solve.
+            FactorFault::Solver {
+                region,
+                error:
+                    DenseError::NumericalFailure {
+                        backend,
+                        op,
+                        message,
+                    },
+            } => (
+                Some(region),
+                DenseError::Backend {
+                    backend,
+                    op,
+                    message,
+                },
+            ),
+            FactorFault::Solver { region, error } => (Some(region), error),
+            FactorFault::NonFinite(members) => (
+                members.first().map(|&(_, region)| region),
+                DenseError::NumericalFailure {
+                    backend: symtn_dense::DenseBackend::Cuda,
+                    op: symtn_matrixalgebra::seam::EIGH_EIGENVALUE_CHECK,
+                    message: "eigenvalues must be finite".to_string(),
+                },
+            ),
+            FactorFault::Call(error) => return error.into(),
+        };
+        Self {
+            region,
+            error: dense_err(error),
+        }
+    }
+}
+
+/// `len` zeroed elements for each of `members` members.
+fn zeroed_members<D: CudaPayload>(
+    cuda: &mut CudaDenseContext,
+    len: usize,
+    members: usize,
+) -> Result<CudaStorage<D>, Error> {
+    #[cfg(test)]
+    probe::hit(probe::Event::CudaFactorZeroOutput);
+    Ok(match members {
+        1 => CudaStorage::zeros(cuda, len)?,
+        _ => CudaStorage::zeros_members(cuda, len, members)?,
     })
 }
 
-/// The uploaded table of `op`'s `jobs` (one H2D), or `None` for no job.
-fn upload_small_factor_table<D: CudaPayload>(
+/// The device core of every CUDA factorization: `jobs` of `source` into fresh
+/// zeroed factors in the Host gauge, whatever the member count one submission
+/// per kernel launch, provider call, gauge and copy below.
+///
+/// The small-factor rule (`CudaSmallFactorCosts`) splits one member's blocks:
+/// the blocks it takes are solved for every member in one launch of the op's
+/// kernel, one job and one status word per block and member; every other block
+/// is one provider call on its `[rows, cols, members]` view, then one gauge
+/// (EIGH, SVD) and one copy per factor. Why the rule sees one member and not
+/// the whole stack: the route then does not depend on the member count, and
+/// each member takes the route of its eager call. It is not the priced optimum
+/// of the stack's own launch, whose waves hold every member's jobs: the costs
+/// have not been fitted for stacks.
+///
+/// Transfers: one table upload when the kernel takes a block and, for an EIGH
+/// or SVD, one download of its statuses; an EIGH also downloads the
+/// provider's spectra once and uploads them ordered once. An EIGH's
+/// eigenvectors are placed after that download, a QR's or SVD's factors as
+/// each block is solved, so their raw factors do not add up over the blocks.
+///
+/// Every error drops the factors. A kernel job at its sweep cap on a lower
+/// block takes precedence over a failed provider call, as if the blocks were
+/// solved in order.
+pub(super) fn cuda_factor<D: CudaFactorizationPayload>(
     cuda: &mut CudaDenseContext,
-    op: symtn_dense::CudaSmallFactorOp,
-    jobs: &[symtn_dense::CudaSmallFactorJob],
-) -> Result<Option<symtn_dense::CudaSmallFactorTable>, Error> {
-    if jobs.is_empty() {
-        return Ok(None);
-    }
-    let limit = symtn_dense::cuda_small_factor_device(cuda)
-        .map_err(dense_err)?
-        .shared_limit;
-    let table = symtn_dense::CudaSmallFactorTableHost::build(
-        op,
-        jobs,
-        std::mem::size_of::<D>(),
-        small_factor_real::<D>(),
-        limit,
-    )
-    .map_err(|_| internal_layout_error("the CUDA small-factor blocks have no table"))?;
-    symtn_dense::CudaSmallFactorTable::upload(cuda, &table).map_err(dense_err)
-}
-
-/// Solves the QR routes the small-factor rule sends to the kernel in one
-/// launch, writing `Q` and `R` straight into their aligned regions of the
-/// zeroed `left` and `right`. Returns, per route of `routes`, whether the
-/// kernel took it; the caller solves the others per block. Costs, when any
-/// route is taken: one table upload and one launch, no download.
-pub(super) fn small_qr_routes<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    plan: &CompactFactorPlan,
-    routes: &[(&CompactFactorRoute, usize, usize)],
-    source: &CudaDenseStorage,
-    left: &mut CudaStorage<D>,
-    right: &mut CudaStorage<D>,
-) -> Result<Vec<bool>, Error> {
-    let op = symtn_dense::CudaSmallFactorOp::Qr;
-    let SmallFactorSplit { routed, jobs, .. } =
-        small_factor_jobs::<D>(cuda, op, plan, routes, None)?;
-    if let Some(table) = upload_small_factor_table::<D>(cuda, op, &jobs)? {
-        symtn_dense::cuda_small_qr_launch::<D>(cuda, &table, source, &mut left.0, &mut right.0)
-            .map_err(dense_err)?;
-    }
-    Ok(routed)
-}
-
-/// Solves the compact SVD routes the small-factor rule sends to the kernel
-/// in one launch, writing `U`, `Vh` and the descending singular values
-/// straight into their aligned regions of the zeroed `left`, `right` and
-/// `middle` (the diagonal of each route's block from `diagonals`). Returns,
-/// per route of `routes`, whether the kernel took it, and the launch to read
-/// the statuses from; the caller solves the others per block. Costs, when
-/// any route is taken: one table upload and one launch.
-pub(super) fn small_svd_routes<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    plan: &CompactFactorPlan,
-    routes: &[(&CompactFactorRoute, usize, usize)],
-    diagonals: &[usize],
-    source: &CudaDenseStorage,
-    [left, right]: [&mut CudaStorage<D>; 2],
-    middle: &mut CudaStorage<RealOf<D>>,
-) -> Result<(Vec<bool>, Option<SmallFactorLaunch>), Error> {
-    let op = symtn_dense::CudaSmallFactorOp::Svd;
-    let SmallFactorSplit {
-        routed,
-        jobs,
-        regions,
-    } = small_factor_jobs::<D>(cuda, op, plan, routes, Some(diagonals))?;
-    let Some(table) = upload_small_factor_table::<D>(cuda, op, &jobs)? else {
-        return Ok((routed, None));
+    source: &CudaStorage<D>,
+    jobs: &FactorJobs,
+) -> Result<CudaFactors<D>, FactorFault> {
+    let members = jobs.members;
+    let mut factors = CudaFactors {
+        left: zeroed_members(cuda, jobs.left_len, members)?,
+        right: match jobs.op {
+            CudaSmallFactorOp::Eigh => None,
+            _ => Some(zeroed_members(cuda, jobs.right_len, members)?),
+        },
+        middle: match jobs.op {
+            CudaSmallFactorOp::Qr => None,
+            _ => Some(zeroed_members(cuda, jobs.middle_len, members)?),
+        },
     };
-    symtn_dense::cuda_small_svd_launch::<D>(
-        cuda,
-        &table,
-        source,
-        &mut left.0,
-        &mut right.0,
-        &mut middle.0,
-    )
-    .map_err(dense_err)?;
-    Ok((routed, Some(SmallFactorLaunch { table, regions })))
-}
-
-/// The kernel half of a device EIGH or SVD call: the launched table and,
-/// per job, the plan's source region.
-pub(super) struct SmallFactorLaunch {
-    table: symtn_dense::CudaSmallFactorTable,
-    regions: Vec<usize>,
-}
-
-/// The low byte of a small-factor status word.
-pub(super) fn status_code(word: i64) -> i64 {
-    word & 0xff
-}
-
-/// The lowest source region below `below` whose job reported `code`, from
-/// `(region, status word)` pairs: the sector whose error the call returns
-/// (the per-block path stops at its first failing region).
-pub(super) fn first_status(jobs: &[(usize, i64)], code: i64, below: usize) -> Option<usize> {
-    jobs.iter()
-        .filter(|&&(region, word)| region < below && status_code(word) == code)
-        .map(|&(region, _)| region)
-        .min()
-}
-
-impl SmallFactorLaunch {
-    /// Each job's `(source region, status word)`: one download, which waits
-    /// for the launch.
-    pub(super) fn statuses(&self, cuda: &CudaDenseContext) -> Result<Vec<(usize, i64)>, Error> {
-        let words =
-            symtn_dense::cuda_small_factor_statuses(cuda, &self.table).map_err(dense_err)?;
-        Ok(self.regions.iter().copied().zip(words).collect())
+    if members == 0 || jobs.blocks.is_empty() {
+        return Ok(factors);
     }
-}
-
-/// A kernel job that reached the sweep cap: the variant an eager device
-/// solver failure of `op` reaches the caller as on the per-block route.
-pub(super) fn sweep_cap_error(op: symtn_dense::CudaSmallFactorOp, region: usize) -> Error {
-    let (label, name) = match op {
-        symtn_dense::CudaSmallFactorOp::Eigh => ("cuda_eigh", "EIGH"),
-        symtn_dense::CudaSmallFactorOp::Svd => ("cuda_svd", "SVD"),
-        symtn_dense::CudaSmallFactorOp::Qr => ("cuda_small_qr", "QR"),
-    };
-    dense_err(symtn_dense::DenseError::Backend {
-        backend: symtn_dense::DenseBackend::Cuda,
-        op: label,
-        message: format!(
-            "Jacobi {name} of source region {region} did not converge in its sweep cap"
-        ),
-    })
-}
-
-/// Solves the EIGH regions the small-factor rule sends to the kernel
-/// (`CudaSmallFactorCosts`, a block that fits one CTA's shared memory) in
-/// one launch, writing `V` and the ascending eigenvalues straight into their
-/// aligned regions of the zeroed `vectors` and `diagonal`. Returns, per
-/// source region of `plan`, whether the kernel took it, and the launch to
-/// read the statuses from; the caller solves the others per block. Costs,
-/// when any region is taken: one table upload and one launch.
-pub(super) fn small_eigh_routes<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    plan: &CompactFactorPlan,
-    middle_regions: &[CoupledSectorRegion],
-    source: &CudaDenseStorage,
-    vectors: &mut CudaStorage<D>,
-    diagonal: &mut CudaStorage<RealOf<D>>,
-) -> Result<(Vec<bool>, Option<SmallFactorLaunch>), Error> {
-    use symtn_dense::{CudaSmallFactorJob, CudaSmallFactorOp};
-    let op = CudaSmallFactorOp::Eigh;
-    let routes: Vec<_> = executed_routes(plan).collect();
-    let diagonals = validate_cuda_svd_middle_regions(plan, middle_regions)?;
-    let shapes: Vec<[usize; 2]> = routes
+    let kernel = launch_kernel_blocks(cuda, source, jobs, &mut factors)?;
+    let mut eigenvectors = Vec::new();
+    let mut spectra = Vec::new();
+    for (&(region, block), _) in jobs
+        .blocks
         .iter()
-        .map(|&(route, _, _)| [route.rank(); 2])
-        .collect();
-    let costs = symtn_dense::cuda_small_factor_costs::<D>(cuda, op);
-    let device = symtn_dense::cuda_small_factor_device(cuda).map_err(dense_err)?;
-    let routed = costs.kernel_jobs(
-        op,
-        &shapes,
-        std::mem::size_of::<D>(),
-        small_factor_real::<D>(),
-        device,
-    );
-    let mut kernel = vec![false; plan.source_regions().len()];
-    let (mut jobs, mut regions) = (Vec::new(), Vec::new());
-    for (((route, left, _), &diagonal_offset), _) in routes
-        .iter()
-        .zip(&diagonals)
-        .zip(&routed)
-        .filter(|(_, routed)| **routed)
+        .zip(&kernel.routed)
+        .filter(|(_, routed)| !**routed)
     {
-        let n = route.rank();
-        let source_region = &plan.source_regions()[route.source_region()];
-        let left = &plan.left_regions()[*left];
-        if !plan.left_preserves_trees(route)
-            || (left.rows(), left.cols()) != (n, n)
-            || (source_region.rows(), source_region.cols()) != (n, n)
-        {
-            return Err(internal_layout_error(
-                "a CUDA EIGH eigenvector region does not reproduce its source tree layout",
-            ));
+        let CudaSmallFactorJob {
+            src_offset: offset,
+            rows,
+            cols,
+            ..
+        } = block;
+        let (source, stride) = (&source.0, jobs.source_len);
+        match jobs.op {
+            CudaSmallFactorOp::Qr => {
+                let (q, r) = symtn_dense::cuda_qr_region::<D>(
+                    cuda, source, offset, rows, cols, members, stride,
+                )
+                .map_err(|error| kernel.solver_fault(cuda, jobs, region, error))?;
+                place_pair(cuda, jobs, &block, &mut factors, &RawFactors::new(q, r))?;
+            }
+            CudaSmallFactorOp::Svd => {
+                let (mut u, spectrum, mut vh) = symtn_dense::cuda_svd_region::<D>(
+                    cuda, source, offset, rows, cols, members, stride,
+                )
+                .map_err(|error| kernel.solver_fault(cuda, jobs, region, error))?;
+                symtn_dense::cuda_column_gauge::<D>(cuda, &mut u, Some(&mut vh))?;
+                place_pair(cuda, jobs, &block, &mut factors, &RawFactors::new(u, vh))?;
+                if let Some(middle) = &mut factors.middle {
+                    symtn_dense::cuda_copy_spectrum_into::<RealOf<D>>(
+                        cuda,
+                        spectrum,
+                        &mut middle.0,
+                        block.diagonal_offset,
+                        rows.min(cols) + 1,
+                        jobs.middle_len,
+                    )?;
+                }
+            }
+            CudaSmallFactorOp::Eigh => {
+                let (values, vectors) =
+                    symtn_dense::cuda_eigh_region::<D>(cuda, source, offset, cols, members, stride)
+                        .map_err(|error| kernel.solver_fault(cuda, jobs, region, error))?;
+                spectra.push(values);
+                eigenvectors.push((region, block, vectors));
+            }
         }
-        kernel[route.source_region()] = true;
-        regions.push(route.source_region());
-        jobs.push(CudaSmallFactorJob {
-            src_offset: source_region.range().start,
-            rows: n,
-            cols: n,
-            left_offset: left.range().start,
-            right_offset: 0,
-            diagonal_offset,
-        });
-    }
-    let Some(table) = upload_small_factor_table::<D>(cuda, op, &jobs)? else {
-        return Ok((kernel, None));
-    };
-    symtn_dense::cuda_small_eigh_launch::<D>(cuda, &table, source, &mut vectors.0, &mut diagonal.0)
-        .map_err(dense_err)?;
-    Ok((kernel, Some(SmallFactorLaunch { table, regions })))
-}
-
-pub(super) struct TypedCudaQrScratch {
-    pub(super) left: CudaDenseStorage,
-    pub(super) right: CudaDenseStorage,
-}
-
-impl TypedCudaQrScratch {
-    pub(super) fn new(left: CudaDenseStorage, right: CudaDenseStorage) -> Self {
         #[cfg(test)]
-        probe::enter(probe::Gauge::CudaQrScratch);
+        {
+            probe::hit(probe::Event::CudaFactorDecomposition);
+            inject_factor_failure("decomposition")?;
+        }
+    }
+    match jobs.op {
+        CudaSmallFactorOp::Qr => {}
+        CudaSmallFactorOp::Svd => {
+            require_converged(jobs.op, members, &kernel.statuses(cuda)?, usize::MAX)?;
+        }
+        CudaSmallFactorOp::Eigh => {
+            place_eigenpairs(cuda, jobs, &kernel, spectra, eigenvectors, &mut factors)?;
+        }
+    }
+    Ok(factors)
+}
+
+#[cfg(test)]
+fn inject_factor_failure(stage: &'static str) -> Result<(), Error> {
+    if probe::fires(probe::Fault::CudaFactor(stage)) {
+        return Err(Error::InvalidArgument(format!(
+            "injected CUDA factorization {stage} failure"
+        )));
+    }
+    Ok(())
+}
+
+/// The raw factors of one provider call, dropped once they are placed.
+struct RawFactors {
+    left: CudaDenseStorage,
+    right: CudaDenseStorage,
+}
+
+impl RawFactors {
+    fn new(left: CudaDenseStorage, right: CudaDenseStorage) -> Self {
+        #[cfg(test)]
+        probe::enter(probe::Gauge::CudaFactorScratch);
         Self { left, right }
     }
 }
 
-#[cfg(all(test, feature = "cuda"))]
-impl Drop for TypedCudaQrScratch {
+#[cfg(test)]
+impl Drop for RawFactors {
     fn drop(&mut self) {
-        probe::leave(probe::Gauge::CudaQrScratch);
+        probe::leave(probe::Gauge::CudaFactorScratch);
     }
 }
 
-pub(super) struct TypedCudaSvdScratch<D: CudaPayload> {
-    pub(super) left: CudaDenseStorage,
-    pub(super) right: CudaDenseStorage,
-    payload: std::marker::PhantomData<D>,
+/// Places the left and right factor of `block` ([`place_factor`]).
+fn place_pair<D: CudaFactorizationPayload>(
+    cuda: &mut CudaDenseContext,
+    jobs: &FactorJobs,
+    block: &CudaSmallFactorJob,
+    factors: &mut CudaFactors<D>,
+    raw: &RawFactors,
+) -> Result<(), FactorFault> {
+    let left = (block.left_offset, jobs.left_len);
+    place_factor(cuda, &mut factors.left, left, &raw.left, jobs.members)?;
+    if let Some(target) = &mut factors.right {
+        let right = (block.right_offset, jobs.right_len);
+        place_factor(cuda, target, right, &raw.right, jobs.members)?;
+    }
+    Ok(())
 }
 
-impl<D: CudaPayload> TypedCudaSvdScratch<D> {
-    pub(super) fn new(left: CudaDenseStorage, right: CudaDenseStorage) -> Self {
+/// Copies one block's compact factor of every member to `offset` of each
+/// member (`member_len` elements apart) of `dst`, with one device copy: the
+/// jobs' builder proved the target region to be the compact factor.
+fn place_factor<D: CudaPayload>(
+    cuda: &mut CudaDenseContext,
+    dst: &mut CudaStorage<D>,
+    (offset, member_len): (usize, usize),
+    factor: &CudaDenseStorage,
+    members: usize,
+) -> Result<(), FactorFault> {
+    let len = factor.len() / members;
+    // One member is one contiguous run, whatever its member length.
+    let stride = if members == 1 { len } else { member_len };
+    symtn_dense::cuda_copy_region_into::<D>(
+        cuda, &mut dst.0, offset, stride, factor, len, members,
+    )?;
+    #[cfg(test)]
+    probe::hit(probe::Event::CudaFactorCopy);
+    Ok(())
+}
+
+/// Orders the provider's eigenpairs ascending, as the Host does, and places
+/// them: one download of `spectra`, one upload of the ordered values, and per
+/// block one copy onto the bond factor's diagonals, one gauge and one copy of
+/// the eigenvectors. Only a block whose solver order is not ascending (`-0.0`
+/// after `+0.0`) takes its columns through a gather, with one index upload.
+///
+/// The kernel's blocks are already ordered and placed; their verdicts on
+/// convergence and finite eigenvalues are read here with the others'.
+pub(super) fn place_eigenpairs<D: CudaFactorizationPayload>(
+    cuda: &mut CudaDenseContext,
+    jobs: &FactorJobs,
+    kernel: &KernelBlocks,
+    spectra: Vec<CudaSpectrum>,
+    eigenvectors: Vec<(usize, CudaSmallFactorJob, CudaDenseStorage)>,
+    factors: &mut CudaFactors<D>,
+) -> Result<(), FactorFault> {
+    let members = jobs.members;
+    let values = symtn_dense::cuda_download_spectra::<D>(cuda, &spectra)?;
+    drop(spectra);
+    let statuses = kernel.statuses(cuda)?;
+    require_converged(jobs.op, members, &statuses, usize::MAX)?;
+
+    let mut nonfinite: Vec<(usize, usize)> = statuses
+        .iter()
+        .filter(|(_, word)| status_code(*word) == symtn_dense::STATUS_NONFINITE)
+        .map(|&((region, member), _)| (member, region))
+        .collect();
+    let mut ordered = Vec::with_capacity(values.iter().map(Vec::len).sum());
+    let mut orders = Vec::with_capacity(values.len());
+    for (&(region, block, _), values) in eigenvectors.iter().zip(&values) {
+        let mut columns = vec![0; values.len()];
+        let mut reordered = false;
+        for (member, (values, columns)) in values
+            .chunks_exact(block.cols)
+            .zip(columns.chunks_exact_mut(block.cols))
+            .enumerate()
+        {
+            if values.iter().any(|&value| !value.into().is_finite()) {
+                nonfinite.push((member, region));
+            }
+            reordered |= symtn_matrixalgebra::seam::ascending_eigh_order(values, columns);
+            ordered.extend(columns.iter().map(|&column| values[column]));
+        }
+        orders.push(reordered.then_some(columns));
+    }
+    if !nonfinite.is_empty() {
+        nonfinite.sort_unstable();
+        nonfinite.dedup_by_key(|&mut (member, _)| member);
+        return Err(FactorFault::NonFinite(nonfinite));
+    }
+    let Some(middle) = factors.middle.as_mut().filter(|_| !ordered.is_empty()) else {
+        return Ok(());
+    };
+    let ordered = CudaStorage::upload_owned(cuda, ordered).map_err(Error::from)?;
+    let mut start = 0;
+    for ((_, block, mut vectors), columns) in eigenvectors.into_iter().zip(orders) {
         #[cfg(test)]
-        probe::enter(probe::Gauge::CudaSvdScratch);
-        Self {
-            left,
-            right,
-            payload: std::marker::PhantomData,
+        inject_factor_failure("assembly")?;
+        let n = block.cols;
+        let region = |strides: [usize; 2], offset| {
+            symtn_dense::CudaRegion::new(vec![n, members], strides.to_vec(), offset)
+        };
+        symtn_dense::cuda_copy_strided_into::<RealOf<D>>(
+            cuda,
+            &ordered.0,
+            &region([1, n], start)?,
+            &mut middle.0,
+            &region([n + 1, jobs.middle_len], block.diagonal_offset)?,
+        )?;
+        start += n * members;
+        // Per column, so the gauge commutes with the reorder below.
+        symtn_dense::cuda_column_gauge::<D>(cuda, &mut vectors, None)?;
+        let target = (block.left_offset, jobs.left_len);
+        match columns {
+            None => place_factor(cuda, &mut factors.left, target, &vectors, members)?,
+            Some(columns) => symtn_dense::cuda_gather_columns_batched_into::<D>(
+                cuda,
+                &mut factors.left.0,
+                target.0,
+                n,
+                target.1,
+                &vectors,
+                n,
+                members,
+                &columns,
+                &[(0, 0, n)],
+            )?,
         }
     }
+    Ok(())
 }
 
-#[cfg(all(test, feature = "cuda"))]
-impl<D: CudaPayload> Drop for TypedCudaSvdScratch<D> {
-    fn drop(&mut self) {
-        probe::leave(probe::Gauge::CudaSvdScratch);
+/// The kernel's half of one call: which blocks the small-factor rule gave it,
+/// and the launched table, if it gave any.
+pub(super) struct KernelBlocks {
+    /// Per block of [`FactorJobs::blocks`].
+    pub(super) routed: Vec<bool>,
+    pub(super) table: Option<symtn_dense::CudaSmallFactorTable>,
+    /// Per job of the table, its `(region, member)`.
+    pub(super) jobs: Vec<(usize, usize)>,
+}
+
+/// Solves the blocks the small-factor rule takes, for every member, in one
+/// launch that writes straight into the zeroed `factors`: when there is any,
+/// one table upload and one launch.
+fn launch_kernel_blocks<D: CudaFactorizationPayload>(
+    cuda: &mut CudaDenseContext,
+    source: &CudaStorage<D>,
+    jobs: &FactorJobs,
+    factors: &mut CudaFactors<D>,
+) -> Result<KernelBlocks, FactorFault> {
+    let FactorJobs { op, members, .. } = *jobs;
+    let shapes: Vec<[usize; 2]> = jobs
+        .blocks
+        .iter()
+        .map(|(_, block)| [block.rows, block.cols])
+        .collect();
+    let (payload, real) = (std::mem::size_of::<D>(), small_factor_real::<D>());
+    let costs = symtn_dense::cuda_small_factor_costs::<D>(cuda, op);
+    let device = symtn_dense::cuda_small_factor_device(cuda)?;
+    let routed = costs.kernel_jobs(op, &shapes, payload, real, device);
+    let taken = routed.iter().filter(|routed| **routed).count() * members;
+    let mut kernel = KernelBlocks {
+        routed,
+        table: None,
+        jobs: Vec::with_capacity(taken),
+    };
+    if taken == 0 {
+        return Ok(kernel);
     }
+    let mut table = Vec::with_capacity(taken);
+    for (&(region, block), _) in jobs
+        .blocks
+        .iter()
+        .zip(&kernel.routed)
+        .filter(|(_, routed)| **routed)
+    {
+        for member in 0..members {
+            kernel.jobs.push((region, member));
+            table.push(CudaSmallFactorJob {
+                src_offset: block.src_offset + member * jobs.source_len,
+                left_offset: block.left_offset + member * jobs.left_len,
+                right_offset: block.right_offset + member * jobs.right_len,
+                diagonal_offset: block.diagonal_offset + member * jobs.middle_len,
+                ..block
+            });
+        }
+    }
+    let table = symtn_dense::CudaSmallFactorTableHost::build(
+        op,
+        &table,
+        payload,
+        real,
+        device.shared_limit,
+    )
+    .map_err(|_| internal_layout_error("the CUDA small-factor blocks have no table"))?;
+    let table = symtn_dense::CudaSmallFactorTable::upload(cuda, &table)?
+        .ok_or_else(|| internal_layout_error("the CUDA small-factor table has no job"))?;
+    let CudaFactors {
+        left,
+        right,
+        middle,
+    } = factors;
+    match (op, right, middle) {
+        (CudaSmallFactorOp::Qr, Some(right), _) => {
+            symtn_dense::cuda_small_qr_launch::<D>(
+                cuda,
+                &table,
+                &source.0,
+                &mut left.0,
+                &mut right.0,
+            )?;
+        }
+        (CudaSmallFactorOp::Svd, Some(right), Some(middle)) => {
+            symtn_dense::cuda_small_svd_launch::<D>(
+                cuda,
+                &table,
+                &source.0,
+                &mut left.0,
+                &mut right.0,
+                &mut middle.0,
+            )?;
+        }
+        (CudaSmallFactorOp::Eigh, _, Some(middle)) => {
+            symtn_dense::cuda_small_eigh_launch::<D>(
+                cuda,
+                &table,
+                &source.0,
+                &mut left.0,
+                &mut middle.0,
+            )?;
+        }
+        _ => return Err(missing_factor().into()),
+    }
+    kernel.table = Some(table);
+    Ok(kernel)
+}
+
+/// A factor the operation has but the core did not return.
+pub(super) fn missing_factor() -> Error {
+    internal_layout_error("a CUDA factorization returned no output for one of its factors")
+}
+
+/// A kernel job's `(region, member)` and its status word.
+type JobStatus = ((usize, usize), i64);
+
+impl KernelBlocks {
+    /// Each kernel job's status: one download, which waits for the launch, or
+    /// none when nothing was launched.
+    fn statuses(&self, cuda: &CudaDenseContext) -> Result<Vec<JobStatus>, FactorFault> {
+        let Some(table) = &self.table else {
+            return Ok(Vec::new());
+        };
+        let words = symtn_dense::cuda_small_factor_statuses(cuda, table)?;
+        Ok(self.jobs.iter().copied().zip(words).collect())
+    }
+
+    /// The call's fault when the provider's solve of block `region` failed
+    /// with `error`: a kernel job on a lower block that did not converge is
+    /// reported instead. The QR kernel has no failing status to read.
+    fn solver_fault(
+        &self,
+        cuda: &CudaDenseContext,
+        jobs: &FactorJobs,
+        region: usize,
+        error: DenseError,
+    ) -> FactorFault {
+        let lower = match jobs.op {
+            CudaSmallFactorOp::Qr => Ok(()),
+            _ => self
+                .statuses(cuda)
+                .and_then(|statuses| require_converged(jobs.op, jobs.members, &statuses, region)),
+        };
+        lower.err().unwrap_or(FactorFault::Solver { region, error })
+    }
+}
+
+/// The low byte of a small-factor status word.
+fn status_code(word: i64) -> i64 {
+    word & 0xff
+}
+
+/// Refuses a call with a kernel job at its sweep cap on a block below
+/// `below`: the lowest such block, with its lowest member.
+pub(super) fn require_converged(
+    op: CudaSmallFactorOp,
+    members: usize,
+    statuses: &[JobStatus],
+    below: usize,
+) -> Result<(), FactorFault> {
+    let failed = statuses
+        .iter()
+        .filter(|&&((region, _), word)| {
+            region < below && status_code(word) == symtn_dense::STATUS_SWEEP_CAP
+        })
+        .map(|&(job, _)| job)
+        .min();
+    let Some((region, member)) = failed else {
+        return Ok(());
+    };
+    let (label, name) = match op {
+        CudaSmallFactorOp::Eigh => ("cuda_eigh", "EIGH"),
+        CudaSmallFactorOp::Svd => ("cuda_svd", "SVD"),
+        CudaSmallFactorOp::Qr => ("cuda_small_qr", "QR"),
+    };
+    let of_member = match members {
+        1 => String::new(),
+        _ => format!(" of member {member}"),
+    };
+    Err(FactorFault::Solver {
+        region,
+        error: DenseError::NumericalFailure {
+            backend: symtn_dense::DenseBackend::Cuda,
+            op: label,
+            message: format!(
+                "Jacobi {name} of source region {region}{of_member} did not converge in its sweep cap"
+            ),
+        },
+    })
 }
 
 /// Validates the compact SVD diagonal factor against its routes and returns

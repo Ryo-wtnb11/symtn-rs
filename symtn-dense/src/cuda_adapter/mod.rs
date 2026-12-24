@@ -58,9 +58,8 @@ pub use elementwise::{
 };
 pub use factor_gauge::cuda_column_gauge;
 pub use factorization::{
-    cuda_copy_spectrum_into, cuda_download_batched_spectra, cuda_download_spectra,
-    cuda_eigh_region, cuda_eigh_region_batched, cuda_gather_columns_batched_into, cuda_qr_region,
-    cuda_svd_region, CudaSpectrum,
+    cuda_copy_spectrum_into, cuda_download_spectra, cuda_eigh_region,
+    cuda_gather_columns_batched_into, cuda_qr_region, cuda_svd_region, CudaSpectrum,
 };
 pub use finite::cuda_all_finite;
 pub use gemm::{

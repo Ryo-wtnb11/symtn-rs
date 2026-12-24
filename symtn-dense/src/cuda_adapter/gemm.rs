@@ -71,11 +71,6 @@ pub fn cuda_matmul_region_into<D: CudaScalar>(
 /// `dst_region[m x n] = alpha * lhs_region[m x k] * rhs_region[k x n]
 ///  + beta * dst_region`.
 ///
-/// This is the single device seam the user layer builds everything
-/// non-cuSOLVER on: sector inner products (`m = n = 1`), axpby via a `[1,1]`
-/// ones operand (`k = n = 1`), and factor assembly through small selector
-/// matrices (identity / prefix / sign / permutation).
-///
 /// One cuBLAS GEMM on the regions in place, on the engine's stream. `beta = 0`
 /// (either sign) overwrites without reading the destination. `alpha = 0` (an
 /// IEEE comparison, either sign) and `k = 0` write `beta · dst` without

@@ -149,15 +149,9 @@ where
     R::Mode: FusionMode<R>,
     D: FactorScalar,
 {
-    fn factor_cuda(
-        &self,
-        engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, CudaStorage<D>>,
-        routes: &StackRoutes<R>,
-    ) -> Result<StackPayloads<CudaStorage<D>, CudaStorage<RealOf<D>>>, BatchError>
-    where
-        R::Mode: super::super::cuda_storage::CudaAdmission<R>,
-        D: CudaFactorizationPayload;
+    /// The tolerance by which a device admits a whole stack of Hermitian
+    /// members in place of [`StackOp::admit`].
+    fn hermitian_tol(&self) -> HermitianTol;
 }
 
 /// A storage whose stacks have the factorization `O`. Without an
@@ -214,7 +208,7 @@ where
         routes: &StackRoutes<R>,
         op: &O,
     ) -> Result<StackPayloads<Self, Self::Spectrum>, BatchError> {
-        op.factor_cuda(engines, source, routes)
+        super::factor_cuda::factor_stack_cuda(engines, source, routes, op)
     }
 }
 

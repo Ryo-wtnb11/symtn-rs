@@ -7,7 +7,7 @@
 //! - Full EIGH must read its eigenvalues on the host (non-finite check, ascending
 //!   order, factor-space plan), all sectors' with one download, and
 //!   uploads only those sorted values onto the diagonal of the zeroed `d`;
-//!   with cuSOLVER's ascending order no selector is uploaded.
+//!   with cuSOLVER's ascending order no column index is uploaded.
 //!
 //! [`cuda_transfer_stats`] snapshots count only the calling thread.
 //!
@@ -104,7 +104,7 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
         // upload for `d`, whose zero off-diagonal never crosses, and the
         // Hermiticity admission's job table (`5 + 3J` words, one job per
         // sector); cuSOLVER's order is already the published ascending one,
-        // so no selector is uploaded either.
+        // so no column index is uploaded either.
         assert_eq!(
             (eigh.h2d_calls, eigh.h2d_bytes),
             (2, bytes(eigenvalues + 5 + 3 * charges)),

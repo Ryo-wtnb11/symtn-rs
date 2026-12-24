@@ -247,12 +247,7 @@ fn every_spectrum_consumer_rejects_a_foreign_spectrum_before_any_device_work() {
     let here = ctx.device;
     let src = CudaDenseStorage::upload::<f64>(&ctx, &[2.0, 0.5, 0.5, 1.0]).unwrap();
     let foreign = |ctx: &mut CudaDenseContext, n: usize| {
-        let (mut values, _) = cuda_eigh_region::<f64>(ctx, &src, 0, n).unwrap();
-        values.device = on(1);
-        values
-    };
-    let batched_foreign = |ctx: &mut CudaDenseContext| {
-        let (mut values, _) = cuda_eigh_region_batched::<f64>(ctx, &src, 0, 2, 1, 4).unwrap();
+        let (mut values, _) = cuda_eigh_region::<f64>(ctx, &src, 0, n, 1, 0).unwrap();
         values.device = on(1);
         values
     };
@@ -272,26 +267,14 @@ fn every_spectrum_consumer_rejects_a_foreign_spectrum_before_any_device_work() {
         assert_foreign_spectrum(err, "cuda_download_spectra", "spectra[1]");
         assert_eq!(cuda_transfer_stats(), before, "download, len {len}");
 
-        let spectra = [
-            local(),
-            if len == 0 {
-                spectrum_on(1, 0)
-            } else {
-                batched_foreign(&mut ctx)
-            },
-        ];
-        let before = cuda_transfer_stats();
-        let err = cuda_download_batched_spectra::<f64>(&mut ctx, &spectra, 1).unwrap_err();
-        assert_foreign_spectrum(err, "cuda_download_spectra", "spectra[1]");
-        assert_eq!(cuda_transfer_stats(), before, "batched download, len {len}");
-
         let spectrum = if len == 0 {
             spectrum_on(1, 0)
         } else {
             foreign(&mut ctx, 2)
         };
         let before = cuda_transfer_stats();
-        let err = cuda_copy_spectrum_into::<f64>(&mut ctx, spectrum, &mut dst, 0, 3).unwrap_err();
+        let err =
+            cuda_copy_spectrum_into::<f64>(&mut ctx, spectrum, &mut dst, 0, 3, 0).unwrap_err();
         assert_foreign_spectrum(err, "cuda_copy_spectrum", "spectrum");
         assert_eq!(cuda_transfer_stats(), before, "copy, len {len}");
 
@@ -300,11 +283,14 @@ fn every_spectrum_consumer_rejects_a_foreign_spectrum_before_any_device_work() {
         let spectrum = if len == 0 {
             spectrum_at(here, 0)
         } else {
-            cuda_eigh_region::<f64>(&mut ctx, &src, 0, 2).unwrap().0
+            cuda_eigh_region::<f64>(&mut ctx, &src, 0, 2, 1, 0)
+                .unwrap()
+                .0
         };
         dst.device = on(1);
         let before = cuda_transfer_stats();
-        let err = cuda_copy_spectrum_into::<f64>(&mut ctx, spectrum, &mut dst, 0, 3).unwrap_err();
+        let err =
+            cuda_copy_spectrum_into::<f64>(&mut ctx, spectrum, &mut dst, 0, 3, 0).unwrap_err();
         dst.device = here;
         assert_foreign_spectrum(err, "cuda_copy_spectrum", "dst");
         assert_eq!(cuda_transfer_stats(), before, "foreign dst, len {len}");
@@ -354,35 +340,22 @@ fn a_spectrum_from_another_device_is_rejected_by_every_consumer() {
     let mut consumer = CudaDenseContext::new(&mut consumer_engine).unwrap();
     let src = CudaDenseStorage::upload::<f64>(&producer, &[2.0, 0.5, 0.5, 1.0]).unwrap();
     let mut eigh = || {
-        cuda_eigh_region::<f64>(&mut producer, &src, 0, 2)
+        cuda_eigh_region::<f64>(&mut producer, &src, 0, 2, 1, 0)
             .unwrap()
             .0
     };
     let (values, copied) = (eigh(), eigh());
-    let (_, singular, _) = cuda_svd_region::<f64>(&mut producer, &src, 0, 2, 2).unwrap();
-    let (batched, _) = cuda_eigh_region_batched::<f64>(&mut producer, &src, 0, 2, 1, 4).unwrap();
+    let (_, singular, _) = cuda_svd_region::<f64>(&mut producer, &src, 0, 2, 2, 1, 0).unwrap();
     assert_eq!(
-        (
-            values.device,
-            copied.device,
-            singular.device,
-            batched.device
-        ),
-        (
-            producer.device,
-            producer.device,
-            producer.device,
-            producer.device
-        )
+        (values.device, copied.device, singular.device),
+        (producer.device, producer.device, producer.device)
     );
     let mut dst = CudaDenseStorage::upload::<f64>(&consumer, &[7.0; 4]).unwrap();
 
     let before = cuda_transfer_stats();
     let err = cuda_download_spectra::<f64>(&mut consumer, &[values, singular]).unwrap_err();
     assert_foreign_spectrum(err, "cuda_download_spectra", "spectra[0]");
-    let err = cuda_download_batched_spectra::<f64>(&mut consumer, &[batched], 1).unwrap_err();
-    assert_foreign_spectrum(err, "cuda_download_spectra", "spectra[0]");
-    let err = cuda_copy_spectrum_into::<f64>(&mut consumer, copied, &mut dst, 0, 3).unwrap_err();
+    let err = cuda_copy_spectrum_into::<f64>(&mut consumer, copied, &mut dst, 0, 3, 0).unwrap_err();
     assert_foreign_spectrum(err, "cuda_copy_spectrum", "spectrum");
     assert_eq!(
         cuda_transfer_stats(),
@@ -393,14 +366,15 @@ fn a_spectrum_from_another_device_is_rejected_by_every_consumer() {
 
     // A local spectrum, empty or not, into a `dst` living on device 1.
     let local_src = CudaDenseStorage::upload::<f64>(&consumer, &[2.0, 0.5, 0.5, 1.0]).unwrap();
-    let local = cuda_eigh_region::<f64>(&mut consumer, &local_src, 0, 2)
+    let local = cuda_eigh_region::<f64>(&mut consumer, &local_src, 0, 2, 1, 0)
         .unwrap()
         .0;
     let mut foreign_dst = CudaDenseStorage::upload::<f64>(&producer, &[7.0; 4]).unwrap();
     for spectrum in [local, spectrum_at(consumer.device, 0)] {
         let before = cuda_transfer_stats();
-        let err = cuda_copy_spectrum_into::<f64>(&mut consumer, spectrum, &mut foreign_dst, 0, 3)
-            .unwrap_err();
+        let err =
+            cuda_copy_spectrum_into::<f64>(&mut consumer, spectrum, &mut foreign_dst, 0, 3, 0)
+                .unwrap_err();
         assert_foreign_spectrum(err, "cuda_copy_spectrum", "dst");
         assert_eq!(cuda_transfer_stats(), before, "foreign dst submits nothing");
     }
@@ -412,25 +386,31 @@ fn a_spectrum_from_another_device_is_rejected_by_every_consumer() {
 
 #[test]
 fn svd_factor_shape_contract_covers_rectangular_and_bad_backend_results() {
-    assert!(validate_svd_factor_shapes(&[4, 3], 3, &[3, 3], 4, 3).is_ok());
-    assert!(validate_svd_factor_shapes(&[3, 3], 3, &[3, 4], 3, 4).is_ok());
-    assert!(validate_svd_factor_shapes(&[4, 4], 3, &[3, 3], 4, 3).is_err());
-    assert!(validate_svd_factor_shapes(&[4, 3], 2, &[3, 3], 4, 3).is_err());
-    assert!(validate_svd_factor_shapes(&[4, 3], 3, &[4, 3], 4, 3).is_err());
+    let check = |u: &[usize], s: &[usize], vt: &[usize], shape, members| {
+        validate_svd_factor_shapes([u, s, vt], shape, members).is_ok()
+    };
+    assert!(check(&[4, 3], &[3], &[3, 3], [4, 3], 1));
+    assert!(check(&[3, 3], &[3], &[3, 4], [3, 4], 1));
+    assert!(!check(&[4, 4], &[3], &[3, 3], [4, 3], 1));
+    assert!(!check(&[4, 3], &[2], &[3, 3], [4, 3], 1));
+    assert!(!check(&[4, 3], &[3], &[4, 3], [4, 3], 1));
+    // A stack's factors carry the member axis.
+    assert!(check(&[4, 3, 2], &[3, 2], &[3, 3, 2], [4, 3], 2));
+    assert!(!check(&[4, 3], &[3], &[3, 3], [4, 3], 2));
 }
 
 #[test]
 fn qr_factor_shapes_must_match_the_requested_compact_problem() {
-    assert!(validate_qr_factor_shapes(&[4, 3], &[3, 3], 4, 3).is_ok());
-    assert!(validate_qr_factor_shapes(&[4, 4], &[3, 3], 4, 3).is_err());
-    assert!(validate_qr_factor_shapes(&[4, 3], &[4, 3], 4, 3).is_err());
+    assert!(validate_qr_factor_shapes([&[4, 3], &[3, 3]], [4, 3], 1).is_ok());
+    assert!(validate_qr_factor_shapes([&[4, 4], &[3, 3]], [4, 3], 1).is_err());
+    assert!(validate_qr_factor_shapes([&[4, 3], &[4, 3]], [4, 3], 1).is_err());
 }
 
 #[test]
 fn eigh_factor_shapes_must_match_the_requested_square_problem() {
-    assert!(validate_eigh_factor_shapes(3, &[3, 3], 3).is_ok());
-    assert!(validate_eigh_factor_shapes(2, &[3, 3], 3).is_err());
-    assert!(validate_eigh_factor_shapes(3, &[3, 2], 3).is_err());
+    assert!(validate_eigh_factor_shapes([&[3], &[3, 3]], 3, 1).is_ok());
+    assert!(validate_eigh_factor_shapes([&[2], &[3, 3]], 3, 1).is_err());
+    assert!(validate_eigh_factor_shapes([&[3], &[3, 2]], 3, 1).is_err());
 }
 
 /// Each admitted dtype owns its own scalar-operand slot, so a context used
@@ -468,8 +448,7 @@ fn a_bad_later_gather_row_rejects_the_call_before_any_write() {
         }
     }
     let src = CudaDenseStorage::upload_owned(&ctx, data).unwrap();
-    let (_, vectors) =
-        cuda_eigh_region_batched::<f64>(&mut ctx, &src, 0, n, members, n * n).unwrap();
+    let (_, vectors) = cuda_eigh_region::<f64>(&mut ctx, &src, 0, n, members, n * n).unwrap();
     let reference = vectors.download::<f64>(&ctx).unwrap();
     let sentinel = vec![7.0; n * n * members];
     let mut dst = CudaDenseStorage::upload(&ctx, &sentinel).unwrap();
@@ -532,7 +511,7 @@ fn an_empty_spectrum_copy_touches_nothing() {
     let values = vec![1.0; 4];
     let mut dst = CudaDenseStorage::upload::<f64>(&ctx, &values).unwrap();
     let before = cuda_transfer_stats();
-    cuda_copy_spectrum_into::<f64>(&mut ctx, spectrum, &mut dst, 0, 3).unwrap();
+    cuda_copy_spectrum_into::<f64>(&mut ctx, spectrum, &mut dst, 0, 3, 0).unwrap();
     assert_eq!(cuda_transfer_stats(), before, "no copy or transfer");
     assert_eq!(dst.download::<f64>(&ctx).unwrap(), values);
 }
