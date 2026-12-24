@@ -180,6 +180,26 @@ where
     pub fn host(&self, engine: &mut dyn Engine) -> TensorMap<R, D> {
         self.lhs.contract(engine, &self.rhs, self.spec()).unwrap()
     }
+
+    /// The case with both operands scaled by dyadic factors of their own for
+    /// each `(call, member)`, never the identity.
+    pub fn rescaled(&self, engine: &mut dyn Engine, call: usize, member: usize) -> Self {
+        let (call, member) = (call as f64, member as f64);
+        let lhs = D::entry(
+            -0.75 - call / 8.0 + member / 64.0,
+            (call + 1.0) / 16.0 - member / 128.0,
+        );
+        let rhs = D::entry(1.5 + call / 4.0 + member / 32.0, 0.0);
+        Case {
+            name: self.name,
+            lhs: self.lhs.scale(engine, lhs).unwrap(),
+            rhs: self.rhs.scale(engine, rhs).unwrap(),
+            lhs_axes: self.lhs_axes.clone(),
+            rhs_axes: self.rhs_axes.clone(),
+            output_axes: self.output_axes.clone(),
+            dense: self.dense,
+        }
+    }
 }
 
 fn tensor<R, D>(

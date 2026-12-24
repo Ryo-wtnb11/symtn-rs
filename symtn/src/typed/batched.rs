@@ -1,22 +1,11 @@
-//! Structure signatures: the key under which tensors can share one prepared
-//! plan and one stacked payload layout.
+//! Structure signatures: the key under which tensors can share one
+//! stacked payload layout.
 //!
 //! Neither TensorKit nor QSpace has a batched path, so the signature is
 //! defined by what symtn's eager operations read from an operand: the rule
 //! authority, the logical hom space, the fusion-tree block structure and the
 //! payload placement. The payload dtype is the type parameter `D` of every
 //! consumer and is therefore checked by the compiler, not here.
-//!
-//! # Failure rule of the CUDA contraction plans
-//!
-//! `ContractPlan` and `ComposePlan` share one rule. A workspace created by another plan is
-//! rejected before it is touched. Otherwise a failed `execute` or `execute_into` (a validation
-//! error, a signature mismatch or a backend error) leaves no observable
-//! workspace output: `take_output` returns `None` until the next successful
-//! `execute`, which rewrites every member. The failed call's buffers stay in
-//! the workspace and are reused, so the next call allocates no more than a
-//! warm one. After a failed `execute_into` the caller's destination contents
-//! are unspecified; a validation error never writes them.
 
 use crate::typed::Engines;
 use crate::typed::ExecContext;
@@ -47,9 +36,7 @@ use crate::Error;
 #[path = "contract_batch.rs"]
 mod contract_batch;
 #[cfg(feature = "cuda")]
-mod cuda_contract_plan;
-#[cfg(feature = "cuda")]
-pub use cuda_contract_plan::{ComposePlan, ContractPlan, ContractWorkspace};
+pub(in crate::typed) use contract_batch::{stacked_len, StackContractExec};
 
 mod eigh;
 #[cfg(feature = "cuda")]
@@ -178,9 +165,8 @@ where
     /// Builds no new structure: it clones the shared hom-space and block
     /// structure handles.
     ///
-    /// Only stackable storages have one: a signature keys stacking and prepared
-    /// plans, and a `Mixed` payload's
-    /// per-block residency is not part of the signature, so two of them
+    /// Only stackable storages have one: a signature keys stacking, and a
+    /// `Mixed` payload's per-block residency is not part of the signature, so two of them
     /// differing only there would compare equal.
     pub fn structure_signature(&self) -> StructureSignature {
         StructureSignature::of_space(self.logical_space(), self.placement())
@@ -686,71 +672,6 @@ impl<D: Copy> StackExec<D> for Vec<D> {
                 values
             })
             .collect())
-    }
-}
-
-/// The workspace-owned output of a batched plan under the module's failure
-/// rule: at most one of `output` and `spare` is set.
-#[cfg(feature = "cuda")]
-struct OutputSlot<T> {
-    /// The output of the last successful call: the only observable one.
-    output: Option<T>,
-    /// Buffers kept for reuse after a failed call. Never observable: a failed
-    /// call may have written part of them.
-    spare: Option<T>,
-}
-
-#[cfg(feature = "cuda")]
-impl<T> Default for OutputSlot<T> {
-    fn default() -> Self {
-        Self {
-            output: None,
-            spare: None,
-        }
-    }
-}
-
-#[cfg(feature = "cuda")]
-impl<T> OutputSlot<T> {
-    fn take_output(&mut self) -> Option<T> {
-        self.output.take()
-    }
-
-    /// Takes the buffers for a call; the previous output stays unobservable
-    /// until the call publishes.
-    fn take(&mut self) -> Option<T> {
-        let spare = self.spare.take();
-        self.output.take().or(spare)
-    }
-
-    /// Keeps `buffers` as the unobservable spare and returns `error`.
-    fn fail<E>(&mut self, buffers: Option<T>, error: E) -> E {
-        self.spare = buffers;
-        error
-    }
-
-    /// Hides the output after a failed call that did not take the buffers.
-    fn hide<E>(&mut self, error: E) -> E {
-        let buffers = self.take();
-        self.fail(buffers, error)
-    }
-
-    /// Makes `buffers` the observable output of a successful call.
-    fn publish(&mut self, buffers: T) -> &T {
-        self.output.insert(buffers)
-    }
-
-    /// Publishes `buffers` after a successful call, or keeps them as the spare.
-    fn settle<E>(&mut self, buffers: T, result: Result<(), E>) -> Result<&T, E> {
-        match result {
-            Ok(()) => Ok(self.publish(buffers)),
-            Err(error) => Err(self.fail(Some(buffers), error)),
-        }
-    }
-
-    /// The output and the spare, for retained-byte accounting.
-    fn buffers(&self) -> impl Iterator<Item = &T> {
-        self.output.iter().chain(&self.spare)
     }
 }
 

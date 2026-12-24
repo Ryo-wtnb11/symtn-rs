@@ -53,7 +53,7 @@ pub(crate) use contract::tensorcontract_fusion_dyn_prelowered_direct_on_storage;
 #[doc(hidden)]
 pub use contract::{
     execute_storage_contract_members_cuda, execute_storage_contract_resolution_on_cuda,
-    CudaContractMembersWorkspace, CudaContractScratch,
+    CudaContractScratch,
 };
 #[doc(hidden)]
 pub use contract::{

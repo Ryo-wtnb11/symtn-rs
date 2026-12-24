@@ -86,7 +86,7 @@ rayon = "1.10"
 symtn-sectors = { version = "0.1.1", path = "../symtn-sectors" }
 # Reference-oracle replay driver.
 symtn-operations = { version = "0.1.1", path = "../symtn-operations", default-features = false, features = ["testing"] }
-# The CUDA member workspace's failure seam.
+# The fixture entries the Host replay tests compare with.
 symtn-tensors = { version = "0.1.1", path = "../symtn-tensors", default-features = false, features = ["testing"] }
 
 [lints.clippy]

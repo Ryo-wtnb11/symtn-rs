@@ -97,9 +97,7 @@ impl<R, D, S> StackedTensorMap<R, D, S> {
     /// A stack owns its buffer rather than sharing it, so a stack already in
     /// place is copied once where it is (a Host copy, or one device copy into
     /// the same engine, which must own the stack), and an upload copies the
-    /// Host buffer into the transfer. Why by reference anyway:
-    /// a prepared plan returns its output stack borrowed from its workspace,
-    /// and that output must be downloadable where it is.
+    /// Host buffer into the transfer.
     pub fn place<E>(&self, engine: &mut E) -> Result<StackedTensorMap<R, D, S::Dest>, Error>
     where
         S: PlaceExec<D, E>,

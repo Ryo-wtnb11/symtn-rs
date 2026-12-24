@@ -427,7 +427,7 @@ coefficients, over `f32`, `f64`, `Complex32` and `Complex64` payloads. Checked
 Generic rules have the device transforms, twist, contraction, trace,
 elementwise operations, inner/norm, materialize and the compact
 factorizations (`qr_compact`, `svd_compact`, `eigh_full`), and network
-contraction; their prepared plans are Host-only. See
+contraction. See
 [backend policy](backend_policy.md) for device bounds.
 
 ## Products
@@ -481,7 +481,8 @@ on Host. Built-in and `CategoryRule` providers use the same public bounds.
 - Multiplicity-free real-symbol rules admit supported `f32`, `f64`,
   `Complex32` and `Complex64` payloads. Checked Generic execution uses the
   checked fusion, rigid, pivotal and symbol traits named by each operation;
-  on CUDA it has the operations listed above, not prepared plans or stacked methods.
+  on CUDA it has the operations listed above. Stacks of them neither contract
+  nor have `eigh_full` on either backend.
 - A table `CategoryRule` uses `Complex64` coefficients and payloads. Its Host scope
   includes transformations, composition, planar contraction, reductions,
   structural degeneracy operations and blockwise factorizations; see the

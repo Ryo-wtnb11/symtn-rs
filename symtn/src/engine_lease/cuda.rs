@@ -32,9 +32,10 @@ impl CudaEngineCache {
     }
 }
 
-/// Execution scratch the caller's CUDA engine keeps between eager calls: the
-/// tree-transform pack/scatter workspace and the general contraction's operand
-/// and core-destination buffers. Every element is written before it is read.
+/// Execution scratch the caller's CUDA engine keeps between calls: the
+/// tree-transform pack/scatter workspace and the operand and core-destination
+/// buffers of eager and stacked contractions. Every element is written before
+/// it is read.
 #[derive(Default)]
 struct CudaEngineScratch {
     transform: symtn_operations::CudaTransformWorkspace,
@@ -146,9 +147,17 @@ impl Drop for CudaCall<'_> {
         cache.tree_transform.swap_workspace(&mut scratch.transform);
         let engine = self.dense.engine_mut();
         // The cache first: when both do not fit, the small structure-derived
-        // state stays and the scratch is dropped.
+        // state stays. A scratch that does not fit releases the contraction
+        // buffers, which a large stack sizes, before the transform workspace
+        // goes too. Work still queued may use a released buffer: its memory is
+        // freed in the order of the engine's one stream, after that work.
         symtn_dense::engine_slot::checkin(engine, cache, CudaEngineCache::charge, |_, _| {});
-        symtn_dense::engine_slot::checkin(engine, scratch, CudaEngineScratch::charge, |_, _| {});
+        symtn_dense::engine_slot::checkin(
+            engine,
+            scratch,
+            CudaEngineScratch::charge,
+            |scratch, _| scratch.contract.clear(),
+        );
     }
 }
 

@@ -902,24 +902,6 @@ pub fn symtn::Caution::eq(&self, &symtn::Caution) -> bool
 impl core::fmt::Debug for symtn::Caution
 pub fn symtn::Caution::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn::Caution
-pub struct symtn::ComposePlan<R, D>(_)
-impl<R, D> symtn::ComposePlan<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission<Sector = <R as symtn_sectors::algebra::SectorCodec>::Sector, Error = symtn_sectors::algebra::FusionAlgebraError, Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::bounds::CudaPayload
-pub fn symtn::ComposePlan<R, D>::execute<'a>(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, &symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, &'a mut symtn::ContractWorkspace<R, D>) -> core::result::Result<&'a symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, symtn::Error>
-pub fn symtn::ComposePlan<R, D>::execute_into(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, &symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, &mut symtn::ContractWorkspace<R, D>, symtn::Dest<'_, symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, D>) -> core::result::Result<(), symtn::Error>
-pub fn symtn::ComposePlan<R, D>::new(&mut impl symtn::ExecContext + ?core::marker::Sized, &symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, &symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>) -> core::result::Result<Self, symtn::Error>
-pub fn symtn::ComposePlan<R, D>::output_signature(&self) -> &symtn::StructureSignature
-pub fn symtn::ComposePlan<R, D>::workspace(&self) -> core::result::Result<symtn::ContractWorkspace<R, D>, symtn::Error>
-impl<R, D> core::fmt::Debug for symtn::ComposePlan<R, D>
-pub fn symtn::ComposePlan<R, D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct symtn::ContractPlan<R, D>
-impl<R, D> symtn::ContractPlan<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission<Sector = <R as symtn_sectors::algebra::SectorCodec>::Sector, Error = symtn_sectors::algebra::FusionAlgebraError, Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::bounds::CudaPayload
-pub fn symtn::ContractPlan<R, D>::execute<'a>(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, &symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, &'a mut symtn::ContractWorkspace<R, D>) -> core::result::Result<&'a symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, symtn::Error>
-pub fn symtn::ContractPlan<R, D>::execute_into(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, &symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, &mut symtn::ContractWorkspace<R, D>, symtn::Dest<'_, symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, D>) -> core::result::Result<(), symtn::Error>
-pub fn symtn::ContractPlan<R, D>::new(&mut impl symtn::ExecContext + ?core::marker::Sized, &symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, &symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, symtn::ContractSpec<'_>) -> core::result::Result<Self, symtn::Error>
-pub fn symtn::ContractPlan<R, D>::output_signature(&self) -> &symtn::StructureSignature
-pub fn symtn::ContractPlan<R, D>::workspace(&self) -> core::result::Result<symtn::ContractWorkspace<R, D>, symtn::Error>
-impl<R, D> core::fmt::Debug for symtn::ContractPlan<R, D>
-pub fn symtn::ContractPlan<R, D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::ContractSpec<'a>
 impl<'a> symtn::ContractSpec<'a>
 pub const fn symtn::ContractSpec<'a>::new(&'a [usize], &'a [usize], &'a [usize], &'a [usize]) -> Self
@@ -934,13 +916,6 @@ impl<'a> core::fmt::Debug for symtn::ContractSpec<'a>
 pub fn symtn::ContractSpec<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::marker::Copy for symtn::ContractSpec<'a>
 impl<'a> core::marker::StructuralPartialEq for symtn::ContractSpec<'a>
-pub struct symtn::ContractWorkspace<R, D: symtn::bounds::CudaPayload>
-impl<R, D: symtn::bounds::CudaPayload> symtn::ContractWorkspace<R, D>
-pub fn symtn::ContractWorkspace<R, D>::retained_bytes(&self) -> usize
-impl<R, D: symtn::bounds::CudaPayload> symtn::ContractWorkspace<R, D>
-pub fn symtn::ContractWorkspace<R, D>::take_output(&mut self) -> core::option::Option<symtn::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>>
-impl<R, D: symtn::bounds::CudaPayload> core::fmt::Debug for symtn::ContractWorkspace<R, D>
-pub fn symtn::ContractWorkspace<R, D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::CoupledBlock<'a, R, D, S>
 impl<'a, R, D, S> symtn::CoupledBlock<'a, R, D, S>
 pub fn symtn::CoupledBlock<'a, R, D, S>::cols(&self) -> usize
@@ -1130,6 +1105,10 @@ impl<R, D, S> symtn::StackedTensorMap<R, D, S> where R: symtn_sectors::algebra::
 pub fn symtn::StackedTensorMap<R, D, S>::restrict_leg(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &[(usize, &symtn::LegSelection<R>)]) -> core::result::Result<Self, symtn::Error> where <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::__network::TypedTensorRootDispatch<R>
 impl<R, D, S> symtn::StackedTensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission<Sector = <R as symtn_sectors::algebra::SectorCodec>::Sector, Error = symtn_sectors::algebra::FusionAlgebraError, Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::bounds::FactorizationScalar, S: symtn::typed::factorize::FactorExec<R, D> + symtn::typed::batched::StackExec<D>
 pub fn symtn::StackedTensorMap<R, D, S>::eigh_full(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &[usize], &[usize], symtn_matrixalgebra::factorize::eig::HermitianTol) -> core::result::Result<symtn_matrixalgebra::results::Eigh<Self, symtn::StackedTensorMap<R, <D as symtn_matrixalgebra::factorize::scalar::FactorScalar>::Real, <S as symtn::typed::factorize::FactorExec>::Spectrum>>, symtn::error::BatchError>
+impl<R, D, S> symtn::StackedTensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission<Sector = <R as symtn_sectors::algebra::SectorCodec>::Sector, Error = symtn_sectors::algebra::FusionAlgebraError, Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::bounds::TensorScalar, S: StackContractExec<R, D>
+pub fn symtn::StackedTensorMap<R, D, S>::compose(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &Self) -> core::result::Result<Self, symtn::Error>
+pub fn symtn::StackedTensorMap<R, D, S>::contract(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &Self, symtn::ContractSpec<'_>) -> core::result::Result<Self, symtn::Error>
+pub fn symtn::StackedTensorMap<R, D, S>::contract_into(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &Self, symtn::ContractSpec<'_>, symtn::Dest<'_, Self, D>) -> core::result::Result<(), symtn::Error>
 impl<R, D, S> symtn::StackedTensorMap<R, D, S>
 pub fn symtn::StackedTensorMap<R, D, S>::len(&self) -> usize
 pub fn symtn::StackedTensorMap<R, D, S>::signature(&self) -> &symtn::StructureSignature
@@ -1138,10 +1117,6 @@ pub fn symtn::StackedTensorMap<R, D, S>::place<E>(&self, &mut E) -> core::result
 impl<R, D> symtn::StackedTensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, D: core::marker::Copy
 pub fn symtn::StackedTensorMap<R, D>::member(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, usize) -> core::result::Result<symtn::TensorMap<R, D>, symtn::Error>
 pub fn symtn::StackedTensorMap<R, D>::pack<T: core::convert::AsRef<symtn::TensorMap<R, D>>>(&[T]) -> core::result::Result<Self, symtn::Error>
-impl<R, D> symtn::StackedTensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission<Sector = <R as symtn_sectors::algebra::SectorCodec>::Sector, Error = symtn_sectors::algebra::FusionAlgebraError, Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::bounds::TensorScalar
-pub fn symtn::StackedTensorMap<R, D>::compose(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &Self) -> core::result::Result<Self, symtn::Error>
-pub fn symtn::StackedTensorMap<R, D>::contract(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &Self, symtn::ContractSpec<'_>) -> core::result::Result<Self, symtn::Error>
-pub fn symtn::StackedTensorMap<R, D>::contract_into(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &Self, symtn::ContractSpec<'_>, symtn::Dest<'_, Self, D>) -> core::result::Result<(), symtn::Error>
 impl<R, D, S> core::fmt::Debug for symtn::StackedTensorMap<R, D, S>
 pub fn symtn::StackedTensorMap<R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::StructureSignature

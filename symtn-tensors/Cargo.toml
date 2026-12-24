@@ -17,11 +17,9 @@ default = ["cpu-faer"]
 cpu-faer = ["symtn-operations/cpu-faer"]
 cuda = ["symtn-dense/cuda", "symtn-operations/cuda"]
 cgc-gen = ["symtn-core/cgc-gen"]
-# Unstable, internal: the CUDA member workspace's failure seam
-# (`fail_next_before_output`), the raw layout binders (`bind_*`), the
-# one-call Host contraction and tree-transform test entries, and symtn-core's
-# `testing` items. Only
-# in-workspace tests may enable it.
+# Unstable, internal: the raw layout binders (`bind_*`), the one-call Host
+# contraction and tree-transform test entries, and symtn-core's `testing`
+# items. Only in-workspace tests may enable it.
 testing = ["symtn-core/testing"]
 
 [dependencies]

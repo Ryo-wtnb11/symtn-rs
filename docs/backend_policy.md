@@ -271,8 +271,8 @@ mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,
 `Complex64` where implemented). Checked Generic rules have device transforms,
 twist, contraction, trace, elementwise operations, inner/norm, materialize,
 `restrict_leg`/`embed_leg` and the compact factorizations (`qr_compact`, `svd_compact`, `eigh_full`), and
-network contraction; their prepared plans and `planar_contract` are
-Host-only.
+network contraction; `planar_contract` is Host-only for them, and a stack of
+them neither contracts nor has `eigh_full` on either backend.
 Complex-symbol table operations are Host-only. Uploading a table payload does not enable device
 operations. Per-method bounds remain authoritative; see the
 [provider interface](provider_interface.md#current-typed-api-boundaries).
@@ -307,8 +307,7 @@ An owned output (`permute`, `contract`, a factorization's factors) is a new
 allocation on every call. To repeat an operation of the same shape, use its
 destination form (`permute_into`, `braid_into`, `transpose_into`,
 `repartition_into`, `contract_into`, `planar_contract_into`, `trace_pairs_into`,
-`axpby_into`, a stack's `contract_into`, or a prepared plan's
-`execute_into`) with a destination kept
+`axpby_into`, or a stack's `contract_into`) with a destination kept
 between calls. symtn's owned outputs come from the process allocator, not
 from the engine's buffer pool; that pool holds Tenferro's own recycled
 buffers and contraction scratch, and `CpuEngine::set_buffer_pool_limit_bytes`, `buffer_pool_stats`
@@ -959,8 +958,7 @@ the contraction over its threads), so results agree within rounding.
 
 Factorizations build execution scratch for the call and drop it on return; a
 stacked Host `eigh_full` alone keeps the solver's output buffers in an entry of
-its own of the store described next, and a prepared plan's workspace keeps its
-scratch for its replays. Eager Host contractions
+its own of the store described next. Eager Host contractions
 (`contract`, `contract_into`, `compose` of tensors and of stacks, the planar
 contractions and every network step) and eager Host tree transforms (`permute`, `braid`, `transpose`,
 `repartition` and their `_into` forms, at every engine width) use one shared context
@@ -1027,13 +1025,13 @@ they change speed and the order of a recoupled sum, never which values are
 computed. The second is the grouped GEMM of a contraction's core step: one
 launch computes the coupled-sector GEMM jobs the step keeps grouped, each
 job cut into 32×32 output tiles, every dtype (complex
-included) and the member axis of a prepared plan in the same launch. Its job
+included) and the member axis of a stack in the same launch. Its job
 table (offsets, shapes and per-job coefficients, `O(jobs)` words) is built
 once per job content, payload dtype and engine, uploaded once and kept in the
-engine's device cache with its bytes charged, for eager calls and prepared
-plans alike, so a warm call uploads nothing. The cache is keyed by the jobs'
-content rather than by a plan object, because an eager call compiles its core
-plan afresh each time. The other jobs are cuBLAS GEMMs after the launch.
+engine's device cache with its bytes charged, for tensors and stacks alike
+(the member count is a launch argument, not table content), so a warm call
+uploads nothing. The cache is keyed by the jobs' content rather than by a plan
+object, because an eager call can compile its core plan afresh. The other jobs are cuBLAS GEMMs after the launch.
 That is TensorKit#611's grouped/direct split, decided once per step. The
 launch lasts one longest chain of 16-wide `k` panels per wave of the tiles
 the device keeps resident. Each vendor GEMM costs a launch plus a term in its
@@ -1117,18 +1115,26 @@ element in one thread in ascending `k` order with fused multiply-adds, with
 no split-`k` and no atomics, so replaying one plan on one device and build is
 bit-identical.
 
-Device execution scratch — a tree transform's uploaded coefficient vectors,
-move tables and pack/scatter workspaces, a contraction's operand scratch, the region
-primitive's scalar templates — lives for one eager operation, `*_into`
-included. A prepared plan's workspace keeps its own device buffers and the
-scalar templates of its fills, lending the templates to each call, and a
-shared handle to its core GEMM table. The engine's cache charges the table
-while it holds it, and the workspace once it alone does. A warm replay
-therefore uploads nothing, whatever the engine's bounded caches evict. A call on another engine drops that state — scratch,
-templates and the workspace's retained outputs alike — before any work,
-rather than submits or keeps it, so a workspace can follow a caller who
-switches engines. A network's steps are eager operations and keep no device
-scratch between calls.
+Device execution state lives in the caller's `CudaEngine` between calls, in
+the two bounded slots [`symtn::scratch`](../symtn/src/scratch.rs) describes:
+uploaded coefficient vectors, move tables, core GEMM tables and scalar
+templates in one, the pack/scatter workspaces and a contraction's operand and
+core-destination buffers in the other. Tensors and stacks use the same slots;
+a stack's buffers hold every member. A warm call therefore uploads nothing.
+Contraction buffers that do not fit the engine's limit are released at the end
+of each call and allocated by the next.
+
+A buffer is released while kernels that use it may still be queued, after a
+success or an error. That is safe because the runtime frees device memory in
+stream order and an engine submits all its work, allocations and frees on one
+stream: the memory is reused only after the kernels queued before the free.
+symtn adds no wait of its own, and refuses a payload another engine owns.
+
+The `contract` of a CUDA stack zeroes its new output, because blocks no GEMM
+reaches must be zero and the runtime's safe allocation is zeroed;
+`contract_into` fills only those blocks. The core destination of a transformed
+output is zeroed when it is allocated, and its uncovered blocks are filled
+again only after a call that needed other blocks zero.
 
 ## Device validation
 

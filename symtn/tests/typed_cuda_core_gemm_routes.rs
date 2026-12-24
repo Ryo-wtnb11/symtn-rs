@@ -24,7 +24,7 @@ use contract_cases::{
 };
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
-use symtn::{ContractPlan, Dest, StackedTensorMap, TensorMap};
+use symtn::{Dest, StackedTensorMap, TensorMap};
 use symtn_dense::cost::CudaGroupedGemmCosts;
 
 /// The core GEMM routes: the device's constants, all grouped, all
@@ -207,12 +207,10 @@ fn members<R: DeviceRule, D: DevicePayload>(
                 .collect();
             let lhs_stack = StackedTensorMap::pack(&lhs).unwrap().place(cuda).unwrap();
             let rhs_stack = StackedTensorMap::pack(&rhs).unwrap().place(cuda).unwrap();
-            let plan = ContractPlan::new(engine, &lhs_stack, &rhs_stack, spec).unwrap();
-            let mut workspace = plan.workspace().unwrap();
-            plan.execute(cuda, &lhs_stack, &rhs_stack, &mut workspace)
-                .unwrap();
+            lhs_stack.contract(cuda, &rhs_stack, spec).unwrap();
             let (output, (grouped, gemms, uploads)) = core_submissions(|| {
-                plan.execute(cuda, &lhs_stack, &rhs_stack, &mut workspace)
+                lhs_stack
+                    .contract(cuda, &rhs_stack, spec)
                     .unwrap()
                     .place(&mut symtn::CpuEngine::serial())
                     .unwrap()

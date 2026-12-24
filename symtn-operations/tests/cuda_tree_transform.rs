@@ -70,7 +70,6 @@ fn single_member_admission_accepts_nonzero_and_rejects_zero() {
         let regions =
             CudaSingleMemberRegions::prepare(&transform, &structure, &structure, 2, 2, 34, 34, 17)
                 .unwrap();
-        assert!(regions.has_scaled_moves());
         assert_eq!(regions.scaled_coefficients::<f64>(), [coefficient]);
     }
 
@@ -131,6 +130,7 @@ fn unit_single_member_overwrite_zeros_inactive_layouts() {
                 .map(|i| D::from_parts(1.0 + i as f64 / 8.0, -0.5 - i as f64 / 16.0))
                 .collect();
             let input = CudaStorage::upload_owned(&ctx, source.clone()).unwrap();
+            let mut executor = CudaTreeTransformExecutor::default();
             for _ in 0..2 {
                 let mut output = CudaStorage::upload_owned(
                     &ctx,
@@ -139,7 +139,14 @@ fn unit_single_member_overwrite_zeros_inactive_layouts() {
                 .unwrap();
                 let before = cuda_transfer_stats();
                 regions
-                    .execute(&mut ctx, &input, None, D::ONE, D::ZERO, &mut output)
+                    .execute(
+                        &mut executor,
+                        &mut ctx,
+                        &input,
+                        D::ONE,
+                        D::ZERO,
+                        &mut output,
+                    )
                     .unwrap();
                 let after = cuda_transfer_stats();
                 // One in-place copy per move and per inactive-layout zero
@@ -184,15 +191,13 @@ fn underflowed_f32_single_coefficient_remains_a_data_operand() {
             .unwrap();
     let mut ctx_engine = engine();
     let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
-    let coefficients =
-        CudaStorage::upload_owned(&ctx, regions.scaled_coefficients::<f32>()).unwrap();
     let input = CudaStorage::upload_owned(&ctx, vec![f32::NAN, 2.0]).unwrap();
     let mut output = CudaStorage::upload_owned(&ctx, vec![1.0_f32; 2]).unwrap();
     regions
         .execute(
+            &mut CudaTreeTransformExecutor::default(),
             &mut ctx,
             &input,
-            Some(&coefficients.0),
             1.0,
             0.0,
             &mut output,
@@ -2802,7 +2807,14 @@ fn a_single_member_overwrite_refuses_a_foreign_source_before_zeroing_inactive_la
     let mut destination = CudaStorage::upload_owned(&b, before_values.clone()).unwrap();
     let before = cuda_transfer_stats();
     assert!(regions
-        .execute(&mut b, &source, None, 1.0, 0.0, &mut destination)
+        .execute(
+            &mut CudaTreeTransformExecutor::default(),
+            &mut b,
+            &source,
+            1.0,
+            0.0,
+            &mut destination,
+        )
         .is_err());
     assert_eq!(cuda_transfer_stats(), before, "nothing reached the device");
     assert_eq!(destination.download(&b).unwrap(), before_values);

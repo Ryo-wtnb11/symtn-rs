@@ -9,7 +9,7 @@
 //!   operation is refused; there is no device fallback for Host payloads,
 //!   and the CUDA engine's serial Host token covers structural metadata
 //!   only.
-//! - A prepared workspace follows the engine of each call: an output it
+//! - A prepared EIGH workspace follows the engine of each call: an output it
 //!   retained for one engine is dropped, not reused, on another.
 //!
 //! Run with `cargo test -p symtn --no-default-features --features cuda,cpu-faer
@@ -23,8 +23,8 @@ use symtn::Dest;
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1FusionRule;
 use symtn::{
-    ComposePlan, ContractPlan, ContractSpec, CpuEngine, CudaStorage, Direction, Engine,
-    GradedSpace, StackedTensorMap, TensorMap,
+    ContractSpec, CpuEngine, CudaStorage, Direction, Engine, GradedSpace, StackedTensorMap,
+    TensorMap,
 };
 
 use crate::prepared::{members, u1_legs};
@@ -186,115 +186,58 @@ fn assert_close(what: &str, got: &[f64], want: &[f64]) {
     }
 }
 
-/// What: one compose and one contract workspace driven A -> B -> A at a fixed
-/// member count, with matching operands uploaded on the engine of each call,
-/// succeed every time with the Host values: the output retained for one
-/// engine is dropped on the other instead of being written or kept.
+/// Two engines on one device each run a stacked contraction of their own
+/// operands from their own scratch; operands or a destination of the other
+/// engine are refused before any device work.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_prepared_contraction_follows_the_engine_of_each_call() {
+fn a_stacked_contraction_runs_on_the_engine_of_its_operands() {
     let engine = &mut CpuEngine::serial();
     let first = &mut crate::common::cuda_engine();
     let second = &mut crate::common::cuda_engine();
     let (v, w) = u1_legs();
     let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], MEMBERS, 1)).unwrap();
     let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], MEMBERS, 2)).unwrap();
-    let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
-    let expected = {
-        let output = lhs.compose(engine, &rhs).unwrap();
-        stack_values(engine, &output)
-    };
+    // An output permutation, so the core destination is scratch.
+    let spec = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
+    let output = lhs.contract(engine, &rhs, spec).unwrap();
+    let expected = stack_values(engine, &output);
     let (lhs_a, rhs_a) = (lhs.place(first).unwrap(), rhs.place(first).unwrap());
     let (lhs_b, rhs_b) = (lhs.place(second).unwrap(), rhs.place(second).unwrap());
-
-    let compose = ComposePlan::new(first, &lhs_a, &rhs_a).unwrap();
-    let mut workspace = compose.workspace().unwrap();
-    for (what, on_b) in [
-        ("compose A", false),
-        ("compose B", true),
-        ("compose A again", false),
-    ] {
-        let (cuda, lhs, rhs): (&mut dyn Engine, _, _) = if on_b {
-            (&mut *second, &lhs_b, &rhs_b)
-        } else {
-            (&mut *first, &lhs_a, &rhs_a)
-        };
-        let output = compose.execute(cuda, lhs, rhs, &mut workspace).unwrap();
-        let host = output.place(&mut symtn::CpuEngine::serial()).unwrap();
-        assert_close(what, &stack_values(engine, &host), &expected);
+    for what in ["cold", "warm"] {
+        for (cuda, lhs, rhs) in [
+            (&mut *first, &lhs_a, &rhs_a),
+            (&mut *second, &lhs_b, &rhs_b),
+        ] {
+            let output = lhs
+                .contract(cuda, rhs, spec)
+                .unwrap()
+                .place(engine)
+                .unwrap();
+            assert_close(what, &stack_values(engine, &output), &expected);
+        }
     }
 
-    let contract = ContractPlan::new(first, &lhs_a, &rhs_a, spec).unwrap();
-    let mut workspace = contract.workspace().unwrap();
-    for (what, on_b) in [
-        ("contract A", false),
-        ("contract B", true),
-        ("contract A again", false),
-    ] {
-        let (cuda, lhs, rhs): (&mut dyn Engine, _, _) = if on_b {
-            (&mut *second, &lhs_b, &rhs_b)
-        } else {
-            (&mut *first, &lhs_a, &rhs_a)
-        };
-        let output = contract.execute(cuda, lhs, rhs, &mut workspace).unwrap();
-        let host = output.place(&mut symtn::CpuEngine::serial()).unwrap();
-        assert_close(what, &stack_values(engine, &host), &expected);
-    }
-
-    // A's operands on B are refused before the call uploads anything.
+    let mut destination_a = output.place(first).unwrap();
     let stats = cuda_transfer_stats();
-    assert!(contract
-        .execute(second, &lhs_a, &rhs_a, &mut workspace)
-        .is_err());
-    assert_eq!(
-        cuda_transfer_stats(),
-        stats,
-        "nothing reached either engine"
-    );
-}
-
-/// What: a workspace warmed on engine A and then called on engine B with a
-/// call that fails — a stack of another signature, or A's own operands —
-/// keeps nothing of A: its retained bytes are those of a fresh workspace (no
-/// output, spare, member scratch or templates), and the next valid B call
-/// succeeds.
-#[test]
-#[ignore = "requires a real CUDA device"]
-fn a_failed_call_on_another_engine_keeps_no_device_state() {
-    let first = &mut crate::common::cuda_engine();
-    let second = &mut crate::common::cuda_engine();
-    let (v, w) = u1_legs();
-    let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], MEMBERS, 1)).unwrap();
-    let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], MEMBERS, 2)).unwrap();
-    let spec = ContractSpec::new(&[2], &[0], &[0, 1], &[2]);
-    let (lhs_a, rhs_a) = (lhs.place(first).unwrap(), rhs.place(first).unwrap());
-    let (lhs_b, rhs_b) = (lhs.place(second).unwrap(), rhs.place(second).unwrap());
-    let plan = ContractPlan::new(first, &lhs_a, &rhs_a, spec).unwrap();
-    let fresh = plan.workspace().unwrap().retained_bytes();
-    let mut workspace = plan.workspace().unwrap();
-    for (what, call_on_b) in [
-        ("another signature", true),
-        ("the old engine's operands", false),
-    ] {
-        plan.execute(first, &lhs_a, &rhs_a, &mut workspace).unwrap();
-        assert!(workspace.retained_bytes() > fresh, "{what}: warm on A");
-        let failed = if call_on_b {
-            // Operands swapped: B-owned, but not this plan's signatures.
-            plan.execute(second, &rhs_b, &lhs_b, &mut workspace)
-                .is_err()
-        } else {
-            plan.execute(second, &lhs_a, &rhs_a, &mut workspace)
-                .is_err()
-        };
-        assert!(failed, "{what}");
-        assert_eq!(
-            workspace.retained_bytes(),
-            fresh,
-            "{what}: nothing of A kept"
+    let refusals = [
+        lhs_a.contract(second, &rhs_a, spec).map(drop),
+        lhs_b.contract(second, &rhs_a, spec).map(drop),
+        lhs_b.contract_into(second, &rhs_b, spec, Dest::overwrite(&mut destination_a)),
+    ];
+    for refusal in refusals {
+        assert!(
+            matches!(refusal, Err(symtn::Error::PlacementMismatch)),
+            "{refusal:?}"
         );
     }
-    plan.execute(second, &lhs_b, &rhs_b, &mut workspace)
-        .unwrap();
+    assert!(
+        lhs_a.contract(engine, &rhs_a, spec).is_err(),
+        "a CPU engine"
+    );
+    assert_eq!(cuda_transfer_stats(), stats, "refused before device work");
+    let destination = destination_a.place(engine).unwrap();
+    assert_eq!(stack_values(engine, &destination), expected);
 }
 
 #[test]

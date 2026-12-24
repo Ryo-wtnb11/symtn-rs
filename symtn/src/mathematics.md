@@ -683,8 +683,8 @@ bounds. A table `CategoryRule` supports Host construction, transformations, tens
 composition, planar contraction, reductions, structural degeneracy operations
 and blockwise factorizations over `Complex64`. Ordinary arbitrary-axis
 contraction requires symmetric braiding; general table-rule network execution
-and prepared contraction/composition plans remain unsupported.
+and the contraction and composition of stacks remain unsupported.
 CUDA requires explicit transfer and supports rules of either admission mode
 with `f64` coefficients over `f32`, `f64`, `Complex32` and `Complex64`;
-checked Generic rules have no device prepared plans or network contraction,
+checked Generic rules have no stacked contraction, on Host or device,
 and unsupported device operations return an explicit error or have no method.
