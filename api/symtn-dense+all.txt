@@ -863,9 +863,24 @@ pub fn symtn_dense::CudaMoveItem::eq(&self, &symtn_dense::CudaMoveItem) -> bool
 impl core::fmt::Debug for symtn_dense::CudaMoveItem
 pub fn symtn_dense::CudaMoveItem::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_dense::CudaMoveItem
+pub struct symtn_dense::CudaMoveMembers
+pub symtn_dense::CudaMoveMembers::count: usize
+pub symtn_dense::CudaMoveMembers::strides: [[usize; 2]; 2]
+impl core::clone::Clone for symtn_dense::CudaMoveMembers
+pub fn symtn_dense::CudaMoveMembers::clone(&self) -> symtn_dense::CudaMoveMembers
+impl core::clone::TrivialClone for symtn_dense::CudaMoveMembers
+impl core::cmp::Eq for symtn_dense::CudaMoveMembers
+pub fn symtn_dense::CudaMoveMembers::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_dense::CudaMoveMembers
+pub fn symtn_dense::CudaMoveMembers::eq(&self, &symtn_dense::CudaMoveMembers) -> bool
+impl core::fmt::Debug for symtn_dense::CudaMoveMembers
+pub fn symtn_dense::CudaMoveMembers::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::CudaMoveMembers
+impl core::marker::StructuralPartialEq for symtn_dense::CudaMoveMembers
 pub struct symtn_dense::CudaMoveOperands<'a>
 pub symtn_dense::CudaMoveOperands::coefficients: core::option::Option<&'a symtn_dense::CudaDenseStorage>
 pub symtn_dense::CudaMoveOperands::destination: &'a mut symtn_dense::CudaDenseStorage
+pub symtn_dense::CudaMoveOperands::members: core::option::Option<symtn_dense::CudaMoveMembers>
 pub symtn_dense::CudaMoveOperands::second: core::option::Option<symtn_dense::CudaMoveSecond<'a>>
 pub symtn_dense::CudaMoveOperands::source: &'a symtn_dense::CudaDenseStorage
 pub symtn_dense::CudaMoveOperands::workspace: core::option::Option<(&'a mut symtn_dense::CudaDenseStorage, &'a symtn_dense::CudaDenseStorage)>
@@ -1246,7 +1261,7 @@ pub fn symtn_dense::cuda_grouped_gemm_launch<D: symtn_dense::CudaScalar>(&mut sy
 pub fn symtn_dense::cuda_hermitian_regions<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, &[(usize, usize)], f64) -> core::result::Result<alloc::vec::Vec<bool>, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_hermitian_regions_batched<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, &[(usize, usize)], usize, usize, f64) -> core::result::Result<alloc::vec::Vec<bool>, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_matmul_region_into<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &mut symtn_dense::CudaDenseStorage, usize, &symtn_dense::CudaDenseStorage, usize, &symtn_dense::CudaDenseStorage, usize, usize, usize, usize) -> core::result::Result<(), symtn_dense::DenseError>
-pub fn symtn_dense::cuda_move_launch<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaMoveTable, usize, symtn_dense::CudaMoveOperands<'_>, (usize, [[usize; 2]; 2]), D, symtn_dense::CudaRegionBeta<D>) -> core::result::Result<(), symtn_dense::DenseError>
+pub fn symtn_dense::cuda_move_launch<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaMoveTable, usize, symtn_dense::CudaMoveOperands<'_>, D, symtn_dense::CudaRegionBeta<D>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_qr_region<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, usize, usize, usize) -> core::result::Result<(symtn_dense::CudaDenseStorage, symtn_dense::CudaDenseStorage), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_region_axpby<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion, bool, D, symtn_dense::CudaRegionCoefficient<'_>, symtn_dense::CudaRegionBeta<D>, &mut symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_region_scale<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &mut symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion, D) -> core::result::Result<(), symtn_dense::DenseError>

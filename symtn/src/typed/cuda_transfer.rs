@@ -561,8 +561,8 @@ pub(super) fn cuda_unit_moves<D: CudaPayload>(
             workspace: None,
             coefficients: None,
             second: None,
+            members: None,
         },
-        (1, [[0; 2]; 2]),
         D::ONE,
         symtn_dense::CudaRegionBeta::Overwrite,
     )

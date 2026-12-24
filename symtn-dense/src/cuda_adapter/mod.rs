@@ -71,7 +71,9 @@ pub use grouped_gemm::{
     cuda_grouped_gemm_launch, CudaGemmMembers, CudaGemmOperands, CudaGemmTable,
 };
 pub use hermitian::{cuda_hermitian_regions, cuda_hermitian_regions_batched};
-pub use move_kernel::{cuda_move_launch, CudaMoveOperands, CudaMoveSecond, CudaMoveTable};
+pub use move_kernel::{
+    cuda_move_launch, CudaMoveMembers, CudaMoveOperands, CudaMoveSecond, CudaMoveTable,
+};
 #[cfg(any(test, feature = "testing"))]
 pub use small_factor::set_cuda_small_factor_costs;
 pub(crate) use small_factor::small_factor_profile_status;

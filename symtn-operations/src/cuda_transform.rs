@@ -46,8 +46,8 @@ use symtn_core::{BlockStructure, Placement, TensorStorage};
 use symtn_dense::cost::CudaRecoupleCosts;
 use symtn_dense::{
     cuda_matmul_region_into, cuda_move_launch, CudaDenseContext, CudaDenseStorage, CudaMoveItem,
-    CudaMoveOperands, CudaMoveSecond, CudaMoveTable, CudaMoveTableError, CudaMoveTableHost,
-    CudaRecoupleSources, CudaRegion, CudaRegionBeta, CudaScalar, DenseError,
+    CudaMoveMembers, CudaMoveOperands, CudaMoveSecond, CudaMoveTable, CudaMoveTableError,
+    CudaMoveTableHost, CudaRecoupleSources, CudaRegion, CudaRegionBeta, CudaScalar, DenseError,
 };
 
 use crate::cuda::CudaStorage;
@@ -1046,8 +1046,11 @@ impl CudaTreeTransformExecutor {
                     destination: &mut second.dst.0,
                     coefficients: second_coefficients.as_deref(),
                 }),
+                members: Some(CudaMoveMembers {
+                    count: members,
+                    strides: [admitted[0].strides, admitted[1].strides],
+                }),
             },
-            (members, [admitted[0].strides, admitted[1].strides]),
             alpha,
             admitted[0].beta,
         )
@@ -1117,11 +1120,6 @@ impl CudaTreeTransformExecutor {
                           increasing offsets",
             });
         }
-        if members == 0 {
-            return Err(OperationError::InvalidArgument {
-                message: "a device tree transform needs at least one member",
-            });
-        }
         if alpha != D::ZERO
             && destination_scales
                 .iter()
@@ -1158,13 +1156,8 @@ impl CudaTreeTransformExecutor {
         // member's extent.
         let member = |storage: &CudaStorage<D>| {
             let mut snapshot = storage_snapshot::<D>(ctx, storage, executor);
-            if !snapshot.active_len.is_multiple_of(members) {
-                return Err(OperationError::InvalidArgument {
-                    message: "device tree transform operand does not hold whole members",
-                });
-            }
-            snapshot.active_len /= members;
-            Ok(snapshot)
+            snapshot.active_len = member_len(snapshot.active_len, members)?;
+            Ok::<_, OperationError>(snapshot)
         };
         let dst_snapshot = member(dst)?;
         let src_snapshot = member(src)?;
@@ -1209,6 +1202,14 @@ impl CudaTreeTransformExecutor {
             .ok_or(OperationError::InvalidArgument {
                 message: "device tree transform state disappeared after preparation",
             })?;
+        // Refused here and not only by the launch: the other side of a pair
+        // would have written its destination by then.
+        if members > 1 && (source_len, destination_len) != (0, 0) {
+            return Err(OperationError::Dense(DenseError::Unsupported {
+                op: "cuda_tree_transform",
+                message: "a structure with a buffered recoupling replays one member".into(),
+            }));
+        }
         self.grow_workspace::<D>(ctx, key.context, source_len, destination_len)?;
         let Self {
             prepared,
@@ -1337,8 +1338,11 @@ impl CudaTreeTransformExecutor {
                         .map(|scratch| (&mut scratch.source, &scratch.destination)),
                     coefficients,
                     second: None,
+                    members: Some(CudaMoveMembers {
+                        count: admitted.members,
+                        strides: [admitted.strides, [0; 2]],
+                    }),
                 },
-                (admitted.members, [admitted.strides, [0; 2]]),
                 alpha,
                 beta,
             )
@@ -1722,5 +1726,16 @@ fn empty_workspace_snapshot(executor: ExecutorSnapshot) -> StorageSnapshot {
     }
 }
 
+/// One member's length in an operand of `len` elements.
+fn member_len(len: usize, members: usize) -> Result<usize, OperationError> {
+    len.checked_div(members)
+        .filter(|one| one * members == len)
+        .ok_or(OperationError::InvalidArgument {
+            message: "device tree transform operand does not hold one or more whole members",
+        })
+}
+
+#[cfg(test)]
+mod member_tests;
 #[cfg(test)]
 mod zero_region_tests;

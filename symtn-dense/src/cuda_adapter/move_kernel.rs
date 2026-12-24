@@ -84,9 +84,18 @@ impl CudaMoveTable {
     }
 }
 
+/// How a launch addresses `count` members: member `i` of each operand starts
+/// `i · stride` elements after the first, strides `[source, destination]` per
+/// transform of the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CudaMoveMembers {
+    pub count: usize,
+    pub strides: [[usize; 2]; 2],
+}
+
 /// The buffers one launch reads and writes. `workspace` is the recoupling
 /// scratch `(source, destination)`: packs write its source, scatters read its
-/// destination.
+/// destination. `members` is `None` for one member.
 pub struct CudaMoveOperands<'a> {
     pub source: &'a CudaDenseStorage,
     pub destination: &'a mut CudaDenseStorage,
@@ -95,6 +104,7 @@ pub struct CudaMoveOperands<'a> {
     /// The second transform's operands of a paired table
     /// ([`CudaMoveTableHost::build_pair`]); `None` for a single table.
     pub second: Option<CudaMoveSecond<'a>>,
+    pub members: Option<CudaMoveMembers>,
 }
 
 /// The source, destination and coefficient payload a paired table's second
@@ -132,6 +142,36 @@ struct MoveArgs<D> {
     alpha_zero: i32,
 }
 
+/// Whether operands of `lengths` hold every member the launch addresses, and
+/// the members write disjoint elements. Both arrays are per transform of the
+/// table; an absent operand has length 0. The launch's soundness rests on
+/// this, so it is a function of plain numbers a test reaches without a device.
+fn admit_members(
+    bounds: [CudaMoveBounds; 2],
+    lengths: [CudaMoveBounds; 2],
+    members: CudaMoveMembers,
+) -> Result<(), DenseError> {
+    let CudaMoveMembers { count, strides } = members;
+    for ((bounds, lengths), [source, destination]) in bounds.into_iter().zip(lengths).zip(strides) {
+        if count > 1 && bounds.workspace_source.max(bounds.workspace_destination) > 0 {
+            return Err(DenseError::Unsupported {
+                op: OP,
+                message: "a move table with workspace items replays one member".into(),
+            });
+        }
+        if count > 1 && destination < bounds.destination
+            || lengths.source < member_extent(bounds.source, source, count)?
+            || lengths.destination < member_extent(bounds.destination, destination, count)?
+            || lengths.workspace_source < bounds.workspace_source
+            || lengths.workspace_destination < bounds.workspace_destination
+            || lengths.coefficients < bounds.coefficients
+        {
+            return Err(DenseError::OutOfBounds);
+        }
+    }
+    Ok(())
+}
+
 /// Replays wave `wave` (0 or 1) of `table` on the context's stream:
 /// `dst = α′·c·[conj] src + β·dst` per Move item (Scatter items read the
 /// workspace destination), `dst = α′·Σ_j U[i, j]·[conj] src_j + β·dst` per
@@ -143,12 +183,10 @@ struct MoveArgs<D> {
 /// `second.coefficients` and write `second.destination`, under the same
 /// `alpha` and `beta`.
 ///
-/// `members` is the member count and, per transform of the table, the
-/// `[source, destination]` strides: member `m` of an operand starts
-/// `m · stride` elements after the first, and every member replays the whole
-/// table, whose items describe one member. The coefficients are shared. One
-/// tensor is `(1, [[0; 2]; 2])`; no member launches nothing. The workspace has
-/// no member axis, so a table with Pack or Scatter items takes one member.
+/// Every member of `operands.members` replays the whole table, whose items
+/// describe one member, with shared coefficients; no member launches nothing.
+/// The workspace has no member axis, so a table with Pack or Scatter items
+/// takes one member.
 ///
 /// Every check runs before the launch, so a rejected call leaves every
 /// operand untouched: the operands' dtype, their engine, and their lengths
@@ -175,7 +213,6 @@ pub fn cuda_move_launch<D: CudaScalar>(
     table: &CudaMoveTable,
     wave: usize,
     operands: CudaMoveOperands<'_>,
-    members: (usize, [[usize; 2]; 2]),
     alpha: D,
     beta: CudaRegionBeta<D>,
 ) -> Result<(), DenseError> {
@@ -185,7 +222,12 @@ pub fn cuda_move_launch<D: CudaScalar>(
         workspace,
         coefficients,
         second,
+        members,
     } = operands;
+    let members = members.unwrap_or(CudaMoveMembers {
+        count: 1,
+        strides: [[0; 2]; 2],
+    });
     let (second_source, second_destination, second_coefficients) = match second {
         Some(second) => (
             Some(second.source),
@@ -212,62 +254,46 @@ pub fn cuda_move_launch<D: CudaScalar>(
         ensure_payload_dtype::<D>(OP, operand)?;
         ctx.ensure_owns(OP, std::slice::from_ref(&operand))?;
     }
-    let covers = |operand: Option<&CudaDenseStorage>, bound: usize| {
-        bound == 0 || operand.is_some_and(|operand| operand.len() >= bound)
-    };
-    let (bounds, second_bounds) = (table.bounds, table.second_bounds);
-    let (count, [[source_stride, destination_stride], [second_source_stride, second_stride]]) =
-        members;
-    if count == 0 {
+    if members.count == 0 {
         return Ok(());
     }
-    if count > 1 && bounds.workspace_source.max(bounds.workspace_destination) > 0 {
-        return Err(DenseError::Unsupported {
-            op: OP,
-            message: "a move table with workspace items replays one member".into(),
-        });
-    }
-    if count > 1
-        && (destination_stride < bounds.destination || second_stride < second_bounds.destination)
-    {
-        return Err(DenseError::OutOfBounds);
-    }
-    let extent = |bound, stride| member_extent(bound, stride, count);
-    if !(covers(Some(source), extent(bounds.source, source_stride)?)
-        && covers(
-            Some(&*destination),
-            extent(bounds.destination, destination_stride)?,
-        )
-        && covers(workspace_source.as_deref(), bounds.workspace_source)
-        && covers(workspace_destination, bounds.workspace_destination)
-        && covers(coefficients, bounds.coefficients)
-        && covers(
-            second_source,
-            extent(second_bounds.source, second_source_stride)?,
-        )
-        && covers(
-            second_destination.as_deref(),
-            extent(second_bounds.destination, second_stride)?,
-        )
-        && covers(second_coefficients, second_bounds.coefficients))
-    {
-        return Err(DenseError::OutOfBounds);
-    }
+    let len = |operand: Option<&CudaDenseStorage>| operand.map_or(0, CudaDenseStorage::len);
+    admit_members(
+        [table.bounds, table.second_bounds],
+        [
+            CudaMoveBounds {
+                source: source.len(),
+                destination: destination.len(),
+                workspace_source: len(workspace_source.as_deref()),
+                workspace_destination: len(workspace_destination),
+                coefficients: len(coefficients),
+            },
+            CudaMoveBounds {
+                source: len(second_source),
+                destination: len(second_destination.as_deref()),
+                coefficients: len(second_coefficients),
+                ..CudaMoveBounds::default()
+            },
+        ],
+        members,
+    )?;
     let launches = table.launches.get(wave).copied().unwrap_or_default();
     if launches.iter().all(|launch| launch.tiles == 0) {
         return Ok(());
     }
     let word = |value: usize| i64::try_from(value).map_err(|_| DenseError::OutOfBounds);
+    let [[source_stride, destination_stride], [second_source_stride, second_stride]] =
+        members.strides;
     let strides = [
         word(source_stride)?,
         word(destination_stride)?,
         word(second_source_stride)?,
         word(second_stride)?,
     ];
-    let members = word(count)?;
+    let count = word(members.count)?;
     // The grid's y-dimension is at most 65535; the kernel strides over the
     // rest of the members.
-    let grid_y = u32::try_from(count.min(65_535)).unwrap_or(65_535);
+    let grid_y = u32::try_from(members.count.min(65_535)).unwrap_or(65_535);
     let (beta_mode, beta) = match beta {
         CudaRegionBeta::Overwrite => (0, D::ZERO),
         CudaRegionBeta::Accumulate => (1, D::ONE),
@@ -310,7 +336,7 @@ pub fn cuda_move_launch<D: CudaScalar>(
             coef2: address(second_coefficients)?,
             seg_base: 0,
             seg_count: 0,
-            members,
+            members: count,
             strides,
             alpha,
             beta,
@@ -366,7 +392,7 @@ fn launch(
     // runtime (`Session::tensor`/`tensor_mut`) or null for an operand the
     // table never touches (its bound is 0). The kernel reads the table within
     // its words and each operand within the bounds the table builder proved
-    // per item, which `cuda_move_launch` checked against the operand lengths
+    // per item, which `admit_members` checked against the operand lengths
     // at every member
     // (for a Recouple item: every source tree it reads and its whole row of
     // the coefficients; its rank is at most `RECOUPLE_MAX_RANK`, the length of
@@ -377,7 +403,7 @@ fn launch(
     // item by the injectivity the builder proves, across the two transforms
     // of a paired table because neither writes a buffer the other touches (checked
     // in `cuda_move_launch`), across members because a destination stride is
-    // at least one member's bound (checked there too, and a table that writes
+    // at least one member's bound (checked by `admit_members` too, and a table that writes
     // the workspace takes one member), and across the items of one transform by the
     // caller's obligation on `CudaMoveTableHost::build` (a list violating it
     // would be a data race,

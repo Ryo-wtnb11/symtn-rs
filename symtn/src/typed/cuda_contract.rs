@@ -232,7 +232,7 @@ where
         Ok(dst)
     }
 
-    /// The route and every region are admitted before the first submission,
+    /// The route and every region are admitted before the first write to `dst`,
     /// so a rejected replay leaves the caller's destination byte-identical.
     fn contract_members_into(
         engines: &mut Engines<'_>,

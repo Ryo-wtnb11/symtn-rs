@@ -41,26 +41,30 @@ use symtn_operations::{
 #[ignore = "requires a real CUDA device"]
 fn a_member_replay_writes_every_member_in_one_launch_whatever_their_number() {
     // What: `blocks` two-element blocks in reversed order, each scaled by its
-    // own coefficient and θ, and one inactive three-element block, over
-    // stacks of 1, 2 and 17 members. The expected values are the formula
-    // `alpha · θ_b · c_b · source + beta · old`, exact in binary.
-    fn check<D: DeviceScalar + PartialEq + std::fmt::Debug>() {
+    // own coefficient and θ, and one inactive three-element block only the
+    // destination has, over stacks of 1, 2 and 17 members. The expected values
+    // are the formula `alpha · θ_b · c_b · source + beta · old`, exact in
+    // binary; without θ they are also the Host's, member by member. The f32
+    // row has a coefficient that is zero in f32.
+    fn check<D: DeviceScalar + PartialEq + std::fmt::Debug>(coefficients: [f64; 3]) {
         let mut ctx_engine = engine();
         let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
         for blocks in [1usize, 40] {
             let shapes = std::iter::repeat_n(vec![2], blocks).chain([vec![3]]);
             let structure = Arc::new(BlockStructure::packed_column_major(1, shapes).unwrap());
-            let coefficient = |block: usize| [1.0, -0.5, 2.0][block % 3];
+            let sources = std::iter::repeat_n(vec![2], blocks);
+            let sources = Arc::new(BlockStructure::packed_column_major(1, sources).unwrap());
+            let coefficient = |block: usize| coefficients[block % 3];
             let specs: Vec<_> = (0..blocks)
                 .map(|b| TreeTransformBlockSpec::single(b, blocks - 1 - b, coefficient(b)))
                 .collect();
             let transform =
-                TreeTransformStructure::compile_structures(&structure, &structure, &specs).unwrap();
-            let scales = [(0usize, -1.0)];
-            let len = 2 * blocks + 3;
+                TreeTransformStructure::compile_structures(&structure, &sources, &specs).unwrap();
+            let theta = [(0usize, -1.0)];
+            let (len, source_len) = (2 * blocks + 3, 2 * blocks);
             let mut executor = CudaTreeTransformExecutor::default();
             for members in [1usize, 2, 17] {
-                let source: Vec<D> = (0..len * members)
+                let source: Vec<D> = (0..source_len * members)
                     .map(|i| D::from_parts(1.0 + i as f64 / 8.0, -0.5 - i as f64 / 16.0))
                     .collect();
                 let old: Vec<D> = (0..len * members)
@@ -73,21 +77,47 @@ fn a_member_replay_writes_every_member_in_one_launch_whatever_their_number() {
                     } else {
                         CudaTreeTransformDestination::Axpby(D::from_parts(beta, 0.0))
                     };
-                    let expected: Vec<D> = (0..len * members)
-                        .map(|i| {
+                    let expected = |theta: f64| -> Vec<D> {
+                        let value = |i: usize| {
                             let (member, at) = (i / len, i % len);
                             let block = at / 2;
                             let kept = old[i] * D::from_parts(beta, 0.0);
                             if at >= 2 * blocks {
                                 return kept;
                             }
-                            let from = member * len + 2 * (blocks - 1 - block) + at % 2;
-                            let theta = if block == 0 { -1.0 } else { 1.0 };
+                            let from = member * source_len + 2 * (blocks - 1 - block) + at % 2;
+                            let theta = if block == 0 { theta } else { 1.0 };
                             let scale = alpha * theta * coefficient(block);
                             source[from] * D::from_parts(scale, 0.0) + kept
-                        })
-                        .collect();
-                    for warm in [false, true] {
+                        };
+                        (0..len * members).map(value).collect()
+                    };
+                    let mut host = old.clone();
+                    for (host, source) in host
+                        .chunks_exact_mut(len)
+                        .zip(source.chunks_exact(source_len))
+                    {
+                        tree_transform_structure_with_strided_kernel_raw(
+                            strided_kernel::Exec::serial(),
+                            &mut StridedHostKernelAdapter::default(),
+                            &mut TreeTransformWorkspace::<D>::default(),
+                            &transform,
+                            &structure,
+                            &sources,
+                            host,
+                            source,
+                            D::from_parts(alpha, 0.0),
+                            D::from_parts(beta, 0.0),
+                        )
+                        .unwrap();
+                    }
+                    assert_eq!(expected(1.0), host, "the Host's values");
+                    let scaled = (expected(-1.0), theta.as_slice());
+                    for (warm, (expected, scales)) in [
+                        (false, (host, &[] as &[_])),
+                        (false, scaled.clone()),
+                        (true, scaled),
+                    ] {
                         let mut output = CudaStorage::upload_owned(&ctx, old.clone()).unwrap();
                         let before = cuda_transfer_stats();
                         executor
@@ -95,12 +125,12 @@ fn a_member_replay_writes_every_member_in_one_launch_whatever_their_number() {
                                 &mut ctx,
                                 &transform,
                                 &structure,
-                                &structure,
+                                &sources,
                                 &mut output,
                                 &input,
                                 D::from_parts(alpha, 0.0),
                                 mode,
-                                &scales,
+                                scales,
                                 members,
                             )
                             .unwrap();
@@ -125,8 +155,9 @@ fn a_member_replay_writes_every_member_in_one_launch_whatever_their_number() {
             }
         }
     }
-    check::<f64>();
-    check::<Complex64>();
+    check::<f64>([1.0, -0.5, 2.0]);
+    check::<Complex64>([1.0, -0.5, 2.0]);
+    check::<f32>([1e-60, -0.5, 2.0]);
 }
 
 /// Payload dtypes replayed on device, with the host arithmetic the oracle and
@@ -2660,7 +2691,7 @@ fn destination_scales_share_the_coefficients_and_transfer_nothing_warm() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn unsorted_or_vanishing_destination_scales_are_rejected_before_any_device_work() {
+fn malformed_destination_scales_and_members_are_rejected_before_any_device_work() {
     let mut ctx_engine = engine();
     let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
     let mut executor = CudaTreeTransformExecutor::default();
@@ -2672,10 +2703,13 @@ fn unsorted_or_vanishing_destination_scales_are_rejected_before_any_device_work(
     let mut dst = CudaStorage::<f64>::upload(&ctx, &vec![0.0; fixture.dst_len()]).unwrap();
     let src = CudaStorage::<f64>::upload(&ctx, &fixture.source::<f64>()).unwrap();
     let vanishing = vec![(alternating_scales(&fixture)[0].0, 0.0)];
+    assert_ne!(fixture.dst_len() % 5, 0, "five members divide the stack");
     let before = cuda_transfer_stats();
-    for (scales, expected) in [
-        (&scales, "strictly increasing"),
-        (&vanishing, "must not vanish"),
+    for (scales, members, expected) in [
+        (&scales, 1, "strictly increasing"),
+        (&vanishing, 1, "must not vanish"),
+        (&Vec::new(), 0, "whole members"),
+        (&Vec::new(), 5, "whole members"),
     ] {
         let error = executor
             .replay_with_destination_scales(
@@ -2688,7 +2722,7 @@ fn unsorted_or_vanishing_destination_scales_are_rejected_before_any_device_work(
                 1.0,
                 CudaTreeTransformDestination::Overwrite,
                 scales,
-                1,
+                members,
             )
             .unwrap_err();
         assert!(
@@ -2742,4 +2776,54 @@ fn a_replay_refuses_a_foreign_source_at_every_scale_before_any_device_work() {
         );
     }
     assert_eq!(destination.download(&b).unwrap(), before_values);
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn a_pair_with_a_buffered_side_refuses_members_before_it_writes_either() {
+    // What: a buffered recoupling has no member axis. In either position of a
+    // pair it is refused while the other side, which would replay its two
+    // members alone, is still unwritten.
+    let mut ctx_engine = buffered_engine();
+    let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
+    let mut executor = CudaTreeTransformExecutor::default();
+    let (moves, buffered) = (many_distinct_signatures(2), conjugated_recoupling());
+    for fixtures in [[&moves, &buffered], [&buffered, &moves]] {
+        let structures = fixtures.map(Fixture::compile);
+        let shapes = fixtures.map(|fixture| (fixture.dst_structure(), fixture.src_structure()));
+        let sources = fixtures.map(|fixture| {
+            CudaStorage::<f64>::upload(&ctx, &fixture.source::<f64>().repeat(2)).unwrap()
+        });
+        let old = fixtures.map(|fixture| vec![7.0_f64; 2 * fixture.dst_len()]);
+        let [mut first, mut second] = [0, 1].map(|i| CudaStorage::upload(&ctx, &old[i]).unwrap());
+        let side = |i: usize, dst| CudaTransformSide {
+            structure: &structures[i],
+            dst_structure: &shapes[i].0,
+            src_structure: &shapes[i].1,
+            dst,
+            src: &sources[i],
+            destination_scales: &[],
+        };
+        let error = executor
+            .replay_pair_with_destination_scales(
+                &mut ctx,
+                [side(0, &mut first), side(1, &mut second)],
+                1.0,
+                CudaTreeTransformDestination::Overwrite,
+                2,
+            )
+            .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                OperationError::Dense(symtn_dense::DenseError::Unsupported { .. })
+            ),
+            "{error:?}"
+        );
+        assert_eq!(
+            [first, second].map(|dst| dst.download(&ctx).unwrap()),
+            old,
+            "a destination was written"
+        );
+    }
 }

@@ -448,11 +448,13 @@ jobs:
           set -euo pipefail
           test_output="$(mktemp)"
           trap 'rm -f "$test_output"' EXIT
-          cargo test --locked -p symtn-dense -p symtn-tensors -p symtn -p symtn-network --lib --no-default-features --features cuda,cpu-faer \
+          cargo test --locked -p symtn-dense -p symtn-operations -p symtn-tensors -p symtn -p symtn-network --lib --no-default-features --features cuda,cpu-faer \
             -- --color never 2>&1 | tee "$test_output"
           test "$(grep -Ec '^test cuda_adapter::tests::[^ ]+ \.\.\. ok$' "$test_output")" -ge 11
           test "$(grep -Ec '^test (engine_lease::tests::cuda_call_refuses_a_cpu_engine|typed::batched::contract_batch::fermionic_unit_tests::(signed_direct_can_leave_inactive_destination_blocks|cuda_dynamic_tree_admission_is_single_only)|typed::representation_gates::cuda::[^ ]+|typed::representation_gates::cuda_factorize::typed_cuda_[^ ]+) \.\.\. ok$' "$test_output")" -ge 8
           grep -Fxq 'test typed::batched::contract_batch::fermionic_unit_tests::cuda_dynamic_tree_admission_is_single_only ... ok' "$test_output"
+          grep -Fxq 'test cuda_adapter::move_kernel::tests::the_launch_admits_only_disjoint_members_within_their_operands ... ok' "$test_output"
+          grep -Fxq 'test cuda_transform::member_tests::an_operand_holds_one_or_more_whole_members ... ok' "$test_output"
           grep -Fxq 'test contract::route_cuda::tests::member_admission_takes_nonzero_unconjugated_single_moves_only ... ok' "$test_output"
           grep -Fxq 'test contract::route_cuda::tests::zeros_cover_the_same_blocks_of_fewer_members ... ok' "$test_output"
           grep -Fxq 'test contract::route_cuda::tests::the_zero_record_holds_only_what_a_finished_core_step_left ... ok' "$test_output"
@@ -466,16 +468,18 @@ jobs:
           cargo test --locked -p symtn --no-default-features --features "cuda,cpu-faer,krylov" --test serial krylov_vector:: \
             -- --color never 2>&1 | tee "$test_output"
           grep -Fxq 'test krylov_vector::mixed_davidson_finds_the_ground_state ... ok' "$test_output"
-      # Allocation contracts of `Mixed`: the all-Host rows run without a GPU.
-      - name: Run GPU-free CUDA allocation tests
+      # Allocation contracts of `Mixed` (the all-Host rows) and the premise of
+      # the signed-core device test run without a GPU.
+      - name: Run GPU-free CUDA allocation and fixture tests
         working-directory: symtn
         run: |
           set -euo pipefail
           test_output="$(mktemp)"
           trap 'rm -f "$test_output"' EXIT
-          cargo test --locked -p symtn --no-default-features --features cuda,cpu-faer --test serial hetero_contract_allocations:: \
-            -- --color never 2>&1 | tee "$test_output"
+          cargo test --locked -p symtn --no-default-features --features cuda,cpu-faer --test serial \
+            -- hetero_contract_allocations:: signed_fixture_twist_is_nonvacuous_without_a_device --color never 2>&1 | tee "$test_output"
           grep -Fxq 'test hetero_contract_allocations::mixed_output_route_no_temporary ... ok' "$test_output"
+          grep -Fxq 'test typed_cuda_contract_batch::signed_fixture_twist_is_nonvacuous_without_a_device ... ok' "$test_output"
       - name: Clippy all CUDA-feature targets
         working-directory: symtn
         run: cargo clippy --locked --workspace --all-targets --no-default-features --features cuda,cpu-faer -- -D warnings

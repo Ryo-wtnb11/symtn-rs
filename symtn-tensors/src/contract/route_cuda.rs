@@ -114,8 +114,9 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
 /// Replays `route` over `members` members on `ctx`'s device:
 /// `dst = alpha * contract(lhs, rhs) + init(dst)` per member.
 ///
-/// Every check that can reject the call runs in `admit`, before the first
-/// submission; the last stage is the only one that writes `dst`. Alpha
+/// Every check that can reject the call runs before the first write to `dst`,
+/// the route's in `admit` and a transform's layout checks at its own stage;
+/// the last stage is the only one that writes `dst`. Alpha
 /// rides as [`RouteView::output_alpha`] says, as on the Host.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute_route_cuda<St, D, C>(
@@ -496,8 +497,8 @@ where
 /// contraction twist is folded into the source move writing each twisted
 /// block (`replay_with_destination_scales`), as the Host folds it.
 ///
-/// Every check that can reject the route runs before the first device
-/// submission.
+/// Every check that can reject the route runs before the first write to
+/// `dst`.
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
 pub fn execute_storage_contract_resolution_on_cuda<D, C>(
